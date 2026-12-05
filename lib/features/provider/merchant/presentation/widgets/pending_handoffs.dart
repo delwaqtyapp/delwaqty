@@ -189,6 +189,25 @@ class PendingHandoffsSectionState
     AppLocalizations.of(context).remitExtensionGranted,
   );
 
+  Future<void> _ask(OpenObligation o) => _run(
+    () => ref
+        .read(directPaymentsApiProvider)
+        .requestRemittanceExtension(o.obligationId),
+    AppLocalizations.of(context).remitRequestSent,
+  );
+
+  Future<void> _askCode(OpenObligation o) => _run(
+    () => ref
+        .read(directPaymentsApiProvider)
+        .requestRemittanceCode(o.obligationId),
+    AppLocalizations.of(context).remitRequestSent,
+  );
+
+  Widget _secondary(String label, VoidCallback onPressed) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: TextButton(onPressed: _busy ? null : onPressed, child: Text(label)),
+  );
+
   /// The row's line of text. An unknown state is a server bug, not something to
   /// guess at: it renders the reference and amount only, with no buttons.
   String? _stateText(AppLocalizations l, OpenObligation o) {
@@ -212,10 +231,17 @@ class PendingHandoffsSectionState
   }
 
   /// Minutes left, from the server's clock. Negative means late.
+  ///
+  /// On the captain's card `overdue_merchant` is the shop's delay, so the line
+  /// names the shop rather than telling him his own deadline has passed.
   String? _dueText(AppLocalizations l, OpenObligation o) {
     if (o.isDisputed || o.state == 'confirmed') return null;
     final m = o.minutesUntilDue;
-    return m >= 0 ? l.remitDueInMinutes(m) : l.remitOverdueByMinutes(-m);
+    if (m >= 0) return l.remitDueInMinutes(m);
+    if (widget.role == HandoffRole.captain && o.shopIsLate) {
+      return l.remitShopLateByMinutes(-m);
+    }
+    return l.remitOverdueByMinutes(-m);
   }
 
   List<Widget> _actions(AppLocalizations l, OpenObligation o, ThemeData theme) {
@@ -257,7 +283,8 @@ class PendingHandoffsSectionState
       }
       return buttons;
     }
-    // Captain: he can only mark the handover, and only before he has.
+    // Captain: before he hands over, marking it is the action. A ride
+    // obligation has no order to confirm, so it stays read-only.
     if (o.awaitingCaptainHandover && o.orderId != null) {
       buttons.add(
         FilledButton(
@@ -276,19 +303,23 @@ class PendingHandoffsSectionState
           child: Text(l.remitConfirmCaptain, textAlign: TextAlign.center),
         ),
       );
+    }
+    // Late: he may ask the shop for more time. It is a request, not a grant,
+    // so it never moves the deadline on this side. Keyed by the obligation, so
+    // it works for a ride obligation too.
+    if (o.captainIsLate) {
+      buttons.add(_secondary(l.remitRequestExtension, () => _ask(o)));
       // Filing a complaint is only possible before he confirms, and it is not
       // offered on overdue_merchant: the shop's silence is not his fault.
-      if (o.captainIsLate && o.orderId != null) {
-        buttons.add(
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              onPressed: _busy ? null : () => _complain(o),
-              child: Text(l.handoffComplain),
-            ),
-          ),
-        );
+      if (o.orderId != null) {
+        buttons.add(_secondary(l.remitComplainCaptain, () => _complain(o)));
       }
+    }
+    // Once he has handed the cash over, the shop's confirmation is out of his
+    // hands: asking for a code is the one thing he can still do, so he is
+    // never left with a card that has no way forward.
+    if (o.awaitingShop) {
+      buttons.add(_secondary(l.remitRequestCode, () => _askCode(o)));
     }
     return buttons;
   }
@@ -320,7 +351,12 @@ class PendingHandoffsSectionState
         ),
       );
     }
-    if (_items.isEmpty) return const SizedBox.shrink();
+    // `confirmed` means the money is settled or the shop confirmed receipt:
+    // the row is done and leaves the card on both sides.
+    final rows = _items
+        .where((o) => o.state != 'confirmed')
+        .toList(growable: false);
+    if (rows.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final warn = theme.brightness == Brightness.dark
         ? AppColors.warningDark
@@ -328,7 +364,7 @@ class PendingHandoffsSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final o in _items) _card(l, o, theme, warn),
+        for (final o in rows) _card(l, o, theme, warn),
         const SizedBox(height: AppSpacing.sm),
       ],
     );
@@ -340,9 +376,22 @@ class PendingHandoffsSectionState
     ThemeData theme,
     Color warn,
   ) {
+    final actions = _actions(l, o, theme);
     final stateText = _stateText(l, o);
     final dueText = _dueText(l, o);
-    final late = o.captainIsLate || o.shopIsLate;
+    // Whose lateness is this, on whose screen? On the captain's card
+    // `overdue_merchant` is the shop's delay and is never painted as his
+    // failure: it gets the attention colour, not the error colour, and no
+    // bold, so the card never reads as if he did something wrong.
+    final late = widget.role == HandoffRole.merchant
+        ? o.captainIsLate || o.shopIsLate
+        : o.captainIsLate;
+    final shopDelay = widget.role == HandoffRole.captain && o.shopIsLate;
+    final counterparty = widget.role == HandoffRole.merchant
+        ? o.counterpartyName ?? l.remitCaptainFallback
+        : o.owedTo == 'platform'
+        ? l.remitOwedToPlatform
+        : o.counterpartyName;
     return Card(
       margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
       shape: RoundedRectangleBorder(
@@ -358,8 +407,8 @@ class PendingHandoffsSectionState
               isolateLtr(o.orderRef ?? l.remitOrderFallback),
               style: theme.textTheme.titleMedium,
             ),
-            if (widget.role == HandoffRole.merchant)
-              Text(o.counterpartyName ?? l.remitCaptainFallback),
+            if (counterparty != null && counterparty.isNotEmpty)
+              Text(counterparty),
             Text(
               isolateLtr(
                 l.amountWithCurrency(
@@ -374,7 +423,7 @@ class PendingHandoffsSectionState
                 child: Text(
                   stateText,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: o.isDisputed
+                    color: o.isDisputed || shopDelay
                         ? warn
                         : late
                         ? theme.colorScheme.error
@@ -388,7 +437,9 @@ class PendingHandoffsSectionState
                 dueText,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: o.minutesUntilDue < 0
-                      ? theme.colorScheme.error
+                      ? shopDelay
+                            ? warn
+                            : theme.colorScheme.error
                       : theme.textTheme.bodySmall?.color,
                 ),
               ),
@@ -399,9 +450,9 @@ class PendingHandoffsSectionState
                     : l.remitExtensionRequestedCaptain,
                 style: theme.textTheme.bodySmall,
               ),
-            if (_actions(l, o, theme).isNotEmpty) ...[
+            if (actions.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
-              ..._actions(l, o, theme),
+              ...actions,
             ],
           ],
         ),

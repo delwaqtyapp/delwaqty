@@ -354,16 +354,19 @@ void main() {
     String nameKey = 'captain_name',
     num amount = 20,
     String status = 'open',
+    String owedTo = 'merchant',
+    String? captainName,
     String? extensionRequestedAt,
   }) => {
     'obligation_id': id,
     'order_id': ref == null ? null : 'o-$id',
     'order_ref': ref,
     nameKey: name,
+    if (captainName != null) 'captain_name': captainName,
     'amount': amount,
     'currency': 'EGP',
     'kind': 'delivery_fee',
-    'owed_to': 'merchant',
+    'owed_to': owedTo,
     'status': status,
     'state': state,
     'due_at': '2026-12-05T18:00:00Z',
@@ -512,6 +515,14 @@ void main() {
             name: 'Delta Mart',
             minutes: 5,
           ),
+          obligation(
+            id: '5',
+            state: 'awaiting_merchant',
+            ref: 'EEEE0005',
+            nameKey: 'merchant_name',
+            name: 'Epsilon Mart',
+            minutes: 20,
+          ),
         ],
       );
       await tester.pumpWidget(
@@ -530,15 +541,170 @@ void main() {
       );
       expect(find.text('The captain is late.'), findsNothing);
       expect(find.text('Under review'), findsOneWidget);
+      // The shop's delay is not painted as his failure: attention colour, not
+      // the error colour, no bold, and the late line names the shop instead of
+      // telling him his own deadline has passed.
+      final shopDelay = tester.widget<Text>(
+        find.text('The shop has not confirmed receipt yet.'),
+      );
+      expect(
+        shopDelay.style?.color,
+        isNot(AppTheme.lightTheme().colorScheme.error),
+      );
+      expect(shopDelay.style?.fontWeight, isNot(FontWeight.w700));
+      expect(
+        find.text('The shop is 10 minutes late confirming receipt'),
+        findsOneWidget,
+      );
+      expect(find.text('10 minutes overdue'), findsNothing);
+      // His own lateness still reads as his.
+      final ownLate = tester.widget<Text>(find.text('Past due'));
+      expect(ownLate.style?.color, AppTheme.lightTheme().colorScheme.error);
       expect(
         find.widgetWithText(FilledButton, 'I handed the cash to the shop'),
         findsNWidgets(2),
       );
-      // Filed only before he confirms, so not on overdue_merchant.
-      expect(find.text('Report a problem'), findsOneWidget);
+      // Late: he can ask the shop for more time, and file the complaint. The
+      // complaint is filed only before he confirms, so not on overdue_merchant.
+      expect(
+        find.widgetWithText(TextButton, 'Ask for more time'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(TextButton, 'Open a complaint'),
+        findsOneWidget,
+      );
+      // Once he has handed the cash over, asking for a code is the one thing
+      // he can still do: the two merchant-pending states are never a dead end.
+      expect(
+        find.widgetWithText(TextButton, 'Request a code'),
+        findsNWidgets(2),
+      );
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('the captain asks for a code and for time by obligation id', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final sent = <String, Object?>{};
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        if (name == 'driver_request_remittance_code' ||
+            name == 'driver_request_remittance_extension') {
+          sent[name] = params;
+          return {'ok': true};
+        }
+        return [
+          // A ride obligation has no order, so there is nothing to confirm;
+          // asking for a code is keyed by the obligation and still works.
+          obligation(
+            id: 'ride-1',
+            state: 'overdue_merchant',
+            ref: null,
+            minutes: -15,
+          ),
+          obligation(id: 'obl-2', state: 'overdue_captain', minutes: -5),
+        ];
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(section(role: HandoffRole.captain), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    // Two rows, one handover button: the ride obligation has no order, so it
+    // stays read-only for the confirm and only the order row offers it.
+    expect(
+      find.widgetWithText(FilledButton, 'I handed the cash to the shop'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Request a code').first);
+    await tester.pumpAndSettle();
+    expect(sent['driver_request_remittance_code'], {
+      'p_obligation_id': 'ride-1',
+    });
+    await tester.tap(find.widgetWithText(TextButton, 'Ask for more time'));
+    await tester.pumpAndSettle();
+    expect(sent['driver_request_remittance_extension'], {
+      'p_obligation_id': 'obl-2',
+    });
+    expect(find.text('Request sent to the shop'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a confirmed row leaves the card; a platform row says so', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = DirectPaymentsApi(
+      call: (name, params) async => [
+        // The shop already confirmed: the money is settled, so the row is done
+        // even though its status is still 'open' until 833 settles it.
+        obligation(id: 'done', state: 'confirmed', ref: 'DONE0001'),
+        obligation(
+          id: 'plat',
+          state: 'awaiting_handover',
+          ref: 'PLAT0002',
+          nameKey: 'merchant_name',
+          name: null,
+          amount: 12,
+          owedTo: 'platform',
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      directTestApp(section(role: HandoffRole.captain), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('DONE0001'), findsNothing);
+    // Commission is owed to the platform, not to a shop with no name.
+    expect(find.text('Due to the platform'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('each side shows the other party, never its own name', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // A row that carries both names: the captain's card must show the shop's.
+    final api = DirectPaymentsApi(
+      call: (name, params) async => [
+        obligation(
+          id: '1',
+          state: 'awaiting_handover',
+          nameKey: 'merchant_name',
+          name: 'Alpha Mart',
+          captainName: 'Kareem',
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      directTestApp(section(role: HandoffRole.captain), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha Mart'), findsOneWidget);
+    expect(find.text('Kareem'), findsNothing);
+
+    // A new key builds a new section, so the shop's read actually happens.
+    await tester.pumpWidget(
+      directTestApp(
+        section(key: const ValueKey('shop'), merchantId: 'm1'),
+        api,
+        locale: 'en',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Kareem'), findsOneWidget);
+    expect(find.text('Alpha Mart'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('an empty list renders nothing at all on both sides', (
     tester,
@@ -777,7 +943,7 @@ void main() {
       directTestApp(section(role: HandoffRole.captain), api, locale: 'en'),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Report a problem'));
+    await tester.tap(find.widgetWithText(TextButton, 'Open a complaint'));
     await tester.pumpAndSettle();
     expect(find.textContaining('ABCD1234'), findsNWidgets(2));
     await tester.enterText(find.byType(TextField), 'ab');

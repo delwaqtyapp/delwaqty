@@ -200,10 +200,18 @@ class OpenObligation {
     this.extensionRequestedAt,
   });
 
-  factory OpenObligation.fromRow(Map<String, dynamic> row) {
+  /// [captainSide] picks which name the row carries. The two RPCs mirror each
+  /// other, and each sends only its own: `merchant_name` on the captain's card,
+  /// `captain_name` on the shop's list. Reading either one first would put the
+  /// captain's own name where the shop's belongs.
+  factory OpenObligation.fromRow(
+    Map<String, dynamic> row, {
+    required bool captainSide,
+  }) {
     DateTime? ts(Object? v) =>
         v == null ? null : DateTime.tryParse(v.toString());
-    final rawName = (row['captain_name'] ?? row['merchant_name']) as String?;
+    final rawName =
+        row[captainSide ? 'merchant_name' : 'captain_name'] as String?;
     final name = rawName?.trim();
     return OpenObligation(
       obligationId: row['obligation_id'] as String,
@@ -475,17 +483,31 @@ class DirectPaymentsApi {
   Future<List<OpenObligation>> merchantOpenObligations({String? merchantId}) =>
       _obligationList('merchant_list_open_obligations', {
         'p_merchant_id': merchantId,
-      });
+      }, captainSide: false);
 
   /// 833: the captain's own open obligations: the shop's cash and the
   /// platform's commission.
   Future<List<OpenObligation>> captainOpenObligations() =>
-      _obligationList('captain_open_obligations', const {});
+      _obligationList('captain_open_obligations', const {}, captainSide: true);
 
   /// 833: the shop grants one more hour. The server moves `due_at` and clears
   /// the captain's request stamp; the app never adds time itself.
   Future<void> grantRemittanceExtension(String obligationId) => _write(
     'merchant_grant_remittance_extension',
+    {'p_obligation_id': obligationId},
+  );
+
+  /// 749 as amended by 833: the captain asks the shop for more time. It is a
+  /// request stamp and a notification; only the shop's grant moves `due_at`.
+  Future<void> requestRemittanceExtension(String obligationId) => _write(
+    'driver_request_remittance_extension',
+    {'p_obligation_id': obligationId},
+  );
+
+  /// 833: the captain asks the shop to issue a remittance code, so that after
+  /// handing the cash over he has a way forward instead of only waiting.
+  Future<void> requestRemittanceCode(String obligationId) => _write(
+    'driver_request_remittance_code',
     {'p_obligation_id': obligationId},
   );
 
@@ -501,8 +523,9 @@ class DirectPaymentsApi {
 
   Future<List<OpenObligation>> _obligationList(
     String name,
-    Map<String, dynamic> params,
-  ) async {
+    Map<String, dynamic> params, {
+    required bool captainSide,
+  }) async {
     final raw = await _call(name, params);
     if (raw is! List) {
       // A jsonb error object from a server that predates 833 is a failure, not
@@ -510,7 +533,12 @@ class DirectPaymentsApi {
       throw const DirectPaymentException('INVALID_RESPONSE');
     }
     return raw
-        .map((e) => OpenObligation.fromRow(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => OpenObligation.fromRow(
+            Map<String, dynamic>.from(e as Map),
+            captainSide: captainSide,
+          ),
+        )
         .toList(growable: false);
   }
 

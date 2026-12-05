@@ -4604,5 +4604,12 @@
   "remitGrantHour": "Add an hour",
   "remitExtensionGranted": "One hour added",
   "remitLoadFailed": "Could not load the cash you are waiting on.",
-  "remitNotAuthorized": "You cannot see this shop's cash."
+  "remitNotAuthorized": "You cannot see this shop's cash.",
+  "remitRequestCode": "Request a code",
+  "remitRequestExtension": "Ask for more time",
+  "remitRequestSent": "Request sent to the shop",
+  "remitShopLateByMinutes": "The shop is {minutes} minutes late confirming receipt",
+  "@remitShopLateByMinutes": {"placeholders": {"minutes": {"type": "int"}}},
+  "remitComplainCaptain": "Open a complaint",
+  "remitOwedToPlatform": "Due to the platform"
 }

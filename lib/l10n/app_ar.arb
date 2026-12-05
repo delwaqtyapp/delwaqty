@@ -4354,5 +4354,11 @@
   "remitGrantHour": "مدّد ساعة",
   "remitExtensionGranted": "اتمدد ساعة",
   "remitLoadFailed": "مش قادرين نجيب الكاش المستحق دلوقتي",
-  "remitNotAuthorized": "مش مسموح تشوف كاش المحل ده"
+  "remitNotAuthorized": "مش مسموح تشوف كاش المحل ده",
+  "remitRequestCode": "طلب كود",
+  "remitRequestExtension": "طلب تمديد",
+  "remitRequestSent": "الطلب اتبعت للمحل",
+  "remitShopLateByMinutes": "المحل متأخر {minutes} دقيقة في تأكيد الاستلام",
+  "remitComplainCaptain": "فتح شكوى",
+  "remitOwedToPlatform": "مستحق للمنصة"
 }

@@ -2396,6 +2396,10 @@ VALUES (o,c,m1,NULL,'ready','pending','cash',50,15,65),
 -- rows already held and add nothing - the section would then be measuring the
 -- INSERT trigger rather than driver_accept_batch. Unassigned, the accept is
 -- what reserves, which is what this section claims to test.
+-- THE RULE, for whoever writes the next batch test: a fixture that INSERTs an
+-- order with driver_id already set is exercising the INSERT arm of
+-- _trg_order_driver_insurance_reserve, not the accept. Insert it unassigned if
+-- the accept is what you mean to measure.
 -- Known state: 200 of AVAILABLE cover on d1. Earlier sections spend cover, and
 -- CHECK (reserved <= balance) means the top-up has to sit on top of whatever is
 -- still reserved. Every assertion in this section is relative to v_avail.

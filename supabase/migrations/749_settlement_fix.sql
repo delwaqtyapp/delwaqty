@@ -1399,6 +1399,11 @@ BEGIN
        WHERE order_id = p_order;
     END IF;
   END IF;
+  -- reserved moves only by the amount of a held row, so it can never exceed
+  -- what the held rows actually hold - unless something writes reserved
+  -- directly. Nothing in production does. A test that resets reserved while
+  -- rows stay held is the one way to break that invariant, and it is how three
+  -- fixture sections came to assert against money that was not there.
   UPDATE public.driver_insurance_accounts SET reserved = reserved + round(p_amount, 2), updated_at = now()
    WHERE driver_id = p_driver;
   INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
@@ -4257,7 +4262,28 @@ BEGIN
   --       unless the merchant explicitly accepted the shortfall for that batch
   --       (an INSERT warns instead - see the header above this function);
   --   (b) it fired only on UPDATE OF driver_id, so an order INSERTed already
-  --       assigned never reserved at all: it now fires on INSERT too;
+  --       assigned never reserved at all: it now fires on INSERT too.
+  --       READ THIS BEFORE BUILDING ON THE INSERT ARM (traced 2026-12-05):
+  --       no production writer inserts an order with driver_id set. Every live
+  --       create path - create_order and its redefinitions, the 523 admin path,
+  --       the 526 auto-accept path - inserts without driver_id, orders has no
+  --       client INSERT policy, and every assignment is an UPDATE after the row
+  --       exists (the accept RPCs, sync_linked_delivery_order, admin assign).
+  --       The INSERT arm is therefore reachable today only from manual or admin
+  --       SQL, and from tests. It is kept as a guard rather than deleted
+  --       (owner decision, 2026-12-05): an admin path that creates an order for
+  --       a customer with the captain already chosen is a real thing this
+  --       platform will want, and this arm is the only thing that would
+  --       reserve for it.
+  --       A future writer that sets driver_id at INSERT needs no change here:
+  --       the reserve happens in this arm. A later accept cannot double it -
+  --       the reservation is keyed UNIQUE(order_id) and _driver_insurance_reserve
+  --       returns early on an existing held row for the same captain.
+  --       The trap this creates for tests: a fixture that INSERTs an order with
+  --       driver_id set is exercising THIS arm, not driver_accept_batch. Three
+  --       sections of 749_settlement_fix_test.sql read the arm's reservation as
+  --       if it were the accept's, and one of them reported a plausible number
+  --       that measured the wrong function entirely; see the 4q section there.
   --   (c) nothing released the previous captain's hold, so a reassigned order
   --       kept the first captain's insurance held forever while the second
   --       captain was covered for nothing: the old hold is released first.

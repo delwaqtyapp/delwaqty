@@ -531,7 +531,10 @@ AS $function$
 DECLARE
   v_uid uuid := auth.uid();
 BEGIN
-  IF v_uid IS NULL OR NOT public.is_merchant_owner(p_merchant_id) THEN
+  -- 589 rewrote this setter to the owner-only helper because it writes stock
+  -- as the merchant; a scoped admin must not. Keep that helper here: this
+  -- redefinition must not hand the capability back.
+  IF v_uid IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
   IF p_level IS NOT NULL AND (p_level < 0 OR p_level > 1000000) THEN

@@ -109,6 +109,37 @@ namespace Delwaqty.Pos.Wpf
                 // the next launch.
                 if (shop == null && shopError == null && resolution != null && resolution.NoShop)
                 {
+                    // A shop this PC already created for this account is only being
+                    // asked for again because resolve_my_merchant cannot see it (it
+                    // answers nothing for a provider-role account with no approved
+                    // provider_business_profiles link). Read it back instead of
+                    // prompting: the profile RPC authorizes the caller, so a stale id
+                    // resolves to nothing and the prompt still happens.
+                    var remembered = accounts.RememberedCreatedShop();
+                    if (remembered != null)
+                    {
+                        var back = RunBlocking(accounts.LoadShopProfileAsync(remembered), 10);
+                        if (back != null && back.Resolved)
+                        {
+                            shop = back.Shop;
+                        }
+                        else if (back != null && (back.Error == null || back.Error == "PROFILE_NOT_READABLE"))
+                        {
+                            // The server answered and this account cannot have that
+                            // shop any more: the hint is dead, stop carrying it.
+                            accounts.ForgetCreatedShop();
+                        }
+                        else
+                        {
+                            // No answer at all (offline, timeout, refusal). The shop may
+                            // well exist, so do NOT ask for its name here: naming it
+                            // again would create a second one. Open unlinked and say so.
+                            shopError = back == null ? "انتهت مهلة قراءة بيانات المتجر" : back.Error;
+                        }
+                    }
+                }
+                if (shop == null && shopError == null && resolution != null && resolution.NoShop)
+                {
                     var createShop = new CreateShopWindow(accounts);
                     if (createShop.ShowDialog() == true)
                     {
@@ -123,6 +154,7 @@ namespace Delwaqty.Pos.Wpf
                         {
                             shop = again.Shop;
                             shopError = again.Error;
+                            if (shop != null) accounts.RememberCreatedShop(shop.Id);
                         }
                     }
                 }

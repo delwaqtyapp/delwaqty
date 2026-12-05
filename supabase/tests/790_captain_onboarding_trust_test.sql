@@ -262,8 +262,14 @@ BEGIN
  UPDATE public.drivers SET identity_suspension_offers_on=accepts_deliveries, identity_suspended_at=now(), accepts_deliveries=false WHERE id=x;
  PERFORM set_config('request.jwt.claim.sub',ux::text,true);
  PERFORM set_config('role','authenticated',true);
- BEGIN a:=public.update_driver_capabilities(x,ARRAY['food'],true,15,20); RAISE EXCEPTION 'suspended captain switched offers on';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM='suspended captain switched offers on' THEN RAISE; END IF; END;
+ BEGIN
+  a:=public.update_driver_capabilities(x,ARRAY['food'],true,15,20);
+  RAISE EXCEPTION 'suspended captain switched offers on';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM='suspended captain switched offers on' THEN RAISE; END IF;
+  ASSERT SQLERRM='IDENTITY_DOCUMENT_REQUIRED','10b: the suspension guard is what refused it: '||SQLERRM;
+ END;
+ ASSERT (SELECT NOT accepts_deliveries AND identity_suspended_at IS NOT NULL FROM public.drivers WHERE id=x),'10b: offers still off before approval';
  PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
  a:=public.review_driver_application(x,true,NULL);
  ASSERT a->>'success'='true','10f: re-approval: '||a::text;

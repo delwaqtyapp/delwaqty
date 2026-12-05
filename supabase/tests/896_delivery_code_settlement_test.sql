@@ -23,18 +23,17 @@ BEGIN
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (dr, du, '896 Driver', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);
   INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,
-                            subtotal,delivery_fee,total_amount,cash_collected_at,delivery_code)
-    VALUES (o1,c,m1,'896 Fixture',dr,'delivered','pending','cash',100,20,120, now(), '123456'),
-           (o2,c,m1,'896 Fixture',dr,'delivered','pending','cash',100,20,120, now(), '654321'),
-           (o3,c,m1,'896 Fixture',dr,'delivered','pending','cash',100,20,120, now(), '111222');
-  -- amount is NOT NULL on the real table; the fixture states the goods total the
-  -- handoff is for, which is what the obligation carries.
-  INSERT INTO public.direct_handoffs(order_id, merchant_id, driver_id, amount, state)
-    VALUES (o1, m1, dr, 100, 'pending'), (o2, m1, dr, 100, 'pending'), (o3, m1, dr, 100, 'pending');
-  INSERT INTO public.driver_obligations(driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at)
-    VALUES (dr, NULL, o1, m1, 'goods', 100, 'EGP', 'merchant', now() + interval '2 hours'),
-           (dr, NULL, o2, m1, 'goods', 100, 'EGP', 'merchant', now() + interval '2 hours'),
-           (dr, NULL, o3, m1, 'goods', 100, 'EGP', 'merchant', now() + interval '2 hours');
+                            subtotal,delivery_fee,total_amount,delivery_code)
+    VALUES (o1,c,m1,'896 Fixture',dr,'delivering','pending','cash',100,20,120,'123456'),
+           (o2,c,m1,'896 Fixture',dr,'delivering','pending','cash',100,20,120,'654321'),
+           (o3,c,m1,'896 Fixture',dr,'delivering','pending','cash',100,20,120,'111222');
+  -- The real delivery path writes the delivery-time rows and the goods
+  -- obligation, and the producer 894 adds turns that obligation into the handoff
+  -- row both sides confirm. A fixture that hand-writes either row tests its own
+  -- insert, not the code. 708 withholds a cash order's settlement until the
+  -- collection stamp, so the stamp follows the transition, as in the app.
+  UPDATE public.orders SET status = 'delivered' WHERE id IN (o1, o2, o3);
+  UPDATE public.orders SET cash_collected_at = now() WHERE id IN (o1, o2, o3);
 
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
 
@@ -90,12 +89,12 @@ BEGIN
   END LOOP;
   SELECT status INTO st FROM public.driver_obligations WHERE order_id = o3 AND kind = 'goods';
   ASSERT st = 'open', '896: four wrong attempts settled the order';
-  -- The delivery-time captain row exists from the moment the order was
-  -- delivered, so "nothing was posted" means the settlement leg did not run:
-  -- no merchant row, and the obligation still open above.
-  ASSERT NOT EXISTS (SELECT 1 FROM public.platform_commissions
-                      WHERE reference_id = o3 AND reference_type = 'order'),
-    '896: a wrong attempt settled the merchant leg';
+  -- The delivery transition wrote the merchant row as 'computed', so "nothing
+  -- was settled" means the settlement leg did not run: the merchant row is
+  -- still computed, and the obligation is still open above.
+  SELECT status INTO st FROM public.platform_commissions
+   WHERE reference_id = o3 AND reference_type = 'order';
+  ASSERT st = 'computed', '896: a wrong attempt settled the merchant leg: ' || COALESCE(st,'<no row>');
 
   r := public.captain_confirm_delivery_code(o3, '000000');
   ASSERT (r->>'code') = 'LOCKED', '896: the fifth wrong attempt did not lock: ' || r::text;

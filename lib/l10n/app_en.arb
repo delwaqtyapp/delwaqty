@@ -4581,5 +4581,10 @@
   "storeShareCopied": "Link copied",
   "acceptDeliveries": "Accept deliveries",
   "acceptingDeliveries": "You accept new deliveries",
-  "notAcceptingDeliveries": "You don't accept new deliveries"
+  "notAcceptingDeliveries": "You don't accept new deliveries",
+  "cancelOrderReason": "Cancellation reason",
+  "cancelOrderReasonHint": "e.g. we ran out of this item",
+  "cancelOrderReasonRequired": "Enter a reason first",
+  "cancelOrderCaptainAssigned": "A captain already accepted this order, so it can't be cancelled here. Contact support.",
+  "cancelOrderUseReject": "This order is still waiting for you. Use Reject instead."
 }

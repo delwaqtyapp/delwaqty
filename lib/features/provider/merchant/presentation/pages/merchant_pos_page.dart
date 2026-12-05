@@ -437,12 +437,14 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         'name': name,
         'description': '',
         'price': double.parse(priceText),
-        'category': '',
+        // 785: the catalogue RPC validates the row, so the quick-add sends a
+        // real category (the POS screen has no category field) and never
+        // sends is_featured, which is admin-only (418).
+        'category': kQuickAddProductCategory,
         'image_url': '',
         'barcode': barcode,
         'stock_quantity': int.tryParse(stockText) ?? 0,
         'is_available': true,
-        'is_featured': false,
       });
       if (!mounted) return;
       ref.invalidate(merchantProductsProvider);
@@ -455,7 +457,8 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       // Lost a race with another till that created the same barcode first:
       // the unique index rejected the insert, so just add theirs.
       final msg = e.toString();
-      if (msg.contains('products_merchant_barcode_uq') ||
+      if (msg.contains('BARCODE_DUPLICATE') ||
+          msg.contains('products_merchant_barcode_uq') ||
           msg.contains('duplicate key')) {
         final merchantId = await ref.read(providerMerchantIdProvider.future);
         if (!mounted) return;

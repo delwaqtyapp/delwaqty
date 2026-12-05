@@ -63,3 +63,10 @@ List<Map<String, dynamic>> filterProductsForPos(
     return haystack.contains(q);
   }).toList();
 }
+
+/// The category the till assigns to a product the cashier creates on the
+/// spot (migration 785). The quick-add dialog has no category field and the
+/// catalogue RPC now rejects a blank one. This is stored data, not UI copy,
+/// so it is deliberately NOT localized: two cashiers on different device
+/// locales must not split one shop's catalogue into two categories.
+const String kQuickAddProductCategory = 'عام';

@@ -46,6 +46,15 @@ class MerchantDashboardRepositoryImpl implements MerchantDashboardRepository {
   }
 
   @override
+  Future<void> cancelOrder(String orderId, String reason) async {
+    try {
+      await _dataSource.cancelOrder(orderId, reason);
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> getMerchantProducts(
     String merchantId,
   ) async {

@@ -116,8 +116,10 @@ CREATE TABLE public.pos_return_flags (
 );
 
 -- 565 regression: every pos_* foreign key needs a covering, non-partial index.
--- The partial unique index above does not count for undoes_return_id, and the two
--- flag columns and created_by had none, so the pgTAP job refused the migration.
+-- TRAP, one line: pos_returns_one_undo is PARTIAL (WHERE undoes_return_id IS NOT
+-- NULL), so it does NOT satisfy the foreign-key index requirement - do not drop
+-- pos_returns_undoes because "there is already an index on that column".
+-- created_by, pos_return_lines.return_id and both pos_return_flags columns had none.
 CREATE INDEX pos_returns_created_by ON public.pos_returns (created_by);
 CREATE INDEX pos_returns_undoes ON public.pos_returns (undoes_return_id);
 CREATE INDEX pos_return_lines_return ON public.pos_return_lines (return_id);

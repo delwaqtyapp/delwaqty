@@ -742,6 +742,12 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.upsert_driver_document(r,'identity',newp,'new.jpg',1,NULL);
  PERFORM set_config('role','none',true);
+ -- The replacement is recorded and then its file is not there: the row is
+ -- pointed at a path nothing was ever uploaded to. That is the state this used
+ -- to reach by deleting the object, and building it needs no privilege and
+ -- deletes nothing.
+ UPDATE public.driver_documents SET file_url='driver_identity/'||r::text||'/never-uploaded.jpg'
+  WHERE driver_id=r AND doc_type='identity' AND file_url=newp;
  ASSERT public._driver_wr_id_rejected_790(r,wrp),'15h: the rejection survives the replacement';
  ASSERT NOT public._driver_identity_on_file(r),'15h: the rejected photo cannot come back through the fallback';
  -- 15j. a rejected driver-documents reference cannot come back at the same key
@@ -766,11 +772,8 @@ BEGIN
  ASSERT (SELECT status='rejected' FROM public.driver_documents WHERE driver_id=r AND doc_type='identity' AND file_url=rp),'15j: the rejected reference is still rejected';
  ASSERT NOT public._driver_identity_on_file(r),'15j: grace still counts the ID as missing';
  -- 15i. the view never shows a photo reference that does not exist.
- -- The row is pointed at a path nothing was ever uploaded to: the reference
- -- dangles by construction, which is the state this used to reach by deleting
- -- the file. Building it needs no privilege and deletes nothing.
- UPDATE public.driver_documents SET file_url='driver_identity/'||r::text||'/never-uploaded.jpg'
-  WHERE driver_id=r AND doc_type='identity' AND file_url=newp;
+ -- The dangling reference was built in 15h, by never uploading rather than by
+ -- deleting, so nothing here removes a file.
  PERFORM set_config('request.jwt.claim.sub',uo::text,true);
  PERFORM set_config('role','authenticated',true);
  v:=public.admin_driver_application_view(r);

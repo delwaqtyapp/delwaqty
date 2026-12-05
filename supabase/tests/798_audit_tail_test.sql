@@ -1,0 +1,118 @@
+-- Run after migration 798. Everything is rolled back.
+-- Findings 2, 4, 5, 6, 7 of the 2026-12-05 audit, tested as exploits.
+BEGIN;
+
+CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('request.jwt.claims',
+    CASE WHEN u IS NULL THEN '' ELSE json_build_object('sub',u,'role','authenticated')::text END, true);
+  PERFORM set_config('request.jwt.claim.sub', coalesce(u::text,''), true);
+END $f$;
+
+DO $$
+DECLARE
+  v_cust  uuid := '3c3fefe2-dc29-4468-824a-32d506ed407a';
+  v_drv   uuid := '56d30ef7-2d1d-423b-86d3-beee7a737061';
+  v_admin uuid := '0775ddc0-3544-4c6c-9044-ccea8516b096';
+  v_owner uuid := '8a23b719-a923-4a18-bd6e-04972097fb4b';
+  v_pol   text;
+  v_role  text;
+  v_n     bigint;
+  v_ts    timestamptz;
+BEGIN
+  -- T0 the policy carries the constraint
+  SELECT with_check INTO v_pol FROM pg_policies
+   WHERE schemaname='public' AND tablename='topup_requests' AND policyname='topup_owner_insert';
+  ASSERT v_pol LIKE '%pending%' AND v_pol LIKE '%reviewed_by%' AND v_pol LIKE '%receiver_wallet_snapshot%',
+    format('798 FAIL: topup_owner_insert not constrained: %s', v_pol);
+
+  -- T1 a forged approved top-up is refused (finding 2)
+  PERFORM pg_temp.as_user(v_cust);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    INSERT INTO public.topup_requests(account_id, amount, status, reviewed_by, reviewed_at, receiver_wallet_snapshot, payment_method)
+    VALUES (v_cust, 12345, 'approved', v_cust, now(), '{"wallet":"attacker"}'::jsonb, 'instapay');
+    RAISE EXCEPTION '798 FAIL: a client could still insert an approved top-up';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  -- T2 a pending request with a forged receiver is refused too
+  BEGIN
+    INSERT INTO public.topup_requests(account_id, amount, status, receiver_wallet_snapshot, payment_method)
+    VALUES (v_cust, 50, 'pending', '{"wallet":"attacker"}'::jsonb, 'instapay');
+    RAISE EXCEPTION '798 FAIL: a client could still forge receiver_wallet_snapshot';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  -- T3 a plain pending request is still allowed
+  INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
+  VALUES (v_cust, 50, 'pending', 'instapay');
+  EXECUTE 'RESET ROLE';
+
+  -- T4 a driver can no longer move their own settlement marker or status
+  -- (finding 4), while ordinary profile fields still update
+  PERFORM pg_temp.as_user(v_drv);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    UPDATE public.drivers SET settlement_suspended_until = now() + interval '365 days'
+     WHERE user_id = v_drv;
+    RAISE EXCEPTION '798 FAIL: a driver could still set settlement_suspended_until';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '798 FAIL%' THEN RAISE; END IF;
+  END;
+  SELECT settlement_suspended_until INTO v_ts FROM public.drivers WHERE user_id = v_drv;
+  ASSERT v_ts IS NULL, '798 FAIL: settlement_suspended_until was written by the driver';
+  BEGIN
+    UPDATE public.drivers SET status = 'active' WHERE user_id = v_drv;
+    RAISE EXCEPTION '798 FAIL: a driver could still set status';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '798 FAIL%' THEN RAISE; END IF;
+  END;
+  UPDATE public.drivers SET full_name = full_name WHERE user_id = v_drv;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  ASSERT v_n = 1, format('798 FAIL: ordinary driver profile update blocked (rows %s)', v_n);
+  EXECUTE 'RESET ROLE';
+  ASSERT (SELECT pg_get_functiondef(p.oid) FROM pg_proc p WHERE p.oid='public.drivers_guard_sensitive_fields()'::regprocedure)
+         LIKE '%settlement_suspended_until%', '798 FAIL: guard body lacks settlement_suspended_until';
+
+  -- T5 get_user_role is self-or-admin (finding 5)
+  PERFORM pg_temp.as_user(v_cust);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    PERFORM public.get_user_role(v_owner);
+    RAISE EXCEPTION '798 FAIL: a customer could read another user''s role';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '798 FAIL%' THEN RAISE; END IF;
+  END;
+  SELECT public.get_user_role(v_cust) INTO v_role;
+  ASSERT v_role IS NOT NULL AND v_role <> 'admin', format('798 FAIL: self role lookup returned %s', v_role);
+  EXECUTE 'RESET ROLE';
+  PERFORM pg_temp.as_user(v_admin);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  SELECT public.get_user_role(v_cust) INTO v_role;
+  ASSERT v_role IS NOT NULL, '798 FAIL: an admin could not read another user''s role';
+  EXECUTE 'RESET ROLE';
+
+  -- T6 the badge helper is not anonymous, and the public view still works (6)
+  ASSERT NOT has_function_privilege('anon', 'public._user_verified_badge(uuid)', 'EXECUTE'),
+    '798 FAIL: anon still holds EXECUTE on _user_verified_badge';
+  ASSERT has_function_privilege('authenticated', 'public._user_verified_badge(uuid)', 'EXECUTE'),
+    '798 FAIL: authenticated lost EXECUTE on _user_verified_badge';
+  PERFORM pg_temp.as_user(NULL);
+  EXECUTE 'SET LOCAL ROLE anon';
+  BEGIN
+    PERFORM public._user_verified_badge(v_owner);
+    RAISE EXCEPTION '798 FAIL: anon could still call _user_verified_badge';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '798 FAIL%' THEN RAISE; END IF;
+  END;
+  PERFORM count(*) FROM public.service_providers_with_effective_pricing;
+  EXECUTE 'RESET ROLE';
+  ASSERT NOT has_function_privilege('anon', 'public._sync_product_image_url()', 'EXECUTE'),
+    '798 FAIL: anon still holds EXECUTE on _sync_product_image_url';
+  ASSERT NOT has_function_privilege('authenticated', 'public._sync_product_image_url()', 'EXECUTE'),
+    '798 FAIL: authenticated still holds EXECUTE on _sync_product_image_url';
+  ASSERT (SELECT count(*) FROM pg_trigger WHERE tgrelid='public.products'::regclass
+          AND tgfoid='public._sync_product_image_url()'::regprocedure AND tgenabled <> 'D') = 1,
+    '798 FAIL: the product image trigger is gone or disabled';
+END $$;
+
+ROLLBACK;

@@ -1,14 +1,14 @@
--- Rollback for 680: request_withdrawal goes back to the pinned live
+-- Rollback for 762: request_withdrawal goes back to the pinned live
 -- pre-image (423 body, 4 args) and withdrawal_requests loses the
 -- payment_details column.
 --
 -- WARNING: after this rollback a withdrawal request carries no payment
 -- data again (R4-CAP-07 returns): even an approved withdrawal has nowhere
 -- a number to send the money to. Existing payment_details values are
--- DROPPED with the column. That is the pre-680 behaviour, restored
+-- DROPPED with the column. That is the pre-762 behaviour, restored
 -- deliberately.
 --
--- Both directions are pinned: the body being replaced must be the 680
+-- Both directions are pinned: the body being replaced must be the 762
 -- body, and the restored body must hash back to the live pre-image md5
 -- 03084368fdb54b0b454b2fc3a39187d8 (length 3861). Run as the migration
 -- owner (postgres). No top-level BEGIN/COMMIT.
@@ -17,7 +17,7 @@ DO $rollback$
 DECLARE
   v_oid oid := 'public.request_withdrawal(uuid,double precision,text,text,text)'::regprocedure;
   v_src text;
-  c_680_md5 constant text := '5201bcb4fed5b6e1df897066411db0fc';
+  c_762_md5 constant text := '5201bcb4fed5b6e1df897066411db0fc';
   c_pre_md5 constant text := '03084368fdb54b0b454b2fc3a39187d8';
   v_old text := $fn$CREATE FUNCTION public.request_withdrawal(p_driver_id uuid, p_amount double precision, p_method text DEFAULT 'bank'::text, p_idempotency_key text DEFAULT NULL::text)
  RETURNS jsonb
@@ -112,14 +112,14 @@ $body$;
 $fn$;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid;
-  IF md5(v_src) <> c_680_md5 THEN
-    RAISE EXCEPTION '680 rollback aborted: live body is not the 680 body';
+  IF md5(v_src) <> c_762_md5 THEN
+    RAISE EXCEPTION '762 rollback aborted: live body is not the 762 body';
   END IF;
   DROP FUNCTION public.request_withdrawal(uuid, double precision, text, text, text);
   EXECUTE v_old;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.request_withdrawal(uuid,double precision,text,text)'::regprocedure;
   IF md5(v_src) <> c_pre_md5 THEN
-    RAISE EXCEPTION '680 rollback aborted: restored body does not match the pre-image';
+    RAISE EXCEPTION '762 rollback aborted: restored body does not match the pre-image';
   END IF;
   ALTER TABLE public.withdrawal_requests DROP COLUMN payment_details;
 END

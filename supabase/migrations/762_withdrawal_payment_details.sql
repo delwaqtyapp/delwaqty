@@ -1,4 +1,4 @@
--- 680 (R4-CAP-07): a withdrawal request can finally be paid — it now
+-- 762 (R4-CAP-07): a withdrawal request can finally be paid — it now
 -- carries the payment data.
 --
 -- Live hole, proven on prod 2026-12-04 (Round 4, captain team): the
@@ -29,17 +29,17 @@
 --
 -- No top-level BEGIN/COMMIT: the applier owns the transaction.
 -- Apply order: after 679. Rollback:
--- supabase/rollback/680_withdrawal_payment_details_rollback.sql.
+-- supabase/rollback/762_withdrawal_payment_details_rollback.sql.
 
-DO $pre680$
+DO $pre762$
 BEGIN
   IF md5((SELECT prosrc FROM pg_proc
           WHERE oid = 'public.request_withdrawal(uuid,double precision,text,text)'::regprocedure))
      <> '03084368fdb54b0b454b2fc3a39187d8' THEN
-    RAISE EXCEPTION '680 aborted: request_withdrawal pre-image md5 mismatch - re-pin from prod';
+    RAISE EXCEPTION '762 aborted: request_withdrawal pre-image md5 mismatch - re-pin from prod';
   END IF;
 END
-$pre680$;
+$pre762$;
 
 ALTER TABLE public.withdrawal_requests ADD COLUMN payment_details text;
 
@@ -87,7 +87,7 @@ BEGIN
   END IF;
   v_req_amount := round(p_amount::numeric, 2);
 
-  -- 680: payment details are the missing half of a payable withdrawal
+  -- 762: payment details are the missing half of a payable withdrawal
   -- (R4-CAP-07). The RPC stays permissive — old clients may still omit
   -- them — but anything supplied is trimmed and length-capped before it
   -- is stored. The new captain dialog requires details client-side.

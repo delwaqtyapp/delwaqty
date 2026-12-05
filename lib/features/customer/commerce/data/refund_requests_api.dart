@@ -102,14 +102,23 @@ class RefundRequestsApi {
         .toList();
   }
 
+  /// [bearer] is who carries the refund: 'platform' or 'merchant'. 793
+  /// refuses an approval without one, and the parameter is only sent when it
+  /// is set, so a rejection still works against a database without 793.
   Future<void> adminReview({
     required String requestId,
     required bool approve,
     String? note,
+    String? bearer,
   }) async {
     final res = await _client.rpc(
       'admin_review_refund',
-      params: {'p_request_id': requestId, 'p_approve': approve, 'p_note': note},
+      params: {
+        'p_request_id': requestId,
+        'p_approve': approve,
+        'p_note': note,
+        if (bearer != null) 'p_bearer': bearer,
+      },
     );
     unwrapRefundResult(res);
   }

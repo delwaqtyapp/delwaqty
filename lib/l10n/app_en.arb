@@ -3448,6 +3448,8 @@
   "adminRefundRequests": "Refund requests",
   "adminRefundNone": "No pending refund requests",
   "adminRefundApproveBody": "Credit this amount to the customer's wallet:",
+  "adminRefundBearerTitle": "Who bears this refund?",
+  "adminRefundBearerBody": "The customer is credited from the wallet either way. Choose who carries it.",
   "adminRefundRejectHint": "Reason shown to the customer",
   "adminRefundNoteRequired": "A reason is required to reject",
   "adminRefundApproved": "Refund approved and credited",

@@ -9224,6 +9224,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminRefundApproveBody => 'إضافة هذا المبلغ إلى محفظة العميل:';
 
   @override
+  String get adminRefundBearerTitle => 'مين هيتحمّل الاسترداد ده؟';
+
+  @override
+  String get adminRefundBearerBody =>
+      'محفظة العميل هتتضاف في الحالتين. اختار مين هيتحمّل المبلغ.';
+
+  @override
   String get adminRefundRejectHint => 'السبب الذي سيراه العميل';
 
   @override

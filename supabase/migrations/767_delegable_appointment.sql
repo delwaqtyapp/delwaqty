@@ -93,8 +93,13 @@ BEGIN
   END IF;
 
   -- ------------------------------------------------------- delegate branch --
+  -- A caller who is neither the owner nor an active admin gets exactly the
+  -- denial every other admin mutator gives them ('forbidden: owner only'),
+  -- which is the contract admin_lockdown_534_regression.sql pins for all of
+  -- them. Saying anything more specific here would tell an inactive or
+  -- restricted account how close it came, and 534 rightly refuses it.
   IF NOT public._is_active_admin_uid(v_actor) THEN
-    RAISE EXCEPTION 'forbidden: an active admin is required' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'forbidden: owner only' USING ERRCODE = '42501';
   END IF;
   IF p_member_id = v_actor THEN
     RAISE EXCEPTION 'forbidden: you cannot appoint yourself' USING ERRCODE = '42501';

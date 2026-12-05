@@ -80,6 +80,43 @@ BEGIN
  UPDATE public.drivers SET phone='01033334444' WHERE id=d;
  PERFORM set_config('role','none',true);
  ASSERT (SELECT offers_hold_at IS NULL AND accepts_deliveries FROM public.drivers WHERE id=d),'phone released the hold';
+ -- 5b. 790 ID swap and 791 hold cannot fight: swap, re-approve, offers return
+ UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='identity';
+ p:='driver_identity/'||d::text||'/swap1.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ UPDATE public.driver_documents SET file_url=p WHERE driver_id=d AND doc_type='identity';
+ ASSERT (SELECT NOT is_verified AND accepts_deliveries AND offers_hold_at IS NULL FROM public.drivers WHERE id=d),'ID swap: unverified, offers flag untouched, no hold';
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(d,true,'29001011234500',NULL);
+ ASSERT a->>'success'='true','swap: identity re-approved: '||a::text;
+ a:=public.review_driver_application(d,true,NULL);
+ ASSERT a->>'success'='true','swap: re-approved: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT is_verified AND accepts_deliveries AND offers_hold_at IS NULL AND identity_suspended_at IS NULL AND rereview_required_at IS NULL FROM public.drivers WHERE id=d),'swap then re-approve: eligible for offers again';
+ -- same, with a phone hold open at the same time
+ ALTER TABLE public.drivers DISABLE TRIGGER drivers_duplicate_guard_790;
+ UPDATE public.drivers SET phone=NULL WHERE id=d;
+ ALTER TABLE public.drivers ENABLE TRIGGER drivers_duplicate_guard_790;
+ n:=public.enforce_driver_holds_791();
+ ASSERT (SELECT offers_hold_reason='phone' FROM public.drivers WHERE id=d),'hold taken';
+ p:='driver_identity/'||d::text||'/swap2.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='identity';
+ UPDATE public.driver_documents SET file_url=p WHERE driver_id=d AND doc_type='identity';
+ ASSERT (SELECT NOT is_verified AND offers_hold_at IS NOT NULL FROM public.drivers WHERE id=d),'swap while held: unverified and still held';
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(d,true,'29001011234500',NULL);
+ a:=public.review_driver_application(d,true,NULL);
+ ASSERT a->>'reason'='PHONE_REQUIRED','re-approval waits for the phone: '||a::text;
+ PERFORM set_config('role','none',true);
+ UPDATE public.drivers SET phone='01033335555' WHERE id=d;
+ ASSERT (SELECT offers_hold_at IS NULL AND accepts_deliveries AND NOT is_verified FROM public.drivers WHERE id=d),'phone clears the hold, still unverified';
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.review_driver_application(d,true,NULL);
+ ASSERT a->>'success'='true','re-approved after phone: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT is_verified AND accepts_deliveries AND offers_hold_at IS NULL AND identity_suspended_at IS NULL FROM public.drivers WHERE id=d),'both paths cleared: offers return';
  -- 6. shared plates are flagged, never blocked
  PERFORM set_config('request.jwt.claim.sub',u2::text,true);
  PERFORM set_config('role','authenticated',true);

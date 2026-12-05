@@ -92,6 +92,9 @@ jobs:
         run: |
           python3 tool/check_rollback_sql.py --self-test
           python3 tool/check_rollback_sql.py
+          # Parsing is not completeness: 749's rollback parsed fine and still
+          # left a cron job and a trigger pointing at dropped functions.
+          python3 tool/check_rollback_coverage.py
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -329,7 +332,8 @@ jobs:
           -f supabase/tests/681_chat_support_reopen_guard_test.sql
           -f supabase/tests/704_product_selling_units_test.sql
           -f supabase/tests/744_admin_appointment_grants_test.sql
-          -f supabase/tests/757_products_pin_repin_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
+          -f supabase/tests/757_products_pin_repin_test.sql
+          -f supabase/tests/784_topup_queue_and_expiry_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"
         run: |

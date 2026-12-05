@@ -33,6 +33,15 @@ insert into zz448 select gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid();
 grant select on table zz448 to authenticated, anon;
 
+-- Fixture rule, learned the hard way on another file: in the real schema,
+-- inserting into auth.users fires handle_new_user(), which has already created
+-- the public.users row as a customer. A fixture that then inserts a privileged
+-- user hits ON CONFLICT and the row silently stays a customer, and the test
+-- fails looking like a permissions bug. Set role after the insert, and set
+-- region_id after it too, or the user runs as a customer with no region.
+-- The four users in this file are all customers by design, so the trap does not
+-- bite here; anything that ever needs a privileged user must set the role in the
+-- update below, not in the insert.
 insert into auth.users(id, email)
 select u, 'zz448.' || n || '@example.invalid'
 from (values ((select owner from zz448), 'owner'),

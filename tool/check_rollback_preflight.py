@@ -22,9 +22,19 @@ by anything else in CI, because CI applies migrations and never runs rollbacks.
      it unchecked and unrestored. Migration 803's rollback shipped in exactly
      this state.
 
-Both checks run over every rollback blob in every ref, not over one checkout:
-a master-only scan misses rollbacks that live only on branches, which is how 803
-stayed invisible while it was broken.
+Both checks run over the current tree of every ref, not over one checkout and not
+over history. A master-only scan misses rollbacks that live only on branches,
+which is how 803 stayed invisible while it was broken.
+
+The scan is per-ref tip (`git ls-tree -r <ref>`), not `git rev-list --all
+--objects`. The first version of this tool scanned every blob reachable from any
+ref, which includes every superseded version of every file: it reported rollbacks
+that had already been fixed at the tip, and every branch that fixed one in a later
+commit added another historical blob the baseline had never seen. The question is
+not whether a broken rollback has ever existed - it has, and those are fixed - but
+whether one sits in a tree a branch would actually merge. A file broken at one
+branch's tip is still reported, on that branch; a file broken and later fixed on
+the same branch clears itself.
 
 Known offenders are listed in tool/rollback_preflight_baseline.txt. A baseline
 entry is a reminder, not a pass: the job fails only on an offender that is NOT in
@@ -67,15 +77,25 @@ def git(*args: str) -> str:
 
 
 def rollback_blobs() -> dict[str, set[str]]:
-    """blob sha -> every path that blob has ever had in any ref."""
+    """blob sha -> every path that blob occupies in the CURRENT tree of some ref.
+
+    Tips only. `git rev-list --all --objects` would also return every superseded
+    version of every file, which flags rollbacks that are already fixed at the
+    tip and grows a new "offender" for each fix commit.
+    """
     blobs: dict[str, set[str]] = {}
-    for line in git("rev-list", "--all", "--objects").splitlines():
-        parts = line.split(" ", 1)
-        if len(parts) != 2:
+    for ref in git("for-each-ref", "--format=%(refname)").splitlines():
+        ref = ref.strip()
+        if not ref:
             continue
-        sha, path = parts
-        if path.startswith(ROLLBACK_DIR) and path.endswith(".sql"):
-            blobs.setdefault(sha, set()).add(path)
+        for line in git("ls-tree", "-r", ref).splitlines():
+            meta, _, path = line.partition("\t")
+            parts = meta.split()
+            if len(parts) < 3:
+                continue
+            sha = parts[2]
+            if path.startswith(ROLLBACK_DIR) and path.endswith(".sql"):
+                blobs.setdefault(sha, set()).add(path)
     return blobs
 
 

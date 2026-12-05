@@ -172,6 +172,14 @@ SELECT cash_collected_at INTO v_ts2 FROM public.orders WHERE id=o;
 IF abs(extract(epoch FROM (v_ts - (v_ts2 + interval '2 hours')))) > 5 THEN
   RAISE EXCEPTION '§4a: due_at must be collection + 2h, due % vs collection %', v_ts, v_ts2;
 END IF;
+-- the captain must be told the same window the row carries: the body is built
+-- from v_due_hours, so a 3h message over a 2h due_at is a lie no other case catches.
+IF NOT EXISTS (SELECT 1 FROM public.notifications n
+  WHERE n.type='settlement' AND n.data->>'order_id' = o::text
+    AND n.body LIKE '%مستحق خلال 2 ساعة%') THEN
+  RAISE EXCEPTION '§4a: the settlement notification must tell the captain 2h, got %',
+    (SELECT body FROM public.notifications WHERE type='settlement' AND data->>'order_id'=o::text);
+END IF;
 IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id=o AND kind='commission') THEN
   RAISE EXCEPTION '§4e: no commission obligation row may be created';
 END IF;

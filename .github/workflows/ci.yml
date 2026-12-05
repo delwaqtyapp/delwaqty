@@ -13,6 +13,12 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.50.1'
   JAVA_VERSION: '17'
+  # A pull request compiles the ARM64 ABI only: the four APK jobs are the
+  # bulk of a run's runner minutes and a PR needs compile proof, not a
+  # shippable binary. A push to master still builds 32-bit as well
+  # (android-arm) because the development publisher ships that run's
+  # *-release-* artifacts, so a 32-bit-only break cannot reach a phone.
+  APK_TARGET_PLATFORMS: ${{ github.event_name == 'push' && 'android-arm,android-arm64' || 'android-arm64' }}
 jobs:
   # Cheap PRs: APK builds and pgTAP are expensive (~45 of ~55 min per head).
   # On a PR they run only when the diff can affect them (android/, pubspec,
@@ -394,7 +400,7 @@ jobs:
       - name: Build debug APK
         run: |
           for attempt in 1 2 3; do
-            if flutter build apk --debug --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
+            if flutter build apk --debug --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
               exit 0
             fi
             echo "Debug build attempt $attempt failed; retrying after backoff..."
@@ -411,7 +417,7 @@ jobs:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
           for attempt in 1 2 3; do
-            if flutter build apk --release --target-platform android-arm,android-arm64 --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
+            if flutter build apk --release --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
               exit 0
             fi
             echo "Release build attempt $attempt failed; retrying after backoff..."
@@ -423,14 +429,15 @@ jobs:
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         run: |
           python3 - "build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk" <<'PYEOF'
-          import sys, zipfile
+          import os, sys, zipfile
           z = zipfile.ZipFile(sys.argv[1])
           man = z.read('AndroidManifest.xml')
           so = b''.join(z.read(n) for n in z.namelist() if n.startswith('lib/') and n.endswith('libapp.so'))
           def u16(b, s): return s.encode('utf-16-le') in b or s.encode() in b
           problems = []
           names = z.namelist()
-          for need in ('lib/arm64-v8a/libapp.so', 'lib/armeabi-v7a/libapp.so', 'lib/arm64-v8a/libflutter.so', 'lib/armeabi-v7a/libflutter.so'):
+          abis = ['arm64-v8a'] if os.environ.get('APK_TARGET_PLATFORMS', '').strip() == 'android-arm64' else ['arm64-v8a', 'armeabi-v7a']
+          for need in ['lib/%s/%s' % (abi, lib) for abi in abis for lib in ('libapp.so', 'libflutter.so')]:
               if need not in names:
                   problems.append('missing ' + need)
           if any(n.startswith('lib/x86') for n in names):

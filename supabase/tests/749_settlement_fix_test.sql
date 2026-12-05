@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(42);
+SELECT plan(44);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -4474,11 +4474,162 @@ BEGIN
      OR position('_driver_withdrawable_balance' in
               pg_get_functiondef('public.admin_review_withdrawal(uuid,boolean,text)'::regprocedure)) = 0
      OR position('_driver_withdrawable_balance' in
-              pg_get_functiondef('public.get_driver_wallet_detail(uuid)'::regprocedure)) = 0 THEN
+              pg_get_functiondef('public.get_driver_wallet_detail(uuid)'::regprocedure)) = 0
+     OR position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.get_driver_performance(uuid)'::regprocedure)) = 0
+     OR position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.driver_dashboard_stats(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '4g: a reader of the balance still uses the unfiltered sum';
   END IF;
 END $do$;
 $s_withdrawn$, '4g: a captain who withdrew his non-cash balance is unaffected, and every reader uses one expression');
+
+SELECT lives_ok($s_readers$
+DO $do$
+-- ══════════ §4r — one cash trip, one card trip and one withdrawal; the three
+--   readers that return a 'balance' key and the withdrawable function must
+--   all report the same number ══════════
+-- New in the 749 review second round, and NOT yet proven locally: it runs in
+-- CI only. A red §4r is more likely to mean this case needs fixing than the
+-- migration, because the case is new and has never been executed.
+DECLARE du uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+  du2 uuid := gen_random_uuid(); d2 uuid := gen_random_uuid();
+  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
+  d1 uuid := gen_random_uuid();
+  o_cash uuid := gen_random_uuid(); o_card uuid := gen_random_uuid();
+  v_raw numeric; v_bal numeric;
+  v_wallet numeric; v_perf numeric; v_dash numeric; v jsonb;
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[du,cu,du2]) z;
+  INSERT INTO public.users(id,email,full_name,phone,role)
+  SELECT z, z::text||'@example.invalid', '749 readers ' || left(z::text,4),
+         '+2010000076' || left(z::text,1), 'customer'
+    FROM unnest(ARRAY[du,cu,du2]) z ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,du,'749 readers captain',true,true,'verified'),
+         (d2,du2,'749 readers other captain',true,true,'verified');
+
+  -- Two different fees, so a filter that drops the wrong rows cannot pass by
+  -- coincidence: 15 cash (excluded), 20 card (counted).
+  INSERT INTO public.orders(id,user_id,payment_method,status,subtotal,total_amount,delivery_fee)
+  VALUES (o_cash, cu, 'cash', 'delivered', 90, 105, 15),
+         (o_card, cu, 'card', 'delivered', 90, 110, 20);
+  INSERT INTO public.driver_earnings(driver_id, order_id, type, amount, currency, description)
+  VALUES (d1, o_cash, 'trip', 15.00, 'EGP', 'Order delivery fee 15.00'),
+         (d1, o_card, 'trip', 20.00, 'EGP', 'Order delivery fee 20.00');
+  -- A withdrawal carries no order_id. It must keep counting, or a captain
+  -- could withdraw the same balance twice.
+  INSERT INTO public.driver_earnings(driver_id, type, amount, currency, description)
+  VALUES (d1, 'withdrawal', -5.00, 'EGP', 'Withdrawal request');
+
+  SELECT COALESCE(SUM(amount), 0) INTO v_raw
+    FROM public.driver_earnings WHERE driver_id = d1;
+  IF v_raw <> 30 THEN
+    RAISE EXCEPTION '4r: fixture ledger sums to %, expected 30', v_raw;
+  END IF;
+
+  -- The helper is revoked from authenticated on purpose, so it is called as
+  -- the session role, before the actor is switched.
+  v_bal := public._driver_withdrawable_balance(d1);
+  IF v_bal <> 15 THEN
+    RAISE EXCEPTION '4r: withdrawable is %, expected 15 (20 card trip - 5 withdrawn, cash 15 excluded)', v_bal;
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.get_driver_wallet_detail(d1);
+  v_wallet := (v->>'balance')::numeric;
+  v := public.get_driver_performance(d1);
+  v_perf := (v->>'balance')::numeric;
+  v := public.driver_dashboard_stats(d1);
+  IF NOT COALESCE((v->>'success')::boolean, false) THEN
+    RAISE EXCEPTION '4r: driver_dashboard_stats refused the captain his own stats: %', v::text;
+  END IF;
+  v_dash := (v->>'balance')::numeric;
+  PERFORM set_config('role','none',true);
+
+  IF v_wallet IS DISTINCT FROM v_bal
+     OR v_perf IS DISTINCT FROM v_bal
+     OR v_dash IS DISTINCT FROM v_bal THEN
+    RAISE EXCEPTION '4r: the readers disagree — withdrawable %, wallet detail %, performance %, dashboard %',
+      v_bal, v_wallet, v_perf, v_dash;
+  END IF;
+
+  -- The dashboard is definer now, so its gate has to hold on its own: another
+  -- captain, who exists as a captain, must not read d1's stats.
+  PERFORM set_config('request.jwt.claim.sub', du2::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_dashboard_stats(d1);
+  IF COALESCE((v->>'success')::boolean, true) THEN
+    RAISE EXCEPTION '4r: another captain read the captain''s dashboard: %', v::text;
+  END IF;
+  IF (v->>'reason') IS DISTINCT FROM 'forbidden' THEN
+    RAISE EXCEPTION '4r: another captain was refused for the wrong reason: %', v::text;
+  END IF;
+
+  -- The owner account holds every permission, and that includes reading the
+  -- captain's stats, the same as the other two readers.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  v := public.driver_dashboard_stats(d1);
+  PERFORM set_config('role','none',true);
+  IF NOT COALESCE((v->>'success')::boolean, false) THEN
+    RAISE EXCEPTION '4r: the owner account was refused the captain''s dashboard: %', v::text;
+  END IF;
+  IF ((v->>'balance')::numeric) IS DISTINCT FROM v_bal THEN
+    RAISE EXCEPTION '4r: the owner sees balance %, the captain sees %', (v->>'balance'), v_bal;
+  END IF;
+END $do$;
+$s_readers$, '4r: a cash trip is out of the withdrawable balance, and the three balance readers and the withdrawable function agree');
+
+-- ══════════ §4aa — a wallet credit leaves user_id NULL, and it is still
+--   deduped by reference ══════════
+-- New in the 749 review third round, and NOT yet proven locally: it runs in
+-- CI only, like §4r. Why this is load-bearing: wallet_transactions_user_type_ref_uniq
+-- keys on (user_id, type, reference_id) with no reference_type, so it cannot
+-- tell a refund from a second credit of the same type on one order. Credits are
+-- safe today only because _wallet_credit never writes user_id (601 H4). If a
+-- later change makes it write user_id, a refund and any same-type credit on one
+-- order collide on that index. This case pins the invariant, and the second
+-- half proves the invariant costs no idempotency: the same credit twice still
+-- lands once.
+SELECT lives_ok($s_credit$
+DO $do$
+DECLARE cu2 uuid := gen_random_uuid();
+  o_probe uuid := gen_random_uuid();
+  v jsonb; v_uid uuid; v_cnt integer;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (cu2, cu2::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (cu2, cu2::text||'@example.invalid','749 credit probe','customer')
+  ON CONFLICT(id) DO NOTHING;
+
+  PERFORM set_config('delwaqty.wallet_credit_internal','on',true);
+  v := public._wallet_credit(cu2, 12.50, '749 credit probe', 'refund', o_probe);
+  PERFORM set_config('delwaqty.wallet_credit_internal','off',true);
+  IF NOT COALESCE((v->>'ok')::boolean, false) THEN
+    RAISE EXCEPTION '4aa: the credit was refused: %', v::text;
+  END IF;
+
+  SELECT count(*), max(user_id::text)::uuid INTO v_cnt, v_uid
+    FROM public.wallet_transactions
+   WHERE reference_type = 'refund' AND reference_id = o_probe;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION '4aa: the credit wrote % rows, expected 1', v_cnt;
+  END IF;
+  IF v_uid IS NOT NULL THEN
+    RAISE EXCEPTION '4aa: _wallet_credit wrote user_id %; a credit that sets user_id collides with a refund for the same order on wallet_transactions_user_type_ref_uniq', v_uid;
+  END IF;
+
+  PERFORM set_config('delwaqty.wallet_credit_internal','on',true);
+  v := public._wallet_credit(cu2, 12.50, '749 credit probe', 'refund', o_probe);
+  PERFORM set_config('delwaqty.wallet_credit_internal','off',true);
+  SELECT count(*) INTO v_cnt FROM public.wallet_transactions
+   WHERE reference_type = 'refund' AND reference_id = o_probe;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION '4aa: the same credit landed % rows, expected 1', v_cnt;
+  END IF;
+END $do$;
+$s_credit$, '4aa: a wallet credit leaves user_id NULL, and the same reference still lands once');
 
 SELECT * FROM finish();
 ROLLBACK;

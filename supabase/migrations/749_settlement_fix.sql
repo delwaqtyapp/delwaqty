@@ -4030,6 +4030,9 @@ $gross_earnings$;
 -- The trip row stays: it is the earnings record and the source for every stat.
 -- The filter is on the read side, in ONE function that every reader calls, so
 -- the correction applies to history too and the readers cannot drift apart.
+-- That includes the three functions that return a 'balance' key to the app:
+-- wallet detail, performance and dashboard stats all report the same number
+-- after this block (749 review, second round).
 --
 -- The withdrawal rows carry no order_id, so the joins are LEFT and those rows
 -- keep counting: an inner join would drop them and let a captain withdraw the
@@ -4052,8 +4055,12 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION public._driver_withdrawable_balance(uuid) FROM PUBLIC, anon, authenticated;
 
--- The three readers of that balance, each patched by anchor so a drifted body
--- fails loudly instead of quietly keeping the old sum.
+-- The readers of that balance: the two money paths (request_withdrawal,
+-- admin_review_withdrawal) and the three functions that return a 'balance'
+-- key to the app (get_driver_wallet_detail, get_driver_performance,
+-- driver_dashboard_stats). Each is patched by anchor so a drifted body fails
+-- loudly instead of quietly keeping the old sum, and after this block all
+-- three display readers report the same number.
 DO $cash_fare$
 DECLARE
   v_def text;
@@ -4074,6 +4081,42 @@ DECLARE
   v_r3 constant text := $q$  -- Ledger truth, with the cash fare left out: it is already in the
   -- captain's hand (749, _driver_withdrawable_balance), not drivers.earnings_balance.
   v_balance := public._driver_withdrawable_balance(p_driver_id);$q$;
+  -- 231 again: driver_dashboard_stats returns the same 'balance' key from the
+  -- same sum, written in its own shape, so it needs its own anchor.
+  v_a4 constant text := $q$  SELECT COALESCE(SUM(amount), 0) INTO v_balance FROM driver_earnings
+    WHERE driver_id = p_driver_id;$q$;
+  v_r4 constant text := $q$  v_balance := public._driver_withdrawable_balance(p_driver_id);$q$;
+  -- driver_dashboard_stats is the one reader that is SECURITY INVOKER, so the
+  -- helper is not callable from it: 749 revokes execute on the helper from
+  -- PUBLIC, anon and authenticated. Its two siblings are already definer.
+  -- Same posture as they have, with search_path pinned. The function's own
+  -- owner check (v_owner IS DISTINCT FROM auth.uid() -> forbidden) is what
+  -- keeps a definer body from reading another captain's ledger.
+  v_a5 constant text := $q$ RETURNS jsonb
+ LANGUAGE plpgsql
+AS $function$$q$;
+  v_r5 constant text := $q$ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$$q$;
+  -- driver_dashboard_stats also gates differently from its two siblings: it
+  -- reads the driver row and compares, instead of deciding in the read, and
+  -- it has no platform-owner bypass. One shape for all three readers.
+  v_a6 constant text := $q$  SELECT user_id INTO v_owner FROM drivers WHERE id = p_driver_id;
+  IF v_owner IS DISTINCT FROM auth.uid() THEN
+    RETURN jsonb_build_object('success', false, 'reason', 'forbidden');
+  END IF;$q$;
+  v_r6 constant text := $q$  -- 749: the same gate as get_driver_wallet_detail and get_driver_performance.
+  -- The ownership decision is the read itself, and the platform owner passes
+  -- like he does on those two readers: the owner account holds every
+  -- permission, so the captain's own stats are not an exception.
+  IF NOT (EXISTS (
+        SELECT 1 FROM public.drivers d
+         WHERE d.id = p_driver_id AND d.user_id = auth.uid()
+      ) OR public._is_owner_uid(auth.uid())) THEN
+    RETURN jsonb_build_object('success', false, 'reason', 'forbidden');
+  END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public.request_withdrawal(uuid,double precision,text,text)'::regprocedure);
   IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
@@ -4099,6 +4142,37 @@ BEGIN
     EXECUTE replace(v_def, v_a3, v_r3);
   END IF;
 
+  -- get_driver_performance carries the identical three lines as the wallet
+  -- detail, so the same anchor pair patches it. The guard is per function,
+  -- not per file: the anchor text occurs twice across 231.
+  v_def := pg_get_functiondef('public.get_driver_performance(uuid)'::regprocedure);
+  IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
+      RAISE EXCEPTION '749: get_driver_performance balance anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a3, v_r3);
+  END IF;
+
+  v_def := pg_get_functiondef('public.driver_dashboard_stats(uuid)'::regprocedure);
+  IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
+    IF position('SECURITY DEFINER' in v_def) = 0 THEN
+      IF (length(v_def) - length(replace(v_def, v_a5, ''))) / length(v_a5) <> 1 THEN
+        RAISE EXCEPTION '749: driver_dashboard_stats header anchor not found exactly once (body drifted)';
+      END IF;
+      v_def := replace(v_def, v_a5, v_r5);
+    END IF;
+    IF position('_is_owner_uid(auth.uid())' in v_def) = 0 THEN
+      IF (length(v_def) - length(replace(v_def, v_a6, ''))) / length(v_a6) <> 1 THEN
+        RAISE EXCEPTION '749: driver_dashboard_stats gate anchor not found exactly once (body drifted)';
+      END IF;
+      v_def := replace(v_def, v_a6, v_r6);
+    END IF;
+    IF (length(v_def) - length(replace(v_def, v_a4, ''))) / length(v_a4) <> 1 THEN
+      RAISE EXCEPTION '749: driver_dashboard_stats balance anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a4, v_r4);
+  END IF;
+
   IF position('_driver_withdrawable_balance' in
               pg_get_functiondef('public.request_withdrawal(uuid,double precision,text,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: request_withdrawal still counts the cash fare as withdrawable';
@@ -4111,5 +4185,39 @@ BEGIN
               pg_get_functiondef('public.get_driver_wallet_detail(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: the wallet detail still counts the cash fare as withdrawable';
   END IF;
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.get_driver_performance(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: get_driver_performance still counts the cash fare as withdrawable';
+  END IF;
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.driver_dashboard_stats(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: driver_dashboard_stats still counts the cash fare as withdrawable';
+  END IF;
+  -- The invoker body would fail at call time, not at patch time: the helper is
+  -- not executable by authenticated. Prove the posture landed.
+  IF position('SECURITY DEFINER' in
+              pg_get_functiondef('public.driver_dashboard_stats(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: driver_dashboard_stats is still SECURITY INVOKER and cannot call the helper';
+  END IF;
+  IF position('_is_owner_uid(auth.uid())' in
+              pg_get_functiondef('public.driver_dashboard_stats(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: driver_dashboard_stats still gates differently from its two siblings';
+  END IF;
 END
 $cash_fare$;
+
+-- ── wallet_transactions_user_type_ref_uniq and credit rows ──────────────────
+-- This index keys on (user_id, type, reference_id) and has no reference_type,
+-- so it cannot tell a refund from a second credit of the same type on the same
+-- order. It stays: on debit rows user_id and reference_id are both set, and
+-- there it does real idempotency work that nothing else replaces.
+--
+-- On credit rows it is satisfied only because _wallet_credit never writes
+-- user_id (601, H4/M4). That is deliberate, not an oversight: a credit that
+-- set user_id would collide with a refund for the same order here. It also
+-- means this index gives credit rows no idempotency protection at all; that
+-- lives in wallet_transactions_credit_ref_uniq and the reference_type-aware
+-- dedupe inside _wallet_credit. The comment below is on the index itself so
+-- the next person to "fix" the missing user_id reads it first.
+COMMENT ON INDEX public.wallet_transactions_user_type_ref_uniq IS
+  'Credits must leave user_id NULL. The key (user_id, type, reference_id) has no reference_type, so a credit that set user_id would collide with a refund for the same order. This index gives credit rows no idempotency protection; that lives in wallet_transactions_credit_ref_uniq and the reference_type-aware dedupe in _wallet_credit (601). Kept for debit rows, where user_id and reference_id are both set.';

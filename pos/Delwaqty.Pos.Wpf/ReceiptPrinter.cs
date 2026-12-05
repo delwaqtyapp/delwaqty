@@ -82,8 +82,12 @@ namespace Delwaqty.Pos.Wpf
                              EnumeratedPrintQueueTypes.Connections,
                          }))
                 {
+                    // FullName only. The saved value is always a FullName, so the Name
+                    // comparison added no valid match - and it could pick the wrong
+                    // queue: a connected queue named "Receipt" could win over the local
+                    // one the shop actually chose, and receipts then printed silently on
+                    // another printer.
                     if (string.Equals(queue.FullName, fullName, StringComparison.OrdinalIgnoreCase)) return queue;
-                    if (string.Equals(queue.Name, fullName, StringComparison.OrdinalIgnoreCase)) return queue;
                 }
             }
             catch { }
@@ -127,6 +131,7 @@ namespace Delwaqty.Pos.Wpf
         {
             error = null;
 
+            PrintTicket pickedTicket = null;
             var queue = Find(SavedName());
             if (queue == null)
             {
@@ -135,6 +140,11 @@ namespace Delwaqty.Pos.Wpf
                     var pick = new PrintDialog();
                     if (pick.ShowDialog() != true) return PrintOutcome.Cancelled;
                     queue = pick.PrintQueue;
+                    // Keep the settings the cashier accepted in that dialog (copies,
+                    // paper, orientation). Holding only the queue dropped them: the
+                    // receipt went out through a fresh dialog's defaults, so two copies
+                    // asked for printed one, on this receipt only.
+                    pickedTicket = pick.PrintTicket;
                 }
                 catch (Exception ex)
                 {
@@ -150,6 +160,13 @@ namespace Delwaqty.Pos.Wpf
             try
             {
                 var dlg = new PrintDialog { PrintQueue = queue };
+                if (pickedTicket != null)
+                {
+                    try { dlg.PrintTicket = pickedTicket; }
+                    catch { /* a driver that refuses the ticket keeps its own defaults */ }
+                }
+                // After the ticket: the roll size is this till's decision, not the
+                // dialog's, so it is applied last and wins.
                 ApplyRollPaper(dlg, queue);
 
                 var pageWidth = dlg.PrintableAreaWidth;

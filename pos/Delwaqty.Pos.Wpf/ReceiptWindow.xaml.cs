@@ -151,28 +151,50 @@ namespace Delwaqty.Pos.Wpf
         {
             const double probe = 100.0;
             var family = new FontFamily("Courier New");
-            var longest = LongestLine(receiptText);
-            double measured;
+            var typeface = new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            var pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            double measured = 0;
             try
             {
-                // The real widest line, not 42 columns: item rows carry three leading
-                // spaces on top of the 42, and an Arabic name is not the width of a
-                // digit, so a probe of '0'*42 both under- and over-measures.
-                var text = new FormattedText(
-                    longest,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight,
-                    new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
-                    probe,
-                    Brushes.Black,
-                    VisualTreeHelper.GetDpi(this).PixelsPerDip);
-                measured = text.WidthIncludingTrailingWhitespace;
+                // The widest RENDERED line, not the line with the most characters. A
+                // combining mark or an Arabic diacritic adds a UTF-16 code unit and no
+                // width, so the longest string can be narrower than another line; the
+                // font was fitted to that one and the real widest line then ran past
+                // the printable area on a 72mm roll.
+                foreach (var line in LinesToMeasure(receiptText))
+                {
+                    var text = new FormattedText(
+                        line,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        typeface,
+                        probe,
+                        Brushes.Black,
+                        pixelsPerDip);
+                    var width = text.WidthIncludingTrailingWhitespace;
+                    if (width > measured) measured = width;
+                }
             }
             catch
             {
-                measured = longest.Length * 0.6 * probe;
+                measured = 0;
             }
+            if (measured <= 0)
+                measured = LongestLine(receiptText).Length * 0.6 * probe;
             return Delwaqty.Pos.Core.Printing.RollPaper.FitFontSize(available, measured, probe, 13.0);
+        }
+
+        /// <summary>Every line the paper has to hold. Empty text falls back to a
+        /// 42-column row so the size stays sane.</summary>
+        private static System.Collections.Generic.IEnumerable<string> LinesToMeasure(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                yield return new string('0', Delwaqty.Pos.Core.Sales.ReceiptBuilder.Width);
+                yield break;
+            }
+            foreach (var line in text.Split('\n'))
+                yield return line.TrimEnd('\r');
         }
 
         /// <summary>The widest line the paper has to hold. Empty text falls back to a

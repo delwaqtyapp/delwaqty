@@ -100,6 +100,19 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub',mu2,'role','authenticated')::text, true);
   INSERT INTO public.commission_rates(scope, entity_type, entity_id, rate_pct, set_by, reason)
     VALUES ('individual','merchant',m2,6,ow,'888 test');
+  -- the explanation names the scope that answered, so a disputed charge can be
+  -- read off the level instead of from the resolver's code
+  ASSERT public._commission_rate_resolution('merchant', m1, rg)->>'level' IN ('account_rule','individual_rate','governorate','platform_rule','platform_rate','default'),
+    '888: the resolution must name a known level, got '||coalesce(public._commission_rate_resolution('merchant', m1, rg)->>'level','NULL');
+  ASSERT public._commission_rate_resolution('driver', d1, rg)->>'level' = 'default',
+    '888: the captain after the deletes must resolve at the default level, got '||coalesce(public._commission_rate_resolution('driver', d1, rg)->>'level','NULL');
+  BEGIN
+    PERFORM public._resolve_commission_rate('nosuchtype', NULL, NULL);
+    RAISE EXCEPTION '888: an unknown entity type must raise, not settle at zero';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '888:%' THEN RAISE; END IF;
+  END;
+
   j := public.my_commission_rate('merchant');
   ASSERT (j->>'is_custom')::boolean, '888: an individual rate row must show as custom: '||j::text;
   ASSERT (j->>'rate')::numeric = 6, '888: the screen must show the rate settlement charges, got '||j::text;

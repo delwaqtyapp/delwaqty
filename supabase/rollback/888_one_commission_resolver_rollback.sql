@@ -1,11 +1,13 @@
 -- 888 rollback: restore the two readers 888 merged.
 --
 -- Puts back 749's commission_rates-only resolver (3 arguments), 590's
--- get_commission_rate (commission_rules only) and 590's my_commission_rate.
--- After this the screen and settlement read different tables again, which is
--- the state 888 exists to end - it is a rollback, not a fix.
+-- get_commission_rate (commission_rules only) and 590's my_commission_rate,
+-- and drops the resolution function that reports the level. After this the
+-- screen and settlement read different tables again, which is the state 888
+-- exists to end - it is a rollback, not a fix.
 
 DROP FUNCTION IF EXISTS public._resolve_commission_rate(text, uuid, uuid, uuid, text);
+DROP FUNCTION IF EXISTS public._commission_rate_resolution(text, uuid, uuid, uuid, text);
 
 CREATE OR REPLACE FUNCTION public._resolve_commission_rate(p_entity_type text, p_entity_id uuid, p_governorate_id uuid)
  RETURNS numeric LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -137,6 +139,9 @@ BEGIN
   END IF;
   IF position('_resolve_commission_rate' in pg_get_functiondef('public.get_commission_rate(text,text,uuid)'::regprocedure)) > 0 THEN
     v_bad := array_append(v_bad, 'get_commission_rate still delegates');
+  END IF;
+  IF to_regprocedure('public._commission_rate_resolution(text,uuid,uuid,uuid,text)') IS NOT NULL THEN
+    v_bad := array_append(v_bad, 'the resolution function still exists');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '888 rollback postcheck: %', array_to_string(v_bad, '; ');

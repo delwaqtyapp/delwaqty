@@ -9,45 +9,58 @@
 -- set_commission_rate). An account with a rate in commission_rules and nothing
 -- in commission_rates would silently move to the platform default.
 --
--- WHAT THIS DOES. The resolver reads BOTH tables at every scope, with
--- commission_rules first, so an account that has a rule keeps exactly that
--- rate. Order, highest specificity first:
+-- WHAT THIS DOES. Two functions, one reader:
 --
---   1. the individual account rule        commission_rules (entity_type account)
---      then the individual rate           commission_rates (scope individual)
---   2. the service-category rule          commission_rules only; never applied
---                                         to merchants, one merchant rate wins
---   3. the governorate rule               commission_rules, then commission_rates
---   4. the platform value                 commission_rules (account_type),
---                                         then commission_rates (scope platform)
---   5. the compiled default               merchant 3, driver 7, anything else 0
+--   _commission_rate_resolution(...) returns jsonb {rate, level} and is the
+--   only place a rate is looked up. level names the scope that answered:
+--   account_rule, individual_rate, service_category, governorate,
+--   platform_rule, platform_rate, default. A merchant disputing a charge can
+--   be answered from the level, not by reading this function.
 --
--- "commission_rates wins only where commission_rules has nothing at that
--- scope" is the whole rule, and it is what keeps 881 money-neutral.
+--   _resolve_commission_rate(...) returns the number and delegates to it, so
+--   the money and the explanation can never come from different code.
 --
--- The id spaces differ and that is why this function does the mapping: rules
--- key on the USER (entity_key = user id as text), commission_rates keys on the
--- merchant or driver ROW. The resolver takes either and derives the other, so
--- there is one place that knows how a rate is found.
+-- Order, highest specificity first, commission_rules before commission_rates
+-- at every scope the rules table can express:
 --
--- ONE READER. get_commission_rate now delegates here, so the app screen
--- (my_commission_rate -> get_commission_rate) and the settlement path cannot
--- disagree. my_commission_rate also counts an individual commission_rates row
--- as custom, because after this that row is a real override.
+--   1. individual account   rules (entity_type account) then rates (individual)
+--   2. service category     rules only; never applied to merchants
+--   3. governorate          rates only - see below
+--   4. platform value       rules (account_type) then rates (platform)
+--   5. nothing anywhere     merchant 3, driver 7 - the owner's stated rates,
+--                           so falling back to them is the business rule, not
+--                           a guess. ANY OTHER entity type raises: an account
+--                           type we do not recognise must not settle at zero
+--                           commission where nobody would ever see it.
 --
--- The compiled default at level 5 is a behaviour change from 749, which raised
--- when no platform rate existed. A missing seed now charges the documented
--- default instead of failing the settlement; that is deliberate, and it is
--- called out in the PR body so it can be reversed in one line if the fail-loud
--- behaviour is preferred.
+-- The governorate level reads commission_rates only, and that is deliberate.
+-- commission_rules stores a governorate row as (entity_type 'governorate',
+-- entity_key = region id, rate) with no column saying which account type it is
+-- for, so reading it there would hand a merchant's governorate rate to every
+-- captain in that governorate. That needs an account-type column and its own
+-- decision.
+--
+-- The id spaces differ and this is where that is resolved: rules key on the
+-- USER (entity_key = user id as text), rates key on the merchant or driver
+-- ROW. The resolver takes either and derives the other.
+--
+-- ONE READER FOR THE APP TOO. get_commission_rate delegates here, so
+-- my_commission_rate (the screen) and the settlement path cannot disagree;
+-- my_commission_rate also reports an individual rate row as custom, because
+-- after this it is a real override.
+--
+-- NOT HERE: the column that stores `level` beside the charge. There is none in
+-- the schema today (checked platform_commissions and the merchant ledger), so
+-- 889 adds it and writes it from the settlement path. This migration makes the
+-- level available; it does not persist it.
 
-CREATE OR REPLACE FUNCTION public._resolve_commission_rate(
+CREATE OR REPLACE FUNCTION public._commission_rate_resolution(
   p_entity_type text,
   p_entity_id uuid,
   p_governorate_id uuid,
   p_user_id uuid DEFAULT NULL,
   p_service_category text DEFAULT NULL)
- RETURNS numeric LANGUAGE plpgsql STABLE SECURITY DEFINER
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
@@ -92,7 +105,9 @@ BEGIN
        AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
      ORDER BY c.effective_from DESC, c.created_at DESC
      LIMIT 1;
-    IF v_rate IS NOT NULL THEN RETURN v_rate; END IF;
+    IF v_rate IS NOT NULL THEN
+      RETURN jsonb_build_object('rate', v_rate, 'level', 'account_rule');
+    END IF;
   END IF;
   IF v_row IS NOT NULL THEN
     SELECT r.rate_pct INTO v_rate
@@ -100,7 +115,9 @@ BEGIN
      WHERE r.scope = 'individual'
        AND r.entity_type = p_entity_type
        AND r.entity_id = v_row;
-    IF v_rate IS NOT NULL THEN RETURN v_rate; END IF;
+    IF v_rate IS NOT NULL THEN
+      RETURN jsonb_build_object('rate', v_rate, 'level', 'individual_rate');
+    END IF;
   END IF;
 
   -- ── 2. service category: rules only, and never for merchants ─────────────
@@ -114,24 +131,21 @@ BEGIN
        AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
      ORDER BY c.effective_from DESC, c.created_at DESC
      LIMIT 1;
-    IF v_rate IS NOT NULL THEN RETURN v_rate; END IF;
+    IF v_rate IS NOT NULL THEN
+      RETURN jsonb_build_object('rate', v_rate, 'level', 'service_category');
+    END IF;
   END IF;
 
-  -- ── 3. governorate: commission_rates only, and why ──────────────────────
-  -- commission_rules has no column that says which account type a governorate
-  -- row is for: a row is (entity_type 'governorate', entity_key = region id,
-  -- rate). Reading it here would hand a merchant's governorate rate to every
-  -- captain in that governorate, which moves captain money. So this level
-  -- reads the table that can express the distinction, and the rules table is
-  -- read at the scopes where it can: the account, the service category and the
-  -- platform value.
+  -- ── 3. governorate: commission_rates only (see the header) ───────────────
   IF v_gov IS NOT NULL THEN
     SELECT r.rate_pct INTO v_rate
       FROM public.commission_rates r
      WHERE r.scope = 'governorate'
        AND r.entity_type = p_entity_type
        AND r.entity_id = COALESCE(public._region_governorate_id(v_gov), v_gov);
-    IF v_rate IS NOT NULL THEN RETURN v_rate; END IF;
+    IF v_rate IS NOT NULL THEN
+      RETURN jsonb_build_object('rate', v_rate, 'level', 'governorate');
+    END IF;
   END IF;
 
   -- ── 4. platform: both tables ─────────────────────────────────────────────
@@ -144,17 +158,41 @@ BEGIN
      AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
    ORDER BY c.effective_from DESC, c.created_at DESC
    LIMIT 1;
-  IF v_rate IS NOT NULL THEN RETURN v_rate; END IF;
+  IF v_rate IS NOT NULL THEN
+    RETURN jsonb_build_object('rate', v_rate, 'level', 'platform_rule');
+  END IF;
   SELECT r.rate_pct INTO v_rate
     FROM public.commission_rates r
    WHERE r.scope = 'platform'
      AND r.entity_type = p_entity_type
      AND r.entity_id IS NULL;
-  IF v_rate IS NOT NULL THEN RETURN v_rate; END IF;
+  IF v_rate IS NOT NULL THEN
+    RETURN jsonb_build_object('rate', v_rate, 'level', 'platform_rate');
+  END IF;
 
-  -- ── 5. the compiled default ──────────────────────────────────────────────
-  RETURN CASE p_entity_type WHEN 'merchant' THEN 3 WHEN 'driver' THEN 7 ELSE 0 END;
+  -- ── 5. the owner's stated rates, and loud for anything else ──────────────
+  IF p_entity_type = 'merchant' THEN
+    RETURN jsonb_build_object('rate', 3, 'level', 'default');
+  ELSIF p_entity_type = 'driver' THEN
+    RETURN jsonb_build_object('rate', 7, 'level', 'default');
+  END IF;
+  RAISE EXCEPTION '888: no commission rate for entity type % and no default is known for it - refusing to settle at zero', COALESCE(p_entity_type, '<null>')
+    USING ERRCODE = 'P0001';
 END;
+$function$;
+REVOKE ALL ON FUNCTION public._commission_rate_resolution(text, uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._resolve_commission_rate(
+  p_entity_type text,
+  p_entity_id uuid,
+  p_governorate_id uuid,
+  p_user_id uuid DEFAULT NULL,
+  p_service_category text DEFAULT NULL)
+ RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  -- The money. Same lookup as the explanation, by construction.
+  SELECT (public._commission_rate_resolution(p_entity_type, p_entity_id, p_governorate_id, p_user_id, p_service_category) ->> 'rate')::numeric;
 $function$;
 REVOKE ALL ON FUNCTION public._resolve_commission_rate(text, uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 
@@ -168,8 +206,7 @@ CREATE OR REPLACE FUNCTION public.get_commission_rate(p_account_type text, p_ser
  SET search_path TO 'public', 'pg_temp'
 AS $function$
   -- 888: one reader. This function exists for its signature and its callers,
-  -- not for its logic; the rate comes from the resolver, which reads
-  -- commission_rules first at every scope and commission_rates after it.
+  -- not for its logic.
   SELECT public._resolve_commission_rate(p_account_type, NULL, NULL, p_user_id, p_service_category);
 $function$;
 
@@ -182,7 +219,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_cat text;
   v_ok boolean := false;
-  v_rate numeric;
+  v_res jsonb;
   v_custom boolean;
   v_row uuid;
 BEGIN
@@ -202,24 +239,24 @@ BEGIN
   IF NOT v_ok THEN
     RETURN jsonb_build_object('account_type', p_account_type, 'rate', NULL, 'is_custom', false);
   END IF;
-  v_rate := public._resolve_commission_rate(p_account_type, v_row, NULL, v_uid, v_cat);
-  v_custom := EXISTS (
-    SELECT 1 FROM public.commission_rules c
-     WHERE c.entity_type = 'account' AND c.entity_key = v_uid::text AND c.is_active
-       AND c.effective_from <= CURRENT_DATE AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE))
-    OR EXISTS (
-    SELECT 1 FROM public.commission_rates r
-     WHERE r.scope = 'individual' AND r.entity_type = p_account_type AND r.entity_id = v_row);
-  RETURN jsonb_build_object('account_type', p_account_type, 'rate', COALESCE(v_rate, 0), 'is_custom', v_custom);
+  v_res := public._commission_rate_resolution(p_account_type, v_row, NULL, v_uid, v_cat);
+  v_custom := (v_res->>'level') IN ('account_rule', 'individual_rate');
+  RETURN jsonb_build_object(
+    'account_type', p_account_type,
+    'rate', COALESCE((v_res->>'rate')::numeric, 0),
+    'is_custom', v_custom,
+    'level', v_res->>'level');
 END;
 $function$;
 
--- ── Postcheck: one reader, both tables ────────────────────────────────────
+-- ── Postcheck: one reader, both tables, and a loud unknown type ───────────
 DO $check$
 DECLARE
   v_bad text[] := ARRAY[]::text[];
-  v_res text := pg_get_functiondef('public._resolve_commission_rate(text,uuid,uuid,uuid,text)'::regprocedure);
+  v_res text := pg_get_functiondef('public._commission_rate_resolution(text,uuid,uuid,uuid,text)'::regprocedure);
   v_get text := pg_get_functiondef('public.get_commission_rate(text,text,uuid)'::regprocedure);
+  v_num text := pg_get_functiondef('public._resolve_commission_rate(text,uuid,uuid,uuid,text)'::regprocedure);
+  v_raised boolean := false;
 BEGIN
   IF position('commission_rules' in v_res) = 0 THEN
     v_bad := array_append(v_bad, 'the resolver does not read commission_rules');
@@ -227,11 +264,23 @@ BEGIN
   IF position('commission_rates' in v_res) = 0 THEN
     v_bad := array_append(v_bad, 'the resolver does not read commission_rates');
   END IF;
+  IF position('_commission_rate_resolution' in v_num) = 0 THEN
+    v_bad := array_append(v_bad, 'the numeric resolver does not delegate to the resolution function');
+  END IF;
   IF position('_resolve_commission_rate' in v_get) = 0 THEN
     v_bad := array_append(v_bad, 'get_commission_rate does not delegate to the resolver');
   END IF;
-  IF position('commission_rules' in pg_get_functiondef('public.my_commission_rate(text)'::regprocedure)) = 0 THEN
-    v_bad := array_append(v_bad, 'my_commission_rate no longer recognises an account rule as custom');
+  IF position('commission_rules' in pg_get_functiondef('public.my_commission_rate(text)'::regprocedure)) > 0 THEN
+    v_bad := array_append(v_bad, 'my_commission_rate still reads commission_rules itself');
+  END IF;
+  -- an unknown entity type must raise, not settle at zero
+  BEGIN
+    PERFORM public._resolve_commission_rate('nosuchtype', NULL, NULL);
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+  END;
+  IF NOT v_raised THEN
+    v_bad := array_append(v_bad, 'an unknown entity type settles instead of raising');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '888 postcheck: %', array_to_string(v_bad, '; ');

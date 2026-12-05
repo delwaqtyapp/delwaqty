@@ -9,13 +9,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/data/repositories/category_repository_impl.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
 import 'package:delwaqty/features/customer/home/domain/repositories/platform_category_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
-import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 
 final _adminCategoriesProvider =
     FutureProvider.autoDispose<List<PlatformCategory>>((ref) async {
@@ -23,6 +25,14 @@ final _adminCategoriesProvider =
       return repo.getAllCategories();
     });
 
+/// Services-bar image manager (SPEC §3.1, mockup screen 4).
+///
+/// Lists the services-bar entries (platform categories) with their current
+/// image; the owner replaces an image (upload / pick) and saves. The image
+/// is the single source read by the home services strip AND the All Services
+/// grid (`activeCategoriesProvider` → `PlatformCategory.imageUrl`), so one
+/// change updates both. A missing image shows a neutral glass placeholder,
+/// never an emoji. Change is reversible (replace again / remove image).
 class AdminCategoriesManagementPage extends ConsumerStatefulWidget {
   const AdminCategoriesManagementPage({super.key});
 
@@ -231,7 +241,15 @@ class _AdminCategoriesManagementPageState
 
     return Scaffold(
       appBar: AppBar(
+        // Title style based on the theme entry, NOT the theme's AppBar
+        // titleTextStyle (bare AppTextStyles token, no fontFamily —
+        // replaces the ambient style, renders tofu in tests; P3 lesson,
+        // P5 rework).
         title: Text(l10n.adminCategories),
+        titleTextStyle: Theme.of(context).textTheme.titleLarge?.copyWith(
+          color: Theme.of(context).colorScheme.onSurface,
+          fontWeight: FontWeight.w800,
+        ),
         actions: [
           IconButton(
             tooltip: l10n.refresh,
@@ -243,7 +261,7 @@ class _AdminCategoriesManagementPageState
       floatingActionButton: FloatingActionButton(
         onPressed: _busy ? null : _addCategory,
         backgroundColor: AppColors.brandPurple,
-        foregroundColor: Colors.white,
+        foregroundColor: AppColors.surfaceLight,
         child: const Icon(Icons.add_rounded),
       ),
       body: categoriesAsync.when(
@@ -254,7 +272,7 @@ class _AdminCategoriesManagementPageState
             children: [
               const GenieArt(kind: GenieKind.error, size: 48, artSize: 67),
               const SizedBox(height: 12),
-              Text(l10n.operationFailed),
+              Text(l10n.operationFailed, style: AppTextStyles.bodyMedium),
               const SizedBox(height: 12),
               OutlinedButton(onPressed: _refresh, child: Text(l10n.retry)),
             ],
@@ -274,10 +292,8 @@ class _AdminCategoriesManagementPageState
                   const SizedBox(height: 16),
                   Text(
                     l10n.adminCategoriesEmpty,
-                    style: const TextStyle(
-                      fontSize: 18,
+                    style: AppTextStyles.titleMedium.copyWith(
                       color: AppColors.textMuted,
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -288,14 +304,19 @@ class _AdminCategoriesManagementPageState
           final sorted = List<PlatformCategory>.from(categories)
             ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
-          return ListView.separated(
+          return ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-            itemCount: sorted.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final cat = sorted[index];
-              return _buildCategoryCard(context, l10n, cat);
-            },
+            children: [
+              _GradientHeader(
+                title: l10n.adminCategories,
+                subtitle: '${sorted.length} • ${l10n.uploadImage}',
+              ),
+              const SizedBox(height: 12),
+              for (var i = 0; i < sorted.length; i++) ...[
+                if (i > 0) const SizedBox(height: 12),
+                _buildCategoryCard(context, l10n, sorted[i]),
+              ],
+            ],
           );
         },
       ),
@@ -309,11 +330,9 @@ class _AdminCategoriesManagementPageState
   ) {
     final isActive = cat.isActive;
 
-    return PremiumCard(
+    return GlassCard(
       padding: const EdgeInsets.all(14),
-      borderColor: isActive
-          ? null
-          : Theme.of(context).colorScheme.outlineVariant,
+      borderRadius: AppSpacing.radiusCard,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -327,18 +346,14 @@ class _AdminCategoriesManagementPageState
                   children: [
                     Text(
                       cat.nameAr ?? cat.name,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTextStyles.titleMedium,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
                     Text(
                       cat.nameEn ?? '',
-                      style: const TextStyle(
-                        fontSize: 13,
+                      style: AppTextStyles.bodySmall.copyWith(
                         color: AppColors.textMuted,
                       ),
                       maxLines: 1,
@@ -347,10 +362,11 @@ class _AdminCategoriesManagementPageState
                     const SizedBox(height: 6),
                     Row(
                       children: [
+                        _StatusChip(isActive: isActive),
+                        const SizedBox(width: 8),
                         Text(
                           '${l10n.sequence}: ${cat.sortOrder}',
-                          style: const TextStyle(
-                            fontSize: 12,
+                          style: AppTextStyles.labelMedium.copyWith(
                             color: AppColors.textMuted,
                           ),
                         ),
@@ -424,39 +440,149 @@ class _AdminCategoriesManagementPageState
               ),
             ],
           ),
+          if (_isOwner) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _busy ? null : () => _uploadImage(cat),
+                icon: const Icon(Icons.image_outlined, size: 18),
+                label: Text(l10n.uploadImage),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
+  /// The services-bar image itself. Tapping it (owner only) opens the
+  /// gallery picker — the change-image control of mockup screen 4.
   Widget _buildThumbnail(PlatformCategory cat) {
-    if (cat.imageUrl != null && cat.imageUrl!.isNotEmpty) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Image.network(
-          cat.imageUrl!,
-          width: 56,
-          height: 56,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _fallbackIcon(),
-        ),
-      );
-    }
-    return _fallbackIcon();
+    final hasImage = cat.imageUrl != null && cat.imageUrl!.isNotEmpty;
+    final thumb = SizedBox(
+      width: 64,
+      height: 64,
+      child: hasImage
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+              child: Image.network(
+                cat.imageUrl!,
+                width: 64,
+                height: 64,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => _fallbackIcon(),
+              ),
+            )
+          : _fallbackIcon(),
+    );
+    if (!_isOwner) return thumb;
+    // No Tooltip here: the upload icon button below already carries the
+    // uploadImage tooltip (exactly one per card, as the widget test pins).
+    return InkWell(
+      onTap: _busy ? null : () => _uploadImage(cat),
+      borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      child: Stack(
+        alignment: AlignmentDirectional.bottomEnd,
+        children: [
+          thumb,
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: const BoxDecoration(
+              color: AppColors.brandPurple,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.camera_alt_rounded,
+              size: 14,
+              color: AppColors.surfaceLight,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
+  /// Neutral glass placeholder — no emoji, no flat grey tile.
   Widget _fallbackIcon() {
     return Container(
-      width: 56,
-      height: 56,
+      width: 64,
+      height: 64,
       decoration: BoxDecoration(
         color: AppColors.brandPurple.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        border: Border.all(
+          color: AppColors.brandPurple.withValues(alpha: 0.25),
+        ),
       ),
       child: const Icon(
         Icons.category_rounded,
         color: AppColors.brandPurple,
         size: 28,
+      ),
+    );
+  }
+}
+
+/// Brand-purple gradient header shared by the redesigned admin pages in
+/// this package (SPEC §6: brand purple `#5B3DF0 → #8B5CF6`, small font).
+class _GradientHeader extends StatelessWidget {
+  const _GradientHeader({required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [AppColors.brandGradientStart, AppColors.brandGradientEnd],
+        ),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusCard),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: AppTextStyles.titleLarge.copyWith(
+              color: AppColors.surfaceLight,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: AppTextStyles.bodySmall.copyWith(
+              color: AppColors.surfaceLight,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.isActive});
+
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final color = isActive ? AppColors.successLight : AppColors.textMuted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXxl),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        isActive ? l10n.active : l10n.inactive,
+        style: AppTextStyles.labelMedium.copyWith(color: color),
       ),
     );
   }
@@ -481,13 +607,13 @@ class _IconActionButton extends StatelessWidget {
       message: tooltip,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
         child: Container(
-          width: 36,
-          height: 36,
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(
             color: color.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           ),
           child: Icon(icon, size: 18, color: color),
         ),
@@ -589,7 +715,9 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
                       height: 96,
                       decoration: BoxDecoration(
                         color: AppColors.brandSoftGray,
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusLg,
+                        ),
                         border: Border.all(color: AppColors.borderSubtle),
                         image: _imageBytes != null
                             ? DecorationImage(
@@ -617,9 +745,8 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
                                 const SizedBox(height: 4),
                                 Text(
                                   l10n.uploadImage,
-                                  style: const TextStyle(
+                                  style: AppTextStyles.labelSmall.copyWith(
                                     color: AppColors.textMuted,
-                                    fontSize: 11,
                                   ),
                                 ),
                               ],
@@ -629,7 +756,7 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
                               child: Container(
                                 padding: const EdgeInsets.all(4),
                                 decoration: const BoxDecoration(
-                                  color: Colors.white,
+                                  color: AppColors.surfaceLight,
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(
@@ -650,7 +777,7 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
                 decoration: InputDecoration(
                   labelText: l10n.nameAr,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
                   ),
                 ),
               ),
@@ -660,14 +787,14 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
                 decoration: InputDecoration(
                   labelText: l10n.nameEn,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
                   ),
                 ),
               ),
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Text('${l10n.sortOrder}: '),
+                  Text('${l10n.sortOrder}: ', style: AppTextStyles.bodyMedium),
                   const SizedBox(width: 8),
                   IconButton(
                     tooltip: l10n.moveUp,
@@ -677,10 +804,7 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
                     icon: const Icon(Icons.remove_rounded),
                     visualDensity: VisualDensity.compact,
                   ),
-                  Text(
-                    '$_sortOrder',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
+                  Text('$_sortOrder', style: AppTextStyles.titleSmall),
                   IconButton(
                     tooltip: l10n.add,
                     onPressed: () => setState(() => _sortOrder += 1),

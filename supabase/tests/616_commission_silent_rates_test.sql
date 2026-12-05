@@ -8,6 +8,7 @@ DECLARE
   c uuid := gen_random_uuid(); mo uuid := gen_random_uuid(); du uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); dr uuid := gen_random_uuid();
   o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid(); o3 uuid := gen_random_uuid();
+  o4 uuid := gen_random_uuid();
   msg text; st text; rr numeric; n integer; v_res jsonb;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du]) x;
@@ -30,32 +31,38 @@ BEGIN
   -- ownership from auth.uid(), which only needs the jwt claim below.
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);
 
-  -- ── N1a: no merchant rate → completion raises and the order stays open ──
+  -- ── N1a: no merchant rate → completion records the stated 3%, level default ──
+  -- 888: a merchant with no configured rule falls back to the owner's stated
+  -- 3%. Never null, never 0, and the level says it was defaulted.
+  DELETE FROM public.commission_rates WHERE entity_type IN ('merchant','driver');
   INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
     VALUES (o1, c, m1, 'Silent Rates Fixture', 'ready', 'pending', 'card', 100, 20, 120);
   UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='merchant' AND effective_from = CURRENT_DATE - 30;
-  BEGIN
-    SELECT public.merchant_complete_order(o1) INTO v_res;
-    RAISE EXCEPTION 'ZZ616a' USING ERRCODE = 'ZZ616';
-  EXCEPTION WHEN raise_exception THEN
-    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
-    IF msg LIKE 'ZZ616%' THEN RAISE; END IF;
-    ASSERT msg LIKE 'COMMISSION_RATE_MISSING merchant%', '616 N1: wrong error for missing merchant rate: '||msg;
-  END;
-  SELECT status INTO st FROM public.orders WHERE id = o1;
-  ASSERT st = 'ready', '616 N1: order moved to '||st||' without a merchant rate';
-  ASSERT NOT EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id = o1), '616 N1: commission row written without a rate';
-
-  -- ── N1b: rate present → completion records the real rate, not a silent 3 ──
-  UPDATE public.commission_rules SET is_active = true WHERE entity_type='account_type' AND entity_key='merchant' AND effective_from = CURRENT_DATE - 30;
   SELECT public.merchant_complete_order(o1) INTO v_res;
-  ASSERT (v_res->>'ok')::boolean, '616 N1: completion refused with a rate present: '||v_res::text;
+  ASSERT (v_res->>'ok')::boolean, '616 N1a: completion failed without a merchant rule: '||v_res::text;
   SELECT status INTO st FROM public.orders WHERE id = o1;
-  ASSERT st = 'delivered', '616 N1: order not delivered with a rate present: '||st;
+  ASSERT st = 'delivered', '616 N1a: order not delivered without a merchant rule: '||st;
   SELECT commission_rate INTO rr FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order';
+  ASSERT rr = 3, '616 N1a: a missing merchant rule must record the stated 3%, got '||coalesce(rr::text,'null');
+  ASSERT public._commission_rate_resolution('merchant', NULL, NULL, mo, NULL)->>'level' = 'default',
+    '616 N1a: the merchant rate must be reported at the default level, got '
+      || coalesce(public._commission_rate_resolution('merchant', NULL, NULL, mo, NULL)->>'level','null');
+
+  -- ── N1b: rate present → completion records the configured rate ──
+  UPDATE public.commission_rules SET is_active = true WHERE entity_type='account_type' AND entity_key='merchant' AND effective_from = CURRENT_DATE - 30;
+  INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
+    VALUES (o4, c, m1, 'Silent Rates Fixture', 'ready', 'pending', 'card', 100, 20, 120);
+  SELECT public.merchant_complete_order(o4) INTO v_res;
+  ASSERT (v_res->>'ok')::boolean, '616 N1: completion refused with a rate present: '||v_res::text;
+  SELECT status INTO st FROM public.orders WHERE id = o4;
+  ASSERT st = 'delivered', '616 N1: order not delivered with a rate present: '||st;
+  SELECT commission_rate INTO rr FROM public.platform_commissions WHERE reference_id = o4 AND reference_type = 'order';
   ASSERT rr = 3, '616 N1: expected rate 3, got '||coalesce(rr::text,'null');
-  SELECT commission_amount INTO rr FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order';
+  SELECT commission_amount INTO rr FROM public.platform_commissions WHERE reference_id = o4 AND reference_type = 'order';
   ASSERT rr = 3.00, '616 N1: expected commission 3.00, got '||coalesce(rr::text,'null');
+  ASSERT public._commission_rate_resolution('merchant', NULL, NULL, mo, NULL)->>'level' = 'platform_rule',
+    '616 N1b: a configured merchant rule must report the platform_rule level, got '
+      || coalesce(public._commission_rate_resolution('merchant', NULL, NULL, mo, NULL)->>'level','null');
 
   -- ── N1c: an explicit 0% rule is a rate, not a missing one ──
   UPDATE public.commission_rules SET rate = 0 WHERE entity_type='account_type' AND entity_key='merchant' AND effective_from = CURRENT_DATE - 30;

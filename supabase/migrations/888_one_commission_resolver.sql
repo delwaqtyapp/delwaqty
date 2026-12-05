@@ -1,0 +1,436 @@
+-- 888: one commission resolver, reading both rate tables at every scope.
+--
+-- WHY. 881 moves both settlement legs onto _resolve_commission_rate. That is
+-- only safe if the resolver charges the same money the app has been promising.
+-- It did not: the resolver read commission_rates (platform / governorate /
+-- individual, written by owner_set_commission_rate and audited), while the
+-- screen and the old settlement reader used commission_rules (account,
+-- service_category, account_type, with effective dates, written by
+-- set_commission_rate). An account with a rate in commission_rules and nothing
+-- in commission_rates would silently move to the platform default.
+--
+-- WHAT THIS DOES. Two functions, one reader:
+--
+--   _commission_rate_resolution(...) returns jsonb {rate, level} and is the
+--   only place a rate is looked up. level names the scope that answered:
+--   account_rule, individual_rate, service_category, governorate,
+--   platform_rule, platform_rate, default. A merchant disputing a charge can
+--   be answered from the level, not by reading this function.
+--
+--   _resolve_commission_rate(...) returns the number and delegates to it, so
+--   the money and the explanation can never come from different code.
+--
+-- Order, highest specificity first, commission_rules before commission_rates
+-- at every scope the rules table can express:
+--
+--   1. individual account   rules (entity_type account) then rates (individual)
+--   2. service category     rules only; never applied to merchants
+--   3. governorate          rates only - see below
+--   4. platform value       rules (account_type) then rates (platform)
+--   5. nothing anywhere     merchant 3, driver 7 - the owner's stated rates,
+--                           so falling back to them is the business rule, not
+--                           a guess. Any other type gets NO rate. This
+--                           function is also the reader behind the admin
+--                           profile and the commission preview, which ask
+--                           about customers and admins, so it must not raise
+--                           there. The money paths keep their own
+--                           COMMISSION_RATE_MISSING fail-loud (595), which is
+--                           now reachable only for a type with no stated
+--                           rate - an account type we do not recognise still
+--                           never settles at zero.
+--
+-- The governorate level reads commission_rates only, and that is deliberate.
+-- commission_rules stores a governorate row as (entity_type 'governorate',
+-- entity_key = region id, rate) with no column saying which account type it is
+-- for, so reading it there would hand a merchant's governorate rate to every
+-- captain in that governorate. That needs an account-type column and its own
+-- decision.
+--
+-- The id spaces differ and this is where that is resolved: rules key on the
+-- USER (entity_key = user id as text), rates key on the merchant or driver
+-- ROW. The resolver takes either and derives the other.
+--
+-- ONE READER FOR THE APP TOO. get_commission_rate delegates here, so
+-- my_commission_rate (the screen) and the settlement path cannot disagree;
+-- my_commission_rate also reports an individual rate row as custom, because
+-- after this it is a real override.
+--
+-- NOT HERE: the column that stores `level` beside the charge. There is none in
+-- the schema today (checked platform_commissions and the merchant ledger), so
+-- 889 adds it and writes it from the settlement path. This migration makes the
+-- level available; it does not persist it.
+
+CREATE OR REPLACE FUNCTION public._commission_rate_resolution(
+  p_entity_type text,
+  p_entity_id uuid,
+  p_governorate_id uuid,
+  p_user_id uuid DEFAULT NULL,
+  p_service_category text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_rate numeric;
+  v_user uuid := p_user_id;
+  v_cat  text := p_service_category;
+  v_row  uuid := p_entity_id;
+  v_gov  uuid := p_governorate_id;
+  v_shops integer;
+BEGIN
+  -- ── identity: fill in whichever key space the caller did not supply ──────
+  IF p_entity_type = 'merchant' THEN
+    IF v_row IS NOT NULL THEN
+      SELECT m.owner_user_id, m.type INTO v_user, v_cat
+        FROM public.merchants m WHERE m.id = v_row;
+    ELSIF v_user IS NOT NULL THEN
+      -- 888: an owner with exactly one shop resolves from the user id. With two
+      -- or more, picking one would charge a sale at one shop the other shop's
+      -- rate (review on #754), so no shop row is derived: the shop-scoped
+      -- levels are skipped, the account, platform or default level answers,
+      -- and the level says which. Callers that hold the row - the POS paths
+      -- patched below, and settlement through 881 - pass it and keep the
+      -- shop's own rate.
+      SELECT count(*) INTO v_shops FROM public.merchants m WHERE m.owner_user_id = v_user;
+      IF v_shops = 1 THEN
+        SELECT m.id INTO v_row FROM public.merchants m WHERE m.owner_user_id = v_user;
+      ELSE
+        v_row := NULL;
+        v_cat := p_service_category;
+      END IF;
+    END IF;
+    IF v_gov IS NULL AND v_row IS NOT NULL THEN
+      v_gov := public._merchant_region(v_row);
+    END IF;
+  ELSIF p_entity_type = 'driver' THEN
+    IF v_row IS NOT NULL THEN
+      SELECT d.user_id INTO v_user FROM public.drivers d WHERE d.id = v_row;
+    ELSIF v_user IS NOT NULL THEN
+      SELECT d.id INTO v_row FROM public.drivers d
+       WHERE d.user_id = v_user ORDER BY d.created_at LIMIT 1;
+    END IF;
+    IF v_gov IS NULL AND v_row IS NOT NULL THEN
+      v_gov := public._driver_region(v_row);
+    END IF;
+  END IF;
+
+  -- ── 1. individual: the account rule first, then the individual rate ──────
+  IF v_user IS NOT NULL THEN
+    SELECT c.rate INTO v_rate
+      FROM public.commission_rules c
+     WHERE c.entity_type = 'account'
+       AND c.entity_key = v_user::text
+       AND c.is_active
+       AND c.effective_from <= CURRENT_DATE
+       AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
+     ORDER BY c.effective_from DESC, c.created_at DESC
+     LIMIT 1;
+    IF v_rate IS NOT NULL THEN
+      RETURN jsonb_build_object('rate', v_rate, 'level', 'account_rule');
+    END IF;
+  END IF;
+  IF v_row IS NOT NULL THEN
+    SELECT r.rate_pct INTO v_rate
+      FROM public.commission_rates r
+     WHERE r.scope = 'individual'
+       AND r.entity_type = p_entity_type
+       AND r.entity_id = v_row;
+    IF v_rate IS NOT NULL THEN
+      RETURN jsonb_build_object('rate', v_rate, 'level', 'individual_rate');
+    END IF;
+  END IF;
+
+  -- ── 2. service category: rules only, and never for merchants ─────────────
+  IF v_cat IS NOT NULL AND COALESCE(p_entity_type, '') <> 'merchant' THEN
+    SELECT c.rate INTO v_rate
+      FROM public.commission_rules c
+     WHERE c.entity_type = 'service_category'
+       AND c.entity_key = v_cat
+       AND c.is_active
+       AND c.effective_from <= CURRENT_DATE
+       AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
+     ORDER BY c.effective_from DESC, c.created_at DESC
+     LIMIT 1;
+    IF v_rate IS NOT NULL THEN
+      RETURN jsonb_build_object('rate', v_rate, 'level', 'service_category');
+    END IF;
+  END IF;
+
+  -- ── 3. governorate: commission_rates only (see the header) ───────────────
+  IF v_gov IS NOT NULL THEN
+    SELECT r.rate_pct INTO v_rate
+      FROM public.commission_rates r
+     WHERE r.scope = 'governorate'
+       AND r.entity_type = p_entity_type
+       AND r.entity_id = COALESCE(public._region_governorate_id(v_gov), v_gov);
+    IF v_rate IS NOT NULL THEN
+      RETURN jsonb_build_object('rate', v_rate, 'level', 'governorate');
+    END IF;
+  END IF;
+
+  -- ── 4. platform: both tables ─────────────────────────────────────────────
+  SELECT c.rate INTO v_rate
+    FROM public.commission_rules c
+   WHERE c.entity_type = 'account_type'
+     AND c.entity_key = COALESCE(p_entity_type, 'customer')
+     AND c.is_active
+     AND c.effective_from <= CURRENT_DATE
+     AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
+   ORDER BY c.effective_from DESC, c.created_at DESC
+   LIMIT 1;
+  IF v_rate IS NOT NULL THEN
+    RETURN jsonb_build_object('rate', v_rate, 'level', 'platform_rule');
+  END IF;
+  SELECT r.rate_pct INTO v_rate
+    FROM public.commission_rates r
+   WHERE r.scope = 'platform'
+     AND r.entity_type = p_entity_type
+     AND r.entity_id IS NULL;
+  IF v_rate IS NOT NULL THEN
+    RETURN jsonb_build_object('rate', v_rate, 'level', 'platform_rate');
+  END IF;
+
+  -- ── 5. the owner's stated rates; no stated rate means no rate ─────────
+  IF p_entity_type = 'merchant' THEN
+    RETURN jsonb_build_object('rate', 3, 'level', 'default');
+  ELSIF p_entity_type = 'driver' THEN
+    RETURN jsonb_build_object('rate', 7, 'level', 'default');
+  END IF;
+  -- No stated rate for this type. This function is also the reader behind
+  -- get_member_ops_profile and the commission preview, which ask about
+  -- customers and admins; a raise here would break screens that are not
+  -- charging anybody. The money paths that must never settle at zero keep
+  -- their own fail-loud - 595's COMMISSION_RATE_MISSING - and it is now
+  -- reachable only for a type with no stated rate.
+  RETURN jsonb_build_object('rate', NULL, 'level', 'none');
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._commission_rate_resolution(text, uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._resolve_commission_rate(
+  p_entity_type text,
+  p_entity_id uuid,
+  p_governorate_id uuid,
+  p_user_id uuid DEFAULT NULL,
+  p_service_category text DEFAULT NULL)
+ RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  -- The money. Same lookup as the explanation, by construction.
+  SELECT (public._commission_rate_resolution(p_entity_type, p_entity_id, p_governorate_id, p_user_id, p_service_category) ->> 'rate')::numeric;
+$function$;
+REVOKE ALL ON FUNCTION public._resolve_commission_rate(text, uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+
+-- The 3-argument form from 749 is replaced by this one: same first three
+-- arguments, so every existing call resolves here through the defaults.
+DROP FUNCTION IF EXISTS public._resolve_commission_rate(text, uuid, uuid);
+
+-- ── The backfill asks a different question than the till ───────────────────
+-- Owner ruling, relayed by main 2026-12-06 00:43: a historical sale that has
+-- no commission row stays missing. The stated default is for a sale that is
+-- being recorded now, not for a sale made months ago that the platform is
+-- backfilling on its own initiative. Charging a merchant 3% on such a sale
+-- through a backfill he never asked for and cannot see takes his money after
+-- the fact, and the first he would know is a lower wallet balance.
+--
+-- So the two paths ask different questions and look different:
+--   * the till asks "what do I charge for this sale now?" and gets the stated
+--     default when no rule exists (get_commission_rate, unchanged);
+--   * the backfill asks "what rule was recorded for THIS merchant?" and gets
+--     no rate unless the answer is a merchant-specific decision: an account
+--     rule, an individual rate, a service-category rule or a governorate rate.
+--     A platform-wide rate and the stated default are both "no decision about
+--     this merchant", so a sale from before either existed stays missing.
+--     That is the conservative direction on purpose: a sale left missing is a
+--     question a person can still answer, a sale charged at the platform rate
+--     is money already taken.
+-- 607's backfill is patched here rather than rewritten: it keeps its
+-- classification order (present, void, unattributed, missing, zero) and only
+-- the rate question changes. The level is what tells the two apart, which is
+-- why the resolution returns it.
+DO $backfill_asks$
+DECLARE
+  v_def text;
+  v_a_decl constant text := $q$  v_merchant public.merchants%ROWTYPE;$q$;
+  v_r_decl constant text := $q$  v_merchant public.merchants%ROWTYPE;
+  v_res jsonb;   -- 888: the resolution, with the level that says whether a rule exists$q$;
+  v_a_rate constant text := $q$    v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);
+    IF v_rate IS NULL THEN$q$;
+  v_r_rate constant text := $q$    -- 888: the backfill acts only on a rule recorded for this merchant. The
+    -- platform-wide rate and the stated default are both answers about the
+    -- platform, not about this shop, so a sale from before either existed stays
+    -- missing instead of being charged after the fact.
+    v_res := public._commission_rate_resolution('merchant', v_merchant.id, NULL, v_merchant.owner_user_id, v_merchant.type);
+    v_rate := (v_res->>'rate')::numeric;
+    IF v_rate IS NULL OR (v_res->>'level') NOT IN
+         ('account_rule', 'individual_rate', 'service_category', 'governorate') THEN$q$;
+BEGIN
+  IF to_regprocedure('public.admin_backfill_missing_commissions(uuid[])') IS NULL THEN
+    RAISE EXCEPTION '888: admin_backfill_missing_commissions is missing';
+  END IF;
+  v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
+  IF position('the backfill acts only on a recorded rule' in v_def) > 0 THEN
+    RAISE NOTICE '888: the backfill already asks for the recorded rule';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a_decl, ''))) / length(v_a_decl) <> 1 THEN
+    RAISE EXCEPTION '888: backfill DECLARE anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a_rate, ''))) / length(v_a_rate) <> 1 THEN
+    RAISE EXCEPTION '888: backfill rate anchor not found exactly once';
+  END IF;
+  EXECUTE replace(replace(v_def, v_a_decl, v_r_decl), v_a_rate, v_r_rate);
+END $backfill_asks$;
+
+DO $backfill_check$
+DECLARE
+  v_bad text[] := ARRAY[]::text[];
+  v_def text := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
+BEGIN
+  IF position('public._commission_rate_resolution' in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'the backfill does not ask for the resolution');
+  END IF;
+  IF position($p$(v_res->>'level') NOT IN$p$ in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'the backfill does not restrict itself to a rule recorded for this merchant');
+  END IF;
+  IF position('public.get_commission_rate(' in v_def) > 0 THEN
+    v_bad := array_append(v_bad, 'the backfill still asks the till question');
+  END IF;
+  IF array_length(v_bad, 1) > 0 THEN
+    RAISE EXCEPTION '888 postcheck: %', array_to_string(v_bad, '; ');
+  END IF;
+END $backfill_check$;
+
+-- ── get_commission_rate becomes a delegation, not a second reader ─────────
+CREATE OR REPLACE FUNCTION public.get_commission_rate(p_account_type text, p_service_category text DEFAULT NULL::text, p_user_id uuid DEFAULT NULL::uuid)
+ RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  -- 888: one reader. This function exists for its signature and its callers,
+  -- not for its logic.
+  SELECT public._resolve_commission_rate(p_account_type, NULL, NULL, p_user_id, p_service_category);
+$function$;
+
+-- ── my_commission_rate: same reader, and a real individual row counts ─────
+CREATE OR REPLACE FUNCTION public.my_commission_rate(p_account_type text)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_cat text;
+  v_ok boolean := false;
+  v_res jsonb;
+  v_custom boolean;
+  v_row uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '28000';
+  END IF;
+  IF p_account_type = 'merchant' THEN
+    SELECT m.type, m.id INTO v_cat, v_row FROM public.merchants m
+     WHERE m.owner_user_id = v_uid ORDER BY m.created_at LIMIT 1;
+    v_ok := FOUND;
+  ELSIF p_account_type = 'driver' THEN
+    SELECT d.id INTO v_row FROM public.drivers d WHERE d.user_id = v_uid ORDER BY d.created_at LIMIT 1;
+    v_ok := v_row IS NOT NULL;
+  ELSE
+    RAISE EXCEPTION 'Invalid account type';
+  END IF;
+  IF NOT v_ok THEN
+    RETURN jsonb_build_object('account_type', p_account_type, 'rate', NULL, 'is_custom', false);
+  END IF;
+  v_res := public._commission_rate_resolution(p_account_type, v_row, NULL, v_uid, v_cat);
+  v_custom := (v_res->>'level') IN ('account_rule', 'individual_rate');
+  RETURN jsonb_build_object(
+    'account_type', p_account_type,
+    'rate', COALESCE((v_res->>'rate')::numeric, 0),
+    'is_custom', v_custom,
+    'level', v_res->>'level');
+END;
+$function$;
+
+-- ── The POS call sites: they hold the merchant row, so pass it ────────────
+-- pos_create_sale and cashier_sync_push both had v_merchant in hand and passed
+-- only its owner's user id, which the resolver can no longer use to pick a shop
+-- when the owner has more than one. They pass the row now, so each shop keeps
+-- its own rate instead of falling back to the platform level. A body that no
+-- longer carries the line exactly once fails here rather than being
+-- half-patched.
+DO $pos$
+DECLARE
+  v_sig text;
+  v_def text;
+  v_a constant text := $q$v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
+  v_r constant text := $q$v_rate := public._resolve_commission_rate('merchant', v_merchant.id, NULL);$q$;
+  v_n int;
+BEGIN
+  FOREACH v_sig IN ARRAY ARRAY['pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)',
+                               'cashier_sync_push(uuid,jsonb,uuid,text)'] LOOP
+    v_def := pg_get_functiondef(('public.'||v_sig)::regprocedure);
+    IF position('public._resolve_commission_rate(''merchant'', v_merchant.id' in v_def) > 0 THEN
+      RAISE NOTICE '888: % already passes the merchant row', v_sig;
+      CONTINUE;
+    END IF;
+    v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '888: % has % uses of the owner-id commission call, expected exactly 1 (body drifted)', v_sig, v_n;
+    END IF;
+    EXECUTE replace(v_def, v_a, v_r);
+  END LOOP;
+END $pos$;
+
+-- ── Postcheck: one reader, both tables, no silent rate ───────────────
+DO $check$
+DECLARE
+  v_bad text[] := ARRAY[]::text[];
+  v_res text := pg_get_functiondef('public._commission_rate_resolution(text,uuid,uuid,uuid,text)'::regprocedure);
+  v_get text := pg_get_functiondef('public.get_commission_rate(text,text,uuid)'::regprocedure);
+  v_num text := pg_get_functiondef('public._resolve_commission_rate(text,uuid,uuid,uuid,text)'::regprocedure);
+BEGIN
+  IF position('commission_rules' in v_res) = 0 THEN
+    v_bad := array_append(v_bad, 'the resolver does not read commission_rules');
+  END IF;
+  IF position('commission_rates' in v_res) = 0 THEN
+    v_bad := array_append(v_bad, 'the resolver does not read commission_rates');
+  END IF;
+  IF position('_commission_rate_resolution' in v_num) = 0 THEN
+    v_bad := array_append(v_bad, 'the numeric resolver does not delegate to the resolution function');
+  END IF;
+  IF position('_resolve_commission_rate' in v_get) = 0 THEN
+    v_bad := array_append(v_bad, 'get_commission_rate does not delegate to the resolver');
+  END IF;
+  IF position('commission_rules' in pg_get_functiondef('public.my_commission_rate(text)'::regprocedure)) > 0 THEN
+    v_bad := array_append(v_bad, 'my_commission_rate still reads commission_rules itself');
+  END IF;
+  -- a type with no stated rate answers "none" rather than raising, because
+  -- this reader also answers screens that charge nobody
+  IF public._commission_rate_resolution('nosuchtype', NULL, NULL)->>'rate' IS NOT NULL THEN
+    v_bad := array_append(v_bad, 'a type with no stated rate answered a rate');
+  END IF;
+  IF public._commission_rate_resolution('nosuchtype', NULL, NULL)->>'level' IS DISTINCT FROM 'none' THEN
+    v_bad := array_append(v_bad, 'a type with no stated rate did not report level none');
+  END IF;
+  -- a merchant resolved from a user id must never derive a shop row by
+  -- picking one: with two shops the answer has to come from a level above it
+  IF position('ORDER BY m.created_at LIMIT 1' in v_res) > 0 THEN
+    v_bad := array_append(v_bad, 'the merchant branch still picks a shop by created_at');
+  END IF;
+  IF position('v_shops' in v_res) = 0 THEN
+    v_bad := array_append(v_bad, 'the merchant branch has no single-shop guard');
+  END IF;
+  -- the two POS callers pass the row, not the owner id
+  IF position('get_commission_rate(''merchant'', v_merchant.type, v_merchant.owner_user_id)' in
+              pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'::regprocedure)) > 0
+     OR position('get_commission_rate(''merchant'', v_merchant.type, v_merchant.owner_user_id)' in
+                 pg_get_functiondef('public.cashier_sync_push(uuid,jsonb,uuid,text)'::regprocedure)) > 0 THEN
+    v_bad := array_append(v_bad, 'a POS caller still passes only the owner id');
+  END IF;
+  -- and the fail-loud the money path needs is still in the settlement body
+  IF position('COMMISSION_RATE_MISSING' in
+              pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the settlement fail-loud for a missing rate is gone');
+  END IF;
+  IF array_length(v_bad, 1) > 0 THEN
+    RAISE EXCEPTION '888 postcheck: %', array_to_string(v_bad, '; ');
+  END IF;
+END $check$;

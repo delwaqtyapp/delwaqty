@@ -130,9 +130,17 @@ BEGIN
 END $check895$;
 
 -- The reconciliation query. A settlement that resolved at default, platform_rule
--- or platform_rate for a merchant who does have a commission_rules row that is
--- inactive, expired or dated in the future: the row exists, it just never
--- applied. That is the silent disappearance this query exists to surface.
+-- or platform_rate for a merchant who does have a commission_rules row that was
+-- inactive or expired AT THE MOMENT IT SETTLED: the row existed then, it just
+-- never applied. That is the silent disappearance this query exists to surface.
+--
+-- Every judgement here is made at ob.settled_at, never at today's date (review on
+-- #760). A settlement that fell back before any merchant row existed fell back
+-- correctly, and a rule written last week cannot retroactively make an older
+-- fallback wrong: judging at CURRENT_DATE reported exactly that, a wrong answer
+-- that reads like a right one. So the lateral picks the rule that was in force
+-- on the settlement's own date, and a settlement with no rule in force then is
+-- not reported at all - there was nothing to configure.
 CREATE OR REPLACE FUNCTION public._settlements_without_a_configured_rule()
  RETURNS TABLE(obligation_id uuid, order_id uuid, merchant_id uuid, settled_at timestamptz,
                resolution_level text, rule_state text)
@@ -141,21 +149,20 @@ CREATE OR REPLACE FUNCTION public._settlements_without_a_configured_rule()
 AS $function$
   SELECT ob.id, ob.order_id, ob.merchant_id, ob.settled_at, ob.resolution_level,
          CASE WHEN r.is_active IS FALSE THEN 'inactive'
-              WHEN r.effective_to IS NOT NULL AND r.effective_to < CURRENT_DATE THEN 'expired'
-              WHEN r.effective_from > CURRENT_DATE THEN 'future'
+              WHEN r.effective_to IS NOT NULL AND r.effective_to < ob.settled_at::date THEN 'expired'
               ELSE 'unusable' END
     FROM public.driver_obligations ob
     JOIN LATERAL (
       SELECT c.is_active, c.effective_from, c.effective_to
         FROM public.commission_rules c
        WHERE c.entity_type = 'account_type' AND c.entity_key = 'merchant'
+         AND c.effective_from <= ob.settled_at::date
        ORDER BY c.effective_from DESC, c.created_at DESC
        LIMIT 1) r ON true
    WHERE ob.kind = 'goods'
      AND ob.status = 'settled'
      AND ob.resolution_level IN ('default', 'platform_rule', 'platform_rate')
      AND (r.is_active IS FALSE
-          OR (r.effective_to IS NOT NULL AND r.effective_to < CURRENT_DATE)
-          OR r.effective_from > CURRENT_DATE);
+          OR (r.effective_to IS NOT NULL AND r.effective_to < ob.settled_at::date));
 $function$;
 REVOKE ALL ON FUNCTION public._settlements_without_a_configured_rule() FROM PUBLIC, anon, authenticated;

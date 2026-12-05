@@ -94,6 +94,13 @@ BEGIN
   SELECT rule_state INTO st FROM public._settlements_without_a_configured_rule() q WHERE q.obligation_id = ob_b;
   ASSERT st = 'inactive', '895: the reconciliation query called the rule ' || COALESCE(st,'null');
 
+  -- a rule that only starts after the settlement is not evidence against it:
+  -- the query reads the row that was in force on the settlement's own date
+  INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active,description)
+    VALUES ('account_type','merchant',4,'EGP', CURRENT_DATE + 30, true, '895 fixture future');
+  SELECT rule_state INTO st FROM public._settlements_without_a_configured_rule() q WHERE q.obligation_id = ob_b;
+  ASSERT st = 'inactive', '895: a rule dated after the settlement changed the answer to ' || COALESCE(st,'null');
+
   -- the same row with the rule active is not reported
   UPDATE public.commission_rules SET is_active = true WHERE description = '895 fixture inactive';
   SELECT count(*) INTO n FROM public._settlements_without_a_configured_rule() q WHERE q.obligation_id = ob_b;

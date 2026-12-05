@@ -347,18 +347,25 @@ jobs:
             supabase/tests/523_admin_write_permissions_test.sql
             supabase/tests/521_order_chats_test.sql
             supabase/tests/525_area_admin_test.sql
+            supabase/tests/791_captain_expiry_and_holds_test.sql
             supabase/tests/admin_demote_clears_grants_553_regression.sql
             supabase/tests/708_cash_settlement_after_collection_test.sql
             supabase/tests/681_chat_support_reopen_guard_test.sql
+            supabase/tests/790_captain_onboarding_trust_test.sql
             supabase/tests/704_product_selling_units_test.sql
+            supabase/tests/858_cashier_pull_available_only_test.sql
             supabase/tests/744_admin_appointment_grants_test.sql
             supabase/tests/757_products_pin_repin_test.sql
+            supabase/tests/788_delivery_recipient_contact_test.sql
+            supabase/tests/789_nearby_merchants_test.sql
             supabase/tests/794_receiver_resolver_role_gate_test.sql
             supabase/tests/798_audit_tail_test.sql
             supabase/tests/796_cashier_create_shop_test.sql
             supabase/tests/797_users_insert_guard_test.sql
             supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql
+            supabase/tests/837_shift_float_correction_test.sql
             supabase/tests/849_captain_customer_refused_test.sql
+            supabase/tests/856_cashier_returns_test.sql
             supabase/tests/860_admin_region_assignments_scope_default_test.sql
             supabase/tests/749_settlement_fix_test.sql
             supabase/tests/749_handoff_charge_test.sql

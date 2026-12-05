@@ -357,6 +357,7 @@ jobs:
             supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql
             supabase/tests/849_captain_customer_refused_test.sql
             supabase/tests/860_admin_region_assignments_scope_default_test.sql
+            supabase/tests/862_delivery_price_vocabulary_test.sql
           )
           args=()
           for f in "${files[@]}"; do

@@ -18,6 +18,44 @@ BEGIN
   END IF;
 END $r0$;
 
+-- 5. removes the sentinel exclusion from the seven admin surfaces BEFORE the helper function is
+--    dropped, so no admin surface is left calling a function that no longer exists. Same anchors,
+--    reversed: each patched text must be present exactly as often as it was written.
+DO $r5$
+DECLARE
+  r record;
+  v_def text;
+  v_hits int;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.admin_list_users', 'AND u.id <> public._payout_system_uid() AND public._admin_member_scope(u.id)', 'AND public._admin_member_scope(u.id)', 2),
+    ('public.admin_dashboard_metrics', 'count(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) u WHERE ', 'count(*) FROM public.users u WHERE ', 3),
+    ('public.admin_dashboard_metrics', 'count(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) mbr WHERE ', 'count(*) FROM public.users WHERE ', 2),
+    ('public.admin_dashboard_metrics', 'count(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) mbr)', 'count(*) FROM public.users)', 1),
+    ('public.get_admin_analytics', 'COUNT(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) u WHERE ', 'COUNT(*) FROM public.users WHERE ', 1),
+    ('public.get_admin_analytics', 'COUNT(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) u)', 'COUNT(*) FROM public.users)', 1),
+    ('public.platform_kpi_summary', 'count(*) FROM (SELECT * FROM users WHERE id <> public._payout_system_uid()) u WHERE ', 'count(*) FROM users u WHERE ', 13),
+    ('public.admin_broadcast_notification', $q$  FROM public.users u
+  WHERE u.id <> public._payout_system_uid()
+    AND (p_target_user_id IS NULL OR u.id = p_target_user_id)$q$, $q$  FROM public.users u
+  WHERE (p_target_user_id IS NULL OR u.id = p_target_user_id)$q$, 1),
+    ('public.list_members', $q$   WHERE u.id <> public._payout_system_uid()
+     AND (p_search IS NULL$q$, '   WHERE (p_search IS NULL', 1),
+    ('public.member_ops_list', $q$   WHERE u.id <> public._payout_system_uid()
+     AND (p_search IS NULL$q$, '   WHERE (p_search IS NULL', 1)
+  ) AS t(fn, old_txt, new_txt, want)
+  LOOP
+    v_def := pg_get_functiondef(r.fn::regprocedure);
+    IF position(r.old_txt in v_def) = 0 THEN
+      CONTINUE;  -- not patched, nothing to undo
+    END IF;
+    v_hits := (length(v_def) - length(replace(v_def, r.old_txt, ''))) / length(r.old_txt);
+    IF v_hits <> r.want THEN
+      RAISE EXCEPTION '819 rollback: % patched anchor found % times, expected %', r.fn, v_hits, r.want;
+    END IF;
+    EXECUTE replace(v_def, r.old_txt, r.new_txt);
+  END LOOP;
+END $r5$;
 DROP TRIGGER IF EXISTS users_protect_payout_system ON public.users;
 DROP FUNCTION IF EXISTS public._protect_payout_system_user();
 

@@ -196,5 +196,35 @@ BEGIN
     '819: a non-owner must not record a transfer, got '||v::text;
   ASSERT (SELECT status FROM public.platform_settlements WHERE id = oth) = 'approved',
     '819: the refused call changed the settlement';
+  -- F. No admin surface presents the system sentinel as a person. Every count below is pinned to
+  --    the exact number - all rows except the sentinel - so a surface that excluded it by two, or
+  --    that never excluded it, fails here as loudly as one that excluded nothing.
+  PERFORM set_config('request.jwt.claim.sub', o::text, true);
+  PERFORM set_config('role','authenticated', true);
+
+  v := public.admin_list_users(NULL, NULL, 100, 0);
+  ASSERT (v->>'ok')::boolean, '819 F: admin_list_users must answer the owner, got '||v::text;
+  SELECT count(*) INTO n FROM public.users;
+  ASSERT (v->>'total')::int = n - 1,
+    '819 F: admin_list_users total must be every user except the sentinel, got '||(v->>'total')||' of '||n;
+  SELECT count(*) INTO n FROM jsonb_array_elements(v->'users') x
+   WHERE (x->>'id')::uuid = public._payout_system_uid();
+  ASSERT n = 0, '819 F: admin_list_users must not list the sentinel ('||n||')';
+
+  v := public.platform_kpi_summary(NULL, NULL, NULL);
+  ASSERT v IS NOT NULL, '819 F: platform_kpi_summary must answer the owner';
+  SELECT count(*) INTO n FROM public.users;
+  ASSERT (v->>'total_users')::int = n - 1,
+    '819 F: platform_kpi_summary total_users must be every user except the sentinel, got '||COALESCE(v->>'total_users','null')||' of '||n;
+  SELECT count(*) INTO n FROM public.users WHERE user_type = 'customer';
+  ASSERT (v->>'customers')::int = n - 1,
+    '819 F: platform_kpi_summary customers must be every customer except the sentinel, got '||COALESCE(v->>'customers','null')||' of '||n;
+
+  -- the one that would have failed silently: an unfiltered broadcast must not reach the sentinel
+  PERFORM public.admin_broadcast_notification('819 probe', '819 probe body', 'info', NULL, NULL, NULL);
+  PERFORM set_config('role','none', true);
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id = public._payout_system_uid();
+  ASSERT n = 0, '819 F: an unfiltered broadcast must not notify the sentinel ('||n||')';
+
 END $$;
 ROLLBACK;

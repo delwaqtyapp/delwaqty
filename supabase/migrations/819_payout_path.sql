@@ -359,3 +359,93 @@ BEGIN
     RAISE EXCEPTION '819 A2: the settlement status check does not allow paid';
   END IF;
 END $a2$;
+
+-- =====================================================================================
+-- A3. The system sentinel is not a person: no admin surface may list, count, or notify it.
+--
+-- The sentinel exists so a trusted server path can name an actor. Each surface below reads
+-- public.users with no owner filter, so each would have shown it: admin_list_users would have
+-- listed it as a member, admin_dashboard_metrics / get_admin_analytics / platform_kpi_summary
+-- would have counted it as a member, member_ops_list and list_members would have listed it, and
+-- admin_broadcast_notification would have pushed a notification to an address that does not exist.
+--
+-- One predicate everywhere: public._payout_system_uid(). The day the id changes, or a second
+-- system row arrives, one edit covers all seven surfaces.
+--
+-- Counts are excluded by scoping the relation rather than ANDing a predicate onto an existing
+-- condition, so an existing `WHERE a OR b` cannot swallow it through precedence. Each anchor must
+-- match exactly the number of times counted here, or this migration aborts before writing.
+-- The subquery aliases differ per anchor (u, mbr) so that every patched text is unique and the
+-- rollback can reverse each one without ambiguity.
+-- =====================================================================================
+DO $a3$
+DECLARE
+  r record;
+  v_def text;
+  v_hits int;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.admin_list_users', 'AND public._admin_member_scope(u.id)', 'AND u.id <> public._payout_system_uid() AND public._admin_member_scope(u.id)', 2),
+    ('public.admin_dashboard_metrics', 'count(*) FROM public.users u WHERE ', 'count(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) u WHERE ', 3),
+    ('public.admin_dashboard_metrics', 'count(*) FROM public.users WHERE ', 'count(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) mbr WHERE ', 2),
+    ('public.admin_dashboard_metrics', 'count(*) FROM public.users)', 'count(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) mbr)', 1),
+    ('public.get_admin_analytics', 'COUNT(*) FROM public.users WHERE ', 'COUNT(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) u WHERE ', 1),
+    ('public.get_admin_analytics', 'COUNT(*) FROM public.users)', 'COUNT(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) u)', 1),
+    ('public.platform_kpi_summary', 'count(*) FROM users u WHERE ', 'count(*) FROM (SELECT * FROM users WHERE id <> public._payout_system_uid()) u WHERE ', 13),
+    ('public.admin_broadcast_notification', $q$  FROM public.users u
+  WHERE (p_target_user_id IS NULL OR u.id = p_target_user_id)$q$, $q$  FROM public.users u
+  WHERE u.id <> public._payout_system_uid()
+    AND (p_target_user_id IS NULL OR u.id = p_target_user_id)$q$, 1),
+    ('public.list_members', '   WHERE (p_search IS NULL', $q$   WHERE u.id <> public._payout_system_uid()
+     AND (p_search IS NULL$q$, 1),
+    ('public.member_ops_list', '   WHERE (p_search IS NULL', $q$   WHERE u.id <> public._payout_system_uid()
+     AND (p_search IS NULL$q$, 1)
+  ) AS t(fn, old_txt, new_txt, want)
+  LOOP
+    v_def := pg_get_functiondef(r.fn::regprocedure);
+    IF position(r.new_txt in v_def) > 0 THEN
+      CONTINUE;  -- this anchor is already patched
+    END IF;
+    v_hits := (length(v_def) - length(replace(v_def, r.old_txt, ''))) / length(r.old_txt);
+    IF v_hits <> r.want THEN
+      RAISE EXCEPTION '819 A3: % anchor matched % times, expected %', r.fn, v_hits, r.want;
+    END IF;
+    EXECUTE replace(v_def, r.old_txt, r.new_txt);
+  END LOOP;
+END $a3$;
+
+-- Postcheck: no old anchor survives, and every new one is present exactly as many times as the
+-- anchor it replaced. Aborts loudly rather than leaving a surface half-patched.
+DO $a4$
+DECLARE
+  r record;
+  v_def text;
+  v_left int;
+  v_new int;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.admin_list_users', 'AND public._admin_member_scope(u.id)', 'AND u.id <> public._payout_system_uid() AND public._admin_member_scope(u.id)', 2),
+    ('public.admin_dashboard_metrics', 'count(*) FROM public.users u WHERE ', 'count(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) u WHERE ', 3),
+    ('public.admin_dashboard_metrics', 'count(*) FROM public.users WHERE ', 'count(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) mbr WHERE ', 2),
+    ('public.admin_dashboard_metrics', 'count(*) FROM public.users)', 'count(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) mbr)', 1),
+    ('public.get_admin_analytics', 'COUNT(*) FROM public.users WHERE ', 'COUNT(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) u WHERE ', 1),
+    ('public.get_admin_analytics', 'COUNT(*) FROM public.users)', 'COUNT(*) FROM (SELECT * FROM public.users WHERE id <> public._payout_system_uid()) u)', 1),
+    ('public.platform_kpi_summary', 'count(*) FROM users u WHERE ', 'count(*) FROM (SELECT * FROM users WHERE id <> public._payout_system_uid()) u WHERE ', 13),
+    ('public.admin_broadcast_notification', $q$  FROM public.users u
+  WHERE (p_target_user_id IS NULL OR u.id = p_target_user_id)$q$, $q$  FROM public.users u
+  WHERE u.id <> public._payout_system_uid()
+    AND (p_target_user_id IS NULL OR u.id = p_target_user_id)$q$, 1),
+    ('public.list_members', '   WHERE (p_search IS NULL', $q$   WHERE u.id <> public._payout_system_uid()
+     AND (p_search IS NULL$q$, 1),
+    ('public.member_ops_list', '   WHERE (p_search IS NULL', $q$   WHERE u.id <> public._payout_system_uid()
+     AND (p_search IS NULL$q$, 1)
+  ) AS t(fn, old_txt, new_txt, want)
+  LOOP
+    v_def := pg_get_functiondef(r.fn::regprocedure);
+    v_left := (length(v_def) - length(replace(v_def, r.old_txt, ''))) / length(r.old_txt);
+    v_new  := (length(v_def) - length(replace(v_def, r.new_txt, ''))) / length(r.new_txt);
+    IF v_left <> 0 OR v_new <> r.want THEN
+      RAISE EXCEPTION '819 A4: % has % unpatched anchors and % patched (expected % patched, 0 left)', r.fn, v_left, v_new, r.want;
+    END IF;
+  END LOOP;
+END $a4$;

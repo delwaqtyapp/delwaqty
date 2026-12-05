@@ -5,9 +5,10 @@ import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 import 'package:delwaqty/core/auth/admin_permission_labels.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-/// What the server says about permissions (get_permission_matrix, 651):
-/// every valid code, the default set, and the owner-only codes. The client
-/// keeps no copy of these lists.
+/// What the server says about permissions (get_permission_matrix, 651/766):
+/// every valid code, the default set, the owner-only codes, and the codes a
+/// delegate reaches only through an owner appointment right. The client keeps
+/// no copy of these lists.
 final permissionMatrixProvider =
     FutureProvider.autoDispose<Map<String, Set<String>>>((ref) async {
       final res = await Supabase.instance.client.rpc('get_permission_matrix');
@@ -18,6 +19,7 @@ final permissionMatrixProvider =
         'all': set('all'),
         'defaults': set('defaults'),
         'owner_only': set('owner_only'),
+        'appointment_only': set('appointment_only'),
       };
     });
 
@@ -64,6 +66,7 @@ class AdminRoleMatrixPage extends ConsumerWidget {
           final known = m['all']!;
           final defaults = m['defaults']!;
           final ownerOnly = m['owner_only']!;
+          final appointmentOnly = m['appointment_only'] ?? const <String>{};
           return ListView(
             children: [
               Text(l10n.rolesMatrixTitle, style: theme.textTheme.headlineSmall),
@@ -111,6 +114,8 @@ class AdminRoleMatrixPage extends ConsumerWidget {
                             cell(
                               ownerOnly.contains(code)
                                   ? l10n.rolesMatrixOwnerOnly
+                                  : appointmentOnly.contains(code)
+                                  ? l10n.permAppointmentRight
                                   : l10n.rolesMatrixOwnerOrSupervisor,
                             ),
                           ],

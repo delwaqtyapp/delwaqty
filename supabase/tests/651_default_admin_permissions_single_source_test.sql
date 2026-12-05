@@ -2,7 +2,12 @@
 --   A. _default_admin_permissions has 22 codes, no ADMIN_CREATE, all valid;
 --   B. get_admin_permissions for an active admin lists every default code
 --      (display matches what has_permission grants);
---   C. get_permission_matrix: admins only, 49 codes, owner_only split right.
+--   C. get_permission_matrix: admins only, 50 codes, the three buckets are
+--      right. The vocabulary grew from 49 to 50 in 766, which added SETTLE as
+--      a canonical code, and 766 also split the matrix: owner_only is now
+--      "not delegable and not a finance code", the five finance codes live in
+--      appointment_only, and a delegable non-finance code such as ORDER_VIEW
+--      is in neither. The pin moves with the vocabulary, not before it.
 BEGIN;
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
@@ -67,11 +72,56 @@ BEGIN
 
   -- C. matrix
   j := public.get_permission_matrix();
-  IF jsonb_array_length(j->'all') <> 49 THEN
-    RAISE EXCEPTION '651 C: expected 49 codes, got %', jsonb_array_length(j->'all');
+  IF jsonb_array_length(j->'all') <> 50 THEN
+    RAISE EXCEPTION '651 C: expected 50 codes, got %', jsonb_array_length(j->'all');
   END IF;
-  IF NOT (j->'owner_only') ? 'FINANCIAL_VIEW' OR (j->'owner_only') ? 'ORDER_VIEW' THEN
-    RAISE EXCEPTION '651 C: owner_only split is wrong';
+  -- 766 split the matrix into three buckets and this assertion moves with it:
+  -- owner_only is "not delegable and not a finance code", the five finance
+  -- codes are appointment_only (a delegate may grant and hold them once the
+  -- owner has given an appointment right, 744 G4 + R1), and a delegable
+  -- non-finance code such as ORDER_VIEW is in neither bucket.
+  IF ((j->'owner_only') ? 'FINANCIAL_VIEW') OR ((j->'owner_only') ? 'ORDER_VIEW') THEN
+    RAISE EXCEPTION '651 C: owner_only still holds a finance or delegable code';
+  END IF;
+  IF (SELECT array_agg(x ORDER BY x) FROM jsonb_array_elements_text(j->'appointment_only') x)
+     IS DISTINCT FROM ARRAY['FINANCIAL_COLLECT','FINANCIAL_SETTLEMENT_APPROVE',
+                            'FINANCIAL_TOPUP_APPROVE','FINANCIAL_VIEW',
+                            'FINANCIAL_WALLET_MANAGE'] THEN
+    RAISE EXCEPTION '651 C: appointment_only must be exactly the five finance codes, got %',
+      j->'appointment_only';
+  END IF;
+  -- The subquery alias is x, not c: c is this block's text variable, and a
+  -- bare c in the WHERE would be an ambiguous reference at compile time.
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements_text(j->'owner_only') x
+     WHERE (j->'appointment_only') ? x
+  ) THEN
+    RAISE EXCEPTION '651 C: a code is in both owner_only and appointment_only';
+  END IF;
+  -- ORDER_VIEW is the third bucket's witness: delegable, so in neither key.
+  IF ((j->'appointment_only') ? 'ORDER_VIEW') THEN
+    RAISE EXCEPTION '651 C: a delegable code must not be in appointment_only';
+  END IF;
+  -- The three buckets partition the vocabulary, so the two keys together can
+  -- never hold more codes than the vocabulary does, and neither may hold a
+  -- code the vocabulary does not know.
+  IF jsonb_array_length(j->'owner_only') + jsonb_array_length(j->'appointment_only')
+     > jsonb_array_length(j->'all') THEN
+    RAISE EXCEPTION '651 C: the buckets hold more codes than the vocabulary';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements_text(j->'owner_only') x
+     WHERE NOT ((j->'all') ? x)
+    UNION ALL
+    SELECT 1 FROM jsonb_array_elements_text(j->'appointment_only') x
+     WHERE NOT ((j->'all') ? x)
+  ) THEN
+    RAISE EXCEPTION '651 C: a bucket holds a code outside the vocabulary';
+  END IF;
+  -- the single-source assertion, kept: the matrix does not carry its own copy
+  -- of the defaults, it reports the function that owns them
+  IF (j->'defaults') IS DISTINCT FROM to_jsonb(public._default_admin_permissions()) THEN
+    RAISE EXCEPTION '651 C: the matrix defaults drifted from _default_admin_permissions';
   END IF;
   PERFORM pg_temp.as_user(c1);
   BEGIN

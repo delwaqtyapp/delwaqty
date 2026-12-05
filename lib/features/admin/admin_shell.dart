@@ -27,6 +27,7 @@ class _AdminNavItem {
     required this.icon,
     required this.label,
     this.permission,
+    this.ownerOnly = false,
   });
 
   final String path;
@@ -38,6 +39,10 @@ class _AdminNavItem {
   /// RPC's owner set doesn't list FINANCIAL_VIEW, so the owner check
   /// is OR-ed in by the caller).
   final String? permission;
+
+  /// The owner's own tools (no permission code describes them). Hidden for
+  /// every other admin; the route guard refuses them too.
+  final bool ownerOnly;
 }
 
 /// F24: whether a nav item is shown for the current viewer. While the
@@ -51,6 +56,7 @@ bool _navItemVisible(
   Set<String> codes,
 ) {
   final p = item.permission;
+  if (item.ownerOnly) return isOwner;
   if (p == null) return true;
   if (!permissionsLoaded) return true;
   return isOwner || codes.contains(p);
@@ -237,6 +243,12 @@ final List<_AdminNavGroup> _adminGroups = [
         path: '/admin/audit-log',
         icon: Icons.history_rounded,
         label: (l) => l.auditLog,
+      ),
+      _AdminNavItem(
+        path: '/admin/appointment-rights',
+        icon: Icons.verified_user_outlined,
+        ownerOnly: true,
+        label: (l) => l.appointmentRights,
       ),
       _AdminNavItem(
         path: '/admin/settings',

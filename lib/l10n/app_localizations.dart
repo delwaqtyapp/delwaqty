@@ -21948,6 +21948,102 @@ abstract class AppLocalizations {
   /// **'Reports and settings'**
   String get permGroupPlatform;
 
+  /// No description provided for @permGroupServices.
+  ///
+  /// In en, this message translates to:
+  /// **'Services'**
+  String get permGroupServices;
+
+  /// No description provided for @permServiceManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage service bookings'**
+  String get permServiceManage;
+
+  /// No description provided for @permSettle.
+  ///
+  /// In en, this message translates to:
+  /// **'Settle accounts'**
+  String get permSettle;
+
+  /// No description provided for @permAppointmentRight.
+  ///
+  /// In en, this message translates to:
+  /// **'By owner appointment'**
+  String get permAppointmentRight;
+
+  /// No description provided for @appointmentRights.
+  ///
+  /// In en, this message translates to:
+  /// **'Appointment rights'**
+  String get appointmentRights;
+
+  /// No description provided for @appointmentRightsIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'An appointment right lets a delegate pass one permission on inside their own area. Only the owner grants or revokes it, and it never transfers.'**
+  String get appointmentRightsIntro;
+
+  /// No description provided for @appointmentRightsOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the owner account can see and change appointment rights.'**
+  String get appointmentRightsOwnerOnly;
+
+  /// No description provided for @appointmentRightsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No appointment rights yet.'**
+  String get appointmentRightsEmpty;
+
+  /// No description provided for @appointmentGrantTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant an appointment right'**
+  String get appointmentGrantTitle;
+
+  /// No description provided for @appointmentPickAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'Admin'**
+  String get appointmentPickAdmin;
+
+  /// No description provided for @appointmentPickPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission'**
+  String get appointmentPickPermission;
+
+  /// No description provided for @appointmentPickRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Area'**
+  String get appointmentPickRegion;
+
+  /// No description provided for @appointmentRegionAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All of Egypt'**
+  String get appointmentRegionAll;
+
+  /// No description provided for @appointmentGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Appointment right granted.'**
+  String get appointmentGranted;
+
+  /// No description provided for @appointmentRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Appointment right revoked.'**
+  String get appointmentRevoked;
+
+  /// No description provided for @appointmentRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke'**
+  String get appointmentRevoke;
+
   /// No description provided for @permGroupCount.
   ///
   /// In en, this message translates to:

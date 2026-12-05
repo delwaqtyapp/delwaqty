@@ -106,8 +106,10 @@ void main() {
     // Members: 12 codes, 6 owner-only (documents, location, chats, moderate,
     // ban, delete). Granted 2 (view, warn) are choosable: "2 of 6 + 6 locked".
     expect(find.text('2 of 6 on · 6 owner only'), findsOneWidget);
-    // Money and Admins: all 6 locked; the granted FINANCIAL_VIEW is not counted.
-    expect(find.text('6 owner only'), findsNWidgets(2));
+    // Money (7 codes: 766 added SETTLE) and Admins (6): all locked; the
+    // granted FINANCIAL_VIEW is not counted.
+    expect(find.text('7 owner only'), findsOneWidget);
+    expect(find.text('6 owner only'), findsOneWidget);
     // Money holds a grant, so it starts open.
     expect(find.text('Owner only'), findsWidgets);
     // The admin holds FINANCIAL_VIEW; the delegate sees it as on, locked.

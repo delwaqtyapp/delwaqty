@@ -6,6 +6,7 @@ import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/features/admin/presentation/pages/platform_intelligence_dashboard.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_regions_management_page.dart';
 import 'package:delwaqty/features/admin_management/presentation/pages/admin_management_list_page.dart';
+import 'package:delwaqty/features/admin/appointments/presentation/pages/admin_appointment_rights_page.dart';
 import 'package:delwaqty/features/admin_management/presentation/pages/admin_profile_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_merchants_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_reviews_moderation_page.dart';
@@ -226,6 +227,11 @@ class AdminModule extends FeatureModule {
           path: 'penalties-policy',
           pageBuilder: (context, state) =>
               _adminPage(const AdminPenaltiesPolicyPage()),
+        ),
+        GoRoute(
+          path: 'appointment-rights',
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminAppointmentRightsPage(), ownerOnly: true),
         ),
         GoRoute(
           path: 'delivery-pricing',

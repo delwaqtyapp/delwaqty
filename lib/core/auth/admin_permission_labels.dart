@@ -37,6 +37,7 @@ String adminPermissionLabel(AppLocalizations l10n, String code) {
     'FINANCIAL_TOPUP_APPROVE' => l10n.permFinancialTopupApprove,
     'FINANCIAL_WALLET_MANAGE' => l10n.permFinancialWalletManage,
     'FINANCIAL_COLLECT' => l10n.permFinancialCollect,
+    'SETTLE' => l10n.permSettle,
     'PLATFORM_REVENUE' => l10n.permPlatformRevenue,
     'ESCALATION_VIEW' => l10n.permEscalationView,
     'ESCALATION_RESOLVE' => l10n.permEscalationResolve,

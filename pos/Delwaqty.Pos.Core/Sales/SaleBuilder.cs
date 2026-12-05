@@ -57,6 +57,10 @@ namespace Delwaqty.Pos.Core.Sales
         public string CustomerName { get; set; }
         public string Notes { get; set; }
         public string ShiftId { get; set; }
+        /// <summary>The shop's own invoice number for the day (yyyyMMdd-NNN), assigned
+        /// by PosLocalDb.CommitSale inside the commit transaction so two sales can
+        /// never print the same number. Null until the sale is committed.</summary>
+        public string InvoiceNo { get; set; }
 
         public IReadOnlyList<SaleLine> Lines { get { return _lines; } }
         public IReadOnlyList<Payment> Payments { get { return _payments; } }

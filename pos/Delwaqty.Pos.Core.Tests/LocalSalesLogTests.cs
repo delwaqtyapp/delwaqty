@@ -44,6 +44,30 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Invoice_Numbers_Count_Up_Per_Day_And_Never_Repeat()
+        {
+            var when = new DateTimeOffset(2026, 12, 5, 10, 0, 0, TimeSpan.FromHours(2));
+            var day = when.ToLocalTime().ToString("yyyyMMdd");
+            Assert.Equal(day + "-001", _log.NextInvoiceNo(when));
+
+            var s1 = Sale("shift-1", 10, ("cash", 10));
+            s1.InvoiceNo = _log.NextInvoiceNo(when);
+            _log.Add(new LocalSalesLog.OutboxOpRef("op-1"), s1, "shift-1", s1.InvoiceNo);
+            Assert.Equal(day + "-002", _log.NextInvoiceNo(when));
+
+            var s2 = Sale("shift-1", 20, ("cash", 20));
+            s2.InvoiceNo = _log.NextInvoiceNo(when);
+            _log.Add(new LocalSalesLog.OutboxOpRef("op-2"), s2, "shift-1", s2.InvoiceNo);
+
+            var numbers = _log.Recent(10).Select(e => e.InvoiceNo).OrderBy(n => n).ToList();
+            Assert.Equal(new[] { day + "-001", day + "-002" }, numbers);
+
+            // A new day starts again at 001 and the old numbers are untouched.
+            var nextDay = when.AddDays(1);
+            Assert.Equal(nextDay.ToLocalTime().ToString("yyyyMMdd") + "-001", _log.NextInvoiceNo(nextDay));
+        }
+
+        [Fact]
         public void Voided_Sales_Are_Excluded_From_The_Close()
         {
             var s1 = Sale("shift-1", 100, ("cash", 100));

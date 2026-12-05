@@ -478,6 +478,7 @@ namespace Delwaqty.Pos.Wpf
                 StorePhone = _state.MerchantPhone,
                 StoreAddress = _state.MerchantAddress,
                 SaleId = op.OpId.Substring(0, 8),
+                InvoiceNo = _sale.InvoiceNo,
                 When = DateTimeOffset.Now,
                 CustomerName = _sale.CustomerName,
             };

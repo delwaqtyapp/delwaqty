@@ -27,6 +27,7 @@ namespace Delwaqty.Pos.Core.Sales
             public string StorePhone;
             public string StoreAddress;
             public string SaleId;            // short reference (op id prefix)
+            public string InvoiceNo;         // the shop's daily number (yyyyMMdd-NNN)
             public DateTimeOffset When;
             public string CustomerName;      // for deferred sales
             public string CashierNote;
@@ -55,7 +56,18 @@ namespace Delwaqty.Pos.Core.Sales
             if (!string.IsNullOrWhiteSpace(ctx.StoreAddress)) sb.AppendLine(Center(ctx.StoreAddress));
             if (!string.IsNullOrWhiteSpace(ctx.StorePhone)) sb.AppendLine(Center("ت: " + ctx.StorePhone));
             sb.AppendLine(Line('-'));
-            sb.AppendLine("فاتورة بيع" + (ctx.SaleId != null ? "  #" + ctx.SaleId : ""));
+            if (!string.IsNullOrWhiteSpace(ctx.InvoiceNo))
+            {
+                // The shop's own daily sequence: what a customer, an auditor or a
+                // phone call about a sale actually refers to. The op-id prefix stays
+                // as "مرجع" because support uses it to find the row.
+                sb.AppendLine("فاتورة بيع  رقم " + ctx.InvoiceNo.Trim());
+                if (ctx.SaleId != null) sb.AppendLine("مرجع: " + ctx.SaleId);
+            }
+            else
+            {
+                sb.AppendLine("فاتورة بيع" + (ctx.SaleId != null ? "  #" + ctx.SaleId : ""));
+            }
             var seller = SellerLabel.Format(ctx.SellerTitle, ctx.SellerName);
             if (seller != null) sb.AppendLine(seller);
             sb.AppendLine(ctx.When.ToLocalTime().ToString("yyyy/MM/dd  hh:mm tt", CultureInfo.InvariantCulture));

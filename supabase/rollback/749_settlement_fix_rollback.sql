@@ -198,6 +198,7 @@ DECLARE
     '_749_trip_token_ok',
     '_749_no_scan_penalty',
     '_749_no_scan_penalty_for_ride',
+    '_749_no_scan_penalty_admin_due',
     -- Merchant insurance (§4u)
     'merchant_insurance_topup_request',
     'owner_review_merchant_insurance_topup',
@@ -820,6 +821,50 @@ END
 $rollback$;
 
 -- ============================================================
+-- Section 4g — strip the admin-close record from admin_update_delivery_status
+-- ============================================================
+-- 749 made the admin close report the skipped scan instead of charging for it:
+-- the action log gains a no_scan_penalty marker and the response gains
+-- penalty_applied false / penalty_reason admin_closed. The rollback removes
+-- both. The helper _749_no_scan_penalty_admin_due is dropped in section 3.
+
+DO $rollback$
+DECLARE
+  v_def text;
+  v_a1 constant text := $q$    jsonb_build_object('status', p_status)
+      || CASE WHEN public._749_no_scan_penalty_admin_due(
+                    (SELECT rr.order_id FROM public.rides rr WHERE rr.id = p_delivery_id))
+              THEN jsonb_build_object('no_scan_penalty', 'admin_closed', 'penalty_applied', false)
+              ELSE '{}'::jsonb END,$q$;
+  v_r1 constant text := $q$    jsonb_build_object('status', p_status),$q$;
+  v_a2 constant text := $q$  -- 749: an admin close is not a captain skipping a scan: nothing is
+  -- charged here, and the response says so (see _749_no_scan_penalty_admin_due).
+  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', p_status)
+    || CASE WHEN public._749_no_scan_penalty_admin_due(
+                  (SELECT rr.order_id FROM public.rides rr WHERE rr.id = p_delivery_id))
+            THEN jsonb_build_object('penalty_applied', false, 'penalty_reason', 'admin_closed')
+            ELSE '{}'::jsonb END;$q$;
+  v_r2 constant text := $q$  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', p_status);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.admin_update_delivery_status(uuid,text,text)'::regprocedure);
+  IF position('749: an admin close is not a captain skipping a scan' in v_def) = 0 THEN
+    RAISE NOTICE '749 rollback: admin_update_delivery_status already reverted';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '749 rollback aborted: admin log anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '749 rollback aborted: admin return anchor not found exactly once';
+  END IF;
+  EXECUTE replace(replace(v_def, v_a2, v_r2), v_a1, v_r1);
+  IF position('_749_no_scan_penalty_admin_due' in pg_get_functiondef('public.admin_update_delivery_status(uuid,text,text)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: admin close still calls the 749 helper';
+  END IF;
+END
+$rollback$;
+
+-- ============================================================
 -- Section 5 — postcheck: no 749 object may remain
 -- ============================================================
 
@@ -870,6 +915,7 @@ BEGIN
       'merchant_create_trip_token', 'captain_confirm_trip_start',
       'admin_settle_customer_refusal', '_749_trip_token_ok',
       '_749_no_scan_penalty', '_749_no_scan_penalty_for_ride',
+      '_749_no_scan_penalty_admin_due',
       'merchant_insurance_topup_request',
       'owner_review_merchant_insurance_topup',
       'admin_review_merchant_insurance_withdraw',

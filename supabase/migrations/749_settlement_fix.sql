@@ -2829,23 +2829,41 @@ $function$;
 -- ON CONFLICT (order_id, kind) DO NOTHING and returns NULL when it did not
 -- post, so a second route (or a replayed call) charges nothing and sends no
 -- second notification.
+-- The one rule: is a no-scan penalty due for this order? No batch, no rule;
+-- a used trip-start token, nothing due; a ledger row already there (charged by
+-- another route), nothing due.
+CREATE OR REPLACE FUNCTION public._749_no_scan_penalty_admin_due(p_order_id uuid)
+ RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE;
+BEGIN
+  IF p_order_id IS NULL THEN RETURN false; END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id;
+  IF NOT FOUND OR o.batch_id IS NULL OR o.driver_id IS NULL THEN RETURN false; END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_commission_ledger
+              WHERE order_id = p_order_id AND kind = 'trip_start_no_scan_penalty') THEN
+    RETURN false;
+  END IF;
+  RETURN NOT EXISTS (SELECT 1 FROM public.merchant_trip_tokens
+                      WHERE batch_id = o.batch_id AND used_at IS NOT NULL);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_no_scan_penalty_admin_due(uuid) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public._749_no_scan_penalty(p_order_id uuid)
  RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE o public.orders%ROWTYPE; v_scanned boolean; v_new numeric; v_d_user uuid;
+DECLARE v_driver uuid; v_d_user uuid; v_new numeric;
 BEGIN
-  IF p_order_id IS NULL THEN RETURN false; END IF;
-  SELECT * INTO o FROM public.orders WHERE id = p_order_id;
-  -- No batch means no trip-start token to miss.
-  IF NOT FOUND OR o.batch_id IS NULL OR o.driver_id IS NULL THEN RETURN false; END IF;
-  v_scanned := EXISTS (SELECT 1 FROM public.merchant_trip_tokens
-                        WHERE batch_id = o.batch_id AND used_at IS NOT NULL);
-  IF v_scanned THEN RETURN false; END IF;
-  v_new := public._dwallet_post(o.driver_id, 'trip_start_no_scan_penalty', -10, p_order_id,
+  IF NOT public._749_no_scan_penalty_admin_due(p_order_id) THEN RETURN false; END IF;
+  SELECT o.driver_id, d.user_id INTO v_driver, v_d_user
+    FROM public.orders o JOIN public.drivers d ON d.id = o.driver_id
+   WHERE o.id = p_order_id;
+  v_new := public._dwallet_post(v_driver, 'trip_start_no_scan_penalty', -10, p_order_id,
     'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
   IF v_new IS NULL THEN RETURN false; END IF;  -- already charged for this order
-  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = o.driver_id;
   IF v_d_user IS NOT NULL THEN
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   VALUES (v_d_user, 'تم خصم 10 جنيه — ما مسحتش QR بدء الرحلة',
@@ -2950,6 +2968,55 @@ BEGIN
   END LOOP;
 END
 $nopenalty$;
+
+-- ── An admin close records the skipped scan instead of charging for it ─────
+-- Owner decision 2026-12-05: an admin forcing a delivery closed is not the
+-- captain skipping a scan, so nothing is deducted on that route. It is not
+-- left silent either: the admin action log carries the actor, and the response
+-- says penalty_applied false with reason admin_closed, so an admin route can
+-- never quietly clean up a captain's route.
+--
+-- admin_update_delivery_status already refuses order-linked rides
+-- (LINKED_TO_ORDER), so today this can only fire for a ride with no order,
+-- where nothing is due. It is here so that relaxing that guard cannot open a
+-- silent hole.
+DO $adminnoscan$
+DECLARE
+  v_def text;
+  v_a1 constant text := $q$    jsonb_build_object('status', p_status),$q$;
+  v_r1 constant text := $q$    jsonb_build_object('status', p_status)
+      || CASE WHEN public._749_no_scan_penalty_admin_due(
+                    (SELECT rr.order_id FROM public.rides rr WHERE rr.id = p_delivery_id))
+              THEN jsonb_build_object('no_scan_penalty', 'admin_closed', 'penalty_applied', false)
+              ELSE '{}'::jsonb END,$q$;
+  v_a2 constant text := $q$  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', p_status);$q$;
+  v_r2 constant text := $q$  -- 749: an admin close is not a captain skipping a scan: nothing is
+  -- charged here, and the response says so (see _749_no_scan_penalty_admin_due).
+  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', p_status)
+    || CASE WHEN public._749_no_scan_penalty_admin_due(
+                  (SELECT rr.order_id FROM public.rides rr WHERE rr.id = p_delivery_id))
+            THEN jsonb_build_object('penalty_applied', false, 'penalty_reason', 'admin_closed')
+            ELSE '{}'::jsonb END;$q$;
+BEGIN
+  IF to_regprocedure('public._749_no_scan_penalty_admin_due(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749: _749_no_scan_penalty_admin_due is missing';
+  END IF;
+  v_def := pg_get_functiondef('public.admin_update_delivery_status(uuid,text,text)'::regprocedure);
+  IF position('749: an admin close is not a captain skipping a scan' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+      RAISE EXCEPTION '749: admin log anchor not found exactly once (body drifted)';
+    END IF;
+    IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+      RAISE EXCEPTION '749: admin return anchor not found exactly once (body drifted)';
+    END IF;
+    v_def := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+    EXECUTE v_def;
+  END IF;
+  IF position('749: an admin close is not a captain skipping a scan' in pg_get_functiondef('public.admin_update_delivery_status(uuid,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: admin close still silent about the skipped scan';
+  END IF;
+END
+$adminnoscan$;
 
 -- Customer refusal of an open order (§4t): the captain's fault (he accepted
 -- it without checking) — UNLESS the merchant takes it back with no problem,
@@ -3884,6 +3951,9 @@ BEGIN
   END IF;
   IF to_regprocedure('public._749_no_scan_penalty_for_ride(uuid)') IS NULL THEN
     RAISE EXCEPTION '749 postcheck: _749_no_scan_penalty_for_ride missing';
+  END IF;
+  IF to_regprocedure('public._749_no_scan_penalty_admin_due(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: _749_no_scan_penalty_admin_due missing';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'ab_order_driver_insurance_reserve') THEN
     RAISE EXCEPTION '749 postcheck: ab_order_driver_insurance_reserve trigger missing';

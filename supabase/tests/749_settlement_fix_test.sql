@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(41);
+SELECT plan(42);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -1973,6 +1973,69 @@ BEGIN
   DELETE FROM public.delivery_batches WHERE id=v_batch;
 END $do$;
 $s16b$, '749 §4s2 — the no-scan penalty follows the delivery: the photo route pays it too');
+-- ══════════ §4s3 — an admin close records the skipped scan, never charges it
+--   Owner decision 2026-12-05: an admin forcing a delivery closed is not the
+--   captain skipping a scan, so nothing is deducted on that route. It is not
+--   silent either: the rule is detectable for the admin path (so its response
+--   can say admin_closed) and the admin RPC still refuses order-linked rides,
+--   so it cannot be used to clean up a captain's route at all.
+SELECT lives_ok($s16c$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
+  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  o uuid; r uuid; v jsonb; v_batch uuid;
+BEGIN
+  v_batch := gen_random_uuid();
+  INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+  VALUES (v_batch,m1,d1,'assigned');
+  o := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+    payment_method,subtotal,delivery_fee,total_amount,batch_id)
+  VALUES (o,c,m1,d1,'delivering','pending','cash',100,15,115,v_batch);
+  r := gen_random_uuid();
+  INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+    payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+    dropoff_latitude,dropoff_longitude)
+  VALUES (r,c,d1,o,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+  -- the rule is visible to the admin path: a skipped scan is detected
+  IF NOT public._749_no_scan_penalty_admin_due(o) THEN
+    RAISE EXCEPTION '§4s3: a batched order with no trip-start scan must be detected as penalty-due';
+  END IF;
+  -- and the admin RPC still refuses to close an order-linked ride
+  PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_update_delivery_status(r,'completed','749 fixture: admin cleanup');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' IS DISTINCT FROM 'LINKED_TO_ORDER' THEN
+    RAISE EXCEPTION '§4s3: admin completion of an order-linked ride must stay refused, got %', v::text;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_commission_ledger
+    WHERE order_id=o AND kind='trip_start_no_scan_penalty') THEN
+    RAISE EXCEPTION '§4s3: the admin route must not charge the captain';
+  END IF;
+  -- a scanned batch is not penalty-due, so the admin path stays silent for it
+  PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.merchant_create_trip_token(v_batch);
+  PERFORM set_config('role','none',true);
+  IF NOT coalesce((v->>'ok')::boolean,false) THEN
+    RAISE EXCEPTION '§4s3: merchant_create_trip_token must succeed, got %', v::text;
+  END IF;
+  UPDATE public.merchant_trip_tokens SET used_at=now() WHERE batch_id=v_batch;
+  IF public._749_no_scan_penalty_admin_due(o) THEN
+    RAISE EXCEPTION '§4s3: a scanned batch must not be reported as penalty-due';
+  END IF;
+  DELETE FROM public.rides WHERE id=r;
+  DELETE FROM public.orders WHERE id=o;
+  DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
+  DELETE FROM public.delivery_batches WHERE id=v_batch;
+END $do$;
+$s16c$, '749 §4s3 — an admin close records the skipped scan and never charges it');
+
 
 SELECT lives_ok($s17$
 DO $do$

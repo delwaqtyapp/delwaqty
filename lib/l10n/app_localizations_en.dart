@@ -7048,25 +7048,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'Deleting the merchant permanently removes all its products and reviews. Continue?';
 
+  @override
   String get demoShop => 'Demo shop';
 
+  @override
   String get markDemoShop => 'Mark as demo shop';
 
+  @override
   String get unmarkDemoShop => 'Unmark demo shop';
 
+  @override
   String get purgeDemoShop => 'Remove demo shop completely';
 
+  @override
   String get purgeDemoShopConfirm =>
       'This permanently deletes the shop and EVERYTHING under it: products, orders, rides, reviews, payouts and ledger rows. This cannot be undone. Type the shop name below to confirm.';
 
+  @override
   String get purgeDemoShopTypeName => 'Type the shop name';
 
+  @override
   String get demoShopPurged => 'Demo shop removed completely';
 
+  @override
   String get demoShopPurgeFailed => 'Could not remove the demo shop';
 
+  @override
   String get demoShopMarked => 'Marked as demo shop';
 
+  @override
   String get demoShopUnmarked => 'Demo mark removed';
 
   @override
@@ -8524,6 +8534,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get posErrInvalidQty => 'Invalid quantity for one of the items';
+
+  @override
+  String get posErrMerchantSuspended =>
+      'This shop is suspended — selling is stopped. Contact support.';
+
+  @override
+  String get posErrMerchantAccountSuspended =>
+      'The shop owner\'s account is suspended — selling is stopped. Contact support.';
+
+  @override
+  String get posErrLicenseRequired =>
+      'The cashier subscription is missing or expired — renew it to keep selling.';
+
+  @override
+  String get posCashReceived => 'Amount received (cash)';
+
+  @override
+  String get posChangeDue => 'Change due';
+
+  @override
+  String get posTenderedShort => 'The amount received is less than the total';
+
+  @override
+  String get posErrTenderedShort =>
+      'The amount received is less than the sale total';
+
+  @override
+  String get posTransferRef => 'Transfer reference';
+
+  @override
+  String get posErrTransferRef =>
+      'Enter the transfer reference (6 to 64 characters) so the transfer can be matched';
 
   @override
   String get posScanBarcode => 'Scan barcode';
@@ -12113,5 +12155,5 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acceptingDeliveries => 'You accept new deliveries';
 
   @override
-  String get notAcceptingDeliveries => "You don't accept new deliveries";
+  String get notAcceptingDeliveries => 'You don\'t accept new deliveries';
 }

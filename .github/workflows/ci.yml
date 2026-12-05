@@ -338,18 +338,42 @@ jobs:
         run: |
           set -euo pipefail
           LOG="$RUNNER_TEMP/pgtap.log"
+          WF=.github/workflows/ci.yml
           # A -f argument that lands after the tee never reaches psql, so that test file
           # silently does not run. Refuse the log if that shape is back in this workflow.
-          if awk '/tee/ && /pgtap[.]log/ { getline nxt; if (nxt ~ /^[[:space:]]*-f /) print "BAD" }' .github/workflows/ci.yml | grep -q BAD; then
+          if awk '/tee/ && /pgtap[.]log/ { getline nxt; if (nxt ~ /^[[:space:]]*-f /) print "BAD" }' "$WF" | grep -q BAD; then
             echo "::error::a -f argument follows the tee in the pgTAP step, so that test file never ran"
             exit 1
           fi
+          # Derive the expected count from the step itself: every file it feeds to psql that
+          # makes pgTAP assertions must produce at least one ok line. Files that assert with
+          # plain SQL (RAISE EXCEPTION inside a DO block) emit no ok lines, so they are skipped.
+          expected=0
+          for f in $(awk '
+            /^      - name: / { if (blk && has) for (i = 1; i <= cnt; i++) print files[i]; blk = 1; has = 0; cnt = 0 }
+            blk && /pgtap[.]log/ { has = 1 }
+            blk && /^[[:space:]]*-f supabase[/]tests[/]/ { cnt++; files[cnt] = $2 }
+            END { if (blk && has) for (i = 1; i <= cnt; i++) print files[i] }
+          ' "$WF"); do
+            if grep -qE 'plan[(]|ok[(]|throws_ok|lives_ok|results_eq|no_plan' "$f" 2>/dev/null; then
+              expected=$((expected + 1))
+            fi
+          done
           ok=$(grep -cE '^[[:space:]]*ok ' "$LOG" || true)
-          echo "pgTAP ok lines: $ok"
+          echo "pgTAP ok lines: $ok, listed files that assert with pgTAP: $expected"
+          if [ "$expected" -eq 0 ]; then
+            echo "::error::could not derive the pgTAP file list from $WF; refusing to trust the log"
+            exit 1
+          fi
           if [ "$ok" -eq 0 ]; then
             echo "::error::pgTAP wrote no ok line to the log; the tests did not run"
             exit 1
           fi
+          if [ "$ok" -lt "$expected" ]; then
+            echo "::error::only $ok ok lines for $expected listed pgTAP files; at least one file never ran"
+            exit 1
+          fi
+
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

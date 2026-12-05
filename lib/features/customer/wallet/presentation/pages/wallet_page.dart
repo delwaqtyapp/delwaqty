@@ -18,14 +18,14 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 /// Primary text color: deep indigo on light, near-white on dark.
 Color _primaryText(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
-        ? AppColors.surfaceLight
-        : AppColors.textPrimary;
+    ? AppColors.surfaceLight
+    : AppColors.textPrimary;
 
 /// Muted text color: slate on light, soft translucent white on dark.
 Color _mutedText(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
-        ? AppColors.surfaceLight.withValues(alpha: 0.65)
-        : AppColors.textMuted;
+    ? AppColors.surfaceLight.withValues(alpha: 0.65)
+    : AppColors.textMuted;
 
 class WalletPage extends ConsumerWidget {
   const WalletPage({super.key});
@@ -97,9 +97,7 @@ class WalletPage extends ConsumerWidget {
                         width: 48,
                         height: 48,
                         decoration: BoxDecoration(
-                          color: AppColors.surfaceLight.withValues(
-                            alpha: 0.18,
-                          ),
+                          color: AppColors.surfaceLight.withValues(alpha: 0.18),
                           borderRadius: AppSpacing.borderRadiusXl,
                         ),
                         child: const Icon(
@@ -112,9 +110,7 @@ class WalletPage extends ConsumerWidget {
                       Text(
                         l10n.availableBalance,
                         style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.surfaceLight.withValues(
-                            alpha: 0.85,
-                          ),
+                          color: AppColors.surfaceLight.withValues(alpha: 0.85),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.d8),
@@ -208,9 +204,7 @@ class WalletPage extends ConsumerWidget {
                   ),
                 ),
                 error: (e, _) => Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: AppSpacing.d24,
-                  ),
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.d24),
                   child: AppEmptyState(
                     art: GenieKind.error,
                     icon: Icons.error_outline,
@@ -282,9 +276,7 @@ class _QuickAction extends StatelessWidget {
             if (subtitle != null) ...[
               const SizedBox(height: AppSpacing.d4),
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.d8,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d8),
                 child: Text(
                   subtitle!,
                   style: AppTextStyles.labelSmall.copyWith(

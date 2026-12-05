@@ -112,7 +112,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','orders_select_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -122,7 +122,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','orders_select_mown', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -132,7 +132,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','orders_select_leg', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -142,7 +142,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','orders_select_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -152,7 +152,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','orders_select_adm', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -162,7 +162,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','orders_select_nulluid', v_r);
   PERFORM set_config('role','anon', true);
@@ -172,7 +172,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','orders_select_anon', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -182,7 +182,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','notif_select_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -192,7 +192,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','notif_select_stranger', v_r);
   PERFORM set_config('role','anon', true);
@@ -202,7 +202,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','notif_select_anon', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -212,7 +212,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','chat_select_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -222,7 +222,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','chat_select_mown', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -232,7 +232,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','chat_select_stranger', v_r);
   PERFORM set_config('role','anon', true);
@@ -242,7 +242,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','chat_select_anon', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -252,7 +252,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','chat_insert_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -262,7 +262,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','chat_insert_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -272,7 +272,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','orders_update_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -282,7 +282,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','orders_update_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -292,7 +292,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','notif_update_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -302,7 +302,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','notif_update_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -312,7 +312,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','chat_update_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -322,7 +322,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','chat_update_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -332,7 +332,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','notif_delete_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -342,7 +342,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('before','notif_delete_custA', v_r);
   PERFORM set_config('role','none',true);
@@ -483,7 +483,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','orders_select_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -493,7 +493,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','orders_select_mown', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -503,7 +503,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','orders_select_leg', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -513,7 +513,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','orders_select_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -523,7 +523,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','orders_select_adm', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -533,7 +533,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','orders_select_nulluid', v_r);
   PERFORM set_config('role','anon', true);
@@ -543,7 +543,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','orders_select_anon', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -553,7 +553,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','notif_select_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -563,7 +563,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','notif_select_stranger', v_r);
   PERFORM set_config('role','anon', true);
@@ -573,7 +573,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','notif_select_anon', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -583,7 +583,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','chat_select_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -593,7 +593,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','chat_select_mown', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -603,7 +603,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','chat_select_stranger', v_r);
   PERFORM set_config('role','anon', true);
@@ -613,7 +613,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_r0;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','chat_select_anon', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -623,7 +623,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','chat_insert_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -633,7 +633,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','chat_insert_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -643,7 +643,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','orders_update_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -653,7 +653,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','orders_update_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -663,7 +663,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','notif_update_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -673,7 +673,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','notif_update_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -683,7 +683,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','chat_update_custA', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -693,7 +693,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','chat_update_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -703,7 +703,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','notif_delete_stranger', v_r);
   PERFORM set_config('role','authenticated', true);
@@ -713,7 +713,7 @@ BEGIN
     GET DIAGNOSTICS v_c = ROW_COUNT;
     v_r := 'ok:' || v_c;
   EXCEPTION WHEN OTHERS THEN
-    v_r := SQLSTATE || ': ' || SQLERRM;
+    v_r := SQLSTATE;
   END;
   INSERT INTO _probe VALUES ('after','notif_delete_custA', v_r);
   PERFORM set_config('role','none',true);

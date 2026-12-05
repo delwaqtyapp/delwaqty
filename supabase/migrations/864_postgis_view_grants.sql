@@ -73,6 +73,18 @@
 -- Read access is untouched: anon keeps whatever SELECT it had, and nothing here
 -- grants anything to anyone.
 --
+-- To say it once more, because the file's name reads the other way: this file
+-- REVOKES; it grants nothing. Every GRANT-shaped line below is either a snapshot
+-- row or a REVOKE. "The dump's PostGIS write grants" are the grants it found and
+-- swept, not grants it issues.
+--
+-- WHAT THIS DOES ON PROD WHEN IT APPLIES. Section 2 probes each residue relation
+-- by attempting the write as anon. On spatial_ref_sys that is a real INSERT and
+-- DELETE against a prod table, inside a subtransaction that is unwound. 470's
+-- trigger refuses the write, so nothing lands and the row count is unchanged on
+-- either side of it - but the apply does transiently touch prod rows, and that
+-- belongs in the apply note rather than in somebody's surprise at 3am.
+--
 -- No top-level BEGIN/COMMIT (migration_txn_lint); the applier wraps this file.
 
 -- ─── 1. snapshot every write-class grant, and revoke the ones we can ──────

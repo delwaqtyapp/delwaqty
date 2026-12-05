@@ -7001,6 +7001,27 @@ class AppLocalizationsAr extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'حذف المتجر سيحذف كل منتجاته وتقييماته نهائيًا. متابعة؟';
 
+  String get demoShop => 'متجر تجريبي';
+
+  String get markDemoShop => 'تعليم كمتجر تجريبي';
+
+  String get unmarkDemoShop => 'إلغاء التعليم كمتجر تجريبي';
+
+  String get purgeDemoShop => 'حذف المتجر التجريبي نهائيًا';
+
+  String get purgeDemoShopConfirm =>
+      'سيؤدي هذا إلى حذف المتجر نهائيًا وكل ما تحته: المنتجات والطلبات والرحلات والتقييمات والمدفوعات وقيود الحسابات. لا يمكن التراجع عن هذا. اكتب اسم المتجر بالأسفل للتأكيد.';
+
+  String get purgeDemoShopTypeName => 'اكتب اسم المتجر';
+
+  String get demoShopPurged => 'تم حذف المتجر التجريبي نهائيًا';
+
+  String get demoShopPurgeFailed => 'تعذّر حذف المتجر التجريبي';
+
+  String get demoShopMarked => 'تم التعليم كمتجر تجريبي';
+
+  String get demoShopUnmarked => 'تم إلغاء التعليم كمتجر تجريبي';
+
   @override
   String get deleted => 'تم الحذف بنجاح';
 
@@ -9132,6 +9153,69 @@ class AppLocalizationsAr extends AppLocalizations {
   String get refundErrorGeneric => 'تعذر إرسال طلب الاسترداد. حاول مرة أخرى.';
 
   @override
+  String get returnRequestTitle => 'طلب إرجاع';
+
+  @override
+  String get returnPolicyWarning =>
+      'لا يُسترد المبلغ النقدي إلا بإرجاع الطلب. يجب أن تكون البضاعة بحالة جيدة وألا تكون طعامًا أو شرابًا. وتتحمل تكلفة التوصيل مرتين: التوصيل الأصلي وتوصيل الإرجاع.';
+
+  @override
+  String returnCashBackHint(String goods, String delivery) {
+    return 'سعر البضاعة: $goods ج.م. تكلفة التوصيل الأصلي ($delivery ج.م) لا تُسترد، وتُخصم تكلفة توصيل الإرجاع من المبلغ المسترد.';
+  }
+
+  @override
+  String get returnFoodNotAllowed => 'لا يمكن إرجاع الطعام والشراب.';
+
+  @override
+  String get returnUseReturn => 'الطلبات النقدية تُسترد بالإرجاع فقط.';
+
+  @override
+  String get returnRequestSent => 'تم إرسال طلب الإرجاع';
+
+  @override
+  String get returnStatusPending => 'طلب الإرجاع قيد المراجعة';
+
+  @override
+  String get returnStatusApproved => 'تم قبول الإرجاع — المبلغ المسترد نقدًا:';
+
+  @override
+  String get returnAwaitingHandover =>
+      'سيتم تسليم المبلغ نقدًا عند استلام المرتجع.';
+
+  @override
+  String get returnHanded => 'تم تسليم المبلغ نقدًا.';
+
+  @override
+  String get adminReturnKind => 'إرجاع (نقدي)';
+
+  @override
+  String get adminRefundKind => 'استرداد (محفظة)';
+
+  @override
+  String get adminReturnCondition => 'البضاعة بحالة جيدة';
+
+  @override
+  String get adminReturnConditionRequired => 'أكّد أولاً أن البضاعة بحالة جيدة';
+
+  @override
+  String get adminReturnFeeHint => 'تكلفة توصيل الإرجاع (ج.م)';
+
+  @override
+  String get adminReturnFeeRequired => 'أدخل تكلفة توصيل الإرجاع';
+
+  @override
+  String get adminReturnApproveBody =>
+      'المبلغ المسترد نقدًا للعميل (البضاعة ناقص توصيل الإرجاع):';
+
+  @override
+  String get adminReturnConfirmHanded => 'تأكيد تسليم المبلغ نقدًا';
+
+  @override
+  String get adminReturnHanded => 'تم تسجيل تسليم المبلغ';
+
+
+  @override
   String get referralTitle => 'ادعُ أصدقاءك';
 
   @override
@@ -9145,7 +9229,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get referralFreeDeliveryActive => 'توصيل مجاني هذا الأسبوع';
-
   @override
   String get adminRefundRequests => 'طلبات الاسترداد';
 

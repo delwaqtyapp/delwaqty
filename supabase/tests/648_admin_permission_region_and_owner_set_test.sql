@@ -63,10 +63,10 @@ BEGIN
   -- B/C. owner
   PERFORM pg_temp.as_user(o);
   j := public.get_admin_permissions(o);
-  -- 766 grew the vocabulary to 51 (SERVICE_MANAGE, SETTLE); the owner holds
-  -- every code, so this pin moves with it.
-  IF jsonb_array_length(j->'effective') <> 51 THEN
-    RAISE EXCEPTION '648 B: owner effective set must be all 51 codes, got %', jsonb_array_length(j->'effective');
+  -- 766 grew the vocabulary to 50 (SETTLE); the owner holds every code, so
+  -- this pin moves with it.
+  IF jsonb_array_length(j->'effective') <> 50 THEN
+    RAISE EXCEPTION '648 B: owner effective set must be all 50 codes, got %', jsonb_array_length(j->'effective');
   END IF;
   FOR code IN SELECT jsonb_array_elements_text(j->'effective') LOOP
     IF NOT public._valid_permission(code) THEN

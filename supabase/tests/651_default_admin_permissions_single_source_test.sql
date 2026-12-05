@@ -2,9 +2,9 @@
 --   A. _default_admin_permissions has 22 codes, no ADMIN_CREATE, all valid;
 --   B. get_admin_permissions for an active admin lists every default code
 --      (display matches what has_permission grants);
---   C. get_permission_matrix: admins only, 51 codes, owner_only split right.
---      The vocabulary grew from 49 to 51 in 766, which added SERVICE_MANAGE and
---      SETTLE as canonical codes; the pin moves with the vocabulary, not before it.
+--   C. get_permission_matrix: admins only, 50 codes, owner_only split right.
+--      The vocabulary grew from 49 to 50 in 766, which added SETTLE as a
+--      canonical code; the pin moves with the vocabulary, not before it.
 BEGIN;
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
@@ -69,8 +69,8 @@ BEGIN
 
   -- C. matrix
   j := public.get_permission_matrix();
-  IF jsonb_array_length(j->'all') <> 51 THEN
-    RAISE EXCEPTION '651 C: expected 51 codes, got %', jsonb_array_length(j->'all');
+  IF jsonb_array_length(j->'all') <> 50 THEN
+    RAISE EXCEPTION '651 C: expected 50 codes, got %', jsonb_array_length(j->'all');
   END IF;
   IF NOT (j->'owner_only') ? 'FINANCIAL_VIEW' OR (j->'owner_only') ? 'ORDER_VIEW' THEN
     RAISE EXCEPTION '651 C: owner_only split is wrong';

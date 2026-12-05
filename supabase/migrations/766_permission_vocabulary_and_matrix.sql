@@ -6,9 +6,8 @@
 -- 1. Codes that can never be granted. _valid_permission (477) is the single
 --    source of truth. The role templates seeded in 000_baseline (admin_roles,
 --    lines 25453-25465) list ORDER_ASSIGN, DISPATCH_MANAGE, DISPATCH_MANUAL,
---    DELIVERY_ASSIGN, DELIVERY_VIEW and TOPUP_APPROVE, and two live functions
---    pass DISPATCH_MANUAL (assign_order_manual) and SERVICE_MANAGE
---    (update_service_booking_status). None of those names is in
+--    DELIVERY_ASSIGN, DELIVERY_VIEW and TOPUP_APPROVE, and one live function
+--    passes DISPATCH_MANUAL (assign_order_manual). None of those names is in
 --    _valid_permission, so the template permissions were silently dropped by
 --    admin_promote_and_configure_member and assign_order_manual refused every
 --    admin, including the owner's own delegates.
@@ -18,11 +17,17 @@
 --      DELIVERY_ASSIGN                               -> ORDER_DISPATCH
 --      DELIVERY_VIEW                                 -> ORDER_VIEW
 --      TOPUP_APPROVE                                 -> FINANCIAL_TOPUP_APPROVE
---      SERVICE_MANAGE and SETTLE are real capabilities with no existing code,
---      so they become first-class codes in the vocabulary. They stay
---      owner-only: they are deliberately NOT added to the 603 delegable
---      allowlist (owner's decision, 2026-12-05), so no delegate can hold one
---      or pass it on.
+--      SETTLE is a real capability with no existing code, so it becomes a
+--      first-class code in the vocabulary. It stays owner-only: it is
+--      deliberately NOT added to the 603 delegable allowlist (owner's
+--      decision, 2026-12-05), so no delegate can hold it or pass it on.
+--
+--    SERVICE_MANAGE is deliberately NOT added. Its only live caller is
+--    update_service_booking_status, whose admin branch already passes on
+--    MEMBER_MODERATE, so the code buys nothing there. The owner ruled it
+--    deleted and 803 removes that gate; making it valid again would
+--    re-legitimise a code on its way out and the two migrations would undo
+--    each other.
 --    Old names stay readable as aliases: _canonical_permission() maps them,
 --    _valid_permission() accepts them, and a trigger canonicalises every write
 --    to the two grant tables, so a stored legacy grant keeps working instead
@@ -69,8 +74,8 @@ DECLARE
   v_def text;
 BEGIN
   v_def := pg_get_functiondef('public._valid_permission(text)'::regprocedure);
-  IF position('''SERVICE_MANAGE''' in v_def) > 0 THEN
-    RAISE NOTICE '766: the vocabulary already carries SERVICE_MANAGE, skipping the redefine';
+  IF position('''SETTLE''' in v_def) > 0 THEN
+    RAISE NOTICE '766: the vocabulary already carries SETTLE, skipping the redefine';
   END IF;
   IF position('''ADMIN_CREATE''' in v_def) = 0 THEN
     RAISE EXCEPTION '766 aborted: _valid_permission is not the 477 body - reconcile drift before applying';
@@ -103,8 +108,8 @@ AS $function$
     'SETTINGS_VIEW', 'SETTINGS_EDIT',
     'AUDIT_LOG_VIEW', 'ANALYTICS_VIEW',
     'VERIFICATION_GRANT',
-    -- 766: first-class codes for capabilities the templates already named.
-    'SERVICE_MANAGE', 'SETTLE'
+    -- 766: a first-class code for a capability the templates already named.
+    'SETTLE'
   );
 $function$;
 REVOKE ALL ON FUNCTION public._valid_permission(text) FROM PUBLIC, anon;
@@ -112,11 +117,11 @@ GRANT EXECUTE ON FUNCTION public._valid_permission(text) TO authenticated, servi
 
 -- ---------------------------- B2. one list, so the owner cannot fall behind --
 -- 651 kept a second copy of the code list to build the owner's effective set.
--- When this migration added SERVICE_MANAGE and SETTLE to _valid_permission the
--- matrix picked them up (it filters that list) but the owner's set did not: the
--- owner silently stopped holding two codes it is meant to hold universally, and
--- 648 B caught it as "owner effective set must be all 49 codes, got 49" while
--- the matrix already said 51. The list lives here once; both readers use it.
+-- When this migration added SETTLE to _valid_permission the matrix picked it up
+-- (it filters that list) but the owner's set did not: the owner silently
+-- stopped holding a code it is meant to hold universally, and 648 B caught it
+-- as "owner effective set must be all 49 codes" while the matrix already said
+-- 50. The list lives here once; both readers use it.
 CREATE OR REPLACE FUNCTION public._permission_vocabulary()
  RETURNS text[]
  LANGUAGE sql
@@ -141,7 +146,7 @@ AS $function$
     'ESCALATION_VIEW','ESCALATION_RESOLVE',
     'SETTINGS_VIEW','SETTINGS_EDIT',
     'AUDIT_LOG_VIEW','ANALYTICS_VIEW','VERIFICATION_GRANT',
-    'SERVICE_MANAGE','SETTLE'
+    'SETTLE'
   ];
 $function$;
 REVOKE ALL ON FUNCTION public._permission_vocabulary() FROM PUBLIC, anon;
@@ -372,14 +377,17 @@ BEGIN
   IF to_regprocedure('public._finance_admin_code(text)') IS NULL THEN
     RAISE EXCEPTION '766 aborted: _finance_admin_code is missing (744 must be applied first)';
   END IF;
-  IF NOT public._valid_permission('SERVICE_MANAGE') OR NOT public._valid_permission('SETTLE') THEN
-    RAISE EXCEPTION '766 postcheck: the new codes are not valid';
+  IF NOT public._valid_permission('SETTLE') THEN
+    RAISE EXCEPTION '766 postcheck: SETTLE is not a valid code';
+  END IF;
+  IF public._valid_permission('SERVICE_MANAGE') THEN
+    RAISE EXCEPTION '766 postcheck: SERVICE_MANAGE is valid again; 803 deletes its only gate';
   END IF;
   IF NOT public._valid_permission('DISPATCH_MANUAL') THEN
     RAISE EXCEPTION '766 postcheck: the DISPATCH_MANUAL alias no longer validates';
   END IF;
-  IF array_length(public._permission_vocabulary(), 1) <> 51 THEN
-    RAISE EXCEPTION '766 postcheck: the vocabulary holds % codes, expected 51',
+  IF array_length(public._permission_vocabulary(), 1) <> 50 THEN
+    RAISE EXCEPTION '766 postcheck: the vocabulary holds % codes, expected 50',
       array_length(public._permission_vocabulary(), 1);
   END IF;
   IF EXISTS (SELECT c FROM unnest(public._permission_vocabulary()) c

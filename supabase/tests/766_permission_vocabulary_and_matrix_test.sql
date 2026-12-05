@@ -1,6 +1,6 @@
 -- Run after migration 766.
--- A. the vocabulary accepts the canonical codes, the new SERVICE_MANAGE and
---    SETTLE, and the legacy aliases.
+-- A. the vocabulary accepts the canonical codes, the new SETTLE, and the
+--    legacy aliases, and still refuses SERVICE_MANAGE (803 deletes its gate).
 -- B. an alias stored as a grant lands as its canonical code, and that code
 --    works end to end through has_permission (the bug was a path that could
 --    never be granted at all).
@@ -28,7 +28,8 @@ BEGIN
   ASSERT root IS NOT NULL, '766: no root region on this database';
 
   -- ------------------------------------------------------- A. vocabulary --
-  ASSERT public._valid_permission('SERVICE_MANAGE'), '766: SERVICE_MANAGE is not a valid code';
+  ASSERT NOT public._valid_permission('SERVICE_MANAGE'),
+    '766: SERVICE_MANAGE is valid again; 803 deletes the only gate that used it';
   ASSERT public._valid_permission('SETTLE'), '766: SETTLE is not a valid code';
   ASSERT public._valid_permission('DISPATCH_MANUAL'), '766: the DISPATCH_MANUAL alias is refused';
   ASSERT public._valid_permission('DELIVERY_VIEW'), '766: the DELIVERY_VIEW alias is refused';
@@ -86,23 +87,23 @@ BEGIN
     '766: FINANCIAL_VIEW is still labelled owner only';
   ASSERT v_perms -> 'owner_only' @> '["PLATFORM_REVENUE"]'::jsonb,
     '766: PLATFORM_REVENUE must stay owner only';
-  ASSERT v_perms -> 'all' @> '["SERVICE_MANAGE"]'::jsonb
-     AND v_perms -> 'all' @> '["SETTLE"]'::jsonb,
-    '766: the two new codes are missing from the matrix';
+  ASSERT v_perms -> 'all' @> '["SETTLE"]'::jsonb,
+    '766: SETTLE is missing from the matrix';
+  ASSERT NOT (v_perms -> 'all' @> '["SERVICE_MANAGE"]'::jsonb),
+    '766: SERVICE_MANAGE is in the matrix; 803 deletes its only gate';
 
   -- ------------------- F. the owner holds the whole vocabulary --
   -- The owner's set used to come from a second copy of the list in 651, which
-  -- this migration did not grow. The owner then held 49 of the 51 codes the
-  -- matrix advertised: SERVICE_MANAGE and SETTLE were missing from the person
-  -- who is supposed to hold everything.
+  -- this migration did not grow. The owner then held 49 of the 50 codes the
+  -- matrix advertised: SETTLE was missing from the person who is supposed to
+  -- hold everything.
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('role', 'authenticated', true);
   v_perms := public.get_admin_permissions(ow);
-  ASSERT jsonb_array_length(v_perms -> 'effective') = 51,
-    format('766 F: the owner holds %s codes, expected 51', jsonb_array_length(v_perms -> 'effective'));
-  ASSERT v_perms -> 'effective' @> '["SERVICE_MANAGE"]'::jsonb
-     AND v_perms -> 'effective' @> '["SETTLE"]'::jsonb,
-    '766 F: the owner does not hold the two codes this migration added';
+  ASSERT jsonb_array_length(v_perms -> 'effective') = 50,
+    format('766 F: the owner holds %s codes, expected 50', jsonb_array_length(v_perms -> 'effective'));
+  ASSERT v_perms -> 'effective' @> '["SETTLE"]'::jsonb,
+    '766 F: the owner does not hold the code this migration added';
   ASSERT (SELECT array_agg(x ORDER BY x) FROM jsonb_array_elements_text(v_matrix -> 'all') x)
        = (SELECT array_agg(y ORDER BY y) FROM jsonb_array_elements_text(v_perms -> 'effective') y),
     '766 F: the owner does not hold every code the matrix advertises';

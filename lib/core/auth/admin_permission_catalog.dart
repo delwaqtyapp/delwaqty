@@ -15,7 +15,6 @@ enum AdminPermissionGroup {
   orders,
   merchants,
   drivers,
-  services,
   offers,
   finance,
   support,
@@ -56,7 +55,6 @@ const Map<AdminPermissionGroup, List<String>> kAdminPermissionGroups = {
     'DRIVER_VERIFY',
     'DRIVER_SUSPEND',
   ],
-  AdminPermissionGroup.services: ['SERVICE_MANAGE'],
   AdminPermissionGroup.offers: [
     'OFFER_CREATE',
     'OFFER_REVIEW',
@@ -122,10 +120,10 @@ bool isOwnerOnlyPermission(String code) =>
       'MEMBER_VIEW_LOCATION',
       'MEMBER_VIEW_CHAT_HISTORY',
       'AUDIT_LOG_VIEW',
-      // 766: real capabilities with no code until now. They stay owner-only on
-      // purpose: the owner kept them off the 603 delegable allowlist, so no
-      // delegate holds one or passes it on (2026-12-05).
-      'SERVICE_MANAGE',
+      // 766: a real capability with no code until now. It stays owner-only on
+      // purpose: the owner kept it off the 603 delegable allowlist, so no
+      // delegate holds it or passes it on (2026-12-05). SERVICE_MANAGE is not
+      // here: the owner ruled it deleted and 803 removes its only gate.
       'SETTLE',
     }.contains(code);
 

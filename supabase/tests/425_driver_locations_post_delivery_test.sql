@@ -42,8 +42,8 @@ BEGIN
   INSERT INTO public.regions(id,code,country_code,name_ar,type,is_active) VALUES (gen_random_uuid(),'425C','EG','425c','governorate',true);
   INSERT INTO public.regions(id,code,country_code,name_ar,type,is_active,parent_region_id) SELECT gen_random_uuid(),'425R','EG','425','city',true,id FROM public.regions WHERE code='425C';
   INSERT INTO public.regions(id,code,country_code,name_ar,type,is_active,parent_region_id) SELECT gen_random_uuid(),'425S','EG','425s','city',true,id FROM public.regions WHERE code='425C';
-  INSERT INTO public.admin_region_assignments(admin_id,region_id) SELECT ad, id FROM public.regions WHERE code='425R';
-  INSERT INTO public.admin_region_assignments(admin_id,region_id) SELECT ao, id FROM public.regions WHERE code='425S';
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) SELECT ad, id, 'self' FROM public.regions WHERE code='425R';
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) SELECT ao, id, 'self' FROM public.regions WHERE code='425S';
   INSERT INTO public.user_region_preferences(user_id,region_id,source) SELECT u1, id, 'manual' FROM public.regions WHERE code='425R';
   INSERT INTO public.location_updates(user_id,latitude,longitude) VALUES (u1, 30.05, 31.25);
   INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (ad,'DELIVERY_LOCATION_VIEW');

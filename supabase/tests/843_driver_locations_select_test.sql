@@ -40,8 +40,8 @@ INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_
   UNION ALL SELECT ag, own, true, own FROM t843
   UNION ALL SELECT una, own, true, own FROM t843;
 -- adm and ag are assigned to the driver's region; una is not
-INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by)
-  SELECT adm, reg, own FROM t843 UNION ALL SELECT ag, reg, own FROM t843;
+INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
+  SELECT adm, reg, 'self', own FROM t843 UNION ALL SELECT ag, reg, 'self', own FROM t843;
 -- the grant that opened nothing: adm and una hold it, ag does not
 INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
   SELECT adm, 'DELIVERY_LOCATION_VIEW', NULL::uuid, own FROM t843

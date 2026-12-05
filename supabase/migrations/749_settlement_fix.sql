@@ -62,6 +62,17 @@
 --     so pins are read from live, not computed here).
 --   * Idempotency: ledger posts unique per (order, kind); a second scan of
 --     the same token is a no-op; a second release is a no-op.
+--   * Remittance window: 2 hours, because that is his number and not ours.
+--     On 2026-12-03 00:48:51 he said the captain's account starts to pause if
+--     the shop has not confirmed receipt within two hours, that inside those
+--     two hours he must have reached the shop and remitted or the merchant
+--     extends the time, and that the merchant sets that extension from the
+--     cashier page and the service-provider page. The code carried 3 for a
+--     while; that was our reading of the window, not his, and the constant
+--     below is his 2 again. The merchant's 1-hour extension is a separate
+--     lever he described in the same message, not the reason the window is
+--     2: 2 plus a granted hour is 2 and then a grant, not the old 3.
+--     wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA
 --   * Seeds: commission_rates (platform, driver, NULL, 7) and (platform,
 --     merchant, NULL, 3); grace_periods (platform, NULL, NULL, 12).
 --     The 5% leg is NOT seeded.

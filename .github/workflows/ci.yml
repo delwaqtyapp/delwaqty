@@ -355,6 +355,7 @@ jobs:
           -f supabase/tests/797_users_insert_guard_test.sql
           -f supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql
           -f supabase/tests/853_platform_switches_and_insurance_complete_test.sql
+          -f supabase/tests/855_insurance_owner_adjust_test.sql
           -f supabase/tests/749_handoff_charge_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"

@@ -289,6 +289,7 @@ String? _serverCodeErrorText(AppLocalizations l10n, Object? error) {
 String? _delegationErrorText(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString())
       .toLowerCase();
+  if (raw.contains('scope_required')) return l10n.adminScopeRequiredError;
   if (raw.contains('admin_create has not been granted')) {
     return l10n.permAdminCreateNotGranted;
   }

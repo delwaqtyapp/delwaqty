@@ -86,7 +86,7 @@ BEGIN
     RAISE EXCEPTION '846 B: create without scope must not create the admin';
   END IF;
 
-  -- B2: promote with a region and no scope raises, writes nothing
+  -- B2: the 4-argument promote (old app builds) still exists and refuses a region without scope, readably, writing nothing
   m := NULL;
   BEGIN
     PERFORM public.admin_promote_and_configure_member(a1, 'admin', r1, NULL);
@@ -100,6 +100,13 @@ BEGIN
   IF n <> 0 THEN
     RAISE EXCEPTION '846 B2: promote without scope must write nothing, found % rows', n;
   END IF;
+  guards := guards + 1;
+  -- the old 4-argument signature is still there (not a missing function)
+  IF to_regprocedure('public.admin_promote_and_configure_member(uuid,text,uuid,text[])') IS NULL THEN
+    RAISE EXCEPTION '846 B2: the 4-argument promote must still exist as a wrapper';
+  END IF;
+  -- and with no region it still works as before
+  PERFORM public.admin_promote_and_configure_member(a2, 'admin', NULL, NULL);
   guards := guards + 1;
 
   -- C: explicit scopes

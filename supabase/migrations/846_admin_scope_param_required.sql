@@ -86,20 +86,26 @@ $m846$;
 -- PART 2. admin_promote_and_configure_member had no scope argument at all: its
 -- legacy body (554:355) wrote 'descendants' for whatever region it was given, so
 -- promoting an admin onto a root region made them country-level without anyone
--- choosing it. It gets a p_scope argument (default NULL, 5th position, so every
--- 4-argument caller still resolves) and raises SCOPE_REQUIRED when a region is
--- given for an admin-type role and scope is missing. A new argument list is a
--- new function, so the old 4-argument pair is dropped and the new pair gets the
--- exact grants 534 gave them (wrapper: authenticated + service_role, owner-only
--- by body; legacy: nobody but the owner of the function).
+-- choosing it. The 5-argument form (p_scope, no defaults anywhere, so a call
+-- cannot be ambiguous with the 4-argument form) raises SCOPE_REQUIRED when a
+-- region is given for an admin role and scope is missing.
+--
+-- The 4-argument function is NOT dropped. An old app build still calls it, and
+-- "function does not exist" reads like a crash. It stays as a wrapper that
+-- forwards to the 5-argument form with a NULL scope: with no region it behaves
+-- exactly as before, with a region it raises the same readable SCOPE_REQUIRED
+-- refusal. Its grants are untouched (CREATE OR REPLACE). The new pair gets the
+-- exact 534 grants (wrapper: authenticated + service_role, owner-only by body;
+-- legacy: nobody but its owner). Only the 4-argument legacy body, which no
+-- caller reaches any more, is dropped.
 DO $m846b$
 DECLARE
   v_old_legacy constant text := 'public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])';
   v_new_legacy constant text := 'public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[],text)';
   v_old_wrap   constant text := 'public.admin_promote_and_configure_member(uuid,text,uuid,text[])';
   v_new_wrap   constant text := 'public.admin_promote_and_configure_member(uuid,text,uuid,text[],text)';
-  v_args constant text := 'p_permissions text[] DEFAULT NULL::text[])';
-  v_args_new constant text := 'p_permissions text[] DEFAULT NULL::text[], p_scope text DEFAULT NULL::text)';
+  v_args constant text := 'p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])';
+  v_args_new constant text := 'p_region_id uuid, p_permissions text[], p_scope text)';
   v_call constant text := 'admin_assign_region_by_id(p_member_id::text, p_region_id, ''descendants'')';
   v_call_new constant text := 'admin_assign_region_by_id(p_member_id::text, p_region_id, p_scope)';
   v_fwd constant text := 'p_permissions => p_permissions)';
@@ -130,7 +136,7 @@ BEGIN
     || E'  END IF;\n');
   EXECUTE v_new;
 
-  -- wrapper body
+  -- 5-argument wrapper
   v_def := pg_get_functiondef(to_regprocedure(v_old_wrap));
   IF (length(v_def) - length(replace(v_def, v_args, ''))) / length(v_args) <> 1
      OR (length(v_def) - length(replace(v_def, v_fwd, ''))) / length(v_fwd) <> 1 THEN
@@ -138,7 +144,22 @@ BEGIN
   END IF;
   EXECUTE replace(replace(v_def, v_args, v_args_new), v_fwd, v_fwd_new);
 
-  DROP FUNCTION public.admin_promote_and_configure_member(uuid, text, uuid, text[]);
+  -- 4-argument wrapper: same signature and defaults, forwards with a NULL scope
+  EXECUTE $w$
+CREATE OR REPLACE FUNCTION public.admin_promote_and_configure_member(p_member_id uuid, p_role text, p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  -- 846: forwards to the 5-argument form with no scope. With no region this is
+  -- unchanged; with a region the callee raises SCOPE_REQUIRED.
+  RETURN public.admin_promote_and_configure_member(p_member_id, p_role, p_region_id, p_permissions, NULL::text);
+END;
+$function$
+$w$;
+
   DROP FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[]);
 
   REVOKE ALL ON FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[], text) FROM PUBLIC, anon, authenticated;

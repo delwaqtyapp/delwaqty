@@ -4593,5 +4593,6 @@
   "adminScopeTitle": "How far does this admin reach?",
   "adminScopeHint": "Choose one. There is no default.",
   "adminScopeRootWarning": "This admin will see every region, not just this one.",
-  "adminScopeRootConfirm": "Give access to every region"
+  "adminScopeRootConfirm": "Give access to every region",
+  "adminScopeRequiredError": "Say how far this admin's access reaches (this region only, or this region and everything below it), then try again."
 }

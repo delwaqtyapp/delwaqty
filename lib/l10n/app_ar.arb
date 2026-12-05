@@ -4339,5 +4339,6 @@
   "storeShareCopied": "اتنسخ اللينك",
   "acceptDeliveries": "قبول التوصيلات",
   "acceptingDeliveries": "تقبل التوصيلات الجديدة",
-  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة"
+  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة",
+  "homeMoreCategories": "+{count}"
 }

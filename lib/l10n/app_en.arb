@@ -4589,5 +4589,13 @@
   "storeShareCopied": "Link copied",
   "acceptDeliveries": "Accept deliveries",
   "acceptingDeliveries": "You accept new deliveries",
-  "notAcceptingDeliveries": "You don't accept new deliveries"
+  "notAcceptingDeliveries": "You don't accept new deliveries",
+  "homeMoreCategories": "+{count}",
+  "@homeMoreCategories": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

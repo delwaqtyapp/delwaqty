@@ -58,6 +58,16 @@ Simplest scheme that survives weak connections, no third-party updater:
    selling until updated, with a clear Arabic message. Normal releases stay
    optional so a shop is never forced mid-rush.
 
+**Release order (standing rule): migration first, build second, never the
+other way.** A new till can call a server function or argument that an old
+server does not have, and the call then fails or sits queued (a shift close, for
+example). An old till against a new server is kept safe by writing every server
+change so older calls still resolve (for instance a new argument is last and
+defaulted). Nothing makes a new till safe against an old server. So before a
+build that depends on a migration is published to `stable.json`: apply the
+migration to production, confirm the pinned body, and only then publish. 837
+(`cashier_daily_close` gains `p_opening_float`) is the first one that needs this.
+
 Rollback: keep the previous installer in `updates\` and a `stable.json`
 pointer change on the CDN instantly un-publishes a bad release; affected
 shops reinstall the kept installer manually (remote support path: AnyDesk —

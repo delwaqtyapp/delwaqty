@@ -89,6 +89,9 @@ namespace Delwaqty.Pos.Core.Sync
             public readonly Dictionary<string, string> CommissionMissingOpIds =
                 new Dictionary<string, string>();
             public readonly List<OpFailure> Failures = new List<OpFailure>();
+            /// <summary>856: ops the server refused for good — out of the retry
+            /// queue, kept with the server's reason so the owner can be told.</summary>
+            public readonly List<OpFailure> Rejected = new List<OpFailure>();
             /// <summary>(local id, server id) pairs adopted this flush — the UI
             /// remaps its sales journal from these.</summary>
             public readonly List<KeyValuePair<string, string>> ResolvedShifts =
@@ -355,6 +358,7 @@ namespace Delwaqty.Pos.Core.Sync
             }
 
             var done = new HashSet<string>();
+            var reasons = new Dictionary<string, string>(StringComparer.Ordinal);
             using (var doc = JsonDocument.Parse(response))
             {
                 if (doc.RootElement.TryGetProperty("results", out var results))
@@ -407,6 +411,7 @@ namespace Delwaqty.Pos.Core.Sync
                         else if (opId != null)
                         {
                             var reason = r.TryGetProperty("reason", out var rr) ? rr.GetString() : "UNKNOWN";
+                            reasons[opId] = reason;
                             result.Failures.Add(new OpFailure { OpId = opId, Reason = reason });
                         }
                     }
@@ -424,7 +429,26 @@ namespace Delwaqty.Pos.Core.Sync
             }
             foreach (var op in pushable)
             {
-                if (done.Contains(op.OpId)) { _store.MarkSynced(op.OpId); result.Synced++; }
+                if (done.Contains(op.OpId))
+                {
+                    // A shift opening the cashier corrected while this push was in
+                    // flight carries a figure the server never saw. Marking it
+                    // synced would freeze the old float for good, so it stays queued
+                    // (no attempt bump: it is waiting, not failing) and the next pass
+                    // sends the corrected payload under the same op id.
+                    if (op.Type == "shift_open" && _store.PayloadOf(op.OpId) != op.PayloadJson) continue;
+                    _store.MarkSynced(op.OpId); result.Synced++;
+                }
+                else if (PushRejection.IsTerminal(op.Type, ReasonsOf(reasons, op.OpId)))
+                {
+                    // 856: the server answers this op the same way on every retry,
+                    // so retrying is only a silent loop. The op leaves the queue
+                    // with that answer recorded; it is not counted as a failure of
+                    // this flush and it blocks nothing that depends on it.
+                    var why = ReasonsOf(reasons, op.OpId);
+                    _store.MarkRejected(op.OpId, why, DateTimeOffset.UtcNow);
+                    result.Rejected.Add(new OpFailure { OpId = op.OpId, Type = op.Type, Reason = why });
+                }
                 else
                 {
                     _store.BumpAttempts(op.OpId);
@@ -436,7 +460,17 @@ namespace Delwaqty.Pos.Core.Sync
                         result.Failures.First(f => f.OpId == op.OpId).Type = op.Type;
                 }
             }
+            // A rejected op is reported once, as rejected: leaving it in the failure
+            // list too would double-count it on the till's status line.
+            if (result.Rejected.Count > 0)
+                result.Failures.RemoveAll(f => result.Rejected.Any(x => x.OpId == f.OpId));
             return pushable.All(o => done.Contains(o.OpId));
+        }
+
+        private static string ReasonsOf(Dictionary<string, string> reasons, string opId)
+        {
+            string r;
+            return opId != null && reasons.TryGetValue(opId, out r) ? r : null;
         }
 
         private async Task FlushLocalRpc(OutboxOp op, FlushResult result,
@@ -449,8 +483,12 @@ namespace Delwaqty.Pos.Core.Sync
                 {
                     string shiftId = null;
                     decimal closing = 0;
+                    decimal? openingFloat = null;
                     using (var doc = JsonDocument.Parse(op.PayloadJson))
                     {
+                        if (doc.RootElement.TryGetProperty("opening_float", out var of) &&
+                            of.ValueKind == JsonValueKind.Number && of.TryGetDecimal(out var ofv))
+                            openingFloat = ofv;
                         if (doc.RootElement.TryGetProperty("shift_id", out var s) && s.ValueKind == JsonValueKind.String)
                             shiftId = s.GetString();
                         if (doc.RootElement.TryGetProperty("closing_cash", out var c) && c.ValueKind == JsonValueKind.Number)
@@ -494,7 +532,7 @@ namespace Delwaqty.Pos.Core.Sync
                             }
                         }
                     }
-                    response = await _client.DailyClose(_merchantId, shiftId, closing).ConfigureAwait(false);
+                    response = await _client.DailyClose(_merchantId, shiftId, closing, openingFloat).ConfigureAwait(false);
                     using (var doc = JsonDocument.Parse(response))
                     {
                         if (doc.RootElement.TryGetProperty("ok", out var ok) && ok.GetBoolean())

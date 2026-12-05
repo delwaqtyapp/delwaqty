@@ -1,4 +1,4 @@
--- 793 — validate the branch foreign key 771 added NOT VALID.
+-- 809 — validate the branch foreign key 771 added NOT VALID.
 --
 -- 771 re-pointed orders.branch_id at ON DELETE SET NULL with NOT VALID, so
 -- every new and updated order is checked but the existing rows were never
@@ -17,7 +17,7 @@ BEGIN
                   WHERE conrelid = 'public.orders'::regclass
                     AND conname = 'orders_branch_id_fkey'
                     AND convalidated) THEN
-    RAISE EXCEPTION '793 postcheck: orders_branch_id_fkey is still not validated';
+    RAISE EXCEPTION '809 postcheck: orders_branch_id_fkey is still not validated';
   END IF;
 END
 $post$;

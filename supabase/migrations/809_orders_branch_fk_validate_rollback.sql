@@ -1,4 +1,4 @@
--- Rollback for 793. Validation leaves no data behind: the only state it sets is
+-- Rollback for 809. Validation leaves no data behind: the only state it sets is
 -- the constraint's convalidated flag, and un-validating it again would make the
 -- chain claim less than it checked. The honest rollback is to drop the
 -- constraint and re-add it exactly as 771 left it, NOT VALID.

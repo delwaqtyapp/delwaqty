@@ -1,0 +1,188 @@
+-- pgTAP for migration 776: a settled cash order is refundable, the money comes
+-- out of the merchant's goods cash, and the commission is reversed from what
+-- was actually charged (never recomputed).
+-- Synthetic fixtures only (@example.invalid), everything rolls back.
+BEGIN;
+SELECT plan(10);
+
+SELECT lives_ok($setup$
+DO $do$
+DECLARE
+  mo uuid := gen_random_uuid(); du uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+  m1 uuid := gen_random_uuid(); d1 uuid := gen_random_uuid(); o1 uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[mo,du,cu]) z;
+  INSERT INTO public.users(id,email,full_name,role)
+  SELECT z, z::text||'@example.invalid','776 fixture','customer' FROM unnest(ARRAY[mo,du,cu]) z
+  ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
+  VALUES (m1,mo,'776 shop','grocery','active',true,0,0,15);
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,du,'776 captain',true,true,'verified');
+  -- subtotal 90, discount 9, delivery 15, customer paid 96 cash
+  INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,
+                            payment_method,subtotal,delivery_fee,discount,total_amount)
+  VALUES (o1,cu,m1,'776 shop',d1,'delivered','pending','cash',90,15,9,96);
+  CREATE TEMP TABLE _776_fx (k text PRIMARY KEY, v uuid);
+  INSERT INTO _776_fx VALUES ('mo',mo),('du',du),('cu',cu),('m1',m1),('d1',d1),('o1',o1);
+END $do$;
+$setup$, '776 SETUP');
+
+SELECT lives_ok($t2$
+DO $do$
+DECLARE o1 uuid := (SELECT v FROM _776_fx WHERE k='o1'); v numeric;
+BEGIN
+  v := public._order_goods_paid(o1);
+  IF v IS DISTINCT FROM 81.00 THEN
+    RAISE EXCEPTION '776: goods paid is %, expected 81.00', v;
+  END IF;
+END $do$;
+$t2$, '776 the cap is goods actually paid (81 on a 90 order with a 9 discount)');
+
+SELECT lives_ok($t3$
+DO $do$
+DECLARE o1 uuid := (SELECT v FROM _776_fx WHERE k='o1');
+BEGIN
+  IF public._order_cash_settled(o1) THEN
+    RAISE EXCEPTION '776: an order with no settled obligation reads as settled';
+  END IF;
+END $do$;
+$t3$, '776 a cash order is not settled before remittance');
+
+SELECT lives_ok($t4$
+DO $do$
+DECLARE cu uuid := (SELECT v FROM _776_fx WHERE k='cu'); o1 uuid := (SELECT v FROM _776_fx WHERE k='o1');
+  v jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  v := public.request_refund(o1, 'wrong_item', 'wrong thing', NULL);
+  IF (v ->> 'code') IS DISTINCT FROM 'CASH_NOT_SETTLED' THEN
+    RAISE EXCEPTION '776: request_refund on an unsettled cash order returned %', v;
+  END IF;
+END $do$;
+$t4$, '776 request_refund refuses a cash order before the cash is settled');
+
+SELECT lives_ok($t5$
+DO $do$
+DECLARE cu uuid := (SELECT v FROM _776_fx WHERE k='cu'); o1 uuid := (SELECT v FROM _776_fx WHERE k='o1');
+  du uuid := (SELECT v FROM _776_fx WHERE k='du'); m1 uuid := (SELECT v FROM _776_fx WHERE k='m1');
+  v jsonb; v_amt numeric;
+BEGIN
+  INSERT INTO public.driver_obligations(driver_id, order_id, merchant_id, kind, amount, owed_to, status, due_at, settled_at, settled_via)
+  VALUES ((SELECT id FROM public.drivers WHERE user_id = du), o1, m1, 'goods', 81, 'merchant', 'settled', now(), now(), 'qr_scan');
+  IF NOT public._order_cash_settled(o1) THEN
+    RAISE EXCEPTION '776: a settled obligation does not make the order refundable';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  v := public.request_refund(o1, 'wrong_item', 'wrong thing', 96);
+  IF (v ->> 'code') IS DISTINCT FROM 'INVALID_AMOUNT' THEN
+    RAISE EXCEPTION '776: asking for the delivery fee too returned %', v;
+  END IF;
+  v := public.request_refund(o1, 'wrong_item', 'wrong thing', NULL);
+  IF COALESCE((v ->> 'ok')::boolean, false) IS NOT TRUE THEN
+    RAISE EXCEPTION '776: the request failed after settlement: %', v;
+  END IF;
+  v_amt := (v ->> 'amount')::numeric;
+  IF v_amt IS DISTINCT FROM 81.00 THEN
+    RAISE EXCEPTION '776: the default amount is %, expected 81.00 (goods only)', v_amt;
+  END IF;
+  IF (SELECT funded_by FROM public.refund_requests WHERE id = (v ->> 'request_id')::uuid)
+     IS DISTINCT FROM 'merchant_cash' THEN
+    RAISE EXCEPTION '776: a cash refund is not funded by the merchant cash balance';
+  END IF;
+END $do$;
+$t5$, '776 after settlement the request is accepted at goods only, funded by merchant cash');
+
+SELECT lives_ok($t6$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _776_fx WHERE k='m1'); o1 uuid := (SELECT v FROM _776_fx WHERE k='o1');
+  v jsonb;
+BEGIN
+  v := public._refund_debit_merchant(m1, o1, 81, NULL, '776 test');
+  IF (v ->> 'debited')::numeric IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION '776: debited % from an empty balance', v ->> 'debited';
+  END IF;
+  IF (v ->> 'owed')::numeric IS DISTINCT FROM 81.00 THEN
+    RAISE EXCEPTION '776: owed is %, expected 81.00', v ->> 'owed';
+  END IF;
+  IF (SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = m1) <> 0 THEN
+    RAISE EXCEPTION '776: the balance moved below zero without a floor';
+  END IF;
+END $do$;
+$t6$, '776 a refund the balance cannot cover is recorded as owed, not blocked');
+
+SELECT lives_ok($t7$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _776_fx WHERE k='m1'); b numeric; w numeric;
+BEGIN
+  PERFORM public._merchant_cash_credit(m1, 100, NULL, 'adjust', '776 top-up', NULL);
+  SELECT balance, owed INTO b, w FROM public.merchant_cash_balances WHERE merchant_id = m1;
+  IF b IS DISTINCT FROM 19.00 THEN
+    RAISE EXCEPTION '776: balance after paying the debt is %, expected 19.00', b;
+  END IF;
+  IF w IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION '776: owed is %, expected 0', w;
+  END IF;
+END $do$;
+$t7$, '776 a credit pays the owed refund debt before it becomes balance');
+
+SELECT lives_ok($t8$
+DO $do$
+DECLARE o1 uuid := (SELECT v FROM _776_fx WHERE k='o1'); v jsonb;
+BEGIN
+  v := public._refund_reverse_commission(o1, NULL);
+  IF (v ->> 'merchant_reversed')::numeric <> 0 OR (v ->> 'driver_reversed')::numeric <> 0 THEN
+    RAISE EXCEPTION '776: reversed money that was never charged: %', v;
+  END IF;
+END $do$;
+$t8$, '776 an order with no commission charge produces no reversal credit');
+
+SELECT lives_ok($t9$
+DO $do$
+DECLARE mo uuid := (SELECT v FROM _776_fx WHERE k='mo'); cu uuid := (SELECT v FROM _776_fx WHERE k='cu');
+  m1 uuid := (SELECT v FROM _776_fx WHERE k='m1'); o1 uuid := (SELECT v FROM _776_fx WHERE k='o1');
+  rid uuid; v jsonb; b numeric; cr numeric;
+BEGIN
+  SELECT id INTO rid FROM public.refund_requests WHERE order_id = o1 AND status IN ('pending','escalated');
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  v := public.merchant_review_refund(rid, true, 'ok', NULL);
+  IF COALESCE((v ->> 'ok')::boolean, false) IS NOT TRUE THEN
+    RAISE EXCEPTION '776: merchant approval failed: %', v;
+  END IF;
+  SELECT COALESCE(balance, 0) INTO cr FROM public.platform_credit_accounts WHERE user_id = cu;
+  IF cr IS DISTINCT FROM 81.00 THEN
+    RAISE EXCEPTION '776: the customer credit is %, expected 81.00', cr;
+  END IF;
+  SELECT balance INTO b FROM public.merchant_cash_balances WHERE merchant_id = m1;
+  IF b IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION '776: the merchant balance is %, expected 0 (19 taken, 62 owed)', b;
+  END IF;
+  IF (SELECT owed FROM public.merchant_cash_balances WHERE merchant_id = m1) IS DISTINCT FROM 62.00 THEN
+    RAISE EXCEPTION '776: owed after the refund is %, expected 62.00',
+      (SELECT owed FROM public.merchant_cash_balances WHERE merchant_id = m1);
+  END IF;
+  IF (SELECT payment_status FROM public.orders WHERE id = o1) IS DISTINCT FROM 'refunded' THEN
+    RAISE EXCEPTION '776: a full goods refund did not mark the order refunded';
+  END IF;
+END $do$;
+$t9$, '776 merchant approval credits platform credit and debits the merchant cash balance');
+
+SELECT lives_ok($t10$
+DO $do$
+DECLARE mo uuid := (SELECT v FROM _776_fx WHERE k='mo'); cu uuid := (SELECT v FROM _776_fx WHERE k='cu');
+  o1 uuid := (SELECT v FROM _776_fx WHERE k='o1'); rid uuid; v jsonb; cr numeric;
+BEGIN
+  SELECT id INTO rid FROM public.refund_requests WHERE order_id = o1 AND status = 'approved';
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  v := public.merchant_review_refund(rid, true, 'again', NULL);
+  IF (v ->> 'code') NOT IN ('INVALID_STATUS','ALREADY_CREDITED') THEN
+    RAISE EXCEPTION '776: a second approval was accepted: %', v;
+  END IF;
+  SELECT COALESCE(balance, 0) INTO cr FROM public.platform_credit_accounts WHERE user_id = cu;
+  IF cr IS DISTINCT FROM 81.00 THEN
+    RAISE EXCEPTION '776: the customer was credited twice (balance %)', cr;
+  END IF;
+END $do$;
+$t10$, '776 a second approval on the same request cannot double-credit');
+
+SELECT * FROM finish();

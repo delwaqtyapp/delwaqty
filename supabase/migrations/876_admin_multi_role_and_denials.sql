@@ -34,6 +34,14 @@
 --   * The owner's account cannot be denied anything: the denial RPC refuses an
 --     owner target, and has_permission returns true for the owner first.
 --
+-- WHY THE SPECIFIC ACT WINS. A denial is the owner naming one code for one
+-- person. A role assignment is a bundle he is handing over. The specific act
+-- outranks the general one, and if he wants that code back for that person he
+-- can say so - one click in a panel that shows him the denial. The opposite
+-- rule would mean a denial silently evaporates the next time he assigns any
+-- role that happens to include that code: a quiet reversal nobody notices
+-- until that admin can moderate members again.
+--
 -- WHO CAN REACH IT, BEFORE AND AFTER. Four new owner-only RPCs; every existing
 -- caller keeps its reach. An admin gains a code only when the owner assigns a
 -- role that carries it or grants it by hand, and loses a code only when the

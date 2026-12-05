@@ -2,8 +2,12 @@ name: CI/CD
 on:
   push:
     branches: [master]
+  # Every pull request runs, whatever it targets. With `branches: [master]` a
+  # stacked PR (a branch based on another PR's branch) got no CI at all, and its
+  # check list looked green because it was empty: #636 sat CI-less that way for
+  # its whole life. The `changes` job below still gates the expensive jobs, so a
+  # PR that touches nothing heavy stays cheap.
   pull_request:
-    branches: [master]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by

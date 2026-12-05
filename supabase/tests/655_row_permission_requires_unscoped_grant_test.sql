@@ -132,6 +132,11 @@ BEGIN
     'public.admin_update_merchant_delivery_policy(uuid,numeric,numeric,integer,text)',
     'public.admin_update_delivery_status(uuid,text,text)']
   LOOP
+    -- A dead signature here used to skip the check silently: to_regprocedure
+    -- returns NULL, position(...) returns NULL, and the RAISE never runs.
+    IF to_regprocedure(d) IS NULL THEN
+      RAISE EXCEPTION '655: % does not exist (guard list names a signature the chain no longer has)', d;
+    END IF;
     IF position('admin_has_row_permission(' in pg_get_functiondef(to_regprocedure(d))) = 0 THEN
       RAISE EXCEPTION '655: % does not use the row helper', d;
     END IF;

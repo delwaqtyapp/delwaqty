@@ -56,6 +56,12 @@ BEGIN
     'public.admin_update_merchant_delivery_policy(uuid,numeric,numeric,integer,text)',
     'public.admin_update_delivery_status(uuid,text,text)']
   LOOP
+    -- A list member that no longer resolves used to make every check below
+    -- evaluate to NULL and skip its RAISE: the guard read as protection while
+    -- checking nothing. A dead signature is now a failure in itself.
+    IF to_regprocedure(d) IS NULL THEN
+      RAISE EXCEPTION '652: % does not exist (guard list names a signature the chain no longer has)', d;
+    END IF;
     IF position('/* 652 */' in pg_get_functiondef(to_regprocedure(d))) = 0 THEN
       RAISE EXCEPTION '652: % is not patched', d;
     END IF;

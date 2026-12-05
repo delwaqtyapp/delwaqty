@@ -6,14 +6,17 @@
 --      no 'تسوية كاش مستحقة' push) — the debt does not exist yet;
 --   B. stamping orders.cash_collected_at replays the settlement once:
 --      one earnings row (18.60), both commission rows (driver 1.40,
---      merchant 3.00), goods obligation 100.00 and commission obligation
---      1.40, the settlement push, and the merchant ledger credit 97.00;
+--      merchant 3.00), goods obligation 100.00, the settlement push —
+--      and, after 749 (§4e/§4b, Q-5): NO 'commission' obligation row
+--      and NO merchant ledger credit for the cash goods (the captain's
+--      commission is the 7% wallet deduction at the QR scan; the
+--      merchant receives the cash directly from the captain);
 --   C. a non-cash order still settles at delivery, immediately, with no
 --      cash obligations;
 --   D. a pure cash ride writes nothing when _record_delivery_earnings runs
 --      before collection, and settles once when rides.cash_collected_at
---      is stamped (earnings 46.50, ride commission 3.50, commission
---      obligation 3.50);
+--      is stamped (earnings 46.50, ride commission 3.50) — and, after
+--      749 (P-RIDE v_r5): NO 'commission' obligation row (3.50 gone);
 --   E. a second stamp / second record call double-posts nothing.
 -- Without 708, A fails (the rows exist at delivery) and D fails (the ride
 -- settles at completion); with 708, the non-cash path in C is unchanged.
@@ -71,13 +74,18 @@ BEGIN
   ASSERT v_amt = 3.00, '708: merchant commission should be 3.00, got '||coalesce(v_amt::text,'null');
   SELECT amount INTO v_amt FROM public.driver_obligations WHERE order_id = oc AND kind = 'goods';
   ASSERT v_amt = 100.00, '708: goods obligation should be 100.00, got '||coalesce(v_amt::text,'null');
-  SELECT amount INTO v_amt FROM public.driver_obligations WHERE order_id = oc AND kind = 'commission';
-  ASSERT v_amt = 1.40, '708: commission obligation should be 1.40, got '||coalesce(v_amt::text,'null');
+  -- 749 (§4e, Q-5): the 'commission' obligation row is NO LONGER created.
+  -- The captain no longer owes the platform a fare commission as a debt;
+  -- his commission is the 7% wallet deduction at the QR scan.
+  SELECT count(*) INTO n FROM public.driver_obligations WHERE order_id = oc AND kind = 'commission';
+  ASSERT n = 0, '708: commission obligation must not exist after 749, got '||n;
   SELECT count(*) INTO n FROM public.notifications n2
    WHERE n2.user_id = du AND n2.type = 'settlement' AND n2.data->>'order_id' = oc::text;
   ASSERT n = 1, '708: expected one settlement push after collection, got '||n;
+  -- 749 (§4b, P-ORD v_r4): the model-A merchant_ledger credit for cash
+  -- goods STOPS — the merchant receives the cash directly from the captain.
   SELECT count(*) INTO n FROM public.merchant_ledger WHERE order_id = oc AND entry_type = 'credit';
-  ASSERT n = 1, '708: expected one merchant ledger credit after collection, got '||n;
+  ASSERT n = 0, '708: merchant ledger credit must not exist for cash goods after 749, got '||n;
 
   -- ─── C. non-cash order: still settles at delivery, no cash debt ────────
   INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
@@ -107,8 +115,9 @@ BEGIN
   ASSERT v_amt = 46.50, '708: ride earnings after collection should be 46.50, got '||coalesce(v_amt::text,'null');
   SELECT commission_amount INTO v_amt FROM public.platform_commissions WHERE reference_id = r1 AND reference_type = 'ride';
   ASSERT v_amt = 3.50, '708: ride commission should be 3.50, got '||coalesce(v_amt::text,'null');
-  SELECT amount INTO v_amt FROM public.driver_obligations WHERE ride_id = r1 AND kind = 'commission';
-  ASSERT v_amt = 3.50, '708: ride commission obligation should be 3.50, got '||coalesce(v_amt::text,'null');
+  -- 749 (P-RIDE v_r5): the ride 'commission' obligation row is NO LONGER created.
+  SELECT count(*) INTO n FROM public.driver_obligations WHERE ride_id = r1 AND kind = 'commission';
+  ASSERT n = 0, '708: ride commission obligation must not exist after 749, got '||n;
 
   -- ─── E. second stamp / second record call double-posts nothing ──────────
   UPDATE public.orders SET cash_collected_at = now() WHERE id = oc;

@@ -215,7 +215,9 @@ RESET ROLE;
 -- ─── 6. trims + sweep + merchant_profiles ─────────────────────────────
 DO $$
 DECLARE
-  v_bad text;
+  v_bad      text;
+  v_expected text[];
+  v_residue  text[];
 BEGIN
   ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'INSERT');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'DELETE');
@@ -235,18 +237,60 @@ BEGIN
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'TRUNCATE');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'TRIGGER');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'REFERENCES');
-  -- A bare 'assertion failed' here cost a run: it says a sweep failed but not
-  -- what it found, and the answer - which relation, which privilege, who owns it
-  -- - is the whole of the diagnosis. Both sweeps name their residue.
-  SELECT string_agg(g.table_name || ':' || g.privilege_type || ' (owner '
-                    || pg_get_userbyid(c.relowner) || ')', ', ' ORDER BY g.table_name)
+  -- anon REFERENCES/TRIGGER: five relations are named residue, and the list is
+  -- checked in BOTH directions. A sixth name appearing fails, and a name dropping
+  -- off fails too, because a shrinking list is also a change someone should read.
+  --
+  --   geography_columns, geometry_columns, spatial_ref_sys, tap_funky,
+  --   pg_all_foreign_keys
+  --     All five are extension objects owned by supabase_admin, and no migration
+  --     can revoke them. Measured, not assumed (CI run 47575602813, the temporary
+  --     diagnostic): current_user is postgres with is_superuser off, and every one
+  --     of the five reports owner supabase_admin - including the two pgtap views,
+  --     which are extension objects in the same image and were expected to be
+  --     reachable. The applier is not the owner, not a member of the owner role
+  --     and not a superuser, so REVOKE prints WARNING: no privileges could be
+  --     revoked, exits 0 and changes nothing. 864 measured the same wall for the
+  --     three PostGIS relations.
+  --
+  --     What the surviving grant can do is bounded: geography_columns and
+  --     spatial_ref_sys refuse the write outright (55000 and 42501), and
+  --     geometry_columns accepts it and is still inert because PostGIS defines its
+  --     write rules as DO INSTEAD NOTHING (864's row-count diagnostic measures
+  --     that on every run). TRIGGER on a view is the part that is not inert: it is
+  --     what would let a client role add an INSTEAD OF trigger, which is why this
+  --     list should shrink the day someone with supabase_admin can run the
+  --     revokes, and why it is written down here rather than filtered out.
+  --
+  --   service_reviews_public was the sixth name and it was ours: a view from
+  --   587/588 owned by the applier, which 892 closed. Every sweep in this repo
+  --   audits INSERT, UPDATE, DELETE, TRUNCATE and MAINTAIN and stops; REFERENCES
+  --   and TRIGGER are the two nobody ever looked at, which is why it survived.
+  SELECT array_agg(n ORDER BY n) INTO v_expected
+    FROM unnest(ARRAY['geography_columns','geometry_columns','spatial_ref_sys',
+                      'tap_funky','pg_all_foreign_keys']) n
+   WHERE to_regclass('public.' || n) IS NOT NULL;
+
+  SELECT array_agg(DISTINCT g.table_name ORDER BY g.table_name) INTO v_residue
+    FROM information_schema.role_table_grants g
+   WHERE g.table_schema = 'public' AND g.grantee = 'anon'
+     AND g.privilege_type IN ('REFERENCES','TRIGGER')
+     AND g.table_name = ANY (ARRAY['geography_columns','geometry_columns',
+                                   'spatial_ref_sys','tap_funky','pg_all_foreign_keys']);
+
+  ASSERT v_residue IS NOT DISTINCT FROM v_expected,
+    'the named anon REFERENCES/TRIGGER residue changed: expected '
+    || coalesce(v_expected::text, '{}') || ', found ' || coalesce(v_residue::text, '{}');
+
+  SELECT string_agg(g.table_name || ':' || g.privilege_type, ', ' ORDER BY g.table_name)
     INTO v_bad
     FROM information_schema.role_table_grants g
-    JOIN pg_class c ON c.relname = g.table_name
-    JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
    WHERE g.table_schema = 'public' AND g.grantee = 'anon'
-     AND g.privilege_type IN ('REFERENCES','TRIGGER');
-  ASSERT v_bad IS NULL, 'anon still holds REFERENCES/TRIGGER in public: ' || v_bad;
+     AND g.privilege_type IN ('REFERENCES','TRIGGER')
+     AND NOT (g.table_name = ANY (ARRAY['geography_columns','geometry_columns',
+                                        'spatial_ref_sys','tap_funky','pg_all_foreign_keys']));
+  ASSERT v_bad IS NULL,
+    'anon holds REFERENCES/TRIGGER in public outside the named residue: ' || v_bad;
 
   SELECT string_agg(g.table_name || ':' || g.privilege_type, ', ' ORDER BY g.table_name)
     INTO v_bad

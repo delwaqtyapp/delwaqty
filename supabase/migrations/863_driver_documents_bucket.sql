@@ -78,8 +78,8 @@ BEGIN
     FROM storage.buckets b WHERE b.id = 'driver-documents';
   IF v_public IS DISTINCT FROM false
      OR v_limit IS DISTINCT FROM 10485760
-     OR v_mimes IS DISTINCT FROM ARRAY['image/jpeg','image/png','image/webp']::text[] THEN
-    RAISE NOTICE '863: driver-documents pre-existing settings public=% limit=% mimes=% - setting the intended state (private, 10MB, jpeg/png/webp)',
+     OR v_mimes IS DISTINCT FROM ARRAY['image/jpeg','image/png','image/webp','application/pdf']::text[] THEN
+    RAISE NOTICE '863: driver-documents pre-existing settings public=% limit=% mimes=% - setting the intended state (private, 10MB, jpeg/png/webp/pdf)',
       v_public, v_limit, v_mimes;
   END IF;
 END
@@ -91,7 +91,7 @@ $notice$;
 UPDATE storage.buckets
    SET public = false,
        file_size_limit = 10485760,
-       allowed_mime_types = ARRAY['image/jpeg','image/png','image/webp']::text[]
+       allowed_mime_types = ARRAY['image/jpeg','image/png','image/webp','application/pdf']::text[]
  WHERE id = 'driver-documents';
 
 -- ─── 2. the policies, restated (identical to baseline 20047-20058) ────────

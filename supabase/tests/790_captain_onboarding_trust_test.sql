@@ -59,6 +59,10 @@ BEGIN
  ASSERT a->>'reason'='NOTE_REQUIRED','background note required';
  a:=public.admin_review_driver_identity(d,true,'29001011234567',NULL);
  ASSERT a->>'success'='true','identity approved: '||a::text;
+ a:=public.admin_set_driver_document_expiry(d,'driving_license',current_date+365);
+ ASSERT a->>'success'='true','licence expiry';
+ a:=public.admin_set_driver_document_expiry(d,'vehicle_registration',current_date+365);
+ ASSERT a->>'success'='true','registration expiry';
  a:=public.review_driver_application(d,true,NULL);
  ASSERT a->>'success'='true','approved with background check not_started: '||a::text;
  ASSERT a->>'background_check_status'='not_started','approval reports background check state';

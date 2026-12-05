@@ -1892,7 +1892,7 @@ ALTER TABLE public.driver_obligations
 -- The one settle primitive every path uses, and therefore the one place that
 -- can guarantee the commission is charged once.
 --
--- Why here and not in the callers (owner ruling 2026-12-05): the
+-- Why here and not in the callers: the
 -- charge used to hang on captain_confirm_remittance_qr, which needs a merchant
 -- remittance token, and the driver app has no scanner - a real handover is the
 -- captain's "سلّمت الكاش للمحل" and the shop's "استلمت", both confirm_handoff
@@ -1981,14 +1981,14 @@ BEGIN
    WHERE order_id = p_order
      AND state IN ('awaiting_payment', 'paid_marked');
   -- Merchant leg: ALWAYS direct, every order (round 26 restructure,
-  -- owner clarification 12:19 — zero dependence on the direct-payments
+  -- owner 2026-12-05 12:19:44 — zero dependence on the direct-payments
   -- row or on _direct_commission_post's preconditions). _mwallet_post is
   -- idempotent per (order, kind) (533), so a double call cannot
   -- double-deduct.
   v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
   v_mc := round(p_goods_total * v_mr / 100, 2);
-  -- 749 (owner ruling 2026-12-05): the merchant wallet may go
-  -- negative rather than block a settlement the shop itself confirmed - a
+  -- 749: the merchant wallet may go negative rather than block a settlement
+  -- the shop itself confirmed - a
   -- captain stuck holding a debt for a shop that did confirm is the failure
   -- this whole block exists to end, and a negative balance is recoverable.
   -- The merchant hears the exact amount in the same breath as the settlement,
@@ -2164,9 +2164,10 @@ BEGIN
         driver_confirmed_at = COALESCE(driver_confirmed_at, now()), state = 'both_confirmed'
        WHERE order_id = ob.order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');
       -- Merchant receipt confirmation → the merchant's 3% posts (§4c/§4e).
-      -- Q2 (round 26, owner 12:19): the notification below must claim the
-      -- deduction ONLY if it actually posted — read the returned
-      -- merchant_commission, never assume it.
+      -- Q2 (owner 2026-12-05 12:19:44,
+      -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUNDQ0U1QkZFMEIwMUVCRTJBQkY4QjI5N0Y3QkQwQjAA):
+      -- the notification below must claim the deduction ONLY if it actually
+      -- posted — read the returned merchant_commission, never assume it.
       v_comm := public._749_post_remittance_commissions(v_d, v_m, ob.order_id, ob.amount);
       v_mc_total := v_mc_total + COALESCE((v_comm->>'merchant_commission')::numeric, 0);
       v_dc_total := v_dc_total + COALESCE((v_comm->>'driver_commission')::numeric, 0);

@@ -4746,7 +4746,7 @@ BEGIN
 END $do$;
 $ins_reassign$, '749 a reassign releases the old hold and covers the new captain; an unassign releases it');
 
--- ── Round 3 (owner decision): ONE commission charge per cash order ────────
+-- ── Owner ruling 2026-12-05 12:19:44 and 14:52:10: ONE commission charge ──
 -- The prepaid wallet debit at the QR scan is the only charge. Earnings record
 -- the gross fare, so the withdrawable balance (SUM(driver_earnings.amount))
 -- does not carry a second deduction on a different base.

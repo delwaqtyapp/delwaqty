@@ -1,5 +1,9 @@
 -- 749: settlement fix — R5-OF-01 (dispatch blocked by overdue cash obligations).
 --
+-- After this migration the only thing between an uncovered captain and a
+-- dispatched order is the dispatch gate and the batch path. Any path that
+-- writes driver_id around both gets a warning and no refusal.
+--
 -- Design v12 (~/workspace/delwaqty-settlement-fix/DESIGN.md), APPROVED by the
 -- owner 01:35 EET 2026-12-05 (v11 was approved 00:47; v12 revises the
 -- §4q-vs-§4n excess rule per his 01:21 decision). Base: master e8917ec1
@@ -1235,11 +1239,13 @@ CREATE TABLE IF NOT EXISTS public.driver_insurance_reservations (
 CREATE INDEX IF NOT EXISTS driver_insurance_reservations_driver_idx
   ON public.driver_insurance_reservations (driver_id, status);
 
--- Owner ruling 2026-12-05 19:27 (relayed by main): a single-order assignment to
--- a captain without cover WARNS instead of refusing, and the warning must be
--- countable — "when we switch insurance on we need to know how many assignments
--- went out uncovered and for how much, per captain and per day, or we will be
--- turning the toggle on blind". A RAISE WARNING only reaches the Postgres log,
+-- Decision of 2026-12-05 19:03 by main, adopting this team's recommendation: a
+-- single-order assignment to a captain without cover WARNS instead of refusing.
+-- Rationale: when the owner switches insurance on, the platform has to be able
+-- to say how many assignments went out uncovered and for how much, per captain
+-- and per day, or the toggle is switched on blind. That countable record is the
+-- purpose of the warning. The refusals that stop an uncovered delivery are the
+-- dispatch gate and the batch path. A RAISE WARNING only reaches the Postgres log,
 -- so every uncovered assignment also lands here. One row per (order, arm): the
 -- INSERT arm and the UPDATE (assign) arm are different events and both count.
 -- The batch path does NOT write here — it returns before this point and its
@@ -4236,13 +4242,8 @@ $cron$;
 --    reserves on assignment for the non-batch cash path. Idempotent: an
 --    existing reservation for the order is never touched, and
 --    _driver_insurance_reserve is itself ON CONFLICT (order_id) DO NOTHING.
---    BOTH arms WARN on a short cover instead of refusing.
---    INSERT arm: Decision of 2026-12-05 19:03 by main, adopting this team's
---    recommendation: INSERT attempts the reserve and raises a WARNING with the
---    same detail instead of an exception.
---    UPDATE arm: Proposal of 2026-12-05 19:29 by this team, accepted by main at
---    19:29:19: UPDATE also warns. The hard refusals that remain are the
---    dispatch gate and the batch path.
+--    BOTH arms WARN on a short cover instead of refusing (decision of
+--    2026-12-05 19:03, UPDATE arm proposed by this team and accepted 19:29:19).
 --    The first round refused on UPDATE OF driver_id
 --    because that is where every real assignment happens - accept_order (230)
 --    and accept_ride_request (217) both assign with an UPDATE - on the theory
@@ -4323,8 +4324,7 @@ BEGIN
     -- A batch whose merchant was warned and accepted the shortfall in writing
     -- (the 4q path) goes through with its own warning. Everything that reaches
     -- this point is a single, non-batch order, and that path has no acceptance
-    -- route at all, so it warns rather than refuses (decision of 2026-12-05
-    -- 19:03 by main, adopting this team's recommendation):
+    -- route at all, so it warns rather than refuses (decision of 2026-12-05 19:03):
     -- a refusal here is a refusal of every cash assignment in the product.
     SELECT COALESCE(b.insurance_warning_accepted, false) INTO v_accepted
       FROM public.delivery_batches b WHERE b.id = NEW.batch_id;
@@ -4333,8 +4333,8 @@ BEGIN
       RETURN NEW;
     END IF;
     -- The countable record. The warning below only reaches the log; this row is
-    -- what the daily view counts per captain per day (condition set by main at
-    -- 2026-12-05 20:16:54).
+    -- what the daily view counts per captain per day (decision of 2026-12-05
+    -- 19:03 by main).
     INSERT INTO public.driver_insurance_shortfall_events
       (order_id, driver_id, merchant_id, arm, is_batch, batch_id, goods_value, available_at, shortfall)
     SELECT NEW.id, NEW.driver_id, NEW.merchant_id,

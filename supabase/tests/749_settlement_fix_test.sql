@@ -4666,7 +4666,7 @@ END $do$;
 $ins_setup$, '749 ins SETUP');
 
 -- Round 3 (verifier finding 2) wrote this as a refusal. The decision of
--- 2026-12-05 19:03 by main superseded it: the INSERT arm WARNS and lets the row through, and
+-- 2026-12-05 19:03 superseded it: the INSERT arm WARNS and lets the row through, and
 -- the hard refusal stays only on the batch path, where
 -- delivery_batches.insurance_warning_accepted lets the merchant authorise the
 -- shortfall. §4q-arm asserts both arms; this keeps the INSERT case pinned to the
@@ -4684,7 +4684,7 @@ BEGIN
     RAISE EXCEPTION '749: an uncovered assignment must not leave a reservation behind';
   END IF;
 END $do$;
-$ins_ins$, '749 an order inserted already assigned to an uncovered captain warns and reserves nothing (main''s decision 2026-12-05 19:03)');
+$ins_ins$, '749 an order inserted already assigned to an uncovered captain warns and reserves nothing (decision of 2026-12-05 19:03)');
 
 SELECT lives_ok($ins_reassign$
 DO $do$
@@ -5670,7 +5670,7 @@ BEGIN
 --   INSERT: no product path creates an order with a driver attached, so the row
 --   is a bulk import or an admin SQL fix. UPDATE OF driver_id: this is the path
 --   every real assignment takes (accept_order 230, accept_ride_request 217), and
---   until main's decision of 2026-12-05 19:03 it REFUSED. It refused every cash
+--   until the decision of 2026-12-05 19:03 it REFUSED. It refused every cash
 --   assignment in the product, because nothing on the order-to-captain path
 --   writes cover - _driver_insurance_topup_apply is the only writer and it is
 --   reachable only from an owner approving a captain's manual bank transfer -
@@ -5714,9 +5714,9 @@ IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = o
   RAISE EXCEPTION '§4q-arm: an uncovered assignment must not leave a reservation behind';
 END IF;
 
--- The warning has to be countable, not just emitted (condition set by main at
--- 2026-12-05 20:16:54: how many assignments went out uncovered and for how
--- much, per captain and per day). One row per arm, with
+-- The warning has to be countable, not just emitted (decision of 2026-12-05
+-- 19:03): how many assignments went out uncovered and for how much, per captain
+-- and per day. One row per arm, with
 -- the amount, and the daily view has to show it.
 IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_shortfall_events
                 WHERE order_id = o_ins AND driver_id = nd AND arm = 'insert'

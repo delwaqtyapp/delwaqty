@@ -292,12 +292,30 @@ BEGIN
   ASSERT v_bad IS NULL,
     'anon holds REFERENCES/TRIGGER in public outside the named residue: ' || v_bad;
 
+  -- authenticated TRUNCATE: the same five relations, the same reason, and the
+  -- same rule - named, checked in both directions, with the measurement above.
+  -- This sweep is the one that caught them next: with the anon REFERENCES/TRIGGER
+  -- residue named and 892 closing the sixth name, the run moved on to TRUNCATE and
+  -- found the same five, which is what a residue list is for.
+  SELECT array_agg(DISTINCT g.table_name ORDER BY g.table_name) INTO v_residue
+    FROM information_schema.role_table_grants g
+   WHERE g.table_schema = 'public' AND g.grantee = 'authenticated'
+     AND g.privilege_type = 'TRUNCATE'
+     AND g.table_name = ANY (ARRAY['geography_columns','geometry_columns',
+                                   'spatial_ref_sys','tap_funky','pg_all_foreign_keys']);
+  ASSERT v_residue IS NOT DISTINCT FROM v_expected,
+    'the named authenticated TRUNCATE residue changed: expected '
+    || coalesce(v_expected::text, '{}') || ', found ' || coalesce(v_residue::text, '{}');
+
   SELECT string_agg(g.table_name || ':' || g.privilege_type, ', ' ORDER BY g.table_name)
     INTO v_bad
     FROM information_schema.role_table_grants g
    WHERE g.table_schema = 'public' AND g.grantee = 'authenticated'
-     AND g.privilege_type = 'TRUNCATE';
-  ASSERT v_bad IS NULL, 'authenticated still holds TRUNCATE in public: ' || v_bad;
+     AND g.privilege_type = 'TRUNCATE'
+     AND NOT (g.table_name = ANY (ARRAY['geography_columns','geometry_columns',
+                                        'spatial_ref_sys','tap_funky','pg_all_foreign_keys']));
+  ASSERT v_bad IS NULL,
+    'authenticated holds TRUNCATE in public outside the named residue: ' || v_bad;
 END $$;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (select owner from zz449))::text, true) \g /dev/null

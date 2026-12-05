@@ -257,9 +257,12 @@ IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts2 THEN
   RAISE EXCEPTION '§4a: an overdue obligation must not be extended';
 END IF;
 -- and the captain cannot ask for one either
+-- the cleanup runs as the owner: the table is REVOKEd from authenticated on
+-- purpose (749:1702), so deleting as the captain is a 42501, not a test.
+PERFORM set_config('role','none',true);
+DELETE FROM public.driver_remittance_extensions WHERE driver_id=d1 AND obligation_id=ob;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-DELETE FROM public.driver_remittance_extensions WHERE driver_id=d1 AND obligation_id=ob;
 v := public.driver_request_remittance_extension(ob);
 PERFORM set_config('role','none',true);
 IF v->>'code' IS DISTINCT FROM 'OBLIGATION_OVERDUE' THEN

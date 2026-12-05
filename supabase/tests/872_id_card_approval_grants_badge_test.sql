@@ -60,7 +60,7 @@ DECLARE
   v_c3 uuid;
   v_m2 uuid;
   n int;
-  v_diag text;
+  v_audit int;
 BEGIN
   INSERT INTO auth.users(id,email)
     SELECT x, x::text || '@example.invalid'
@@ -105,39 +105,8 @@ BEGIN
     '872 A4: an admin without VERIFICATION_GRANT', '42501', 'Not authorized');
   PERFORM pg_temp.as_super();
 
-  -- TEMPORARY PROBE, removed before the next report: the badge notice in A5
-  -- never lands and nothing raises, so log the chain instead of guessing. The
-  -- whole file rolls back, so the real bodies come back untouched.
-  CREATE TEMP TABLE IF NOT EXISTS probe(id serial, msg text);
-  INSERT INTO probe(msg)
-    SELECT 'trigger rows=' || count(*) || ' enabled=' || coalesce(string_agg(tgenabled::text, ','), '-')
-      FROM pg_trigger WHERE tgname = 'users_notify_account_changes';
-  DECLARE
-    v_def text;
-  BEGIN
-    v_def := pg_get_functiondef('public.notify_user_account_changes()'::regprocedure);
-    v_def := overlay(v_def placing 'BEGIN INSERT INTO probe(msg) VALUES (''t-entry badge ''||coalesce(OLD.verified_badge::text,''null'')||''->''||coalesce(NEW.verified_badge::text,''null'')||'' status=''||coalesce(NEW.account_status,''null'')||'' anon=''||coalesce(NEW.anonymized_at::text,''null'')||'' suppress=''||coalesce(current_setting(''app.suppress_badge_notification'',true),''NULL'')||'' as=''||current_user);' from position('BEGIN' in v_def) for 5);
-    v_def := replace(v_def, 'IF NEW.verified_badge IS DISTINCT FROM OLD.verified_badge',
-      'INSERT INTO probe(msg) VALUES (''t-pre-badge''); IF NEW.verified_badge IS DISTINCT FROM OLD.verified_badge');
-    v_def := replace(v_def, 'IF COALESCE(NEW.verified_badge, false) THEN',
-      'INSERT INTO probe(msg) VALUES (''t-badge-branch''); IF COALESCE(NEW.verified_badge, false) THEN');
-    v_def := replace(v_def, 'EXCEPTION WHEN OTHERS THEN',
-      'EXCEPTION WHEN OTHERS THEN INSERT INTO probe(msg) VALUES (''t-exception: ''||SQLERRM);');
-    EXECUTE v_def;
-    v_def := pg_get_functiondef('public._notify_user(uuid,text,text,text,text,text,text,uuid,text,text,text,text)'::regprocedure);
-    v_def := overlay(v_def placing 'BEGIN INSERT INTO probe(msg) VALUES (''n-entry key=''||coalesce(p_key,''NULL'')||'' as=''||current_user);' from position('BEGIN' in v_def) for 5);
-    v_def := replace(v_def, 'IF p_user IS NULL OR p_key IS NULL THEN RETURN; END IF;',
-      'IF p_user IS NULL OR p_key IS NULL THEN INSERT INTO probe(msg) VALUES (''n-early null''); RETURN; END IF;');
-    v_def := replace(v_def, 'IF NOT FOUND THEN RETURN; END IF;',
-      'IF NOT FOUND THEN INSERT INTO probe(msg) VALUES (''n-early user row not found''); RETURN; END IF;');
-    v_def := replace(v_def, 'EXCEPTION WHEN OTHERS THEN',
-      'EXCEPTION WHEN OTHERS THEN INSERT INTO probe(msg) VALUES (''n-exception: ''||SQLERRM);');
-    EXECUTE v_def;
-  END;
-
   -- ============ A5. the owner badges a customer with a verified ID row ============
   SELECT count(*) INTO n FROM public.notifications WHERE user_id=c1;
-  DELETE FROM probe;
   PERFORM pg_temp.as_uid(o);
   PERFORM public.set_verified_badge(c1, true, 'بطاقته اتقبلت');
   PERFORM pg_temp.as_super();
@@ -148,16 +117,15 @@ BEGIN
      OR (SELECT verified_badge_at FROM public.users WHERE id=c1) IS NULL THEN
     RAISE EXCEPTION '872 A5: the grant must record who and when';
   END IF;
-  SELECT count(*) INTO n FROM public.audit_log
+  SELECT count(*) INTO v_audit FROM public.audit_log
    WHERE action='VERIFIED_BADGE_GRANTED' AND resource='users' AND resource_id=c1::text;
-  IF n <> 1 THEN
-    RAISE EXCEPTION '872 A5: exactly one grant audit row expected, got %', n;
+  IF v_audit <> 1 THEN
+    RAISE EXCEPTION '872 A5: exactly one grant audit row expected, got %', v_audit;
   END IF;
   -- a direct grant still notifies: the suppression is scoped to the decision
   IF (SELECT count(*) FROM public.notifications WHERE user_id=c1) <> n + 1 THEN
-    SELECT string_agg(msg, ' || ' ORDER BY id) INTO v_diag FROM probe;
-    RAISE EXCEPTION '872 A5 PROBE: grant wrote %, probe: %',
-      (SELECT count(*) FROM public.notifications WHERE user_id=c1) - n, v_diag;
+    RAISE EXCEPTION '872 A5: a direct grant must send exactly one badge notification, got %',
+      (SELECT count(*) FROM public.notifications WHERE user_id=c1) - n;
   END IF;
 
   -- ============ A6. revoke still works for a customer ============

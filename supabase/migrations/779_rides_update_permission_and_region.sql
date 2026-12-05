@@ -39,7 +39,7 @@ DECLARE
   v_qual text;
   v_check text;
 BEGIN
-  IF to_regprocedure('public.admin_has_permission(text,uuid,uuid)') IS NULL
+  IF to_regprocedure('public.admin_has_permission(text,uuid)') IS NULL
      OR to_regprocedure('public._admin_write_scope(uuid)') IS NULL
      OR to_regprocedure('public._ride_region(uuid)') IS NULL THEN
     RAISE EXCEPTION '779 aborted: a permission helper is missing';

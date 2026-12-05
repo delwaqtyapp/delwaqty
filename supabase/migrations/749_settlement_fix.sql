@@ -423,13 +423,22 @@ REVOKE ALL ON FUNCTION public._order_goods_value(uuid) FROM PUBLIC, anon, authen
 -- ── §4v: owner toggle — insurance_settings (owner-only, no client grants) ──
 CREATE TABLE IF NOT EXISTS public.insurance_settings (
   id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  insurance_enabled boolean NOT NULL DEFAULT true,
+  -- Owner ruling 2026-12-05: the feature ships OFF. Cover can only be created by
+  -- an owner approving a captain's manual bank transfer, there is no captain
+  -- top-up flow in the app and no single-order shortfall acceptance for the
+  -- merchant, so an enabled default would refuse every cash assignment on the
+  -- main road. Turn it on when the app can top it up.
+  insurance_enabled boolean NOT NULL DEFAULT false,
   merchant_insurance_minimum numeric(12,2) NOT NULL DEFAULT 200 CHECK (merchant_insurance_minimum >= 0),
   captain_insurance_minimum numeric(12,2) NOT NULL DEFAULT 500 CHECK (captain_insurance_minimum >= 0),
   updated_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO public.insurance_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+-- A database that ran an earlier draft of this file has the row already, so the
+-- column default is set explicitly. Existing rows are never flipped: an owner
+-- who has already turned insurance on keeps it on.
+ALTER TABLE public.insurance_settings ALTER COLUMN insurance_enabled SET DEFAULT false;
 REVOKE ALL ON TABLE public.insurance_settings FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.insurance_settings ENABLE ROW LEVEL SECURITY;
 
@@ -4049,19 +4058,27 @@ $cron$;
 --    reserves on assignment for the non-batch cash path. Idempotent: an
 --    existing reservation for the order is never touched, and
 --    _driver_insurance_reserve is itself ON CONFLICT (order_id) DO NOTHING.
---    The two arms are not symmetric, deliberately (owner decision, 2026-12-05):
---    UPDATE OF driver_id REFUSES an uncovered assignment, because that is where
---    every real assignment happens - accept_order (230) and accept_ride_request
---    (217) both assign with an UPDATE. INSERT only WARNS. No product path
---    creates an order with a driver already attached: all 17 INSERT sites in the
---    migrations are versions of create_order or create_order_idempotent and none
---    of them names driver_id, the Flutter app creates orders only through
---    rpc('create_order') and has no client INSERT on the table, and the cashier
---    inserts no orders at all. So refusing on INSERT protected no path a
---    merchant can reach, while it stopped three fixtures that model an
---    assignment the product makes later. A row created already assigned is a
---    bulk import or an admin SQL fix: the warning leaves a trail, and the
---    UPDATE arm still refuses the assignment that follows it.
+--    BOTH arms WARN on a short cover instead of refusing (owner ruling,
+--    2026-12-05, second round). The first round refused on UPDATE OF driver_id
+--    because that is where every real assignment happens - accept_order (230)
+--    and accept_ride_request (217) both assign with an UPDATE - on the theory
+--    that an uninsured captain holding cash is the risk worth stopping. The
+--    premise was wrong: _driver_insurance_topup_apply is the only function that
+--    ever writes cover, it is reachable only from
+--    owner_review_driver_insurance_topup approving a captain's manual bank
+--    transfer, and nothing on the order-to-captain path writes cover. With the
+--    refusal in place and insurance enabled, every cash assignment in the
+--    product failed for every captain without an owner-approved top-up, and no
+--    single order had a shortfall-acceptance path to authorise it - the merchant
+--    could not either. That is the main road, not an edge case, so it warns.
+--    The batch path keeps its hard refusal: there
+--    delivery_batches.insurance_warning_accepted gives the merchant a real way
+--    to authorise an uncovered assignment (driver_accept_batch, A23), and this
+--    trigger steps aside for batches before it reaches either arm.
+--    driver_reserve_for_order still returns INSURANCE_INSUFFICIENT to the app,
+--    so a captain is told the exact amount he is short and can top up. Insurance
+--    also ships disabled by default until the app can top it up: see the
+--    insurance_settings default below.
 CREATE OR REPLACE FUNCTION public._trg_order_driver_insurance_reserve()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -4094,11 +4111,11 @@ BEGIN
   v_goods := public._order_goods_value(NEW.id);
   v_ok := public._driver_insurance_reserve(NEW.driver_id, NEW.id, v_goods);
   IF NOT v_ok THEN
-    -- The only case that may go through uncovered is a batch whose merchant
-    -- was warned and accepted the shortfall in writing (the 4q path). Any
-    -- other assignment is refused: an uninsured captain holding cash is the
-    -- risk this trigger exists to stop, and a WARNING nobody reads is not a
-    -- control.
+    -- A batch whose merchant was warned and accepted the shortfall in writing
+    -- (the 4q path) goes through with its own warning. Everything that reaches
+    -- this point is a single, non-batch order, and that path has no acceptance
+    -- route at all, so it warns rather than refuses (owner ruling, 2026-12-05):
+    -- a refusal here is a refusal of every cash assignment in the product.
     SELECT COALESCE(b.insurance_warning_accepted, false) INTO v_accepted
       FROM public.delivery_batches b WHERE b.id = NEW.batch_id;
     IF COALESCE(v_accepted, false) THEN
@@ -4106,11 +4123,10 @@ BEGIN
       RETURN NEW;
     END IF;
     IF TG_OP = 'INSERT' THEN
-      RAISE WARNING 'INSURANCE_SHORTFALL_ON_INSERT: order % was created already assigned to captain % with % goods uncovered and no reservation; not refused here, because no product path creates an order with a driver and the UPDATE arm refuses a real assignment', NEW.id, NEW.driver_id, v_goods;
+      RAISE WARNING 'INSURANCE_SHORTFALL_ON_INSERT: order % was created already assigned to captain % with % goods uncovered and no reservation; not refused here, because no product path creates an order with a driver', NEW.id, NEW.driver_id, v_goods;
       RETURN NEW;
     END IF;
-    RAISE EXCEPTION 'INSURANCE_INSUFFICIENT: order % needs % goods cover for captain % (merchant has not accepted the shortfall)',
-      NEW.id, v_goods, NEW.driver_id USING ERRCODE = 'check_violation';
+    RAISE WARNING 'INSURANCE_SHORTFALL_ON_ASSIGN: order % assigned to captain % with % goods uncovered and no reservation; insurance is off by default and no single-order shortfall acceptance exists, so this warns instead of refusing (driver_reserve_for_order still returns INSURANCE_INSUFFICIENT to the app)', NEW.id, NEW.driver_id, v_goods;
   END IF;
   RETURN NEW;
 END;
@@ -4360,6 +4376,11 @@ BEGIN
   END IF;
   IF to_regprocedure('public.owner_review_merchant_cash_payout(uuid,boolean,text)') IS NULL THEN
     RAISE EXCEPTION '749 postcheck: owner_review_merchant_cash_payout missing';
+  END IF;
+  IF (SELECT column_default FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'insurance_settings'
+         AND column_name = 'insurance_enabled') NOT LIKE '%false%' THEN
+    RAISE EXCEPTION '749 postcheck: insurance_enabled must default to false (owner ruling 2026-12-05)';
   END IF;
   RAISE NOTICE '749 postcheck: OK — settlement fix applied (ADR-170)';
 END $post$;

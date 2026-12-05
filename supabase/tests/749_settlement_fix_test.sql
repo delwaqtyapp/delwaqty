@@ -117,6 +117,12 @@ END IF;
 INSERT INTO public.driver_insurance_accounts(driver_id,balance,reserved)
 VALUES (d1,500,0),(d2,500,0)
 ON CONFLICT (driver_id) DO UPDATE SET balance=500, reserved=0;
+-- The suite exercises the insurance feature, so it turns it on explicitly. The
+-- product default is false now (owner ruling 2026-12-05: there is no captain
+-- top-up flow in the app and no single-order shortfall acceptance), and a suite
+-- that leaned on the default would quietly stop testing the feature the day it
+-- ships off.
+UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
 
 -- DT-19: share the fixture ids with the section blocks.
 CREATE TEMP TABLE _749_fx (k text PRIMARY KEY, v uuid);
@@ -5393,18 +5399,20 @@ DECLARE
   nd uuid := gen_random_uuid();
   o_ins uuid := gen_random_uuid();
   o_upd uuid := gen_random_uuid();
-  v_blocked boolean := false;
-  v_msg text;
 BEGIN
--- ══════════ §4q-arm — the reservation trigger's two arms are not symmetric.
---   INSERT with a captain already attached WARNS on a short cover and lets the
---   row through: no product path creates an order with a driver, so the row is
---   a bulk import or an admin SQL fix, and a warning leaves a trail where a
---   refusal would only stop fixtures. UPDATE OF driver_id REFUSES the same
---   captain: that is the path every real assignment takes (accept_order 230,
---   accept_ride_request 217), and an uncovered captain holding cash is the risk
---   this trigger exists to stop. This section fails if someone makes INSERT
---   refuse again, and it fails if someone makes UPDATE stop refusing. ══════════
+-- ══════════ §4q-arm — both arms of the reservation trigger WARN on a short
+--   cover and let the assignment through, and neither leaves a reservation.
+--   INSERT: no product path creates an order with a driver attached, so the row
+--   is a bulk import or an admin SQL fix. UPDATE OF driver_id: this is the path
+--   every real assignment takes (accept_order 230, accept_ride_request 217), and
+--   until the owner ruling of 2026-12-05 it REFUSED. It refused every cash
+--   assignment in the product, because nothing on the order-to-captain path
+--   writes cover - _driver_insurance_topup_apply is the only writer and it is
+--   reachable only from an owner approving a captain's manual bank transfer -
+--   and a single order has no shortfall-acceptance path, so not even the
+--   merchant could authorise one. The batch path keeps the hard refusal, because
+--   there delivery_batches.insurance_warning_accepted exists. This section fails
+--   if either arm starts refusing again. ══════════
 INSERT INTO auth.users(id,email) VALUES (nu, nu::text||'@example.invalid');
 INSERT INTO public.users(id,email,full_name,role)
   VALUES (nu, nu::text||'@example.invalid','749 uncovered captain','driver');
@@ -5425,26 +5433,21 @@ IF (SELECT driver_id FROM public.orders WHERE id = o_ins) IS DISTINCT FROM nd TH
   RAISE EXCEPTION '§4q-arm: the INSERT arm must let the row through with its captain';
 END IF;
 
--- the UPDATE arm: the same captain, assigned the way the product assigns
+-- the UPDATE arm: the same captain, assigned the way the product assigns. It
+-- must go through uncovered, with no reservation, and must not raise.
 INSERT INTO public.orders(id,user_id,merchant_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o_upd,c,m1,'confirmed','pending','cash',100,15,115);
-BEGIN
-  UPDATE public.orders SET driver_id = nd WHERE id = o_upd;
-EXCEPTION WHEN check_violation THEN v_blocked := true; v_msg := SQLERRM;
-END;
-IF NOT v_blocked THEN
-  RAISE EXCEPTION '§4q-arm: an UPDATE assigning a captain with no goods cover must be refused';
+UPDATE public.orders SET driver_id = nd WHERE id = o_upd;
+IF (SELECT driver_id FROM public.orders WHERE id = o_upd) IS DISTINCT FROM nd THEN
+  RAISE EXCEPTION '§4q-arm: the UPDATE arm must let the assignment through with its captain';
 END IF;
-IF v_msg NOT LIKE 'INSURANCE_INSUFFICIENT%' THEN
-  RAISE EXCEPTION '§4q-arm: the UPDATE refusal must be INSURANCE_INSUFFICIENT, got %', v_msg;
-END IF;
-IF (SELECT driver_id FROM public.orders WHERE id = o_upd) IS NOT NULL THEN
-  RAISE EXCEPTION '§4q-arm: the refused assignment must leave the order unassigned';
+IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = o_upd) THEN
+  RAISE EXCEPTION '§4q-arm: an uncovered assignment must not leave a reservation behind';
 END IF;
 END
 $do$;
-$s_arm$, '749 §4q-arm INSERT warns on short cover, UPDATE refuses the assignment');
+$s_arm$, '749 §4q-arm both arms warn on short cover and reserve nothing');
 
 SELECT * FROM finish();
 ROLLBACK;

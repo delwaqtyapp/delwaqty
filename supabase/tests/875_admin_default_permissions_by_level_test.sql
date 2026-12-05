@@ -14,6 +14,13 @@ BEGIN;
 
 SELECT plan(21);
 
+CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', u, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', u::text, true);
+END $f$;
+
 DO $fx$
 DECLARE
   o  uuid := '00000000-0000-4000-8000-000000000001';

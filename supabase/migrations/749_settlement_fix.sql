@@ -14,8 +14,9 @@
 --
 -- LOCK ORDER (money path; read this before adding a lock to any helper here).
 -- Every function in this file that touches a driver_insurance_reservations row
--- takes the driver_insurance_accounts row for that driver FIRST. At this
--- revision (numbers drift; the function name is the durable handle):
+-- takes the driver_insurance_accounts row for that driver FIRST. Line numbers
+-- below are a snapshot read against master 7359db23; numbers drift, so the
+-- function name is the durable handle and the number is where to start looking.
 -- _driver_insurance_reserve locks the account at 1415 and inserts the
 -- reservation at 1417; _driver_insurance_reserve_capped at 1464 and 1466;
 -- _driver_insurance_consume at 1525 and 1528. _driver_insurance_release was

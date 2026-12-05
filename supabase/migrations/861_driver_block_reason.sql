@@ -34,6 +34,33 @@
 -- the same disease as a guard that compares two derived numbers: it looks like protection and is
 -- not. The helper's first code is settlement_suspended, so from here the gate enforces it.
 --
+-- WHY EVERY TERM IS NOT CASH-ONLY (review finding, 2026-12-05)
+-- The old gate wrapped its whole settlement block in (NOT v_is_cash OR ...), so every term it
+-- carried applied to cash orders only. That was right for the two terms that measure cash he
+-- holds, and wrong for the three that describe the account. The proof that the account terms
+-- have no other enforcement point: there is exactly one dispatch function on master
+-- (_dispatch_delivery_internal), it filters on drivers.status='online' alone, and nothing calls
+-- driver_accepting_orders - 749 defines it and grants it, and no caller exists anywhere. So a
+-- captain the lock or the withdrawal suspension has stopped stays status='online' and stays
+-- dispatchable on card orders today. A suspended captain reading "حسابك موقوف" on his own
+-- screen while a card order arrives is the contradiction this split removes.
+--
+-- Three scopes, and every returned code names its own:
+--   account - settlement_suspended, wallet_locked, insurance_withdrawn. Blocks every order.
+--   cash    - cash_overdue, cash_ceiling. Measures cash in his hand; card orders carry none.
+--   order   - insurance_capacity. Goods at risk whoever holds the cash, so it is answered for
+--             card orders too whenever the caller supplies the order's goods value.
+-- p_cash_context=true answers as if the order were cash: the strictest reading, and the right
+-- default for a caller that does not know. The dispatch gate passes the order's own v_is_cash.
+--
+-- MONEY FORMAT, and why it is not the pattern used elsewhere yet
+-- Every amount below is rendered with FM999999990.00. FM999990.##, which 36 lines in this repo
+-- still use, does not render decimals at all: on PostgreSQL 16.2, 0.5 renders "1", 1.25 renders
+-- "1", 1234.55 renders "1235", 0.01 renders "0", and 999999.99 renders "######.##". A captain
+-- told he owes 1235 when he owes 1234.55 is a captain who stops believing the numbers. Migration
+-- 867 sweeps the twenty master occurrences; these six are fixed here because a function that does
+-- not exist on master cannot be reached by a master migration.
+--
 -- WHAT CHANGED IN BEHAVIOUR (the (w) defect)
 -- The old gate counted EVERY open/disputed row, with no owed_to filter and no handover filter.
 -- So a captain who had already handed the shop its cash, the shop simply had not confirmed,
@@ -60,7 +87,8 @@
 -- 1. driver_block_reason(driver, goods_value) -> jsonb | NULL
 --    NULL means "nothing in this helper blocks him".
 -- ─────────────────────────────────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION public.driver_block_reason(p_driver_id uuid, p_goods_value numeric DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.driver_block_reason(p_driver_id uuid, p_goods_value numeric DEFAULT NULL,
+                                                        p_cash_context boolean DEFAULT true)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE
@@ -76,6 +104,8 @@ DECLARE
   v_open_count integer := 0;
   v_first_due timestamptz;
   v_available numeric;
+  v_insurance_on boolean;
+  v_withdrawal_susp boolean;
 BEGIN
   SELECT * INTO v_d FROM public.drivers WHERE id = p_driver_id;
   IF NOT FOUND THEN
@@ -86,11 +116,12 @@ BEGIN
   IF v_d.settlement_suspended_until IS NOT NULL AND v_d.settlement_suspended_until > now() THEN
     RETURN jsonb_build_object(
       'code', 'settlement_suspended',
+      'scope', 'account',
       'until', v_d.settlement_suspended_until,
       'unblock', 'remit',
       'message_ar', 'حسابك موقوف مؤقتًا لحد ' ||
         to_char(v_d.settlement_suspended_until AT TIME ZONE 'Africa/Cairo', 'DD/MM') ||
-        ' لأن مديونية الكاش عدّت الحد. ورّد المديونية وحسابك يرجع.');
+        ' لأن مديونية الكاش عدّت الحد. ورّد المديونية قبل التاريخ ده، وإلا الوقف بيتمدد.');
   END IF;
 
   -- (2) 749's wallet lock: the commission wallet is in debt past its grace. Blocks all work.
@@ -100,76 +131,97 @@ BEGIN
     IF (v_lock->>'state') = 'locked' THEN
       RETURN jsonb_build_object(
         'code', 'wallet_locked',
+        'scope', 'account',
         'debt', (v_lock->>'debt')::numeric,
         'unblock', 'commission_topup',
         'message_ar', 'محفظة العمولة سالبة بـ ' ||
-          trim(to_char((v_lock->>'debt')::numeric, 'FM999990.##')) ||
+          trim(to_char((v_lock->>'debt')::numeric, 'FM999999990.00')) ||
           ' جنيه وعدّت مدة السماح. اشحن المحفظة أو سدّد المديونية وحسابك يرجع يشتغل.');
     END IF;
   END IF;
 
   -- (3) 749's withdrawal suspension: he took the insurance out and did not put it back.
-  IF to_regprocedure('public._driver_insurance_withdrawal_suspended(uuid)') IS NOT NULL
-     AND public._driver_insurance_withdrawal_suspended(p_driver_id) THEN
+  --     Existence test in its own IF, the call in its own statement: plpgsql plans a statement
+  --     before it runs it, so a function named inside an IF condition fails to plan when it does
+  --     not exist, whatever to_regprocedure returns. A guard written in the condition is not a
+  --     guard - it is a landmine with the pin back in.
+  IF to_regprocedure('public._driver_insurance_withdrawal_suspended(uuid)') IS NOT NULL THEN
+    SELECT public._driver_insurance_withdrawal_suspended(p_driver_id) INTO v_withdrawal_susp;
+    IF COALESCE(v_withdrawal_susp, false) THEN
     RETURN jsonb_build_object(
       'code', 'insurance_withdrawn',
+      'scope', 'account',
       'unblock', 'insurance_topup',
       'message_ar', 'سحبت التأمين ومش رجّعته في المدة. رجّع التأمين وحسابك يرجع.');
+    END IF;
   END IF;
 
-  -- (4) The cash rows that actually count against him.
-  --     A merchant-owed row counts ONLY while he has not stamped the handover: once he has,
-  --     the open row is the shop's silence, and the shop's silence is not his debt.
-  SELECT count(*),
-         COALESCE(sum(o.amount) FILTER (WHERE o.status = 'open' AND o.due_at < now()), 0),
-         min(o.due_at) FILTER (WHERE o.status = 'open' AND o.due_at < now()),
-         COALESCE(sum(CASE WHEN o.status = 'open' THEN o.amount ELSE o.amount / 2 END), 0)
-    INTO v_open_count, v_overdue, v_first_due, v_weighted
-    FROM public.driver_obligations o
-    LEFT JOIN public.direct_handoffs h ON h.order_id = o.order_id
-   WHERE o.driver_id = p_driver_id
-     AND o.status IN ('open', 'disputed')
-     AND (o.owed_to = 'platform' OR h.driver_confirmed_at IS NULL);
+  -- Cash-only from here: these two measure cash in his hand, and a card order carries none.
+  IF p_cash_context THEN
+    -- (4) The cash rows that actually count against him.
+    --     A merchant-owed row counts ONLY while he has not stamped the handover: once he has,
+    --     the open row is the shop's silence, and the shop's silence is not his debt.
+    SELECT count(*),
+           COALESCE(sum(o.amount) FILTER (WHERE o.status = 'open' AND o.due_at < now()), 0),
+           min(o.due_at) FILTER (WHERE o.status = 'open' AND o.due_at < now()),
+           COALESCE(sum(CASE WHEN o.status = 'open' THEN o.amount ELSE o.amount / 2 END), 0)
+      INTO v_open_count, v_overdue, v_first_due, v_weighted
+      FROM public.driver_obligations o
+      LEFT JOIN public.direct_handoffs h ON h.order_id = o.order_id
+     WHERE o.driver_id = p_driver_id
+       AND o.status IN ('open', 'disputed')
+       AND (o.owed_to = 'platform' OR h.driver_confirmed_at IS NULL);
 
-  IF v_overdue > 0 THEN
-    RETURN jsonb_build_object(
-      'code', 'cash_overdue',
-      'amount', v_overdue,
-      'since', v_first_due,
-      'unblock', 'remit',
-      'message_ar', 'عليك ' || trim(to_char(v_overdue, 'FM999990.##')) ||
-        ' جنيه كاش متأخرة عن التوريد. ورّدها، أو لو كنت سلّمت الكاش للتاجر دوس «سلّمت الكاش» في الطلب.');
-  END IF;
+    IF v_overdue > 0 THEN
+      RETURN jsonb_build_object(
+        'code', 'cash_overdue',
+      'scope', 'cash',
+        'amount', v_overdue,
+        'since', v_first_due,
+        'unblock', 'remit',
+        'message_ar', 'عليك ' || trim(to_char(v_overdue, 'FM999999990.00')) ||
+          ' جنيه كاش متأخرة عن التوريد. ورّدها، أو لو كنت سلّمت الكاش للتاجر دوس «سلّمت الكاش» في الطلب.');
+    END IF;
 
-  v_ceiling := COALESCE((SELECT settlement_driver_cash_ceiling FROM public._settlement_settings()), 1000);
-  IF v_weighted > v_ceiling THEN
-    RETURN jsonb_build_object(
-      'code', 'cash_ceiling',
-      'weighted', v_weighted,
-      'ceiling', v_ceiling,
-      'unblock', 'remit',
-      'message_ar', 'الكاش المفتوح عندك ' || trim(to_char(v_weighted, 'FM999990.##')) ||
-        ' جنيه، وده فوق حد ' || trim(to_char(v_ceiling, 'FM999990.##')) ||
-        ' جنيه. ورّد جزء منه وترجع تستقبل طلبات كاش.');
+    v_ceiling := COALESCE((SELECT settlement_driver_cash_ceiling FROM public._settlement_settings()), 1000);
+    IF v_weighted > v_ceiling THEN
+      RETURN jsonb_build_object(
+        'code', 'cash_ceiling',
+      'scope', 'cash',
+        'weighted', v_weighted,
+        'ceiling', v_ceiling,
+        'unblock', 'remit',
+        'message_ar', 'الكاش المفتوح عندك ' || trim(to_char(v_weighted, 'FM999999990.00')) ||
+          ' جنيه، وده فوق حد ' || trim(to_char(v_ceiling, 'FM999999990.00')) ||
+          ' جنيه. ورّد جزء منه وترجع تستقبل طلبات كاش.');
+    END IF;
   END IF;
 
   -- (5) The one term that belongs to the order, not the captain: 749's insurance capacity
   --     check. Answered only when the caller supplies the order's goods value.
-  IF p_goods_value IS NOT NULL AND p_goods_value > 0
-     AND to_regprocedure('public._insurance_enabled()') IS NOT NULL
-     AND public._insurance_enabled() THEN
-    SELECT o_available INTO v_available
-      FROM public._driver_insurance_available(p_driver_id);
-    v_available := COALESCE(v_available, 0);
-    IF v_available < p_goods_value THEN
-      RETURN jsonb_build_object(
-        'code', 'insurance_capacity',
-        'available', v_available,
-        'needed', p_goods_value,
-        'unblock', 'insurance_topup',
-        'message_ar', 'التأمين المتاح عندك ' || trim(to_char(v_available, 'FM999990.##')) ||
-          ' جنيه والطلب محتاج تغطية ' || trim(to_char(p_goods_value, 'FM999990.##')) ||
-          ' جنيه. اشحن التأمين وتقدر تاخده.');
+  --     The existence test is its own IF and the call is its own statement, on purpose:
+  --     plpgsql plans a statement before it runs it, so a function named inside an IF
+  --     condition fails to plan when it does not exist, whatever to_regprocedure returns.
+  --     A guard written in the condition is not a guard.
+  IF p_goods_value IS NOT NULL AND p_goods_value > 0 THEN
+    IF to_regprocedure('public._insurance_enabled()') IS NOT NULL THEN
+      SELECT public._insurance_enabled() INTO v_insurance_on;
+      IF COALESCE(v_insurance_on, false) THEN
+        SELECT o_available INTO v_available
+          FROM public._driver_insurance_available(p_driver_id);
+        v_available := COALESCE(v_available, 0);
+        IF v_available < p_goods_value THEN
+          RETURN jsonb_build_object(
+            'code', 'insurance_capacity',
+          'scope', 'order',
+            'available', v_available,
+            'needed', p_goods_value,
+            'unblock', 'insurance_topup',
+            'message_ar', 'التأمين المتاح عندك ' || trim(to_char(v_available, 'FM999999990.00')) ||
+              ' جنيه والطلب محتاج تغطية ' || trim(to_char(p_goods_value, 'FM999999990.00')) ||
+              ' جنيه. اشحن التأمين وتقدر تاخده.');
+        END IF;
+      END IF;
     END IF;
   END IF;
 
@@ -177,9 +229,9 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.driver_block_reason(uuid, numeric) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.driver_block_reason(uuid, numeric) TO postgres;
-GRANT EXECUTE ON FUNCTION public.driver_block_reason(uuid, numeric) TO service_role;
+REVOKE ALL ON FUNCTION public.driver_block_reason(uuid, numeric, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.driver_block_reason(uuid, numeric, boolean) TO postgres;
+GRANT EXECUTE ON FUNCTION public.driver_block_reason(uuid, numeric, boolean) TO service_role;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 2. my_block_reason(), the thin read for the captain's app. Says why, in Arabic.
@@ -204,6 +256,9 @@ BEGIN
   IF v_driver IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER');
   END IF;
+  -- p_cash_context defaults to true: the captain's own screen shows the strictest answer,
+  -- and each block carries its scope so the app can say "cash orders only" instead of "you
+  -- are blocked" when the block is a cash one.
   v_block := public.driver_block_reason(v_driver);
   RETURN jsonb_build_object('ok', true, 'driver_id', v_driver,
                             'blocked', v_block IS NOT NULL, 'block', v_block);
@@ -251,8 +306,10 @@ BEGIN
   v_goods := position('v_goods_value numeric;' in v_def) > 0;
   v_block := '      -- 861: one helper answers "is this captain blocked, and why", the same'
           || chr(10) || '      -- answer my_block_reason() gives the captain, so the two can never disagree.'
-          || chr(10) || '      AND (NOT v_is_cash OR public.driver_block_reason(d.id'
-          || CASE WHEN v_goods THEN ', v_goods_value' ELSE '' END || ') IS NULL)';
+          || chr(10) || '      -- The helper takes the order''s own cash context, so an account block stops'
+          || chr(10) || '      -- card orders too and a cash block does not.'
+          || chr(10) || '      AND public.driver_block_reason(d.id, '
+          || CASE WHEN v_goods THEN 'v_goods_value' ELSE 'NULL' END || ', v_is_cash) IS NULL';
 
   v_def := substr(v_def, 1, v_start - 1) || v_block || substr(v_tail, v_end);
   EXECUTE v_def;
@@ -272,16 +329,16 @@ END $p861$;
 -- replaced are still reachable (749 present) or cleanly absent (749 not taken yet).
 DO $post861$
 BEGIN
-  IF to_regprocedure('public.driver_block_reason(uuid,numeric)') IS NULL THEN
+  IF to_regprocedure('public.driver_block_reason(uuid,numeric,boolean)') IS NULL THEN
     RAISE EXCEPTION '861: driver_block_reason missing';
   END IF;
   IF to_regprocedure('public.my_block_reason()') IS NULL THEN
     RAISE EXCEPTION '861: my_block_reason missing';
   END IF;
-  IF has_function_privilege('anon', 'public.driver_block_reason(uuid,numeric)', 'EXECUTE') THEN
+  IF has_function_privilege('anon', 'public.driver_block_reason(uuid,numeric,boolean)', 'EXECUTE') THEN
     RAISE EXCEPTION '861: anon can execute driver_block_reason';
   END IF;
-  IF has_function_privilege('authenticated', 'public.driver_block_reason(uuid,numeric)', 'EXECUTE') THEN
+  IF has_function_privilege('authenticated', 'public.driver_block_reason(uuid,numeric,boolean)', 'EXECUTE') THEN
     RAISE EXCEPTION '861: authenticated can execute the internal helper directly';
   END IF;
   IF NOT has_function_privilege('authenticated', 'public.my_block_reason()', 'EXECUTE') THEN

@@ -25,6 +25,10 @@ namespace Delwaqty.Pos.Core.Sales
         public decimal Amount;
         /// <summary>The InstaPay / Vodafone Cash transfer number the cashier read off the customer's phone.</summary>
         public string TransferRef;
+        /// <summary>A transfer number the cashier typed but the server would
+        /// refuse (outside 6..64): kept on the payment so the receipt and the
+        /// local journal show it was dropped, instead of silently losing it.</summary>
+        public string DroppedTransferRef;
         /// <summary>This PC's file with the customer's transfer picture, until it reaches the server.</summary>
         public string ProofFile;
 
@@ -66,10 +70,14 @@ namespace Delwaqty.Pos.Core.Sales
             _lines.Add(line);
         }
 
+        /// <summary>A discount never exceeds the subtotal: the server clamps it
+        /// the same way (631), so a bigger number here would only ever be a
+        /// display lie until the sync corrects it.</summary>
         public void SetDiscount(decimal amount)
         {
             if (amount < 0) throw new ArgumentOutOfRangeException("amount");
-            DiscountAmount = Math.Round(amount, 2, MidpointRounding.AwayFromZero);
+            var clamped = amount > Subtotal ? Subtotal : amount;
+            DiscountAmount = Math.Round(clamped, 2, MidpointRounding.AwayFromZero);
         }
 
         public void AddPayment(string method, decimal amount)
@@ -116,6 +124,15 @@ namespace Delwaqty.Pos.Core.Sales
             if (r.Length > 0) p.TransferRef = r;
             if (!string.IsNullOrWhiteSpace(proofFile)) p.ProofFile = proofFile.Trim();
             return null;
+        }
+
+        /// <summary>Keep a rejected transfer reference on its payment: the
+        /// receipt prints it as rejected and the local journal (which
+        /// serialises payments with their fields) keeps it too.</summary>
+        public void NoteDroppedTransferRef(string method, string reference)
+        {
+            var p = _payments.FindLast(x => string.Equals(x.Method, method, StringComparison.Ordinal));
+            if (p != null) p.DroppedTransferRef = (reference ?? "").Trim();
         }
 
         public void RemovePaymentAt(int index) { _payments.RemoveAt(index); }

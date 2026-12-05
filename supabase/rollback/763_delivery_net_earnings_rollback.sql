@@ -1,3 +1,11 @@
+-- PIN RULE: every md5 pin that names the body this migration INSTALLS must
+-- be computed from a clean apply of the migration (md5 of pg_proc.prosrc, or
+-- of the text between the function's dollar-quote tags in the migration),
+-- never copied from the pre-migration body and never carried over after the
+-- migration text changes. Renumbering edits comments inside the body and
+-- changes its hash: recompute the pin whenever the migration file changes.
+-- Only the pre-image pin comes from the old (live) body.
+
 -- Rollback for 763: complete_delivery and complete_delivery_no_code go
 -- back to the pinned live pre-images (614 bodies).
 --
@@ -16,8 +24,8 @@ DECLARE
   v_oid_cd oid := 'public.complete_delivery(uuid,uuid,text,numeric,text)'::regprocedure;
   v_oid_cdn oid := 'public.complete_delivery_no_code(uuid,uuid,text,text,numeric)'::regprocedure;
   v_src text;
-  c_763_cd constant text := '123ccb33fb0296007d36f2f03fb3aaf8';
-  c_763_cdn constant text := 'c247c3239cb439fcf23241055a5ba281';
+  c_763_cd constant text := '04ae48b7c5fc0fafb15a9d6e3d348193';
+  c_763_cdn constant text := '905968566ef5cfc41ed3250abbf8f3a7';
   c_pre_cd constant text := '3ab563a452b91f944ef01189e1be3b59';
   c_pre_cdn constant text := 'ca9b7090a286177dafd176ef56819917';
   v_old_cd text := $fn$CREATE OR REPLACE FUNCTION public.complete_delivery(p_ride_id uuid, p_driver_id uuid, p_proof_url text DEFAULT NULL::text, p_final_distance numeric DEFAULT NULL::numeric, p_recipient_otp text DEFAULT NULL::text)

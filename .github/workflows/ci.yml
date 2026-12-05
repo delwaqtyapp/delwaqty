@@ -150,6 +150,42 @@ jobs:
         with:
           name: coverage-report
           path: coverage/lcov.info
+      - name: Name the golden failures
+        # A golden failure destroys its own evidence: the masterImage, testImage
+        # and maskedDiff are written under a failures/ directory and die with the
+        # runner, so a 30-44% diff across eight glass dialogs is a number nobody
+        # can look at. List the cases here so the artifact is searchable by test
+        # name instead of being a zip of anonymous png files.
+        if: failure()
+        run: |
+          {
+            echo "## Golden failures"
+            echo
+            dirs="$(find test -type d -name failures 2>/dev/null || true)"
+            if [ -z "$dirs" ]; then
+              echo "No failures/ directory under test/: the failure was not a golden."
+            else
+              echo "$dirs" | while read -r d; do
+                echo "### \`$d\`"
+                echo
+                find "$d" -type f | sort | sed 's/^/- /'
+                echo
+              done
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload golden failure images
+        # if: failure() so the evidence survives the failure that produced it.
+        # The whole failures/ directory goes up, not just the actuals: the
+        # maskedDiff and isolatedDiff are what say what moved.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: |
+            test/failures/**
+            test/**/failures/**
+          if-no-files-found: ignore
+          retention-days: 14
 
   gitleaks:
     name: Secret scan

@@ -119,6 +119,21 @@ namespace Delwaqty.Pos.Core.Sync
         }
 
         /// <summary>
+        /// True while the op is still waiting to be uploaded. A synced op can no
+        /// longer be corrected, and UpdatePayload refuses to touch it.
+        /// </summary>
+        public bool IsPending(string opId)
+        {
+            if (string.IsNullOrWhiteSpace(opId)) return false;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "SELECT COUNT(*) FROM outbox WHERE op_id = $id AND synced = 0;";
+                cmd.Parameters.AddWithValue("$id", opId);
+                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            }
+        }
+
+        /// <summary>
         /// Rewrite a pending op's payload (review #117: the sync engine swaps a
         /// local shift id for the server id once the shift_open op synced).
         /// Synced rows are never touched.

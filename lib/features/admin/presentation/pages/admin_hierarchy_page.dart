@@ -522,12 +522,14 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
         scope = confirmed.scope;
       }
 
+      var roleAssigned = false;
       try {
         final client = Supabase.instance.client;
         await client.rpc(
           'assign_admin_role',
           params: {'p_email': identifier, 'p_role': role},
         );
+        roleAssigned = true;
 
         if (regionId != null) {
           try {
@@ -565,7 +567,27 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
           unawaited(_loadData());
         }
       } catch (e) {
-        if (mounted) {
+        if (mounted && roleAssigned && regionId != null) {
+          // Half-state, said out loud: the role call went through and the
+          // region call did not. Never a generic error, and the admin can
+          // clear it right here.
+          unawaited(_loadData());
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 30),
+              content: Text(
+                '${l10n.adminPromotedRegionNotSet}\n${adminActionErrorText(context, e)}',
+              ),
+              action: SnackBarAction(
+                label: l10n.adminPromotedSetRegionAction,
+                onPressed: () => _showAssignRegionDialog({
+                  'email': identifier,
+                  'region_id': null,
+                }, l10n),
+              ),
+            ),
+          );
+        } else if (mounted) {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(content: Text(adminActionErrorText(context, e))),
           );

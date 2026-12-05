@@ -44,8 +44,8 @@ INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by)
   SELECT adm, reg, own FROM t843 UNION ALL SELECT ag, reg, own FROM t843;
 -- the grant that opened nothing: adm and una hold it, ag does not
 INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
-  SELECT adm, 'DELIVERY_LOCATION_VIEW', NULL, own FROM t843
-  UNION ALL SELECT una, 'DELIVERY_LOCATION_VIEW', NULL, own FROM t843;
+  SELECT adm, 'DELIVERY_LOCATION_VIEW', NULL::uuid, own FROM t843
+  UNION ALL SELECT una, 'DELIVERY_LOCATION_VIEW', NULL::uuid, own FROM t843;
 INSERT INTO public.user_region_preferences(user_id, region_id, source)
   SELECT du, reg, 'manual' FROM t843;
 

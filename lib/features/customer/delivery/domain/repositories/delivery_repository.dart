@@ -21,6 +21,10 @@ abstract interface class DeliveryRepository {
   Future<DeliveryOrder?> getDeliveryOrderById(String id);
   Future<void> driverArrivedAtPickup(String rideId, String driverId);
   Future<void> startDelivery(String rideId, String driverId, String otp);
+
+  /// Completes the delivery. Returns the NET the captain earned (fare
+  /// minus the platform commission, 763); 0.0 when the server sent
+  /// neither net nor fare.
   Future<double> completeDelivery(
     String rideId,
     String driverId, {

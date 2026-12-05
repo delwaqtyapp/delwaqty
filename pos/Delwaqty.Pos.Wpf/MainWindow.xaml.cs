@@ -286,7 +286,9 @@ namespace Delwaqty.Pos.Wpf
         private void ConfigureFlavor()
         {
             TitleText.Text = PosConfig.DefaultTitle;
-            StoreText.Text = _state.MerchantName ?? "";
+            StoreText.Text = _state.LocalOnly
+                ? (_state.MerchantName ?? "") + " (غير مربوط بمتجر)"
+                : (_state.MerchantName ?? "");
             SearchHint.Text = "ابحث بالاسم أو الباركود — Enter يضيف أول نتيجة";
         }
 
@@ -489,7 +491,9 @@ namespace Delwaqty.Pos.Wpf
                     ? (_customers.FirstOrDefault(c => c.Id == _sale.CustomerId) ?? new PullApplier.PosCustomer()).Phone
                     : null);
 
-            StatusText.Text = "تم تسجيل الفاتورة (تُرفع عند الاتصال)";
+            StatusText.Text = _state.LocalOnly
+                ? "تم تسجيل الفاتورة على هذا الجهاز — الجهاز غير مربوط بمتجر، فلا تُرفع."
+                : "تم تسجيل الفاتورة (تُرفع عند الاتصال)";
             ClearCart();
             UpdateSyncBadge();
             RefreshShiftSales();
@@ -803,6 +807,11 @@ namespace Delwaqty.Pos.Wpf
                 if (Accounts != null) await Accounts.RefreshAsync();
                 var localMode = ClockBlocked() ? PosMode.Locked : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
                 if (localMode != _mode) { _mode = localMode; ApplyMode(); }
+                // Say it on every tick instead of leaving the last "آخر مزامنة" line
+                // standing: this till is not linked, and nothing is being uploaded.
+                SyncDetailText.Text = _state.ShopLinkError != null
+                    ? "تعذر ربط الجهاز بمتجر الحساب — لا مزامنة ولا رفع: " + _state.ShopLinkError
+                    : "الحساب مش مربوط بمتجر — البيع على الجهاز فقط، ولا رفع للمبيعات.";
                 UpdateSyncBadge();
                 return;
             }
@@ -1011,7 +1020,18 @@ namespace Delwaqty.Pos.Wpf
         private void UpdateSyncBadge()
         {
             var pending = _localDb.Outbox.PendingCount();
-            SyncBadge.Text = pending == 0 ? "لا عمليات معلقة ✅" : "معلق: " + pending + " عملية";
+            if (_state != null && _state.LocalOnly)
+            {
+                // A till that cannot upload must never report "nothing pending":
+                // that check mark is the one thing a shop reads as "we are synced".
+                SyncBadge.Text = pending == 0
+                    ? "غير مربوط بمتجر — لا رفع"
+                    : "غير مربوط بمتجر — " + pending + " عملية على الجهاز";
+            }
+            else
+            {
+                SyncBadge.Text = pending == 0 ? "لا عمليات معلقة ✅" : "معلق: " + pending + " عملية";
+            }
             // A transfer picture the till could not send must not vanish quietly (670).
             var lostProofs = _localDb.Outbox.PaymentMeta.UnuploadedProofCount();
             if (lostProofs > 0) SyncBadge.Text += " · إثبات غير مرفوع: " + lostProofs;

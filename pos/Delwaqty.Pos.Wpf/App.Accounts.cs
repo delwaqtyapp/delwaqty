@@ -86,7 +86,30 @@ namespace Delwaqty.Pos.Wpf
             }
 
             AccountContext.ShopProfile shop = null;
-            if (accounts.SignedIn) shop = RunBlocking(accounts.LoadShopAsync(), 10);
+            string shopError = null;
+            if (accounts.SignedIn)
+            {
+                // Two outcomes are NOT the same thing: "this account has no shop"
+                // (the standalone buyer, handled by the create-my-shop screen) and
+                // "the lookup did not answer". The second one used to look exactly
+                // like the first, so a till whose profile read was refused ran the
+                // whole day local-only with nobody the wiser.
+                var resolution = RunBlocking(accounts.ResolveShopAsync(), 10);
+                if (resolution == null)
+                    shopError = "انتهت مهلة قراءة بيانات المتجر";
+                else
+                {
+                    shop = resolution.Shop;
+                    shopError = resolution.Error;
+                }
+                if (shopError != null)
+                    // One plain line: the shop owner is the reader, not support. The
+                    // technical reason stays in the sync line and the badge.
+                    MessageBox.Show(
+                        "الجهاز مش متوصل بمتجرك دلوقتي، فالمبيعات بتتسجل هنا ومش بتترفع. " +
+                        "اقفل البرنامج وافتحه تاني وانت متصل بالإنترنت، ولو المشكلة فضلت كلّم الدعم.",
+                        "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
             // The till registers itself (or loads its stored credential) before anything
             // else: staff sessions need it, and the paper prints the till's own name. The
             // device and the receipt profile share ONE startup budget, so a slow or dead
@@ -144,7 +167,7 @@ namespace Delwaqty.Pos.Wpf
             // id and are published here on every merchant launch.
             if (shop != null) PublishLocalItems(accounts, shop, activation.ScopeDirFor(shop.Id));
 
-            var state = BuildAccountState(accounts, shop, activation);
+            var state = BuildAccountState(accounts, shop, activation, shopError);
             activation.AdoptAccountState(state);
 
             var main = new MainWindow(activation, state);
@@ -305,7 +328,7 @@ namespace Delwaqty.Pos.Wpf
         /// account instead of a typed license key.
         /// </summary>
         private static ActivationState BuildAccountState(AccountContext accounts, AccountContext.ShopProfile shop,
-            ActivationService activation)
+            ActivationService activation, string shopLinkError)
         {
             var sub = accounts.Subscription;
             var lifetime = sub != null && (sub.Lifetime || sub.IsOwnerExempt);
@@ -333,6 +356,7 @@ namespace Delwaqty.Pos.Wpf
                 ValidatedAtUtc = DateTimeOffset.UtcNow,
                 Flavor = PosConfig.BuildFlavor,
                 LocalOnly = shop == null,
+                ShopLinkError = shop == null ? shopLinkError : null,
             };
         }
 

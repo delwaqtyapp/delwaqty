@@ -14,6 +14,13 @@ BEGIN;
 
 SELECT plan(21);
 
+CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', u, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', u::text, true);
+END $f$;
+
 DO $fx$
 DECLARE
   o  uuid := '00000000-0000-4000-8000-000000000001';
@@ -115,6 +122,8 @@ SELECT ok(NOT EXISTS (
 SELECT ok(NOT ((public.get_admin_permissions('00000000-0000-4000-8000-0000000000b1')
                 -> 'effective') ? 'ADMIN_ASSIGN'),
           '875 village: get_admin_permissions reports no appointing code');
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000b1');
+
 SELECT is(public.get_permission_matrix() -> 'defaults',
           '["ORDER_VIEW"]'::jsonb,
           '875 village: the matrix shows him the defaults he actually has');

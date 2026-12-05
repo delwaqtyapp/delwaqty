@@ -4776,6 +4776,49 @@ Owner decision 2026-12-04 08:00 EET: the merchant and the captain agree on the d
 
 ---
 
+## ADR-143: Demo-shop removal tool — owner-only flag + complete purge
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Decided-items build team (owner decision 2026-12-04 08:01 EET; R4-08 coordinates)
+
+### Context
+The owner will clean the demo shops himself from the owner account when real operation starts — the tool must exist; nothing is deleted now. The old `admin_delete_merchant` (523) only deletes a shop with no dependents: it raises `merchant_has_dependents` for any shop with orders and only disables ordered products. There is no demo flag anywhere, and no complete purge exists. Round 4 finding R4-08 (test products visible in the public catalog) coordinates with this tool: the tool is the removal half; catalog visibility of test data is a separate item, not this PR.
+
+Update (2026-12-05, scope resolution 01:31 EET): Owner decision D-84 (2026-12-04 18:30:15 EET «اعمل الاختيارين»): demo-shop removal offers BOTH a reversible hide (with restore) and a permanent delete (type-the-shop-name). The hide half lives IN migration 726 before #571 merges — no separate hide migration number, no separate ADR.
+
+### Decision
+- **A demo flag, not a free-form delete.** Migration 726 adds `merchants.is_demo` (boolean, DEFAULT false). Only a flagged shop can be purged; `admin_set_merchant_demo()` (owner-only) marks/unmarks. The flag does not leak to the public catalog: `merchants_public` is an explicit-column view and does not select it, and `admin_list_merchants` returns `SETOF merchants` (`m.*`), so the flag flows to the admin list with no RPC change.
+- **Owner-only purge with four guards.** `admin_purge_demo_merchant(p_merchant_id, p_confirm_name)` refuses (never half-deletes) unless: the caller is the platform owner (`_is_owner_uid`); the shop is flagged demo (`NOT_DEMO`); the typed name equals the shop name exactly (`CONFIRM_MISMATCH`); no live orders (`LIVE_ORDERS`: pending/confirmed/preparing/ready/delivering); no approved payout request (`APPROVED_PAYOUT`); no `wallet_transactions` referencing a shop order or one of its refund requests (`WALLET_MOVEMENT`). The purge deletes the merchant row and everything shop-scoped — products (+ modifiers, inventory, favorites, POS stock moves and price history), offers, coupons, branches, categories, zones, hours, settings, profiles, reservations, reviews, POS sales, ledger, payout requests, and its orders (+ items, tracking, dispatch, refunds, payments, commissions, chat rooms/messages, incidents, handoff challenges, obligations, rides, delay events, driver earnings, edit/refusal events, complaints). The delete order follows the real FK graph (NO ACTION constraints on `delivery_incidents`, `driver_delay_events`, `driver_earnings`, `order_edit_events`, `refusal_events`, `order_dispatch`, `merchant_ledger`, `merchant_payout_requests`, `pos_sales`, `coupons`, `orders` and `pos_stock_moves` / `pos_price_history` product links were all checked; CASCADE/SET NULL links need no handling). A driver whose current delivery is a shop ride keeps their driver row — only the pointer is cleared. The answer reports per-table counts and an audit row is written.
+- **Money history is never rewritten.** The `WALLET_MOVEMENT` guard is the line: a purge deletes shop ledger/commission rows (shop-scoped test data), but the moment a wallet transaction touches a shop order or refund, the purge refuses and finance reviews by hand. An approved payout likewise blocks it. Pending/rejected payout requests are deleted with the shop (requests, not money moved).
+- **Left alone on purpose.** The merchant owner's user row (they may own other shops); per-user notifications (jsonb order references, not shop data); storage files (product images, logos) — a storage cleanup is a follow-up, the DB purge does not delete bucket objects.
+- **Admin UI (owner-gated, server-enforced).** The merchants list shows a demo badge; the tile menu gains mark/unmark demo and, for demo shops, "Remove demo shop completely", which opens a type-the-shop-name confirm dialog. Non-owners never see the actions (`adminIsOwnerProvider`); the RPCs re-check anyway.
+- **Small decision, this team:** the `is_demo` flag is NOT added to the `merchants_guard_sensitive_fields` block list. The merchants UPDATE policy already limits direct table writes to the shop's own owner, and marking alone is harmless — the purge still needs the platform owner. Touching a pinned security function (673's md5 pin) for a non-critical flag was judged not worth the re-pin obligation; the RPC is the enforcement point.
+- **Hide is a second, independent flag, not un-setting `is_demo`.** Migration 726 also adds `merchants.is_demo_hidden` (boolean NOT NULL DEFAULT false). No backfill — every existing demo shop starts visible. Hiding cannot reuse `admin_set_merchant_demo`: that flag means "is a demo shop", not "is hidden from customers"; un-setting it would un-demo the shop and lose the restore path. Hiding is a second flag on the same row.
+- **Read path (customers):** `merchants_public` excludes hidden demo shops (`AND NOT (is_demo AND is_demo_hidden)` in the view WHERE), so a hidden shop disappears from browse/search/storefront exactly like a deleted one — but the row survives and restore brings it back. The view does NOT select the flag; customers never see it. The view definition is 673's pinned live shape (526 `busy_until` expression + `fulfillment_type`) plus the hide WHERE term only, guarded by a drift gate that aborts unless the current view is that shape.
+- **Read path (owner):** `admin_list_merchants` returns `SETOF merchants` (`m.*`, 371), so `is_demo_hidden` flows to the admin list with no RPC change — verified against 371 at build time. The owner dashboard splits visible / hidden on it.
+- **Write path:** `admin_hide_demo_merchant(p_merchant_id)` / `admin_restore_demo_merchant(p_merchant_id)`, owner-only, reusing 726's VERIFIED owner check `public._is_owner_uid(v_uid)` (the P5 draft's `public.is_owner(auth.uid())` was an unverified placeholder and is NOT used anywhere in 726). Guards: `FORBIDDEN` (non-owner), `NOT_DEMO` (not a demo shop — a missing row also answers `NOT_DEMO`, there is nothing to hide or restore), `ALREADY_HIDDEN` (hide twice), `NOT_HIDDEN` (restore a visible shop). An audit row is written on every hide/restore (`DEMO_SHOP_HIDDEN` / `DEMO_SHOP_RESTORED`).
+- **Separation:** hiding never purges (no row deletion, no cascade); purging a hidden shop is allowed (purge guards unchanged — a hidden shop is still a demo shop); a purged shop can never be restored.
+- **Alternatives considered (hide = unset `is_demo` / hide = overload `status` / client-side-only hide):** all rejected, per the P5 ADR-TBD-demo-shop-hide draft — un-setting `is_demo` loses the demo list and the purge guards; `status` drives the real-shop lifecycle; customers read `merchants_public` directly, so a client-side filter would not hide the shop from anyone.
+
+### Rationale
+- A flag plus a guarded purge is the only safe shape for a destructive tool: the owner marks what is demo, types the name to confirm, and the server refuses every ambiguous case instead of deleting around it.
+- Deleting orders (rather than leaving them dangling, as 523 does) is what "completely" means: a demo shop's test orders, rides and commissions must not survive as ghost rows in the dashboard, finance screens and the public catalog.
+- The wallet guard exists because wallet transactions carry a `balance_after` chain (410): deleting a transaction row would silently falsify a customer's wallet history. Refusing is the only correct behaviour.
+
+### Consequences
+- Migration 726 + rollback + pgTAP test `726_demo_shop_removal_test.sql` (registered in `ci.yml` after the 676 line). The test covers every guard (FORBIDDEN / NOT_DEMO / CONFIRM_MISMATCH / LIVE_ORDERS / APPROVED_PAYOUT / WALLET_MOVEMENT), the full purge with counts, and that the owner user row and the driver row survive.
+- New Dart: `setMerchantDemo` / `purgeDemoMerchant` in the admin repository (domain + data + service, owner-gated in the service too), demo badge + menu + dialogs in `admin_merchants_page.dart`, 10 new l10n keys (EN + AR, hand-added to the generated files following the 682 pattern — no flutter CLI on this VM to regenerate).
+- Known limits: storage files are orphaned by the purge (follow-up storage cleanup); a shop with wallet movements or an approved payout cannot be purged until finance clears it by hand; nothing is deleted by this PR itself — the tool only exists until the owner uses it.
+
+- Migration 726 + rollback + pgTAP test `726_demo_shop_removal_test.sql` now cover BOTH halves. The test gains section I (18 asserts): column exists / NOT NULL / default false / no backfill; FORBIDDEN for a non-owner hide/restore; NOT_DEMO for non-demo and missing shops; hidden shop absent from `merchants_public` but present in `admin_list_merchants` with `is_demo_hidden` true; ALREADY_HIDDEN; restore returns the shop to `merchants_public`; NOT_HIDDEN; purge of a hidden shop succeeds and restore afterwards refuses (NOT_DEMO).
+- New Dart (already in the P5 package): `hideDemoMerchant` / `restoreDemoMerchant` in `demo_shop_removal_api.dart` call `admin_hide_demo_merchant` / `admin_restore_demo_merchant`; until 726 is merged + applied the calls throw and the UI leaves the row + counter unchanged (by design). The purge half needs only 726.
+
+
+
+
+---
+
 ## ADR-170: Settlement fix R5-OF-01 — captain remits cash to the merchant by QR scan, with insurance, three-level rates and graces (migration 749)
 
 **Date:** 2026-12-05

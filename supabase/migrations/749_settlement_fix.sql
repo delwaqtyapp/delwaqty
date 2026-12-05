@@ -634,9 +634,11 @@ BEGIN
 END $$;
 
 -- Captain reads his own commission account + ledger rows.
-CREATE POLICY IF NOT EXISTS driver_commission_read_own ON public.driver_commission_accounts
+DROP POLICY IF EXISTS driver_commission_read_own ON public.driver_commission_accounts;
+CREATE POLICY driver_commission_read_own ON public.driver_commission_accounts
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
-CREATE POLICY IF NOT EXISTS driver_commission_ledger_read_own ON public.driver_commission_ledger
+DROP POLICY IF EXISTS driver_commission_ledger_read_own ON public.driver_commission_ledger;
+CREATE POLICY driver_commission_ledger_read_own ON public.driver_commission_ledger
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
 
 CREATE OR REPLACE FUNCTION public._dwallet_append_only()
@@ -974,9 +976,11 @@ REVOKE ALL ON TABLE public.merchant_cash_balances FROM PUBLIC, anon, authenticat
 REVOKE ALL ON TABLE public.merchant_cash_ledger FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.merchant_cash_balances ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.merchant_cash_ledger ENABLE ROW LEVEL SECURITY;
-CREATE POLICY IF NOT EXISTS merchant_cash_balances_read_own ON public.merchant_cash_balances
+DROP POLICY IF EXISTS merchant_cash_balances_read_own ON public.merchant_cash_balances;
+CREATE POLICY merchant_cash_balances_read_own ON public.merchant_cash_balances
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
-CREATE POLICY IF NOT EXISTS merchant_cash_ledger_read_own ON public.merchant_cash_ledger
+DROP POLICY IF EXISTS merchant_cash_ledger_read_own ON public.merchant_cash_ledger;
+CREATE POLICY merchant_cash_ledger_read_own ON public.merchant_cash_ledger
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
 
 CREATE OR REPLACE FUNCTION public._merchant_cash_credit(p_merchant uuid, p_amount numeric, p_order uuid, p_kind text, p_reason text, p_actor uuid)
@@ -1084,11 +1088,14 @@ BEGIN
 END $$;
 -- The captain reads his own insurance rows (accounts, ledger, reservations,
 -- top-ups, withdrawals); the owner/admin reads all via SECURITY DEFINER RPCs.
-CREATE POLICY IF NOT EXISTS driver_insurance_account_read_own ON public.driver_insurance_accounts
+DROP POLICY IF EXISTS driver_insurance_account_read_own ON public.driver_insurance_accounts;
+CREATE POLICY driver_insurance_account_read_own ON public.driver_insurance_accounts
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
-CREATE POLICY IF NOT EXISTS driver_insurance_ledger_read_own ON public.driver_insurance_ledger
+DROP POLICY IF EXISTS driver_insurance_ledger_read_own ON public.driver_insurance_ledger;
+CREATE POLICY driver_insurance_ledger_read_own ON public.driver_insurance_ledger
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
-CREATE POLICY IF NOT EXISTS driver_insurance_reservations_read_own ON public.driver_insurance_reservations
+DROP POLICY IF EXISTS driver_insurance_reservations_read_own ON public.driver_insurance_reservations;
+CREATE POLICY driver_insurance_reservations_read_own ON public.driver_insurance_reservations
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
 
 CREATE OR REPLACE FUNCTION public._dinsurance_append_only()
@@ -1405,7 +1412,8 @@ CREATE INDEX IF NOT EXISTS driver_tips_ledger_driver_idx
   ON public.driver_tips_ledger (driver_id, created_at DESC);
 REVOKE ALL ON TABLE public.driver_tips_ledger FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.driver_tips_ledger ENABLE ROW LEVEL SECURITY;
-CREATE POLICY IF NOT EXISTS driver_tips_read_own ON public.driver_tips_ledger
+DROP POLICY IF EXISTS driver_tips_read_own ON public.driver_tips_ledger;
+CREATE POLICY driver_tips_read_own ON public.driver_tips_ledger
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
 
 -- A tip is never deducted from, and never added to, the remittance amount;
@@ -1882,7 +1890,8 @@ CREATE INDEX IF NOT EXISTS settlement_requests_status_idx
   ON public.settlement_requests (status, created_at DESC);
 REVOKE ALL ON TABLE public.settlement_requests FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.settlement_requests ENABLE ROW LEVEL SECURITY;
-CREATE POLICY IF NOT EXISTS settlement_requests_read_own ON public.settlement_requests
+DROP POLICY IF EXISTS settlement_requests_read_own ON public.settlement_requests;
+CREATE POLICY settlement_requests_read_own ON public.settlement_requests
   FOR SELECT USING (
     (requester_type = 'driver' AND EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = requester_id AND d.user_id = auth.uid()))
     OR (requester_type = 'merchant' AND EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = requester_id AND m.owner_user_id = auth.uid()))
@@ -2086,9 +2095,11 @@ BEGIN
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
   END LOOP;
 END $$;
-CREATE POLICY IF NOT EXISTS merchant_insurance_account_read_own ON public.merchant_insurance_accounts
+DROP POLICY IF EXISTS merchant_insurance_account_read_own ON public.merchant_insurance_accounts;
+CREATE POLICY merchant_insurance_account_read_own ON public.merchant_insurance_accounts
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
-CREATE POLICY IF NOT EXISTS merchant_insurance_ledger_read_own ON public.merchant_insurance_ledger
+DROP POLICY IF EXISTS merchant_insurance_ledger_read_own ON public.merchant_insurance_ledger;
+CREATE POLICY merchant_insurance_ledger_read_own ON public.merchant_insurance_ledger
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
 
 CREATE OR REPLACE FUNCTION public._minsurance_append_only()
@@ -2343,13 +2354,16 @@ CREATE TABLE IF NOT EXISTS public.delivery_batches (
 );
 CREATE INDEX IF NOT EXISTS delivery_batches_merchant_idx ON public.delivery_batches (merchant_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS delivery_batches_driver_idx ON public.delivery_batches (driver_id, created_at DESC);
-ALTER TABLE public.orders ADD CONSTRAINT IF NOT EXISTS orders_batch_id_fk
+ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_batch_id_fk;
+ALTER TABLE public.orders ADD CONSTRAINT orders_batch_id_fk
   FOREIGN KEY (batch_id) REFERENCES public.delivery_batches(id) ON DELETE SET NULL;
 REVOKE ALL ON TABLE public.delivery_batches FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.delivery_batches ENABLE ROW LEVEL SECURITY;
-CREATE POLICY IF NOT EXISTS delivery_batches_read_merchant ON public.delivery_batches
+DROP POLICY IF EXISTS delivery_batches_read_merchant ON public.delivery_batches;
+CREATE POLICY delivery_batches_read_merchant ON public.delivery_batches
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
-CREATE POLICY IF NOT EXISTS delivery_batches_read_driver ON public.delivery_batches
+DROP POLICY IF EXISTS delivery_batches_read_driver ON public.delivery_batches;
+CREATE POLICY delivery_batches_read_driver ON public.delivery_batches
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
 
 -- The merchant groups ready orders into a batch (5, 6, 10 at once — his

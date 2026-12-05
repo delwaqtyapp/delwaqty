@@ -45,9 +45,19 @@ BEGIN
   -- the settlement lookups return exactly what was edited
   ASSERT public.get_commission_rate('merchant','restaurant',m) = 4.5, '590: merchant rate not used';
   ASSERT public.get_commission_rate('driver',NULL,d) = 6, '590: driver rate not used';
-  -- the settlement function reads the same lookup
-  ASSERT (SELECT prosrc FROM pg_proc WHERE proname='_record_order_settlement' AND pronamespace='public'::regnamespace) ~ 'get_commission_rate\(''merchant''', '590: settlement no longer reads get_commission_rate(merchant)';
-  ASSERT (SELECT prosrc FROM pg_proc WHERE proname='_record_order_settlement' AND pronamespace='public'::regnamespace) ~ 'get_commission_rate\(''driver''', '590: settlement no longer reads get_commission_rate(driver)';
+  -- 881: settlement reads the ONE resolver, not the 590 lookup directly. The
+  -- resolver reads commission_rates - the table owner_set_commission_rate
+  -- writes and audits - so an owner-set rate is what a settlement charges.
+  -- commission_rules stays the surface get_commission_rate and
+  -- my_commission_rate read above; account and service-category rows in it no
+  -- longer reach settlement, and 881's PR body records that before/after.
+  ASSERT (SELECT prosrc FROM pg_proc WHERE proname='_record_order_settlement' AND pronamespace='public'::regnamespace) ~ '_resolve_commission_rate\(''merchant''', '590: settlement no longer reads _resolve_commission_rate(merchant)';
+  ASSERT (SELECT prosrc FROM pg_proc WHERE proname='_record_order_settlement' AND pronamespace='public'::regnamespace) ~ '_resolve_commission_rate\(''driver''', '590: settlement no longer reads _resolve_commission_rate(driver)';
+  -- and the resolver actually answers at runtime, on both legs, from that table
+  ASSERT public._resolve_commission_rate('merchant', NULL, NULL) IS NOT NULL,
+    '590: the resolver returns no merchant rate';
+  ASSERT public._resolve_commission_rate('driver', NULL, NULL) IS NOT NULL,
+    '590: the resolver returns no driver rate';
 
   -- scheduled change: the current rate keeps applying until the start date (old code returned NULL here)
   SET LOCAL ROLE authenticated;

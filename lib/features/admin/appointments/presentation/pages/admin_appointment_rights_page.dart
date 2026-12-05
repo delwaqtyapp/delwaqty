@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 import 'package:delwaqty/core/auth/admin_permission_labels.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_browser.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart'
     show adminIsOwnerProvider;
@@ -156,13 +157,11 @@ class _AdminAppointmentRightsPageState
     try {
       await action();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(success)));
+      context.showAppSnackBar(success);
       await _load();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      context.showAppSnackBar(appErrorText(context, e), isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -227,8 +226,7 @@ class _AdminAppointmentRightsPageState
       ];
     } catch (e) {
       if (!mounted) return null;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      context.showAppSnackBar(appErrorText(context, e), isError: true);
       return null;
     }
     if (!mounted) return null;

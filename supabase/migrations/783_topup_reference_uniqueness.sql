@@ -160,3 +160,75 @@ BEGIN
   END IF;
 END
 $post$;
+
+-- ─── the wallet debit reports a code instead of raising ──────────────────
+-- A wallet checkout short by one pound reached the app as SQLSTATE P0001 with
+-- the message INSUFFICIENT_WALLET_BALANCE (623 raises it when wallet_pay says
+-- no), so the client had to catch an error for a case every other wallet
+-- function answers with {ok:false, code}. create_order keeps its atomicity: the
+-- body becomes _create_order_impl and the RPC is a wrapper whose exception
+-- handler rolls the whole order back - no order row, no stock decrement, no
+-- coupon redemption, no platform-credit spend - and returns the code. Every
+-- other error is re-raised unchanged, so callers that expect a raise still get
+-- one.
+DO $ord$
+BEGIN
+  IF to_regprocedure('public._create_order_impl(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)') IS NOT NULL THEN
+    RAISE NOTICE '783: create_order is already split from its implementation';
+    RETURN;
+  END IF;
+  IF to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '783: the 10-argument create_order is missing (apply 673 first)';
+  END IF;
+  ALTER FUNCTION public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)
+    RENAME TO _create_order_impl;
+  -- The rename carries the old grants: the implementation must not be callable
+  -- from the API, or the wrapper could be bypassed.
+  REVOKE ALL ON FUNCTION public._create_order_impl(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)
+    FROM PUBLIC, anon, authenticated;
+END
+$ord$;
+
+CREATE OR REPLACE FUNCTION public.create_order(
+  p_merchant_id uuid, p_items jsonb, p_delivery_address text DEFAULT NULL::text,
+  p_delivery_latitude numeric DEFAULT NULL::numeric, p_delivery_longitude numeric DEFAULT NULL::numeric,
+  p_payment_method text DEFAULT 'cash'::text, p_coupon_code text DEFAULT NULL::text,
+  p_special_instructions text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text,
+  p_checkout_group_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  RETURN public._create_order_impl(p_merchant_id, p_items, p_delivery_address, p_delivery_latitude,
+                                   p_delivery_longitude, p_payment_method, p_coupon_code,
+                                   p_special_instructions, p_idempotency_key, p_checkout_group_id);
+EXCEPTION
+  WHEN raise_exception THEN
+    -- The handler's subtransaction covers the whole block, so everything the
+    -- implementation wrote is rolled back before this returns.
+    IF SQLERRM = 'INSUFFICIENT_WALLET_BALANCE' THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_WALLET_BALANCE');
+    END IF;
+    RAISE;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid) TO authenticated;
+
+DO $post_order$
+BEGIN
+  IF to_regprocedure('public._create_order_impl(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '783 postcheck: _create_order_impl is missing';
+  END IF;
+  IF has_function_privilege('authenticated',
+       'public._create_order_impl(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '783 postcheck: the API can call _create_order_impl and bypass the wrapper';
+  END IF;
+  IF position('INSUFFICIENT_WALLET_BALANCE' in
+              pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '783 postcheck: create_order does not return the short-balance code';
+  END IF;
+END
+$post_order$;

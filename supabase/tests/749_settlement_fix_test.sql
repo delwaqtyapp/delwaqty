@@ -70,15 +70,18 @@ INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (
 -- 557/601: the six money RPCs 749 adds need a country-scope region plus the
 -- financial-settlement approve permission (the owner passes both by himself),
 -- so the admin fixture carries both. §4x proves the grant is load-bearing.
-INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
-VALUES (ad, rg_cairo, 'descendants');
-INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
-VALUES (ad, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
 INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES
   (rg_cairo, rg_cairo::text, 'governorate','القاهرة','Cairo'),
   (rg_alex,  rg_alex::text,  'governorate','الإسكندرية','Alexandria'),
   (rg_v1,    rg_v1::text,    'village','قرية ١','Village 1'),
   (rg_v2,    rg_v2::text,    'village','قرية ٢','Village 2');
+-- The region must exist before anything references it: 648 added
+-- admin_region_assignments_region_id_fkey, so assigning a region first is a
+-- 23503 in SETUP and every test in this file dies with it.
+INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+VALUES (ad, rg_cairo, 'descendants');
+INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+VALUES (ad, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
 UPDATE public.users SET region_id=rg_cairo WHERE id IN (mu,du);
 UPDATE public.users SET region_id=rg_alex  WHERE id IN (mu2,dx);
 UPDATE public.users SET region_id=rg_v1    WHERE id=cu;

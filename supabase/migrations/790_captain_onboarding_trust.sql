@@ -290,14 +290,61 @@ BEGIN
 END; $function$;
 REVOKE ALL ON FUNCTION public._driver_adopt_work_request_id(uuid) FROM PUBLIC, anon, authenticated;
 
+-- Which of the three required documents a captain lacks: licence, registration
+-- (same predicate as driver_application_documents_ready) and the ID (this file's
+-- _driver_identity_on_file). driver_application_documents_ready itself stays the
+-- two-document onboarding step (complete_driver_onboarding uses it and no
+-- onboarding screen collects the ID); every place that judges a captain for
+-- approval or re-review uses this three-document answer.
+CREATE OR REPLACE FUNCTION public.driver_missing_documents_790(p_driver_id uuid)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+ SELECT coalesce(array_agg(m.t ORDER BY m.t), ARRAY[]::text[]) FROM (
+  SELECT r.t::text AS t FROM (VALUES('driving_license'),('vehicle_registration')) r(t)
+   WHERE NOT EXISTS(SELECT 1 FROM public.driver_documents doc
+     JOIN storage.objects obj ON obj.bucket_id='driver-documents' AND obj.name=doc.file_url
+     WHERE doc.driver_id=p_driver_id AND doc.doc_type=r.t AND doc.status IN ('pending','verified')
+       AND (doc.expires_at IS NULL OR doc.expires_at >= current_date))
+  UNION ALL
+  SELECT 'identity'::text WHERE NOT public._driver_identity_on_file(p_driver_id)
+ ) m;
+$function$;
+REVOKE ALL ON FUNCTION public.driver_missing_documents_790(uuid) FROM PUBLIC, anon, authenticated;
+
+-- Verified captains who do not hold all three documents, so none of them is
+-- treated as passing the three-document rule just because he passed the old
+-- two-document one. Read only. Admin with DRIVER_VERIFY in the captain's region.
+CREATE OR REPLACE FUNCTION public.admin_driver_document_gaps_790()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.is_admin() THEN
+  RETURN jsonb_build_object('success',false,'reason','FORBIDDEN');
+ END IF;
+ RETURN jsonb_build_object('success',true,'drivers',coalesce((
+  SELECT jsonb_agg(jsonb_build_object('driver_id',d.id,'missing',to_jsonb(m.missing),
+     'identity_grace_until',d.identity_grace_until,'identity_suspended_at',d.identity_suspended_at,
+     'accepts_deliveries',d.accepts_deliveries) ORDER BY d.created_at)
+   FROM public.drivers d CROSS JOIN LATERAL (SELECT public.driver_missing_documents_790(d.id) AS missing) m
+  WHERE d.is_verified AND cardinality(m.missing)>0
+    AND public._storage_doc_admin_scope(d.user_id,'DRIVER_VERIFY')),'[]'::jsonb));
+END; $function$;
+REVOKE ALL ON FUNCTION public.admin_driver_document_gaps_790() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_driver_document_gaps_790() TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.driver_approval_documents_ready(p_driver_id uuid)
  RETURNS boolean
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
- SELECT public.driver_application_documents_ready(p_driver_id)
-    AND public._driver_identity_on_file(p_driver_id);
+ SELECT cardinality(public.driver_missing_documents_790(p_driver_id))=0;
 $function$;
 REVOKE ALL ON FUNCTION public.driver_approval_documents_ready(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.driver_approval_documents_ready(uuid) TO authenticated;
@@ -525,6 +572,7 @@ BEGIN
      'national_id',COALESCE((SELECT jsonb_agg(o.id) FROM public.drivers o WHERE o.id<>d.id AND d.national_id_number IS NOT NULL AND o.national_id_number=d.national_id_number),'[]'::jsonb)),
   'documents',COALESCE((SELECT jsonb_agg(jsonb_build_object('doc_type',x.doc_type,'status',x.status,'file_url',x.file_url,'bucket',x.storage_bucket,'expires_at',x.expires_at) ORDER BY x.created_at)
      FROM public.driver_documents x WHERE x.driver_id=p_driver_id),'[]'::jsonb),
+  'missing_documents',public.driver_missing_documents_790(p_driver_id),
   'ready_to_approve',public.driver_approval_documents_ready(p_driver_id) AND d.national_id_number IS NOT NULL);
 END; $function$;
 REVOKE ALL ON FUNCTION public.admin_driver_application_view(uuid) FROM PUBLIC, anon;

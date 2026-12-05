@@ -354,6 +354,57 @@ BEGIN
  ASSERT (SELECT is_verified FROM public.drivers WHERE id=z),'11: verified after the granted approval';
 END $$;
 
+-- 12. a captain verified under the two-document gate is not treated as passing the three-document rule
+DO $$
+DECLARE
+ ug uuid:=gen_random_uuid(); uh uuid:=gen_random_uuid(); uo uuid:=gen_random_uuid();
+ g uuid; h uuid; a jsonb; v jsonb; p text;
+BEGIN
+ INSERT INTO auth.users(id,email) VALUES(ug,ug::text||'@example.invalid'),(uh,uh::text||'@example.invalid'),(uo,uo::text||'@example.invalid');
+ INSERT INTO public.users(id,email,role,role_key) VALUES
+  (ug,ug::text||'@example.invalid','delivery',NULL),(uh,uh::text||'@example.invalid','delivery',NULL),(uo,uo::text||'@example.invalid','owner','owner')
+  ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
+ UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id IN (ug,uh);
+ PERFORM set_config('request.jwt.claim.sub',ug::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain G','01077770004','motorcycle','TG1',NULL);
+ PERFORM set_config('role','none',true);
+ g:=(a->>'driver_id')::uuid;
+ PERFORM set_config('request.jwt.claim.sub',uh::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain H','01077770005','motorcycle','TH1',NULL);
+ PERFORM set_config('role','none',true);
+ h:=(a->>'driver_id')::uuid;
+ p:='driver_licenses/'||g::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(g,'driving_license',p,'verified');
+ p:='driver_vehicles/'||g::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(g,'vehicle_registration',p,'verified');
+ -- verified before the ID rule existed: G has licence and registration, H has nothing
+ UPDATE public.drivers SET is_verified=true,verification_status='verified' WHERE id IN (g,h);
+ ASSERT public.driver_application_documents_ready(g),'12: G passes the two-document onboarding gate';
+ ASSERT NOT public.driver_approval_documents_ready(g),'12: G does not pass the three-document gate';
+ ASSERT public.driver_missing_documents_790(g)=ARRAY['identity'],'12: G lacks only the ID';
+ ASSERT public.driver_missing_documents_790(h)=ARRAY['driving_license','identity','vehicle_registration'],'12: H lacks all three';
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ v:=public.admin_driver_application_view(g);
+ ASSERT v->'missing_documents'='["identity"]'::jsonb,'12: application view lists the missing document: '||(v->'missing_documents')::text;
+ a:=public.admin_driver_document_gaps_790();
+ ASSERT a->>'success'='true','12: gaps report runs';
+ ASSERT (a->'drivers') @> jsonb_build_array(jsonb_build_object('driver_id',g,'missing',jsonb_build_array('identity'))),'12: report lists G with the ID missing';
+ ASSERT (a->'drivers') @> jsonb_build_array(jsonb_build_object('driver_id',h)),'12: report lists H';
+ PERFORM set_config('role','none',true);
+ -- G uploads the ID: he leaves the report
+ p:='driver_identity/'||g::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(g,'identity',p,'pending');
+ ASSERT public.driver_approval_documents_ready(g) AND cardinality(public.driver_missing_documents_790(g))=0,'12: G complete once the ID is on file';
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_driver_document_gaps_790();
+ ASSERT NOT ((a->'drivers') @> jsonb_build_array(jsonb_build_object('driver_id',g))),'12: G no longer in the report';
+ PERFORM set_config('role','none',true);
+END $$;
+
 SELECT '790 assertions passed; fixtures rolled back' AS result;
 
 ROLLBACK;

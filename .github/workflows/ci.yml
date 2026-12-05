@@ -3,7 +3,11 @@ on:
   push:
     branches: [master, 'release/**']
   pull_request:
-    branches: [master]
+    # Any base branch, not only master: a stacked PR used to start no run at
+    # all, so every branch in a stack carried an unknown until the day it was
+    # unstacked - and the first run it ever got was the one deciding whether it
+    # could merge.
+    branches: ['**']
   # The four APK builds are the heaviest thing in this workflow and a pull
   # request does not need a shippable binary - tests and analyze are what a
   # PR has to prove. They run on master, on release branches, and on demand:

@@ -22,7 +22,9 @@ on:
       - 'supabase/**'
       - '.github/workflows/harness-suites.yml'
   pull_request:
-    branches: [master]
+    # Any base branch: same reason as ci.yml. A stacked PR must be able to
+    # prove the harness suites it touches before it is unstacked.
+    branches: ['**']
     paths:
       - 'supabase/**'
       - '.github/workflows/harness-suites.yml'

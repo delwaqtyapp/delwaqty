@@ -116,19 +116,26 @@ END $p_ride$;
 
 DO $p_direct$
 DECLARE
-  v_def text; v_new text;
-  v_a1 constant text := $q$  v_m := round(COALESCE(o.subtotal, 0) * v_m_rate / 100, 2);$q$;
-  v_r1 constant text := $q$  v_m := round(public._goods_commission_base(p_order_id) * v_m_rate / 100, 2);$q$;
+  v_def text; v_new text; v_n int;
 BEGIN
   v_def := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
   IF position('public._goods_commission_base' in v_def) > 0 THEN
     RAISE NOTICE '881: _direct_commission_post already patched';
     RETURN;
   END IF;
-  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
-    RAISE EXCEPTION '881: _direct_commission_post base anchor not found exactly once (body drifted)';
+  -- Every use of COALESCE(o.subtotal, 0) in this function is the merchant
+  -- goods base: the rate line that computes v_m, and the two figures on the
+  -- platform_commissions row (gross and net). They have to move together - a
+  -- row that records the list price while the wallet was debited on the base
+  -- is the same disagreement this migration exists to end, one table over.
+  -- Replaced by literal rather than by three separate anchors, so a body that
+  -- grew a fourth use fails the count instead of being half-patched.
+  v_n := (length(v_def) - length(replace(v_def, 'COALESCE(o.subtotal, 0)', '')))
+         / length('COALESCE(o.subtotal, 0)');
+  IF v_n <> 3 THEN
+    RAISE EXCEPTION '881: _direct_commission_post has % uses of COALESCE(o.subtotal, 0), expected exactly 3 (body drifted)', v_n;
   END IF;
-  v_new := replace(v_def, v_a1, v_r1);
+  v_new := replace(v_def, 'COALESCE(o.subtotal, 0)', 'public._goods_commission_base(p_order_id)');
   EXECUTE v_new;
   IF position('public._goods_commission_base(p_order_id)' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '881: _direct_commission_post patch did not land';

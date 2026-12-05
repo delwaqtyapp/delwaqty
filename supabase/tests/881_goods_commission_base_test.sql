@@ -123,6 +123,16 @@ BEGIN
   PERFORM public._direct_commission_post(odirect);
   SELECT balance INTO b FROM public.merchant_commission_accounts WHERE merchant_id = m1;
   ASSERT b = -3.00, '881/E: the direct model must debit 3% of the 100 base (-3.00), got '||coalesce(b::text,'<none>');
+  ASSERT (SELECT gross_amount FROM public.platform_commissions
+           WHERE reference_type='order' AND reference_id=odirect) = 100.00,
+    '881/E: the direct row must record the 100 gross it charged on, got '
+    ||coalesce((SELECT gross_amount::text FROM public.platform_commissions
+                 WHERE reference_type='order' AND reference_id=odirect),'<none>');
+  ASSERT (SELECT net_amount FROM public.platform_commissions
+           WHERE reference_type='order' AND reference_id=odirect) = 97.00,
+    '881/E: the direct row must net 97.00 on that base, got '
+    ||coalesce((SELECT net_amount::text FROM public.platform_commissions
+                 WHERE reference_type='order' AND reference_id=odirect),'<none>');
 END $$;
 
 ROLLBACK;

@@ -61,19 +61,19 @@ END $p_ride$;
 
 DO $p_direct$
 DECLARE
-  v_def text; v_new text;
-  v_a1 constant text := $q$  v_m := round(public._goods_commission_base(p_order_id) * v_m_rate / 100, 2);$q$;
-  v_r1 constant text := $q$  v_m := round(COALESCE(o.subtotal, 0) * v_m_rate / 100, 2);$q$;
+  v_def text; v_new text; v_n int;
 BEGIN
   v_def := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
   IF position('public._goods_commission_base' in v_def) = 0 THEN
     RAISE NOTICE '881 rollback: _direct_commission_post is already unpatched';
     RETURN;
   END IF;
-  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
-    RAISE EXCEPTION '881 rollback: _direct_commission_post anchor not found exactly once (body drifted since 881)';
+  v_n := (length(v_def) - length(replace(v_def, 'public._goods_commission_base(p_order_id)', '')))
+         / length('public._goods_commission_base(p_order_id)');
+  IF v_n <> 3 THEN
+    RAISE EXCEPTION '881 rollback: _direct_commission_post has % uses of the helper, expected exactly 3 (body drifted since 881)', v_n;
   END IF;
-  v_new := replace(v_def, v_a1, v_r1);
+  v_new := replace(v_def, 'public._goods_commission_base(p_order_id)', 'COALESCE(o.subtotal, 0)');
   EXECUTE v_new;
 END $p_direct$;
 

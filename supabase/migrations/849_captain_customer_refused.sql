@@ -160,10 +160,17 @@ BEGIN
 
   -- The goods do not come back to the shop's shelf: they left with the captain.
   -- So no restock, and no automatic refund: the delivery fee stays behind.
+  -- The return of the goods to the shop is not modelled yet (no return trip, no
+  -- restock, no shop credit): that absence is a known gap, not an oversight.
+  --
+  -- Both sides record the cause as the customer, the ride included: a report
+  -- that counts a captain's cancellation rate must not charge him for a
+  -- customer's refusal, and he is the one person in this flow who did nothing
+  -- wrong.
   PERFORM public._finalize_order_cancel(
     p_order_id, 'customer',
     coalesce(v_note, 'Customer did not take the delivery'),
-    false, false, true, 'driver');
+    false, false, true, 'customer');
 
   IF v_paid AND v_refund > 0 THEN
     PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);

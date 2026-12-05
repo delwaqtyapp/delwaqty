@@ -144,8 +144,9 @@ SELECT is((SELECT e.type || '/' || e.amount::text
   'cancellation_compensation/15.00', 'the captain is paid the fee as a platform-borne ledger row');
 SELECT is((SELECT earnings_balance FROM public.drivers WHERE id = (SELECT d1 FROM _t849)),
   15.00, 'the captain''s balance mirrors the ledger');
-SELECT is((SELECT status FROM public.rides WHERE id = (SELECT r1 FROM _t849)),
-  'cancelled', 'the ride is released');
+SELECT is((SELECT status || '/' || coalesce(cancelled_by, '?')
+             FROM public.rides WHERE id = (SELECT r1 FROM _t849)),
+  'cancelled/customer', 'the ride is released and the refusal is recorded against the customer, not the captain');
 
 SELECT lives_ok($t$
 DO $f$

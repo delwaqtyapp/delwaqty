@@ -92,7 +92,13 @@ BEGIN
   -- can hand on; d2 deliberately holds none, which is the discriminator for
   -- the explicit-grant rule (ADMIN_ASSIGN is in _default_admin_permissions(),
   -- so has_permission() alone would have let d2 through).
+  -- 649: creating an admin requires an explicit ADMIN_CREATE grant, and it is
+  -- not in _default_admin_permissions(), so the delegating fixture needs both
+  -- the capability (ADMIN_CREATE) and the gate for appointing others
+  -- (ADMIN_ASSIGN). Without this the P1 appointment below is refused by
+  -- _admin_exec_create before 767's own guard is ever reached.
   INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by) VALUES
+    (d1,'ADMIN_CREATE',r1,o),
     (d1,'ADMIN_ASSIGN',r1,o),
     (d1,'MEMBER_VIEW',r1,o),
     (d1,'MEMBER_WARN',r1,o),

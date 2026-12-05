@@ -3451,6 +3451,188 @@ SELECT 'region', 'merchant', region_id, grace_hours, '00000000-0000-0000-0000-00
 FROM public.merchant_wallet_limits WHERE region_id IS NOT NULL
 ON CONFLICT (scope, (COALESCE(entity_type, '')), (COALESCE(entity_id, '00000000-0000-0000-0000-000000000000'::uuid))) DO NOTHING;
 
+-- ══════════ 749 fix round 2 — items 3/4/5 ══════════════════════════════════
+-- 3. The captain grace/lock sweep had no caller: _driver_wallet_notify_sweep
+--    was defined and locked down, but nothing scheduled it, so the resolved
+--    grace warning and the wallet lock never fired. Scheduled the way 530
+--    schedules _direct_and_warning_sweep, tolerating a database without
+--    pg_cron (the migration must not fail there).
+DO $cron$
+BEGIN
+  BEGIN
+    PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'driver-wallet-notify-sweep';
+    PERFORM cron.schedule('driver-wallet-notify-sweep', '*/10 * * * *',
+      $cmd$SELECT public._driver_wallet_notify_sweep()$cmd$);
+    RAISE NOTICE '749 fix: driver-wallet-notify-sweep scheduled every 10 minutes';
+  EXCEPTION WHEN undefined_table OR undefined_function OR invalid_schema_name OR insufficient_privilege THEN
+    RAISE NOTICE '749 fix: pg_cron unavailable, driver-wallet-notify-sweep NOT scheduled (%)', SQLERRM;
+  END;
+END
+$cron$;
+
+-- 4. Insurance cover only existed on the batch path: a cash order assigned
+--    outside a batch (admin assignment, manual dispatch) carried no goods
+--    reservation, so the captain could hold uninsured cash. This trigger
+--    reserves on assignment for the non-batch cash path. Idempotent: an
+--    existing reservation for the order is never touched, and
+--    _driver_insurance_reserve is itself ON CONFLICT (order_id) DO NOTHING.
+CREATE OR REPLACE FUNCTION public._trg_order_driver_insurance_reserve()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_goods numeric; v_ok boolean;
+BEGIN
+  IF NEW.driver_id IS NULL OR NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN RETURN NEW; END IF;
+  -- Batch orders reserve per order inside driver_accept_batch (A23).
+  IF NEW.batch_id IS NOT NULL THEN RETURN NEW; END IF;
+  IF lower(COALESCE(NEW.payment_method, '')) <> 'cash' THEN RETURN NEW; END IF;
+  IF NOT public._insurance_enabled() THEN RETURN NEW; END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = NEW.id) THEN RETURN NEW; END IF;
+  v_goods := public._order_goods_value(NEW.id);
+  v_ok := public._driver_insurance_reserve(NEW.driver_id, NEW.id, v_goods);
+  IF NOT v_ok THEN
+    -- Never blocks the assignment (the captain may be under-insured and the
+    -- merchant already accepted the risk); the gap is logged loudly instead.
+    RAISE WARNING '749 fix: order % assigned to captain % with % goods uncovered — insurance short', NEW.id, NEW.driver_id, v_goods;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._trg_order_driver_insurance_reserve() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS ab_order_driver_insurance_reserve ON public.orders;
+CREATE TRIGGER ab_order_driver_insurance_reserve AFTER UPDATE OF driver_id ON public.orders
+  FOR EACH ROW EXECUTE FUNCTION public._trg_order_driver_insurance_reserve();
+
+-- 5. Goods money in merchant_cash_balances had no way out: _merchant_cash_credit
+--    is credit-only and the only withdrawal path built was the insurance
+--    settlement pot. A merchant requests a payout, the owner approves it, and
+--    only the approval debits the balance (money leaves the platform).
+CREATE TABLE IF NOT EXISTS public.merchant_cash_payout_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  merchant_id uuid NOT NULL,
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  account text NOT NULL,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  requested_by uuid,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  reason text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS merchant_cash_payout_requests_merchant_idx
+  ON public.merchant_cash_payout_requests (merchant_id, created_at DESC);
+-- One open request per merchant: a second pending request would double-spend
+-- the same balance.
+CREATE UNIQUE INDEX IF NOT EXISTS merchant_cash_payout_requests_one_pending_uidx
+  ON public.merchant_cash_payout_requests (merchant_id) WHERE status = 'pending';
+REVOKE ALL ON TABLE public.merchant_cash_payout_requests FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.merchant_cash_payout_requests ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS merchant_cash_payout_requests_read_own ON public.merchant_cash_payout_requests;
+CREATE POLICY merchant_cash_payout_requests_read_own ON public.merchant_cash_payout_requests
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
+-- The goods-money ledger needs a payout kind before a debit can be recorded.
+-- The original CHECK is dropped by definition (not by guessed name), then
+-- re-added with the same values plus 'payout'.
+DO $ck$
+DECLARE c RECORD;
+BEGIN
+  FOR c IN SELECT conname FROM pg_constraint
+            WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
+              AND pg_get_constraintdef(oid) LIKE '%stop_remittance_shortfall%' LOOP
+    EXECUTE format('ALTER TABLE public.merchant_cash_ledger DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END
+$ck$;
+ALTER TABLE public.merchant_cash_ledger ADD CONSTRAINT merchant_cash_ledger_kind_check
+  CHECK (kind IN ('stop_remittance_shortfall', 'guarantee_payout', 'customer_refusal',
+                  'merchant_borne_excess', 'adjust', 'payout'));
+
+CREATE OR REPLACE FUNCTION public.merchant_request_cash_payout(p_amount numeric, p_account text, p_merchant_id uuid DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_m uuid; v_bal numeric; v_id uuid; v_acc text; v_n integer;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  IF p_merchant_id IS NULL THEN
+    SELECT count(*) INTO v_n FROM public.merchants WHERE owner_user_id = auth.uid();
+    IF v_n = 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+    IF v_n > 1 THEN RETURN jsonb_build_object('ok', false, 'code', 'AMBIGUOUS_MERCHANT', 'merchant_count', v_n); END IF;
+    SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  ELSE
+    SELECT id INTO v_m FROM public.merchants WHERE id = p_merchant_id AND owner_user_id = auth.uid();
+    IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  END IF;
+  IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
+  v_acc := public._749_clean_text(p_account);
+  IF length(v_acc) < 4 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_ACCOUNT'); END IF;
+  SELECT COALESCE(balance, 0) INTO v_bal FROM public.merchant_cash_balances WHERE merchant_id = v_m;
+  IF COALESCE(v_bal, 0) < round(p_amount, 2) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_BALANCE', 'balance', COALESCE(v_bal, 0));
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_cash_payout_requests WHERE merchant_id = v_m AND status = 'pending') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'REQUEST_PENDING');
+  END IF;
+  INSERT INTO public.merchant_cash_payout_requests (merchant_id, amount, account, requested_by)
+  VALUES (v_m, round(p_amount, 2), v_acc, auth.uid()) RETURNING id INTO v_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT u.id, 'طلب صرف كاش من تاجر',
+         'التاجر طلب صرف ' || round(p_amount, 2)::text || ' جنيه من رصيد الكاش.',
+         'merchant_cash_payout_request',
+         jsonb_build_object('request_id', v_id, 'merchant_id', v_m, 'amount', round(p_amount, 2)), 'high', true
+    FROM public.users u WHERE u.role = 'owner';
+  RETURN jsonb_build_object('ok', true, 'request_id', v_id, 'amount', round(p_amount, 2), 'status', 'pending');
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.merchant_request_cash_payout(numeric, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merchant_request_cash_payout(numeric, text, uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.owner_review_merchant_cash_payout(p_request_id uuid, p_approve boolean, p_reason text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE r public.merchant_cash_payout_requests%ROWTYPE; v_bal numeric; v_new numeric; v_reason text; v_user uuid;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  v_reason := public._749_clean_text(p_reason);
+  SELECT * INTO r FROM public.merchant_cash_payout_requests WHERE id = p_request_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF r.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE', 'status', r.status); END IF;
+  SELECT owner_user_id INTO v_user FROM public.merchants WHERE id = r.merchant_id;
+  IF NOT COALESCE(p_approve, false) THEN
+    UPDATE public.merchant_cash_payout_requests
+       SET status = 'rejected', reviewed_by = auth.uid(), reviewed_at = now(), reason = v_reason, updated_at = now()
+     WHERE id = r.id;
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_user, 'طلب صرف الكاش اترفض',
+            'طلب صرف ' || r.amount::text || ' جنيه اترفض.' || CASE WHEN v_reason <> '' THEN ' السبب: ' || v_reason ELSE '' END,
+            'merchant_cash_payout', jsonb_build_object('request_id', r.id, 'approved', false), 'normal', true);
+    RETURN jsonb_build_object('ok', true, 'status', 'rejected');
+  END IF;
+  SELECT COALESCE(balance, 0) INTO v_bal FROM public.merchant_cash_balances WHERE merchant_id = r.merchant_id FOR UPDATE;
+  IF COALESCE(v_bal, 0) < r.amount THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_BALANCE', 'balance', COALESCE(v_bal, 0), 'amount', r.amount);
+  END IF;
+  v_new := v_bal - r.amount;
+  UPDATE public.merchant_cash_balances SET balance = v_new, updated_at = now() WHERE merchant_id = r.merchant_id;
+  INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+  VALUES (r.merchant_id, 'payout', NULL, -r.amount, v_new,
+          public._749_clean_text('cash payout to ' || r.account || CASE WHEN v_reason <> '' THEN ' — ' || v_reason ELSE '' END),
+          auth.uid());
+  UPDATE public.merchant_cash_payout_requests
+     SET status = 'approved', reviewed_by = auth.uid(), reviewed_at = now(), reason = v_reason, updated_at = now()
+   WHERE id = r.id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  VALUES (v_user, 'تم صرف الكاش',
+          'تم صرف ' || r.amount::text || ' جنيه من رصيد الكاش. الرصيد المتبقي ' || v_new::text || ' جنيه.',
+          'merchant_cash_payout', jsonb_build_object('request_id', r.id, 'approved', true, 'amount', r.amount), 'normal', true);
+  RETURN jsonb_build_object('ok', true, 'status', 'approved', 'balance', v_new);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.owner_review_merchant_cash_payout(uuid, boolean, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.owner_review_merchant_cash_payout(uuid, boolean, text) TO authenticated;
+
 -- ── Postcheck ──────────────────────────────────────────────────────────────
 DO $post$
 DECLARE v_def text;
@@ -3540,6 +3722,15 @@ BEGIN
   END IF;
   IF to_regprocedure('public._749_trip_token_ok(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '749 postcheck: _749_trip_token_ok missing';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'ab_order_driver_insurance_reserve') THEN
+    RAISE EXCEPTION '749 postcheck: ab_order_driver_insurance_reserve trigger missing';
+  END IF;
+  IF to_regprocedure('public.merchant_request_cash_payout(numeric,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: merchant_request_cash_payout missing';
+  END IF;
+  IF to_regprocedure('public.owner_review_merchant_cash_payout(uuid,boolean,text)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: owner_review_merchant_cash_payout missing';
   END IF;
   RAISE NOTICE '749 postcheck: OK — settlement fix applied (ADR-170)';
 END $post$;

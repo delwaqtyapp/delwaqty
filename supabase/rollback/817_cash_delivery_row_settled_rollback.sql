@@ -18,6 +18,7 @@ DECLARE
   IF v_is_cash THEN
     UPDATE public.platform_commissions
        SET status = 'settled',
+           settled_via = 'cash_in_hand',
            fulfilled_at = COALESCE(fulfilled_at, now()),
            updated_at = now()
      WHERE reference_type = 'order_driver'
@@ -65,14 +66,31 @@ DECLARE
        AND pc.settlement_id IS NULL
        AND pc.created_at < p_period_end
      GROUP BY pc.member_id, d.id, d.user_id$q$;
-  v_r2 constant text := $q$       AND created_at < p_period_end
+  v_r2 constant text := $q$    UPDATE public.platform_commissions
+       SET status = 'settled',
+           settlement_id = v_settlement_id,
+           settled_via = 'platform_settlement',
+           fulfilled_at = now(),
+           updated_at = now()
+     WHERE member_id = v_rec.driver_uid
+       AND status IN ('computed')
+       AND settlement_id IS NULL
+       AND created_at < p_period_end
        -- 817: same exclusion as the payout sum above; a cash delivery fee must
        -- never be marked paid by a transfer that did not include it.
        AND NOT (reference_type = 'order_driver' AND EXISTS (
              SELECT 1 FROM public.orders o
               WHERE o.id = reference_id
                 AND lower(COALESCE(o.payment_method, '')) = 'cash'));$q$;
-  v_a2 constant text := $q$       AND created_at < p_period_end;$q$;
+  v_a2 constant text := $q$    UPDATE public.platform_commissions
+       SET status = 'settled',
+           settlement_id = v_settlement_id,
+           fulfilled_at = now(),
+           updated_at = now()
+     WHERE member_id = v_rec.driver_uid
+       AND status IN ('computed')
+       AND settlement_id IS NULL
+       AND created_at < p_period_end;$q$;
 BEGIN
   v_def := pg_get_functiondef('public.finalize_driver_earnings(timestamptz)'::regprocedure);
   IF position('817: a cash order''s delivery fee is already in the captain''s hand' in v_def) = 0 THEN
@@ -98,3 +116,19 @@ BEGIN
   END IF;
 END
 $r_fin$;
+
+-- ─── the settled_via column and its constraint ────────────────────────────
+DO $r_via$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint
+              WHERE conname = 'platform_commissions_settled_via_check') THEN
+    ALTER TABLE public.platform_commissions
+      DROP CONSTRAINT platform_commissions_settled_via_check;
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'platform_commissions'
+                AND column_name = 'settled_via') THEN
+    ALTER TABLE public.platform_commissions DROP COLUMN settled_via;
+  END IF;
+END
+$r_via$;

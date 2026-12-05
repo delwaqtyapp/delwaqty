@@ -19,11 +19,13 @@
 -- defect has never been exercised. It is a real defect with a fuse: the first
 -- payout run after cash orders exist pays twice.
 --
--- THE RULE (owner settlement model, not a preference)
+-- THE RULE
 -- In a cash order the captain collects the delivery fee at the door. By the time
 -- the order settles, the fee is his, and the 'order_driver' row is a record of
 -- what he earned, not a payable. Non-cash orders keep status 'computed', because
--- there the platform holds the fare and must pay it.
+-- there the platform holds the fare and must pay it. No message of the owner's
+-- says this in these words: it follows from the money moving at the door. The
+-- part that is his is the refusal rule cited below, and it is cited.
 --
 -- TWO ANCHORS, A PAIR, NOT A PRIMARY AND A SPARE
 -- 1. At delivery, settle the 'order_driver' row whenever the order is cash.
@@ -40,7 +42,8 @@
 -- row that nothing revisited — the settle function returns early on its
 -- driver_earnings idempotency check — so the payout paid it after all. A
 -- cancelled cash order is worse: the captain still keeps the 15 EGP fee under the
--- owner's refusal rule, and a condition keyed on cash_collected_at would refuse
+-- owner's refusal rule (2026-12-05 20:05:23, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMwNEQ5QjVFMkEzRTU4RjkwMEM5Njc2RTU4QTg3QjgA), and a condition keyed on
+-- cash_collected_at would refuse
 -- to settle it while the payout was still free to pay it.
 --
 -- WHY "CASH" IS THE RIGHT PREDICATE (checked, not assumed)
@@ -48,9 +51,12 @@
 --    the captain's goods remittance, never against his fee — v_goods_pre
 --    subtracts the delivery fee before v_credit is applied (595:1205-1208). The
 --    fee is still his in cash, so no row is owed.
--- 2. Refusal or cancellation where the platform pays the captain: the owner rule
---    is that a refusing customer pays the 15 EGP delivery fee in cash. No code
---    path pays a captain a cash order's delivery fee as compensation.
+-- 2. Refusal or cancellation where the platform pays the captain: his rule is
+--    that a customer who does not receive the order pays only the 15 EGP
+--    delivery fee, and if he does not pay it that goes to his جدارة points and
+--    the platform compensates the captain (2026-12-05 20:05:23,
+--    wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMwNEQ5QjVFMkEzRTU4RjkwMEM5Njc2RTU4QTg3QjgA). No code path pays a captain a
+--    cash order's delivery fee as compensation.
 -- 3. Cash rides are a different mechanism: the driver-side commission becomes a
 --    driver_obligations 'commission' row (395:1080-1092), not a computed
 --    platform_commissions row.
@@ -84,6 +90,31 @@
 -- the result is re-read after EXECUTE, and the postchecks fail loudly.
 --
 -- No top-level BEGIN/COMMIT.
+
+-- ─── the row says which kind of settled it is ─────────────────────────────
+-- 'settled' alone is not 'paid'. A transfer-settled row carries settlement_id
+-- from finalize_driver_earnings. A cash row settles in the captain's hand: there
+-- is no transfer, so there is no settlement_id. Left at that, any screen that
+-- reads status would tell a captain who is holding the cash that the platform
+-- paid him - the one sentence he is most likely to believe and least able to
+-- check. settled_via carries the distinction, and it is the only field a screen
+-- may use to say "paid": 'platform_settlement' means money moved to him,
+-- 'cash_in_hand' means he already had it. (Decision of 2026-12-05 22:36 by main.)
+ALTER TABLE public.platform_commissions ADD COLUMN IF NOT EXISTS settled_via text;
+DO $via$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'platform_commissions_settled_via_check') THEN
+    ALTER TABLE public.platform_commissions
+      ADD CONSTRAINT platform_commissions_settled_via_check
+      CHECK (settled_via IS NULL OR settled_via IN ('cash_in_hand', 'platform_settlement'));
+  END IF;
+END
+$via$;
+-- Every row already settled was settled by a transfer: a cash row did not exist
+-- before this migration, so there is nothing to backfill the other way.
+UPDATE public.platform_commissions
+   SET settled_via = 'platform_settlement'
+ WHERE status = 'settled' AND settlement_id IS NOT NULL AND settled_via IS NULL;
 
 DO $pre$
 DECLARE v_def text;
@@ -128,6 +159,7 @@ DECLARE
   IF v_is_cash THEN
     UPDATE public.platform_commissions
        SET status = 'settled',
+           settled_via = 'cash_in_hand',
            fulfilled_at = COALESCE(fulfilled_at, now()),
            updated_at = now()
      WHERE reference_type = 'order_driver'
@@ -188,6 +220,7 @@ DECLARE
   v_r2 constant text := $q$    UPDATE public.platform_commissions
        SET status = 'settled',
            settlement_id = v_settlement_id,
+           settled_via = 'platform_settlement',
            fulfilled_at = now(),
            updated_at = now()
      WHERE member_id = v_rec.driver_uid
@@ -251,3 +284,27 @@ BEGIN
   END IF;
 END
 $post$;
+
+-- ─── postcheck: the row says which kind of settled it is ──────────────────
+DO $post_via$
+DECLARE v_def text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'platform_commissions'
+                    AND column_name = 'settled_via') THEN
+    RAISE EXCEPTION '817 postcheck: platform_commissions.settled_via is missing';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'platform_commissions_settled_via_check') THEN
+    RAISE EXCEPTION '817 postcheck: the settled_via check constraint is missing';
+  END IF;
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('settled_via = ''cash_in_hand''' in v_def) = 0 THEN
+    RAISE EXCEPTION '817 postcheck: the cash settle does not mark settled_via';
+  END IF;
+  v_def := pg_get_functiondef('public.finalize_driver_earnings(timestamptz)'::regprocedure);
+  IF position('settled_via = ''platform_settlement''' in v_def) = 0 THEN
+    RAISE EXCEPTION '817 postcheck: the payout settle does not mark settled_via';
+  END IF;
+END
+$post_via$;

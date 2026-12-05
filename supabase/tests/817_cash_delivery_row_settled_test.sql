@@ -8,7 +8,7 @@
 -- cash_collected_at condition would have got wrong.
 BEGIN;
 
-SELECT plan(8);
+SELECT plan(11);
 
 CREATE TEMP TABLE _817_fx (k text PRIMARY KEY, v uuid);
 
@@ -102,6 +102,12 @@ SELECT ok((SELECT pc.fulfilled_at IS NOT NULL FROM public.platform_commissions p
               AND pc.reference_id = (SELECT v FROM _817_fx WHERE k = 'o_cash')),
           '817: the settled cash row carries fulfilled_at');
 
+-- ── the row says the fee was in his hand, not paid out by a transfer ─────
+SELECT is((SELECT pc.settled_via FROM public.platform_commissions pc
+            WHERE pc.reference_type = 'order_driver'
+              AND pc.reference_id = (SELECT v FROM _817_fx WHERE k = 'o_cash')),
+          'cash_in_hand', '817: the cash row says cash in hand, never paid out');
+
 -- ── non-cash stays payable ───────────────────────────────────────────────
 SELECT is((SELECT pc.status FROM public.platform_commissions pc
             WHERE pc.reference_type = 'order_driver'
@@ -122,12 +128,24 @@ SELECT is((SELECT pc.status FROM public.platform_commissions pc
               AND pc.reference_id = (SELECT v FROM _817_fx WHERE k = 'o_card')),
           'settled', '817: the card order''s row is paid and settled by the payout run');
 
+SELECT is((SELECT pc.settled_via FROM public.platform_commissions pc
+            WHERE pc.reference_type = 'order_driver'
+              AND pc.reference_id = (SELECT v FROM _817_fx WHERE k = 'o_card')),
+          'platform_settlement', '817: the card row says a transfer paid it');
+
 -- ── anchor 2, the backstop: a computed cash row survives the payout ──────
 SELECT ok((SELECT pc.status = 'computed' AND pc.settlement_id IS NULL
              FROM public.platform_commissions pc
             WHERE pc.reference_type = 'order_driver'
               AND pc.reference_id = (SELECT v FROM _817_fx WHERE k = 'o_cancel')),
           '817: a cancelled cash order''s computed delivery row is not paid by the payout run');
+
+-- ── nothing may invent a third kind of settled ───────────────────────────
+SELECT throws_ok(
+  $$ UPDATE public.platform_commissions SET settled_via = 'assumed'
+      WHERE reference_id = (SELECT v FROM _817_fx WHERE k = 'o_card') $$,
+  '23514', NULL,
+  '817: settled_via rejects a value that is neither in hand nor a transfer');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -19,6 +19,7 @@ jobs:
   # build config for APKs; supabase/ for pgTAP). Push to master and tags
   # always run everything. A skipped job counts as passing for the merge gate.
   # A ci.yml change confined to the pgTAP test list forces db only, not android.
+  # Broad skip (owner order 2026-12-05): tool/ scripts do not feed the APK build — the analyze job runs the guards on every PR — so they never force android.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
@@ -39,7 +40,7 @@ jobs:
           fi
           files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
-          if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|\.github/workflows/|assets/|tool/)'; then a=true; else a=false; fi
+          if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|\.github/workflows/|assets/)'; then a=true; else a=false; fi
           if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
@@ -66,7 +67,7 @@ jobs:
                 # db=true (the new test file must run), but no longer forces
                 # android=true. Recompute android without the workflow blanket.
                 d=true
-                if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
+                if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/)'; then a=true; else a=false; fi
               fi
             fi
           fi

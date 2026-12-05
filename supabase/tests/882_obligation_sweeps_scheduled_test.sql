@@ -22,10 +22,10 @@ BEGIN
    VALUES (dcap,'goods',120,'merchant','open',now()+interval '3 hours') RETURNING id INTO o_soon;
   -- 48 hours overdue, small: the overdue rung plus the ops complaint
   INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,status,due_at)
-   VALUES (dcap,'cash',90,'platform','open',now()-interval '48 hours') RETURNING id INTO o_late;
+   VALUES (dcap,'commission',90,'platform','open',now()-interval '48 hours') RETURNING id INTO o_late;
   -- 48 hours overdue, past any suspension amount: the suspension path
   INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,status,due_at)
-   VALUES (dbroke,'cash',999999999,'platform','open',now()-interval '48 hours') RETURNING id INTO o_big;
+   VALUES (dbroke,'commission',999999999,'platform','open',now()-interval '48 hours') RETURNING id INTO o_big;
 
   INSERT INTO public.platform_settings(id) VALUES ('default') ON CONFLICT (id) DO NOTHING;
 

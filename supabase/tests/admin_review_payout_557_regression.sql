@@ -38,8 +38,8 @@ BEGIN
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
     (root,'T557-R','country','اختبار ٥٥٧',NULL),
     (child,'T557-C','city','اختبار ٥٥٧ ج',root);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES
-    (ca,root,o),(cg,root,o),(ra,child,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES
+    (ca,root,o,'descendants'),(cg,root,o,'descendants'),(ra,child,o,'descendants');
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES
     (cg,'FINANCIAL_SETTLEMENT_APPROVE',o),
     (ra,'FINANCIAL_SETTLEMENT_APPROVE',o);

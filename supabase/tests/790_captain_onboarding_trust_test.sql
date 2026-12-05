@@ -652,6 +652,15 @@ BEGIN
  ASSERT a->>'reason'='IDENTITY_NOT_REVIEWED','15a: approval of an unreviewed ID is refused: '||a::text;
  a:=public.admin_review_driver_identity(p,true,'29001012345606',NULL);
  ASSERT a->>'success'='true','15a: owner reviews the ID: '||a::text;
+ -- 791 requires a confirmed licence and registration expiry before approval.
+ -- This branch does not carry 791, so date the rows through 791's own admin
+ -- RPC only where it exists. With 791 applied the approval below is refused
+ -- without this (EXPIRY_REQUIRED), and with it the assertion still proves
+ -- what it always meant: approval after the ID review succeeds.
+ IF to_regprocedure('public.admin_set_driver_document_expiry(uuid,text,date)') IS NOT NULL THEN
+  PERFORM public.admin_set_driver_document_expiry(p,'driving_license',current_date+365);
+  PERFORM public.admin_set_driver_document_expiry(p,'vehicle_registration',current_date+365);
+ END IF;
  a:=public.review_driver_application(p,true,NULL);
  ASSERT a->>'success'='true','15a: approval after the review: '||a::text;
  PERFORM set_config('role','none',true);
@@ -742,6 +751,12 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.upsert_driver_document(r,'identity',newp,'new.jpg',1,NULL);
  PERFORM set_config('role','none',true);
+ -- The replacement is recorded and then its file is not there: the row is
+ -- pointed at a path nothing was ever uploaded to. That is the state this used
+ -- to reach by deleting the object, and building it needs no privilege and
+ -- deletes nothing.
+ UPDATE public.driver_documents SET file_url='driver_identity/'||r::text||'/never-uploaded.jpg'
+  WHERE driver_id=r AND doc_type='identity' AND file_url=newp;
  ASSERT public._driver_wr_id_rejected_790(r,wrp),'15h: the rejection survives the replacement';
  ASSERT NOT public._driver_identity_on_file(r),'15h: the rejected photo cannot come back through the fallback';
  -- 15j. a rejected driver-documents reference cannot come back at the same key
@@ -766,11 +781,8 @@ BEGIN
  ASSERT (SELECT status='rejected' FROM public.driver_documents WHERE driver_id=r AND doc_type='identity' AND file_url=rp),'15j: the rejected reference is still rejected';
  ASSERT NOT public._driver_identity_on_file(r),'15j: grace still counts the ID as missing';
  -- 15i. the view never shows a photo reference that does not exist.
- -- The row is pointed at a path nothing was ever uploaded to: the reference
- -- dangles by construction, which is the state this used to reach by deleting
- -- the file. Building it needs no privilege and deletes nothing.
- UPDATE public.driver_documents SET file_url='driver_identity/'||r::text||'/never-uploaded.jpg'
-  WHERE driver_id=r AND doc_type='identity' AND file_url=newp;
+ -- The dangling reference was built in 15h, by never uploading rather than by
+ -- deleting, so nothing here removes a file.
  PERFORM set_config('request.jwt.claim.sub',uo::text,true);
  PERFORM set_config('role','authenticated',true);
  v:=public.admin_driver_application_view(r);

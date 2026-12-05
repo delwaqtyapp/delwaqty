@@ -8335,6 +8335,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get checkoutAccountSuspended => 'حسابك لا يمكنه إتمام الطلبات حالياً';
 
   @override
+  String get checkoutRecipientPhoneRequired =>
+      'أضف رقم موبايل يقدر الكابتن يتصل بيه، وجرب تاني';
+
+  @override
+  String get checkoutRecipientNameRequired =>
+      'أضف اسم اللي هيستلم الطلب، وجرب تاني';
+
+  @override
   String get checkoutItemOutOfStock => 'هذا الصنف غير متوفر في المخزون حالياً';
 
   @override
@@ -12161,4 +12169,37 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get missingDocuments => 'مستندات ناقصة';
+
+  @override
+  String homeMoreCategories(int count) {
+    return '+$count';
+  }
+
+  @override
+  String get customerRefusedAction => 'العميل رفض الاستلام';
+
+  @override
+  String get customerRefusedTitle => 'العميل رفض الاستلام';
+
+  @override
+  String get customerRefusedBody =>
+      'العميل مش هيستلم الطلب. رسوم التوصيل بتفضل على العميل والباقي بيرجع له، وانت بتاخد رسوم التوصيل من المنصة.';
+
+  @override
+  String get customerRefusedNoteHint => 'ملاحظة (اختياري، 300 حرف كحد أقصى)';
+
+  @override
+  String get customerRefusedRecorded =>
+      'اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.';
+
+  @override
+  String get customerRefusedAlready =>
+      'الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.';
+
+  @override
+  String get customerRefusedDeliveryProven =>
+      'العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.';
+
+  @override
+  String get customerRefusedFailed => 'مقدرناش نسجل الرفض. جرب تاني.';
 }

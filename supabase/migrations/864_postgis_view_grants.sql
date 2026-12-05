@@ -1,146 +1,244 @@
 -- 864: write-class grants that came in with the baseline dump, on the PostGIS
--- catalog relations in public.
+-- catalog relations in public - and the three that no migration here can take.
 --
--- 000_baseline is a dump of prod, and a dump carries grants that nobody in
--- this repo decided on. The clearest case is the PostGIS catalog:
+-- What the dump carried (000_baseline:21457-21497, and the same block again for
+-- geometry_columns, raster_columns, raster_overviews and spatial_ref_sys: 75
+-- lines in total):
 --
 --   GRANT INSERT|UPDATE|DELETE|TRUNCATE|TRIGGER ON public.geography_columns
 --     TO anon, authenticated, postgres, supabase_admin, service_role
 --
---   (000_baseline:21457-21497 for geography_columns, and the same block again
---    for geometry_columns, raster_columns, raster_overviews and
---    spatial_ref_sys: 75 lines in total)
---
 -- Those are Supabase's default privileges on anything created in public,
--- captured at dump time. They are not a decision: geography_columns and its
--- neighbours are read-only catalog views over PostGIS metadata. An anon
--- INSERT there can never succeed, but the grant is still a write-class grant
--- held by a signed-out visitor, and the pgTAP suite (448 §6) is right to call
--- it a hole.
+-- captured at dump time. They are not a decision. An anon INSERT there can never
+-- succeed, but a signed-out visitor should not hold a write-class grant, and
+-- 448 §6 is right to call it a hole.
 --
--- 448's anon sweep enumerated base tables by name and never reached the views,
--- so the hole survived it. This file does three things about that:
+-- FOUR FILES ALREADY KNEW THIS HOLE CANNOT BE CLOSED FROM HERE. Read them before
+-- writing the fifth attempt:
 --
---   1. It removes the write-class grants from anon and from PUBLIC on EVERY
---      relation in public, whatever its relkind, and from authenticated on the
---      PostGIS catalog relations (a client has no business writing a catalog
---      view either).
---   2. It repeats the revocation explicitly on the five catalog relations, so
---      a grant that the catalog walk cannot see still goes.
---   3. It guards the result, so the next dump artifact is caught by the apply
---      and by the test rather than by a person reading a grant listing.
+--   * 448:711-712,758 issue exactly these REVOKEs. They are silent no-ops, which
+--     is why 448 §6 never closed the hole it found.
+--   * 470 header: "The owner is supabase_admin, so postgres cannot REVOKE (no
+--     grant option: a REVOKE is a silent no-op)". So 470 closed spatial_ref_sys
+--     behaviourally with triggers instead.
+--   * 588 header: "T2 (spatial_ref_sys) is NOT here: owner is supabase_admin,
+--     REVOKE by postgres is a silent no-op (see 470 header)."
+--   * 667, "Deliberately not in scope": "geography_columns, geometry_columns and
+--     spatial_ref_sys: owned by supabase_admin while the applier is postgres and
+--     not a superuser, so a revoke there can only fail. 448/449 left them OPEN
+--     for the same reason."
 --
--- Why PUBLIC and not just anon: the first version of this file swept the ACL
--- entries whose grantee was the anon role, ran, and the guard still found anon
--- holding INSERT on geography_columns, geometry_columns and spatial_ref_sys.
--- The grant is PUBLIC's, and anon inherits it, so no per-role sweep could ever
--- see it - has_table_privilege says true while aclexplode has no anon row to
--- revoke. 609 made the same discovery on the base tables ("a PUBLIC write
--- grant would survive them") and closed it there; the views were missed twice
--- for the same reason.
+-- A REVOKE on an object you neither own nor hold grant option for does not
+-- raise. It warns and changes nothing. So a sweep can run clean, report nothing,
+-- and leave the hole exactly where it was - which is what the first two versions
+-- of this file did, twice, in CI, each time behind a guard that correctly
+-- reported an ACL nothing had touched.
 --
--- Read access is untouched: anon keeps whatever SELECT it had, and nothing
--- here grants anything to anyone.
+-- NOTICES DO NOT REACH THIS LOG. supabase db start prints the failing statement
+-- and nothing else: 667 and 609 raise notices on every apply and not one line
+-- appears in the run log. Do not add a RAISE NOTICE here and believe it is a
+-- check. This file snapshots what it touched into public._864_grants_audit, and
+-- the "Record grant audit" step in ci.yml prints that table into the job
+-- summary, where a person can read it after a run.
 --
--- Every revocation is logged: the apply names the privilege, the relation and
--- the role it was taken from. A revoke sweep that runs silently is a sweep
--- nobody can audit, and a grant an anon flow genuinely needed surfaces as an
--- empty list rather than an error, so the log is the only check there is.
+-- What this file does:
+--
+--   1. Sweeps write-class grants from anon and PUBLIC on every relation in
+--      public this apply can act as owner on, and from authenticated on the five
+--      PostGIS catalog relations. Each row it touches is snapshotted with its
+--      outcome.
+--   2. Leaves the three relations whose ACL belongs to supabase_admin in place,
+--      named in v_residue with the proof that the grant is inert while it stands.
+--   3. Guards both halves: a write-class grant anon still holds on a relation we
+--      own fails the apply; a relation we cannot own that is not on the residue
+--      list fails the apply; and every residue grant must refuse an anon write at
+--      runtime.
+--
+-- The prod end state this cannot reach: three REVOKEs, run as supabase_admin, on
+-- public.geography_columns, public.geometry_columns and public.spatial_ref_sys.
+-- They are in the PR body as a named task with the exact statements. A migration
+-- cannot do it; a person holding that role can.
+--
+-- The rule for whoever writes the next sweep: ask what is EFFECTIVE for a role,
+-- not what is LISTED for it - an inherited PUBLIC grant shows nothing in a
+-- per-role ACL listing while has_table_privilege says true - and then ask
+-- whether this apply can change the object at all.
+--
+-- Read access is untouched: anon keeps whatever SELECT it had, and nothing here
+-- grants anything to anyone.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint); the applier wraps this file.
 
--- ─── 1. anon and PUBLIC: no write-class privilege on any relation in public
--- Driven off the catalog rather than a hand-written list: whatever relkind it
--- is and whoever the dump gave it to, if anon or PUBLIC holds a write-class
--- privilege on a public relation, it goes. Only privileges actually present
--- are revoked, so a type that is invalid for a relkind is never attempted.
-DO $sweep_anon$
+-- ─── 1. snapshot every write-class grant, and revoke the ones we can ──────
+DO $sweep$
 DECLARE
   r record;
 BEGIN
+  CREATE TABLE IF NOT EXISTS public._864_grants_audit (
+    rel       text NOT NULL,
+    grantee   text NOT NULL,
+    privilege text NOT NULL,
+    owner     text NOT NULL,
+    outcome   text NOT NULL,
+    detail    text
+  );
+  -- Every table in public carries row level security (redteam_pgtap_negative_rls
+  -- asserts it schema-wide) and this one is no exception. It holds no policy, so
+  -- only the owner - this apply, the rollback, and the CI audit step - can read
+  -- it.
+  ALTER TABLE public._864_grants_audit ENABLE ROW LEVEL SECURITY;
+
+  IF EXISTS (SELECT 1 FROM public._864_grants_audit) THEN
+    RAISE NOTICE '864: already applied';
+    RETURN;
+  END IF;
+
   FOR r IN
-    SELECT c.oid::regclass::text AS rel, a.privilege_type AS priv,
-           CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE ro.rolname END AS grantee
+    SELECT c.oid::regclass::text AS rel, c.relname, c.relkind,
+           a.privilege_type AS priv,
+           CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE ro.rolname END AS grantee,
+           pg_get_userbyid(c.relowner) AS owner,
+           pg_has_role(current_user, c.relowner, 'USAGE') AS can_act
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
       CROSS JOIN LATERAL aclexplode(c.relacl) a
       LEFT JOIN pg_roles ro ON ro.oid = a.grantee
      WHERE n.nspname = 'public'
        AND c.relkind IN ('r','v','m','f','p')
-       AND (a.grantee = 0 OR ro.rolname = 'anon')
        AND a.privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
+       AND (a.grantee = 0
+            OR ro.rolname = 'anon'
+            OR (ro.rolname = 'authenticated'
+                AND c.relname IN ('geography_columns','geometry_columns',
+                                  'raster_columns','raster_overviews','spatial_ref_sys')))
   LOOP
-    RAISE NOTICE '864: revoking % on % from %', r.priv, r.rel, r.grantee;
+    IF NOT r.can_act THEN
+      -- The silent no-op, named. Recording it is the whole point: the next person
+      -- reads this row instead of writing a fourth REVOKE that does nothing.
+      INSERT INTO public._864_grants_audit (rel, grantee, privilege, owner, outcome, detail)
+      VALUES (r.rel, r.grantee, r.priv, r.owner, 'left in place',
+              format('owner %s is not a role this apply can act as; REVOKE here is a silent no-op', r.owner));
+      CONTINUE;
+    END IF;
+
     EXECUTE format('REVOKE %s ON %s FROM %s', r.priv, r.rel, r.grantee);
+
+    INSERT INTO public._864_grants_audit (rel, grantee, privilege, owner, outcome, detail)
+    VALUES (r.rel, r.grantee, r.priv, r.owner, 'revoked',
+            CASE WHEN r.grantee = 'PUBLIC'
+                 THEN 'taken from PUBLIC, so from every role that inherited it'
+                 ELSE 'taken from the role' END);
   END LOOP;
 END
-$sweep_anon$;
+$sweep$;
 
--- ─── 2. the PostGIS catalog relations: explicit, and no client writes ─────
--- The catalog walk above only sees grants that exist as ACL entries. This pass
--- names the relations and the grantees directly, so a privilege inherited
--- through a default ACL is revoked too. A privilege type that does not apply
--- to the relkind raises, and that raise is reported rather than swallowed.
-DO $sweep_catalog$
-DECLARE
-  v_rel  text;
-  v_priv text;
-BEGIN
-  FOREACH v_rel IN ARRAY ARRAY['public.geography_columns','public.geometry_columns',
-                               'public.raster_columns','public.raster_overviews',
-                               'public.spatial_ref_sys'] LOOP
-    CONTINUE WHEN to_regclass(v_rel) IS NULL;
-    FOREACH v_priv IN ARRAY ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER'] LOOP
-      BEGIN
-        EXECUTE format('REVOKE %s ON %s FROM PUBLIC, anon, authenticated', v_priv, v_rel);
-        RAISE NOTICE '864: revoked % on % from PUBLIC, anon, authenticated', v_priv, v_rel;
-      EXCEPTION WHEN OTHERS THEN
-        RAISE NOTICE '864: % is not a privilege % can hold, skipped', v_priv, v_rel;
-      END;
-    END LOOP;
-  END LOOP;
-END
-$sweep_catalog$;
-
--- ─── 3. guard: the hole stays closed, whatever the next dump carries ──────
+-- ─── 2. guard: nothing we own keeps a write-class grant, residue is inert ──
 DO $guard$
 DECLARE
+  -- The three relations this repo cannot fix, and why each grant is harmless
+  -- while it stands. Someone reading this in a year should not have to go and
+  -- look:
+  --
+  --   geography_columns, geometry_columns
+  --     Views, and not auto-updatable ones: each is a join over the PostGIS
+  --     metadata catalogs, so there is no rule for an INSERT, UPDATE or DELETE
+  --     to be routed through. Postgres refuses the statement itself (55000,
+  --     "cannot insert into view") whatever the ACL says. TRUNCATE does not
+  --     apply to a view at all.
+  --
+  --   spatial_ref_sys
+  --     A real table, so the grant is the dangerous one - except that 470 closed
+  --     it behaviourally, because it hit the same ownership wall this file does:
+  --     trigger spatial_ref_sys_block_row (BEFORE INSERT OR UPDATE OR DELETE,
+  --     row) and trigger spatial_ref_sys_block_trunc (BEFORE TRUNCATE,
+  --     statement) both run public.spatial_ref_sys_block_writes(), which raises
+  --     SQLSTATE 42501 for anon and authenticated. The grants stand; the writes
+  --     do not.
+  --
+  -- If a REVOKE is ever run as supabase_admin, these relations simply stop
+  -- appearing and the residue shrinks to nothing. Nothing here needs editing for
+  -- that; the guard only asks that a grant which is present is also inert.
+  v_residue constant text[] := ARRAY['geography_columns','geometry_columns','spatial_ref_sys'];
   r record;
   v_bad text;
+  v_role text;
+  v_priv text;
+  v_trunc boolean;
+  v_privs text[];
 BEGIN
   FOR r IN
-    SELECT c.oid::regclass::text AS rel, c.relkind
+    SELECT c.oid::regclass::text AS rel, c.relname, c.relkind, c.oid,
+           pg_get_userbyid(c.relowner) AS owner,
+           pg_has_role(current_user, c.relowner, 'USAGE') AS can_act
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m','f','p')
   LOOP
+    -- Effective, not listed: an inherited PUBLIC grant has no anon row to read.
+    -- TRUNCATE is resolved in its own statement: asking for it on a view raises
+    -- rather than answering false, and an AND chain inside the IF can be reordered.
+    v_trunc := CASE WHEN r.relkind IN ('r','m','p')
+                    THEN has_table_privilege('anon', r.rel, 'TRUNCATE')
+                    ELSE false END;
     IF has_table_privilege('anon', r.rel, 'INSERT')
        OR has_table_privilege('anon', r.rel, 'UPDATE')
-       OR has_table_privilege('anon', r.rel, 'DELETE') THEN
-      v_bad := coalesce(v_bad || ', ', '') || r.rel;
-    END IF;
-    IF r.relkind IN ('r','m') AND has_table_privilege('anon', r.rel, 'TRUNCATE') THEN
-      v_bad := coalesce(v_bad || ', ', '') || r.rel || ':TRUNCATE';
+       OR has_table_privilege('anon', r.rel, 'DELETE')
+       OR v_trunc THEN
+      IF r.can_act THEN
+        v_bad := coalesce(v_bad || ', ', '') || r.rel;
+      ELSIF NOT (r.relname = ANY (v_residue)) THEN
+        RAISE EXCEPTION '864: % holds a write-class grant for anon that this apply cannot revoke (owner %). Either add it to v_residue with the proof that the grant is inert, or get the owner to revoke it.', r.rel, r.owner;
+      END IF;
     END IF;
   END LOOP;
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '864: anon still holds write-class grants on %', v_bad;
+    RAISE EXCEPTION '864: anon still holds write-class grants on relations this apply owns: %', v_bad;
   END IF;
 
+  -- The residue has to be inert, not just documented. Try each write as anon and
+  -- require the statement to be refused. On spatial_ref_sys the INSERT probe can
+  -- be refused for the wrong reason (the row needs an srid before any trigger
+  -- sees it), so UPDATE and TRUNCATE are the probes that actually reach 470's
+  -- triggers; all four run, and the sentinel below is what makes a wrong answer
+  -- loud rather than silent. The sentinel is what makes this safe:
+  -- if the write is allowed, the subtransaction is unwound by the sentinel raise
+  -- rather than committed, and the apply fails on the spot.
+  v_role := current_setting('role');
+  PERFORM set_config('role', 'anon', true);
   FOR r IN
-    SELECT c.oid::regclass::text AS rel, a.privilege_type AS priv,
-           CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE ro.rolname END AS grantee
+    SELECT c.oid::regclass::text AS rel, c.relname, c.relkind, c.oid,
+           pg_get_userbyid(c.relowner) AS owner,
+           (SELECT a.attname FROM pg_attribute a
+             WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+             ORDER BY a.attnum LIMIT 1) AS col
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
-      CROSS JOIN LATERAL aclexplode(c.relacl) a
-      LEFT JOIN pg_roles ro ON ro.oid = a.grantee
-     WHERE n.nspname = 'public'
-       AND c.relname IN ('geography_columns','geometry_columns','raster_columns',
-                         'raster_overviews','spatial_ref_sys')
-       AND (a.grantee = 0 OR ro.rolname IN ('authenticated','anon'))
-       AND a.privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
+     WHERE n.nspname = 'public' AND c.relname = ANY (v_residue)
   LOOP
-    RAISE EXCEPTION '864: % still holds % on %', r.grantee, r.priv, r.rel;
+    v_privs := CASE WHEN r.relkind IN ('r','m','p')
+                    THEN ARRAY['INSERT','UPDATE','DELETE','TRUNCATE']
+                    ELSE ARRAY['INSERT','UPDATE','DELETE'] END;
+    FOREACH v_priv IN ARRAY v_privs LOOP
+      CONTINUE WHEN r.col IS NULL AND v_priv IN ('UPDATE','DELETE');
+      BEGIN
+        -- No WHERE clause anywhere: a probe that is allowed must not be able to
+        -- touch a row. Every branch below ends in a raise, and a raise inside
+        -- this block unwinds the subtransaction, so nothing it wrote survives.
+        EXECUTE CASE v_priv
+                  WHEN 'INSERT'   THEN format('INSERT INTO %s DEFAULT VALUES', r.rel)
+                  WHEN 'TRUNCATE' THEN format('TRUNCATE %s', r.rel)
+                  WHEN 'UPDATE'   THEN format('UPDATE %s SET %I = %I', r.rel, r.col, r.col)
+                  ELSE                 format('DELETE FROM %s', r.rel)
+                END;
+        RAISE EXCEPTION '864 probe sentinel' USING ERRCODE = 'ZZ001';
+      EXCEPTION
+        WHEN SQLSTATE 'ZZ001' THEN
+          RAISE EXCEPTION '864: anon can write % on % and this file cannot revoke it (owner %). That is the prod task in the PR body, and it has just become urgent.', v_priv, r.rel, r.owner;
+        WHEN OTHERS THEN
+          NULL;  -- refused, which is the point
+      END;
+    END LOOP;
   END LOOP;
+  PERFORM set_config('role', v_role, true);
 END
 $guard$;

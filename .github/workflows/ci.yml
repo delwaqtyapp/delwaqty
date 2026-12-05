@@ -175,7 +175,31 @@ jobs:
         with:
           version: 3.2.0
       - name: Start local database
-        run: supabase db start
+        # --debug is not decoration: without it this step prints the failing
+        # statement and nothing else, so a migration that RAISEs a notice about
+        # what it changed is writing into silence. 667 and 609 both do that and
+        # neither appears in any log we have.
+        run: supabase db start --debug
+      - name: Record grant audit
+        # 864 records every write-class grant it could not revoke, and the owner
+        # that puts it out of reach, in public._864_grants_audit. This step is
+        # where a person reads that after a run. It runs even when the apply
+        # failed, so a red run still says what the last apply managed.
+        if: always()
+        run: |
+          set -euo pipefail
+          uri="postgresql://postgres:postgres@localhost:54322/postgres"
+          {
+            echo "### 864 grant audit"
+            echo ""
+            if [ -n "$(psql "$uri" -At -c "select to_regclass('public._864_grants_audit')" 2>/dev/null)" ]; then
+              echo '```'
+              psql "$uri" -At -F ' | ' -c "select outcome, rel, grantee, privilege, owner from public._864_grants_audit order by outcome, rel, grantee, privilege"
+              echo '```'
+            else
+              echo "- audit table absent: 864 did not reach its snapshot step (the database may not have started)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Install pgTAP and test helpers
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"

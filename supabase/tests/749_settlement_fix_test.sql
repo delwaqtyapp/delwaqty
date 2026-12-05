@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(50);
+SELECT plan(51);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -5251,6 +5251,61 @@ BEGIN
   END IF;
 END $do$;
 $s_selfapprove$, '4ac: a settlement request cannot be decided by the owner of the requesting account, and the owner can still approve it');
+
+SELECT lives_ok($s_c2$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  o_cancel uuid := gen_random_uuid();
+  o_dispute uuid := gen_random_uuid();
+  o_quote uuid := gen_random_uuid();
+  o_paid uuid := gen_random_uuid();
+BEGIN
+-- ══════════ §4c2 — the direct-payment confirm is narrowed to the states that
+--   mean paid, and it stamps confirmed_at. Before the narrowing the WHERE was
+--   `state <> 'confirmed'`, so a cancelled or disputed direct payment was
+--   flipped to confirmed, and the direct_commission_after_payment trigger (533)
+--   charged the merchant commission on it. ══════════
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o_cancel,c,m1,d1,'delivered','pending','cash',100,15,115),
+       (o_dispute,c,m1,d1,'delivered','pending','cash',100,15,115),
+       (o_quote,c,m1,d1,'delivered','pending','cash',100,15,115),
+       (o_paid,c,m1,d1,'delivered','pending','cash',100,15,115);
+INSERT INTO public.order_direct_payments(order_id,merchant_id,method_kind,payee_snapshot,state)
+VALUES (o_cancel,m1,'instapay','749 fixture','cancelled'),
+       (o_dispute,m1,'instapay','749 fixture','disputed'),
+       (o_quote,m1,'instapay','749 fixture','awaiting_quote'),
+       (o_paid,m1,'instapay','749 fixture','paid_marked');
+
+PERFORM public._749_post_remittance_commissions(d1, m1, o_cancel, 100);
+PERFORM public._749_post_remittance_commissions(d1, m1, o_dispute, 100);
+PERFORM public._749_post_remittance_commissions(d1, m1, o_quote, 100);
+PERFORM public._749_post_remittance_commissions(d1, m1, o_paid, 100);
+
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_cancel) <> 'cancelled' THEN
+  RAISE EXCEPTION '§4c2: a cancelled direct payment must not be confirmed by the scan';
+END IF;
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_dispute) <> 'disputed' THEN
+  RAISE EXCEPTION '§4c2: a disputed direct payment must not be confirmed by the scan';
+END IF;
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_quote) <> 'awaiting_quote' THEN
+  RAISE EXCEPTION '§4c2: an awaiting_quote direct payment must not be confirmed by the scan';
+END IF;
+IF (SELECT confirmed_at FROM public.order_direct_payments WHERE order_id=o_cancel) IS NOT NULL THEN
+  RAISE EXCEPTION '§4c2: a cancelled direct payment must keep confirmed_at NULL';
+END IF;
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_paid) <> 'confirmed' THEN
+  RAISE EXCEPTION '§4c2: a paid_marked direct payment must be confirmed by the scan';
+END IF;
+IF (SELECT confirmed_at FROM public.order_direct_payments WHERE order_id=o_paid) IS NULL THEN
+  RAISE EXCEPTION '§4c2: confirming a direct payment must stamp confirmed_at';
+END IF;
+END
+$do$;
+$s_c2$, '749 §4c2 the confirm is narrowed to the states that mean paid and stamps confirmed_at');
 
 SELECT * FROM finish();
 ROLLBACK;

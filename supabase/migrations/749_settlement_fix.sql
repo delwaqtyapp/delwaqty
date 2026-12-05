@@ -1770,10 +1770,20 @@ BEGIN
   -- belongs to delivery, the debit to the scan.
   -- The direct-payments row, when it exists, is only confirmed (state
   -- machine) — it never gates the money (owner model 12:19).
-  IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
-    UPDATE public.order_direct_payments SET state = 'confirmed', updated_at = now()
-     WHERE order_id = p_order AND state <> 'confirmed';
-  END IF;
+  -- The confirm is narrowed to the states that mean a payment is real or in
+  -- flight. Before this, the WHERE was `state <> 'confirmed'`, which also flipped
+  -- cancelled, disputed, closed_unpaid and awaiting_quote rows to confirmed — and
+  -- the direct_commission_after_payment trigger (533) charges the merchant
+  -- commission on every transition into 'confirmed', so a cancelled direct
+  -- payment was billed. confirmed_at was never set either, so a confirmed row
+  -- carried no time. §4c asserts awaiting_payment -> confirmed at the scan and
+  -- that behaviour is kept.
+  UPDATE public.order_direct_payments
+     SET state = 'confirmed',
+         confirmed_at = COALESCE(confirmed_at, now()),
+         updated_at = now()
+   WHERE order_id = p_order
+     AND state IN ('awaiting_payment', 'paid_marked');
   -- Merchant leg: ALWAYS direct, every order (round 26 restructure,
   -- owner clarification 12:19 — zero dependence on the direct-payments
   -- row or on _direct_commission_post's preconditions). _mwallet_post is

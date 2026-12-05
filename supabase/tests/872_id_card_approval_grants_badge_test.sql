@@ -104,6 +104,22 @@ BEGIN
     '872 A4: an admin without VERIFICATION_GRANT', '42501', 'Not authorized');
   PERFORM pg_temp.as_super();
 
+  -- TEMPORARY DIAGNOSTIC, removed before the next report: the badge notice in
+  -- A5 never lands, and both functions in that chain swallow their own errors
+  -- (_notify_user returns, the 496 trigger writes NULL), so the log has never
+  -- carried the reason. Re-raise instead of swallowing, for this run only. The
+  -- whole file rolls back, so the real bodies come back untouched.
+  DECLARE
+    v_def text;
+  BEGIN
+    v_def := pg_get_functiondef('public._notify_user(uuid,text,text,text,text,text,text,uuid,text,text,text,text)'::regprocedure);
+    v_def := replace(v_def, 'EXCEPTION WHEN OTHERS THEN', 'EXCEPTION WHEN OTHERS THEN RAISE;');
+    EXECUTE v_def;
+    v_def := pg_get_functiondef('public.notify_user_account_changes()'::regprocedure);
+    v_def := replace(v_def, 'EXCEPTION WHEN OTHERS THEN', 'EXCEPTION WHEN OTHERS THEN RAISE;');
+    EXECUTE v_def;
+  END;
+
   -- ============ A5. the owner badges a customer with a verified ID row ============
   SELECT count(*) INTO n FROM public.notifications WHERE user_id=c1;
   PERFORM pg_temp.as_uid(o);

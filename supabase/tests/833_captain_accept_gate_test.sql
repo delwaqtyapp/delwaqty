@@ -196,6 +196,24 @@ BEGIN
     '833 D: a clean captain with a remittance still inside the window could not accept a ride, got '||v::text;
   PERFORM set_config('role','none',true);
 
+  -- ── E. the gate itself is not callable by another captain ────────────────
+  -- D above already proves the four callers keep working under the revoke: every
+  -- assertion there runs as the captain through accept_order and
+  -- accept_ride_request after the migration removed the grant. This block proves
+  -- the other direction, that the gate cannot be called directly: du2 asks about
+  -- d3, who is past his window, so a leaked gate would hand him d3's debt and the
+  -- shop it is owed to.
+  PERFORM set_config('request.jwt.claim.sub', du2::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',du2,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  BEGIN
+    v := public._driver_accept_state(d3);
+    RAISE EXCEPTION '833 E: another captain called the gate directly and got %', v::text;
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  PERFORM set_config('role','none',true);
+
   RAISE NOTICE '833: gate answers on all four paths, refuses a late captain, and passes the clean one';
 END $$;
 ROLLBACK;

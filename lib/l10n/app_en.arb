@@ -4616,5 +4616,6 @@
   "driverNotFound": "Captain not found",
   "noPermission": "You do not have permission for this",
   "backgroundStatusInvalid": "Pick a valid background check result",
-  "notRecorded": "Not recorded"
+  "notRecorded": "Not recorded",
+  "rereviewRequired": "Needs re-review"
 }

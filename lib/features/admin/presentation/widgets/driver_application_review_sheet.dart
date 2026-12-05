@@ -52,6 +52,8 @@ String driverApplicationReasonText(AppLocalizations l10n, String? reason) {
       return l10n.driverRequiredDocuments;
     case 'ACTIVE_VEHICLE_REQUIRED':
       return l10n.activeVehicleRequired;
+    case 'PHONE_REQUIRED':
+      return l10n.phoneRequired;
     case 'DRIVER_NOT_FOUND':
       return l10n.driverNotFound;
     case 'FORBIDDEN':
@@ -391,6 +393,7 @@ class _DriverApplicationReviewSheetState
     final driver = _driver();
     final vehicle = _section('vehicle');
     final duplicates = _section('duplicates');
+    final rereview = _section('rereview');
     final phoneDupes = (duplicates['phone'] as List?)?.length ?? 0;
     final idDupes = (duplicates['national_id'] as List?)?.length ?? 0;
     final ready = _view?['ready_to_approve'] == true;
@@ -422,6 +425,18 @@ class _DriverApplicationReviewSheetState
               lines: [
                 if (phoneDupes > 0) l10n.duplicatePhoneMatches,
                 if (idDupes > 0) l10n.duplicateNationalIdMatches,
+              ],
+            ),
+          ],
+          if (rereview['required'] == true) ...[
+            const SizedBox(height: 12),
+            _Banner(
+              color: Colors.orange,
+              icon: Icons.replay_rounded,
+              title: l10n.rereviewRequired,
+              lines: [
+                if ((rereview['reason'] as String? ?? '').isNotEmpty)
+                  rereview['reason'] as String,
               ],
             ),
           ],

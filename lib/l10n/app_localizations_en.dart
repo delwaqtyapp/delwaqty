@@ -12270,4 +12270,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get notRecorded => 'Not recorded';
+
+  @override
+  String get rereviewRequired => 'Needs re-review';
 }

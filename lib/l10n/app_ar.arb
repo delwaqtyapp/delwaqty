@@ -4366,5 +4366,6 @@
   "driverNotFound": "الكابتن مش موجود",
   "noPermission": "مالكش صلاحية تعمل كده",
   "backgroundStatusInvalid": "اختار نتيجة فحص صحيحة",
-  "notRecorded": "غير مسجل"
+  "notRecorded": "غير مسجل",
+  "rereviewRequired": "محتاج مراجعة تانية"
 }

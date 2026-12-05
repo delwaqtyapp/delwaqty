@@ -22727,6 +22727,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not recorded'**
   String get notRecorded;
+
+  /// No description provided for @rereviewRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs re-review'**
+  String get rereviewRequired;
 }
 
 class _AppLocalizationsDelegate

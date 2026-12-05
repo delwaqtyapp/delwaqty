@@ -12134,4 +12134,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get notRecorded => 'غير مسجل';
+
+  @override
+  String get rereviewRequired => 'محتاج مراجعة تانية';
 }

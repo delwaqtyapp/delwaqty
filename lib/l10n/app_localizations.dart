@@ -22733,6 +22733,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Needs re-review'**
   String get rereviewRequired;
+
+  /// No description provided for @expiryRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Set the document expiry before approving'**
+  String get expiryRequired;
+
+  /// No description provided for @plateShared.
+  ///
+  /// In en, this message translates to:
+  /// **'This plate is also on another captain\'s vehicle'**
+  String get plateShared;
+
+  /// No description provided for @documentExpiryMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'No expiry set'**
+  String get documentExpiryMissing;
 }
 
 class _AppLocalizationsDelegate

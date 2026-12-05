@@ -12137,4 +12137,13 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get rereviewRequired => 'محتاج مراجعة تانية';
+
+  @override
+  String get expiryRequired => 'حدّد تاريخ انتهاء المستند قبل الموافقة';
+
+  @override
+  String get plateShared => 'اللوحة دي موجودة كمان على عربية كابتن تاني';
+
+  @override
+  String get documentExpiryMissing => 'مفيش تاريخ انتهاء';
 }

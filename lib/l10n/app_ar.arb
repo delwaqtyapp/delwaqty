@@ -4367,5 +4367,8 @@
   "noPermission": "مالكش صلاحية تعمل كده",
   "backgroundStatusInvalid": "اختار نتيجة فحص صحيحة",
   "notRecorded": "غير مسجل",
-  "rereviewRequired": "محتاج مراجعة تانية"
+  "rereviewRequired": "محتاج مراجعة تانية",
+  "expiryRequired": "حدّد تاريخ انتهاء المستند قبل الموافقة",
+  "plateShared": "اللوحة دي موجودة كمان على عربية كابتن تاني",
+  "documentExpiryMissing": "مفيش تاريخ انتهاء"
 }

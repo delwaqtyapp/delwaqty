@@ -12273,4 +12273,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rereviewRequired => 'Needs re-review';
+
+  @override
+  String get expiryRequired => 'Set the document expiry before approving';
+
+  @override
+  String get plateShared => 'This plate is also on another captain\'s vehicle';
+
+  @override
+  String get documentExpiryMissing => 'No expiry set';
 }

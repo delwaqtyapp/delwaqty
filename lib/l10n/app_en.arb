@@ -4617,5 +4617,8 @@
   "noPermission": "You do not have permission for this",
   "backgroundStatusInvalid": "Pick a valid background check result",
   "notRecorded": "Not recorded",
-  "rereviewRequired": "Needs re-review"
+  "rereviewRequired": "Needs re-review",
+  "expiryRequired": "Set the document expiry before approving",
+  "plateShared": "This plate is also on another captain's vehicle",
+  "documentExpiryMissing": "No expiry set"
 }

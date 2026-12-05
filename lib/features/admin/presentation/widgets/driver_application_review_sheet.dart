@@ -54,6 +54,8 @@ String driverApplicationReasonText(AppLocalizations l10n, String? reason) {
       return l10n.activeVehicleRequired;
     case 'PHONE_REQUIRED':
       return l10n.phoneRequired;
+    case 'EXPIRY_REQUIRED':
+      return l10n.expiryRequired;
     case 'DRIVER_NOT_FOUND':
       return l10n.driverNotFound;
     case 'FORBIDDEN':
@@ -519,6 +521,28 @@ class _DriverApplicationReviewSheetState
             ),
           ],
         ),
+        if ((vehicle['plate_shared_with'] as String? ?? '').isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(
+                Icons.info_outline_rounded,
+                size: 16,
+                color: Colors.orange,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${l10n.plateShared} ${vehicle['plate_shared_with'] as String}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: Colors.orange,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
         if (!matches) ...[
           const SizedBox(height: 8),
           Row(
@@ -695,9 +719,7 @@ class _DriverApplicationReviewSheetState
             title: Text(
               _docTypeLabel(l10n, _asMap(row)['doc_type'] as String?),
             ),
-            subtitle: Text(
-              _docStatusLabel(l10n, _asMap(row)['status'] as String?),
-            ),
+            subtitle: Text(_docSubtitle(l10n, _asMap(row))),
             trailing: (() {
               final path = _asMap(row)['file_url'] as String? ?? '';
               if (path.isEmpty) return null;
@@ -727,6 +749,18 @@ class _DriverApplicationReviewSheetState
       default:
         return type ?? l10n.unknown;
     }
+  }
+
+  /// Status plus the document expiry: an admin confirms expiry through
+  /// admin_set_driver_document_expiry (791), so a document with a date reads as
+  /// confirmed and one without says so instead of staying blank.
+  String _docSubtitle(AppLocalizations l10n, Map<String, dynamic> row) {
+    final status = _docStatusLabel(l10n, row['status'] as String?);
+    final expires = row['expires_at'] as String?;
+    final expiry = (expires == null || expires.isEmpty)
+        ? l10n.documentExpiryMissing
+        : '${l10n.insuranceExpires} ${_date(expires)}';
+    return '$status · $expiry';
   }
 
   String _docStatusLabel(AppLocalizations l10n, String? status) {

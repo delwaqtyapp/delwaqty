@@ -22,7 +22,7 @@ BEGIN
   IF position('_assert_may_appoint' in v_def) = 0 THEN
     RAISE EXCEPTION 'r885a: the live body does not carry the 885 gate, nothing restored';
   END IF;
-  EXECUTE $ddl$CREATE FUNCTION public.create_admin_account(p_user_id uuid, p_supervisor_id uuid DEFAULT NULL::uuid, p_region_id uuid DEFAULT NULL::uuid, p_scope text DEFAULT 'descendants'::text)
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.create_admin_account(p_user_id uuid, p_supervisor_id uuid DEFAULT NULL::uuid, p_region_id uuid DEFAULT NULL::uuid, p_scope text DEFAULT 'descendants'::text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -54,7 +54,7 @@ BEGIN
   IF position('_assert_may_appoint' in v_def) = 0 THEN
     RAISE EXCEPTION 'r885b: the live body does not carry the 885 gate, nothing restored';
   END IF;
-  EXECUTE $ddl$CREATE FUNCTION public.admin_promote_and_configure_member(p_member_id uuid, p_role text, p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.admin_promote_and_configure_member(p_member_id uuid, p_role text, p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -86,7 +86,7 @@ BEGIN
   IF position('_assert_may_appoint' in v_def) = 0 THEN
     RAISE EXCEPTION 'r885c: the live body does not carry the 885 gate, nothing restored';
   END IF;
-  EXECUTE $ddl$CREATE FUNCTION public.admin_assign_region_by_id(p_email text, p_region_id uuid, p_scope text DEFAULT 'descendants'::text)
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.admin_assign_region_by_id(p_email text, p_region_id uuid, p_scope text DEFAULT 'descendants'::text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -118,7 +118,7 @@ BEGIN
   IF position('_assert_may_appoint' in v_def) = 0 THEN
     RAISE EXCEPTION 'r885d: the live body does not carry the 885 gate, nothing restored';
   END IF;
-  EXECUTE $ddl$CREATE FUNCTION public.assign_admin_region(p_admin_id uuid, p_region_id uuid, p_scope text DEFAULT 'descendants'::text)
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.assign_admin_region(p_admin_id uuid, p_region_id uuid, p_scope text DEFAULT 'descendants'::text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -150,7 +150,7 @@ BEGIN
   IF position('_assert_may_appoint' in v_def) = 0 THEN
     RAISE EXCEPTION 'r885e: the live body does not carry the 885 gate, nothing restored';
   END IF;
-  EXECUTE $ddl$CREATE FUNCTION public.assign_admin_region(p_email text, p_region text, p_scope text DEFAULT 'descendants'::text)
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.assign_admin_region(p_email text, p_region text, p_scope text DEFAULT 'descendants'::text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -182,7 +182,7 @@ BEGIN
   IF position('_assert_may_appoint' in v_def) = 0 THEN
     RAISE EXCEPTION 'r885f: the live body does not carry the 885 gate, nothing restored';
   END IF;
-  EXECUTE $ddl$CREATE FUNCTION public.admin_set_user_role(p_user_id uuid, p_role text)
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.admin_set_user_role(p_user_id uuid, p_role text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -214,7 +214,7 @@ BEGIN
   IF position('_assert_may_appoint' in v_def) = 0 THEN
     RAISE EXCEPTION 'r885g: the live body does not carry the 885 gate, nothing restored';
   END IF;
-  EXECUTE $ddl$CREATE FUNCTION public.admin_apply_role_template(p_admin_id uuid, p_role_key text, p_reason text DEFAULT NULL::text)
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.admin_apply_role_template(p_admin_id uuid, p_role_key text, p_reason text DEFAULT NULL::text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER

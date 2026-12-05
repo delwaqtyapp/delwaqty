@@ -46,7 +46,7 @@ BEGIN
      OR to_regprocedure('public.admin_apply_role_template(uuid,text,text)') IS NULL THEN
     RAISE EXCEPTION '885 aborted: a 534 appointing wrapper is missing';
   END IF;
-  IF to_regprocedure('public.has_permission(text,uuid)') IS NULL
+  IF to_regprocedure('public.has_permission(text,uuid,uuid)') IS NULL
      OR to_regprocedure('public._admin_level_uid(uuid)') IS NULL THEN
     RAISE EXCEPTION '885 aborted: the permission gate or the level reader is missing';
   END IF;

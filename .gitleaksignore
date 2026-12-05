@@ -28,3 +28,20 @@ ae5ad9c0d0616952a1c44e6b499ac25dbde1654e:lib/main.dart:gcp-api-key:45
 4ce9cfa8a4267d7345f56fd2f914ba5707f11f92:lib/services/maps/maps_service_impl.dart:gcp-api-key:7
 01009a829d40adc6400cfbe2e0526023142a3ecd:supabase/functions/send-push/index.ts:private-key:32
 a5662999d3d846595483d6ea64cfe7521d19e406:supabase/functions/send-push/index.ts:private-key:32
+# Full-history scan leftovers (dispatch run 47561902147): Firebase/GCP client keys in google-services.json and in compiled web bundles under docs/, and Supabase anon JWTs (role=anon, public by design) in the same bundles. Classified as client-side, not secrets.
+08effbbfdb2706a7d9ed0ea12198d29c81875fe5:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/customer/main.dart.js:gcp-api-key:11309
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/customer/main.dart.js:jwt:193870
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/driver/main.dart.js:gcp-api-key:10527
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/driver/main.dart.js:jwt:163613
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/provider/main.dart.js:gcp-api-key:16031
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/provider/main.dart.js:jwt:203624
+2e51324515f5d9af5c21a3e54eb8f9ce0cf745e2:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+2e51324515f5d9af5c21a3e54eb8f9ce0cf745e2:docs/bf997193ca2a9693732a/main.dart.js:jwt:196854
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:18
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:37
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:56
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:75
+4999ec261ad896d3f181276078cb587daf9d9220:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+87b4f7bc81c15ffd6ac82b5acf595a07447d733f:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+9baf6a3cf8604cd6d4b6ddcf8bd5b37bd5ea48a1:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172

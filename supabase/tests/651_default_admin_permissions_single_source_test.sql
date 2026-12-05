@@ -83,16 +83,18 @@ BEGIN
   IF ((j->'owner_only') ? 'FINANCIAL_VIEW') OR ((j->'owner_only') ? 'ORDER_VIEW') THEN
     RAISE EXCEPTION '651 C: owner_only still holds a finance or delegable code';
   END IF;
-  IF (SELECT array_agg(c ORDER BY c) FROM jsonb_array_elements_text(j->'appointment_only') c)
+  IF (SELECT array_agg(x ORDER BY x) FROM jsonb_array_elements_text(j->'appointment_only') x)
      IS DISTINCT FROM ARRAY['FINANCIAL_COLLECT','FINANCIAL_SETTLEMENT_APPROVE',
                             'FINANCIAL_TOPUP_APPROVE','FINANCIAL_VIEW',
                             'FINANCIAL_WALLET_MANAGE'] THEN
     RAISE EXCEPTION '651 C: appointment_only must be exactly the five finance codes, got %',
       j->'appointment_only';
   END IF;
+  -- The subquery alias is x, not c: c is this block's text variable, and a
+  -- bare c in the WHERE would be an ambiguous reference at compile time.
   IF EXISTS (
-    SELECT 1 FROM jsonb_array_elements_text(j->'owner_only') c
-     WHERE (j->'appointment_only') ? c
+    SELECT 1 FROM jsonb_array_elements_text(j->'owner_only') x
+     WHERE (j->'appointment_only') ? x
   ) THEN
     RAISE EXCEPTION '651 C: a code is in both owner_only and appointment_only';
   END IF;
@@ -108,11 +110,11 @@ BEGIN
     RAISE EXCEPTION '651 C: the buckets hold more codes than the vocabulary';
   END IF;
   IF EXISTS (
-    SELECT 1 FROM jsonb_array_elements_text(j->'owner_only') c
-     WHERE NOT ((j->'all') ? c)
+    SELECT 1 FROM jsonb_array_elements_text(j->'owner_only') x
+     WHERE NOT ((j->'all') ? x)
     UNION ALL
-    SELECT 1 FROM jsonb_array_elements_text(j->'appointment_only') c
-     WHERE NOT ((j->'all') ? c)
+    SELECT 1 FROM jsonb_array_elements_text(j->'appointment_only') x
+     WHERE NOT ((j->'all') ? x)
   ) THEN
     RAISE EXCEPTION '651 C: a bucket holds a code outside the vocabulary';
   END IF;

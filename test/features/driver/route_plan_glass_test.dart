@@ -188,6 +188,11 @@ void main() {
     await shot(tester, 'route_stale_light_s2');
   });
 
+  testWidgets('stale run, light, scale 1', (tester) async {
+    await pumpRoute(tester, scale: 1, dark: false, overrides: [stale]);
+    await shot(tester, 'route_stale_light_s1');
+  });
+
   testWidgets('stale run, dark, scale 2', (tester) async {
     await pumpRoute(tester, scale: 2, dark: true, overrides: [stale]);
     await shot(tester, 'route_stale_dark_s2');
@@ -202,13 +207,21 @@ void main() {
     await shot(tester, 'route_offline_light_s2');
     // The retry is present and tappable at this scale. Tapped after the shot
     // so the screenshot shows the state, not the reload it triggers.
-    final retry = find.widgetWithText(FilledButton, 'حاول تاني');
+    final retry = find.ancestor(
+      of: find.text('حاول تاني'),
+      matching: find.byType(InkWell),
+    );
     expect(retry, findsOneWidget);
     // Every tap target stays at least 48dp even at scale 2.
     expect(tester.getSize(retry).height, greaterThanOrEqualTo(47.5));
     await tester.tap(retry);
     await tester.pump();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('offline with nothing cached, light, scale 1', (tester) async {
+    await pumpRoute(tester, scale: 1, dark: false, overrides: [offlineEmpty]);
+    await shot(tester, 'route_offline_light_s1');
   });
 
   testWidgets('offline with nothing cached, dark, scale 2', (tester) async {
@@ -225,6 +238,16 @@ void main() {
     await pumpRoute(tester, scale: 1, dark: false, overrides: [unlocated]);
     expect(find.text('بدون موقع'), findsWidgets);
     await shot(tester, 'route_nolocation_light_s1');
+  });
+
+  testWidgets('stop with no location, light, scale 2', (tester) async {
+    await pumpRoute(tester, scale: 2, dark: false, overrides: [unlocated]);
+    await shot(tester, 'route_nolocation_light_s2');
+  });
+
+  testWidgets('stop with no location, dark, scale 2', (tester) async {
+    await pumpRoute(tester, scale: 2, dark: true, overrides: [unlocated]);
+    await shot(tester, 'route_nolocation_dark_s2');
   });
 
   testWidgets('normal, dark, scale 1', (tester) async {

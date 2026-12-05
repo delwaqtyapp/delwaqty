@@ -311,7 +311,6 @@ class _RouteBodyState extends ConsumerState<_RouteBody> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final deliveriesAsync = ref.watch(
       captainActiveDeliveriesProvider(widget.driverId),
     );
@@ -389,33 +388,19 @@ class _RouteBodyState extends ConsumerState<_RouteBody> {
           ),
           if (next != null) ...[
             const SizedBox(height: AppSpacing.d16),
-            _FinishStopButton(
+            _GradientActionButton(
               label: l10n.routeFinishStop,
+              icon: Icons.flag_rounded,
               onPressed: () => _openStop(next),
             ),
-            const SizedBox(height: AppSpacing.d8),
-            // The hint sits on the wash, not on glass: gray on that lilac
-            // measured about 2.7:1, so it gets its own surface like the rest.
-            Align(
-              child: GlassCard(
-                borderRadius: AppSpacing.d24,
-                blurAmount: 12,
-                boxShadow: const [],
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.d12,
-                  vertical: AppSpacing.d8,
-                ),
-                backgroundColor: isDark
-                    ? AppColors.surfaceDark.withValues(alpha: 0.78)
-                    : Colors.white.withValues(alpha: 0.84),
-                child: Text(
-                  l10n.routeFinishHint,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-              ),
+            const SizedBox(height: AppSpacing.d4),
+            // Plain text, no surface: a card under the button read as a
+            // second control. Contrast comes from the darkest on-surface
+            // colour instead, because the wash here is a saturated purple.
+            Text(
+              l10n.routeFinishHint,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.onSurface),
             ),
           ],
           const SizedBox(height: AppSpacing.d24),
@@ -609,30 +594,21 @@ class _OfflineNoRun extends StatelessWidget {
             icon: Icons.cloud_off_rounded,
             message: l10n.routeOfflineEmpty,
             footer: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // minHeight keeps the 48dp tap target while letting the
-                // button grow with the text scale instead of clipping the
-                // label.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: AppSpacing.d48,
-                    minWidth: AppSpacing.d96,
-                  ),
-                  child: FilledButton.tonalIcon(
-                    onPressed: onRefresh,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(AppSpacing.d96, AppSpacing.d48),
-                    ),
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: Text(l10n.errorRetryCta),
-                  ),
+                // The same filled button as "finish stop", not a tonal one:
+                // the tonal fill was as light as the card and read as a link.
+                _GradientActionButton(
+                  label: l10n.errorRetryCta,
+                  icon: Icons.refresh_rounded,
+                  onPressed: onRefresh,
                 ),
                 const SizedBox(height: AppSpacing.d8),
                 Text(
                   l10n.routeOfflineEmptyHint,
+                  textAlign: TextAlign.start,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: theme.colorScheme.onSurface,
                   ),
                 ),
               ],
@@ -644,52 +620,66 @@ class _OfflineNoRun extends StatelessWidget {
   }
 }
 
-/// The one primary action: a purple gradient with the brand glow, so it reads
-/// as the same button as the rest of the app.
-class _FinishStopButton extends StatelessWidget {
-  const _FinishStopButton({required this.label, required this.onPressed});
+/// The filled action in the app's own clothes: brand gradient, white text,
+/// the brand glow. Used by the finish button and by the offline retry, so a
+/// retry never reads as a purple link next to a real button.
+class _GradientActionButton extends StatelessWidget {
+  const _GradientActionButton({
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+  });
 
   final String label;
+  final IconData icon;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final radius = BorderRadius.circular(AppSpacing.radiusXl);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [AppColors.brandGradientStart, AppColors.brandGradientEnd],
-        ),
-        borderRadius: radius,
-        boxShadow: AppElevation.shadowGlow,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: radius,
-        child: InkWell(
+    return ConstrainedBox(
+      // 48dp floor keeps the tap target, and the button grows with the text
+      // scale from there instead of clipping its label.
+      constraints: const BoxConstraints(minHeight: AppSpacing.d48),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [AppColors.brandGradientStart, AppColors.brandGradientEnd],
+          ),
           borderRadius: radius,
-          onTap: onPressed,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.d16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.flag_rounded, color: Colors.white),
-                const SizedBox(width: AppSpacing.d8),
-                Flexible(
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
+          boxShadow: AppElevation.shadowGlow,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onPressed,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: AppSpacing.d16,
+                horizontal: AppSpacing.d16,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, color: Colors.white),
+                  const SizedBox(width: AppSpacing.d8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1343,10 +1333,11 @@ class _UnlocatedStopTile extends StatelessWidget {
                       ),
                       if (stop.address.trim().isNotEmpty) ...[
                         const SizedBox(height: AppSpacing.d4),
+                        // This card exists for the instruction, so the line
+                        // wraps as far as it needs: at scale 2 two lines cut
+                        // "call the customer" off the end.
                         Text(
                           stop.address,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),

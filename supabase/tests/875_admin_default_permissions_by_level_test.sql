@@ -120,6 +120,8 @@ SELECT ok(NOT EXISTS (
 SELECT ok(NOT ((public.get_admin_permissions('00000000-0000-4000-8000-0000000000b1')
                 -> 'effective') ? 'ADMIN_ASSIGN'),
           '875 village: get_admin_permissions reports no appointing code');
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000b1');
+
 SELECT is(public.get_permission_matrix() -> 'defaults',
           '["ORDER_VIEW"]'::jsonb,
           '875 village: the matrix shows him the defaults he actually has');

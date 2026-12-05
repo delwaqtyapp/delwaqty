@@ -33,6 +33,11 @@
 -- Read access is untouched: anon keeps whatever SELECT it had, and nothing
 -- here grants anything to anyone.
 --
+-- Every revocation is logged: the apply names the privilege, the relation and
+-- the role it was taken from. A revoke sweep that runs silently is a sweep
+-- nobody can audit, and a grant an anon flow genuinely needed surfaces as an
+-- empty list rather than an error, so the log is the only check there is.
+--
 -- No top-level BEGIN/COMMIT (migration_txn_lint); the applier wraps this file.
 
 -- ─── 1. anon: no write-class privilege on any relation in public ──────────
@@ -54,6 +59,7 @@ BEGIN
        AND c.relkind IN ('r','v','m','f','p')
        AND ro.rolname = 'anon'
        AND a.privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
+    RAISE NOTICE '864: revoking % on % from anon', r.priv, r.rel;
   LOOP
     EXECUTE format('REVOKE %s ON %s FROM anon', r.priv, r.rel);
   END LOOP;
@@ -80,6 +86,7 @@ BEGIN
                          'raster_overviews','spatial_ref_sys')
        AND (a.grantee = 0 OR ro.rolname = 'authenticated')
        AND a.privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
+    RAISE NOTICE '864: revoking % on % from %', r.priv, r.rel, r.grantee;
   LOOP
     EXECUTE format('REVOKE %s ON %s FROM %s', r.priv, r.rel, r.grantee);
   END LOOP;

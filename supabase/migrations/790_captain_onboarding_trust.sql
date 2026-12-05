@@ -7,9 +7,16 @@
 --   3. Duplicate guard on phone and national ID, plus a plate and
 --      registration photo view for the admin. The unique indexes come in a
 --      later migration, once the owner has cleared the existing duplicates.
---   4. Existing verified captains without an ID on file get 30 days, one
---      Arabic notice, then stop receiving new offers (accepts_deliveries
---      false). Account and balance stay. Approval of the ID restores offers.
+--   4. Existing verified captains missing ANY of the three documents (licence,
+--      registration, ID) get 30 days and one Arabic notice that names exactly
+--      what is missing, then stop receiving new offers (accepts_deliveries
+--      false). Account and balance stay. Uploading the documents and admin
+--      approval restore offers. The columns keep their identity_* names.
+--      One definition of "missing": driver_missing_documents_790.
+--   5. Onboarding does not collect the ID (complete_driver_onboarding still
+--      uses the two-document driver_application_documents_ready) while
+--      approval requires it. That gap is deliberate: the ID is uploaded on the
+--      documents page and checked at approval.
 -- Bodies re-emitted here and where they came from:
 --   review_driver_application  <- 394_driver_review_member_approval.sql (newest on master)
 --   driver_application_documents_ready is NOT changed (000_baseline.sql); it
@@ -314,6 +321,17 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION public.driver_missing_documents_790(uuid) FROM PUBLIC, anon, authenticated;
 
+CREATE OR REPLACE FUNCTION public._driver_missing_docs_ar_790(p_missing text[])
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+ SELECT array_to_string(ARRAY(SELECT CASE t WHEN 'driving_license' THEN 'رخصة القيادة'
+     WHEN 'vehicle_registration' THEN 'رخصة المركبة' ELSE 'صورة البطاقة الشخصية' END
+   FROM unnest(p_missing) WITH ORDINALITY u(t,i) ORDER BY i), ' و');
+$function$;
+
 -- Verified captains who do not hold all three documents, so none of them is
 -- treated as passing the three-document rule just because he passed the old
 -- two-document one. Read only. Admin with DRIVER_VERIFY in the captain's region.
@@ -422,12 +440,18 @@ BEGIN
   END IF;
   UPDATE public.driver_documents SET status='verified',reviewed_at=now(),rejection_reason=NULL
    WHERE driver_id=p_driver_id AND doc_type='identity' AND status='pending';
-  UPDATE public.drivers SET national_id_number=n, identity_grace_until=NULL,
-    accepts_deliveries=CASE WHEN identity_suspended_at IS NOT NULL THEN true ELSE accepts_deliveries END,
-    identity_suspended_at=NULL, updated_at=now()
+  -- The grace and the suspension end only when no document is missing any more.
+  UPDATE public.drivers SET national_id_number=n,
+    identity_grace_until=CASE WHEN cardinality(public.driver_missing_documents_790(p_driver_id))=0 THEN NULL ELSE identity_grace_until END,
+    accepts_deliveries=CASE WHEN identity_suspended_at IS NOT NULL AND cardinality(public.driver_missing_documents_790(p_driver_id))=0 THEN true ELSE accepts_deliveries END,
+    identity_suspended_at=CASE WHEN cardinality(public.driver_missing_documents_790(p_driver_id))=0 THEN NULL ELSE identity_suspended_at END,
+    updated_at=now()
    WHERE id=p_driver_id;
   INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push)
-  VALUES(d.user_id,'تم قبول صورة البطاقة','تمت مراجعة بطاقتك وقبولها. الطلبات الجديدة شغالة معاك.',
+  VALUES(d.user_id,'تم قبول صورة البطاقة',
+   CASE WHEN cardinality(public.driver_missing_documents_790(p_driver_id))=0
+        THEN 'تمت مراجعة بطاقتك وقبولها. الطلبات الجديدة شغالة معاك.'
+        ELSE 'تمت مراجعة بطاقتك وقبولها. لسه ناقص في حسابك: '||public._driver_missing_docs_ar_790(public.driver_missing_documents_790(p_driver_id))||'.' END,
    'verification',jsonb_build_object('driver_id',p_driver_id,'identity_approved',true),'/driver/documents',true);
  ELSE
   IF btrim(coalesce(p_reason,''))='' THEN RETURN jsonb_build_object('success',false,'reason','REASON_REQUIRED'); END IF;
@@ -620,13 +644,13 @@ DECLARE r record; n integer := 0;
 BEGIN
  FOR r IN SELECT id,user_id FROM public.drivers
    WHERE is_verified AND identity_grace_until IS NOT NULL AND identity_grace_until < now()
-     AND identity_suspended_at IS NULL AND NOT public._driver_identity_on_file(id)
+     AND identity_suspended_at IS NULL AND cardinality(public.driver_missing_documents_790(id))>0
    FOR UPDATE
  LOOP
   UPDATE public.drivers SET identity_suspended_at=now(), accepts_deliveries=false, updated_at=now() WHERE id=r.id;
   INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push,idempotency_key)
-  SELECT r.user_id,'الطلبات الجديدة وقفت لحد ما ترفع البطاقة',
-   'انتهت مهلة رفع صورة البطاقة. حسابك ورصيدك زي ما هم. ارفع صورة البطاقة من صفحة المستندات، ولما الإدارة تقبلها الطلبات ترجع علطول.',
+  SELECT r.user_id,'الطلبات الجديدة وقفت لحد ما ترفع المستندات',
+   'انتهت مهلة رفع المستندات الناقصة ('||public._driver_missing_docs_ar_790(public.driver_missing_documents_790(r.id))||'). حسابك ورصيدك زي ما هم. ارفعها من صفحة المستندات، ولما الإدارة تقبلها الطلبات ترجع علطول.',
    'verification',jsonb_build_object('driver_id',r.id,'identity_suspended',true),'/driver/documents',true,'driver_identity_suspended_790:'||r.id
   WHERE NOT EXISTS(SELECT 1 FROM public.notifications WHERE idempotency_key='driver_identity_suspended_790:'||r.id);
   n := n+1;
@@ -646,12 +670,12 @@ BEGIN
   PERFORM public._driver_adopt_work_request_id(r.id);
  END LOOP;
  FOR r IN SELECT id,user_id FROM public.drivers
-   WHERE is_verified AND identity_grace_until IS NULL AND NOT public._driver_identity_on_file(id)
+   WHERE is_verified AND identity_grace_until IS NULL AND cardinality(public.driver_missing_documents_790(id))>0
  LOOP
   UPDATE public.drivers SET identity_grace_until=now()+interval '30 days' WHERE id=r.id;
   INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push,idempotency_key)
-  SELECT r.user_id,'مطلوب: صورة بطاقتك الشخصية',
-   'لازم ترفع صورة البطاقة الشخصية من صفحة المستندات في تطبيق الكابتن خلال 30 يوم من النهارده (لحد '||to_char((now()+interval '30 days') AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD')||'). بعد المهلة الطلبات الجديدة بتقف لحد ما البطاقة تتقبل، وحسابك ورصيدك بيفضلوا زي ما هم.',
+  SELECT r.user_id,'مطلوب: مستندات ناقصة في حسابك',
+   'ناقص في حسابك: '||public._driver_missing_docs_ar_790(public.driver_missing_documents_790(r.id))||'. لازم ترفعهم من صفحة المستندات في تطبيق الكابتن خلال 30 يوم من النهارده (لحد '||to_char((now()+interval '30 days') AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD')||'). بعد المهلة الطلبات الجديدة بتقف لحد ما المستندات تتقبل، وحسابك ورصيدك بيفضلوا زي ما هم.',
    'verification',jsonb_build_object('driver_id',r.id,'identity_grace',true),'/driver/documents',true,'driver_identity_grace_790:'||r.id
   WHERE NOT EXISTS(SELECT 1 FROM public.notifications WHERE idempotency_key='driver_identity_grace_790:'||r.id);
  END LOOP;

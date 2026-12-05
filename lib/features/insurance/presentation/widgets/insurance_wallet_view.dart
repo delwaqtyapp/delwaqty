@@ -57,7 +57,7 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
   List<Map<String, dynamic>> _accounts = const [];
   bool _amountSeeded = false;
 
-  AutoDisposeFutureProvider<InsuranceOverview> get _provider => widget.captain
+  FutureProvider<InsuranceOverview> get _provider => widget.captain
       ? driverInsuranceOverviewProvider
       : merchantInsuranceOverviewProvider;
 

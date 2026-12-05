@@ -97,6 +97,26 @@ sprint N: <description>
 
 8. **Merge** after approval
 
+## Reading an object's current behaviour
+
+For any object's current behaviour, read the **highest-numbered migration that
+touches it**. Not the first one that looks canonical, and never `000_baseline`.
+
+The baseline is not master. Three reviews got this wrong in one night: one read
+221 for `create_order` when 623 is live, one restated the baseline's
+`driver_documents_*` storage policies when 405 had already replaced their bare
+`is_admin()` bypass with a region and permission gate, and one trusted a header
+that claimed an idempotency the file did not have. In the storage case the
+policies kept their names and only the predicate widened, so nothing failed and
+every active admin got read and delete on drivers' identity papers.
+
+Two commands answer it:
+
+```bash
+git grep -n "driver_documents" -- supabase/migrations | tail -5   # highest number wins
+git log -1 --format='%h %s' -- supabase/migrations/405_storage_region_scope_hardening.sql
+```
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules

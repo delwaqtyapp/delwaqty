@@ -1,3 +1,11 @@
+-- PIN RULE: every md5 pin that names the body this migration INSTALLS must
+-- be computed from a clean apply of the migration (md5 of pg_proc.prosrc, or
+-- of the text between the function's dollar-quote tags in the migration),
+-- never copied from the pre-migration body and never carried over after the
+-- migration text changes. Renumbering edits comments inside the body and
+-- changes its hash: recompute the pin whenever the migration file changes.
+-- Only the pre-image pin comes from the old (live) body.
+
 -- Rollback for 762: request_withdrawal goes back to the pinned live
 -- pre-image (423 body, 4 args) and withdrawal_requests loses the
 -- payment_details column.

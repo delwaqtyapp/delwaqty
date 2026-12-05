@@ -19,10 +19,11 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email)
     SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[o,cu]) x;
-  INSERT INTO public.users(id,email,role,full_name)
-    SELECT o, o::text||'@example.invalid', 'owner', '826 owner'
-    UNION ALL
-    SELECT cu, cu::text||'@example.invalid', 'customer', '826 customer';
+  -- The signup trigger already created both public.users rows from the auth
+  -- insert above; the fixture uses those rows rather than inserting a second
+  -- copy of them, and only sets the role the approval path checks.
+  UPDATE public.users SET role = 'owner', full_name = '826 owner' WHERE id = o;
+  UPDATE public.users SET full_name = '826 customer' WHERE id = cu;
   INSERT INTO public.topup_requests(id, account_id, amount, currency, payment_method, status)
     VALUES (tr, cu, 100, 'EGP', 'bank_transfer', 'pending');
 

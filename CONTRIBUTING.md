@@ -44,9 +44,20 @@ sprint N: <description>
    behind. A plain fetch that says "Already up to date" is not evidence of
    anything. Check the base against the API before you build on it:
    ```bash
-   HEAD_SHA=$(curl -s https://api.github.com/repos/delwaqtyapp/delwaqty/branches/master | jq -r .commit.sha)
-   git merge-base --is-ancestor "$HEAD_SHA" HEAD || { echo "branch cut from a stale master"; exit 1; }
+   HEAD_SHA=$(curl -s https://api.github.com/repos/delwaqtyapp/delwaqty/branches/master | jq -r '.commit.sha // empty')
+   if [ -z "$HEAD_SHA" ]; then
+     echo "could not read master's head from the API (rate limited, or offline): check the base by hand before building on it" >&2
+   else
+     git merge-base --is-ancestor "$HEAD_SHA" HEAD ||
+       ( echo "branch cut from a stale master: $HEAD_SHA is not an ancestor of HEAD" >&2; exit 1 )
+   fi
    ```
+
+   The `if` is not decoration: a rate-limited or failed lookup returns nothing,
+   and an empty answer has to read as "could not check", never as "your branch
+   is stale". The `( ... exit 1 )` is a subshell on purpose: it returns non-zero
+   to whatever called it without closing an interactive shell, because a rule
+   that kills someone's terminal is a rule they work around.
 
    This is not hypothetical: two branches were cut from a `master` ref frozen at
    `606f3bde`, their test registrations were written as `psql` flags instead of

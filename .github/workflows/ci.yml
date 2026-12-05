@@ -223,6 +223,7 @@ jobs:
             supabase/tests/532_direct_client_reads_test.sql
             supabase/tests/admin_lockdown_534_regression.sql
             supabase/tests/work_request_inbox_555_regression.sql
+            supabase/tests/874_work_request_region_fail_closed_test.sql
             supabase/tests/user_roles_554_regression.sql
             supabase/tests/589_cashier_money_owner_only_and_rides_admin_select_test.sql
             supabase/tests/587_sweep_grants_and_review_view_test.sql

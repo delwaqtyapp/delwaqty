@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(45);
+SELECT plan(46);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -4717,6 +4717,114 @@ BEGIN
   PERFORM set_config('role','none', true);
 END $do$;
 $s_gate$, '4x: the six money RPCs need FINANCIAL_SETTLEMENT_APPROVE - no grant is FORBIDDEN, the same admin with the grant reaches the body');
+
+-- §4z (749 review fix, security): the money gate consults the grant's REGION.
+-- Before this fix the six RPCs called
+-- has_permission('FINANCIAL_SETTLEMENT_APPROVE') with ONE argument, which is
+-- the p_region_id DEFAULT NULL overload; 648 treats a NULL region as "any grant
+-- row counts", so a grant scoped to another governorate approved this region's
+-- money. Four controls: an out-of-region row is refused; a grant scoped
+-- elsewhere is refused even inside the admin's own assignment; the same grant
+-- moved to the row's region lets the call through (so the gate is not a blanket
+-- deny); and a row whose region cannot be resolved refuses loudly instead of
+-- falling back to a NULL region.
+SELECT lives_ok($s_region$
+DO $do$
+DECLARE
+  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
+  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  rg_cairo uuid := (SELECT v FROM _749_fx WHERE k = 'rg_cairo');
+  rg_alex uuid := (SELECT v FROM _749_fx WHERE k = 'rg_alex');
+  o uuid;
+  o_cairo uuid;
+  ad3 uuid := gen_random_uuid();
+  v jsonb;
+  v_refused boolean;
+BEGIN
+  UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
+  INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m1, 500), (m2, 500)
+    ON CONFLICT (merchant_id) DO UPDATE SET balance = 500;
+
+  -- (a) ad is assigned Cairo only: an Alexandria merchant's order is out of scope
+  o := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,total_amount)
+  VALUES (o,c,m2,d2,'delivered','paid','cash',100,15,115);
+  PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v_refused := false;
+  BEGIN
+    v := public.admin_settle_customer_refund_from_merchant_insurance(o,100,'749 fixture: out-of-region refund');
+    IF v->>'code' = 'FORBIDDEN' THEN v_refused := true; END IF;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_refused := true; ELSE RAISE; END IF;
+  END;
+  PERFORM set_config('role','none',true);
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4z: an admin assigned to Cairo settled an Alexandria merchant''s refund (returned %)', v::text;
+  END IF;
+  IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m2) <> 500 THEN
+    RAISE EXCEPTION '§4z: the refused out-of-region refund must not debit the merchant insurance';
+  END IF;
+
+  -- (b) a grant scoped to Alexandria does not count for a Cairo row
+  INSERT INTO auth.users(id,email) VALUES (ad3, ad3::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (ad3, ad3::text||'@example.invalid','749 fixture','customer') ON CONFLICT(id) DO NOTHING;
+  UPDATE public.users SET role='admin' WHERE id=ad3;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad3, ow, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad3, rg_cairo, 'descendants');
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+  VALUES (ad3, 'FINANCIAL_SETTLEMENT_APPROVE', rg_alex, ow);
+  o_cairo := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,total_amount)
+  VALUES (o_cairo,c,m1,d1,'delivered','paid','cash',100,15,115);
+  PERFORM set_config('request.jwt.claim.sub',ad3::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v_refused := false;
+  BEGIN
+    v := public.admin_settle_customer_refund_from_merchant_insurance(o_cairo,100,'749 fixture: grant scoped to another region');
+    IF v->>'code' = 'FORBIDDEN' THEN v_refused := true; END IF;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_refused := true; ELSE RAISE; END IF;
+  END;
+  PERFORM set_config('role','none',true);
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4z: a grant scoped to Alexandria approved a Cairo refund (returned %)', v::text;
+  END IF;
+
+  -- (c) the same grant moved to the row's region lets the call through
+  UPDATE public.admin_permission_grants SET region_id = rg_cairo
+   WHERE admin_id = ad3 AND permission = 'FINANCIAL_SETTLEMENT_APPROVE';
+  PERFORM set_config('request.jwt.claim.sub',ad3::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refund_from_merchant_insurance(o_cairo,100,'749 fixture: grant scoped to the row''s region');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' OR (v->>'refunded')::numeric <> 100 THEN
+    RAISE EXCEPTION '§4z: a grant scoped to the row''s own region must reach the body, got %', v::text;
+  END IF;
+
+  -- (d) an unresolvable region refuses loudly, never as a NULL region
+  PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v_refused := false;
+  BEGIN
+    v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: unknown order');
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%REGION_UNRESOLVED%' THEN v_refused := true; ELSE RAISE; END IF;
+  END;
+  PERFORM set_config('role','none',true);
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4z: a row whose region cannot be resolved must refuse with REGION_UNRESOLVED, got %', v::text;
+  END IF;
+END $do$;
+$s_region$, '4z: the money gate consults the grant''s region - an out-of-region row and an elsewhere-scoped grant are refused, the right region passes, an unresolvable region refuses loudly');
 
 SELECT * FROM finish();
 ROLLBACK;

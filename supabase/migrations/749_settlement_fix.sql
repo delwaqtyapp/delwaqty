@@ -270,6 +270,100 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION public._driver_region(uuid) FROM PUBLIC, anon, authenticated;
 
+-- ── Region resolvers for the money gates (749 review fix, security) ────────
+-- Every money gate below used to call
+--   has_permission('FINANCIAL_SETTLEMENT_APPROVE')
+-- with ONE argument. That resolves to the p_region_id DEFAULT NULL overload,
+-- and 648's grant check treats a NULL region as "any grant row counts", so a
+-- grant scoped to another governorate approved this region's money. The gate
+-- now passes the region of the ACCOUNT THE MONEY LEAVES (the debit side):
+--   * captain-side settlement  -> the captain's region (_driver_region)
+--   * merchant-side settlement -> the merchant's region (_merchant_region)
+--   * settlement request       -> the requesting account's region
+-- Each resolver returns NULL when the region cannot be resolved (no row, no
+-- owner user, users.region_id NULL). The caller REFUSES on NULL rather than
+-- passing NULL on to has_permission, which would put us back in the hole.
+-- plpgsql, not sql: three of these read tables this migration creates further
+-- down the file, and a sql body is resolved at CREATE time.
+CREATE OR REPLACE FUNCTION public._749_obligation_region(p_obligation_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT COALESCE(public._driver_region(ob.driver_id), public._merchant_region(ob.merchant_id))
+    INTO v FROM public.driver_obligations ob WHERE ob.id = p_obligation_id;
+  RETURN v;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_obligation_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_order_debit_region(p_order_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT COALESCE(public._driver_region(o.driver_id), public._merchant_region(o.merchant_id))
+    INTO v FROM public.orders o WHERE o.id = p_order_id;
+  RETURN v;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_order_debit_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_order_merchant_region(p_order_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT public._merchant_region(o.merchant_id)
+    INTO v FROM public.orders o WHERE o.id = p_order_id;
+  RETURN v;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_order_merchant_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_driver_withdrawal_region(p_withdrawal_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT public._driver_region(w.driver_id)
+    INTO v FROM public.driver_insurance_withdrawals w WHERE w.id = p_withdrawal_id;
+  RETURN v;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_driver_withdrawal_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_merchant_withdrawal_region(p_withdrawal_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT public._merchant_region(w.merchant_id)
+    INTO v FROM public.merchant_insurance_withdrawals w WHERE w.id = p_withdrawal_id;
+  RETURN v;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_merchant_withdrawal_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_settlement_request_region(p_request_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT CASE WHEN sr.requester_type = 'driver' THEN public._driver_region(sr.requester_id)
+              ELSE public._merchant_region(sr.requester_id) END
+    INTO v FROM public.settlement_requests sr WHERE sr.id = p_request_id;
+  RETURN v;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_settlement_request_region(uuid) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public._order_goods_value(p_order_id uuid)
  RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -1398,7 +1492,13 @@ BEGIN
   -- permission, inside the admin's own region. The owner passes both checks:
   -- _is_country_admin_uid includes him and has_permission returns true for him.
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
-  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): the grant must cover the region of the ACCOUNT
+  -- THE MONEY LEAVES (the captain's), not a NULL region that accepts any grant
+  -- row. An unresolvable region refuses loudly; it never falls back to NULL.
+  IF public._749_driver_withdrawal_region(p_withdrawal_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the withdrawal''s captain region cannot be resolved';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_driver_withdrawal_region(p_withdrawal_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   SELECT * INTO w FROM public.driver_insurance_withdrawals WHERE id = p_withdrawal_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF w.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
@@ -1923,7 +2023,12 @@ BEGIN
   -- permission, inside the admin's own region. The owner passes both checks:
   -- _is_country_admin_uid includes him and has_permission returns true for him.
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
-  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): region-scoped grant, from the obligation's
+  -- captain (the insurance account debited), merchant as fallback.
+  IF public._749_obligation_region(p_obligation_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the obligation''s captain or merchant region cannot be resolved';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_obligation_region(p_obligation_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
@@ -2072,7 +2177,12 @@ BEGIN
   -- permission, inside the admin's own region. The owner passes both checks:
   -- _is_country_admin_uid includes him and has_permission returns true for him.
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
-  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): region-scoped grant, from the requesting
+  -- account (the account the money leaves).
+  IF public._749_settlement_request_region(p_request_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the requesting account''s region cannot be resolved';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_settlement_request_region(p_request_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF p_decision NOT IN ('approved', 'postponed') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_DECISION'); END IF;
   SELECT * INTO r FROM public.settlement_requests WHERE id = p_request_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
@@ -2360,7 +2470,12 @@ BEGIN
   -- permission, inside the admin's own region. The owner passes both checks:
   -- _is_country_admin_uid includes him and has_permission returns true for him.
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
-  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): region-scoped grant, from the merchant account
+  -- the money leaves.
+  IF public._749_merchant_withdrawal_region(p_withdrawal_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the withdrawal''s merchant region cannot be resolved';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_merchant_withdrawal_region(p_withdrawal_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   SELECT * INTO w FROM public.merchant_insurance_withdrawals WHERE id = p_withdrawal_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF w.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
@@ -2422,7 +2537,12 @@ BEGIN
   -- permission, inside the admin's own region. The owner passes both checks:
   -- _is_country_admin_uid includes him and has_permission returns true for him.
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
-  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): region-scoped grant, from the merchant account
+  -- the money leaves.
+  IF public._749_order_merchant_region(p_order_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the order''s merchant region cannot be resolved';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_order_merchant_region(p_order_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
@@ -3058,7 +3178,12 @@ BEGIN
   -- permission, inside the admin's own region. The owner passes both checks:
   -- _is_country_admin_uid includes him and has_permission returns true for him.
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
-  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): region-scoped grant, from the captain whose
+  -- insurance is debited, merchant as fallback.
+  IF public._749_order_debit_region(p_order_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the order''s captain or merchant region cannot be resolved';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_order_debit_region(p_order_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;

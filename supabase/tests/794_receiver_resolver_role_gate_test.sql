@@ -118,7 +118,7 @@ SELECT set_config('role', 'postgres', true);
 INSERT INTO public.regions (id, code, type, name_ar, name_en)
 VALUES ('79400000-0000-4000-8000-0000000000aa', 'R794', 'governorate', 'منطقة 794', 'Region 794');
 INSERT INTO public.user_region_preferences (user_id, region_id, source)
-VALUES ('79400000-0000-4000-8000-000000000003', '79400000-0000-4000-8000-0000000000aa', 'fixture');
+VALUES ('79400000-0000-4000-8000-000000000003', '79400000-0000-4000-8000-0000000000aa', 'manual');
 INSERT INTO public.admin_receiving_wallets
   (admin_id, region_id, method_type, wallet_number, account_name, provider,
    is_active)

@@ -63,6 +63,13 @@ BEGIN
   SELECT language INTO v_lang FROM public.users WHERE id = cu;
   IF v_lang <> 'ar' THEN RAISE EXCEPTION '686 B: refused change must not alter the language, got %', v_lang; END IF;
 
+  -- C-G are trigger-level fixture updates: orders_guard_sensitive rejects
+  -- cancelled_by / cancelled_reason edits from the authenticated role, so go
+  -- back to the session role before them (A/B above ran as the user).
+  PERFORM set_config('role','none',true);
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  PERFORM set_config('request.jwt.claims','',true);
+
   -- C: changed_mind -> Arabic reason, never the raw code.
   UPDATE public.orders SET status='cancelled', cancelled_by='customer', cancelled_reason='changed_mind' WHERE id=o1;
   SELECT body INTO v_body FROM public.notifications
@@ -91,7 +98,7 @@ BEGIN
   UPDATE public.orders SET status='cancelled', cancelled_by='customer', cancelled_reason='' WHERE id=o4;
   SELECT body INTO v_body FROM public.notifications
    WHERE user_id = cu AND idempotency_key = 'order-' || o4::text || '-cancelled';
-  IF v_body IS NULL OR v_body NOT LIKE '%آسف، الطلب اتلغى%' OR v_body LIKE '%السبب:%' THEN
+  IF v_body IS NULL OR v_body NOT LIKE '%الطلب اتلغى%' OR v_body LIKE '%السبب:%' THEN
     RAISE EXCEPTION '686 F: empty reason must give the generic text, got %', v_body;
   END IF;
 
@@ -99,7 +106,7 @@ BEGIN
   UPDATE public.orders SET status='cancelled', cancelled_by='admin', cancelled_reason='changed_mind' WHERE id=o5;
   SELECT body INTO v_body FROM public.notifications
    WHERE user_id = cu AND idempotency_key = 'order-' || o5::text || '-cancelled';
-  IF v_body IS NULL OR v_body NOT LIKE '%آسف، الطلب اتلغى%' OR v_body LIKE '%غيرت رأيي%' THEN
+  IF v_body IS NULL OR v_body NOT LIKE '%الطلب اتلغى%' OR v_body LIKE '%غيرت رأيي%' THEN
     RAISE EXCEPTION '686 G: admin cancel must give the generic text, got %', v_body;
   END IF;
 

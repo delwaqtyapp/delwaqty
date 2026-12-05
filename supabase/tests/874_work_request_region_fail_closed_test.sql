@@ -78,7 +78,7 @@ SELECT is((SELECT count(*) FROM public.list_work_requests('pending')
             WHERE id = '00000000-0000-4000-8000-0000000000d0'),
           0::bigint,
           '874 Giza reviewer: the region-less request is absent from the list');
-SELECT is((SELECT coalesce(sum(pending), 0) FROM public.pending_work_request_counts()),
+SELECT is((SELECT coalesce(sum(pending), 0)::bigint FROM public.pending_work_request_counts()),
           (SELECT count(*) FROM public.list_work_requests('pending')),
           '874 Giza reviewer: the counts agree with the list');
 SELECT is((SELECT count(*) FROM public.get_work_request_detail('00000000-0000-4000-8000-0000000000d0')),
@@ -102,7 +102,7 @@ SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000a2');
 SELECT is((SELECT count(*) FROM public.list_work_requests('pending')),
           3::bigint,
           '874 unscoped reviewer: the list holds all three requests');
-SELECT is((SELECT coalesce(sum(pending), 0) FROM public.pending_work_request_counts()),
+SELECT is((SELECT coalesce(sum(pending), 0)::bigint FROM public.pending_work_request_counts()),
           3::bigint,
           '874 unscoped reviewer: the counts hold all three');
 SELECT is((SELECT count(*) FROM public.get_work_request_detail('00000000-0000-4000-8000-0000000000d0')),

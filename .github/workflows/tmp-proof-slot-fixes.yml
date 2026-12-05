@@ -3,7 +3,8 @@
 # last commit before the PR goes ready.
 name: tmp proof slot fixes
 on:
-  workflow_dispatch:
+  push:
+    branches: [fix/tests-slot-collisions]
 jobs:
   proof:
     runs-on: ubuntu-latest

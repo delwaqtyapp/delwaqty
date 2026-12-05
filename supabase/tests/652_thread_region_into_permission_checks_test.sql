@@ -49,7 +49,7 @@ BEGIN
     'public.get_order_invoice(uuid)',
     'public.merchant_dispatch_order_driver(uuid)',
     'public.merchant_reject_order(uuid,text)',
-    'public.merchant_statement(uuid,date,date)',
+    'public.merchant_statement(uuid,date,date,integer,integer)',
     'public.order_chat_join_admin(uuid)',
     'public.order_payment_summary(uuid)',
     'public.update_order_status(uuid,text)',

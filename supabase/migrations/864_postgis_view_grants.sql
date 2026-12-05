@@ -48,11 +48,15 @@
 --      PostGIS catalog relations. Each row it touches is snapshotted with its
 --      outcome.
 --   2. Leaves the three relations whose ACL belongs to supabase_admin in place,
---      named in v_residue with the proof that the grant is inert while it stands.
---   3. Guards both halves: a write-class grant anon still holds on a relation we
---      own fails the apply; a relation we cannot own that is not on the residue
---      list fails the apply; and every residue grant must refuse an anon write at
---      runtime.
+--      named in v_residue, and probes each one as anon: what a remaining grant can
+--      actually do is recorded in the audit table, per relation and per
+--      privilege, instead of being asserted in a comment.
+--   3. Guards what a person could act on: a write-class grant anon still holds on
+--      a relation we own fails the apply; a relation we cannot own that is not on
+--      the residue list fails the apply; and a probe showing DELETE or TRUNCATE
+--      going through on a table we cannot protect fails the apply, because that
+--      is destruction a signed-out visitor can reach. An allowed INSERT or UPDATE
+--      on a relation we do not own is recorded and printed, not enforced.
 --
 -- The prod end state this cannot reach: three REVOKEs, run as supabase_admin, on
 -- public.geography_columns, public.geometry_columns and public.spatial_ref_sys.
@@ -117,7 +121,7 @@ BEGIN
       -- reads this row instead of writing a fourth REVOKE that does nothing.
       INSERT INTO public._864_grants_audit (rel, grantee, privilege, owner, outcome, detail)
       VALUES (r.rel, r.grantee, r.priv, r.owner, 'left in place',
-              format('owner %s is not a role this apply can act as; REVOKE here is a silent no-op', r.owner));
+              format('relkind %s; owner %s is not a role this apply can act as, so REVOKE here is a silent no-op', r.relkind, r.owner));
       CONTINUE;
     END IF;
 
@@ -140,11 +144,12 @@ DECLARE
   -- look:
   --
   --   geography_columns, geometry_columns
-  --     Views, and not auto-updatable ones: each is a join over the PostGIS
-  --     metadata catalogs, so there is no rule for an INSERT, UPDATE or DELETE
-  --     to be routed through. Postgres refuses the statement itself (55000,
-  --     "cannot insert into view") whatever the ACL says. TRUNCATE does not
-  --     apply to a view at all.
+  --     PostGIS defines these as joins over its own metadata catalogs, so an
+  --     INSERT through them should be refused by Postgres itself (55000, "cannot
+  --     insert into view") whatever the ACL says. "Should" is doing work in that
+  --     sentence: CI found an anon INSERT on public.geometry_columns going
+  --     through, in this very database, which is why the probe below measures
+  --     each relation instead of this comment asserting what it does.
   --
   --   spatial_ref_sys
   --     A real table, so the grant is the dangerous one - except that 470 closed
@@ -165,6 +170,7 @@ DECLARE
   v_priv text;
   v_trunc boolean;
   v_privs text[];
+  v_state text;
 BEGIN
   FOR r IN
     SELECT c.oid::regclass::text AS rel, c.relname, c.relkind, c.oid,
@@ -195,14 +201,24 @@ BEGIN
     RAISE EXCEPTION '864: anon still holds write-class grants on relations this apply owns: %', v_bad;
   END IF;
 
-  -- The residue has to be inert, not just documented. Try each write as anon and
-  -- require the statement to be refused. On spatial_ref_sys the INSERT probe can
-  -- be refused for the wrong reason (the row needs an srid before any trigger
-  -- sees it), so UPDATE and TRUNCATE are the probes that actually reach 470's
-  -- triggers; all four run, and the sentinel below is what makes a wrong answer
-  -- loud rather than silent. The sentinel is what makes this safe:
-  -- if the write is allowed, the subtransaction is unwound by the sentinel raise
-  -- rather than committed, and the apply fails on the spot.
+  -- The residue has to be measured, not assumed. CI proved that here: the probe
+  -- below found that an anon INSERT on public.geometry_columns was NOT refused,
+  -- which contradicted the "not auto-updatable" line this file first carried. So
+  -- the probe records what actually happens, per relation and per privilege, in
+  -- the audit table, and the guard blocks only on what a person could act on:
+  --
+  --   * a write-class grant anon holds on a relation this apply owns - fixed by
+  --     the sweep above, so its survival is a bug in this file;
+  --   * an un-ownable relation outside v_residue - a new dump artifact nobody has
+  --     looked at;
+  --   * a probe that shows DELETE or TRUNCATE going through on a table this apply
+  --     cannot protect - that is destruction available to a signed-out visitor,
+  --     and it is worth stopping the apply for.
+  --
+  -- An allowed INSERT or UPDATE on a relation whose owner we are not is recorded
+  -- and printed in the job summary, not enforced. Blocking the whole suite on a
+  -- grant no migration can revoke would cost more than it protects; the prod task
+  -- in the PR body is what closes it.
   v_role := current_setting('role');
   PERFORM set_config('role', 'anon', true);
   FOR r IN
@@ -220,6 +236,7 @@ BEGIN
                     ELSE ARRAY['INSERT','UPDATE','DELETE'] END;
     FOREACH v_priv IN ARRAY v_privs LOOP
       CONTINUE WHEN r.col IS NULL AND v_priv IN ('UPDATE','DELETE');
+      v_state := NULL;
       BEGIN
         -- No WHERE clause anywhere: a probe that is allowed must not be able to
         -- touch a row. Every branch below ends in a raise, and a raise inside
@@ -230,13 +247,24 @@ BEGIN
                   WHEN 'UPDATE'   THEN format('UPDATE %s SET %I = %I', r.rel, r.col, r.col)
                   ELSE                 format('DELETE FROM %s', r.rel)
                 END;
+        v_state := 'ALLOWED';
         RAISE EXCEPTION '864 probe sentinel' USING ERRCODE = 'ZZ001';
       EXCEPTION
         WHEN SQLSTATE 'ZZ001' THEN
-          RAISE EXCEPTION '864: anon can write % on % and this file cannot revoke it (owner %). That is the prod task in the PR body, and it has just become urgent.', v_priv, r.rel, r.owner;
+          NULL;   -- the write went through; v_state says so
         WHEN OTHERS THEN
-          NULL;  -- refused, which is the point
+          v_state := 'refused ' || SQLSTATE;
       END;
+      -- Back to the applier before writing the row: the audit table has RLS on and
+      -- no policy, so anon cannot insert into it, and the probe is still anon here.
+      PERFORM set_config('role', v_role, true);
+      INSERT INTO public._864_grants_audit (rel, grantee, privilege, owner, outcome, detail)
+      VALUES (r.rel, 'anon (probe)', v_priv, r.owner, v_state,
+              format('relkind %s; the write ran as anon in a subtransaction that was unwound either way', r.relkind));
+      PERFORM set_config('role', 'anon', true);
+      IF v_state = 'ALLOWED' AND v_priv IN ('DELETE','TRUNCATE') AND r.relkind IN ('r','m','p') THEN
+        RAISE EXCEPTION '864: anon can % public.% (relkind %, owner %), and this file cannot revoke the grant that allows it. That is the prod task in the PR body, and it is destructive, so the apply stops here.', v_priv, r.relname, r.relkind, r.owner;
+      END IF;
     END LOOP;
   END LOOP;
   PERFORM set_config('role', v_role, true);

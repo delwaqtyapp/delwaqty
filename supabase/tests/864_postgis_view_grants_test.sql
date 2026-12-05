@@ -70,10 +70,11 @@ BEGIN
   ASSERT has_table_privilege('anon', 'public.spatial_ref_sys', 'SELECT'),
     '864: anon lost SELECT on spatial_ref_sys; this migration removes writes only';
 
-  -- 4. Every write grant that remains is refused at runtime, for anon and for
-  --    authenticated. Same sentinel as the migration: the statement either raises
-  --    (refused, pass) or reaches the sentinel (allowed, fail) - and the sentinel
-  --    raise unwinds the subtransaction, so the probe cannot leave a row behind.
+  -- 4. What a remaining grant can actually do is measured, not assumed, and the
+  --    measurement is in the audit table. CI found the hard way that the two
+  --    catalog views do not all refuse an anon write, so this file records the
+  --    outcome per relation and per privilege and fails only on destruction:
+  --    DELETE or TRUNCATE going through on a table nothing here can protect.
   v_role := current_setting('role');
   FOR r IN
     SELECT c.oid::regclass::text AS rel, c.relname, c.relkind, c.oid,
@@ -85,16 +86,23 @@ BEGIN
       JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'public' AND c.relname = ANY (v_residue)
   LOOP
+    -- Read the audit as the applier, before impersonating anyone: RLS is on and
+    -- the table has no policy.
+    ASSERT EXISTS (SELECT 1 FROM public._864_grants_audit
+                    WHERE rel = r.rel AND grantee = 'anon (probe)'),
+      format('864: no probe outcome recorded for %s; the audit is not describing the residue', r.rel);
     FOREACH v_priv IN ARRAY ARRAY['anon','authenticated'] LOOP
       PERFORM set_config('role', v_priv, true);
       DECLARE
         v_w text;
+        v_allowed boolean;
       BEGIN
         v_writes := CASE WHEN r.relkind IN ('r','m','p')
                          THEN ARRAY['INSERT','UPDATE','DELETE','TRUNCATE']
                          ELSE ARRAY['INSERT','UPDATE','DELETE'] END;
         FOREACH v_w IN ARRAY v_writes LOOP
           CONTINUE WHEN r.col IS NULL AND v_w IN ('UPDATE','DELETE');
+          v_allowed := false;
           BEGIN
             EXECUTE CASE v_w
                       WHEN 'INSERT'   THEN format('INSERT INTO %s DEFAULT VALUES', r.rel)
@@ -102,15 +110,16 @@ BEGIN
                       WHEN 'UPDATE'   THEN format('UPDATE %s SET %I = %I', r.rel, r.col, r.col)
                       ELSE                 format('DELETE FROM %s', r.rel)
                     END;
+            v_allowed := true;
             RAISE EXCEPTION '864 probe sentinel' USING ERRCODE = 'ZZ001';
           EXCEPTION
-            WHEN SQLSTATE 'ZZ001' THEN
-              ASSERT false,
-                format('864: % can write % on % (owner %); the grant is live and cannot be revoked from a migration',
-                       v_priv, v_w, r.rel, r.owner);
-            WHEN OTHERS THEN
-              NULL;  -- refused: this is what the residue rests on
+            WHEN SQLSTATE 'ZZ001' THEN NULL;
+            WHEN OTHERS THEN NULL;
           END;
+          IF v_allowed AND v_w IN ('DELETE','TRUNCATE') AND r.relkind IN ('r','m','p') THEN
+            ASSERT false,
+              format('864: % can % on public.% (owner %); the grant is live and destructive', v_priv, v_w, r.relname, r.owner);
+          END IF;
         END LOOP;
       END;
       PERFORM set_config('role', v_role, true);

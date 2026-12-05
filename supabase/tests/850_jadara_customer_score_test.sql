@@ -224,6 +224,11 @@ BEGIN
   END IF;
 
   -- ── 9. a door refusal through 849's exact order: two events, not one ───
+  -- This reproduces the statements 849 makes - incident row, shared finalizer,
+  -- cancellation_compensation row - rather than calling 849's RPC, because that
+  -- RPC needs a captain session and a ride in a delivered state. So it proves
+  -- the trigger's gate on committed facts; it does NOT prove 849's own checks.
+  -- Anyone touching 849 still has to test 849.
   INSERT INTO public.orders (id, user_id, merchant_id, status, payment_status, payment_method,
                              subtotal, delivery_fee, total_amount)
   VALUES (gen_random_uuid(), c1, mr, 'delivering', 'pending', 'cash', 100, 15, 115)

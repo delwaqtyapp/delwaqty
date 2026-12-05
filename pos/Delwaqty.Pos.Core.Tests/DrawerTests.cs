@@ -48,12 +48,16 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
-        public void A_Broken_Settings_File_Means_Off_Not_A_Crash()
+        public void A_Broken_Settings_File_Means_Off_Not_A_Crash_And_Says_So_In_The_Log()
         {
             File.WriteAllText(Path.Combine(_dir, DrawerSettings.FileName), "{ this is not json");
             var s = DrawerSettings.Load(_dir);
             Assert.False(s.Enabled);
             Assert.Equal(DrawerPulse.Pin2, s.Pin);
+            // A shop that swears it switched the drawer on gets an answer.
+            var log = File.ReadAllText(Path.Combine(_dir, DrawerLog.FileName));
+            Assert.Contains("settings", log);
+            Assert.Contains("unreadable", log);
         }
 
         [Fact]

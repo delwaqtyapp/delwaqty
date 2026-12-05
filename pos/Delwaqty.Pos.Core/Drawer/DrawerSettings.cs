@@ -41,15 +41,25 @@ namespace Delwaqty.Pos.Core.Drawer
                 var path = Path.Combine(dataRoot ?? "", FileName);
                 if (!File.Exists(path)) return s;
                 var loaded = JsonSerializer.Deserialize<DrawerSettings>(File.ReadAllText(path), Options);
-                if (loaded == null) return s;
+                if (loaded == null)
+                {
+                    // A shop that swears it ticked the box needs an answer in the log,
+                    // not just a drawer that stays shut.
+                    DrawerLog.Append(dataRoot, System.DateTimeOffset.Now, "settings",
+                        "drawer.json read as empty", null);
+                    return s;
+                }
                 s.Enabled = loaded.Enabled;
                 s.PrinterName = loaded.PrinterName;
                 s.Pin = DrawerPulse.ValidPin(loaded.Pin) ? loaded.Pin : DrawerPulse.Pin2;
             }
-            catch
+            catch (System.Exception ex)
             {
                 // A settings file we cannot read means "off", never a crash at
-                // start-up: the drawer is a convenience, not the till.
+                // start-up: the drawer is a convenience, not the till. It is logged
+                // so a shop that swears it switched the drawer on has an answer.
+                DrawerLog.Append(dataRoot, System.DateTimeOffset.Now, "settings",
+                    "drawer.json unreadable, drawer treated as off", ex.Message);
             }
             return s;
         }

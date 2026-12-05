@@ -20,10 +20,13 @@ namespace Delwaqty.Pos.Wpf
         {
             if (settings == null || !DrawerPulse.ShouldPulse(settings.Enabled, true)) return null;
             if (string.IsNullOrWhiteSpace(settings.PrinterName))
-                return "الدرج مفعّل لكن اسم الطابعة فارغ. اكتب اسم الطابعة في إعدادات الدرج، والبيع ماشي عادي.";
+                return "الدرج مفعّل لكن اسم الطابعة فارغ: اكتب اسم نفس الطابعة اللي بتطبع الإيصالات في إعدادات الدرج. البيع ماشي عادي.";
             string error;
             if (RawPrinter.TrySend(settings.PrinterName, DrawerPulse.Build(settings.Pin), out error)) return null;
-            return "الدرج لم يفتح (" + error + "). البيع مسجّل عادي — افتح الدرج يدوياً أو راجع اسم الطابعة.";
+            // Say what to check, not just that it failed: an owner can act on this,
+            // and "the drawer did not open" he cannot.
+            return "الدرج لم يفتح (" + error + "). اتأكد من حاجتين: اسم الطابعة في الإعدادات هو نفس الطابعة " +
+                   "اللي بتطبع الإيصالات، وكابل الدرج متوصل في منفذ الدرج ورا الطابعة. البيع مسجّل عادي — افتح الدرج يدوياً.";
         }
     }
 }

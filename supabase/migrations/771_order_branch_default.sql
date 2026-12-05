@@ -135,3 +135,37 @@ BEGIN
   RAISE NOTICE '771 postcheck: OK';
 END $post$;
 
+-- ── Merchant deletion must survive a stamped order. delete_user_data (583)
+--    nulls orders.merchant_id in its merchant block and leaves branch_id
+--    set; the orders_branch_match trigger then fires, finds no branch for the
+--    NULL merchant and raises 'branch ... does not belong to merchant ...',
+--    so deleting a merchant with one stamped order aborts and every retry
+--    fails the same way. 771 made that reachable for ordinary orders of a
+--    single-branch shop, so 771 clears the branch in the same update. The
+--    validator only runs for a non-NULL branch_id, so the cleared rows skip
+--    it and every other write keeps the same-merchant check.
+DO $del$
+DECLARE
+  v_def text;
+  v_a constant text := $q$    UPDATE public.orders SET merchant_id = NULL WHERE merchant_id = ANY (v_merchant_ids);$q$;
+  v_r constant text := $q$    -- 771: clear the branch in the same statement. Orders stamped by
+    -- _orders_default_branch would otherwise trip orders_branch_match on the
+    -- way to a NULL merchant and abort the deletion.
+    UPDATE public.orders SET merchant_id = NULL, branch_id = NULL WHERE merchant_id = ANY (v_merchant_ids);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.delete_user_data(uuid)'::regprocedure);
+  IF position('branch_id = NULL WHERE merchant_id' in v_def) > 0 THEN
+    RAISE NOTICE '771: delete_user_data already clears the branch';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+    RAISE EXCEPTION '771: delete_user_data merchant anchor not found exactly once (body drifted)';
+  END IF;
+  v_def := replace(v_def, v_a, v_r);
+  EXECUTE v_def;
+  IF position('branch_id = NULL WHERE merchant_id' in
+              pg_get_functiondef('public.delete_user_data(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '771 postcheck: delete_user_data still leaves a stamped branch behind';
+  END IF;
+END
+$del$;

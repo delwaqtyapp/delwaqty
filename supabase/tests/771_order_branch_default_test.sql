@@ -104,17 +104,41 @@ BEGIN
 END $do$;
 $t5$, '771 branch cashier passes staff_can_branch on the new order');
 
--- t7: a stamped order does not block deleting its branch (FK clears)
+-- t7: a stamped order does not block deleting its branch, and the order
+-- itself survives with branch_id cleared (a CASCADE would delete the order)
 SELECT lives_ok($t$
 DO $do$
-DECLARE v_o uuid; v_b uuid;
+DECLARE c uuid := (SELECT v FROM _771_fx WHERE k='c');
+  mo2 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid();
+  b2 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid(); rm public.orders%ROWTYPE;
 BEGIN
-  SELECT id, branch_id INTO v_o, v_b FROM public.orders
-   WHERE branch_id IS NOT NULL ORDER BY created_at DESC LIMIT 1;
-  IF v_o IS NULL THEN RETURN; END IF;
-  DELETE FROM public.branches WHERE id = v_b;
-  IF (SELECT branch_id FROM public.orders WHERE id = v_o) IS NOT NULL THEN
-    RAISE EXCEPTION '771: branch_id did not clear when the branch was deleted';
+  -- A dedicated merchant, branch and order: nothing else in the fixture
+  -- references b2 (merchant_staff.branch_id would block the delete, and the
+  -- other stamped orders belong to a branch the cashier is bound to).
+  INSERT INTO auth.users(id,email) VALUES (mo2, mo2::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (mo2, mo2::text||'@example.invalid','771 delete owner','customer') ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
+  VALUES (m2,mo2,'771 delete shop','grocery','active',true,0,0,15);
+  INSERT INTO public.branches(id,merchant_id,name,is_active) VALUES (b2,m2,'771 delete branch',true);
+  INSERT INTO public.orders(id,user_id,merchant_id,branch_id,status,payment_status,payment_method,
+                            subtotal,delivery_fee,total_amount)
+  VALUES (o2,c,m2,b2,'pending','pending','cash',90,15,105);
+
+  DELETE FROM public.branches WHERE id = b2;
+
+  -- The order must still exist, with the branch reference cleared. NOT EXISTS
+  -- is deliberate: if the foreign key were ON DELETE CASCADE the order would be
+  -- gone and a plain "branch_id IS NULL" read would pass on no row at all.
+  IF NOT EXISTS (SELECT 1 FROM public.orders WHERE id = o2) THEN
+    RAISE EXCEPTION '771: deleting the branch deleted the order (expected ON DELETE SET NULL)';
+  END IF;
+  SELECT * INTO rm FROM public.orders WHERE id = o2;
+  IF rm.branch_id IS NOT NULL THEN
+    RAISE EXCEPTION '771: branch_id did not clear when the branch was deleted (%)', rm.branch_id;
+  END IF;
+  IF rm.merchant_id IS DISTINCT FROM m2 OR rm.total_amount <> 105 THEN
+    RAISE EXCEPTION '771: the surviving order lost its merchant or amount: %', rm;
   END IF;
 END $do$;
 $t$, '771 deleting a branch clears the order branch_id instead of failing');

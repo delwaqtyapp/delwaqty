@@ -51,7 +51,7 @@ DECLARE
   c1   uuid := gen_random_uuid();
   c2   uuid := gen_random_uuid();
   v1   uuid := gen_random_uuid();
-  n int;
+  v_audit int;
 BEGIN
   INSERT INTO public.regions(id, code, type, name_ar, parent_region_id) VALUES
     (ctry, 'T885-CO', 'country',     'اختبار 885', NULL),
@@ -73,7 +73,8 @@ BEGIN
    WHERE id IN (t1, t2, t3);
 
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
-    VALUES (gz, o, true, o), (cx, gz, true, o), (vl, cx, true, o), (ng, gz, true, o);
+    VALUES (gz, o, true, o), (cx, gz, true, o), (vl, cx, true, o), (ng, gz, true, o),
+           (t1, gz, true, o);
 
   -- the actors sit in their own region; the targets sit where the case needs them
   INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by, scope) VALUES
@@ -127,12 +128,12 @@ BEGIN
                   WHERE a.admin_id = t1 AND a.region_id = c1) THEN
     RAISE EXCEPTION '885 allowed: the assignment was not written';
   END IF;
-  SELECT count(*) INTO n FROM public.audit_log
+  SELECT count(*) INTO v_audit FROM public.audit_log
    WHERE action = 'ADMIN_APPOINTED' AND resource_id = t1::text
      AND after ->> 'level' = 'center' AND after ->> 'region' = c1::text
      AND after ->> 'actor' = gz::text;
-  IF n <> 1 THEN
-    RAISE EXCEPTION '885 allowed: expected one appointment audit row naming actor, target, level and region, got %', n;
+  IF v_audit <> 1 THEN
+    RAISE EXCEPTION '885 allowed: expected one appointment row naming actor, target, level and region, got %', v_audit;
   END IF;
 
   -- 7. the owner keeps everything, including outside his own assignments
@@ -142,6 +143,20 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.admin_region_assignments a
                   WHERE a.admin_id = t3 AND a.region_id = gz2) THEN
     RAISE EXCEPTION '885 owner: the owner must still be able to appoint anywhere';
+  END IF;
+
+  -- 8. the gate does not replace the legacy tree rule: an admin with ADMIN_ASSIGN,
+  --    appointing a strictly lower target inside his own region, who is not his
+  --    subordinate, still gets the legacy refusal - and leaves no assignment behind.
+  PERFORM pg_temp.as_uid(cx);
+  PERFORM pg_temp.must_fail(
+    'SELECT public.assign_admin_region('||quote_literal(t1::text)||'::uuid, '
+      ||quote_literal(v1::text)||'::uuid, ''self'')',
+    '885 not my subordinate', 'P0001', 'Not authorized for this admin');
+  PERFORM pg_temp.as_super();
+  IF EXISTS (SELECT 1 FROM public.admin_region_assignments a
+              WHERE a.admin_id = t1 AND a.region_id = v1) THEN
+    RAISE EXCEPTION '885 not my subordinate: a refused appointment must not write the assignment';
   END IF;
 
   RAISE NOTICE '885 appointment hierarchy: all assertions passed';

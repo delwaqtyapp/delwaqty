@@ -8,7 +8,8 @@
 -- it acted.
 --
 -- The three helpers 885 added stay behind only if nothing calls them; the gate
--- block drops them inside its own check.
+-- block drops them inside its own check. (_region_in_scope is not 885's: it is the
+-- platform's own scope rule, and the rollback leaves it alone.)
 --
 -- NO top-level BEGIN/COMMIT: the applier owns the transaction.
 
@@ -245,13 +246,12 @@ BEGIN
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.prokind = 'f'
-     AND p.proname NOT IN ('_assert_may_appoint', '_admin_level_rank', '_region_level', '_region_in_admin_scope')
-     AND pg_get_functiondef(p.oid) ~ '(_assert_may_appoint|_admin_level_rank|_region_level|_region_in_admin_scope)[[:space:]]*\(';
+     AND p.proname NOT IN ('_assert_may_appoint', '_admin_level_rank', '_region_level')
+     AND pg_get_functiondef(p.oid) ~ '(_assert_may_appoint|_admin_level_rank|_region_level)[[:space:]]*\(';
   IF v_left IS NOT NULL THEN
     RAISE EXCEPTION '885 rollback refused: these functions still call the 885 helpers, so nothing was dropped: %', v_left;
   END IF;
   EXECUTE 'DROP FUNCTION IF EXISTS public._assert_may_appoint(uuid,uuid,text,uuid)';
-  EXECUTE 'DROP FUNCTION IF EXISTS public._region_in_admin_scope(uuid,uuid)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._region_level(uuid)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._admin_level_rank(text)';
   IF to_regprocedure('public._assert_may_appoint(uuid,uuid,text,uuid)') IS NOT NULL THEN

@@ -15,20 +15,29 @@
 --   * a target whose level is not strictly below the actor's: 'APPOINT_NOT_BELOW'
 --     (P0001) - this covers sideways and upward in one refusal, because both are
 --     "not below";
---   * a target region that is not one of the actor's own regions or a descendant
---     of one: 'APPOINT_OUTSIDE_REGION' (P0001);
+--   * a target region outside the actor's own regions: 'APPOINT_OUTSIDE_REGION'
+--     (P0001). The scope test is public._region_in_scope, the same rule the rest
+--     of the platform uses, so 885 does not introduce a second reading of scope;
 --   * the owner passes all of it untouched.
 -- Every appointment that passes writes one audit row with the actor, the target,
 -- the target level and the region, before the legacy body runs.
 --
 -- WHO CAN REACH IT, BEFORE AND AFTER. Before: only the owner could call any of
--- these seven. After: the owner, plus an admin holding ADMIN_ASSIGN whose own
--- level is strictly above the target's and whose region covers the target's.
--- Nobody else gains anything, no new caller appears, and the level a target gets
--- is the level of the region he is being put in - the same level the ladder in
--- 875 reads. A village admin cannot appoint anyone; a center admin can appoint
--- only into a village inside his own region; a governorate admin only into a
--- center or village inside his governorate.
+-- these seven. After: the owner, plus an admin who holds ADMIN_ASSIGN, whose own
+-- level is strictly above the target's, whose region scope covers the target's,
+-- AND whom the legacy body already accepts as the target's supervisor
+-- (_admin_exec_region and its siblings keep their own tree rule: actor is owner
+-- or is_supervisor_of(actor, target)). This migration does not touch that rule,
+-- so the net reach is the intersection of both, never wider than the legacy body
+-- allowed. The level a target gets is the level of the region he is being put in
+-- - the same ladder 875 reads. A village admin cannot appoint anyone; a center
+-- admin only into a village inside his own region; a governorate admin only into
+-- a center or village inside his governorate.
+
+-- The gate writes its audit row before the legacy body runs, and that is safe:
+-- a raise inside the legacy body (the target is not the actor's subordinate, say)
+-- rolls the whole statement back, the gate's insert with it, so an
+-- ADMIN_APPOINTED row exists only where the appointment actually landed.
 --
 -- The legacy bodies are untouched. This migration only changes who may reach
 -- them.
@@ -47,7 +56,8 @@ BEGIN
     RAISE EXCEPTION '885 aborted: a 534 appointing wrapper is missing';
   END IF;
   IF to_regprocedure('public.has_permission(text,uuid,uuid)') IS NULL
-     OR to_regprocedure('public._admin_level_uid(uuid)') IS NULL THEN
+     OR to_regprocedure('public._admin_level_uid(uuid)') IS NULL
+     OR to_regprocedure('public._region_in_scope(uuid,uuid)') IS NULL THEN
     RAISE EXCEPTION '885 aborted: the permission gate or the level reader is missing';
   END IF;
   IF position('APPOINT_NOT_BELOW'
@@ -98,26 +108,7 @@ $f$;
 REVOKE ALL ON FUNCTION public._region_level(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._region_level(uuid) TO service_role;
 
--- is p_region one of the actor's own regions, or below one of them?
-CREATE OR REPLACE FUNCTION public._region_in_admin_scope(p_actor uuid, p_region uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE
- SET search_path TO 'public', 'pg_temp'
-AS $f$
-  WITH RECURSIVE under(root) AS (
-    SELECT a.region_id
-      FROM public.admin_region_assignments a
-     WHERE a.admin_id = p_actor AND a.region_id IS NOT NULL
-    UNION
-    SELECT r.id
-      FROM public.regions r
-      JOIN under u ON r.parent_region_id = u.root
-  )
-  SELECT p_region IS NOT NULL AND EXISTS (SELECT 1 FROM under WHERE root = p_region);
-$f$;
-REVOKE ALL ON FUNCTION public._region_in_admin_scope(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public._region_in_admin_scope(uuid, uuid) TO service_role;
+
 
 -- ----------------------------------------------------------------- the gate --
 
@@ -141,7 +132,10 @@ BEGIN
                          'by', 'owner'));
     RETURN;
   END IF;
-  IF NOT public.has_permission('ADMIN_ASSIGN', p_region) THEN
+  -- Asked without a region on purpose: has_permission() applies _region_in_scope
+  -- itself, so passing the region here would turn every out-of-region attempt
+  -- into APPOINT_NO_PERMISSION and APPOINT_OUTSIDE_REGION could never fire.
+  IF NOT public.has_permission('ADMIN_ASSIGN', NULL) THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
   v_actor_level := public._admin_level_uid(p_actor);
@@ -149,7 +143,7 @@ BEGIN
      OR public._admin_level_rank(p_target_level) = 0 THEN
     RAISE EXCEPTION 'APPOINT_NOT_BELOW' USING ERRCODE = 'P0001';
   END IF;
-  IF NOT public._region_in_admin_scope(p_actor, p_region) THEN
+  IF NOT public._region_in_scope(p_actor, p_region) THEN
     RAISE EXCEPTION 'APPOINT_OUTSIDE_REGION' USING ERRCODE = 'P0001';
   END IF;
   PERFORM public.write_audit('ADMIN_APPOINTED', 'users', coalesce(p_target::text, ''),

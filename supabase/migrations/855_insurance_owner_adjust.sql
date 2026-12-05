@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS public.insurance_adjustments (
   balance_after numeric(12,2) NOT NULL,
   ledger_id bigint NOT NULL,
   insurance_on boolean NOT NULL,       -- was the switch on when this was posted
+  actor_role text,                     -- users.role of the caller at that moment
+  actor_is_admin boolean NOT NULL DEFAULT false,  -- also a country admin at that moment
   reason text NOT NULL,
   actor_id uuid NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
@@ -144,6 +146,8 @@ DECLARE
   da public.driver_insurance_accounts%ROWTYPE;
   v_before numeric(12,2); v_after numeric(12,2); v_reserved numeric(12,2) := 0;
   v_ledger bigint;
+  v_role text;
+  v_is_admin boolean;
 BEGIN
   IF v_actor IS NULL OR NOT public._is_owner_uid(v_actor) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF p_party NOT IN ('driver', 'merchant') THEN
@@ -159,6 +163,8 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'KEY_REQUIRED');
   END IF;
   v_amt := round(p_amount, 2);
+  SELECT role::text INTO v_role FROM public.users WHERE id = v_actor;
+  v_is_admin := COALESCE(public._is_country_admin_uid(v_actor), false);
 
   -- A retry of the same request returns the first result; a reused key with
   -- different content is refused instead of posting twice.
@@ -210,13 +216,14 @@ BEGIN
   END IF;
 
   INSERT INTO public.insurance_adjustments (idem_key, party, holder_id, amount, balance_before, balance_after,
-                                            ledger_id, insurance_on, reason, actor_id)
+                                            ledger_id, insurance_on, actor_role, actor_is_admin, reason, actor_id)
   VALUES (p_idempotency_key, p_party, p_holder_id, v_amt, v_before, v_after, v_ledger, v_on,
-          left(btrim(p_reason), 300), v_actor);
+          v_role, v_is_admin, left(btrim(p_reason), 300), v_actor);
 
   PERFORM public.write_audit('INSURANCE_ADJUST', p_party || '_insurance_accounts', p_holder_id::text,
     jsonb_build_object('actor', v_actor, 'amount', v_amt, 'balance_before', v_before,
       'balance_after', v_after, 'ledger_id', v_ledger, 'insurance_on', v_on,
+      'actor_role', v_role, 'actor_is_admin', v_is_admin,
       'reason', left(btrim(p_reason), 300)));
 
   RETURN jsonb_build_object('ok', true, 'balance_before', v_before, 'balance_after', v_after,

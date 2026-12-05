@@ -57,6 +57,11 @@ BEGIN
   SELECT count(*) INTO n FROM public.audit_log WHERE action = 'INSURANCE_ADJUST' AND (details->>'insurance_on')::boolean IS FALSE;
   IF n < 1 THEN RAISE EXCEPTION '855: the audit row must record the switch as off'; END IF;
 
+  SELECT count(*) INTO n FROM public.insurance_adjustments WHERE holder_id = m1 AND actor_role = 'owner';
+  IF n <> 1 THEN RAISE EXCEPTION '855: the adjustment row must record the caller role (owner)'; END IF;
+  SELECT count(*) INTO n FROM public.audit_log WHERE action = 'INSURANCE_ADJUST' AND details->>'actor_role' = 'owner';
+  IF n < 1 THEN RAISE EXCEPTION '855: the audit row must record the caller role'; END IF;
+
   -- 3. same key and content again posts nothing; same key with other content is refused
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('role','authenticated',true);
@@ -114,6 +119,12 @@ BEGIN
   -- the guard keys on the caller's id, so the update runs as the table owner
   -- (RLS out of the way) with a non-owner as the caller
   PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  -- the guard fires on a change, not on the column appearing: a non-owner
+  -- updating another column, or writing the ceiling to the value it already has
+  -- (NULL here), must both succeed
+  UPDATE public.platform_settings SET support_phone = COALESCE(support_phone, '000') WHERE id = 'default';
+  UPDATE public.platform_settings SET insurance_adjust_ceiling = NULL, updated_at = now() WHERE id = 'default';
+  UPDATE public.platform_settings SET insurance_adjust_ceiling = 77 WHERE id = 'default' AND false;
   v_caught := false;
   BEGIN
     UPDATE public.platform_settings SET insurance_adjust_ceiling = 5 WHERE id = 'default';

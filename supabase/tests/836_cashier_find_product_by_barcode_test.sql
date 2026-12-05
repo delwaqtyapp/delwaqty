@@ -10,6 +10,11 @@
 --   * a caller with no relationship to the shop is REFUSED, never answered
 --     empty - the sweep reads empty as "not on the server yet" and would retry
 --     the same item forever.
+-- The call is made as `authenticated`, because that is who makes it in the app.
+-- The fixture it needs is read before the role switch: a temp table created
+-- here belongs to postgres, so reading it as `authenticated` is refused with
+-- "permission denied for table t798" and the suite would fail before it
+-- asserted anything. The ids cross the switch in transaction-local settings.
 BEGIN;
 
 CREATE TEMP TABLE t798 (
@@ -43,12 +48,22 @@ INSERT INTO public.merchant_staff(merchant_id, user_id, username, full_name, rol
   SELECT shop_a, staff_off, 'z798off', 'Z Off', 'cashier', branch_a, false FROM t798;
 UPDATE public.merchant_staff SET is_active = false WHERE user_id IN (SELECT staff_off FROM t798);
 
+SELECT set_config('z798.owner', owner_a::text, true),
+       set_config('z798.owner_b', owner_b::text, true),
+       set_config('z798.staff', staff::text, true),
+       set_config('z798.staff_off', staff_off::text, true),
+       set_config('z798.shop', shop_a::text, true),
+       set_config('z798.prod', prod::text, true)
+  FROM t798;
+
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
   v_owner uuid; v_shop uuid; v_prod uuid; v_id uuid; v_msg text;
 BEGIN
-  SELECT owner_a, shop_a, prod INTO v_owner, v_shop, v_prod FROM t798;
+  v_owner := current_setting('z798.owner')::uuid;
+  v_shop := current_setting('z798.shop')::uuid;
+  v_prod := current_setting('z798.prod')::uuid;
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   -- 1) the owner finds the shop's own item
@@ -68,7 +83,7 @@ BEGIN
   ASSERT v_id IS NULL, '798 d: a blank barcode returned a product';
 
   -- 5) the other shop's owner is refused, and the refusal is not an empty answer
-  PERFORM set_config('request.jwt.claim.sub', (SELECT owner_b::text FROM t798), true);
+  PERFORM set_config('request.jwt.claim.sub', current_setting('z798.owner_b'), true);
   BEGIN
     v_id := public.cashier_find_product_by_barcode(v_shop, '6221798');
     RAISE EXCEPTION 'z798 sentinel: another shop''s owner read this catalog';
@@ -77,7 +92,7 @@ BEGIN
   END;
 
   -- 6) an inactive staff member is refused the same way
-  PERFORM set_config('request.jwt.claim.sub', (SELECT staff_off::text FROM t798), true);
+  PERFORM set_config('request.jwt.claim.sub', current_setting('z798.staff_off'), true);
   BEGIN
     v_id := public.cashier_find_product_by_barcode(v_shop, '6221798');
     RAISE EXCEPTION 'z798 sentinel: an inactive staff member read this catalog';
@@ -87,7 +102,7 @@ BEGIN
 
   -- 7) an active staff member of the shop does find it: the till runs on a
   -- staff session, and the sweep has to publish their items too
-  PERFORM set_config('request.jwt.claim.sub', (SELECT staff::text FROM t798), true);
+  PERFORM set_config('request.jwt.claim.sub', current_setting('z798.staff'), true);
   v_id := public.cashier_find_product_by_barcode(v_shop, '6221798');
   ASSERT v_id = v_prod, '798 g: an active staff lookup returned ' || coalesce(v_id::text, 'null');
 

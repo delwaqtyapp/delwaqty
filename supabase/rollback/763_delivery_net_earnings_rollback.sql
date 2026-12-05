@@ -6,14 +6,6 @@
 -- changes its hash: recompute the pin whenever the migration file changes.
 -- Only the pre-image pin comes from the old (live) body.
 
--- PIN RULE: every md5 pin that names the body this migration INSTALLS must
--- be computed from a clean apply of the migration (md5 of pg_proc.prosrc, or
--- of the text between the function's dollar-quote tags in the migration),
--- never copied from the pre-migration body and never carried over after the
--- migration text changes. Renumbering edits comments inside the body and
--- changes its hash: recompute the pin whenever the migration file changes.
--- Only the pre-image pin comes from the old (live) body.
-
 -- Rollback for 763: complete_delivery and complete_delivery_no_code go
 -- back to the pinned live pre-images (614 bodies).
 --

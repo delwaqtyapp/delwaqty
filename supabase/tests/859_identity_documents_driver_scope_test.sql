@@ -34,6 +34,8 @@ BEGIN
 
  cap_doc:=ucap::text||'/id-card-1.jpg';
  wr_doc:=uwr::text||'/id-card-2.jpg';
+ -- TEMPORARY: no migration creates the identity-documents bucket yet (it was made in the dashboard on prod). Migration 866 will create it; remove this insert in the PR that lands 866. ON CONFLICT keeps it harmless until then.
+ INSERT INTO storage.buckets(id,name,public) VALUES('identity-documents','identity-documents',false) ON CONFLICT (id) DO NOTHING;
  INSERT INTO storage.objects(bucket_id,name) VALUES('identity-documents',cap_doc);
  INSERT INTO storage.objects(bucket_id,name) VALUES('identity-documents',wr_doc);
 

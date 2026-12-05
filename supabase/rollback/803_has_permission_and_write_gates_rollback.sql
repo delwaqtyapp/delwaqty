@@ -1,5 +1,13 @@
 -- Rollback for migration 803: restore every function body to its pinned
 -- pre-image and drop the helper. Re-runnable.
+--
+-- Wrapped in one transaction on purpose: a rollback that fails halfway
+-- would otherwise leave some function bodies restored and others not. Run it
+-- as a file (psql -f), not statement by statement; the COMMIT is at the end
+-- of this file, so a rehearsal that wants to undo it must strip both lines
+-- and run the body inside its own wrapper.
+
+BEGIN;
 
 CREATE OR REPLACE FUNCTION public.has_permission(p_permission text, p_region_id uuid DEFAULT NULL::uuid, p_target_admin_id uuid DEFAULT NULL::uuid)
  RETURNS boolean
@@ -570,3 +578,5 @@ END;
 $function$;
 
 DROP FUNCTION IF EXISTS public._has_explicit_grant(uuid,text,uuid);
+
+COMMIT;

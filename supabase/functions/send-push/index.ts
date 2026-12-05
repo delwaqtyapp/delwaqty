@@ -187,6 +187,8 @@ async function handleRequest(req: Request): Promise<Response> {
   if (deepLink) payloadData.deep_link = deepLink;
 
   let failures = 0;
+  let delivered = 0;
+  let lastError = "";
   for (const row of tokens) {
     const message = {
       message: {
@@ -206,7 +208,10 @@ async function handleRequest(req: Request): Promise<Response> {
       },
       body: JSON.stringify(message),
     });
-    if (res.ok) continue;
+    if (res.ok) {
+      delivered += 1;
+      continue;
+    }
     failures += 1;
     const status = res.status;
     const body = await res.text();
@@ -214,14 +219,17 @@ async function handleRequest(req: Request): Promise<Response> {
       await supabase.rpc("cleanup_invalid_token", { p_token: row.token });
     }
     if (failures === 1) {
-      await markStatus(supabase, notificationId, "failed", `fcm_${status}:${body.slice(0, 300)}`);
+      lastError = `fcm_${status}:${body.slice(0, 300)}`;
     }
   }
 
-  if (failures === 0) {
+  // 792: one dead token among several must not mark the push failed when a
+  // device accepted it. A retry would re-send to the devices that already got it.
+  if (failures === 0 || delivered > 0) {
     await markStatus(supabase, notificationId, "sent");
     return json({ ok: true, status: "sent", devices: tokens.length });
   }
+  await markStatus(supabase, notificationId, "failed", lastError);
   return json({ ok: true, status: "failed", failures });
 }
 

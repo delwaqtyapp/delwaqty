@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json;
 using Delwaqty.Pos.Core.Close;
 using Microsoft.Data.Sqlite;
@@ -25,6 +26,7 @@ namespace Delwaqty.Pos.Core.Sales
             public string CustomerName;
             public string Status;         // completed | voided
             public DateTimeOffset CreatedAt;
+            public string InvoiceNo;      // the shop's daily number, printed on the receipt
         }
 
         private readonly SqliteConnection _db;
@@ -52,14 +54,86 @@ namespace Delwaqty.Pos.Core.Sales
                     "CREATE INDEX IF NOT EXISTS local_sales_shift ON local_sales(shift_id);";
                 cmd.ExecuteNonQuery();
             }
+            // Installs that predate the invoice number get the column here. SQLite has
+            // no ADD COLUMN IF NOT EXISTS, so the table is asked first.
+            if (!HasInvoiceColumn())
+            {
+                using (var cmd = Cmd())
+                {
+                    cmd.CommandText = "ALTER TABLE local_sales ADD COLUMN invoice_no TEXT;";
+                    cmd.ExecuteNonQuery();
+                }
+            }
         }
 
-        public void Add(OutboxOpRef op, SaleBuilder sale) { Add(op, sale, sale.ShiftId); }
+        private bool HasInvoiceColumn()
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "PRAGMA table_info(local_sales);";
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
+                        if (!r.IsDBNull(1) && r.GetString(1) == "invoice_no") return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The next number for the shop's day, as yyyyMMdd-NNN. Taken from the highest
+        /// number already in the journal for that local day, so a restart or a deleted
+        /// row never reuses one. Call it inside the sale's transaction (CommitSale does).
+        /// </summary>
+        public string NextInvoiceNo(DateTimeOffset when)
+        {
+            // Invariant, always Gregorian. A device whose default calendar is not
+            // Gregorian (ar-SA runs Umm al-Qura) would otherwise prefix the day with
+            // a Hijri year - 1448 where the shop expects 2026 - and a device whose
+            // culture changes would restart the day's count at 001.
+            var day = when.ToLocalTime().ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var prefix = day + "-";
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT COALESCE(MAX(CAST(substr(invoice_no, 10) AS INTEGER)), 0)" +
+                    " FROM local_sales WHERE invoice_no LIKE $p;";
+                cmd.Parameters.AddWithValue("$p", prefix + "%");
+                var last = 0;
+                var v = cmd.ExecuteScalar();
+                if (v != null && v != DBNull.Value) last = Convert.ToInt32(v);
+                return prefix + (last + 1).ToString("000", CultureInfo.InvariantCulture);
+            }
+        }
+
+        /// <summary>
+        /// The invoice number already journalled for this op id, or null. A commit
+        /// that runs twice (a retry after a lost reply, a replayed queue item) must
+        /// hand back the number the sale was actually stored with: allocating a fresh
+        /// one would print a number the journal does not hold and leave the next sale
+        /// to receive the same one again.
+        /// </summary>
+        public string StoredInvoiceNo(string opId)
+        {
+            if (string.IsNullOrWhiteSpace(opId)) return null;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "SELECT invoice_no FROM local_sales WHERE op_id = $id LIMIT 1;";
+                cmd.Parameters.AddWithValue("$id", opId);
+                var v = cmd.ExecuteScalar();
+                return v == null || v == DBNull.Value ? null : Convert.ToString(v, CultureInfo.InvariantCulture);
+            }
+        }
+
+        public void Add(OutboxOpRef op, SaleBuilder sale) { Add(op, sale, sale.ShiftId, sale.InvoiceNo); }
 
         /// <summary>Add with an explicit local shift grouping id (the sale payload
         /// may carry the SERVER shift id while the local journal groups by the
         /// locally-known id until the server id is adopted).</summary>
-        public void Add(OutboxOpRef op, SaleBuilder sale, string shiftId)
+        public void Add(OutboxOpRef op, SaleBuilder sale, string shiftId) { Add(op, sale, shiftId, sale.InvoiceNo); }
+
+        /// <summary>Add with the number the commit transaction allocated.</summary>
+        public void Add(OutboxOpRef op, SaleBuilder sale, string shiftId, string invoiceNo)
         {
             // Payment exposes fields, not properties: IncludeFields is required.
             var payments = JsonSerializer.Serialize(sale.Payments, FieldJson);
@@ -67,8 +141,8 @@ namespace Delwaqty.Pos.Core.Sales
             {
                 cmd.CommandText =
                     "INSERT OR IGNORE INTO local_sales" +
-                    " (op_id, shift_id, total, payments, customer_id, customer_name, status, created_at)" +
-                    " VALUES ($id, $shift, $total, $pay, $cid, $cname, 'completed', $at);";
+                    " (op_id, shift_id, total, payments, customer_id, customer_name, status, created_at, invoice_no)" +
+                    " VALUES ($id, $shift, $total, $pay, $cid, $cname, 'completed', $at, $inv);";
                 cmd.Parameters.AddWithValue("$id", op.OpId);
                 cmd.Parameters.AddWithValue("$shift", (object)shiftId ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("$total", sale.Total);
@@ -76,6 +150,7 @@ namespace Delwaqty.Pos.Core.Sales
                 cmd.Parameters.AddWithValue("$cid", (object)sale.CustomerId ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("$cname", (object)sale.CustomerName ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("o"));
+                cmd.Parameters.AddWithValue("$inv", (object)invoiceNo ?? DBNull.Value);
                 cmd.ExecuteNonQuery();
             }
         }
@@ -133,7 +208,7 @@ namespace Delwaqty.Pos.Core.Sales
             using (var cmd = Cmd())
             {
                 cmd.CommandText =
-                    "SELECT op_id, shift_id, total, payments, customer_id, customer_name, status, created_at" +
+                    "SELECT op_id, shift_id, total, payments, customer_id, customer_name, status, created_at, invoice_no" +
                     " FROM local_sales WHERE shift_id = $s ORDER BY created_at;";
                 cmd.Parameters.AddWithValue("$s", shiftId ?? "");
                 using (var r = cmd.ExecuteReader()) while (r.Read()) list.Add(Read(r));
@@ -147,7 +222,7 @@ namespace Delwaqty.Pos.Core.Sales
             using (var cmd = Cmd())
             {
                 cmd.CommandText =
-                    "SELECT op_id, shift_id, total, payments, customer_id, customer_name, status, created_at" +
+                    "SELECT op_id, shift_id, total, payments, customer_id, customer_name, status, created_at, invoice_no" +
                     " FROM local_sales ORDER BY created_at DESC LIMIT $lim;";
                 cmd.Parameters.AddWithValue("$lim", limit);
                 using (var r = cmd.ExecuteReader()) while (r.Read()) list.Add(Read(r));
@@ -192,6 +267,7 @@ namespace Delwaqty.Pos.Core.Sales
                 CustomerName = r.IsDBNull(5) ? null : r.GetString(5),
                 Status = r.GetString(6),
                 CreatedAt = DateTimeOffset.Parse(r.GetString(7)),
+                InvoiceNo = r.IsDBNull(8) ? null : r.GetString(8),
             };
         }
 

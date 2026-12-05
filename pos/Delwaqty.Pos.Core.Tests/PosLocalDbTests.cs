@@ -68,6 +68,36 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Replayed_Commit_Returns_The_Stored_Number()
+        {
+            // A commit that runs twice - a retry after a lost reply, a queue item
+            // replayed - must hand back the number the sale was stored with. The
+            // journal insert is INSERT OR IGNORE, so allocating before the insert
+            // returned a number the journal did not hold and printed it.
+            using (var db = new PosLocalDb(DbPath))
+            {
+                var sale = MakeSale("item-1", 1);
+                var op = OutboxPayloads.Sale(sale);
+                db.CommitSale(op, sale, "shift-1");
+                var first = sale.InvoiceNo;
+                Assert.False(string.IsNullOrEmpty(first));
+                Assert.Single(db.Sales.Recent(5));
+
+                var replay = MakeSale("item-1", 1);
+                db.CommitSale(op, replay, "shift-1");
+                Assert.Equal(first, replay.InvoiceNo);
+                Assert.Single(db.Sales.Recent(5));
+
+                // And the next real sale must not land on the same number.
+                var next = MakeSale("item-2", 1);
+                var nextOp = OutboxPayloads.Sale(next);
+                db.CommitSale(nextOp, next, "shift-1");
+                Assert.NotEqual(first, next.InvoiceNo);
+                Assert.Equal(2, db.Sales.Recent(5).Count);
+            }
+        }
+
+        [Fact]
         public void VoidSale_Enqueues_Op_And_Marks_Journal_Atomically()
         {
             using (var db = new PosLocalDb(DbPath))

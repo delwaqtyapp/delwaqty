@@ -2558,6 +2558,14 @@ BEGIN
   IF v_prev IS NOT NULL THEN
     RETURN jsonb_build_object('ok', true, 'already', true, 'refunded', -v_prev);
   END IF;
+  -- 749 review fix (security): the refund is capped at the ORDER TOTAL. It was
+  -- bounded only by the merchant's insurance balance, so an admin could refund
+  -- far more than the customer ever paid. orders.total_amount is the order's
+  -- own total (subtotal + delivery_fee + tax - discount, NOT NULL).
+  IF round(p_amount, 2) > o.total_amount THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_ORDER_TOTAL',
+      'amount', round(p_amount, 2), 'order_total', o.total_amount);
+  END IF;
   SELECT * INTO a FROM public.merchant_insurance_accounts WHERE merchant_id = o.merchant_id FOR UPDATE;
   IF COALESCE(a.balance, 0) < round(p_amount, 2) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_INSURANCE',
@@ -2569,6 +2577,10 @@ BEGIN
   VALUES (o.merchant_id, 'refund_payout', p_order_id, -round(p_amount, 2), a.balance - round(p_amount, 2),
           'customer refund — ' || public._749_clean_text(p_reason), auth.uid())
   ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
+  -- The status flip is deliberately conditional (749 review fix): only an order
+  -- that is PAID and not already refunded becomes 'refunded'. A pending order
+  -- keeps its status — the money still moves, the record does not claim a
+  -- refund was collected.
   UPDATE public.orders SET payment_status = 'refunded' WHERE id = p_order_id AND payment_status = 'paid';
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   SELECT m.owner_user_id, 'تم خصم استرداد من فلوس التأمين',
@@ -3205,6 +3217,16 @@ BEGIN
    WHERE order_id = p_order_id AND kind = 'customer_refusal' ORDER BY created_at DESC LIMIT 1;
   IF v_prev IS NOT NULL OR o.status = 'cancelled' THEN
     RETURN jsonb_build_object('ok', true, 'already', true, 'deducted', COALESCE(v_prev, 0));
+  END IF;
+  -- 749 review fix (security): the deduction is capped at the ORDER TOTAL. The
+  -- RPC accepted any p_amount above zero, so a country admin could deduct
+  -- 10,000 against a 50 EGP order. orders.total_amount is the order's own
+  -- total (subtotal + delivery_fee + tax - discount, NOT NULL) — the amount the
+  -- customer was charged. _order_goods_value (the goods subtotal) is the wrong
+  -- ceiling here: it excludes delivery, which the customer also paid.
+  IF round(p_amount, 2) > o.total_amount THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_ORDER_TOTAL',
+      'amount', round(p_amount, 2), 'order_total', o.total_amount);
   END IF;
   v_consumed := public._driver_insurance_consume(o.driver_id, p_order_id, round(p_amount, 2));
   v_excess := round(p_amount, 2) - v_consumed;

@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(46);
+SELECT plan(47);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -4825,6 +4825,117 @@ BEGIN
   END IF;
 END $do$;
 $s_region$, '4z: the money gate consults the grant''s region - an out-of-region row and an elsewhere-scoped grant are refused, the right region passes, an unresolvable region refuses loudly');
+
+-- §4ab (749 review fix, security): the two customer settlements are capped at
+-- the ORDER TOTAL. admin_settle_customer_refusal accepted any p_amount above
+-- zero against any order with a driver and a merchant (10,000 against a 50 EGP
+-- order), and admin_settle_customer_refund_from_merchant_insurance was bounded
+-- only by the merchant's insurance balance. The actor is the owner here on
+-- purpose: this section proves the ceiling, not the region gate (§4z).
+SELECT lives_ok($s_ceiling$
+DO $do$
+DECLARE
+  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  o1 uuid;
+  o2 uuid;
+  o3 uuid;
+  v jsonb;
+BEGIN
+  UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
+  INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved) VALUES (d2, 500, 0)
+    ON CONFLICT (driver_id) DO UPDATE SET balance = 500, reserved = 0;
+  INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m1, 500)
+    ON CONFLICT (merchant_id) DO UPDATE SET balance = 500;
+
+  -- refusal: an amount above the order total is refused before anything moves
+  o1 := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,total_amount)
+  VALUES (o1,c,m1,d2,'delivering','pending','cash',100,15,115);
+  PERFORM public._driver_insurance_reserve(d2, o1, 115);
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refusal(o1,10000,'749 fixture: refusal above the order total');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' <> 'AMOUNT_EXCEEDS_ORDER_TOTAL' OR (v->>'order_total')::numeric <> 115 THEN
+    RAISE EXCEPTION '§4ab: a refusal above the order total must return AMOUNT_EXCEEDS_ORDER_TOTAL with the total, got %', v::text;
+  END IF;
+  IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2) <> 500 THEN
+    RAISE EXCEPTION '§4ab: the refused over-total deduction must not touch the captain insurance';
+  END IF;
+  IF (SELECT status FROM public.orders WHERE id=o1) <> 'delivering' THEN
+    RAISE EXCEPTION '§4ab: the refused over-total deduction must not close the order';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_cash_ledger WHERE order_id=o1 AND kind='customer_refusal') THEN
+    RAISE EXCEPTION '§4ab: the refused over-total deduction must not credit the merchant';
+  END IF;
+  -- the ceiling itself is allowed: exactly the order total goes through
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refusal(o1,115,'749 fixture: refusal at the order total');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' OR (v->>'deducted')::numeric <> 115 THEN
+    RAISE EXCEPTION '§4ab: a refusal of exactly the order total must go through, got %', v::text;
+  END IF;
+  IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2) <> 385 THEN
+    RAISE EXCEPTION '§4ab: a refusal of the order total must deduct 115 (500 -> 385), got %',
+      (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2);
+  END IF;
+
+  -- refund: an amount above the order total is refused before the debit
+  o2 := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,total_amount)
+  VALUES (o2,c,m1,d1,'delivered','paid','cash',100,15,115);
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refund_from_merchant_insurance(o2,10000,'749 fixture: refund above the order total');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' <> 'AMOUNT_EXCEEDS_ORDER_TOTAL' OR (v->>'order_total')::numeric <> 115 THEN
+    RAISE EXCEPTION '§4ab: a refund above the order total must return AMOUNT_EXCEEDS_ORDER_TOTAL with the total, got %', v::text;
+  END IF;
+  IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> 500 THEN
+    RAISE EXCEPTION '§4ab: the refused over-total refund must not debit the merchant insurance';
+  END IF;
+  IF (SELECT payment_status FROM public.orders WHERE id=o2) <> 'paid' THEN
+    RAISE EXCEPTION '§4ab: the refused over-total refund must leave the order paid';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refund_from_merchant_insurance(o2,115,'749 fixture: refund at the order total');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' OR (v->>'refunded')::numeric <> 115 THEN
+    RAISE EXCEPTION '§4ab: a refund of exactly the order total must go through, got %', v::text;
+  END IF;
+  IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> 385 THEN
+    RAISE EXCEPTION '§4ab: a refund of the order total must debit 115 (500 -> 385), got %',
+      (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1);
+  END IF;
+  IF (SELECT payment_status FROM public.orders WHERE id=o2) <> 'refunded' THEN
+    RAISE EXCEPTION '§4ab: a paid order refunded in full must read refunded';
+  END IF;
+
+  -- the status flip is conditional: an order that was never paid keeps its status
+  o3 := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,total_amount)
+  VALUES (o3,c,m1,d1,'delivered','pending','cash',100,15,115);
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refund_from_merchant_insurance(o3,50,'749 fixture: refund on an unpaid order');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' THEN
+    RAISE EXCEPTION '§4ab: a refund on an unpaid order still debits, got %', v::text;
+  END IF;
+  IF (SELECT payment_status FROM public.orders WHERE id=o3) <> 'pending' THEN
+    RAISE EXCEPTION '§4ab: an order that was never paid must not be marked refunded';
+  END IF;
+END $do$;
+$s_ceiling$, '4ab: the refusal and refund settlements are capped at the order total, and only a paid order is marked refunded');
 
 SELECT * FROM finish();
 ROLLBACK;

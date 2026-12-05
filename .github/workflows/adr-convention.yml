@@ -15,6 +15,14 @@ on:
       - "docs/DECISION_LOG.md"
       - "tool/adr_tools.py"
       - ".github/workflows/adr-convention.yml"
+concurrency:
+  # Same group shape as ci.yml, codeql.yml and harness-suites.yml. Without it a
+  # branch that gets pushed twice queues two ADR runs and neither cancels the
+  # other, which is how three runs for one branch ended up queued inside 30
+  # seconds during the 2026-12-05 runner backlog. A superseded head cannot pass a
+  # convention check the newer head would fail, so cancelling is safe here.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   adr-convention:

@@ -184,8 +184,12 @@ DECLARE v_def text;
   -- platform paid that money and still charges its rate on it.
   v_m_base := p_goods_total + COALESCE(public._order_platform_coupon(p_order), 0);
   v_mc := round(v_m_base * v_mr / 100, 2);$q$;
-  v_a5 constant text := $q$  PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);$q$;
-  v_r5 constant text := $q$  PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  v_a5 constant text := $q$  v_mw := public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);$q$;
+  v_r5 constant text := $q$  v_mw := public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  -- 800: 749 assigns this call's result and raises the merchant's commission
+  -- notice only when the ledger row was actually created (`IF v_mw IS NOT NULL`).
+  -- The assignment is kept here for that reason: a bare PERFORM would compile
+  -- and would silently stop the merchant hearing the amount.
   -- 800: a platform-funded coupon is the platform's share of the bill; pay it
   -- into the shop's goods money, once per order (_merchant_cash_credit is
   -- idempotent per (order, kind)).
@@ -221,7 +225,7 @@ $p_scan$;
 -- ─── 7. the expiry code stops doubling its prefix ────────────────────────
 DO $expiry$
 DECLARE
-  v_def text;
+  v_def text; v_sig regprocedure; v_n integer;
   v_a constant text := $q$      raise exception 'COUPON_%', upper(v_coupon->>'reason');$q$;
   v_r constant text := $q$      -- 800: redeem_coupon's reasons already start with 'coupon_'
       -- ('coupon_expired'), so this used to raise COUPON_COUPON_EXPIRED.
@@ -229,7 +233,24 @@ DECLARE
                                  then upper(v_coupon->>'reason')
                                  else 'COUPON_' || upper(v_coupon->>'reason') end;$q$;
 BEGIN
-  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure);
+  -- 800: resolve create_order by name, not by a frozen argument list. The
+  -- signature has gained parameters since this migration was written, and a
+  -- hard-coded regprocedure then fails to resolve at all - which reads as
+  -- "the function is missing" when the function is present and unchanged in
+  -- the part this patch touches.
+  -- The count guard below is the safety: it refuses rather than picking an
+  -- overload, so this cannot resolve to the wrong function. Removing it is not
+  -- a simplification.
+  SELECT count(*) INTO v_n
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'create_order';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '800: expected exactly 1 public.create_order, found %', v_n;
+  END IF;
+  SELECT p.oid::regprocedure INTO v_sig
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'create_order';
+  v_def := pg_get_functiondef(v_sig);
   IF position('COUPON[_]%' in v_def) > 0 THEN
     RAISE NOTICE '800: create_order already carries the single-prefix form';
     RETURN;
@@ -290,8 +311,20 @@ BEGIN
     RAISE EXCEPTION '800 postcheck: merchant_cash_ledger does not accept a platform_coupon row';
   END IF;
 
-  IF position('COUPON[_]%' in
-              pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure)) = 0 THEN
+  -- 800 postcheck: resolve create_order by name for the same reason the patch
+  -- above does - the argument list has grown since this was written. The count
+  -- guard is the safety: it refuses rather than picking an overload, and
+  -- removing it is not a simplification.
+  SELECT count(*) INTO v_n
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'create_order';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '800 postcheck: expected exactly 1 public.create_order, found %', v_n;
+  END IF;
+  IF position('COUPON[_]%' in (
+       SELECT pg_get_functiondef(p.oid)
+         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = 'create_order')) = 0 THEN
     RAISE EXCEPTION '800 postcheck: create_order still doubles the coupon prefix';
   END IF;
 

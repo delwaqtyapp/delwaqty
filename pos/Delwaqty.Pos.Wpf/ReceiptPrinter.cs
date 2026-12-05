@@ -94,6 +94,22 @@ namespace Delwaqty.Pos.Wpf
             return null;
         }
 
+        /// <summary>
+        /// What is wrong with this queue, or null. The flags live on PrintQueue and
+        /// need a spooler, so they are read here and decided in Core; every read is
+        /// guarded because a stopped spooler throws rather than answering.
+        /// </summary>
+        public static string Unhealthy(PrintQueue queue)
+        {
+            if (queue == null) return null;
+            bool offline = false, paused = false, inError = false, outOfPaper = false;
+            try { offline = queue.IsOffline; } catch { }
+            try { paused = queue.IsPaused; } catch { }
+            try { inError = queue.IsInError; } catch { }
+            try { outOfPaper = queue.IsOutOfPaper; } catch { }
+            return PrinterHealth.Problem(offline, paused, inError, outOfPaper);
+        }
+
         /// <summary>Lets the shop change printer without a sale in front of them. True when one was chosen.</summary>
         public static bool Choose(Window owner)
         {
@@ -133,6 +149,32 @@ namespace Delwaqty.Pos.Wpf
 
             PrintTicket pickedTicket = null;
             var queue = Find(SavedName());
+            if (queue != null)
+            {
+                // A queue that is offline, paused, in error or out of paper swallows
+                // the job and reports success: the spooler takes it, PrintVisual
+                // returns, and no paper comes out. Say so and offer another printer -
+                // never block the sale, the receipt can be reprinted.
+                var problem = Unhealthy(queue);
+                if (problem != null)
+                {
+                    var again = MessageBox.Show(owner,
+                        "الطابعة المحفوظة: " + problem + ".\nتحب تختار طابعة تانية؟",
+                        "الطابعة", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                    if (again != MessageBoxResult.Yes)
+                    {
+                        error = problem;
+                        return PrintOutcome.Failed;
+                    }
+                    if (!Choose(owner))
+                    {
+                        error = problem;
+                        return PrintOutcome.Failed;
+                    }
+                    queue = Find(SavedName());
+                    if (queue == null) { error = "لم يتم اختيار طابعة"; return PrintOutcome.Failed; }
+                }
+            }
             if (queue == null)
             {
                 try

@@ -280,9 +280,15 @@ REVOKE ALL ON FUNCTION public._driver_region(uuid) FROM PUBLIC, anon, authentica
 --   * captain-side settlement  -> the captain's region (_driver_region)
 --   * merchant-side settlement -> the merchant's region (_merchant_region)
 --   * settlement request       -> the requesting account's region
--- Each resolver returns NULL when the region cannot be resolved (no row, no
--- owner user, users.region_id NULL). The caller REFUSES on NULL rather than
--- passing NULL on to has_permission, which would put us back in the hole.
+-- Each resolver resolves the account's region, then falls back to the ROOT
+-- region when it cannot be resolved (no row, no owner user, users.region_id
+-- NULL), the same rule _ops_scope_region (361) applies to the 803 gates: an
+-- unknown region is country-level business, so a root-scoped grant satisfies it
+-- and a governorate-scoped grant does not. Prod has no region on any captain or
+-- merchant, so a hard refusal here would have switched settlement off for every
+-- live account. The caller REFUSES only when even the root cannot be resolved,
+-- rather than passing NULL on to has_permission, which would put us back in the
+-- hole.
 -- plpgsql, not sql: three of these read tables this migration creates further
 -- down the file, and a sql body is resolved at CREATE time.
 CREATE OR REPLACE FUNCTION public._749_obligation_region(p_obligation_id uuid)
@@ -293,7 +299,14 @@ DECLARE v uuid;
 BEGIN
   SELECT COALESCE(public._driver_region(ob.driver_id), public._merchant_region(ob.merchant_id))
     INTO v FROM public.driver_obligations ob WHERE ob.id = p_obligation_id;
-  RETURN v;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._749_obligation_region(uuid) FROM PUBLIC, anon, authenticated;
@@ -306,7 +319,14 @@ DECLARE v uuid;
 BEGIN
   SELECT COALESCE(public._driver_region(o.driver_id), public._merchant_region(o.merchant_id))
     INTO v FROM public.orders o WHERE o.id = p_order_id;
-  RETURN v;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._749_order_debit_region(uuid) FROM PUBLIC, anon, authenticated;
@@ -319,7 +339,14 @@ DECLARE v uuid;
 BEGIN
   SELECT public._merchant_region(o.merchant_id)
     INTO v FROM public.orders o WHERE o.id = p_order_id;
-  RETURN v;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._749_order_merchant_region(uuid) FROM PUBLIC, anon, authenticated;
@@ -332,7 +359,14 @@ DECLARE v uuid;
 BEGIN
   SELECT public._driver_region(w.driver_id)
     INTO v FROM public.driver_insurance_withdrawals w WHERE w.id = p_withdrawal_id;
-  RETURN v;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._749_driver_withdrawal_region(uuid) FROM PUBLIC, anon, authenticated;
@@ -345,7 +379,14 @@ DECLARE v uuid;
 BEGIN
   SELECT public._merchant_region(w.merchant_id)
     INTO v FROM public.merchant_insurance_withdrawals w WHERE w.id = p_withdrawal_id;
-  RETURN v;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._749_merchant_withdrawal_region(uuid) FROM PUBLIC, anon, authenticated;
@@ -359,7 +400,14 @@ BEGIN
   SELECT CASE WHEN sr.requester_type = 'driver' THEN public._driver_region(sr.requester_id)
               ELSE public._merchant_region(sr.requester_id) END
     INTO v FROM public.settlement_requests sr WHERE sr.id = p_request_id;
-  RETURN v;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._749_settlement_request_region(uuid) FROM PUBLIC, anon, authenticated;
@@ -1496,7 +1544,7 @@ BEGIN
   -- THE MONEY LEAVES (the captain's), not a NULL region that accepts any grant
   -- row. An unresolvable region refuses loudly; it never falls back to NULL.
   IF public._749_driver_withdrawal_region(p_withdrawal_id) IS NULL THEN
-    RAISE EXCEPTION 'REGION_UNRESOLVED: the withdrawal''s captain region cannot be resolved';
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the withdrawal''s captain region cannot be resolved and there is no root region to fall back to';
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_driver_withdrawal_region(p_withdrawal_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   SELECT * INTO w FROM public.driver_insurance_withdrawals WHERE id = p_withdrawal_id FOR UPDATE;
@@ -2026,7 +2074,7 @@ BEGIN
   -- 749 review fix (security): region-scoped grant, from the obligation's
   -- captain (the insurance account debited), merchant as fallback.
   IF public._749_obligation_region(p_obligation_id) IS NULL THEN
-    RAISE EXCEPTION 'REGION_UNRESOLVED: the obligation''s captain or merchant region cannot be resolved';
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the obligation''s captain or merchant region cannot be resolved and there is no root region to fall back to';
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_obligation_region(p_obligation_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
@@ -2180,7 +2228,7 @@ BEGIN
   -- 749 review fix (security): region-scoped grant, from the requesting
   -- account (the account the money leaves).
   IF public._749_settlement_request_region(p_request_id) IS NULL THEN
-    RAISE EXCEPTION 'REGION_UNRESOLVED: the requesting account''s region cannot be resolved';
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the requesting account''s region cannot be resolved and there is no root region to fall back to';
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_settlement_request_region(p_request_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF p_decision NOT IN ('approved', 'postponed') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_DECISION'); END IF;
@@ -2480,7 +2528,7 @@ BEGIN
   -- 749 review fix (security): region-scoped grant, from the merchant account
   -- the money leaves.
   IF public._749_merchant_withdrawal_region(p_withdrawal_id) IS NULL THEN
-    RAISE EXCEPTION 'REGION_UNRESOLVED: the withdrawal''s merchant region cannot be resolved';
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the withdrawal''s merchant region cannot be resolved and there is no root region to fall back to';
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_merchant_withdrawal_region(p_withdrawal_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   SELECT * INTO w FROM public.merchant_insurance_withdrawals WHERE id = p_withdrawal_id FOR UPDATE;
@@ -2547,7 +2595,7 @@ BEGIN
   -- 749 review fix (security): region-scoped grant, from the merchant account
   -- the money leaves.
   IF public._749_order_merchant_region(p_order_id) IS NULL THEN
-    RAISE EXCEPTION 'REGION_UNRESOLVED: the order''s merchant region cannot be resolved';
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the order''s merchant region cannot be resolved and there is no root region to fall back to';
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_order_merchant_region(p_order_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
@@ -3207,7 +3255,7 @@ BEGIN
   -- 749 review fix (security): region-scoped grant, from the captain whose
   -- insurance is debited, merchant as fallback.
   IF public._749_order_debit_region(p_order_id) IS NULL THEN
-    RAISE EXCEPTION 'REGION_UNRESOLVED: the order''s captain or merchant region cannot be resolved';
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the order''s captain or merchant region cannot be resolved and there is no root region to fall back to';
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_order_debit_region(p_order_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;

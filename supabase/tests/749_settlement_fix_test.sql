@@ -4726,8 +4726,9 @@ $s_gate$, '4x: the six money RPCs need FINANCIAL_SETTLEMENT_APPROVE - no grant i
 -- money. Four controls: an out-of-region row is refused; a grant scoped
 -- elsewhere is refused even inside the admin's own assignment; the same grant
 -- moved to the row's region lets the call through (so the gate is not a blanket
--- deny); and a row whose region cannot be resolved refuses loudly instead of
--- falling back to a NULL region.
+-- deny); and a row whose region cannot be resolved falls back to the ROOT
+-- region, so a root-scoped grant settles it and a governorate-scoped grant does
+-- not — never a NULL region, which any grant would satisfy.
 SELECT lives_ok($s_region$
 DO $do$
 DECLARE
@@ -4743,6 +4744,8 @@ DECLARE
   o uuid;
   o_cairo uuid;
   ad3 uuid := gen_random_uuid();
+  ad_root uuid := gen_random_uuid();
+  rg_root uuid := gen_random_uuid();
   v jsonb;
   v_refused boolean;
 BEGIN
@@ -4810,18 +4813,47 @@ BEGIN
     RAISE EXCEPTION '§4z: a grant scoped to the row''s own region must reach the body, got %', v::text;
   END IF;
 
-  -- (d) an unresolvable region refuses loudly, never as a NULL region
-  PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+  -- (d) an account whose region cannot be resolved is COUNTRY-LEVEL business,
+  -- not a refusal: the resolver falls back to the ROOT region, so a root-scoped
+  -- grant reaches the body and the same grant narrowed to one governorate does
+  -- not. (A root row older than the fixture's regions makes the fallback
+  -- deterministic, which is how _ops_scope_region picks it.)
+  INSERT INTO public.regions(id,code,type,name_ar,name_en,created_at)
+  VALUES (rg_root,'EG749','country','مصر','Egypt', now() - interval '1 day')
+  ON CONFLICT (id) DO NOTHING;
+  IF public._749_order_debit_region(gen_random_uuid()) <> rg_root THEN
+    RAISE EXCEPTION '§4z: an unknown order must resolve to the root region, got %',
+      COALESCE(public._749_order_debit_region(gen_random_uuid())::text,'NULL');
+  END IF;
+  INSERT INTO auth.users(id,email) VALUES (ad_root, ad_root::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (ad_root, ad_root::text||'@example.invalid','749 fixture','customer') ON CONFLICT(id) DO NOTHING;
+  UPDATE public.users SET role='admin' WHERE id=ad_root;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad_root, ow, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad_root, rg_root, 'descendants');
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+  VALUES (ad_root, 'FINANCIAL_SETTLEMENT_APPROVE', rg_root, ow);
+  PERFORM set_config('request.jwt.claim.sub',ad_root::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: unknown order, root-scoped grant');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' IS DISTINCT FROM 'NOT_FOUND' THEN
+    RAISE EXCEPTION '§4z: a root-scoped grant must reach the body for an account with no region, got %', v::text;
+  END IF;
+  UPDATE public.admin_permission_grants SET region_id = rg_alex
+   WHERE admin_id = ad_root AND permission = 'FINANCIAL_SETTLEMENT_APPROVE';
+  PERFORM set_config('request.jwt.claim.sub',ad_root::text,true);
   PERFORM set_config('role','authenticated',true);
   v_refused := false;
   BEGIN
-    v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: unknown order');
+    v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: unknown order, governorate-scoped grant');
+    IF v->>'code' = 'FORBIDDEN' THEN v_refused := true; END IF;
   EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM LIKE '%REGION_UNRESOLVED%' THEN v_refused := true; ELSE RAISE; END IF;
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_refused := true; ELSE RAISE; END IF;
   END;
   PERFORM set_config('role','none',true);
   IF NOT v_refused THEN
-    RAISE EXCEPTION '§4z: a row whose region cannot be resolved must refuse with REGION_UNRESOLVED, got %', v::text;
+    RAISE EXCEPTION '§4z: a governorate-scoped grant must not settle an account with no region, got %', v::text;
   END IF;
 END $do$;
 $s_region$, '4z: the money gate consults the grant''s region - an out-of-region row and an elsewhere-scoped grant are refused, the right region passes, an unresolvable region refuses loudly');

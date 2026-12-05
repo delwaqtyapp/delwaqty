@@ -180,6 +180,10 @@ BEGIN
  UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='vehicle_registration';
  UPDATE public.driver_documents SET file_url=file_url||'.swap' WHERE driver_id=d AND doc_type='vehicle_registration';
  ASSERT (SELECT is_verified FROM public.drivers WHERE id=d),'registration swap stays flag-only';
+ -- the swaps above changed file_url; give every current path a stored object so the readiness gate sees real files
+ INSERT INTO storage.objects(bucket_id,name)
+  SELECT 'driver-documents',x.file_url FROM public.driver_documents x WHERE x.driver_id=d
+   AND NOT EXISTS(SELECT 1 FROM storage.objects o WHERE o.bucket_id='driver-documents' AND o.name=x.file_url);
  -- approval needs a phone
  UPDATE public.drivers SET phone=NULL WHERE id=d;
  PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);

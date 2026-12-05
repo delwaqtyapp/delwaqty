@@ -207,6 +207,10 @@ jobs:
           -f supabase/tests/591_revoke_legacy_money_surface_test.sql
           -f supabase/tests/592_admin_update_merchant_delivery_policy_test.sql
           -f supabase/tests/594_my_order_commission_ride_rows_test.sql
+          -f supabase/tests/690_pos_suspended_merchant_cannot_sell_test.sql
+          -f supabase/tests/691_pos_requires_cashier_license_test.sql
+          -f supabase/tests/692_pos_cash_tendered_change_test.sql
+          -f supabase/tests/693_pos_transfer_reference_test.sql
           -f supabase/tests/595_settlement_fail_loud_test.sql
           -f supabase/tests/598_coupon_value_checks_test.sql
           -f supabase/tests/616_commission_silent_rates_test.sql
@@ -232,7 +236,10 @@ jobs:
           -f supabase/tests/674_campaign_feed_optional_region_test.sql
           -f supabase/tests/675_admin_authority_requires_active_account_test.sql
           -f supabase/tests/676_offer_approval_exec_test.sql
-          -f supabase/tests/679_topup_receivers_financial_fallback_test.sql
+          -f supabase/tests/761_topup_receivers_financial_fallback_test.sql
+          -f supabase/tests/726_demo_shop_removal_test.sql
+          -f supabase/tests/687_money_approvals_delegated_test.sql
+          -f supabase/tests/706_merchant_captain_chat_test.sql
           -f supabase/tests/621_admin_delete_chat_scope_test.sql
           -f supabase/tests/622_review_reviewer_avatar_test.sql
           -f supabase/tests/623_wallet_order_payment_test.sql
@@ -313,7 +320,12 @@ jobs:
           -f supabase/tests/523_admin_write_permissions_test.sql
           -f supabase/tests/521_order_chats_test.sql
           -f supabase/tests/525_area_admin_test.sql
-          -f supabase/tests/admin_demote_clears_grants_553_regression.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
+          -f supabase/tests/admin_demote_clears_grants_553_regression.sql
+          -f supabase/tests/708_cash_settlement_after_collection_test.sql
+          -f supabase/tests/681_chat_support_reopen_guard_test.sql
+          -f supabase/tests/704_product_selling_units_test.sql
+          -f supabase/tests/744_admin_appointment_grants_test.sql
+          -f supabase/tests/757_products_pin_repin_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"
         run: |

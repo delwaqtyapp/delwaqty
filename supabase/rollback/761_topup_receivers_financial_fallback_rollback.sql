@@ -1,8 +1,8 @@
--- 679 rollback: restore the platform-only resolvers (R4-02).
--- The pre-image is the definition live on master before 679: both resolvers
+-- 761 rollback: restore the platform-only resolvers (R4-02).
+-- The pre-image is the definition live on master before 761: both resolvers
 -- read ONLY platform_receiving_accounts. Verified against the master
 -- baseline (resolve_receiver_for_account lines 16515-16558,
--- resolve_topup_receivers lines 16695-16722); no other 679 change exists.
+-- resolve_topup_receivers lines 16695-16722); no other 761 change exists.
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 DO $a0$
@@ -15,7 +15,7 @@ BEGIN
   END IF;
   IF position('financial_receiving_accounts' in pg_get_functiondef('public.resolve_receiver_for_account()'::regprocedure)) = 0
      OR position('financial_receiving_accounts' in pg_get_functiondef('public.resolve_topup_receivers()'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '679 rollback: the fallback is not applied - nothing to roll back';
+    RAISE EXCEPTION '761 rollback: the fallback is not applied - nothing to roll back';
   END IF;
 END $a0$;
 
@@ -98,6 +98,6 @@ DO $post$
 BEGIN
   IF position('financial_receiving_accounts' in pg_get_functiondef('public.resolve_receiver_for_account()'::regprocedure)) > 0
      OR position('financial_receiving_accounts' in pg_get_functiondef('public.resolve_topup_receivers()'::regprocedure)) > 0 THEN
-    RAISE EXCEPTION '679 rollback: a resolver still carries the fallback';
+    RAISE EXCEPTION '761 rollback: a resolver still carries the fallback';
   END IF;
 END $post$;

@@ -1,4 +1,4 @@
--- 679: the top-up pages show the account number to send the money to (R4-02).
+-- 761: the top-up pages show the account number to send the money to (R4-02).
 --
 -- The Round 4 admin test found the top-up page showing payment methods with
 -- no account number under them, so a top-up cannot be paid in practice.
@@ -27,7 +27,7 @@
 -- Method: CREATE OR REPLACE on both functions (same signatures, so grants
 -- and owners are preserved). A0 refuses unless both functions are the
 -- platform-only shape. Rollback:
--- supabase/rollback/679_topup_receivers_financial_fallback_rollback.sql
+-- supabase/rollback/761_topup_receivers_financial_fallback_rollback.sql
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 DO $a0$
@@ -40,7 +40,7 @@ BEGIN
   END IF;
   IF position('financial_receiving_accounts' in pg_get_functiondef('public.resolve_receiver_for_account()'::regprocedure)) > 0
      OR position('financial_receiving_accounts' in pg_get_functiondef('public.resolve_topup_receivers()'::regprocedure)) > 0 THEN
-    RAISE EXCEPTION '679: already applied';
+    RAISE EXCEPTION '761: already applied';
   END IF;
   IF position('platform_receiving_accounts' in pg_get_functiondef('public.resolve_receiver_for_account()'::regprocedure)) = 0
      OR position('platform_receiving_accounts' in pg_get_functiondef('public.resolve_topup_receivers()'::regprocedure)) = 0 THEN
@@ -97,7 +97,7 @@ BEGIN
   FROM public.platform_receiving_accounts a
   WHERE a.is_active;
 
-  -- 679: the platform table is empty today (0 rows live), so the resolvers
+  -- 761: the platform table is empty today (0 rows live), so the resolvers
   -- returned no receivers and the top-up pages showed methods with no
   -- account to send the money to. Until the owner adds platform rows
   -- (admin panel, owner decision #13), fall back to the live financial
@@ -143,7 +143,7 @@ BEGIN
   FROM public.platform_receiving_accounts a
   WHERE a.is_active;
 
-  -- 679: same fallback as resolve_receiver_for_account (see there): the
+  -- 761: same fallback as resolve_receiver_for_account (see there): the
   -- platform table is empty today, so without this the customer wallet
   -- top-up page lists no receivers at all.
   IF v_receivers IS NULL THEN
@@ -168,21 +168,21 @@ $function$;
 DO $post$
 BEGIN
   IF position('financial_receiving_accounts' in pg_get_functiondef('public.resolve_receiver_for_account()'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '679: resolve_receiver_for_account lost the fallback';
+    RAISE EXCEPTION '761: resolve_receiver_for_account lost the fallback';
   END IF;
   IF position('financial_receiving_accounts' in pg_get_functiondef('public.resolve_topup_receivers()'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '679: resolve_topup_receivers lost the fallback';
+    RAISE EXCEPTION '761: resolve_topup_receivers lost the fallback';
   END IF;
   IF position('platform_receiving_accounts' in pg_get_functiondef('public.resolve_receiver_for_account()'::regprocedure)) = 0
      OR position('platform_receiving_accounts' in pg_get_functiondef('public.resolve_topup_receivers()'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '679: a resolver lost its platform table';
+    RAISE EXCEPTION '761: a resolver lost its platform table';
   END IF;
   IF NOT has_function_privilege('authenticated', 'public.resolve_receiver_for_account()', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.resolve_topup_receivers()', 'EXECUTE') THEN
-    RAISE EXCEPTION '679: authenticated lost EXECUTE on a resolver';
+    RAISE EXCEPTION '761: authenticated lost EXECUTE on a resolver';
   END IF;
   IF has_function_privilege('anon', 'public.resolve_receiver_for_account()', 'EXECUTE')
      OR has_function_privilege('anon', 'public.resolve_topup_receivers()', 'EXECUTE') THEN
-    RAISE EXCEPTION '679: anon can call a resolver';
+    RAISE EXCEPTION '761: anon can call a resolver';
   END IF;
 END $post$;

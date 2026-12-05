@@ -3036,6 +3036,14 @@
   "@posErrTenderedShort": {
     "description": "POS: posErrTenderedShort"
   },
+  "posTransferRef": "Transfer reference",
+  "@posTransferRef": {
+    "description": "POS: posTransferRef"
+  },
+  "posErrTransferRef": "Enter the transfer reference (6 to 64 characters) so the transfer can be matched",
+  "@posErrTransferRef": {
+    "description": "POS: posErrTransferRef"
+  },
   "posScanBarcode": "Scan barcode",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"

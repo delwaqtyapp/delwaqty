@@ -12,22 +12,14 @@
 -- it with itself and drops the helper with IF EXISTS. Any third body aborts.
 -- No BEGIN/COMMIT.
 
+-- The guard and the replacement are one block: if the digest is neither body,
+-- the block raises and no DDL runs. A separate top-level CREATE OR REPLACE
+-- after a raising guard is not a guard at all - psql carries on and the
+-- replacement lands anyway, which is what this file used to do.
 DO $gate$
 DECLARE
   v_md5 text;
-BEGIN
-  SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p
-   WHERE p.oid = to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)');
-  IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '805 rollback abort: admin_review_withdrawal(uuid,boolean,text) is missing';
-  END IF;
-  IF v_md5 IS DISTINCT FROM '4f055e867be9e03b0bbf524332c2ee74'
-     AND v_md5 IS DISTINCT FROM 'e675e70647a8983c240ec74416ea9c14' THEN
-    RAISE EXCEPTION '805 rollback abort: admin_review_withdrawal md5 % is neither the 805 body nor the post-749 body', v_md5;
-  END IF;
-END
-$gate$;
-
+  v_body text := $body$
 CREATE OR REPLACE FUNCTION public.admin_review_withdrawal(p_request_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -126,9 +118,21 @@ BEGIN
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;
-
-
-DROP FUNCTION IF EXISTS public._withdrawal_request_region(uuid);
+$body$;
+BEGIN
+  SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)');
+  IF v_md5 IS NULL THEN
+    RAISE EXCEPTION '805 rollback abort: admin_review_withdrawal(uuid,boolean,text) is missing';
+  END IF;
+  IF v_md5 IS DISTINCT FROM '4f055e867be9e03b0bbf524332c2ee74'
+     AND v_md5 IS DISTINCT FROM 'e675e70647a8983c240ec74416ea9c14' THEN
+    RAISE EXCEPTION '805 rollback abort: admin_review_withdrawal md5 % is neither the 805 body nor the post-749 body', v_md5;
+  END IF;
+  EXECUTE v_body;
+  DROP FUNCTION IF EXISTS public._withdrawal_request_region(uuid);
+END
+$gate$;
 
 DO $post$
 DECLARE

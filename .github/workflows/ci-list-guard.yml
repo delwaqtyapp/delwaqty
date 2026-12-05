@@ -44,6 +44,9 @@ jobs:
         run: python3 tool/check_ci_lists.py --self-test
       - name: Check workflow arrays and the rollback list
         # Compare against the branch this PR actually targets, not a hard-coded
-        # master. A comparison against the wrong ref answers a question nobody
-        # asked.
-        run: python3 tool/check_ci_lists.py --base-ref "origin/${{ github.base_ref }}"
+        # master: a comparison against the wrong ref answers a question nobody
+        # asked. The branch name arrives through the environment rather than
+        # being interpolated into the command, so it cannot run as code.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 tool/check_ci_lists.py --base-ref "origin/$BASE_REF"

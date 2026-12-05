@@ -101,7 +101,11 @@ def split_array_line(body):
     i = 0
     while i < len(body):
         ch = body[i]
-        if quote == '"' and ch == "\\":
+        if ch == "\\":
+            # Outside quotes a backslash escapes the next character, so an
+            # escaped paren is an entry character and not the terminator. This
+            # matters only for files that have one, and a list is exactly where
+            # someone writes one.
             i += 2
             continue
         if quote:
@@ -353,6 +357,15 @@ def run(workflow_dir=".github/workflows", enforced="tool/check_rollback_coverage
         problems += check_enforced(enforced, out=out)
     if Path(rollback_dir).exists():
         problems += check_rollback_reverse(rollback_dir, enforced, base_ref, out=out)
+    else:
+        # Skipping the check and printing ok is the shape this guard exists to
+        # end, and a missing directory is exactly what a bad checkout looks like.
+        print(
+            "%s: the rollback directory is missing, so the rollback checks did "
+            "not run. That is not a pass - check the checkout." % rollback_dir,
+            file=out,
+        )
+        problems += 1
     if problems:
         print(
             "\nA list several people fold into by hand drifts: the same line gets "
@@ -387,6 +400,7 @@ def self_test():
         ("duplicate on the closing line", ["x=(", "  a", "  a)"], 1),
         ("escaped quote keeps the rest of the line",
          ["x=(", '  "a\\" # b" dup dup', ")"], 1),
+        ("an escaped paren does not end the array", ["x=(", "  \\) dup dup", ")"], 1),
     ]
     failures = 0
     for label, lines, expected in cases:

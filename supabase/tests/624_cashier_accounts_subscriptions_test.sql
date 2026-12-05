@@ -41,7 +41,7 @@ BEGIN
   ASSERT (SELECT (p->>'price_egp')::numeric FROM jsonb_array_elements(v->'plans') p
            WHERE p->>'plan' = 'core_semiannual') = 480, '624A: 6 month price';
   ASSERT (SELECT (p->>'price_egp')::numeric FROM jsonb_array_elements(v->'plans') p
-           WHERE p->>'plan' = 'core_annual') = 960, '624A: 12 month price';
+           WHERE p->>'plan' = 'core_annual') = 840, '624A: 12 month price';
   ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'plans') p
                       WHERE (p->>'price_egp') IS NULL),
     '624A: an unpriced plan must not be offered';

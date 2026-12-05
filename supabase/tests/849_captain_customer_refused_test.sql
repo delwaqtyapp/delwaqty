@@ -55,11 +55,11 @@ $f$;
 $t$, 'fixture: one captain, one customer, four delivering-or-not orders');
 
 -- who may call it
-SELECT set_config('request.jwt.claim.sub', (SELECT cust FROM _t849), true);
+SELECT set_config('request.jwt.claim.sub', (SELECT cust FROM _t849)::text, true);
 SELECT set_config('role', 'authenticated', true);
 SELECT is((public.captain_report_customer_refused((SELECT o1 FROM _t849)) ->> 'code'),
   'FORBIDDEN', 'the customer cannot report his own refusal');
-SELECT set_config('request.jwt.claim.sub', (SELECT other_uid FROM _t849), true);
+SELECT set_config('request.jwt.claim.sub', (SELECT other_uid FROM _t849)::text, true);
 SELECT is((public.captain_report_customer_refused((SELECT o1 FROM _t849)) ->> 'code'),
   'FORBIDDEN', 'another captain cannot report this order');
 SELECT set_config('role', 'postgres', true);
@@ -130,13 +130,15 @@ SELECT is((SELECT i.kind || '/' || i.reporter_role || '/' || (i.reporter_user_id
              FROM public.delivery_incidents i, _t849 t
             WHERE i.order_id = t.o1),
   'customer_refused/driver/true', 'the incident row names the captain as the reporter');
-SELECT is((SELECT amount FROM public.wallet_transactions
-            WHERE user_id = (SELECT cust FROM _t849)
-              AND reference_type = 'refund' AND reference_id = (SELECT o1 FROM _t849)),
+-- _wallet_credit writes wallet_id and leaves user_id null, so the row is
+-- reached through the customer's wallet, not through a user_id column.
+SELECT is((SELECT wt.amount FROM public.wallet_transactions wt, _t849 t
+            WHERE wt.wallet_id = (SELECT w.id FROM public.wallets w WHERE w.user_id = t.cust)
+              AND wt.reference_type = 'refund' AND wt.reference_id = t.o1),
   10.00, 'the customer is refunded the goods only, not the delivery fee');
-SELECT is((SELECT count(*) FROM public.wallet_transactions
-            WHERE user_id = (SELECT cust FROM _t849)
-              AND reference_type = 'refund' AND reference_id = (SELECT o1 FROM _t849)),
+SELECT is((SELECT count(*) FROM public.wallet_transactions wt, _t849 t
+            WHERE wt.wallet_id = (SELECT w.id FROM public.wallets w WHERE w.user_id = t.cust)
+              AND wt.reference_type = 'refund' AND wt.reference_id = t.o1),
   1::bigint, 'the delivery fee is the only thing the customer keeps paying, once');
 SELECT is((SELECT e.type || '/' || e.amount::text
              FROM public.driver_earnings e, _t849 t
@@ -161,8 +163,9 @@ BEGIN
     RAISE EXCEPTION 'a second report was not recognised: %', v;
   END IF;
   SELECT count(*) INTO n_earn FROM public.driver_earnings WHERE order_id = t.o1;
-  SELECT count(*) INTO n_ref FROM public.wallet_transactions
-   WHERE user_id = t.cust AND reference_type = 'refund' AND reference_id = t.o1;
+  SELECT count(*) INTO n_ref FROM public.wallet_transactions wt
+   WHERE wt.wallet_id = (SELECT w.id FROM public.wallets w WHERE w.user_id = t.cust)
+     AND wt.reference_type = 'refund' AND wt.reference_id = t.o1;
   IF n_earn <> 1 OR n_ref <> 1 THEN
     RAISE EXCEPTION 'a second report moved money again: earnings %, refunds %', n_earn, n_ref;
   END IF;
@@ -183,8 +186,9 @@ BEGIN
   IF (v ->> 'fee_collected')::boolean IS NOT FALSE THEN
     RAISE EXCEPTION 'an unpaid order claimed the fee was collected: %', v;
   END IF;
-  SELECT count(*) INTO n_ref FROM public.wallet_transactions
-   WHERE user_id = t.cust AND reference_type = 'refund' AND reference_id = t.o4;
+  SELECT count(*) INTO n_ref FROM public.wallet_transactions wt
+   WHERE wt.wallet_id = (SELECT w.id FROM public.wallets w WHERE w.user_id = t.cust)
+     AND wt.reference_type = 'refund' AND wt.reference_id = t.o4;
   IF n_ref <> 0 THEN
     RAISE EXCEPTION 'an unpaid order was refunded money it never paid';
   END IF;

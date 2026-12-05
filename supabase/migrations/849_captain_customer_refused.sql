@@ -104,11 +104,24 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
 
-  -- Only the captain carrying this order may report it.
+  -- Only the captain carrying this order may report it. The shared finalizer
+  -- clears orders.driver_id when it closes the order, so a second tap from the
+  -- same captain arrives with no driver left on the order: the incident's own
+  -- reporter is what authorizes that repeat, and nobody else gets it.
   v_driver := v_order.driver_id;
   IF v_driver IS NULL OR NOT EXISTS (
        SELECT 1 FROM public.drivers d
         WHERE d.user_id = v_uid AND d.id = v_driver) THEN
+    SELECT i.id INTO v_existing
+      FROM public.delivery_incidents i
+     WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
+       AND i.reporter_user_id = v_uid
+     LIMIT 1;
+    IF v_existing IS NOT NULL THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
+                                'duplicate', true, 'incident_id', v_existing,
+                                'status', v_order.status);
+    END IF;
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
 

@@ -1,0 +1,162 @@
+-- 783 — one bank transfer can only fund one top-up.
+--
+-- create_topup_request dedupes on idempotency_key only, and only while the
+-- request is still pending. A customer whose first attempt looked stuck
+-- submits the same transfer again (a second tap, a second device, a retried
+-- screen): two pending requests, two different idempotency keys, one
+-- transfer_reference. The Owner approves from a bank statement, sees one
+-- deposit line, approves both, and the wallet is credited twice for one
+-- deposit. Nothing in approve_topup_request looked at the reference at all.
+--
+-- Fixed in two places, because the second one is what protects a request that
+-- was already pending when this migration lands:
+--   * at submit, a reference that any pending or approved request already
+--     carries is refused with DUPLICATE_TRANSFER_REFERENCE;
+--   * at approve, the same check runs again under the request row lock
+--     (already taken FOR UPDATE), so the money cannot move twice even if the
+--     row was created before the index existed.
+-- The partial unique index covers the pending case and is the race backstop
+-- between the check and the insert; a reference may legitimately be reused
+-- after its request was rejected (the customer mistyped and retried).
+--
+-- Same PR, two ledger defects on this path: the wallet_transactions rows these
+-- functions write carried no user_id, so a top-up was invisible to anything
+-- that reads the ledger by user rather than by wallet (admin views, analytics,
+-- reconciliation). Both now stamp it. No top-level BEGIN/COMMIT.
+
+CREATE UNIQUE INDEX IF NOT EXISTS topup_requests_pending_reference_uidx
+  ON public.topup_requests (payment_method, transfer_reference)
+  WHERE status = 'pending'
+    AND transfer_reference IS NOT NULL
+    AND btrim(transfer_reference) <> '';
+
+-- ─── at submit ───────────────────────────────────────────────────────────
+DO $submit$
+DECLARE
+  v_def text;
+  v_a constant text := $q$  SELECT region_id INTO v_region FROM public.user_region_preferences
+   WHERE user_id = v_uid LIMIT 1;$q$;
+  v_r constant text := $q$  -- 783: one transfer reference is one deposit. Refused while any
+  -- pending or approved request already carries it, so a retried submission
+  -- cannot become a second approval. The partial unique index above is the
+  -- race backstop; this check is what gives the caller a code instead of a
+  -- raw 23505, and what catches an approved request too.
+  IF p_transfer_reference IS NOT NULL AND btrim(p_transfer_reference) <> '' THEN
+    IF EXISTS (SELECT 1 FROM public.topup_requests tr
+                WHERE tr.payment_method = p_payment_method
+                  AND btrim(tr.transfer_reference) = btrim(p_transfer_reference)
+                  AND tr.status IN ('pending','approved')) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_TRANSFER_REFERENCE');
+    END IF;
+  END IF;
+
+  SELECT region_id INTO v_region FROM public.user_region_preferences
+   WHERE user_id = v_uid LIMIT 1;$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.create_topup_request(numeric,text,text,text,text,text)'::regprocedure);
+  IF position('DUPLICATE_TRANSFER_REFERENCE' in v_def) > 0 THEN
+    RAISE NOTICE '783: create_topup_request already refuses a duplicate reference';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+    RAISE EXCEPTION '783: create_topup_request anchor not found exactly once (body drifted)';
+  END IF;
+  v_def := replace(v_def, v_a, v_r);
+  EXECUTE v_def;
+END
+$submit$;
+
+-- ─── at approve ──────────────────────────────────────────────────────────
+DO $approve$
+DECLARE
+  v_def text;
+  v_a constant text := $q$  -- Atomic credit: lock the wallet row, compute, write, ledger.$q$;
+  v_r constant text := $q$  -- 783: the same transfer cannot fund a second request. r is locked
+  -- FOR UPDATE above, so two approvals of two requests carrying one reference
+  -- serialise here and the second one stops before any money moves.
+  IF r.transfer_reference IS NOT NULL AND btrim(r.transfer_reference) <> '' THEN
+    IF EXISTS (SELECT 1 FROM public.topup_requests o
+                WHERE o.id <> r.id
+                  AND o.payment_method = r.payment_method
+                  AND btrim(o.transfer_reference) = btrim(r.transfer_reference)
+                  AND o.status = 'approved') THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_TRANSFER_REFERENCE');
+    END IF;
+  END IF;
+
+  -- Atomic credit: lock the wallet row, compute, write, ledger.$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.approve_topup_request(uuid)'::regprocedure);
+  IF position('DUPLICATE_TRANSFER_REFERENCE' in v_def) > 0 THEN
+    RAISE NOTICE '783: approve_topup_request already refuses a duplicate reference';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+    RAISE EXCEPTION '783: approve_topup_request anchor not found exactly once (body drifted)';
+  END IF;
+  v_def := replace(v_def, v_a, v_r);
+  EXECUTE v_def;
+END
+$approve$;
+
+-- ─── the ledger rows carry the account ───────────────────────────────────
+DO $ledger$
+DECLARE
+  v_def text;
+  v_a1 constant text := $q$  INSERT INTO public.wallet_transactions
+    (wallet_id, type, amount, reference_type, reference_id, description, balance_after)
+  VALUES
+    (v_wallet_id, 'credit', r.amount, 'topup', r.id,
+     'Wallet top-up approved (request ' || r.id::text || ')', v_after);$q$;
+  v_r1 constant text := $q$  INSERT INTO public.wallet_transactions
+    (wallet_id, user_id, type, amount, reference_type, reference_id, description, balance_after)
+  VALUES
+    (v_wallet_id, r.account_id, 'credit', r.amount, 'topup', r.id,
+     'Wallet top-up approved (request ' || r.id::text || ')', v_after);$q$;
+  v_a2 constant text := $q$  insert into public.wallet_transactions (wallet_id, type, amount, reference_type, reference_id, description, balance_after)
+  values (v_wallet_id, 'credit', p_amount, p_reference_type, p_reference_id, p_description, v_after);$q$;
+  v_r2 constant text := $q$  insert into public.wallet_transactions (wallet_id, user_id, type, amount, reference_type, reference_id, description, balance_after)
+  values (v_wallet_id, p_user_id, 'credit', p_amount, p_reference_type, p_reference_id, p_description, v_after);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.approve_topup_request(uuid)'::regprocedure);
+  IF position('(wallet_id, user_id, type' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+      RAISE EXCEPTION '783: approve_topup_request ledger anchor not found exactly once';
+    END IF;
+    EXECUTE replace(v_def, v_a1, v_r1);
+  END IF;
+
+  v_def := pg_get_functiondef('public._wallet_credit(uuid,numeric,text,text,uuid)'::regprocedure);
+  IF position('(wallet_id, user_id, type' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+      RAISE EXCEPTION '783: _wallet_credit ledger anchor not found exactly once';
+    END IF;
+    EXECUTE replace(v_def, v_a2, v_r2);
+  END IF;
+END
+$ledger$;
+
+-- ─── postchecks ──────────────────────────────────────────────────────────
+DO $post$
+BEGIN
+  IF to_regclass('public.topup_requests_pending_reference_uidx') IS NULL THEN
+    RAISE EXCEPTION '783 postcheck: the pending-reference unique index is missing';
+  END IF;
+  IF position('DUPLICATE_TRANSFER_REFERENCE' in
+              pg_get_functiondef('public.create_topup_request(numeric,text,text,text,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '783 postcheck: create_topup_request still accepts a duplicate reference';
+  END IF;
+  IF position('DUPLICATE_TRANSFER_REFERENCE' in
+              pg_get_functiondef('public.approve_topup_request(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '783 postcheck: approve_topup_request still credits a duplicate reference';
+  END IF;
+  IF position('(wallet_id, user_id, type' in
+              pg_get_functiondef('public.approve_topup_request(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '783 postcheck: the approved top-up ledger row still has no user_id';
+  END IF;
+  IF position('(wallet_id, user_id, type' in
+              pg_get_functiondef('public._wallet_credit(uuid,numeric,text,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '783 postcheck: _wallet_credit still writes a ledger row with no user_id';
+  END IF;
+END
+$post$;

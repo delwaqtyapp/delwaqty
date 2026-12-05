@@ -128,12 +128,16 @@ namespace Delwaqty.Pos.Core.Sync
             return RpcAsync("cashier_register_device", body + "}");
         }
 
-        public Task<string> DailyClose(string merchantId, string shiftId, decimal closingCash)
+        public Task<string> DailyClose(string merchantId, string shiftId, decimal closingCash, decimal? openingFloat = null)
         {
             return RpcAsync("cashier_daily_close",
                 "{\"p_merchant_id\":" + JsonString(merchantId) +
                 ",\"p_shift_id\":" + JsonString(shiftId) +
-                ",\"p_closing_cash\":" + closingCash.ToString(System.Globalization.CultureInfo.InvariantCulture) + DeviceTail() + "}");
+                ",\"p_closing_cash\":" + closingCash.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                (openingFloat.HasValue
+                    ? ",\"p_opening_float\":" + openingFloat.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : "") +
+                DeviceTail() + "}");
         }
 
         /// <summary>

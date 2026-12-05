@@ -149,6 +149,19 @@ namespace Delwaqty.Pos.Core.Sync
             }
         }
 
+        /// <summary>The op's current payload, or null when the op is unknown.</summary>
+        public string PayloadOf(string opId)
+        {
+            if (string.IsNullOrWhiteSpace(opId)) return null;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "SELECT payload FROM outbox WHERE op_id = $id;";
+                cmd.Parameters.AddWithValue("$id", opId);
+                var v = cmd.ExecuteScalar();
+                return v == null || v == DBNull.Value ? null : Convert.ToString(v);
+            }
+        }
+
         public void MarkSynced(string opId)
         {
             using (var cmd = Cmd())

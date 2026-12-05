@@ -779,8 +779,9 @@ namespace Delwaqty.Pos.Wpf
                 // A shift that opened itself on the first sale carries a zero float, and
                 // the drawer's starting cash was lost from expected cash at close. While
                 // the opening has not been uploaded the queued payload is rewritten, so
-                // the server closes on the real figure; once it has synced the server's
-                // figure cannot change and the correction is this device's only.
+                // the server closes on the real figure. Once it has synced, the figure
+                // rides on the close itself (DailyClose carries _currentFloat), so the
+                // server takes the corrected one when the shift ends.
                 var before = _currentFloat;
                 var pending = _localDb.Outbox.IsPending(_currentShiftId);
                 if (pending)
@@ -792,7 +793,7 @@ namespace Delwaqty.Pos.Wpf
                 StatusText.Text = pending
                     ? "تعدّلت عهدة الوردية المفتوحة إلى " + floatAmount.ToString("0.##")
                     : "الوردية اتسجلت على السيرفر بعهدة " + before.ToString("0.##") +
-                      "، والعهدة اللي كتبتها (" + floatAmount.ToString("0.##") + ") بتتحسب على الجهاز بس.";
+                      "، والعهدة اللي كتبتها (" + floatAmount.ToString("0.##") + ") هتتسجل على السيرفر عند قفل الوردية.";
                 return;
             }
             var op = OutboxPayloads.ShiftOpen(floatAmount);
@@ -821,7 +822,7 @@ namespace Delwaqty.Pos.Wpf
             // shift id we know. The sync engine resolves a local id through
             // the shift map after the shift_open op syncs — no scalar state,
             // so a second shift works the same way.
-            _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(_serverShiftId ?? _currentShiftId, closing));
+            _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(_serverShiftId ?? _currentShiftId, closing, _currentFloat));
             CloseResultText.Text =
                 "مبيعات: " + result.SalesTotal.ToString("0.##") + " (" + result.SaleCount + " فاتورة)\n" +
                 "متوقع: " + result.ExpectedCash.ToString("0.##") + "  فعلي: " + closing.ToString("0.##") +

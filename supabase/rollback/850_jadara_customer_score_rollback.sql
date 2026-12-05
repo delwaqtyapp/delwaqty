@@ -10,7 +10,7 @@
 
 DROP TRIGGER IF EXISTS trg_jadara_fee_paid ON public.orders;
 DROP TRIGGER IF EXISTS trg_jadara_door_refusal ON public.delivery_incidents;
-DROP TRIGGER IF EXISTS trg_jadara_refusal_event ON public.refusal_events;
+DROP TRIGGER IF EXISTS trg_jadara_order_cancel ON public.orders;
 DROP TRIGGER IF EXISTS trg_jadara_settings_guard ON public.jadara_settings;
 
 DROP FUNCTION IF EXISTS public.customer_buy_jadara_points(integer);
@@ -23,7 +23,7 @@ DROP FUNCTION IF EXISTS public.jadara_order_cap(uuid);
 DROP FUNCTION IF EXISTS public._jadara_breakdown(uuid);
 DROP FUNCTION IF EXISTS public._jadara_fee_paid_later();
 DROP FUNCTION IF EXISTS public._jadara_capture_door_refusal();
-DROP FUNCTION IF EXISTS public._jadara_capture_refusal_event();
+DROP FUNCTION IF EXISTS public._jadara_capture_order_cancel();
 DROP FUNCTION IF EXISTS public._jadara_insert_event(uuid,text,integer,uuid,uuid,uuid,text,text,text);
 DROP FUNCTION IF EXISTS public._jadara_next_penalty(uuid);
 DROP FUNCTION IF EXISTS public._jadara_score(uuid);

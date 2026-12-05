@@ -17,13 +17,16 @@
 -- enough that a non-responding captain does not hold the order hostage
 -- (the redispatch loop re-offers to the next captains after expiry).
 --
--- Pre-image, pinned: the live baseline body was reproduced byte-for-byte
--- from supabase/migrations/000_baseline.sql — prosrc md5
--- 3ee9283454543444953d5de41ddd8275, length 4304. The gate below aborts on
--- any drift, so this file can never patch a body it was not written
--- against. Security reviewer to confirm the pin against live prod before
--- apply. CREATE OR REPLACE keeps the existing grants (the baseline set
--- none of its own for this function).
+-- Pre-image, pinned: 706 (master) already rewrote this function to allow a
+-- captain to carry more than one order, so the body this file patches is
+-- 706's output, not the 000_baseline body — prosrc md5
+-- b6e410fe87bdf7dbbd716672154e5a53, length 4889 (reproduced from 000_baseline
+-- plus 706's two busy-queries). The gate below aborts on any drift, so this
+-- file can never patch a body it was not written against. It must run after
+-- 706; 706 pins the baseline body as its own pre-image, so the two files
+-- cannot both be pinned to 000_baseline. This file's output is prosrc md5
+-- 505abca0c2efc9fc37a2faeda63c003d, length 4889. CREATE OR REPLACE keeps the
+-- existing grants (the baseline set none of its own for this function).
 --
 -- No top-level BEGIN/COMMIT: the applier owns the transaction.
 -- Apply order: after 684. Rollback:
@@ -33,7 +36,7 @@ DO $pre685$
 BEGIN
   IF md5((SELECT prosrc FROM pg_proc
           WHERE oid = 'public._dispatch_delivery_internal(uuid,numeric,integer)'::regprocedure))
-     <> '3ee9283454543444953d5de41ddd8275' THEN
+     <> 'b6e410fe87bdf7dbbd716672154e5a53' THEN
     RAISE EXCEPTION '685 aborted: _dispatch_delivery_internal pre-image md5 mismatch - re-pin from prod';
   END IF;
 END
@@ -91,7 +94,12 @@ BEGIN
       -- be re-offered (automatic retry); a rejected, accepted or cancelled
       -- one may not.
       AND NOT EXISTS (SELECT 1 FROM public.ride_requests previous WHERE previous.ride_id=p_ride_id AND previous.driver_id=d.id AND previous.status IN ('offered','accepted','rejected','cancelled'))
-      AND NOT EXISTS (SELECT 1 FROM public.rides busy WHERE busy.driver_id=d.id AND busy.status IN ('matched','arrived','inTrip'))
+      -- 706: a captain may carry more than one order from the SAME merchant:
+      -- an active ride only excludes the driver when it belongs to another
+      -- merchant (or to no merchant at all, e.g. a courier ride).
+      AND NOT EXISTS (SELECT 1 FROM public.rides busy WHERE busy.driver_id=d.id AND busy.status IN ('matched','arrived','inTrip') AND (v_ride.merchant_id IS NULL OR busy.merchant_id IS DISTINCT FROM v_ride.merchant_id))
+      -- 706: same-merchant rides are capped at three active at once.
+      AND (v_ride.merchant_id IS NULL OR (SELECT count(*) FROM public.rides same WHERE same.driver_id=d.id AND same.status IN ('matched','arrived','inTrip') AND same.merchant_id = v_ride.merchant_id) < 3)
       AND d.active_vehicle_id IS NOT NULL
       AND d.active_vehicle_id IN (
         SELECT v.id FROM vehicles v

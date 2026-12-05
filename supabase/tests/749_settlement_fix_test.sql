@@ -1086,6 +1086,12 @@ BEGIN
 --   BOTH return on remittance (balance never reset to the latest deposit) ══════════
 -- d2: balance 500. Reserve the whole 500 for an order (old deposit out), then
 -- top up +300 the same day (new deposit), then remit: available must be 800.
+-- Known state first: earlier sections spend cover and leave reservations open,
+-- so the section states its own precondition instead of assuming it. 500 of
+-- balance with nothing reserved satisfies CHECK (reserved <= balance).
+INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved)
+VALUES (d2, 500, 0)
+ON CONFLICT (driver_id) DO UPDATE SET balance = 500, reserved = 0, updated_at = now();
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
@@ -1367,7 +1373,7 @@ INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,s
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
   dropoff_latitude,dropoff_longitude)
 VALUES (r,c,d1,o,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,0.001,0.001),
-       (r2,c,d1,ob2,'food_delivery','motorcycle','accepted','pending','cash',15,0,0,0.001,0.001);
+       (r2,c,d1,ob2,'food_delivery','motorcycle','matched','pending','cash',15,0,0,0.001,0.001);
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.merchant_create_trip_token(v_batch);
@@ -2338,6 +2344,13 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'ready','pending','cash',50,15,65),
        (ob,c,m1,d1,'ready','pending','cash',50,15,65);
+-- Known state: 200 of AVAILABLE cover on d1. Earlier sections spend cover, and
+-- CHECK (reserved <= balance) means the top-up has to sit on top of whatever is
+-- still reserved. Every assertion in this section is relative to v_avail.
+INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved)
+VALUES (d1, 200, 0)
+ON CONFLICT (driver_id) DO UPDATE
+  SET balance = public.driver_insurance_accounts.reserved + 200, updated_at = now();
 SELECT o_available INTO v_avail FROM public._driver_insurance_available(d1);
 IF v_avail < 100 THEN
   RAISE EXCEPTION '§4q-RPC fixture: d1 available % too low for the 100-goods batch', v_avail;
@@ -2640,6 +2653,10 @@ IF v->>'ok' <> 'false' OR v->>'code' <> 'FORBIDDEN' THEN
   RAISE EXCEPTION '§4q-RPC: another merchant must be FORBIDDEN from m1''s status, got %', v::text;
 END IF;
 -- merchant insurance withdrawal review: approve pays out, reject stores the reason
+-- Known state: at least 100 of merchant cover for the 50 payout below.
+INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m1, 100)
+ON CONFLICT (merchant_id) DO UPDATE
+  SET balance = GREATEST(public.merchant_insurance_accounts.balance, 100), updated_at = now();
 SELECT COALESCE(balance, 0) INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id=m1;
 IF v_bal < 50 THEN
   RAISE EXCEPTION '§4q-RPC fixture: m1 merchant insurance % too low for the 50 withdrawal test', v_bal;
@@ -2869,15 +2886,17 @@ IF COALESCE(v->>'code','') <> 'FORBIDDEN' THEN
   RAISE EXCEPTION '§4e: a caller who is not the order customer must be refused, got %', v::text;
 END IF;
 -- 749 fix round (item 1): one tip per (order, source) — the same tip cannot be
--- posted twice (the unique index refuses it; the balance must not move).
-BEGIN
-  PERFORM set_config('request.jwt.claim.sub',c::text,true);
-  PERFORM set_config('role','authenticated',true);
-  PERFORM public.driver_record_tip(o,20,'customer');
-  RAISE EXCEPTION '§4e: a repeated customer tip on the same order must be refused';
-EXCEPTION WHEN unique_violation THEN NULL;
-END;
+-- posted twice, and the balance must not move. driver_record_tip does not raise
+-- for this: the unique index is the race guard and the function turns it (and
+-- the pre-check) into the clean code ALREADY_TIPPED, so a double tap on the tip
+-- button is not an error screen. Assert the code the caller actually gets.
+PERFORM set_config('request.jwt.claim.sub',c::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_record_tip(o,20,'customer');
 PERFORM set_config('role','none',true);
+IF COALESCE((v->>'ok')::boolean, true) OR COALESCE(v->>'code','') <> 'ALREADY_TIPPED' THEN
+  RAISE EXCEPTION '§4e: a repeated customer tip must come back ALREADY_TIPPED, got %', v::text;
+END IF;
 IF (SELECT count(*) FROM public.driver_tips_ledger
      WHERE driver_id=d1 AND order_id=o AND source='customer') <> 1 THEN
   RAISE EXCEPTION '§4e: exactly one customer tip row must exist after the repeat attempt';
@@ -3160,9 +3179,12 @@ BEGIN
 --   the platform bears NOTHING (no credit, no absorption, no recovery) ══════════
 -- save d1's insurance state (restored at the end — downstream sections need it)
 SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
--- set d1's insurance to a known state: balance 100 (reserved untouched — the
--- consume below reads balance only, and no reservation exists for the new order)
-UPDATE public.driver_insurance_accounts SET balance=100 WHERE driver_id=d1;
+-- Known state: exactly 100 of AVAILABLE cover on d1. The consume below reads
+-- _driver_insurance_available (balance - reserved), and CHECK (reserved <=
+-- balance) forbids balance=100 while earlier sections still hold reservations,
+-- so the 100 goes on top of the reserved amount.
+UPDATE public.driver_insurance_accounts SET balance = reserved + 100, updated_at = now()
+ WHERE driver_id=d1;
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
@@ -3200,9 +3222,11 @@ END IF;
 IF (SELECT shortfall FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 300 THEN
   RAISE EXCEPTION '§4n(v12): shortfall must be 300';
 END IF;
--- captain insurance debited only the 100 available (balance 100 -> 0)
-IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> 0 THEN
-  RAISE EXCEPTION '§4n(v12): captain insurance must be debited the 100 available, not the 300 shortfall';
+-- captain insurance debited only the 100 available (available 100 -> 0). The
+-- invariant is AVAILABLE, not balance: whatever was already reserved stays.
+IF (SELECT o_available FROM public._driver_insurance_available(d1)) <> 0 THEN
+  RAISE EXCEPTION '§4n(v12): captain insurance must be debited the 100 available, not the 300 shortfall (available now %)',
+    (SELECT o_available FROM public._driver_insurance_available(d1));
 END IF;
 -- merchant credited ONLY the 100 consumed (capped) — NOT the 300 shortfall
 IF NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
@@ -4476,13 +4500,26 @@ BEGIN
 END $do$;
 $ins_setup$, '749 ins SETUP');
 
-SELECT throws_ok($ins_ins$
-INSERT INTO public.orders(user_id, merchant_id, merchant_name, driver_id, status, payment_status,
-                          payment_method, subtotal, delivery_fee, total_amount)
-SELECT (SELECT v FROM _749_ins WHERE k='cu'), (SELECT v FROM _749_ins WHERE k='m1'), '749 ins shop',
-       (SELECT v FROM _749_ins WHERE k='d3'), 'ready', 'pending', 'cash', 100, 15, 115
-$ins_ins$, 'check_violation', NULL,
-  '749 an order inserted already assigned to an uncovered captain is refused, not warned');
+-- Round 3 (verifier finding 2) wrote this as a refusal. The owner ruling of
+-- 2026-12-05 superseded it: the INSERT arm WARNS and lets the row through, and
+-- the hard refusal stays only on the batch path, where
+-- delivery_batches.insurance_warning_accepted lets the merchant authorise the
+-- shortfall. §4q-arm asserts both arms; this keeps the INSERT case pinned to the
+-- ruling: the row lands with its captain and no reservation is written.
+SELECT lives_ok($ins_ins$
+DO $do$
+BEGIN
+  INSERT INTO public.orders(user_id, merchant_id, merchant_name, driver_id, status, payment_status,
+                            payment_method, subtotal, delivery_fee, total_amount)
+  SELECT (SELECT v FROM _749_ins WHERE k='cu'), (SELECT v FROM _749_ins WHERE k='m1'), '749 ins shop',
+         (SELECT v FROM _749_ins WHERE k='d3'), 'ready', 'pending', 'cash', 100, 15, 115;
+  IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations r
+               JOIN public.orders o ON o.id = r.order_id
+              WHERE o.driver_id = (SELECT v FROM _749_ins WHERE k='d3')) THEN
+    RAISE EXCEPTION '749: an uncovered assignment must not leave a reservation behind';
+  END IF;
+END $do$;
+$ins_ins$, '749 an order inserted already assigned to an uncovered captain warns and reserves nothing (owner ruling 2026-12-05)');
 
 SELECT lives_ok($ins_reassign$
 DO $do$
@@ -4666,18 +4703,20 @@ $s_tips$, '§4e-tips: the payer is the order customer or the merchant owner, onc
 -- §4g: the cash fare is already in the captain's hand, so it is not withdrawable.
 SELECT lives_ok($s_cash_fare$
 DO $do$
-DECLARE du uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+DECLARE du uuid := gen_random_uuid(); du2 uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
   d1 uuid := gen_random_uuid(); d2 uuid := gen_random_uuid();
   oc uuid := gen_random_uuid(); ow uuid := gen_random_uuid(); ow2 uuid := gen_random_uuid();
   v numeric; v_sum numeric;
 BEGIN
-  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[du,cu]) z;
+  -- two captains, two accounts: drivers.user_id is UNIQUE (drivers_user_id_key),
+  -- so d2 cannot borrow du.
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[du,du2,cu]) z;
   INSERT INTO public.users(id,email,full_name,phone,role)
-  SELECT z, z::text||'@example.invalid', '749 fare ' || left(z::text,4), '+2010000074' || left(z::text,1), 'customer'
-    FROM unnest(ARRAY[du,cu]) z ON CONFLICT(id) DO NOTHING;
+  SELECT z, z::text||'@example.invalid', '749 fare ' || left(z::text,4), '+2010000074' || left(z::text,4), 'customer'
+    FROM unnest(ARRAY[du,du2,cu]) z ON CONFLICT(id) DO NOTHING;
   INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
   VALUES (d1,du,'749 fare captain',true,true,'verified'),
-         (d2,du,'749 prepaid captain',true,true,'verified');
+         (d2,du2,'749 prepaid captain',true,true,'verified');
   INSERT INTO public.orders(id,user_id,payment_method,status,subtotal,total_amount,delivery_fee)
   VALUES (oc, cu, 'cash',   'delivered', 90, 105, 15),
          (ow, cu, 'wallet', 'delivered', 90, 105, 15),
@@ -5439,8 +5478,11 @@ BEGIN
 --   there delivery_batches.insurance_warning_accepted exists. This section fails
 --   if either arm starts refusing again. ══════════
 INSERT INTO auth.users(id,email) VALUES (nu, nu::text||'@example.invalid');
+-- the auth.users trigger already wrote public.users (id/email), so this is an
+-- update of that row, not a second insert (users_email_key).
 INSERT INTO public.users(id,email,full_name,role)
-  VALUES (nu, nu::text||'@example.invalid','749 uncovered captain','driver');
+  VALUES (nu, nu::text||'@example.invalid','749 uncovered captain','driver')
+ON CONFLICT (id) DO UPDATE SET full_name=EXCLUDED.full_name, role=EXCLUDED.role;
 INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
   VALUES (nd, nu, '749 uncovered captain', true, true, 'verified');
 UPDATE public.drivers SET status='online', location_updated_at=now(),

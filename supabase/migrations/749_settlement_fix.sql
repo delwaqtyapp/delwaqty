@@ -1836,7 +1836,7 @@ CREATE OR REPLACE FUNCTION public._749_post_remittance_commissions(p_driver uuid
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric;
+DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric; v_mw numeric;
 BEGIN
   IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total <= 0 THEN
     RETURN jsonb_build_object('ok', true, 'skipped', true);
@@ -1879,7 +1879,25 @@ BEGIN
   -- double-deduct.
   v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
   v_mc := round(p_goods_total * v_mr / 100, 2);
-  PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  -- 749 (owner ruling 2026-12-05, fourth round): the merchant wallet may go
+  -- negative rather than block a settlement the shop itself confirmed - a
+  -- captain stuck holding a debt for a shop that did confirm is the failure
+  -- this whole block exists to end, and a negative balance is recoverable.
+  -- The merchant hears the exact amount in the same breath as the settlement,
+  -- and only when the post actually created the ledger row, so a replay sends
+  -- no second notice.
+  v_mw := public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  IF v_mw IS NOT NULL THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    SELECT m.owner_user_id, 'خصم عمولة المنصة',
+           'تم خصم ' || trim(to_char(v_mc, 'FM999990.##')) || ' جنيه عمولة المنصة على الطلب ' ||
+             left(p_order::text, 8) || '. رصيد محفظتك: ' || trim(to_char(v_mw, 'FM999990.##')) || ' جنيه.',
+           'merchant_commission',
+           jsonb_build_object('order_id', p_order, 'amount', v_mc, 'balance', v_mw),
+           'normal', true
+      FROM public.merchants m
+     WHERE m.id = p_merchant AND m.owner_user_id IS NOT NULL;
+  END IF;
   -- The delivery-time row for this order already exists with status 'computed'
   -- on the same unique key, so INSERT ... ON CONFLICT DO NOTHING below left it
   -- computed forever: no function ever settles a merchant row, so the merchant's

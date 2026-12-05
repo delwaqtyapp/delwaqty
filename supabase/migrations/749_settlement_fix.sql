@@ -1504,12 +1504,19 @@ BEGIN
   IF v_take <= 0 THEN
     SELECT d.user_id INTO v_uid FROM public.drivers d WHERE d.id = p_driver;
     IF v_uid IS NOT NULL THEN
+      -- Idempotent per order, the way the commission notice is idempotent per
+      -- ledger row: a replayed consume, or the same order reaching the guard
+      -- twice, writes one notice. It is a transactional row, so it rolls back
+      -- with the money it describes and can never announce a charge that failed.
       INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-      VALUES (v_uid, 'تأمينك مش مغطي المبلغ',
+      SELECT v_uid, 'تأمينك مش مغطي المبلغ',
               'تأمينك محجوز لطلبات تانية، فمقدرش يغطي ' || trim(to_char(v_want, 'FM999990.##')) ||
               ' جنيه على الطلب ' || left(p_order::text, 8) || '. المبلغ ده على التاجر.',
               'insurance_uncovered', jsonb_build_object('order_id', p_order, 'requested', v_want, 'covered', 0),
-              'high', true);
+              'high', true
+       WHERE NOT EXISTS (SELECT 1 FROM public.notifications n
+                          WHERE n.user_id = v_uid AND n.type = 'insurance_uncovered'
+                            AND n.data->>'order_id' = p_order::text);
     END IF;
     RETURN 0;
   END IF;
@@ -1535,13 +1542,18 @@ BEGIN
   IF v_take < v_want THEN
     SELECT d.user_id INTO v_uid FROM public.drivers d WHERE d.id = p_driver;
     IF v_uid IS NOT NULL THEN
+      -- Same idempotency as the zero-cover notice: one per order, in the
+      -- transaction, silent on a replay.
       INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-      VALUES (v_uid, 'تأمينك غطى جزء من المبلغ',
+      SELECT v_uid, 'تأمينك غطى جزء من المبلغ',
               'تأمينك غطى ' || trim(to_char(v_take, 'FM999990.##')) || ' من ' ||
               trim(to_char(v_want, 'FM999990.##')) || ' جنيه على الطلب ' || left(p_order::text, 8) ||
               '. الباقي على التاجر.',
               'insurance_uncovered', jsonb_build_object('order_id', p_order, 'requested', v_want, 'covered', v_take),
-              'high', true);
+              'high', true
+       WHERE NOT EXISTS (SELECT 1 FROM public.notifications n
+                          WHERE n.user_id = v_uid AND n.type = 'insurance_uncovered'
+                            AND n.data->>'order_id' = p_order::text);
     END IF;
   END IF;
   RETURN v_take;

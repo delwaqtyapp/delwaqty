@@ -1,4 +1,4 @@
--- 678: non-owner admins can no longer rewrite platform settings (R4-08 / V1-025).
+-- 760: non-owner admins can no longer rewrite platform settings (R4-08 / V1-025).
 --
 -- The hole, live: 367's UPDATE policy on platform_settings admits every
 -- country admin, and the only column guards were 393's owner-only fields
@@ -34,7 +34,7 @@
 -- Method: one new guard function + BEFORE UPDATE trigger, the 672 pattern.
 -- No existing function is modified. A0 refuses unless 393 and 672 are
 -- applied and the operational-pair columns exist.
--- Rollback: supabase/rollback/678_platform_settings_write_guard_rollback.sql
+-- Rollback: supabase/rollback/760_platform_settings_write_guard_rollback.sql
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 DO $a0$
@@ -68,7 +68,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_trigger
               WHERE tgrelid = 'public.platform_settings'::regclass
                 AND tgname = 'trg_guard_platform_settings_write') THEN
-    RAISE EXCEPTION '678: already applied';
+    RAISE EXCEPTION '760: already applied';
   END IF;
 END $a0$;
 
@@ -88,7 +88,7 @@ BEGIN
   IF public._is_owner_uid(auth.uid()) THEN
     RETURN NEW;
   END IF;
-  -- 678: anything outside the two allowlists below is owner-only. The
+  -- 760: anything outside the two allowlists below is owner-only. The
   -- allowlists are explicit, so a column added later defaults to owner-only.
   -- Allowlist 1 is the radius (judged by its own 672 trigger, not here);
   -- updated_at is bookkeeping. Allowlist 2 is the operational pair the
@@ -123,24 +123,24 @@ CREATE TRIGGER trg_guard_platform_settings_write
 DO $post$
 BEGIN
   IF to_regprocedure('public.guard_platform_settings_write()') IS NULL THEN
-    RAISE EXCEPTION '678: the write guard function is missing';
+    RAISE EXCEPTION '760: the write guard function is missing';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.platform_settings'::regclass
                     AND tgname = 'trg_guard_platform_settings_write') THEN
-    RAISE EXCEPTION '678: the write guard trigger is missing';
+    RAISE EXCEPTION '760: the write guard trigger is missing';
   END IF;
   IF has_function_privilege('authenticated', 'public.guard_platform_settings_write()', 'EXECUTE') THEN
-    RAISE EXCEPTION '678: authenticated can call the guard directly';
+    RAISE EXCEPTION '760: authenticated can call the guard directly';
   END IF;
-  -- 393 and 672 guards still in place - 678 adds a gate, it does not move one.
+  -- 393 and 672 guards still in place - 760 adds a gate, it does not move one.
   IF to_regprocedure('public.guard_platform_settings_owner_fields()') IS NULL
      OR to_regprocedure('public.guard_default_delivery_radius()') IS NULL THEN
-    RAISE EXCEPTION '678: a pre-existing settings guard is gone';
+    RAISE EXCEPTION '760: a pre-existing settings guard is gone';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.platform_settings'::regclass
                     AND tgname = 'trg_guard_default_delivery_radius') THEN
-    RAISE EXCEPTION '678: the 672 radius trigger is gone';
+    RAISE EXCEPTION '760: the 672 radius trigger is gone';
   END IF;
 END $post$;

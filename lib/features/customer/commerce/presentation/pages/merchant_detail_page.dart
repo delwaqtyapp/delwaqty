@@ -1336,9 +1336,9 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
   Color _typeColor(MerchantType type) {
     switch (type) {
       case MerchantType.restaurant:
-        return AppColors.merchantFood;
+        return AppColors.serviceRestaurant;
       case MerchantType.grocery:
-        return AppColors.merchantGrocery;
+        return AppColors.serviceGrocery;
       case MerchantType.supermarket:
         return AppColors.serviceSupermarket;
       case MerchantType.fruits:
@@ -1348,11 +1348,11 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
       case MerchantType.seafood:
         return AppColors.serviceSeafood;
       case MerchantType.electronics:
-        return AppColors.merchantElectronics;
+        return AppColors.serviceElectronics;
       case MerchantType.fashion:
-        return AppColors.merchantFashion;
+        return AppColors.serviceFashion;
       case MerchantType.furniture:
-        return AppColors.merchantFurniture;
+        return AppColors.serviceFurniture;
       case MerchantType.flowers:
         return AppColors.brandViolet;
       case MerchantType.bakery:

@@ -1,4 +1,4 @@
--- Run after 393 + 672 + 678. Fixtures rolled back.
+-- Run after 393 + 672 + 760. Fixtures rolled back.
 -- Verifies (R4-08 / V1-025):
 --   A. the hole, closed: a country admin WITHOUT SETTINGS_EDIT can no longer
 --      PATCH maintenance_mode, app_name or support_email through a direct
@@ -9,11 +9,11 @@
 --   C. even a SETTINGS_EDIT holder cannot touch the owner-only fields
 --      (maintenance_mode, app_name) - the Round 4 test-admin profile, which
 --      holds every code, is refused there;
---   D. the radius is untouched by 678: the SETTINGS_EDIT holder's direct
+--   D. the radius is untouched by 760: the SETTINGS_EDIT holder's direct
 --      radius write still passes (672's own gate), the no-code admin's
 --      still fails (672's gate);
 --   E. the owner path is unchanged: the owner can change anything;
---   F. the guards and triggers are in place (393, 672, 678).
+--   F. the guards and triggers are in place (393, 672, 760).
 BEGIN;
 
 CREATE FUNCTION pg_temp.must_fail(stmt text, label text, st text DEFAULT 'P0001') RETURNS void LANGUAGE plpgsql AS $f$
@@ -54,10 +54,10 @@ BEGIN
   IF root_r IS NULL THEN
     root_r := gen_random_uuid();
     INSERT INTO public.regions(id,code,type,name_ar,parent_region_id)
-    VALUES (root_r,'ZZ678ROOT','country','678 root',NULL);
+    VALUES (root_r,'ZZ760ROOT','country','760 root',NULL);
   END IF;
   INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id)
-  VALUES (leaf_r,'ZZ678LEAF','area','678 leaf','zz678leaf',root_r);
+  VALUES (leaf_r,'ZZ760LEAF','area','760 leaf','zz760leaf',root_r);
 
   -- Both are country admins (root region, scope descendants); only a1 holds
   -- SETTINGS_EDIT, and only at the root region.
@@ -77,10 +77,10 @@ BEGIN
     'UPDATE public.platform_settings SET maintenance_mode = true WHERE id = ''default''',
     'A1: no-code admin toggles maintenance_mode');
   PERFORM pg_temp.must_fail(
-    'UPDATE public.platform_settings SET app_name = ''zz678'' WHERE id = ''default''',
+    'UPDATE public.platform_settings SET app_name = ''zz760'' WHERE id = ''default''',
     'A2: no-code admin renames the app');
   PERFORM pg_temp.must_fail(
-    'UPDATE public.platform_settings SET support_email = ''zz678@x.invalid'' WHERE id = ''default''',
+    'UPDATE public.platform_settings SET support_email = ''zz760@x.invalid'' WHERE id = ''default''',
     'A3: no-code admin changes the support email');
   PERFORM set_config('role','none',true);
 
@@ -88,25 +88,25 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', a1::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',a1,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
-  UPDATE public.platform_settings SET support_email = 'zz678-b@x.invalid' WHERE id = 'default';
+  UPDATE public.platform_settings SET support_email = 'zz760-b@x.invalid' WHERE id = 'default';
   SELECT support_email INTO v_text FROM public.platform_settings WHERE id = 'default';
-  ASSERT v_text = 'zz678-b@x.invalid', format('678 B1: SETTINGS_EDIT holder could not change support_email (%s)', coalesce(v_text,'<null>'));
+  ASSERT v_text = 'zz760-b@x.invalid', format('760 B1: SETTINGS_EDIT holder could not change support_email (%s)', coalesce(v_text,'<null>'));
   UPDATE public.platform_settings SET max_drivers_per_zone = 42 WHERE id = 'default';
   SELECT max_drivers_per_zone INTO v_int FROM public.platform_settings WHERE id = 'default';
-  ASSERT v_int = 42, format('678 B2: SETTINGS_EDIT holder could not change max_drivers_per_zone (%s)', coalesce(v_int::text,'<null>'));
+  ASSERT v_int = 42, format('760 B2: SETTINGS_EDIT holder could not change max_drivers_per_zone (%s)', coalesce(v_int::text,'<null>'));
 
   -- ─── C. even the SETTINGS_EDIT holder cannot touch owner-only fields ──
   PERFORM pg_temp.must_fail(
     'UPDATE public.platform_settings SET maintenance_mode = true WHERE id = ''default''',
     'C1: SETTINGS_EDIT holder toggles maintenance_mode');
   PERFORM pg_temp.must_fail(
-    'UPDATE public.platform_settings SET app_name = ''zz678'' WHERE id = ''default''',
+    'UPDATE public.platform_settings SET app_name = ''zz760'' WHERE id = ''default''',
     'C2: SETTINGS_EDIT holder renames the app');
 
   -- ─── D. the radius keeps its own 672 gate ─────────────────────────────
   UPDATE public.platform_settings SET default_max_delivery_radius_km = 16 WHERE id = 'default';
   SELECT default_max_delivery_radius_km INTO v_km FROM public.platform_settings WHERE id = 'default';
-  ASSERT v_km = 16, format('678 D1: SETTINGS_EDIT holder lost the radius write (%s)', coalesce(v_km::text,'<null>'));
+  ASSERT v_km = 16, format('760 D1: SETTINGS_EDIT holder lost the radius write (%s)', coalesce(v_km::text,'<null>'));
   PERFORM set_config('request.jwt.claim.sub', a2::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',a2,'role','authenticated')::text, true);
   PERFORM pg_temp.must_fail(
@@ -118,29 +118,29 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', own_u::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',own_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
-  UPDATE public.platform_settings SET maintenance_mode = true, app_name = 'zz678-owner' WHERE id = 'default';
+  UPDATE public.platform_settings SET maintenance_mode = true, app_name = 'zz760-owner' WHERE id = 'default';
   SELECT maintenance_mode, app_name INTO v_bool, v_text FROM public.platform_settings WHERE id = 'default';
-  ASSERT v_bool IS TRUE AND v_text = 'zz678-owner',
-    format('678 E: owner could not change maintenance_mode/app_name (%s/%s)', coalesce(v_bool::text,'<null>'), coalesce(v_text,'<null>'));
+  ASSERT v_bool IS TRUE AND v_text = 'zz760-owner',
+    format('760 E: owner could not change maintenance_mode/app_name (%s/%s)', coalesce(v_bool::text,'<null>'), coalesce(v_text,'<null>'));
   PERFORM set_config('role','none',true);
 
   -- ─── F. guards and triggers in place ──────────────────────────────────
   ASSERT to_regprocedure('public.guard_platform_settings_write()') IS NOT NULL,
-    '678 F1: the write guard function is missing';
+    '760 F1: the write guard function is missing';
   ASSERT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.platform_settings'::regclass
                     AND tgname = 'trg_guard_platform_settings_write'),
-    '678 F2: the write guard trigger is missing';
+    '760 F2: the write guard trigger is missing';
   ASSERT to_regprocedure('public.guard_platform_settings_owner_fields()') IS NOT NULL,
-    '678 F3: the 393 owner-fields guard is gone';
+    '760 F3: the 393 owner-fields guard is gone';
   ASSERT to_regprocedure('public.guard_default_delivery_radius()') IS NOT NULL,
-    '678 F4: the 672 radius guard is gone';
+    '760 F4: the 672 radius guard is gone';
   ASSERT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.platform_settings'::regclass
                     AND tgname = 'trg_guard_default_delivery_radius'),
-    '678 F5: the 672 radius trigger is gone';
+    '760 F5: the 672 radius trigger is gone';
   ASSERT NOT has_function_privilege('authenticated', 'public.guard_platform_settings_write()', 'EXECUTE'),
-    '678 F6: authenticated can call the guard directly';
+    '760 F6: authenticated can call the guard directly';
 END $$;
 
 ROLLBACK;

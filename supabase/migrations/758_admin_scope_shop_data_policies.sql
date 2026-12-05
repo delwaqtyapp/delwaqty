@@ -23,8 +23,11 @@
 --
 -- Shape, the 358/362/617/652 pattern: a read needs MERCHANT_VIEW with the
 -- row's own region (admin_has_row_permission, 655). A row whose region cannot
--- be resolved (a merchant with no map pin) falls back to owner and
--- country-level admins only: the existing fail-closed rule, not a new one.
+-- be resolved (a merchant or provider with no map pin) keeps exactly the access
+-- its own write policy gives: the coarse permission plus _admin_write_scope
+-- over _ops_scope_region(NULL), the ADR-143 NULL-region decision 617 pinned.
+-- The read must never be narrower than the write, or an admin could fix a row
+-- and then be unable to see it (that is what broke 617's inventory check).
 -- The merchant and staff arms are unchanged.
 --
 -- No client changes: nothing in lib/ reads these tables as an admin that
@@ -86,29 +89,46 @@ DROP POLICY IF EXISTS merchant_staff_events_owner_read ON public.merchant_staff_
 CREATE POLICY merchant_staff_events_owner_read ON public.merchant_staff_events
   FOR SELECT TO authenticated
   USING (public.is_merchant_owner(merchant_id)
-         OR public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id)));
+         OR (public._merchant_region_id(merchant_id) IS NOT NULL
+             AND public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id)))
+         OR (public._merchant_region_id(merchant_id) IS NULL
+             AND public.admin_has_permission('MERCHANT_VIEW')
+             AND public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(merchant_id)))));
 
 DROP POLICY IF EXISTS dine_in_tables_read ON public.dine_in_tables;
 CREATE POLICY dine_in_tables_read ON public.dine_in_tables
   FOR SELECT TO authenticated
   USING (public.is_merchant_owner(merchant_id)
-         OR public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id))
-         OR public.staff_pos_read_ok(merchant_id, branch_id));
+         OR public.staff_pos_read_ok(merchant_id, branch_id)
+         OR (public._merchant_region_id(merchant_id) IS NOT NULL
+             AND public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id)))
+         OR (public._merchant_region_id(merchant_id) IS NULL
+             AND public.admin_has_permission('MERCHANT_VIEW')
+             AND public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(merchant_id)))));
 
 DROP POLICY IF EXISTS inventory_select_merchant ON public.product_inventory;
 CREATE POLICY inventory_select_merchant ON public.product_inventory
   FOR SELECT TO authenticated
   USING (public.is_merchant_owner(merchant_id)
          OR public.is_active_staff(merchant_id)
-         OR public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id)));
+         OR (public._merchant_region_id(merchant_id) IS NOT NULL
+             AND public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id)))
+         OR (public._merchant_region_id(merchant_id) IS NULL
+             AND public.admin_has_permission('MERCHANT_VIEW')
+             AND public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(merchant_id)))));
 
 -- Service provider reviews: the row's region is the provider's, resolved from
--- its own coordinates (449). A review whose provider has no coordinates has no
--- resolvable region and stays owner / country-admin only.
+-- its own coordinates (449). A provider with no coordinates has no resolvable
+-- region, and gets the same country-level fallback the merchant tables use, so
+-- a review is never invisible to the level that owns it.
 DROP POLICY IF EXISTS service_reviews_select_admin ON public.service_reviews;
 CREATE POLICY service_reviews_select_admin ON public.service_reviews
   FOR SELECT TO authenticated
-  USING (public.admin_has_row_permission('MERCHANT_VIEW', public._provider_region_id(provider_id)));
+  USING ((public._provider_region_id(provider_id) IS NOT NULL
+          AND public.admin_has_row_permission('MERCHANT_VIEW', public._provider_region_id(provider_id)))
+         OR (public._provider_region_id(provider_id) IS NULL
+             AND public.admin_has_permission('MERCHANT_VIEW')
+             AND public._admin_write_scope(public._ops_scope_region(public._provider_region_id(provider_id)))));
 
 -- --------------------------------------------------------------- re-pin --
 -- product_inventory is one of the 13 tables 471 pins (cashier_policy_pins),

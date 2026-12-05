@@ -4589,5 +4589,6 @@
   "customerRefusedRecorded": "Recorded. The delivery fee is counted for you and the platform pays it.",
   "customerRefusedAlready": "This refusal was already reported. Nothing else was done.",
   "customerRefusedDeliveryProven": "The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.",
-  "customerRefusedFailed": "Could not record the refusal. Try again."
+  "customerRefusedFailed": "Could not record the refusal. Try again.",
+  "workRequestAreaAdminApproveUnavailable": "Approval is off until the area admin screens exist: approving now would create an account nobody can see. Leave the request pending."
 }

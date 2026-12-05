@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Delwaqty.Pos.Core.Accounts;
 using Delwaqty.Pos.Core.Auth;
 using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Protection;
@@ -73,56 +74,20 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         public void RememberCreatedShop(string shopId)
         {
-            if (!SignedIn || string.IsNullOrWhiteSpace(shopId)) return;
-            try
-            {
-                File.WriteAllText(Path.Combine(_dataDir, "created-shop.json"),
-                    JsonSerializer.Serialize(new { user_id = Session.UserId ?? "", shop_id = shopId }));
-            }
-            catch (Exception)
-            {
-                // Losing the hint costs one prompt at the next launch, nothing else.
-            }
+            if (!SignedIn) return;
+            CreatedShopStore.Save(_dataDir, Session.UserId, shopId);
         }
 
         /// <summary>The remembered shop id for this account, or null.</summary>
         public string RememberedCreatedShop()
         {
-            if (!SignedIn) return null;
-            try
-            {
-                var path = Path.Combine(_dataDir, "created-shop.json");
-                if (!File.Exists(path)) return null;
-                using (var doc = JsonDocument.Parse(File.ReadAllText(path)))
-                {
-                    if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
-                    JsonElement u, s;
-                    var uid = doc.RootElement.TryGetProperty("user_id", out u) ? u.GetString() : null;
-                    var sid = doc.RootElement.TryGetProperty("shop_id", out s) ? s.GetString() : null;
-                    if (string.IsNullOrWhiteSpace(sid) ||
-                        !string.Equals(uid, Session.UserId, StringComparison.Ordinal))
-                        return null;
-                    Guid parsed;
-                    return Guid.TryParse(sid, out parsed) ? parsed.ToString("D") : null;
-                }
-            }
-            catch (Exception)
-            {
-                return null;
-            }
+            return SignedIn ? CreatedShopStore.Load(_dataDir, Session.UserId) : null;
         }
 
         /// <summary>Drop the hint: the server answered and would not give this account the shop.</summary>
         public void ForgetCreatedShop()
         {
-            try
-            {
-                var path = Path.Combine(_dataDir, "created-shop.json");
-                if (File.Exists(path)) File.Delete(path);
-            }
-            catch (Exception)
-            {
-            }
+            CreatedShopStore.Forget(_dataDir);
         }
 
         /// <summary>Take a fresh session and persist its refresh token.</summary>
@@ -382,21 +347,14 @@ namespace Delwaqty.Pos.Wpf
             {
                 return new ShopResolution { Error = "resolve_my_merchant: " + ex.Message };
             }
-            var raw = (idJson ?? "").Trim().Trim(QuoteChar);
-            // "null" is the documented no-shop answer. Anything else that is not a
-            // uuid is an answer this build cannot read, and reading it as NoShop
-            // opens the create-my-shop screen for an account that may well have a
-            // shop; choosing "بعدين" there runs the till unlinked for the whole day.
-            if (raw.Length == 0 || string.Equals(raw, "null", StringComparison.OrdinalIgnoreCase))
+            // The classification lives in Core so it can be tested: "no shop" opens
+            // the create-my-shop screen, an unreadable answer must not.
+            var answer = ShopAnswer.Parse(idJson);
+            if (answer.Kind == ShopAnswerKind.Unreadable)
+                return new ShopResolution { Error = "resolve_my_merchant: unreadable answer: " + answer.Raw };
+            if (answer.Kind == ShopAnswerKind.NoShop)
                 return new ShopResolution { NoShop = true };
-            Guid id;
-            if (!Guid.TryParse(raw, out id))
-                return new ShopResolution
-                {
-                    Error = "resolve_my_merchant: unreadable answer: " +
-                            (raw.Length > 120 ? raw.Substring(0, 120) : raw),
-                };
-            return await ReadProfileAsync(id.ToString("D")).ConfigureAwait(false);
+            return await ReadProfileAsync(answer.ShopId).ConfigureAwait(false);
         }
 
         /// <summary>

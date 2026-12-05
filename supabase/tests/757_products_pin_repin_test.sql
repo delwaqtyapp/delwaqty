@@ -150,7 +150,8 @@ BEGIN
   -- policy's USING / WITH CHECK must contain its expected
   -- owner-restriction predicate (substring, not byte-exact).
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
-                  AND cmd = 'ALL' AND qual LIKE '%_owns_merchant_row%') THEN
+                  AND cmd = 'ALL' AND qual LIKE '%_owns_merchant_row%'
+                  AND (with_check IS NULL OR with_check LIKE '%_owns_merchant_row%')) THEN
     RAISE EXCEPTION '§3: products ALL policy body weakened (missing _owns_merchant_row)';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'

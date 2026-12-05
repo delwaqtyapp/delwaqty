@@ -58,8 +58,12 @@
 --       its owner-restriction predicate — a missing predicate means
 --       the body was weakened and the apply refuses; substring, not
 --       byte-exact, because the stored pg_policies text is
---       Postgres's deparsed form) AND NOTICEd in full for the DB
---       holder to verify at apply time against VERIFICATIONS.md.
+--       Postgres's deparsed form). For the ALL policy (which
+--       governs writes as well as reads) BOTH USING and WITH CHECK
+--       are asserted — a NULL WITH CHECK is accepted because it
+--       inherits the (already-verified) USING expression (CodeRabbit
+--       follow-up, MAJOR, 2026-12-05). AND NOTICEd in full for the
+--       DB holder to verify at apply time against VERIFICATIONS.md.
 --   A.  Re-pin products (the 752 §H / repo 704 §F pattern).
 --   B.  Postcheck: no 471 pin drifts.
 --
@@ -179,7 +183,8 @@ BEGIN
   -- missing predicate is the weakening signal and a substring
   -- check cannot false-refuse on formatting).
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
-                  AND cmd = 'ALL' AND qual LIKE '%_owns_merchant_row%') THEN
+                  AND cmd = 'ALL' AND qual LIKE '%_owns_merchant_row%'
+                  AND (with_check IS NULL OR with_check LIKE '%_owns_merchant_row%')) THEN
     RAISE EXCEPTION '757 A0: products ALL policy body weakened (missing _owns_merchant_row); refusing to re-pin';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'

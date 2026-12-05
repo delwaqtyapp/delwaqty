@@ -4597,5 +4597,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "customerRefusedAction": "Customer refused the delivery",
+  "customerRefusedTitle": "Customer refused the delivery",
+  "customerRefusedBody": "The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.",
+  "customerRefusedNoteHint": "Note (optional, up to 300 characters)",
+  "customerRefusedRecorded": "Recorded. The delivery fee is counted for you and the platform pays it.",
+  "customerRefusedAlready": "This refusal was already reported. Nothing else was done.",
+  "customerRefusedDeliveryProven": "The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.",
+  "customerRefusedFailed": "Could not record the refusal. Try again."
 }

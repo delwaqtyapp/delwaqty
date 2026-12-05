@@ -13034,6 +13034,12 @@ abstract class AppLocalizations {
   /// **'Merchant'**
   String get provider;
 
+  /// No description provided for @providerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional — e.g. the bank name'**
+  String get providerHint;
+
   /// Admin-only label for the service provider role, distinct from merchant.
   ///
   /// In en, this message translates to:
@@ -13988,6 +13994,30 @@ abstract class AppLocalizations {
   /// **'Receiving Accounts'**
   String get receivingAccounts;
 
+  /// No description provided for @receivingAccountsEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add the first account so customers see it at top-up.'**
+  String get receivingAccountsEmptyHint;
+
+  /// No description provided for @receivingNumberRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the number that will receive'**
+  String get receivingNumberRequired;
+
+  /// No description provided for @receivingWalletsEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a wallet for a region to see it here.'**
+  String get receivingWalletsEmptyHint;
+
+  /// No description provided for @regionalReceivingWallets.
+  ///
+  /// In en, this message translates to:
+  /// **'Regional receiving wallets'**
+  String get regionalReceivingWallets;
+
   /// No description provided for @globalFinancialAudit.
   ///
   /// In en, this message translates to:
@@ -14342,11 +14372,29 @@ abstract class AppLocalizations {
   /// **'Display name'**
   String get displayNameLabel;
 
+  /// No description provided for @displayNameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'E.g. InstaPay'**
+  String get displayNameHint;
+
+  /// No description provided for @displayNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Display name is required'**
+  String get displayNameRequired;
+
   /// No description provided for @accountNameLabel.
   ///
   /// In en, this message translates to:
   /// **'Account name'**
   String get accountNameLabel;
+
+  /// No description provided for @accountNameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The account holder\'s name'**
+  String get accountNameHint;
 
   /// No description provided for @accountNumberLabel.
   ///
@@ -14354,11 +14402,23 @@ abstract class AppLocalizations {
   /// **'Account number'**
   String get accountNumberLabel;
 
+  /// No description provided for @accountNumberHint.
+  ///
+  /// In en, this message translates to:
+  /// **'E.g. 01xxxxxxxxx'**
+  String get accountNumberHint;
+
   /// No description provided for @walletNumberLabel.
   ///
   /// In en, this message translates to:
   /// **'Wallet number'**
   String get walletNumberLabel;
+
+  /// No description provided for @walletNumberHint.
+  ///
+  /// In en, this message translates to:
+  /// **'E.g. 01xxxxxxxxx'**
+  String get walletNumberHint;
 
   /// No description provided for @instructionsLabel.
   ///
@@ -14366,11 +14426,23 @@ abstract class AppLocalizations {
   /// **'Instructions'**
   String get instructionsLabel;
 
+  /// No description provided for @instructionsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional — e.g. transfer from the same number'**
+  String get instructionsHint;
+
   /// No description provided for @regionIdLabel.
   ///
   /// In en, this message translates to:
   /// **'Region ID (UUID)'**
   String get regionIdLabel;
+
+  /// No description provided for @regionRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the region first'**
+  String get regionRequired;
 
   /// No description provided for @addLabel.
   ///
@@ -22461,7 +22533,7 @@ abstract class AppLocalizations {
   /// No description provided for @notAcceptingDeliveries.
   ///
   /// In en, this message translates to:
-  /// **'You don't accept new deliveries'**
+  /// **'You don\'t accept new deliveries'**
   String get notAcceptingDeliveries;
 }
 

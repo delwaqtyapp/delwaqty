@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:delwaqty/core/module/feature_module.dart';
+import 'package:delwaqty/core/module/feature_registry.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -11,10 +13,12 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/price_tag.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
 import 'package:delwaqty/features/customer/home/domain/home_domain.dart';
@@ -26,6 +30,8 @@ import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
 import 'package:delwaqty/shared/widgets/home_hero.dart';
 
 /// Height of the panorama band, status bar included (about 15% of a phone).
+/// A minimum: the header content (bell/search column plus the location chip)
+/// grows the band past this when it needs the room.
 const double kHomeHeroHeight = 124;
 
 /// Minimum height of a row in the popups and of the location pill.
@@ -40,9 +46,9 @@ const double _bubbleWidth = 288;
 /// Padding between the screen edge and the hero circles.
 const double _heroEdge = AppSpacing.d12;
 
-/// Where the bubble pointers sit, measured from the end edge of the bubble
-/// column (screen padding d16): pin circle center and search circle center.
-const double _pointerEndPin = 10;
+/// Where the bubble pointer sits, measured from the end edge of the bubble
+/// column (screen padding d16): above the end of the location chip.
+const double _pointerEndChip = 10;
 
 /// The location chip folds back by itself after this long without a touch.
 const Duration _chipAutoCollapse = Duration(seconds: 7);
@@ -51,11 +57,13 @@ const double _confirmCardHeight = 64;
 
 enum _Open { none, search, location }
 
-/// Top of the customer home: panorama with the logo and the three header
-/// buttons, then a 44dp row holding a small search pill and the location chip.
-/// Tapping the pill opens a full-width search, tapping the chip opens the
-/// location panel; opening one closes the other. A one-line confirm card
-/// appears under the row only when the location match is doubtful (APPROX).
+/// Top of the customer home: the Cairo panorama with the genie lockup, the
+/// menu at the start edge, the bell with the search button stacked under it
+/// at the end edge, and the location chip along the bottom of the skyline.
+/// Tapping search opens a full-width search, tapping the chip opens the
+/// location bubble below the hero; opening one closes the other. A one-line
+/// confirm card appears under the row only when the location match is
+/// doubtful (APPROX). Chat lives inside the side menu, not in the header.
 class HomeTopArea extends ConsumerStatefulWidget {
   const HomeTopArea({super.key});
 
@@ -160,7 +168,9 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
-    // Button row (8 + 36), gap 8, circles row 44, bottom gap 12.
+    // Top row (8 + 36), gap 8, search circle 44, gap 8, location chip 44,
+    // bottom gap 12. The end column (bell 36 + gap 8 + search 44) is taller
+    // than the top row, so it drives the height.
     final heroH = math.max(
       kHomeHeroHeight,
       topInset +
@@ -168,6 +178,8 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
           AppSpacing.d36 +
           AppSpacing.d8 +
           _iconButtonSize +
+          AppSpacing.d8 +
+          _controlHeight +
           AppSpacing.d12,
     );
     final areaAsync = ref.watch(homeAreaProvider);
@@ -194,40 +206,22 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
             fit: StackFit.expand,
             children: [
               HomeHeroBackdrop(height: heroH),
-              _HeaderRow(topInset: topInset, l10n: l10n),
+              _HeaderRow(
+                topInset: topInset,
+                l10n: l10n,
+                onSearchTap: () =>
+                    _set(_open == _Open.search ? _Open.none : _Open.search),
+              ),
               PositionedDirectional(
                 start: _heroEdge,
                 end: _heroEdge,
                 bottom: AppSpacing.d12,
-                height: _iconButtonSize,
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      FloatingGlassCircleButton(
-                        overDarkHero: true,
-                        size: _iconButtonSize,
-                        iconSize: AppSpacing.d24,
-                        tooltip: l10n.homeSearchPill,
-                        onTap: () => _set(
-                          _open == _Open.search ? _Open.none : _Open.search,
-                        ),
-                        child: const Icon(Icons.search_rounded),
-                      ),
-                      const SizedBox(width: AppSpacing.d8),
-                      FloatingGlassCircleButton(
-                        overDarkHero: true,
-                        size: _iconButtonSize,
-                        iconSize: AppSpacing.d24,
-                        tooltip: _chipExpanded
-                            ? l10n.homeLocationCollapse
-                            : l10n.homeLocationShow,
-                        onTap: _chipExpanded ? _collapseChip : _expandChip,
-                        child: const Icon(Icons.location_on_rounded),
-                      ),
-                    ],
-                  ),
+                height: _controlHeight,
+                child: _LocationChip(
+                  area: area,
+                  loading: areaAsync.isLoading,
+                  expanded: _chipExpanded,
+                  onTap: _chipExpanded ? _collapseChip : _expandChip,
                 ),
               ),
             ],
@@ -254,7 +248,7 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
                         )
                       else if (_chipExpanded)
                         _Bubble(
-                          pointerEnd: _pointerEndPin,
+                          pointerEnd: _pointerEndChip,
                           pointerColor: Theme.of(context).colorScheme.primary,
                           fitContent: true,
                           child: _LocationPill(
@@ -303,14 +297,50 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
 }
 
 // ---------------------------------------------------------------------------
-// Header: three buttons + logo lockup over the panorama
+// Header: menu at the start, genie lockup centred, bell at the end — then
+// the search button stacked under the bell. The Row follows the ambient
+// Directionality, so Arabic (RTL) puts the menu on the right and the
+// bell/search column on the left, and English mirrors it automatically.
+// Chat is not here: it lives inside the side menu (see _homeDrawerEntries).
 // ---------------------------------------------------------------------------
 
+/// The side-menu entries for the home header: every registered drawer entry,
+/// plus the support chat with its unread badge. The chat module registers no
+/// drawer entry of its own, so the entry is added here to keep the move
+/// inside the home files; its lasting home is
+/// SupportChatModule.drawerEntries. Note the menu panel does not render
+/// [DrawerEntry.badgeStream] yet (the notifications entry has the same gap),
+/// so the badge shows once the panel learns to render it.
+List<DrawerEntry> _homeDrawerEntries() {
+  final entries = [...FeatureRegistry.instance.allDrawerEntries];
+  if (entries.any((entry) => entry.id == 'support_chat')) return entries;
+  return [
+    ...entries,
+    DrawerEntry(
+      id: 'support_chat',
+      label: (ctx) => AppLocalizations.of(ctx).supportChat,
+      icon: Icons.chat_bubble_outline_rounded,
+      badgeStream: (ref) => ref
+          .watch(unreadSupportCountProvider)
+          .whenOrNull(data: (count) => Stream.value(count)),
+      onTap: (ctx, ref) {
+        final guest = ref.read(authStateProvider) is AuthGuest;
+        ctx.push(guest ? '/login' : '/support');
+      },
+    ),
+  ];
+}
+
 class _HeaderRow extends StatelessWidget {
-  const _HeaderRow({required this.topInset, required this.l10n});
+  const _HeaderRow({
+    required this.topInset,
+    required this.l10n,
+    required this.onSearchTap,
+  });
 
   final double topInset;
   final AppLocalizations l10n;
+  final VoidCallback onSearchTap;
 
   @override
   Widget build(BuildContext context) {
@@ -322,33 +352,23 @@ class _HeaderRow extends StatelessWidget {
         AppSpacing.d12,
         0,
       ),
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: SizedBox(
-          height: button,
-          // The button row keeps one physical order in both languages (bell
-          // and messages on the left, menu on the right), as it was before
-          // the top-area rebuild dropped this wrapper.
-          child: Directionality(
-            textDirection: TextDirection.ltr,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: button,
             child: Row(
               children: [
-                const FloatingNotificationCircleButton(
+                FloatingMenuCircleButton(
                   size: button,
                   iconSize: AppSpacing.d16,
                   overDarkHero: true,
-                ),
-                const SizedBox(width: AppSpacing.d8),
-                const FloatingMessagesCircleButton(
-                  size: button,
-                  iconSize: AppSpacing.d16,
-                  overDarkHero: true,
+                  drawerEntries: _homeDrawerEntries(),
                 ),
                 Expanded(
                   child: Center(child: _Lockup(l10n: l10n)),
                 ),
-                const SizedBox(width: button + AppSpacing.d8),
-                const FloatingMenuCircleButton(
+                const FloatingNotificationCircleButton(
                   size: button,
                   iconSize: AppSpacing.d16,
                   overDarkHero: true,
@@ -356,14 +376,26 @@ class _HeaderRow extends StatelessWidget {
               ],
             ),
           ),
-        ),
+          const SizedBox(height: AppSpacing.d8),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: FloatingGlassCircleButton(
+              overDarkHero: true,
+              size: _iconButtonSize,
+              iconSize: AppSpacing.d24,
+              tooltip: l10n.homeSearchPill,
+              onTap: onSearchTap,
+              child: const Icon(Icons.search_rounded),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// Genie mark beside the wordmark. White with a soft shadow so it reads on
-/// both the daylight and the dusk panorama.
+/// The delivery genie beside the wordmark. White with a soft shadow so it
+/// reads on both the daylight and the dusk panorama.
 class _Lockup extends StatelessWidget {
   const _Lockup({required this.l10n});
 
@@ -375,22 +407,7 @@ class _Lockup extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ClipOval(
-          child: Image.asset(
-            'assets/egypt/delwaqty_logo_mark.webp',
-            width: AppSpacing.d32,
-            height: AppSpacing.d32,
-            fit: BoxFit.cover,
-            excludeFromSemantics: true,
-            errorBuilder: (_, _, _) => const DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.brandPurpleDeep,
-              ),
-              child: SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
-            ),
-          ),
-        ),
+        const GenieArt(kind: GenieKind.scooter, size: AppSpacing.d36),
         const SizedBox(width: AppSpacing.d4),
         Flexible(
           child: FittedBox(
@@ -520,6 +537,92 @@ class _PointerPainter extends CustomPainter {
   @override
   bool shouldRepaint(_PointerPainter old) =>
       old.fill != fill || old.stroke != stroke;
+}
+
+/// The location chip along the bottom of the skyline: pin + area name in
+/// calm lavender glass (never black), always showing the name so the
+/// customer can see where they are at a glance, in sunlight and at night.
+/// Tapping it opens the location bubble below the hero; tapping again folds
+/// it back. Light lavender glass over either panorama keeps the deep-purple
+/// text readable in both light and dark mode.
+class _LocationChip extends StatelessWidget {
+  const _LocationChip({
+    required this.area,
+    required this.loading,
+    required this.expanded,
+    required this.onTap,
+  });
+
+  final HomeArea? area;
+  final bool loading;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final ar = Directionality.of(context) == TextDirection.rtl;
+    final name = area?.name(ar: ar);
+    final label =
+        name ??
+        (loading ? l10n.searchingForLocation : l10n.locationUnavailable);
+    return Semantics(
+      button: true,
+      expanded: expanded,
+      label: label,
+      child: Tooltip(
+        message: expanded
+            ? l10n.homeLocationCollapse
+            : l10n.homeLocationShow,
+        child: Material(
+          color: AppColors.brandLavenderSoft.withValues(alpha: 0.88),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: AppSpacing.d12,
+                end: AppSpacing.d8,
+                top: AppSpacing.d8,
+                bottom: AppSpacing.d8,
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.location_on_rounded,
+                    size: AppSpacing.d20,
+                    color: AppColors.brandPurple,
+                  ),
+                  const SizedBox(width: AppSpacing.d8),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.labelLarge.copyWith(
+                        color: AppColors.brandPurpleDeep,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.d8),
+                  Icon(
+                    expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    size: AppSpacing.d20,
+                    color: AppColors.textMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The expanded location: a filled pill with the area name and a white

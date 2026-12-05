@@ -32,10 +32,26 @@ sprint N: <description>
 
 ## Pull Request Process
 
-1. **Create branch** from `master`:
+1. **Create branch** from the real `master` head, not from a local ref that may
+   be stale:
+   ```bash
+   git fetch origin +refs/heads/master:refs/remotes/origin/master
+   git checkout -b feature/my-feature origin/master
    ```
-   git checkout -b feature/my-feature master
+
+   `git fetch origin master` can answer "Already up to date" against a frozen
+   `refs/remotes/origin/master` and leave you cutting from a commit hundreds
+   behind. A plain fetch that says "Already up to date" is not evidence of
+   anything. Check the base against the API before you build on it:
+   ```bash
+   HEAD_SHA=$(curl -s https://api.github.com/repos/delwaqtyapp/delwaqty/branches/master | jq -r .commit.sha)
+   git merge-base --is-ancestor "$HEAD_SHA" HEAD || { echo "branch cut from a stale master"; exit 1; }
    ```
+
+   This is not hypothetical: two branches were cut from a `master` ref frozen at
+   `606f3bde`, their test registrations were written as `psql` flags instead of
+   into `ci.yml`, and nothing ran. A branch cut from a stale ref is still
+   MERGEABLE and can still be green.
 
 2. **Make changes** and run tests:
    ```

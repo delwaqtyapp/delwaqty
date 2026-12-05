@@ -489,6 +489,15 @@ class _MerchantProductFormPageState
                   onPressed: _openCategoryPicker,
                 ),
               ),
+              // 785: the server refuses a product without a category
+              // (CATEGORY_REQUIRED), so the form asks for it here instead of
+              // letting the merchant hit a failed save.
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return l10n.fieldRequired;
+                }
+                return null;
+              },
             ),
           ],
         ),

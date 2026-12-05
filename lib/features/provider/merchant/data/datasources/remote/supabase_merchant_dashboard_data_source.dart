@@ -304,11 +304,19 @@ class SupabaseMerchantDashboardDataSource {
     Map<String, dynamic> product,
   ) async {
     try {
-      await _client.from('products').insert({
-        ...product,
-        'merchant_id': merchantId,
-        'created_at': DateTime.now().toIso8601String(),
-      });
+      // 785: the catalogue is written through the validated definer RPC.
+      // A direct products INSERT can validate nothing (price 0, price -5 and
+      // stock -3 were all accepted on staging) and cannot return the row,
+      // because 556 grants authenticated SELECT(id) only.
+      final res = await _client.rpc(
+        'merchant_upsert_product',
+        params: {'p_merchant_id': merchantId, 'p_product': product},
+      );
+      final ok = res is Map && res['ok'] == true;
+      if (!ok) {
+        final code = res is Map ? res['code'] : null;
+        throw StateError('merchant_upsert_product failed: $code');
+      }
     } catch (e) {
       _logger.e('Failed to create product', e);
       rethrow;
@@ -320,10 +328,20 @@ class SupabaseMerchantDashboardDataSource {
     Map<String, dynamic> product,
   ) async {
     try {
-      await _client
-          .from('products')
-          .update({...product, 'updated_at': DateTime.now().toIso8601String()})
-          .eq('id', productId);
+      // 785: same RPC for edits. The shop is the one the row already belongs
+      // to, so the caller does not resend it; the server re-checks ownership.
+      final res = await _client.rpc(
+        'merchant_upsert_product',
+        params: {
+          'p_merchant_id': null,
+          'p_product': {...product, 'id': productId},
+        },
+      );
+      final ok = res is Map && res['ok'] == true;
+      if (!ok) {
+        final code = res is Map ? res['code'] : null;
+        throw StateError('merchant_upsert_product failed: $code');
+      }
     } catch (e) {
       _logger.e('Failed to update product', e);
       rethrow;

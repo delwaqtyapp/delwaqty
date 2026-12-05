@@ -437,12 +437,14 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         'name': name,
         'description': '',
         'price': double.parse(priceText),
-        'category': '',
+        // 785: the catalogue RPC validates the row, so the quick-add sends a
+        // real category (the POS screen has no category field) and never
+        // sends is_featured, which is admin-only (418).
+        'category': 'عام',
         'image_url': '',
         'barcode': barcode,
         'stock_quantity': int.tryParse(stockText) ?? 0,
         'is_available': true,
-        'is_featured': false,
       });
       if (!mounted) return;
       ref.invalidate(merchantProductsProvider);

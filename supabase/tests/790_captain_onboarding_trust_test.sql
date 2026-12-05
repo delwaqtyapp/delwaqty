@@ -59,6 +59,10 @@ BEGIN
  ASSERT a->>'reason'='NOTE_REQUIRED','background note required';
  a:=public.admin_review_driver_identity(d,true,'29001011234567',NULL);
  ASSERT a->>'success'='true','identity approved: '||a::text;
+ a:=public.admin_set_driver_document_expiry(d,'driving_license',current_date+365);
+ ASSERT a->>'success'='true','licence expiry';
+ a:=public.admin_set_driver_document_expiry(d,'vehicle_registration',current_date+365);
+ ASSERT a->>'success'='true','registration expiry';
  a:=public.review_driver_application(d,true,NULL);
  ASSERT a->>'success'='true','approved with background check not_started: '||a::text;
  ASSERT a->>'background_check_status'='not_started','approval reports background check state';
@@ -185,7 +189,8 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',u::text,true);
  PERFORM set_config('role','authenticated',true);
  BEGIN UPDATE public.drivers SET rereview_required_at=NULL WHERE id=d; RAISE EXCEPTION 'captain cleared flag';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM='captain cleared flag' THEN RAISE; END IF; END;
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+          WHEN raise_exception THEN IF SQLERRM='captain cleared flag' THEN RAISE; END IF; END;
  PERFORM set_config('role','none',true);
  -- 9b. replacing the verified ID file withdraws verification (dispatch stops)
  UPDATE public.drivers SET is_verified=true,verification_status='verified',rereview_required_at=NULL,rereview_reason=NULL WHERE id=d;
@@ -309,7 +314,7 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.upsert_driver_document(y,'identity',p,'new.jpg',1,NULL);
  PERFORM set_config('role','none',true);
- ASSERT (SELECT storage_bucket='driver-documents' AND file_url=p AND status='pending' FROM public.driver_documents WHERE driver_id=y AND doc_type='identity'),'10e: replacement row points at driver-documents';
+ ASSERT EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=y AND doc_type='identity' AND storage_bucket='driver-documents' AND file_url=p AND status='pending'),'10e: replacement row points at driver-documents';
  ASSERT public._driver_identity_on_file(y),'10e: replacement counts as the ID on file';
 END $$;
 
@@ -603,7 +608,8 @@ BEGIN
  -- 15c. the captain cannot write the saved pre-suspension value
  PERFORM set_config('role','authenticated',true);
  BEGIN UPDATE public.drivers SET identity_suspension_offers_on=true WHERE id=p; RAISE EXCEPTION 'marker write allowed';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM='marker write allowed' THEN RAISE; END IF; END;
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+          WHEN raise_exception THEN IF SQLERRM='marker write allowed' THEN RAISE; END IF; END;
  PERFORM set_config('role','none',true);
  -- 15d. a same-key licence resubmission flags re-review and keeps the approved object locked
  UPDATE public.drivers SET rereview_required_at=NULL,rereview_reason=NULL WHERE id=p;

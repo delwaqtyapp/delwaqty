@@ -354,6 +354,8 @@ jobs:
             supabase/tests/744_admin_appointment_grants_test.sql
             supabase/tests/757_products_pin_repin_test.sql
             supabase/tests/788_delivery_recipient_contact_test.sql
+            supabase/tests/841_finalize_driver_earnings_gate_test.sql
+            supabase/tests/844_permission_codes_in_vocabulary_test.sql
             supabase/tests/789_nearby_merchants_test.sql
             supabase/tests/794_receiver_resolver_role_gate_test.sql
             supabase/tests/798_audit_tail_test.sql

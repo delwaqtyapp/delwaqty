@@ -3034,8 +3034,18 @@ IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1
      WHERE merchant_id=m1 AND order_id=o AND kind='commission' AND amount=-12) THEN
   RAISE EXCEPTION '§4n: merchant 3%% must post on the full 400 (12 EGP)';
 END IF;
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_avail - 28 THEN
-  RAISE EXCEPTION '§4n: captain 7%% must post on the full 400 (28 EGP), balance %',
+-- The captain's 7% rides on the DELIVERY FEE - his own earning on the trip -
+-- and NOT on the goods, so it does not scale with the 400 here. Sources:
+-- /memory/knowledge/decisions/delwaqty-cash-settlement.md ("3% on merchant
+-- orders (excluding delivery); delivery 7%, starting at 5% to grow the captain
+-- pool"), and his voice on 2026-12-05 at 12:19 ("7% deducted based on the
+-- earning that came to him") and 14:40 ("15 EGP from each customer as delivery,
+-- recorded as platform revenue, and the 7% is taken on that"). The merchant's
+-- 3% above rides on the goods value instead: two rates, two bases, on purpose.
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1)
+   <> v_avail - round(COALESCE((SELECT delivery_fee FROM public.orders WHERE id=o), 0) * 7 / 100, 2) THEN
+  RAISE EXCEPTION '§4n: captain 7%% must post on the delivery fee (% of the fee), balance %',
+    round(COALESCE((SELECT delivery_fee FROM public.orders WHERE id=o), 0) * 7 / 100, 2),
     (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
 END IF;
 -- reservations released for the settled order (400 held before the stop)
@@ -3222,8 +3232,13 @@ IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1
     WHERE merchant_id=m1 AND order_id=o AND kind='commission' AND amount=-12) THEN
   RAISE EXCEPTION '§4n(v12): merchant 3%% must post on the full 400 (12 EGP)';
 END IF;
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_avail - 28 THEN
-  RAISE EXCEPTION '§4n(v12): captain 7%% must post on the full 400 (28 EGP)';
+-- Same base as §4n above: 7% of the DELIVERY FEE, not of the 400 goods
+-- (memory: knowledge/decisions/delwaqty-cash-settlement.md; his voice
+-- 2026-12-05 12:19 and 14:40). The merchant 3% above stays on the goods.
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1)
+   <> v_avail - round(COALESCE((SELECT delivery_fee FROM public.orders WHERE id=o), 0) * 7 / 100, 2) THEN
+  RAISE EXCEPTION '§4n(v12): captain 7%% must post on the delivery fee, balance %',
+    (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
 END IF;
 -- restore d1's insurance to the pre-case state (downstream sections need it)
 UPDATE public.driver_insurance_accounts SET balance=v_bal, reserved=v_res WHERE driver_id=d1;
@@ -4545,8 +4560,12 @@ BEGIN
   IF v_n <> 1 THEN
     RAISE EXCEPTION '749: the captain has % commission charges on one order, expected exactly 1', v_n;
   END IF;
-  IF v_amt IS DISTINCT FROM -7.00 THEN
-    RAISE EXCEPTION '749: the single charge is %, expected -7.00 (7 percent of the 100 goods)', v_amt;
+  -- 7% of the 20.00 delivery fee is 1.40, not 7% of the 100 goods: the captain's
+  -- commission rides on his own earning on the trip (memory:
+  -- knowledge/decisions/delwaqty-cash-settlement.md, and his voice 2026-12-05
+  -- 12:19 and 14:40). The merchant's 3% rides on the goods instead.
+  IF v_amt IS DISTINCT FROM -1.40 THEN
+    RAISE EXCEPTION '749: the single charge is %, expected -1.40 (7 percent of the 20.00 delivery fee, not of the goods)', v_amt;
   END IF;
   SELECT COALESCE(sum(amount), 0) INTO v_earn FROM public.driver_earnings
    WHERE order_id = o AND type = 'trip';

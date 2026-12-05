@@ -18,7 +18,8 @@ INSERT INTO auth.users(id, email) VALUES
  ('80300000-0000-4000-8000-0000000000c1','803-admin-c@803.invalid'),
  ('80300000-0000-4000-8000-0000000000e1','803-member@803.invalid'),
  ('80300000-0000-4000-8000-0000000000e2','803-member2@803.invalid'),
- ('80300000-0000-4000-8000-0000000000e3','803-member3@803.invalid');
+ ('80300000-0000-4000-8000-0000000000e3','803-member3@803.invalid'),
+ ('80300000-0000-4000-8000-0000000000e4','803-member4@803.invalid');
 
 UPDATE public.users SET role='admin', user_type='admin', account_status='active'
  WHERE id IN ('80300000-0000-4000-8000-0000000000a1','80300000-0000-4000-8000-0000000000b1',
@@ -27,8 +28,19 @@ UPDATE public.users SET region_id='80300000-0000-4000-8000-00000000000a'
  WHERE id IN ('80300000-0000-4000-8000-0000000000e1','80300000-0000-4000-8000-0000000000e2');
 UPDATE public.users SET account_status='suspended', region_id='80300000-0000-4000-8000-00000000000a'
  WHERE id='80300000-0000-4000-8000-0000000000e3';
+UPDATE public.users SET region_id='80300000-0000-4000-8000-00000000000b', verification_status='pending',
+       id_card_url='x', profile_photo_url='y'
+ WHERE id='80300000-0000-4000-8000-0000000000e4';
 UPDATE public.users SET verification_status='pending', id_card_url='x', profile_photo_url='y'
  WHERE id='80300000-0000-4000-8000-0000000000e2';
+
+-- The owner has to exist in THIS database before anything references him:
+-- admin_management.supervisor_id/created_by and admin_permission_grants.granted_by
+-- are foreign keys into users(id), and a clean CI database seeds no owner.
+INSERT INTO auth.users(id, email) VALUES ('8a23b719-a923-4a18-bd6e-04972097fb4b','803-owner@803.invalid')
+ON CONFLICT (id) DO NOTHING;
+UPDATE public.users SET role='owner' WHERE id='8a23b719-a923-4a18-bd6e-04972097fb4b'
+  AND role IS DISTINCT FROM 'owner';
 
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by) VALUES
  ('80300000-0000-4000-8000-0000000000a1','8a23b719-a923-4a18-bd6e-04972097fb4b',true,'8a23b719-a923-4a18-bd6e-04972097fb4b'),
@@ -47,7 +59,8 @@ VALUES ('80300000-0000-4000-8000-0000000000b1','MEMBER_MODERATE',NULL,'8a23b719-
 INSERT INTO public.user_region_preferences(user_id, region_id, source)
 VALUES ('80300000-0000-4000-8000-0000000000e1','80300000-0000-4000-8000-00000000000a','manual'),
        ('80300000-0000-4000-8000-0000000000e2','80300000-0000-4000-8000-00000000000a','manual'),
-       ('80300000-0000-4000-8000-0000000000e3','80300000-0000-4000-8000-00000000000a','manual');
+       ('80300000-0000-4000-8000-0000000000e3','80300000-0000-4000-8000-00000000000a','manual'),
+       ('80300000-0000-4000-8000-0000000000e4','80300000-0000-4000-8000-00000000000b','manual');
 
 INSERT INTO public.service_providers(id, user_id, name, category_type, is_available)
 VALUES ('80300000-0000-4000-8000-0000000000f1','80300000-0000-4000-8000-0000000000e1','803 Provider','plumbing',true);
@@ -77,6 +90,7 @@ DECLARE
   v_m uuid := '80300000-0000-4000-8000-0000000000e1';
   v_m2 uuid := '80300000-0000-4000-8000-0000000000e2';
   v_m3 uuid := '80300000-0000-4000-8000-0000000000e3';
+  v_m4 uuid := '80300000-0000-4000-8000-0000000000e4';
   v_owner uuid := '8a23b719-a923-4a18-bd6e-04972097fb4b';
   v_booking uuid := '80300000-0000-4000-8000-0000000000f2';
   v_booking2 uuid := '80300000-0000-4000-8000-0000000000f5';
@@ -107,6 +121,21 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_b,'role','authenticated')::text, true);
   ASSERT public._has_explicit_grant(v_b,'MEMBER_MODERATE','80300000-0000-4000-8000-00000000000a') IS TRUE,
     '803 FAIL: an explicitly granted admin failed the explicit-grant check';
+
+  -- T2b an unscoped grant does not leave the actor's own assignments: admin B is
+  -- assigned to region A only, so his unscoped MEMBER_MODERATE must not reach B
+  ASSERT public._has_explicit_grant(v_b,'MEMBER_MODERATE','80300000-0000-4000-8000-00000000000b') IS FALSE,
+    '803 FAIL: an unscoped grant reached a region the admin is not assigned to';
+
+  -- T2c a platform-wide question from a multi-region admin needs an explicit
+  -- unscoped grant; the default right is not enough, and the grant is enough
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_c,'role','authenticated')::text, true);
+  ASSERT public.has_permission('PLATFORM_REVENUE') IS FALSE,
+    '803 FAIL: a two-region admin passed a platform-wide check with no grant';
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+  VALUES (v_c,'PLATFORM_REVENUE',NULL,v_owner);
+  ASSERT public.has_permission('PLATFORM_REVENUE') IS TRUE,
+    '803 FAIL: an explicit platform-wide grant stopped authorizing a multi-region admin';
 
   -- T3 update_member_dob: default MEMBER_MODERATE may write, and it is audited
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
@@ -141,6 +170,18 @@ BEGIN
   EXECUTE 'RESET ROLE';
   SELECT verification_status INTO v_status FROM public.users WHERE id = v_m2;
   ASSERT v_status = 'approved', '803 FAIL: an explicitly granted admin could not approve a verification';
+  -- T4b the same admin, whose only assignment is region A, cannot reach a member
+  -- in region B even though his MEMBER_MODERATE grant is unscoped
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_b,'role','authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    PERFORM public.decide_user_verification(v_m4,'approve','803');
+    RAISE EXCEPTION '803 FAIL: an admin assigned to region A approved a region-B member';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  EXECUTE 'RESET ROLE';
+  SELECT verification_status INTO v_status FROM public.users WHERE id = v_m4;
+  ASSERT v_status = 'pending', '803 FAIL: a region-B member was approved by a region-A admin';
 
   -- T5 update_service_booking_status: explicit grant only, audited
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);

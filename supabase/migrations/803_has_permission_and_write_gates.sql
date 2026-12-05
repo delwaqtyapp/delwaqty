@@ -1,6 +1,20 @@
 -- Migration 803: has_permission NULL-region resolution and the write gates
 -- that rode on the default admin matrix (2026-12-05 audit sweep).
 --
+-- Review round (PR #666, CodeRabbit, six majors), all fixed here:
+--   * _has_explicit_grant now enforces the actor's own region assignments, so an
+--     unscoped grant cannot reach a region the admin is not assigned to (the
+--     verification, live-share start/stop and restore_user paths).
+--   * has_permission with no region and several assignments answers only on an
+--     explicit platform-wide grant (region_id IS NULL); the default matrix never
+--     answers a region-less call. That keeps set_commission_rate and
+--     admin_backfill_missing_commissions working for explicit PLATFORM_REVENUE
+--     holders and still refuses the default-matrix widening 803 exists to close.
+--   * the replay guard checks all ten bodies plus the helper against their 803
+--     pins, so re-running 803 after a later patch aborts instead of overwriting it.
+--   * the test creates its own owner row and 648's region-less assertion moves to
+--     the new contract.
+--
 -- The hole class: _default_admin_permissions() answers has_permission true for
 -- every active admin with a region assignment, so a right on that matrix is
 -- held by every region admin whether or not anyone granted it. Live probe with
@@ -53,12 +67,15 @@ DECLARE
   v_sig text;
   v_md5 text;
   v_bad text := '';
+  v_applied boolean;
 BEGIN
-  -- Already applied: the helper exists and the NULL-region block is in place.
-  IF to_regprocedure('public._has_explicit_grant(uuid,text,uuid)') IS NOT NULL
-     AND (SELECT prosrc FROM pg_proc WHERE oid='public.has_permission(text,uuid,uuid)'::regprocedure) LIKE '%803: a missing region%' THEN
-    RETURN;
-  END IF;
+  -- A replay is only a no-op when every one of these bodies is still the 803
+  -- body. If a later migration patched one of them and this file ran again, the
+  -- CREATE OR REPLACE statements below would quietly put the 803 body back over
+  -- the newer one, so a mixed or later state aborts here instead. (803 review:
+  -- the old guard returned on has_permission alone and skipped this check.)
+  v_applied := to_regprocedure('public._has_explicit_grant(uuid,text,uuid)') IS NOT NULL;
+
   FOREACH v_sig IN ARRAY ARRAY[
     'public.has_permission(text,uuid,uuid)',
     'public.update_member_dob(date,uuid)',
@@ -71,10 +88,26 @@ BEGIN
     'public.add_admin_note(uuid,text)',
     'public.restore_user(uuid,text)'
   ] LOOP
-    SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_sig::regprocedure;
+    SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
     IF v_md5 IS NULL THEN
       v_bad := v_bad || v_sig || ' MISSING; ';
-    ELSIF v_md5 <> (CASE v_sig
+    ELSIF v_applied THEN
+      IF v_md5 <> (CASE v_sig
+        WHEN 'public.has_permission(text,uuid,uuid)' THEN '10a9ec018d4c2402c591d0b7558462f4'
+        WHEN 'public.update_member_dob(date,uuid)' THEN '56955d371cad3a6d69c2bf03659498b1'
+        WHEN 'public.decide_user_verification(uuid,text,text)' THEN '6b2a5db35c96bf047f00e414faa9df0a'
+        WHEN 'public.update_service_booking_status(uuid,text,numeric)' THEN '83891eb2cb635412d16050e32b35f802'
+        WHEN 'public.start_live_share(uuid,integer)' THEN '81faa01312ee083d26e57aa46bf2746b'
+        WHEN 'public.stop_live_share(uuid)' THEN '67159315eac5ccb7cb1a30e8b2e40d81'
+        WHEN 'public.admin_update_member_profile(uuid,text,text)' THEN 'b30e9fb088e85c8636a1b1782fb475ae'
+        WHEN 'public.get_or_create_grace(uuid)' THEN 'db49efdf555039bf79c1eee04c6c3f98'
+        WHEN 'public.add_admin_note(uuid,text)' THEN '4ff1c4f969dc765e8c7aa1e1c1bce302'
+        WHEN 'public.restore_user(uuid,text)' THEN '9147a7a747147df3747eea2c85ce125b'
+      END) THEN
+        v_bad := v_bad || v_sig || ' replay md5 ' || v_md5 || '; ';
+      END IF;
+    ELSE
+      IF v_md5 <> (CASE v_sig
       WHEN 'public.has_permission(text,uuid,uuid)' THEN '66d7f437702ee078cd823861bb271da4'
       WHEN 'public.update_member_dob(date,uuid)' THEN 'c99c175695ab62e679b55b2034f820aa'
       WHEN 'public.decide_user_verification(uuid,text,text)' THEN '6b8e7000b37f3e31bb91dd04bba7dda0'
@@ -85,12 +118,29 @@ BEGIN
       WHEN 'public.get_or_create_grace(uuid)' THEN '0e7b59811cc2798d00a174d9eeba16c3'
       WHEN 'public.add_admin_note(uuid,text)' THEN '532a9759abe1e6258fcab35252e7c738'
       WHEN 'public.restore_user(uuid,text)' THEN '67e5164e22c451009cd1caeb00b76895'
-    END) THEN
-      v_bad := v_bad || v_sig || ' md5 ' || v_md5 || '; ';
+      END) THEN
+        v_bad := v_bad || v_sig || ' md5 ' || v_md5 || '; ';
+      END IF;
     END IF;
   END LOOP;
+
+  -- The helper is new in 803: absent before the first apply, pinned on replay.
+  SELECT md5(p.prosrc) INTO v_md5
+    FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public._has_explicit_grant(uuid,text,uuid)');
+  IF v_applied THEN
+    IF v_md5 IS DISTINCT FROM 'f4bc638b8c1b5a016ac94e42e190f0a4' THEN
+      v_bad := v_bad || 'public._has_explicit_grant replay md5 ' || coalesce(v_md5, 'MISSING') || '; ';
+    END IF;
+  ELSIF v_md5 IS NOT NULL THEN
+    v_bad := v_bad || 'public._has_explicit_grant already exists with a foreign body; ';
+  END IF;
+
   IF v_bad <> '' THEN
-    RAISE EXCEPTION '803 abort: pre-image drift, re-pin first: %', v_bad;
+    RAISE EXCEPTION '803 abort: %, re-pin before applying', v_bad;
+  END IF;
+  IF v_applied THEN
+    RETURN;
   END IF;
 END
 $gate$;
@@ -99,27 +149,56 @@ $gate$;
 CREATE OR REPLACE FUNCTION public._has_explicit_grant(
   p_actor uuid, p_permission text, p_region_id uuid)
 RETURNS boolean
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE SECURITY DEFINER
 SET search_path TO 'public', 'pg_temp'
 AS $function$
-  SELECT p_actor IS NOT NULL
-     AND p_permission IS NOT NULL
-     AND (
-       public._is_owner_uid(p_actor)
-       OR (
-         public._is_active_admin_uid(p_actor)
-         AND public._valid_permission(p_permission)
-         AND EXISTS (
-           SELECT 1 FROM public.admin_permission_grants g
-            WHERE g.admin_id = p_actor
-              AND g.permission = p_permission
-              AND (g.region_id IS NULL
-                   OR (p_region_id IS NOT NULL
-                       AND public._region_within(g.region_id, p_region_id)))
-         )
-       )
-     );
+DECLARE
+  v_regions uuid[];
+  v_region uuid;
+BEGIN
+  IF p_actor IS NULL OR p_permission IS NULL THEN
+    RETURN false;
+  END IF;
+  IF public._is_owner_uid(p_actor) THEN
+    RETURN true;
+  END IF;
+  IF NOT public._is_active_admin_uid(p_actor) THEN
+    RETURN false;
+  END IF;
+  IF NOT public._valid_permission(p_permission) THEN
+    RETURN false;
+  END IF;
+
+  -- 803 review: an explicit grant is not a licence to leave the actor's own
+  -- assignments. An unscoped grant (region_id IS NULL) used to satisfy any
+  -- target region, so an admin assigned only to region A could act on a member
+  -- in region B through the verification, live-share and restore_user paths.
+  -- The target region now has to be in the actor's own scope as well. A NULL
+  -- target region resolves to the actor's only assignment and refuses when he
+  -- holds several or none, the same rule has_permission applies.
+  IF p_region_id IS NULL THEN
+    SELECT array_agg(a.region_id) INTO v_regions
+      FROM public.admin_region_assignments a WHERE a.admin_id = p_actor;
+    IF coalesce(array_length(v_regions, 1), 0) <> 1 THEN
+      RETURN false;
+    END IF;
+    v_region := v_regions[1];
+  ELSE
+    v_region := p_region_id;
+  END IF;
+  IF NOT public._region_in_scope(p_actor, v_region) THEN
+    RETURN false;
+  END IF;
+
+  RETURN EXISTS (
+    SELECT 1 FROM public.admin_permission_grants g
+     WHERE g.admin_id = p_actor
+       AND g.permission = p_permission
+       AND (g.region_id IS NULL
+            OR public._region_within(g.region_id, v_region))
+  );
+END;
 $function$;
 
 REVOKE ALL ON FUNCTION public._has_explicit_grant(uuid,text,uuid) FROM PUBLIC, anon;
@@ -158,19 +237,29 @@ BEGIN
   END IF;
 
   -- 803: a missing region must never widen a scope. Resolve it to the actor's
-  -- own region when he holds exactly one assignment, and refuse when he holds
-  -- several or none.
+  -- own region when he holds exactly one assignment. With several assignments a
+  -- region-less call is a platform-wide question, so only an explicit
+  -- platform-wide grant (region_id IS NULL) answers it and the default matrix
+  -- never does; with no assignment it refuses.
+  -- 803 review: this is the contract for every platform-wide RPC that calls
+  -- has_permission('CODE') with no region - set_commission_rate,
+  -- admin_backfill_missing_commissions and the list screens. A multi-region
+  -- holder needs the explicit unscoped grant; the default right is not enough,
+  -- which is the fix, not a regression.
   IF p_region_id IS NULL THEN
     SELECT array_agg(a.region_id) INTO v_regions
       FROM public.admin_region_assignments a WHERE a.admin_id = v_actor;
-    IF coalesce(array_length(v_regions, 1), 0) <> 1 THEN
+    IF coalesce(array_length(v_regions, 1), 0) = 1 THEN
+      v_region := v_regions[1];
+    ELSIF coalesce(array_length(v_regions, 1), 0) = 0 THEN
       RETURN false;
+    ELSE
+      v_region := NULL;
     END IF;
-    v_region := v_regions[1];
   ELSE
     v_region := p_region_id;
   END IF;
-  IF NOT public._region_in_scope(v_actor, v_region) THEN
+  IF v_region IS NOT NULL AND NOT public._region_in_scope(v_actor, v_region) THEN
     RETURN false;
   END IF;
 
@@ -182,19 +271,23 @@ BEGIN
 
   -- Explicit grant check
   -- 648: a region-scoped grant only counts for the region it covers. With a
-  -- region given, the row must be unscoped or contain that region. With no
-  -- region given the behaviour is unchanged (any row counts).
+  -- resolved region the row must be unscoped or contain it; with no resolved
+  -- region (several assignments) only an unscoped row counts.
   SELECT EXISTS (
     SELECT 1 FROM public.admin_permission_grants g
     WHERE g.admin_id = v_actor AND g.permission = p_permission
       AND (g.region_id IS NULL
-           OR public._region_within(g.region_id, v_region))
+           OR (v_region IS NOT NULL AND public._region_within(g.region_id, v_region)))
   ) INTO v_granted;
   IF v_granted THEN
     RETURN true;
   END IF;
 
-  -- Default in-scope matrix for subordinate admins
+  -- The default matrix is region-scoped, so with no resolved region it never
+  -- applies. That is the 803 fix: NULL must not widen the default rights.
+  IF v_region IS NULL THEN
+    RETURN false;
+  END IF;
   v_default_in_scope := p_permission = ANY (public._default_admin_permissions());
   RETURN v_default_in_scope;
 END;

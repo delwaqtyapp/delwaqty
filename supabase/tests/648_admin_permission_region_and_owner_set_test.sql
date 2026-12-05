@@ -48,8 +48,11 @@ BEGIN
   IF public.has_permission('MERCHANT_EDIT', r2) THEN
     RAISE EXCEPTION '648 A: scoped grant must NOT count in another region the admin also covers';
   END IF;
-  IF NOT public.has_permission('MERCHANT_EDIT') THEN
-    RAISE EXCEPTION '648 A: no region given keeps the old behaviour (any row counts)';
+  -- 803: a missing region no longer widens the scope. This admin holds two
+  -- assignments, so a region-less check is platform-wide and only an explicit
+  -- unscoped grant answers it; his MERCHANT_EDIT grant is scoped to r1.
+  IF public.has_permission('MERCHANT_EDIT') THEN
+    RAISE EXCEPTION '648 A: a two-region admin passed a region-less check on a scoped grant';
   END IF;
   -- unscoped grant counts everywhere in scope
   PERFORM pg_temp.as_user(o);

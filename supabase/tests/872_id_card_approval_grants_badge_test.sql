@@ -139,8 +139,16 @@ BEGIN
   END IF;
   -- a direct grant still notifies: the suppression is scoped to the decision
   IF (SELECT count(*) FROM public.notifications WHERE user_id=c1) <> n + 1 THEN
-    RAISE EXCEPTION '872 A5: a direct grant must still send exactly one badge notification, got %',
-      (SELECT count(*) FROM public.notifications WHERE user_id=c1) - n;
+    -- TEMPORARY DIAGNOSTIC: one question, two answers. If the direct call
+    -- writes a row, the 496 trigger is not firing on the grant; if it writes
+    -- nothing either, the function cannot see the member's users row.
+    PERFORM public._notify_user(c1, 'diag', 'diag', 'diag', 'diag', 'account',
+      'user', c1, 'badge_granted', NULL, 'diag-' || gen_random_uuid()::text);
+    RAISE EXCEPTION '872 A5 DIAG: grant wrote %, direct call wrote %',
+      (SELECT count(*) FROM public.notifications WHERE user_id=c1
+        AND idempotency_key NOT LIKE 'diag-%') - n,
+      (SELECT count(*) FROM public.notifications WHERE user_id=c1
+        AND idempotency_key LIKE 'diag-%');
   END IF;
 
   -- ============ A6. revoke still works for a customer ============

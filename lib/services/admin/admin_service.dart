@@ -195,6 +195,33 @@ class AdminService {
     }
   }
 
+  // 726: demo-shop removal tool. Owner-gated here too; the server re-checks.
+  Future<Map<String, dynamic>> setMerchantDemo(
+    String merchantId,
+    bool isDemo,
+  ) async {
+    if (!await isOwner) return {'ok': false, 'code': 'FORBIDDEN'};
+    try {
+      return await _repository.setMerchantDemo(merchantId, isDemo);
+    } catch (e) {
+      debugPrint('AdminService.setMerchantDemo error: $e');
+      return {'ok': false, 'code': 'REQUEST_FAILED'};
+    }
+  }
+
+  Future<Map<String, dynamic>> purgeDemoMerchant(
+    String merchantId,
+    String confirmName,
+  ) async {
+    if (!await isOwner) return {'ok': false, 'code': 'FORBIDDEN'};
+    try {
+      return await _repository.purgeDemoMerchant(merchantId, confirmName);
+    } catch (e) {
+      debugPrint('AdminService.purgeDemoMerchant error: $e');
+      return {'ok': false, 'code': 'REQUEST_FAILED'};
+    }
+  }
+
   // ─── Orders ───────────────────────────────────────────────
 
   Future<List<Map<String, dynamic>>> getOrders({

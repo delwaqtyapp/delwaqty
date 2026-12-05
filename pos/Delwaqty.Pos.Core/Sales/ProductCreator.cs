@@ -38,25 +38,26 @@ namespace Delwaqty.Pos.Core.Sales
         {
             var canonical = CanonicalBarcode(barcode);
             if (canonical == null || string.IsNullOrWhiteSpace(_merchantId)) return null;
-            var query = "products?select=id&merchant_id=eq." + Uri.EscapeDataString(_merchantId) +
-                        "&barcode=eq." + Uri.EscapeDataString(canonical) + "&limit=1";
+            // 798: this cannot be a PostgREST read. `authenticated` holds column
+            // SELECT on products.id only (556, re-pinned by 757) and PostgreSQL
+            // requires column privilege on every column a query references, so
+            // filtering on merchant_id and barcode was denied with 42501 before a
+            // row came back - a barcoded item created offline could never publish.
+            // The lookup is a definer function that scopes the shop to the
+            // caller's own identity and returns the id alone.
+            var body = JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["p_merchant_id"] = _merchantId,
+                ["p_barcode"] = canonical,
+            });
             // No catch: a read that cannot answer must never be read as "no such
             // product". The throw leaves the item local and the next tick asks again.
-            var json = await _client.RestReadAsync(query).ConfigureAwait(false);
-            try
+            var json = await _client.RpcAsync("cashier_find_product_by_barcode", body).ConfigureAwait(false);
+            using (var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "null" : json))
             {
-                using (var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "[]" : json))
-                {
-                    if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
-                        return null;
-                    var el = doc.RootElement[0];
-                    JsonElement idEl;
-                    return el.TryGetProperty("id", out idEl) ? idEl.GetString() : null;
-                }
-            }
-            catch (JsonException)
-            {
-                return null;
+                return doc.RootElement.ValueKind == JsonValueKind.String
+                    ? doc.RootElement.GetString()
+                    : null;
             }
         }
 

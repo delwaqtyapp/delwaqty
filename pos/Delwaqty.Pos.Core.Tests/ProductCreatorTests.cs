@@ -114,6 +114,50 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task The_Barcode_Lookup_Goes_Through_The_Definer_Rpc()
+        {
+            // 798: the PostgREST read cannot filter on merchant_id or barcode.
+            // `authenticated` holds column SELECT on products.id only, and a WHERE
+            // needs column privilege on every column it names, so the old query was
+            // refused with 42501 and a barcoded item never published. This pins the
+            // transport: the lookup must be the definer function, not a table read.
+            var stub = new StubHandler().Ok("\"p-9\"");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1");
+            var id = await creator.FindByBarcodeAsync(" 6221 ");
+            Assert.Equal("p-9", id);
+            Assert.Contains("/rest/v1/rpc/cashier_find_product_by_barcode", stub.Requests[0].Url);
+            Assert.Contains("\"p_merchant_id\":\"m-1\"", stub.Requests[0].Body);
+            Assert.Contains("\"p_barcode\":\"6221\"", stub.Requests[0].Body);
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task An_Absent_Barcode_Is_Not_A_Failure()
+        {
+            var stub = new StubHandler().Ok("null");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1");
+            Assert.Null(await creator.FindByBarcodeAsync("6221"));
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task A_Refused_Lookup_Throws_And_Is_Never_Read_As_Absent()
+        {
+            // The function answers a refusal with the generic 42501. If the sweep
+            // read that as "no such product" it would create a second item, and if
+            // it read a transport failure as "absent" it would do the same. Both
+            // must throw so the item stays local and the next tick asks again.
+            var stub = new StubHandler()
+                .Respond(System.Net.HttpStatusCode.Forbidden, "{\"code\":\"42501\",\"message\":\"not authorized\"}")
+                .Fail(new HttpRequestException("offline"));
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1");
+            var refused = await Assert.ThrowsAsync<RpcException>(() => creator.FindByBarcodeAsync("6221"));
+            Assert.Equal(403, refused.StatusCode);
+            await Assert.ThrowsAsync<HttpRequestException>(() => creator.FindByBarcodeAsync("6221"));
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task Create_Requires_A_Name()
         {
             var creator = new ProductCreator(new SyncClient("https://x", "k"), "m-1");

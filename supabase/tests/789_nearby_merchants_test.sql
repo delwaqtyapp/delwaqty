@@ -25,8 +25,10 @@ DECLARE
   m_nopin  uuid := gen_random_uuid();
   m_tie1 uuid := gen_random_uuid();
   m_tie2 uuid := gen_random_uuid();
+  m_wrap uuid := gen_random_uuid();
   v_rows record;
   v_ids  uuid[];
+  v_wrap_ids uuid[];
   v_cats text[];
   v_km   numeric;
   v_n    int;
@@ -45,12 +47,15 @@ BEGIN
     (m_far,    own_u, 'zz789 far',      'active', true,  lat + 0.400, lng, 5.0),
     (m_zone,   own_u, 'zz789 zone',     'active', true,  lat + 0.400, lng, 2.0),
     (m_closed, own_u, 'zz789 closed',   'active', false, lat + 0.001, lng, 5.0),
-    (m_nopin,  own_u, 'zz789 no pin',   'active', true,  NULL,        NULL, 5.0,
+    (m_nopin,  own_u, 'zz789 no pin',   'active', true,  NULL,        NULL, 5.0),
 
     -- 1.000 km and 1.004 km from the customer: both display 1.0 km, and the
     -- nearer one must still sort first even though it is rated far worse.
     (m_tie1,   own_u, 'zz789 tie near', 'active', true,  lat + 0.008993, lng, 1.0),
-    (m_tie2,   own_u, 'zz789 tie far',  'active', true,  lat + 0.009029, lng, 5.0);
+    (m_tie2,   own_u, 'zz789 tie far',  'active', true,  lat + 0.009029, lng, 5.0),
+
+    -- 2 km from the customer below, on the other side of the antimeridian.
+    (m_wrap,   own_u, 'zz789 wrap',     'active', true,  0,           -179.99, 3.0);
 
   -- the far shop that declares a 50 km reach is inside the customer's area
   INSERT INTO public.delivery_zones(merchant_id,name,radius_km,is_active)
@@ -104,6 +109,13 @@ BEGIN
   -- ordering on the rounded value would let the better-rated farther shop win.
   ASSERT array_position(v_ids, m_tie1) < array_position(v_ids, m_tie2),
     '789: two shops with the same rounded distance sorted by rating instead of by distance';
+
+  -- 789 review: the longitude box measures the shorter arc, so a shop across
+  -- the antimeridian is not excluded before the exact reach test.
+  SELECT array_agg(x.id) INTO v_wrap_ids
+    FROM public.nearby_merchants(0, 179.99, 50) x;
+  ASSERT v_wrap_ids IS NOT NULL AND m_wrap = ANY(v_wrap_ids),
+    '789: a shop 2 km away across the antimeridian was dropped by the bounding box';
   ASSERT NOT EXISTS (
     SELECT 1 FROM pg_proc p, unnest(p.proargnames) n
      WHERE p.oid = 'public.nearby_merchants(numeric,numeric,integer)'::regprocedure

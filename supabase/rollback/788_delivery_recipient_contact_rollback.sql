@@ -140,7 +140,7 @@ BEGIN
       from public.users u
      where u.id = v_uid;
     v_recipient_phone := public._normalize_egypt_phone(v_recipient_phone);
-    if coalesce(v_recipient_phone, '') !~ '^\+201[0-9]{9}$' then
+    if coalesce(v_recipient_phone, '') !~ '^\+201[0125][0-9]{8}$' then
       raise exception 'RECIPIENT_PHONE_REQUIRED';
     end if;
     if v_recipient_name is null

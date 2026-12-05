@@ -105,7 +105,10 @@ AS $fn$
          s.delivery_time_min,
          s.is_open,
          s.is_featured,
-         s.distance_km,
+         -- 789 review: rounding is for display only. The ORDER BY below uses
+         -- the raw s.distance_km, so two shops that both show 1.0 km still sort
+         -- by their real distance, and the reach comparison is never rounded.
+         round(s.distance_km, 2) AS distance_km,
          s.categories
     FROM (
       SELECT v.id,
@@ -167,7 +170,10 @@ AS $fn$
          AND p_longitude BETWEEN -180 AND 180
          AND v.latitude IS NOT NULL AND v.longitude IS NOT NULL
          AND abs(v.latitude - p_latitude) <= b.max_reach / 111.0
-         AND abs(v.longitude - p_longitude)
+         -- 789 review: measure the shorter arc, so two pins a few km apart on
+         -- either side of the antimeridian are not dropped by the box. The
+         -- exact haversine below already handles the wrap.
+         AND LEAST(abs(v.longitude - p_longitude), 360 - abs(v.longitude - p_longitude))
                <= b.max_reach / (111.0 * GREATEST(cos(radians(p_latitude::double precision))::numeric, 0.01))
          AND public.haversine_km(
                p_latitude::double precision, p_longitude::double precision,
@@ -211,6 +217,11 @@ BEGIN
   END IF;
   IF position('ORDER BY s.is_open DESC, s.distance_km ASC' in v_def) = 0 THEN
     RAISE EXCEPTION '789: nearby_merchants no longer sorts on the raw distance';
+  END IF;
+  -- Review: rounding is display only. If the rounded value ever becomes the
+  -- sort key, two shops 4 m apart stop ordering by distance.
+  IF position('round(s.distance_km, 2)' in v_def) = 0 THEN
+    RAISE EXCEPTION '789: nearby_merchants no longer rounds the returned distance';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p, unnest(p.proargnames) n
               WHERE p.oid = 'public.nearby_merchants(numeric,numeric,integer)'::regprocedure

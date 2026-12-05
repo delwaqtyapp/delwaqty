@@ -30,7 +30,8 @@
 --   3. create_order takes p_recipient_name / p_recipient_phone. Resolution is
 --      explicit: what the customer typed, else the profile phone, else the
 --      contact phone collected at sign-up (472). The number is normalized with
---      _normalize_egypt_phone and must be an Egyptian mobile, otherwise
+--      _normalize_egypt_phone and must be an Egyptian MOBILE (010/011/012/015),
+--      not a landline, otherwise
 --      RECIPIENT_PHONE_REQUIRED. The name must be present and must not be the
 --      'User' placeholder, otherwise RECIPIENT_NAME_REQUIRED. Both are raised as
 --      plain codes (P0001) so the customer app maps them to Arabic.
@@ -155,7 +156,10 @@ BEGIN
   IF NOT FOUND THEN
     RETURN 'RECIPIENT_PHONE_REQUIRED';
   END IF;
-  IF COALESCE(public._normalize_egypt_phone(v_phone), '') !~ '^\+201[0-9]{9}$' THEN
+  -- 788 review: a landline is not a number a captain can reach. Egypt's
+  -- mobile prefixes are 010, 011, 012 and 015; 013/014 and the landline
+  -- prefixes (02, 03, ...) are refused.
+  IF COALESCE(public._normalize_egypt_phone(v_phone), '') !~ '^\+201[0125][0-9]{8}$' THEN
     RETURN 'RECIPIENT_PHONE_REQUIRED';
   END IF;
   IF v_name IS NULL OR btrim(v_name) = '' OR lower(btrim(v_name)) = 'user' THEN
@@ -210,7 +214,7 @@ BEGIN
       from public.users u
      where u.id = v_uid;
     v_recipient_phone := public._normalize_egypt_phone(v_recipient_phone);
-    if coalesce(v_recipient_phone, '') !~ '^\+201[0-9]{9}$' then
+    if coalesce(v_recipient_phone, '') !~ '^\+201[0125][0-9]{8}$' then
       raise exception 'RECIPIENT_PHONE_REQUIRED';
     end if;
     if v_recipient_name is null
@@ -282,6 +286,11 @@ $g$;
   IF position('RECIPIENT_PHONE_REQUIRED' in v_def) = 0
      OR position('RECIPIENT_NAME_REQUIRED' in v_def) = 0 THEN
     RAISE EXCEPTION '788: create_order lost the recipient guard';
+  END IF;
+  -- Review: a landline is not a number a captain can reach. Egypt's mobile
+  -- prefixes are 010/011/012/015, and the guard must refuse anything else.
+  IF position('^\+201[0125][0-9]{8}$' in v_def) = 0 THEN
+    RAISE EXCEPTION '788: the reachability check no longer requires an Egyptian mobile prefix';
   END IF;
   IF position('order_recipient_phones' in v_def) = 0 THEN
     RAISE EXCEPTION '788: create_order does not store the recipient phone in its own table';

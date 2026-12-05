@@ -13,6 +13,8 @@
 --   D. the typed recipient wins over the profile, and a garbage number is
 --      refused rather than stored.
 --   E. the 'User' placeholder name is refused unless a real name is given.
+--   E2. a landline number is refused: the number must be an Egyptian mobile
+--      (010/011/012/015), typed or from the profile.
 --   F. dispatch puts the order's recipient on the ride, and the privacy rule
 --      holds: the shop that owns the order cannot read the number, the customer
 --      can, and the assigned captain can only while the order is live.
@@ -25,6 +27,7 @@ DO $$
 DECLARE
   cust_nophone uuid := gen_random_uuid();
   cust_contact  uuid := gen_random_uuid();
+  cust_landline uuid := gen_random_uuid();
   m_owner       uuid := gen_random_uuid();
   cap_user      uuid := gen_random_uuid();
   m_id          uuid := gen_random_uuid();
@@ -44,11 +47,12 @@ BEGIN
   -- handle_new_user creates the public.users row from the auth.users insert,
   -- so the profile fields must be written with DO UPDATE, not DO NOTHING.
   INSERT INTO auth.users(id,email)
-    SELECT z, z::text||'@x.invalid' FROM unnest(ARRAY[cust_nophone,cust_contact,m_owner,cap_user]) z;
+    SELECT z, z::text||'@x.invalid' FROM unnest(ARRAY[cust_nophone,cust_contact,cust_landline,m_owner,cap_user]) z;
   INSERT INTO public.users(id,email,role,full_name,phone,contact_phone)
   VALUES
     (cust_nophone, cust_nophone::text||'@x.invalid', 'customer', 'User', NULL, NULL),
     (cust_contact, cust_contact::text||'@x.invalid', 'customer', 'zz788 منى', NULL, '+201012345678'),
+    (cust_landline, cust_landline::text||'@x.invalid','customer', 'zz788 landline', '+201312345678', NULL),
     (m_owner,      m_owner::text||'@x.invalid',      'customer', 'zz788 owner', NULL, NULL),
     (cap_user,     cap_user::text||'@x.invalid',     'driver',   'zz788 captain', NULL, NULL)
   ON CONFLICT (id) DO UPDATE
@@ -141,6 +145,36 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   ASSERT v_err = 'RECIPIENT_NAME_REQUIRED',
     format('788: a User-named account ordered (%s)', coalesce(v_err,'<no error>'));
+
+  -- 788 review: the number must be a MOBILE. '+201312345678' is 013 - a
+  -- landline area code - and passes the old shape check while no captain can
+  -- reach it.
+  PERFORM set_config('request.jwt.claim.sub', cust_landline::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',cust_landline,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+
+  v_err := null;
+  BEGIN
+    PERFORM public.create_order(
+      m_id,
+      jsonb_build_array(jsonb_build_object('product_id', p_id, 'quantity', 1)),
+      'zz788 near', lat + 0.001, lng, 'cash', null, null, 'zz788-k2b');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  ASSERT v_err = 'RECIPIENT_PHONE_REQUIRED',
+    format('788: a landline passed the reachability check (%s)', coalesce(v_err,'<no error>'));
+
+  -- and the typed number must be a mobile too, not only the profile one
+  v_err := null;
+  BEGIN
+    PERFORM public.create_order(
+      m_id,
+      jsonb_build_array(jsonb_build_object('product_id', p_id, 'quantity', 1)),
+      'zz788 near', lat + 0.001, lng, 'cash', null, null, 'zz788-k2c',
+      NULL, 'zz788 منى', '01312345678');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  ASSERT v_err = 'RECIPIENT_PHONE_REQUIRED',
+    format('788: a typed landline passed the reachability check (%s)', coalesce(v_err,'<no error>'));
 
   PERFORM set_config('role','none',true);
 

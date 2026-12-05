@@ -17,7 +17,7 @@ BEGIN
     (c3,c3::text||'@x.i','customer'),(o,o::text||'@x.i','merchant') ON CONFLICT(id) DO NOTHING;
   -- 788: a delivery order needs a reachable recipient.
   UPDATE public.users SET full_name='zz415 customer', phone=v.phone
-    FROM (SELECT id, '+2014150' || lpad((row_number() over (order by id))::text,5,'0') AS phone
+    FROM (SELECT id, '+2010' || lpad((row_number() over (order by id))::text,8,'0') AS phone
             FROM public.users WHERE id IN (c1,c2,c3)) v
    WHERE public.users.id = v.id;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order,status,is_open)

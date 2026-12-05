@@ -32,11 +32,17 @@ BEGIN
   -- public.users row as a customer, so an insert that asks for 'owner' hits
   -- ON CONFLICT DO NOTHING and silently stays a customer - and the test then
   -- looks like a permissions bug. Roles and region go on in a second statement.
-  INSERT INTO public.users (id, email) VALUES
-    (ow, 'jadara-owner@test.invalid'),
-    (c1, 'jadara-c1@test.invalid'),
-    (c2, 'jadara-c2@test.invalid');
-  UPDATE public.users SET role = 'owner', user_type = 'admin' WHERE id = ow;
+  -- Rows go in through auth.users so handle_new_user() creates the public.users
+  -- row as a customer; the privileged role is set after. This is also required
+  -- by audit_log.actor, which has a foreign key to auth.users(id) (baseline 488),
+  -- not to public.users - an actor that exists only in public.users makes the
+  -- audit write fail on audit_log_actor_fkey.
+  INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
+    (ow, 'jadara-owner@test.invalid', '{"full_name":"jadara-owner"}'::jsonb),
+    (c1, 'jadara-c1@test.invalid',    '{"full_name":"jadara-c1"}'::jsonb),
+    (c2, 'jadara-c2@test.invalid',    '{"full_name":"jadara-c2"}'::jsonb);
+  UPDATE public.users SET role = 'owner', user_type = 'admin', verification_status = 'approved'
+   WHERE id = ow;
   INSERT INTO public.merchants (id, name) VALUES (mr, 'Jadara Test Shop');
 
   -- rides_status_check allows searching/matched/arrived/inTrip/completed/cancelled

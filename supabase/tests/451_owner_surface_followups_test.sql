@@ -41,6 +41,10 @@ BEGIN
   END IF;
 END $$;
 GRANT SELECT ON public.products TO authenticated;
+-- merchants too, for the same reason: 556 kept only the id column, and the
+-- profile and count assertions read rows. Transaction-local, rolled back with
+-- the rest of the file.
+GRANT SELECT ON public.merchants TO authenticated;
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (select owner from zz449))::text, true) \g /dev/null

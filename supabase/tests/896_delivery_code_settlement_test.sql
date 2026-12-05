@@ -27,8 +27,10 @@ BEGIN
     VALUES (o1,c,m1,'896 Fixture',dr,'delivered','pending','cash',100,20,120, now(), '123456'),
            (o2,c,m1,'896 Fixture',dr,'delivered','pending','cash',100,20,120, now(), '654321'),
            (o3,c,m1,'896 Fixture',dr,'delivered','pending','cash',100,20,120, now(), '111222');
-  INSERT INTO public.direct_handoffs(order_id, merchant_id, driver_id, state)
-    VALUES (o1, m1, dr, 'pending'), (o2, m1, dr, 'pending'), (o3, m1, dr, 'pending');
+  -- amount is NOT NULL on the real table; the fixture states the goods total the
+  -- handoff is for, which is what the obligation carries.
+  INSERT INTO public.direct_handoffs(order_id, merchant_id, driver_id, amount, state)
+    VALUES (o1, m1, dr, 100, 'pending'), (o2, m1, dr, 100, 'pending'), (o3, m1, dr, 100, 'pending');
   INSERT INTO public.driver_obligations(driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at)
     VALUES (dr, NULL, o1, m1, 'goods', 100, 'EGP', 'merchant', now() + interval '2 hours'),
            (dr, NULL, o2, m1, 'goods', 100, 'EGP', 'merchant', now() + interval '2 hours'),

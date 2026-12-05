@@ -1,5 +1,12 @@
 -- 809 — validate the branch foreign key 771 added NOT VALID.
 --
+-- Rollback: supabase/rollback/809_orders_branch_fk_validate_rollback.sql
+-- Kept OUT of supabase/migrations on purpose: harness-suites.yml applies every
+-- *.sql in that directory in name order, so a rollback file sitting there would
+-- run straight after this migration and undo it in the same pass.
+-- Number: renumbered 793 -> 809 (793 belongs to #675, which is in the merge group);
+-- 809 is the next free number above 807.
+--
 -- 771 re-pointed orders.branch_id at ON DELETE SET NULL with NOT VALID, so
 -- every new and updated order is checked but the existing rows were never
 -- scanned: that scan blocks writes to orders and branches for its whole

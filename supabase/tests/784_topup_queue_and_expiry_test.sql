@@ -18,7 +18,10 @@ BEGIN
          CASE WHEN z=cu THEN '784 Customer' WHEN z=mu THEN '784 Merchant' WHEN z=du THEN '784 Captain' ELSE '784 Owner' END,
          '+20100000784' || left(z::text,1),
          CASE WHEN z=ow THEN 'owner' ELSE 'customer' END
-    FROM unnest(ARRAY[ow,cu,mu,du]) z ON CONFLICT(id) DO NOTHING;
+    FROM unnest(ARRAY[ow,cu,mu,du]) z
+  -- auth.users fires handle_new_user, which already created the public.users row
+  -- with full_name 'User' and no phone; the name and phone have to be applied here.
+  ON CONFLICT(id) DO UPDATE SET full_name = EXCLUDED.full_name, phone = EXCLUDED.phone;
   UPDATE public.users SET role='owner' WHERE id=ow;
   INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
   VALUES (m1,mu,'784 shop','grocery','active',true,0,0,15);
@@ -115,16 +118,18 @@ $t3$, '784 a customer cancels their own pending request and only they are told')
 SELECT lives_ok($t4$
 DO $do$
 DECLARE mu uuid := (SELECT v FROM _784_fx WHERE k='mu'); rm uuid := (SELECT v FROM _784_fx WHERE k='rm');
+  rd uuid := (SELECT v FROM _784_fx WHERE k='rd');
   v jsonb; st text;
 BEGIN
+  -- rd belongs to the captain, so the merchant is not its owner.
   PERFORM set_config('request.jwt.claim.sub', mu::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.cancel_my_topup_request(rm, 'not mine to cancel');
+  v := public.cancel_my_topup_request(rd, 'not mine to cancel');
   PERFORM set_config('role','none',true);
   IF v->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
     RAISE EXCEPTION '784: a request was cancelled by the wrong account: %', v::text;
   END IF;
-  SELECT status INTO st FROM public.topup_requests WHERE id = rm;
+  SELECT status INTO st FROM public.topup_requests WHERE id = rd;
   IF st <> 'pending' THEN
     RAISE EXCEPTION '784: a refused cancellation changed the status to %', st;
   END IF;

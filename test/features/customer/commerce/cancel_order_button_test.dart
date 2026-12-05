@@ -4,12 +4,19 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/cancel_
 
 void main() {
   group('canCustomerCancel', () {
-    test('only before the merchant starts preparing', () {
-      expect(canCustomerCancel(OrderStatus.pending), isTrue);
-      expect(canCustomerCancel(OrderStatus.confirmed), isTrue);
+    test('while the order is still in the shop', () {
       for (final s in [
+        OrderStatus.pending,
+        OrderStatus.confirmed,
         OrderStatus.preparing,
         OrderStatus.ready,
+      ]) {
+        expect(canCustomerCancel(s), isTrue, reason: s.name);
+      }
+    });
+
+    test('never once it has left the shop or ended', () {
+      for (final s in [
         OrderStatus.pickedUp,
         OrderStatus.inTransit,
         OrderStatus.delivered,
@@ -42,3 +49,4 @@ void main() {
     expect(cancelReasonCodes, ['changed_mind', 'wrong_address', 'other']);
   });
 }
+

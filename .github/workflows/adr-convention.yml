@@ -36,34 +36,43 @@ jobs:
 
       - name: Work out which ADR files this PR touches
         id: scope
-        env:
-          # Passed through the environment, never interpolated into the shell:
-          # a branch name is not a value the workflow should let run as code.
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          # One baseline for both checks: origin/master. The freeze check compares
+          # docs/DECISION_LOG.md against origin/master, so the scope decision uses
+          # the same ref. Two checks of the same thing against two different
+          # baselines is how a change passes one and fails the other with no
+          # explanation.
+          #
+          # The diff goes to a file, not a process substitution: a process
+          # substitution hides its exit status, so a diff that failed would leave
+          # both flags false and read as "nothing relevant changed" - and a guard
+          # that cannot tell "nothing to check" from "the check did not run" has
+          # to fail, not pass.
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          if ! git -c core.quotePath=false diff --name-only -z --no-renames \
+                 origin/master...HEAD > "$tmp"; then
+            echo "::error::git diff against origin/master failed, so the scope of this PR is unknown and this check cannot report a pass"
+            exit 1
+          fi
           adr_files=false
           decision_log=false
-          # -z, NUL-separated: a filename may contain a newline or a quote, and
-          # any line-based parse splits or quotes it into something else.
-          # --no-renames: a rename is reported as a delete plus an add, so
-          # renaming docs/DECISION_LOG.md still lists the path the freeze check
-          # protects. With rename detection on, the old name disappears from the
-          # list and a rename of the frozen archive would pass - which is
-          # exactly the case this guard exists for.
-          # No pipe into grep -q either: grep exits at the first match, the
-          # writer takes SIGPIPE, and under pipefail the pipeline reads as a
-          # failure, so the check would go quiet on a large changed-file list.
+          # -z, NUL-separated: a filename may contain a newline or a quote, and a
+          # line-based parse splits or quotes it into something else. --no-renames:
+          # a rename is reported as a delete plus an add, so renaming
+          # docs/DECISION_LOG.md still lists the path the freeze check protects.
           while IFS= read -r -d '' path; do
-            printf 'changed: %s\n' "$path"
+            # Printed literally: a path can be influenced by a contributor, and
+            # this output goes to a log people read and trust.
+            printf 'changed: %s\n' "$(printf '%s' "$path" | tr '\n\r' '??' | tr '`' "'")"
             case "$path" in
               docs/adr/*|tool/adr_tools.py|.github/workflows/adr-convention.yml) adr_files=true ;;
               docs/DECISION_LOG.md) decision_log=true ;;
             esac
-          done < <(git -c core.quotePath=false diff --name-only -z --no-renames "$BASE_SHA"...HEAD)
+          done < "$tmp"
           echo "adr_files=$adr_files" >> "$GITHUB_OUTPUT"
           echo "decision_log=$decision_log" >> "$GITHUB_OUTPUT"
-
       - name: Validate ADR filenames and headings
         if: steps.scope.outputs.adr_files == 'true'
         run: python3 tool/adr_tools.py validate --dir docs/adr

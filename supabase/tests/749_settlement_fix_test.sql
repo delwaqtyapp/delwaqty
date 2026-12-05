@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(51);
+SELECT plan(52);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -5306,6 +5306,45 @@ END IF;
 END
 $do$;
 $s_c2$, '749 §4c2 the confirm is narrowed to the states that mean paid and stamps confirmed_at');
+
+SELECT lives_ok($s_c3$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
+  o uuid := gen_random_uuid();
+BEGIN
+-- ══════════ §4c3 — the settlement settles the delivery-time platform_commissions
+--   row instead of leaving it 'computed'. Before this, the INSERT ... ON CONFLICT
+--   DO NOTHING was a no-op against the row the delivery writer had already made,
+--   so the merchant's summary reported paid money as pending. ══════════
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
+INSERT INTO public.platform_commissions(member_id, reference_type, reference_id,
+  gross_amount, commission_rate, commission_amount, net_amount, currency, status)
+VALUES (mu,'order',o,100,10,10,90,'EGP','computed');
+
+PERFORM public._749_post_remittance_commissions(d1, m1, o, 100);
+
+IF (SELECT status FROM public.platform_commissions
+      WHERE reference_type='order' AND reference_id=o) <> 'settled' THEN
+  RAISE EXCEPTION '§4c3: the scan must settle the existing platform_commissions row, got %',
+    (SELECT status FROM public.platform_commissions WHERE reference_type='order' AND reference_id=o);
+END IF;
+IF (SELECT fulfilled_at FROM public.platform_commissions
+      WHERE reference_type='order' AND reference_id=o) IS NULL THEN
+  RAISE EXCEPTION '§4c3: settling must stamp fulfilled_at';
+END IF;
+IF (SELECT count(*) FROM public.platform_commissions
+      WHERE reference_type='order' AND reference_id=o) <> 1 THEN
+  RAISE EXCEPTION '§4c3: the settlement must not create a second platform_commissions row';
+END IF;
+END
+$do$;
+$s_c3$, '749 §4c3 the settlement settles the delivery-time platform_commissions row');
 
 SELECT * FROM finish();
 ROLLBACK;

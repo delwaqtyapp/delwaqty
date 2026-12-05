@@ -1792,6 +1792,19 @@ BEGIN
   v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
   v_mc := round(p_goods_total * v_mr / 100, 2);
   PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  -- The delivery-time row for this order already exists with status 'computed'
+  -- on the same unique key, so INSERT ... ON CONFLICT DO NOTHING below left it
+  -- computed forever: no function ever settles a merchant row, so the merchant's
+  -- summary reported money he had actually paid as still pending. Settle the row
+  -- we find. The amounts are left exactly as the delivery-time writer computed
+  -- them (and, after 800, as the coupon-aware base priced them); only the state
+  -- and the time move. The INSERT below still covers an order that has no
+  -- delivery-time row at all.
+  UPDATE public.platform_commissions
+     SET status = 'settled',
+         fulfilled_at = COALESCE(fulfilled_at, now())
+   WHERE reference_type = 'order' AND reference_id = p_order AND status = 'computed';
+
   INSERT INTO public.platform_commissions
     (member_id, reference_type, reference_id, gross_amount, commission_rate,
      commission_amount, net_amount, currency, status, fulfilled_at)

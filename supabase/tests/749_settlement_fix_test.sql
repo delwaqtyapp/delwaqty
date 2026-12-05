@@ -696,6 +696,8 @@ IF EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d2 A
 END IF;
 -- single order 220 <= available 500 -> d2 IS offered
 UPDATE public.orders SET subtotal=220, total_amount=235 WHERE id=o;
+-- LESSON-026: clear the first ride before reusing the order (one active ride per order, 335)
+DELETE FROM public.rides WHERE id=r;
 r := gen_random_uuid();
 INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
@@ -1269,6 +1271,8 @@ PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.owner_set_insurance_enabled(true,'749 fixture toggle on');
 PERFORM set_config('role','none',true);
+-- LESSON-026: clear the first ride before reusing the order (one active ride per order, 335)
+DELETE FROM public.rides WHERE id=r;
 r := gen_random_uuid();
 INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,

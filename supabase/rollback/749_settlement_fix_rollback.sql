@@ -517,17 +517,28 @@ DECLARE
   -- the QR scan; deducting it here as well charged the captain twice.
   INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
   VALUES (o.driver_id, p_order_id, 'trip', v_gross, v_currency,
-          'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)');$q$;
+          'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
+  ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;$q$;
   c_a1 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
   VALUES (o.driver_id, p_order_id, 'trip', v_gross - v_commission, v_currency,
-          'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission');$q$;
+          'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
+  ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;$q$;
   c_r2 constant text := $q$  -- 749: GROSS, same reason as the order path.
   INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
   VALUES (r.driver_id, p_ride_id, 'trip', v_gross, v_currency,
-          'Delivery fare ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)');$q$;
+          'Delivery fare ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
+  ON CONFLICT (ride_id) WHERE ride_id IS NOT NULL DO NOTHING;$q$;
   c_a2 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
   VALUES (r.driver_id, p_ride_id, 'trip', v_gross - v_commission, v_currency,
-          'Delivery fare ' || v_gross::text || ' less ' || v_rate::text || '% platform commission');$q$;
+          'Delivery fare ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
+  ON CONFLICT (ride_id) WHERE ride_id IS NOT NULL DO NOTHING;$q$;
+  c_r3 constant text := $q$  -- 749: the delivery-time row uses the SAME resolver the QR debit uses,
+  -- so a governorate or per-captain rate reaches the accounting row too.
+  v_rate := public._resolve_commission_rate('driver', v_driver_uid, public._driver_region(v_driver_uid));
+  IF v_rate IS NULL THEN
+    RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver/% USING ERRCODE = ''P0001''', v_driver_uid;
+  END IF;$q$;
+  c_a3 constant text := $q$  v_rate := public.get_commission_rate('driver', NULL, v_driver_uid);$q$;
 BEGIN
   -- order path
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
@@ -549,6 +560,17 @@ BEGIN
     EXECUTE replace(v_def, c_r2, c_a2);
   ELSE
     RAISE NOTICE '749 rollback: _record_delivery_earnings gross-earnings patch already reverted';
+  END IF;
+
+
+  -- 749 also swapped the driver-rate resolver in this body (§4f). Restore
+  -- the 590 single-source call; the pre-749 body has no resolver branch.
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position(c_r3 in v_def) > 0 THEN
+    IF (length(v_def) - length(replace(v_def, c_r3, ''))) / length(c_r3) <> 1 THEN
+      RAISE EXCEPTION '749 rollback aborted: driver-rate anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, c_r3, c_a3);
   END IF;
 
   -- postcheck 1: no gross-earnings marker survives in either body

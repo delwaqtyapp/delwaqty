@@ -7048,25 +7048,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'Deleting the merchant permanently removes all its products and reviews. Continue?';
 
+  @override
   String get demoShop => 'Demo shop';
 
+  @override
   String get markDemoShop => 'Mark as demo shop';
 
+  @override
   String get unmarkDemoShop => 'Unmark demo shop';
 
+  @override
   String get purgeDemoShop => 'Remove demo shop completely';
 
+  @override
   String get purgeDemoShopConfirm =>
       'This permanently deletes the shop and EVERYTHING under it: products, orders, rides, reviews, payouts and ledger rows. This cannot be undone. Type the shop name below to confirm.';
 
+  @override
   String get purgeDemoShopTypeName => 'Type the shop name';
 
+  @override
   String get demoShopPurged => 'Demo shop removed completely';
 
+  @override
   String get demoShopPurgeFailed => 'Could not remove the demo shop';
 
+  @override
   String get demoShopMarked => 'Marked as demo shop';
 
+  @override
   String get demoShopUnmarked => 'Demo mark removed';
 
   @override
@@ -8398,6 +8408,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your account cannot place orders right now';
 
   @override
+  String get checkoutRecipientPhoneRequired =>
+      'Add a phone number the captain can call, then try again';
+
+  @override
+  String get checkoutRecipientNameRequired =>
+      'Add the name of the person receiving the order, then try again';
+
+  @override
   String get checkoutItemOutOfStock => 'This item is out of stock';
 
   @override
@@ -8524,6 +8542,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get posErrInvalidQty => 'Invalid quantity for one of the items';
+
+  @override
+  String get posErrMerchantSuspended =>
+      'This shop is suspended — selling is stopped. Contact support.';
+
+  @override
+  String get posErrMerchantAccountSuspended =>
+      'The shop owner\'s account is suspended — selling is stopped. Contact support.';
+
+  @override
+  String get posErrLicenseRequired =>
+      'The cashier subscription is missing or expired — renew it to keep selling.';
+
+  @override
+  String get posCashReceived => 'Amount received (cash)';
+
+  @override
+  String get posChangeDue => 'Change due';
+
+  @override
+  String get posTenderedShort => 'The amount received is less than the total';
+
+  @override
+  String get posErrTenderedShort =>
+      'The amount received is less than the sale total';
+
+  @override
+  String get posTransferRef => 'Transfer reference';
+
+  @override
+  String get posErrTransferRef =>
+      'Enter the transfer reference (6 to 64 characters) so the transfer can be matched';
 
   @override
   String get posScanBarcode => 'Scan barcode';
@@ -12113,5 +12163,181 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acceptingDeliveries => 'You accept new deliveries';
 
   @override
-  String get notAcceptingDeliveries => "You don't accept new deliveries";
+  String get notAcceptingDeliveries => 'You don\'t accept new deliveries';
+
+  @override
+  String get driverApplicationTitle => 'Driver application';
+
+  @override
+  String get plateOnRegistration => 'Plate on the registration';
+
+  @override
+  String get plateOnProfile => 'Plate on the profile';
+
+  @override
+  String get plateMismatch =>
+      'The plate on the profile does not match the registration photo';
+
+  @override
+  String get duplicateIdentityBanner => 'Possible duplicate captain';
+
+  @override
+  String get duplicatePhoneMatches =>
+      'Another captain has the same phone number';
+
+  @override
+  String get duplicateNationalIdMatches =>
+      'Another captain has the same national ID';
+
+  @override
+  String get identityReviewTitle => 'Review identity';
+
+  @override
+  String get nationalIdHint => '14 digits, typed from the photo';
+
+  @override
+  String get nationalIdInvalid => 'The national ID must be 14 digits';
+
+  @override
+  String get nationalIdRequired =>
+      'Record the national ID number before approving';
+
+  @override
+  String get identityDocumentMissing => 'No identity document on file';
+
+  @override
+  String get duplicateNationalId =>
+      'This national ID already belongs to another captain';
+
+  @override
+  String get duplicateIdentity =>
+      'Another captain already has this phone or national ID';
+
+  @override
+  String get identityOnFile => 'Identity document';
+
+  @override
+  String get identityGraceUntil => 'Identity grace until';
+
+  @override
+  String get identitySuspended =>
+      'New offers are stopped until the identity is approved';
+
+  @override
+  String get backgroundCheckTitle => 'Background check';
+
+  @override
+  String get backgroundCheckNotChecked => 'Not checked';
+
+  @override
+  String get backgroundCheckInProgress => 'In progress';
+
+  @override
+  String get backgroundCheckClean => 'Checked - clear';
+
+  @override
+  String get backgroundCheckNotClean => 'Checked - not clear';
+
+  @override
+  String get backgroundCheckRecord => 'Record background check';
+
+  @override
+  String get backgroundCheckStatus => 'Result';
+
+  @override
+  String get backgroundCheckNote => 'Note';
+
+  @override
+  String get backgroundNoteMissing =>
+      'A note is required for a background check';
+
+  @override
+  String get rejectReasonMissing => 'A reason is required to reject';
+
+  @override
+  String get insuranceExpires => 'Expires';
+
+  @override
+  String get insuranceExpired => 'Insurance expired';
+
+  @override
+  String get readyToApproveHint =>
+      'The application is missing required documents';
+
+  @override
+  String get activeVehicleRequired => 'An active vehicle is required';
+
+  @override
+  String get driverNotFound => 'Captain not found';
+
+  @override
+  String get noPermission => 'You do not have permission for this';
+
+  @override
+  String get backgroundStatusInvalid => 'Pick a valid background check result';
+
+  @override
+  String get notRecorded => 'Not recorded';
+
+  @override
+  String get rereviewRequired => 'Needs re-review';
+
+  @override
+  String get expiryRequired => 'Set the document expiry before approving';
+
+  @override
+  String get plateShared => 'This plate is also on another captain\'s vehicle';
+
+  @override
+  String get documentExpiryMissing => 'No expiry set';
+
+  @override
+  String get offersOnHold =>
+      'Add a phone number or renew your document to turn offers back on';
+
+  @override
+  String get addPhoneNumber => 'Add phone number';
+
+  @override
+  String get renewDocument => 'Renew document';
+
+  @override
+  String get setExpiryDate => 'Set expiry';
+
+  @override
+  String get missingDocuments => 'Missing documents';
+
+  @override
+  String homeMoreCategories(int count) {
+    return '+$count';
+  }
+
+  @override
+  String get customerRefusedAction => 'Customer refused the delivery';
+
+  @override
+  String get customerRefusedTitle => 'Customer refused the delivery';
+
+  @override
+  String get customerRefusedBody =>
+      'The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.';
+
+  @override
+  String get customerRefusedNoteHint => 'Note (optional, up to 300 characters)';
+
+  @override
+  String get customerRefusedRecorded =>
+      'Recorded. The delivery fee is counted for you and the platform pays it.';
+
+  @override
+  String get customerRefusedAlready =>
+      'This refusal was already reported. Nothing else was done.';
+
+  @override
+  String get customerRefusedDeliveryProven =>
+      'The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.';
+
+  @override
+  String get customerRefusedFailed =>
+      'Could not record the refusal. Try again.';
 }

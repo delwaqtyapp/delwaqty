@@ -5,6 +5,26 @@
 -- this file is written against the body 749 + 800 leave behind, and it refuses
 -- to run if 800 is not applied.
 --
+-- THE ZERO PATH (read this before changing the guard)
+-- _749_post_remittance_commissions returns early when p_goods_total <= 0, which
+-- is why a fully discounted order never reaches the coupon credit. The guard
+-- cannot simply become < 0: the zero path is reachable from an obligation row
+-- (000_baseline:255 constrains driver_obligations.amount with CHECK (amount >= 0),
+-- not > 0, and no writer refuses zero), and at zero the old body would also
+-- debit the captain 7% of the delivery fee, confirm order_direct_payments and
+-- write a settled platform_commissions row of gross 0. Only _mwallet_post and
+-- _merchant_cash_credit are no-ops at zero. So 816 narrows the zero path to the
+-- coupon legs: the captain legs run only when p_goods_total > 0, and at zero the
+-- function proceeds only when the order carries a PLATFORM-funded coupon. The
+-- column that tells the two funders apart is coupons.funded_by ('platform' or
+-- 'merchant', enforced by coupons_funded_by_check and
+-- coupons_funded_by_matches_merchant: a platform-funded coupon has
+-- merchant_id IS NULL, a merchant-funded one has merchant_id NOT NULL).
+-- _order_platform_coupon(order) already reads it and returns orders.discount
+-- only for funded_by = 'platform', so a shop-funded discount returns 0 here and
+-- never fires the zero path. A merchant must not be credited twice for a
+-- discount the merchant already paid for.
+--
 -- THE GAP THIS CLOSES
 -- A platform-funded coupon is paid to the shop in exactly one place today:
 -- inside _749_post_remittance_commissions, at the QR-scan remittance of an
@@ -105,9 +125,10 @@ BEGIN
   LOOP
     -- The same call the QR-scan path makes, with the goods total the captain
     -- actually collected: zero. 800 prices the merchant base as
-    -- 0 + platform coupon and posts both rows, and both writers are idempotent
-    -- per (order, kind), so a due the remittance path already paid is a no-op
-    -- here and simply gets stamped.
+    -- 0 + platform coupon and posts both rows; 816's patch to that function
+    -- keeps the captain legs off the zero path, so nothing here can debit the
+    -- captain. Both writers are idempotent per (order, kind), so a due the
+    -- remittance path already paid is a no-op here and simply gets stamped.
     PERFORM public._749_post_remittance_commissions(r.driver_id, p_merchant, r.order_id, 0);
     SELECT id INTO v_ledger
       FROM public.merchant_cash_ledger
@@ -189,34 +210,75 @@ BEGIN
 END
 $p_due$;
 
--- ─── 5. the sweep may pass a zero goods total ──────────────────────────────
--- _749_post_remittance_commissions returns early when p_goods_total <= 0, which
--- is precisely why a fully discounted order never reaches the coupon credit. The
--- guard becomes < 0 so the sweep can call it with the zero the captain really
--- collected. Every existing caller passes a positive obligation amount, so
--- nothing else changes behaviour; the merchant legs then price the platform
--- coupon through 800's v_m_base exactly as they do at a scan.
+-- ─── 5. the sweep may pass a zero goods total, coupon legs only ───────────
+-- Three exact-count anchors inside the post-800 body of
+-- _749_post_remittance_commissions. Each is checked for exactly one hit and the
+-- result is re-read afterwards, so a drifted body stops the migration instead of
+-- rewriting the wrong money path.
 DO $p_zero$
 DECLARE
-  v_def text; v_new text;
-  v_a constant text := $q$  IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total <= 0 THEN$q$;
-  v_r constant text := $q$  -- 816: a zero goods total is a real settlement for a fully discounted
-  -- order; only a negative one is nonsense. See _816_pay_platform_coupon_dues.
-  IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total < 0 THEN$q$;
+  v_def text; v_hits integer;
+  -- A1: the guard itself.
+  v_a1 constant text := $q$  IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total <= 0 THEN
+    RETURN jsonb_build_object('ok', true, 'skipped', true);
+  END IF;$q$;
+  v_r1 constant text := $q$  -- 816: a zero goods total is a real settlement when the platform funded
+  -- the coupon; a shop-funded discount is the shop's own money and must not
+  -- fire this path (coupons.funded_by = 'merchant'). Only a negative total is
+  -- nonsense. See the header and _816_pay_platform_coupon_dues.
+  IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total < 0 THEN
+    RETURN jsonb_build_object('ok', true, 'skipped', true);
+  END IF;
+  IF p_goods_total = 0 AND COALESCE(public._order_platform_coupon(p_order), 0) <= 0 THEN
+    RETURN jsonb_build_object('ok', true, 'skipped', true);
+  END IF;$q$;
+  -- A2/A3: the captain legs, wrapped so the zero path never moves captain money.
+  v_a2 constant text := $q$  v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
+  v_r2 constant text := $q$  -- 816: the captain legs run only when the captain actually collected
+  -- goods. On the zero path the sweep must never debit a delivery-fee commission.
+  IF p_goods_total > 0 THEN
+  v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
+  v_a3 constant text := $q$  IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
+    UPDATE public.order_direct_payments SET state = 'confirmed', updated_at = now()
+     WHERE order_id = p_order AND state <> 'confirmed';
+  END IF;$q$;
+  v_r3 constant text := $q$  IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
+    UPDATE public.order_direct_payments SET state = 'confirmed', updated_at = now()
+     WHERE order_id = p_order AND state <> 'confirmed';
+  END IF;
+  END IF; -- 816: end of the captain-only legs$q$;
 BEGIN
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
   IF position('816: a zero goods total is a real settlement' in v_def) > 0 THEN
-    RAISE NOTICE '816: _749_post_remittance_commissions already accepts a zero goods total';
+    RAISE NOTICE '816: _749_post_remittance_commissions already carries the zero-path patch';
     RETURN;
   END IF;
-  IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
-    RAISE EXCEPTION '816: zero-goods guard anchor not found exactly once in _749_post_remittance_commissions';
+  IF position('800: the captain''s base' in v_def) = 0 THEN
+    RAISE EXCEPTION '816: 800 is not applied to _749_post_remittance_commissions — 800 must land first';
   END IF;
-  v_new := replace(v_def, v_a, v_r);
-  EXECUTE v_new;
-  IF position('816: a zero goods total is a real settlement'
-              in pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '816: the zero-goods guard patch did not land';
+  v_hits := (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '816: zero-path anchor A1 (guard) found % times, expected 1', v_hits;
+  END IF;
+  v_hits := (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '816: zero-path anchor A2 (captain rate) found % times, expected 1', v_hits;
+  END IF;
+  v_hits := (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '816: zero-path anchor A3 (direct-payments confirm) found % times, expected 1', v_hits;
+  END IF;
+  v_def := replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3);
+  EXECUTE v_def;
+  v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  IF position('816: a zero goods total is a real settlement' in v_def) = 0 THEN
+    RAISE EXCEPTION '816: the zero-path guard patch did not land';
+  END IF;
+  IF position('816: end of the captain-only legs' in v_def) = 0 THEN
+    RAISE EXCEPTION '816: the captain-leg wrap did not land';
+  END IF;
+  IF position('800: the captain''s base' in v_def) = 0 THEN
+    RAISE EXCEPTION '816: the patch dropped 800''s merchant base — refusing to continue';
   END IF;
 END
 $p_zero$;
@@ -247,6 +309,12 @@ BEGIN
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
   IF position('816: a zero goods total is a real settlement' in v_def) = 0 THEN
     RAISE EXCEPTION '816 postcheck: the zero-goods guard is unchanged';
+  END IF;
+  IF position('816: end of the captain-only legs' in v_def) = 0 THEN
+    RAISE EXCEPTION '816 postcheck: the captain legs are not wrapped';
+  END IF;
+  IF position('public._order_platform_coupon(p_order)' in v_def) = 0 THEN
+    RAISE EXCEPTION '816 postcheck: the zero path does not test the coupon funder';
   END IF;
   IF position('800: the captain''s base' in v_def) = 0 THEN
     RAISE EXCEPTION '816 postcheck: 800 is not applied to _749_post_remittance_commissions';

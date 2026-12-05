@@ -42,23 +42,60 @@ BEGIN
 END
 $r_due$;
 
--- ─── 3. restore the zero-goods guard ───────────────────────────────────────
+-- ─── 3. restore the zero-goods guard and the captain legs ──────────────────
+-- 816's patch to _749_post_remittance_commissions is three edits; undo all
+-- three, in reverse order, each counted exactly once.
 DO $r_zero$
 DECLARE
-  v_def text;
-  v_r constant text := $q$  -- 816: a zero goods total is a real settlement for a fully discounted
-  -- order; only a negative one is nonsense. See _816_pay_platform_coupon_dues.
-  IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total < 0 THEN$q$;
-  v_a constant text := $q$  IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total <= 0 THEN$q$;
+  v_def text; v_hits integer;
+  v_gate constant text := $q$  IF p_goods_total = 0 AND COALESCE(public._order_platform_coupon(p_order), 0) <= 0 THEN
+    RETURN jsonb_build_object('ok', true, 'skipped', true);
+  END IF;
+$q$;
+  v_lt constant text := $q$p_goods_total < 0 THEN$q$;
+  v_le constant text := $q$p_goods_total <= 0 THEN$q$;
+  v_wrap constant text := $q$  -- 816: the captain legs run only when the captain actually collected
+  -- goods. On the zero path the sweep must never debit a delivery-fee commission.
+  IF p_goods_total > 0 THEN
+$q$;
+  v_close constant text := $q$
+  END IF; -- 816: end of the captain-only legs$q$;
 BEGIN
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
   IF position('816: a zero goods total is a real settlement' in v_def) = 0 THEN
     RAISE NOTICE '816 rollback: the zero-goods guard is already the original one';
     RETURN;
   END IF;
-  IF (length(v_def) - length(replace(v_def, v_r, ''))) / length(v_r) <> 1 THEN
-    RAISE EXCEPTION '816 rollback: the patched zero-goods guard was not found exactly once';
+  v_hits := (length(v_def) - length(replace(v_def, v_gate, ''))) / length(v_gate);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '816 rollback: the zero-path coupon gate was found % times, expected 1', v_hits;
   END IF;
-  EXECUTE replace(v_def, v_r, v_a);
+  v_def := replace(v_def, v_gate, '');
+  v_hits := (length(v_def) - length(replace(v_def, v_lt, ''))) / length(v_lt);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '816 rollback: the "< 0" guard was found % times, expected 1', v_hits;
+  END IF;
+  v_def := replace(v_def, v_lt, v_le);
+  v_hits := (length(v_def) - length(replace(v_def, v_wrap, ''))) / length(v_wrap);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '816 rollback: the captain-leg wrap was found % times, expected 1', v_hits;
+  END IF;
+  v_def := replace(v_def, v_wrap, '');
+  v_hits := (length(v_def) - length(replace(v_def, v_close, ''))) / length(v_close);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '816 rollback: the captain-leg close was found % times, expected 1', v_hits;
+  END IF;
+  v_def := replace(v_def, v_close, '');
+  EXECUTE v_def;
+  v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  IF position('816: a zero goods total is a real settlement' in v_def) > 0 THEN
+    RAISE EXCEPTION '816 rollback: the zero-path guard is still patched';
+  END IF;
+  IF position('p_goods_total <= 0 THEN' in v_def) = 0 THEN
+    RAISE EXCEPTION '816 rollback: the original <= 0 guard was not restored';
+  END IF;
+  IF position('800: the captain''s base' in v_def) = 0 THEN
+    RAISE EXCEPTION '816 rollback: 800''s merchant base was lost — refusing';
+  END IF;
 END
 $r_zero$;

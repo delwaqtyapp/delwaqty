@@ -10,12 +10,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/data/repositories/category_repository_impl.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
 import 'package:delwaqty/features/customer/home/domain/repositories/platform_category_repository.dart';
-import 'package:delwaqty/features/admin/presentation/widgets/admin_page_header.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_glass_header.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
-import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/auth/platform_capabilities.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -162,6 +164,9 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.deleteCategory),
         content: Text(l10n.deleteCategoryConfirm(cat.name)),
         actions: [
@@ -171,7 +176,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(foregroundColor: AppColors.errorLight),
             child: Text(l10n.delete),
           ),
         ],
@@ -291,31 +296,36 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AdminPageHeader(
+          AdminGlassHeader(
             title: l10n.adminCategories,
             subtitle: l10n.adminCategoriesSubtitle,
+            icon: Icons.category_rounded,
             actions: [
               if (_saving)
-                const SizedBox(
+                SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Theme.of(context).colorScheme.onPrimary,
+                  ),
                 ),
-              const SizedBox(width: 12),
               FilledButton.icon(
                 onPressed: _saving ? null : _addCategory,
                 icon: const Icon(Icons.add_rounded, size: 20),
                 label: Text(l10n.addCategory),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.brandPurple,
+                  backgroundColor: Theme.of(context).colorScheme.onPrimary
+                      .withValues(alpha: 0.2),
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppSpacing.borderRadiusMd,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           Expanded(
             child: categoriesAsync.when(
               loading: () => const AdminLoadingState(),
@@ -335,34 +345,31 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
                 final sorted = List<PlatformCategory>.from(categories)
                   ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
-                return PremiumCard(
-                  padding: EdgeInsets.zero,
-                  child: SingleChildScrollView(
-                    child: DataTable(
-                      headingRowColor: WidgetStateProperty.all(
-                        AppColors.brandPurple.withValues(alpha: 0.06),
-                      ),
-                      headingTextStyle: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                        color: Color(0xFF1A1035),
-                      ),
-                      columns: [
-                        DataColumn(label: Text(l10n.image)),
-                        DataColumn(label: Text(l10n.nameAr)),
-                        DataColumn(label: Text(l10n.nameEn)),
-                        DataColumn(label: Text(l10n.sequence)),
-                        DataColumn(label: Text(l10n.active)),
-                        DataColumn(label: Text(l10n.actions)),
-                      ],
-                      rows: sorted.map((cat) {
-                        return DataRow(
-                          cells: [
-                            DataCell(_buildThumbnail(cat)),
-                            DataCell(
-                              _EditableTextField(
-                                value: cat.nameAr ?? '',
-                                onSubmitted: (v) async {
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 700;
+                    final tileWidth = wide
+                        ? (constraints.maxWidth - 12) / 2
+                        : constraints.maxWidth;
+                    return SingleChildScrollView(
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          for (final cat in sorted)
+                            SizedBox(
+                              width: tileWidth,
+                              child: _CategoryTile(
+                                cat: cat,
+                                isOwner: isOwner,
+                                saving: _saving,
+                                onToggleActive: () => _toggleActive(cat),
+                                onSortOrder: (v) => _updateSortOrder(cat, v),
+                                onEdit: () => _editCategory(cat),
+                                onUploadImage: () => _uploadImage(cat),
+                                onDeleteImage: () => _deleteImage(cat),
+                                onDelete: () => _deleteCategory(cat),
+                                onRenameAr: (v) async {
                                   setState(() => _saving = true);
                                   try {
                                     await _repo.updateCategory(
@@ -375,12 +382,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
                                     setState(() => _saving = false);
                                   }
                                 },
-                              ),
-                            ),
-                            DataCell(
-                              _EditableTextField(
-                                value: cat.nameEn ?? '',
-                                onSubmitted: (v) async {
+                                onRenameEn: (v) async {
                                   setState(() => _saving = true);
                                   try {
                                     await _repo.updateCategory(
@@ -395,65 +397,139 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
                                 },
                               ),
                             ),
-                            DataCell(
-                              _SortOrderSpinner(
-                                value: cat.sortOrder,
-                                onChanged: (v) => _updateSortOrder(cat, v),
-                              ),
-                            ),
-                            DataCell(
-                              Switch(
-                                value: cat.isActive,
-                                onChanged: (_) => _toggleActive(cat),
-                                activeThumbColor: AppColors.brandPurple,
-                              ),
-                            ),
-                            DataCell(
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _ActionIconButton(
-                                    icon: Icons.edit_rounded,
-                                    tooltip: l10n.editCategory,
-                                    color: AppColors.brandViolet,
-                                    onTap: () => _editCategory(cat),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  if (isOwner) ...[
-                                    _ActionIconButton(
-                                      icon: Icons.cloud_upload_rounded,
-                                      tooltip: l10n.uploadImage,
-                                      color: AppColors.brandCyan,
-                                      onTap: () => _uploadImage(cat),
-                                    ),
-                                    if (cat.imageUrl != null) ...[
-                                      const SizedBox(width: 4),
-                                      _ActionIconButton(
-                                        icon: Icons.image_not_supported_rounded,
-                                        tooltip: l10n.removeImage,
-                                        color: AppColors.warningLight,
-                                        onTap: () => _deleteImage(cat),
-                                      ),
-                                    ],
-                                  ],
-                                  const SizedBox(width: 4),
-                                  _ActionIconButton(
-                                    icon: Icons.delete_rounded,
-                                    tooltip: l10n.deleteCategory,
-                                    color: AppColors.errorLight,
-                                    onTap: () => _deleteCategory(cat),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        );
-                      }).toList(),
-                    ),
-                  ),
+                        ],
+                      ),
+                    );
+                  },
                 );
               },
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CategoryTile extends StatelessWidget {
+  const _CategoryTile({
+    required this.cat,
+    required this.isOwner,
+    required this.saving,
+    required this.onToggleActive,
+    required this.onSortOrder,
+    required this.onEdit,
+    required this.onUploadImage,
+    required this.onDeleteImage,
+    required this.onDelete,
+    required this.onRenameAr,
+    required this.onRenameEn,
+  });
+
+  final PlatformCategory cat;
+  final bool isOwner;
+  final bool saving;
+  final VoidCallback onToggleActive;
+  final ValueChanged<int> onSortOrder;
+  final VoidCallback onEdit;
+  final VoidCallback onUploadImage;
+  final VoidCallback onDeleteImage;
+  final VoidCallback onDelete;
+  final ValueChanged<String> onRenameAr;
+  final ValueChanged<String> onRenameEn;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return GlassCard(
+      padding: const EdgeInsets.all(AppSpacing.d16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildThumbnail(cat),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _EditableTextField(
+                      value: cat.nameAr ?? '',
+                      onSubmitted: onRenameAr,
+                    ),
+                    const SizedBox(height: 2),
+                    _EditableTextField(
+                      value: cat.nameEn ?? '',
+                      onSubmitted: onRenameEn,
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        AdminStatusChip(
+                          label: '${l10n.sequence}: ${cat.sortOrder}',
+                          color: AppColors.brandPurple,
+                        ),
+                        const SizedBox(width: 8),
+                        AdminStatusChip(
+                          label: cat.isActive ? l10n.active : l10n.inactive,
+                          color: cat.isActive
+                              ? AppColors.successLight
+                              : AppColors.textMuted,
+                          icon: cat.isActive
+                              ? Icons.check_circle_rounded
+                              : Icons.pause_circle_rounded,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: cat.isActive,
+                onChanged: saving ? null : (_) => onToggleActive(),
+                activeThumbColor: AppColors.brandPurple,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _SortOrderSpinner(value: cat.sortOrder, onChanged: onSortOrder),
+              const Spacer(),
+              _ActionIconButton(
+                icon: Icons.edit_rounded,
+                tooltip: l10n.editCategory,
+                color: AppColors.brandViolet,
+                onTap: onEdit,
+              ),
+              const SizedBox(width: 4),
+              if (isOwner) ...[
+                _ActionIconButton(
+                  icon: Icons.cloud_upload_rounded,
+                  tooltip: l10n.uploadImage,
+                  color: AppColors.brandCyan,
+                  onTap: onUploadImage,
+                ),
+                if (cat.imageUrl != null) ...[
+                  const SizedBox(width: 4),
+                  _ActionIconButton(
+                    icon: Icons.image_not_supported_rounded,
+                    tooltip: l10n.removeImage,
+                    color: AppColors.warningLight,
+                    onTap: onDeleteImage,
+                  ),
+                ],
+              ],
+              const SizedBox(width: 4),
+              _ActionIconButton(
+                icon: Icons.delete_rounded,
+                tooltip: l10n.deleteCategory,
+                color: AppColors.errorLight,
+                onTap: onDelete,
+              ),
+            ],
           ),
         ],
       ),
@@ -463,11 +539,11 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
   Widget _buildThumbnail(PlatformCategory cat) {
     if (cat.imageUrl != null && cat.imageUrl!.isNotEmpty) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: AppSpacing.borderRadiusMd,
         child: Image.network(
           cat.imageUrl!,
-          width: 48,
-          height: 48,
+          width: 56,
+          height: 56,
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => _fallbackIcon(cat),
         ),
@@ -478,16 +554,16 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
 
   Widget _fallbackIcon(PlatformCategory cat) {
     return Container(
-      width: 48,
-      height: 48,
+      width: 56,
+      height: 56,
       decoration: BoxDecoration(
         color: AppColors.brandPurple.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: AppSpacing.borderRadiusMd,
       ),
       child: const Icon(
         Icons.category_rounded,
         color: AppColors.brandPurple,
-        size: 24,
+        size: 28,
       ),
     );
   }
@@ -512,13 +588,13 @@ class _ActionIconButton extends StatelessWidget {
       message: tooltip,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: AppSpacing.borderRadiusMd,
         child: Container(
           width: 32,
           height: 32,
           decoration: BoxDecoration(
             color: color.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: AppSpacing.borderRadiusMd,
           ),
           child: Icon(icon, size: 16, color: color),
         ),
@@ -569,14 +645,16 @@ class _EditableTextFieldState extends State<_EditableTextField> {
         child: TextField(
           controller: _controller,
           autofocus: true,
-          style: const TextStyle(fontSize: 13),
+          // Theme-based: TextField.style replaces the ambient style, so
+          // the bare token would drop Cairo (same trap as adminGlassAppBar).
+          style: Theme.of(context).textTheme.bodySmall,
           decoration: InputDecoration(
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 8,
               vertical: 6,
             ),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+            border: OutlineInputBorder(borderRadius: AppSpacing.borderRadiusMd),
           ),
           onSubmitted: (v) {
             setState(() => _editing = false);
@@ -596,13 +674,12 @@ class _EditableTextFieldState extends State<_EditableTextField> {
         width: 180,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: AppSpacing.borderRadiusMd,
           border: Border.all(color: Colors.transparent),
         ),
         child: Text(
           widget.value.isEmpty ? '-' : widget.value,
-          style: TextStyle(
-            fontSize: 13,
+          style: AppTextStyles.bodySmall.copyWith(
             color: widget.value.isEmpty ? AppColors.textMuted : null,
           ),
           maxLines: 1,
@@ -625,14 +702,14 @@ class _SortOrderSpinner extends StatelessWidget {
       width: 80,
       decoration: BoxDecoration(
         border: Border.all(color: AppColors.borderSubtle),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: AppSpacing.borderRadiusMd,
       ),
       child: Row(
         children: [
           InkWell(
             onTap: value > 0 ? () => onChanged(value - 1) : null,
             borderRadius: const BorderRadius.horizontal(
-              left: Radius.circular(7),
+              left: Radius.circular(AppSpacing.radiusMd),
             ),
             child: Container(
               width: 28,
@@ -651,13 +728,15 @@ class _SortOrderSpinner extends StatelessWidget {
             child: Text(
               '$value',
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: AppTextStyles.bodySmall.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           InkWell(
             onTap: () => onChanged(value + 1),
             borderRadius: const BorderRadius.horizontal(
-              right: Radius.circular(7),
+              right: Radius.circular(AppSpacing.radiusMd),
             ),
             child: Container(
               width: 28,
@@ -751,6 +830,9 @@ class _CategoryDialogState extends State<_CategoryDialog> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: AppSpacing.borderRadiusDialog,
+      ),
       title: Text(_isEditing ? l10n.editCategory : l10n.addCategory),
       content: SizedBox(
         width: 420,
@@ -767,7 +849,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                     height: 100,
                     decoration: BoxDecoration(
                       color: AppColors.brandSoftGray,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: AppSpacing.borderRadiusXl,
                       border: Border.all(color: AppColors.borderSubtle),
                       image: _imageBytes != null
                           ? DecorationImage(
@@ -793,9 +875,8 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                               const SizedBox(height: 4),
                               Text(
                                 l10n.upload,
-                                style: const TextStyle(
+                                style: AppTextStyles.labelMedium.copyWith(
                                   color: AppColors.textMuted,
-                                  fontSize: 12,
                                 ),
                               ),
                             ],
@@ -804,8 +885,10 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                             alignment: AlignmentDirectional.bottomEnd,
                             child: Container(
                               padding: const EdgeInsets.all(4),
-                              decoration: const BoxDecoration(
-                                color: Colors.white,
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerLowest,
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
@@ -826,7 +909,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                   labelText: AppLocalizations.of(context).nameInArabic,
                   hintText: AppLocalizations.of(context).categoryName,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppSpacing.borderRadiusMd,
                   ),
                 ),
               ),
@@ -837,7 +920,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                   labelText: 'Name (English)',
                   hintText: 'Category name',
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppSpacing.borderRadiusMd,
                   ),
                 ),
               ),

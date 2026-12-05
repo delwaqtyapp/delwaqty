@@ -5,15 +5,48 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_glass_header.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
+import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/constants/app_constants.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 
 import 'dart:async';
 
+/// Admin hierarchy / appointment screen (SPEC §4 + §4A, mockup screen 3).
+///
+/// UI ONLY: the screen reflects the hierarchy rules, it does not enforce
+/// them — the server (assign_admin_role / admin_assign_region_by_id and
+/// the permission grants) stays the authority, and backend enforcement is
+/// a separate gaps/DB follow-up. Never present this screen as enforcement.
+///
+/// What the UI reflects (D-71: the owner is the source of every
+/// appointment permission; delegate granting only where the owner
+/// explicitly granted that specific appointment permission):
+/// - the appoint action is shown only to an appointer below the top of
+///   the hierarchy who holds an appointment permission (owner, or an
+///   explicit ADMIN_CREATE / ADMIN_ROLE_ASSIGN grant — see
+///   docs/ADMIN_PERMISSIONS.md: creating or promoting admins needs an
+///   explicit owner grant, and role changes need ADMIN_ROLE_ASSIGN);
+///   anyone without it sees no appointment action at all;
+/// - the role dropdown offers ONLY levels below the appointer
+///   ([AdminRole.canAssignRole]); same-level and above-level roles are
+///   not offered in the appoint dialog, and are disabled (greyed, not
+///   selectable) in the edit-role dialog;
+/// - finance-admin permission is never offered here: it comes from
+///   Settings, not by code (D-63 mechanism), and there is no finance
+///   role in [AdminRole] — the dialog offers region levels only;
+/// - the UI never offers the appointer's own permissions to the
+///   appointee: this screen assigns a role + a region only, never a
+///   permission code.
 class AdminHierarchyPage extends ConsumerStatefulWidget {
   const AdminHierarchyPage({super.key});
 
@@ -73,13 +106,27 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final cs = Theme.of(context).colorScheme;
+
+    // Appointment gate (§4 + D-71): below the top of the hierarchy AND
+    // holding an appointment permission. The owner always passes; a
+    // delegate needs an explicit ADMIN_CREATE or ADMIN_ROLE_ASSIGN grant.
+    // Fail closed while either check is still loading.
+    final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
+    final perms =
+        ref.watch(myAdminPermissionsProvider).value ?? const <String>{};
+    final canAppoint =
+        _currentRole != null &&
+        _currentRole!.hierarchyLevel < 4 &&
+        (isOwner ||
+            perms.contains('ADMIN_CREATE') ||
+            perms.contains('ADMIN_ROLE_ASSIGN'));
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.permissionDelegation),
+      appBar: adminGlassAppBar(
+        context,
+        title: l10n.permissionDelegation,
         actions: [
-          if (_currentRole != null && _currentRole!.hierarchyLevel < 4)
+          if (canAppoint)
             IconButton(
               tooltip: l10n.assignSubAdmin,
               icon: const Icon(Icons.person_add_rounded),
@@ -100,7 +147,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
                     artSize: 89,
                   ),
                   const SizedBox(height: 16),
-                  Text(l10n.noAdmins),
+                  Text(l10n.noAdmins, style: AppTextStyles.bodyMedium),
                 ],
               ),
             )
@@ -111,18 +158,17 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
                 final admin = _admins[index];
                 return AnimatedFadeIn(
                   delay: Duration(milliseconds: index * 50),
-                  child: _buildAdminCard(admin, l10n, cs),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _buildAdminCard(admin, l10n),
+                  ),
                 );
               },
             ),
     );
   }
 
-  Widget _buildAdminCard(
-    Map<String, dynamic> admin,
-    AppLocalizations l10n,
-    ColorScheme cs,
-  ) {
+  Widget _buildAdminCard(Map<String, dynamic> admin, AppLocalizations l10n) {
     final email = admin['email'] as String? ?? '';
     final role = admin['role'] as String? ?? 'admin';
     final regionName = admin['region_name'] as String?;
@@ -130,111 +176,134 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
     final isOwner = email == AppConstants.ownerEmail;
     final adminRole = AdminRole.fromDb(role);
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: isOwner
-                      ? Colors.amber
+    return GlassCard(
+      padding: const EdgeInsets.all(AppSpacing.d16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.d8),
+                decoration: BoxDecoration(
+                  color:
+                      (isOwner
+                              ? AppColors.brandGold
+                              : isActive
+                              ? AppColors.brandPurple
+                              : AppColors.textMuted)
+                          .withValues(alpha: 0.12),
+                  borderRadius: AppSpacing.borderRadiusMd,
+                ),
+                child: Icon(
+                  isOwner
+                      ? Icons.star_rounded
+                      : Icons.admin_panel_settings_rounded,
+                  color: isOwner
+                      ? AppColors.brandGold
                       : isActive
-                      ? cs.primaryContainer
-                      : cs.surfaceContainerHighest,
-                  child: Icon(
-                    isOwner
+                      ? AppColors.brandPurple
+                      : AppColors.textMuted,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      email,
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      isOwner
+                          ? l10n.ownerFullAccess
+                          : _roleDisplayName(role, l10n),
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  AdminStatusChip(
+                    label: _roleDisplayName(role, l10n),
+                    color: isOwner
+                        ? AppColors.brandGold
+                        : AppColors.brandPurple,
+                    icon: isOwner
                         ? Icons.star_rounded
                         : Icons.admin_panel_settings_rounded,
-                    color: isOwner ? Colors.amber.shade800 : cs.primary,
-                    size: 20,
                   ),
+                  if (!isActive)
+                    AdminStatusChip(
+                      label: l10n.suspended,
+                      color: AppColors.errorLight,
+                      icon: Icons.pause_circle_rounded,
+                    ),
+                ],
+              ),
+            ],
+          ),
+          if (regionName != null) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Icon(
+                  Icons.location_on_rounded,
+                  size: 16,
+                  color: AppColors.brandPurple,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        email,
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      Text(
-                        isOwner
-                            ? l10n.ownerFullAccess
-                            : _roleDisplayName(role, l10n),
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ],
+                  child: Text(
+                    regionName,
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (!isActive)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cs.errorContainer,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'Suspended',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: cs.onErrorContainer,
-                      ),
-                    ),
-                  ),
               ],
             ),
-            if (regionName != null) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Icon(Icons.location_on_rounded, size: 16, color: cs.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      regionName,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (!isOwner &&
-                _currentRole != null &&
-                _canManageAdmin(adminRole)) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _showEditRoleDialog(admin, l10n),
-                      icon: const Icon(Icons.edit_rounded, size: 16),
-                      label: Text(l10n.adminRole),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _showAssignRegionDialog(admin, l10n),
-                      icon: const Icon(Icons.location_on_rounded, size: 16),
-                      label: Text(l10n.assignRegion),
-                    ),
-                  ),
-                ],
-              ),
-            ],
           ],
-        ),
+          if (!isOwner &&
+              _currentRole != null &&
+              _canManageAdmin(adminRole)) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showEditRoleDialog(admin, l10n),
+                    icon: const Icon(Icons.edit_rounded, size: 16),
+                    label: Text(l10n.adminRole),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showAssignRegionDialog(admin, l10n),
+                    icon: const Icon(Icons.location_on_rounded, size: 16),
+                    label: Text(l10n.assignRegion),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -242,6 +311,23 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
   bool _canManageAdmin(AdminRole targetRole) {
     if (_currentRole == null) return false;
     return _currentRole!.canAssignRole(targetRole);
+  }
+
+  /// Roles the appointer may offer in the appoint dialog: levels below
+  /// him only — never his own level, never above. The generic `admin`
+  /// role is not an appointment target (mockup screen 3: supervisor
+  /// appoints finance / region / center / village under him).
+  List<AdminRole> get _appointableRoles {
+    final appointer = _currentRole;
+    if (appointer == null) return const [];
+    return AdminRole.values
+        .where(
+          (r) =>
+              r != AdminRole.owner &&
+              r != AdminRole.admin &&
+              appointer.canAssignRole(r),
+        )
+        .toList();
   }
 
   void _showAssignDialog(AppLocalizations l10n) {
@@ -256,6 +342,15 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
     bool isSearching = false;
     bool initializedSearch = false;
     Timer? debounce;
+
+    // The appoint dialog offers below-only roles. If the appointer has
+    // nothing below him (cannot happen while the appoint action is
+    // shown, which requires a level under 4) there is nothing to offer.
+    final appointable = _appointableRoles;
+    if (appointable.isEmpty) return;
+    if (!appointable.contains(selectedRole)) {
+      selectedRole = appointable.last;
+    }
 
     Future<void> runMemberSearch(
       String query,
@@ -297,6 +392,9 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
             final lang = Localizations.localeOf(ctx).languageCode;
 
             return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: AppSpacing.borderRadiusDialog,
+              ),
               title: Text(l10n.assignSubAdmin),
               content: SizedBox(
                 width: 420,
@@ -345,7 +443,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
                               color: Theme.of(ctx).colorScheme.outlineVariant
                                   .withValues(alpha: 0.5),
                             ),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: AppSpacing.borderRadiusLg,
                           ),
                           child: ListView.separated(
                             shrinkWrap: true,
@@ -403,9 +501,8 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
                         const SizedBox(height: 8),
                         Text(
                           '${l10n.adminMembers}: $selectedMemberName',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                          style: AppTextStyles.bodySmall.copyWith(
+                            fontWeight: FontWeight.w700,
                             color: Theme.of(ctx).colorScheme.primary,
                           ),
                         ),
@@ -427,11 +524,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
                           border: const OutlineInputBorder(),
                           isDense: true,
                         ),
-                        items: AdminRole.values
-                            .where(
-                              (r) =>
-                                  r != AdminRole.owner && r != AdminRole.admin,
-                            )
+                        items: appointable
                             .map(
                               (r) => DropdownMenuItem(
                                 value: r,
@@ -468,9 +561,6 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
                     ],
                   ),
                 ),
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
               ),
               actions: [
                 TextButton(
@@ -543,6 +633,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
   void _showEditRoleDialog(Map<String, dynamic> admin, AppLocalizations l10n) {
     final email = admin['email'] as String;
     final currentRole = AdminRole.fromDb(admin['role'] as String?);
+    final appointer = _currentRole;
 
     showDialog(
       context: context,
@@ -552,15 +643,27 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: AppSpacing.borderRadiusDialog,
+              ),
               title: Text('${l10n.adminRole}: $email'),
               content: DropdownButtonFormField<AdminRole>(
                 initialValue: selectedRole,
                 decoration: const InputDecoration(border: OutlineInputBorder()),
+                // Same-level and above-level roles stay visible but
+                // disabled: the appointer can see the hierarchy, he just
+                // cannot promote anyone into a level at or above his own.
+                // The target's own current role stays selectable so the
+                // dialog never opens on an impossible value.
                 items: AdminRole.values
                     .where((r) => r != AdminRole.owner)
                     .map(
                       (r) => DropdownMenuItem(
                         value: r,
+                        enabled:
+                            appointer == null ||
+                            appointer.canAssignRole(r) ||
+                            r == currentRole,
                         child: Text(_roleDisplayName(r.toDb(), l10n)),
                       ),
                     )
@@ -568,9 +671,6 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
                 onChanged: (v) {
                   if (v != null) setDialogState(() => selectedRole = v);
                 },
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
               ),
               actions: [
                 TextButton(

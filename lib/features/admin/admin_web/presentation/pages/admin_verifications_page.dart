@@ -6,11 +6,14 @@ import 'package:delwaqty/core/utils/identity_document_url.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
-import 'package:delwaqty/features/admin/presentation/widgets/admin_page_header.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_glass_header.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/confirm_dialog.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 
 class AdminVerificationsWebPage extends StatefulWidget {
   const AdminVerificationsWebPage({super.key});
@@ -116,6 +119,9 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
     final reason = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.adminVerifications),
         content: TextField(
           controller: controller,
@@ -194,30 +200,19 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AdminPageHeader(
+          AdminGlassHeader(
             title: l10n.adminVerifications,
             subtitle: l10n.adminVerificationsSubtitle,
+            icon: Icons.verified_rounded,
             actions: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.warningLight.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  _loading ? '' : l10n.adminPendingCount(_requests.length),
-                  style: const TextStyle(
-                    color: AppColors.warningLight,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+              AdminStatusChip(
+                label: _loading ? '' : l10n.adminPendingCount(_requests.length),
+                color: Theme.of(context).colorScheme.onPrimary,
+                icon: Icons.pending_actions_rounded,
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           Expanded(
             child: _loading
                 ? const AdminLoadingState()
@@ -280,19 +275,8 @@ class _VerificationCard extends StatelessWidget {
     final idCardUrl = request['id_card_url'];
     final profilePhotoUrl = request['profile_photo_url'];
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-          ),
-        ],
-      ),
+    return GlassCard(
+      padding: const EdgeInsets.all(AppSpacing.d24),
       // Stacked layout: the identity block keeps the full width and the
       // action buttons sit on their own line below, so the card never
       // overflows horizontally at narrow widths.
@@ -319,17 +303,15 @@ class _VerificationCard extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      style: const TextStyle(
-                        fontSize: 16,
+                      style: AppTextStyles.titleSmall.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       email,
-                      style: const TextStyle(
+                      style: AppTextStyles.bodySmall.copyWith(
                         color: AppColors.textMuted,
-                        fontSize: 13,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -337,48 +319,20 @@ class _VerificationCard extends StatelessWidget {
                       spacing: 8,
                       runSpacing: 4,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
+                        AdminStatusChip(
+                          label: _roleLabel(
+                            AppLocalizations.of(context),
+                            role.toString(),
                           ),
-                          decoration: BoxDecoration(
-                            color: _roleColor(role).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            _roleLabel(
-                              AppLocalizations.of(context),
-                              role.toString(),
-                            ),
-                            style: TextStyle(
-                              color: _roleColor(role),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                          color: _roleColor(role),
                         ),
                         if (idCardUrl != null)
                           GestureDetector(
                             onTap: () => _showDocument(context, idCardUrl),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF007AFF)
-                                    .withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Text(
-                                'VIEW ID',
-                                style: TextStyle(
-                                  color: Color(0xFF007AFF),
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                            child: AdminStatusChip(
+                              label: 'VIEW ID',
+                              color: AppColors.infoLight,
+                              icon: Icons.badge_rounded,
                             ),
                           ),
                       ],
@@ -404,9 +358,9 @@ class _VerificationCard extends StatelessWidget {
                         onPressed: onReject,
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.errorLight,
-                          side: const BorderSide(color: Color(0xFFC62828)),
+                          side: const BorderSide(color: AppColors.errorLight),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: AppSpacing.borderRadiusMd,
                           ),
                         ),
                         child: Text(l10n.reject),
@@ -417,7 +371,7 @@ class _VerificationCard extends StatelessWidget {
                         style: FilledButton.styleFrom(
                           backgroundColor: AppColors.successLight,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: AppSpacing.borderRadiusMd,
                           ),
                         ),
                         child: Text(l10n.approve),
@@ -440,11 +394,11 @@ class _VerificationCard extends StatelessWidget {
   };
 
   Color _roleColor(String role) => switch (role) {
-    'merchant' => const Color(0xFF8B5CF6),
-    'driver' => const Color(0xFFFF9500),
-    'provider' => const Color(0xFF34C759),
-    'delivery' => const Color(0xFFFF9500),
-    _ => const Color(0xFF4A90D9),
+    'merchant' => AppColors.brandViolet,
+    'driver' => AppColors.warningLight,
+    'provider' => AppColors.successLight,
+    'delivery' => AppColors.warningLight,
+    _ => AppColors.infoLight,
   };
 
   Future<void> _showDocument(BuildContext context, String url) async {
@@ -461,6 +415,9 @@ class _VerificationCard extends StatelessWidget {
       await showDialog(
         context: context,
         builder: (context) => Dialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: AppSpacing.borderRadiusDialog,
+          ),
           child: InteractiveViewer(
             maxScale: 5,
             child: Image.network(
@@ -495,8 +452,7 @@ class _RequestAvatarImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const initialStyle = TextStyle(
-      fontSize: 20,
+    final initialStyle = AppTextStyles.titleMedium.copyWith(
       fontWeight: FontWeight.w700,
       color: AppColors.brandPurple,
     );

@@ -2,10 +2,14 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/_shared/suggestions/domain/entities/suggestion.dart';
 import 'package:delwaqty/features/_shared/suggestions/presentation/suggestions_providers.dart';
 import 'package:delwaqty/features/_shared/suggestions/presentation/pages/new_suggestion_page.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_glass_header.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -106,84 +110,87 @@ class _AdminSuggestionsPageState extends ConsumerState<AdminSuggestionsPage> {
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.adminSuggestionsTitle)),
+      appBar: adminGlassAppBar(context, title: l10n.adminSuggestionsTitle),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _statusFilter,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: l10n.status,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+            child: GlassCard(
+              padding: const EdgeInsets.all(AppSpacing.d12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _statusFilter,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: l10n.status,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: AppSpacing.borderRadiusMd,
+                        ),
                       ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    items: ['all', ..._statuses]
-                        .map(
-                          (s) => DropdownMenuItem(
-                            value: s,
-                            child: Text(
-                              s == 'all'
-                                  ? l10n.all
-                                  : suggestionStatusLabel(l10n, s),
+                      items: ['all', ..._statuses]
+                          .map(
+                            (s) => DropdownMenuItem(
+                              value: s,
+                              child: Text(
+                                s == 'all'
+                                    ? l10n.all
+                                    : suggestionStatusLabel(l10n, s),
+                              ),
                             ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      setState(() => _statusFilter = v!);
-                      _load(reset: true);
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _appFilter,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: l10n.suggestionFromApp,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      border: const OutlineInputBorder(),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        setState(() => _statusFilter = v!);
+                        _load(reset: true);
+                      },
                     ),
-                    items: ['all', ..._apps]
-                        .map(
-                          (a) => DropdownMenuItem(
-                            value: a,
-                            child: Text(
-                              a == 'all'
-                                  ? l10n.all
-                                  : suggestionAppLabel(l10n, a),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      setState(() => _appFilter = v!);
-                      _load(reset: true);
-                    },
                   ),
-                ),
-                IconButton(
-                  tooltip: l10n.refresh,
-                  icon: const Icon(Icons.refresh_rounded),
-                  onPressed: () => _load(reset: true),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _appFilter,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: l10n.suggestionFromApp,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        border: const OutlineInputBorder(),
+                      ),
+                      items: ['all', ..._apps]
+                          .map(
+                            (a) => DropdownMenuItem(
+                              value: a,
+                              child: Text(
+                                a == 'all'
+                                    ? l10n.all
+                                    : suggestionAppLabel(l10n, a),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        setState(() => _appFilter = v!);
+                        _load(reset: true);
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: l10n.refresh,
+                    icon: const Icon(Icons.refresh_rounded),
+                    onPressed: () => _load(reset: true),
+                  ),
+                ],
+              ),
             ),
           ),
           Expanded(
@@ -242,7 +249,9 @@ class _AdminSuggestionsPageState extends ConsumerState<AdminSuggestionsPage> {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppSpacing.radiusSheet),
+        ),
       ),
       builder: (ctx) => _SuggestionTriageSheet(
         suggestion: suggestion,
@@ -257,13 +266,13 @@ Color _suggestionStatusColor(ColorScheme cs, String status) {
     case 'pending':
       return cs.tertiary;
     case 'reviewing':
-      return Colors.orange;
+      return AppColors.warningLight;
     case 'accepted':
-      return Colors.green;
+      return AppColors.successLight;
     case 'rejected':
-      return Colors.red;
+      return AppColors.errorLight;
     case 'implemented':
-      return Colors.deepPurple;
+      return AppColors.brandPurple;
     default:
       return cs.onSurface;
   }
@@ -283,39 +292,76 @@ class _SuggestionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final statusColor = _suggestionStatusColor(cs, suggestion.status);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AnimatedFadeIn(
         child: GlassCard(
-          child: Material(
-            type: MaterialType.transparency,
-            child: ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: _suggestionStatusColor(
-                    cs,
-                    suggestion.status,
-                  ).withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: AppSpacing.borderRadiusCard,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.d8),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.15),
+                    borderRadius: AppSpacing.borderRadiusMd,
+                  ),
+                  child: Icon(
+                    Icons.lightbulb_outline_rounded,
+                    color: statusColor,
+                    size: 20,
+                  ),
                 ),
-                child: Icon(
-                  Icons.lightbulb_outline_rounded,
-                  color: _suggestionStatusColor(cs, suggestion.status),
+                const SizedBox(width: AppSpacing.d12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        suggestion.subject,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${suggestionCategoryLabel(l10n, suggestion.category)} · '
+                        '${suggestionStatusLabel(l10n, suggestion.status)} · '
+                        '${suggestionAppLabel(l10n, suggestion.appRole)}',
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: AppColors.textMuted,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          AdminStatusChip(
+                            label: suggestionStatusLabel(
+                              l10n,
+                              suggestion.status,
+                            ),
+                            color: statusColor,
+                          ),
+                          AdminStatusChip(
+                            label: suggestionAppLabel(l10n, suggestion.appRole),
+                            color: AppColors.brandPurple,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              title: Text(
-                suggestion.subject,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                '${suggestionCategoryLabel(l10n, suggestion.category)} · '
-                '${suggestionStatusLabel(l10n, suggestion.status)} · '
-                '${suggestionAppLabel(l10n, suggestion.appRole)}',
-                maxLines: 1,
-              ),
-              onTap: onTap,
+                const Icon(Icons.chevron_left, color: AppColors.textMuted),
+              ],
             ),
           ),
         ),
@@ -384,30 +430,37 @@ class _SuggestionTriageSheetState
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: Colors.grey[400],
-                    borderRadius: BorderRadius.circular(2),
+                    color: AppColors.borderSubtle,
+                    borderRadius: AppSpacing.borderRadiusSm,
                   ),
                 ),
               ),
               const SizedBox(height: 16),
-              Text(s.subject, style: Theme.of(context).textTheme.titleLarge),
+              Text(s.subject, style: AppTextStyles.titleMedium),
               const SizedBox(height: 8),
-              Text(
-                s.description,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
+              Text(s.description, style: AppTextStyles.bodyMedium),
               const SizedBox(height: 16),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  Chip(
-                    label: Text(
-                      '${l10n.suggestionCategory}: '
-                      '${suggestionCategoryLabel(l10n, s.category)}',
+                  AdminStatusChip(
+                    label:
+                        '${l10n.suggestionCategory}: '
+                        '${suggestionCategoryLabel(l10n, s.category)}',
+                    color: AppColors.brandPurple,
+                  ),
+                  AdminStatusChip(
+                    label: suggestionAppLabel(l10n, s.appRole),
+                    color: AppColors.brandPurple,
+                  ),
+                  AdminStatusChip(
+                    label: suggestionStatusLabel(l10n, s.status),
+                    color: _suggestionStatusColor(
+                      Theme.of(context).colorScheme,
+                      s.status,
                     ),
                   ),
-                  Chip(label: Text(suggestionAppLabel(l10n, s.appRole))),
                 ],
               ),
               const SizedBox(height: 16),
@@ -436,7 +489,7 @@ class _SuggestionTriageSheetState
                 decoration: InputDecoration(
                   labelText: l10n.suggestionResolutionNote,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppSpacing.borderRadiusMd,
                   ),
                 ),
               ),
@@ -463,7 +516,7 @@ class _SuggestionTriageSheetState
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: Theme.of(context).colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                    borderRadius: AppSpacing.borderRadiusLg,
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -476,7 +529,7 @@ class _SuggestionTriageSheetState
                       Expanded(
                         child: Text(
                           _saveError!,
-                          style: TextStyle(
+                          style: AppTextStyles.bodyMedium.copyWith(
                             color: Theme.of(context)
                                 .colorScheme
                                 .onErrorContainer,

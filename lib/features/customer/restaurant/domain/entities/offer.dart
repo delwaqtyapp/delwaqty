@@ -19,6 +19,9 @@ abstract class Offer with _$Offer {
     @Default([]) List<String> productIds,
     @Default(true) bool isActive,
     @Default(false) bool isAutomatic,
+    /// True when the merchant opted this offer into the weekly market
+    /// (migration 754). Only automatic + opted-in offers can appear there.
+    @Default(false) bool weeklyMarket,
     DateTime? startsAt,
     DateTime? expiresAt,
     required DateTime createdAt,

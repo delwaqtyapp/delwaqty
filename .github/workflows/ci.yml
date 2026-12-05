@@ -388,7 +388,7 @@ jobs:
                 echo "QUARANTINED $f (${quarantined[$f]}) still failing, as recorded"
               else
                 now_passing+=("$f")
-                echo "QUARANTINE-PASSES $f now passes: delete its line and lower QUARANTINE_CEILING"
+                echo "QUARANTINE-PASSES $f now passes: delete its line and lower QUARANTINE_CEILING in .github/workflows/ci.yml"
               fi
             elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
               errored+=("$f")

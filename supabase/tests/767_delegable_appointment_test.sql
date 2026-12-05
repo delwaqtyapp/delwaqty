@@ -105,6 +105,23 @@ BEGIN
   PERFORM public.grant_appointment_right(d1,'MEMBER_VIEW',r1);
   PERFORM public.grant_appointment_right(d1,'MEMBER_WARN',r1);
 
+  -- Fixture guard: the trigger on auth.users already creates these public.users
+  -- rows as 'customer', so every role above has to come from an UPDATE, and an
+  -- insert with ON CONFLICT DO NOTHING would silently leave a fixture a
+  -- customer. Assert the authority helpers agree before anything else runs, or
+  -- every negative below could pass for the wrong reason. That is exactly how
+  -- admin_lockdown_534_regression came to pin a denial for a customer while
+  -- calling it an admin.
+  IF NOT public._is_owner_uid(o) THEN
+    RAISE EXCEPTION '767 fixture: the owner fixture is not the owner';
+  END IF;
+  IF NOT public._is_active_admin_uid(d1) OR NOT public._is_active_admin_uid(d2) THEN
+    RAISE EXCEPTION '767 fixture: a delegating admin is not an active admin (role UPDATE did not land?)';
+  END IF;
+  IF public._is_active_admin_uid(d3) THEN
+    RAISE EXCEPTION '767 fixture: d3 is meant to be the inactive admin';
+  END IF;
+
   -- ===================== P. the delegate appoints =====================
   PERFORM pg_temp.as_user(d1);
   PERFORM public.admin_promote_and_configure_member(m1,'admin',r1c,ARRAY['MEMBER_VIEW','MEMBER_WARN']);

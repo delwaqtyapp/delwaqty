@@ -24,14 +24,24 @@ DECLARE
     $q$SELECT public.deactivate_admin('%T%'::uuid,null)$q$,
     $q$SELECT public.reactivate_admin('%T%'::uuid,null)$q$,
     $q$SELECT public.admin_set_user_role('%T%'::uuid,'admin')$q$,
-    $q$SELECT public.admin_promote_and_configure_member('%T%'::uuid,'admin',null,null)$q$,
+    -- 534 fix: admin_promote_and_configure_member is NOT in this loop. Now that
+    -- `a` is a real active admin, that wrapper lets him through and refuses on
+    -- 'an appointment needs a region' instead of 'owner only', so its denial is
+    -- not an owner-only denial at all. Its delegation gates live in
+    -- 767_delegable_appointment_test.sql, the same way 554 moved
+    -- grant/revoke_admin_permission out of this file.
     $q$SELECT public.admin_apply_role_template('%T%'::uuid,'x',null)$q$,
     $q$SELECT public._legacy_grant_admin_permission('%T%'::uuid,'MEMBER_VIEW')$q$];
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (o,o::text||'@example.invalid'),(a,a::text||'@example.invalid'),(t,t::text||'@example.invalid');
   INSERT INTO public.users(id,email,role) VALUES (o,o::text||'@example.invalid','customer'),(a,a::text||'@example.invalid','admin'),(t,t::text||'@example.invalid','customer')
     ON CONFLICT(id) DO NOTHING;
+  -- handle_new_user already created all three rows as 'customer' when the
+  -- auth.users rows landed, so the insert above is a no-op for every one of
+  -- them. The roles have to be SET. Without this, `a` was a customer and every
+  -- 42501 below was the stranger's denial, not the admin's.
   UPDATE public.users SET role = 'owner' WHERE id = o;
+  UPDATE public.users SET role = 'admin' WHERE id = a;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES (a,o,true,o);
 
   PERFORM set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);

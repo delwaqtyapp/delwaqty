@@ -819,6 +819,17 @@ REVOKE ALL ON FUNCTION public._jadara_capture_refusal_event() FROM PUBLIC, anon,
 REVOKE ALL ON FUNCTION public._jadara_capture_door_refusal() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._jadara_fee_paid_later() FROM PUBLIC, anon, authenticated;
 
+-- Functions are EXECUTE-to-PUBLIC by default, and PUBLIC includes anon, so each
+-- client RPC is revoked from PUBLIC and anon before it is granted to
+-- authenticated. The postcheck below fails the migration if one is missed: this
+-- is exactly the hole the first CI run caught.
+REVOKE ALL ON FUNCTION public.my_jadara() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.customer_buy_jadara_points(integer) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_jadara_get(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_jadara_list(integer, integer) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_jadara_decide(uuid, boolean, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_update_jadara_settings(jsonb) FROM PUBLIC, anon;
+
 GRANT EXECUTE ON FUNCTION public.my_jadara() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.customer_buy_jadara_points(integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_jadara_get(uuid) TO authenticated;

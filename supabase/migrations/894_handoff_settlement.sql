@@ -27,19 +27,61 @@
 -- No second guard is needed for a repeat confirm: _749_settle_obligation acts
 -- only on an obligation whose status is still open, so the second call finds
 -- nothing to settle and posts nothing. The response says already.
+--
+-- The producer (review on #759). A cash order's handoff row had no producer in
+-- the running system: 533 inserts one only for a flow-2 order - a row in
+-- order_direct_payments, which start_direct_payment alone writes, and flow 2 is
+-- off platform-wide behind platform_settings.direct_payment_live - and what it
+-- writes into amount is the delivery fee, not the goods. So the path this file
+-- completes was unreachable for the order it exists for. The goods obligation is
+-- the money the captain actually hands the merchant, so the handoff row is now
+-- created where that obligation is created and carries the obligation's own
+-- amount; the two cannot drift apart.
+--
+-- The insurance hold. The captain's insurance reservation is placed when he
+-- accepts the order and released by whoever settles it: captain_confirm_remittance_qr
+-- does it (749:2197) and so do merchant_stop_remittance and
+-- admin_settle_from_insurance. _749_settle_obligation itself does not, so a
+-- handoff confirmed through this path settled the money and left the captain's
+-- hold standing. It is released here now, by the same function those paths use.
+
+-- ── the producer ───────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public._cash_handoff_from_goods_obligation()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE;
+BEGIN
+  IF NEW.kind <> 'goods' OR NEW.order_id IS NULL OR NEW.merchant_id IS NULL THEN RETURN NEW; END IF;
+  -- owed to the merchant is the case where the captain holds the shop's money
+  IF NEW.owed_to IS DISTINCT FROM 'merchant' THEN RETURN NEW; END IF;
+  SELECT * INTO o FROM public.orders WHERE id = NEW.order_id;
+  IF NOT FOUND OR o.driver_id IS NULL OR COALESCE(o.payment_method, '') <> 'cash' THEN RETURN NEW; END IF;
+  INSERT INTO public.direct_handoffs (order_id, merchant_id, driver_id, amount)
+  VALUES (NEW.order_id, NEW.merchant_id, o.driver_id, NEW.amount)
+  ON CONFLICT (order_id) DO NOTHING;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._cash_handoff_from_goods_obligation() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS cash_handoff_after_goods_obligation ON public.driver_obligations;
+CREATE TRIGGER cash_handoff_after_goods_obligation
+  AFTER INSERT ON public.driver_obligations
+  FOR EACH ROW WHEN (NEW.kind = 'goods')
+  EXECUTE FUNCTION public._cash_handoff_from_goods_obligation();
 
 DO $handoff$
 DECLARE
   v_def text;
   v_a_decl constant text := $q$DECLARE h public.direct_handoffs%ROWTYPE; v_uid uuid := auth.uid(); v_is_m boolean; v_is_d boolean;$q$;
   v_r_decl constant text := $q$DECLARE h public.direct_handoffs%ROWTYPE; v_uid uuid := auth.uid(); v_is_m boolean; v_is_d boolean;
-  v_state text; v_ob_id uuid; v_ob_amount numeric;   -- 894$q$;
+  v_state text; v_ob_id uuid; v_ob_amount numeric; v_drv uuid;   -- 894$q$;
   v_a_ret constant text := $q$  RETURN jsonb_build_object('ok', true);$q$;
   v_r_ret constant text := $q$  -- 894 (the 833 hook from 749's design note): both sides confirmed the
   -- handover, so the order's goods obligation settles here and the commission
   -- is charged once, through the same primitive the QR scan uses. A
   -- half-confirmed handoff never reaches this block.
-  SELECT state INTO v_state FROM public.direct_handoffs WHERE order_id = p_order_id;
+  SELECT state, driver_id INTO v_state, v_drv FROM public.direct_handoffs WHERE order_id = p_order_id;
   IF v_state = 'both_confirmed' THEN
     SELECT id, amount INTO v_ob_id, v_ob_amount
       FROM public.driver_obligations
@@ -47,6 +89,13 @@ DECLARE
      FOR UPDATE;
     IF v_ob_id IS NOT NULL THEN
       PERFORM public._749_settle_obligation(v_ob_id, 'handoff_confirmed', v_ob_amount, v_ob_amount, 0, 0);
+      -- the order's insurance hold is the captain's money, and an order that is
+      -- settled must not keep holding it (review on #759). The QR path releases
+      -- it in the same breath; this path settles the same obligation, so it
+      -- releases it too. _driver_insurance_release is idempotent.
+      IF v_drv IS NOT NULL THEN
+        PERFORM public._driver_insurance_release(v_drv, p_order_id);
+      END IF;
       RETURN jsonb_build_object('ok', true, 'settled', true, 'settled_amount', v_ob_amount);
     END IF;
     RETURN jsonb_build_object('ok', true, 'already', true);
@@ -80,6 +129,13 @@ BEGIN
   END IF;
   IF position('v_ob_amount, v_ob_amount, 0, 0' in v_def) = 0 THEN
     v_bad := array_append(v_bad, 'confirm_handoff does not settle the full obligation amount');
+  END IF;
+  IF position('public._driver_insurance_release' in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'confirm_handoff settles the handoff without releasing the insurance hold');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgname = 'cash_handoff_after_goods_obligation' AND NOT tgisinternal) THEN
+    v_bad := array_append(v_bad, 'the cash handoff producer trigger is missing');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '894 postcheck: %', array_to_string(v_bad, '; ');

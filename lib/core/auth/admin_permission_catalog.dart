@@ -124,9 +124,9 @@ bool isOwnerOnlyPermission(String code) =>
       'MEMBER_VIEW_LOCATION',
       'MEMBER_VIEW_CHAT_HISTORY',
       'AUDIT_LOG_VIEW',
-      // 766: real capabilities with no code until now, and not on the 603
-      // delegable allowlist, so they are owner-only until the owner says
-      // otherwise (fail-closed, the same rule as every other code).
+      // 766: real capabilities with no code until now. They stay owner-only on
+      // purpose: the owner kept them off the 603 delegable allowlist, so no
+      // delegate holds one or passes it on (2026-12-05).
       'SERVICE_MANAGE',
       'SETTLE',
     }.contains(code);

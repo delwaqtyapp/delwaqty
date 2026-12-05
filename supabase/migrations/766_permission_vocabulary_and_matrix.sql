@@ -19,9 +19,10 @@
 --      DELIVERY_VIEW                                 -> ORDER_VIEW
 --      TOPUP_APPROVE                                 -> FINANCIAL_TOPUP_APPROVE
 --      SERVICE_MANAGE and SETTLE are real capabilities with no existing code,
---      so they become first-class codes in the vocabulary (owner-only until
---      they are added to the 603 delegable allowlist, the same fail-closed
---      rule as every other code).
+--      so they become first-class codes in the vocabulary. They stay
+--      owner-only: they are deliberately NOT added to the 603 delegable
+--      allowlist (owner's decision, 2026-12-05), so no delegate can hold one
+--      or pass it on.
 --    Old names stay readable as aliases: _canonical_permission() maps them,
 --    _valid_permission() accepts them, and a trigger canonicalises every write
 --    to the two grant tables, so a stored legacy grant keeps working instead

@@ -169,6 +169,54 @@ BEGIN
   END LOOP;
 END $pos$;
 
+-- ── The backfill 888 taught to ask for a level ────────────────────────────
+-- 888 patched admin_backfill_missing_commissions to ask the resolution for the
+-- level instead of asking the till's reader for a rate. Dropping the resolver
+-- without putting that body back leaves an authorised backfill calling a
+-- function that no longer exists, so the first person to use the rollback for
+-- its purpose finds the backfill broken. A rollback that leaves a live function
+-- pointing at a dropped one is worse than no rollback, because it is the thing
+-- everyone trusts after a bad deploy.
+--
+-- The body goes back to the 607 shape: ask get_commission_rate, treat NULL as
+-- still missing. 607's classification order is untouched.
+DO $backfill$
+DECLARE
+  v_def text;
+  v_a_decl constant text := $q$  v_res jsonb;   -- 888: the resolution, with the level that says whether a rule exists$q$;
+  v_a_rate constant text := $q$    -- 888: the backfill acts only on a rule recorded for this merchant. The
+    -- platform-wide rate and the stated default are both answers about the
+    -- platform, not about this shop, so a sale from before either existed stays
+    -- missing instead of being charged after the fact.
+    v_res := public._commission_rate_resolution('merchant', v_merchant.id, NULL, v_merchant.owner_user_id, v_merchant.type);
+    v_rate := (v_res->>'rate')::numeric;
+    IF v_rate IS NULL OR (v_res->>'level') NOT IN
+         ('account_rule', 'individual_rate', 'service_category', 'governorate') THEN$q$;
+  v_r_rate constant text := $q$    v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);
+    IF v_rate IS NULL THEN$q$;
+BEGIN
+  IF to_regprocedure('public.admin_backfill_missing_commissions(uuid[])') IS NULL THEN
+    RAISE NOTICE '888 rollback: no backfill on this environment';
+    RETURN;
+  END IF;
+  v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
+  IF position('_commission_rate_resolution' in v_def) = 0 THEN
+    RAISE NOTICE '888 rollback: the backfill already asks the till reader';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a_rate, ''))) / length(v_a_rate) <> 1 THEN
+    RAISE EXCEPTION '888 rollback: backfill rate anchor not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a_decl, ''))) / length(v_a_decl) <> 1 THEN
+    RAISE EXCEPTION '888 rollback: backfill DECLARE anchor not found exactly once (body drifted)';
+  END IF;
+  EXECUTE replace(replace(v_def, v_a_rate, v_r_rate), v_a_decl, '');
+  IF position('_commission_rate_resolution' in
+       pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '888 rollback: the backfill still calls the dropped resolver';
+  END IF;
+END $backfill$;
+
 DO $check$
 DECLARE
   v_bad text[] := ARRAY[]::text[];
@@ -195,6 +243,15 @@ BEGIN
   IF position('public.get_commission_rate(''merchant'', v_merchant.type, v_merchant.owner_user_id)' in
        pg_get_functiondef('public.cashier_sync_push(uuid,jsonb,uuid,text)'::regprocedure)) = 0 THEN
     v_bad := array_append(v_bad, 'cashier_sync_push still bypasses commission_rules after rollback');
+  END IF;
+  -- the backfill asks a reader that still exists
+  IF position('_commission_rate_resolution' in
+       pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) > 0 THEN
+    v_bad := array_append(v_bad, 'the backfill still calls the dropped resolver');
+  END IF;
+  IF position('public.get_commission_rate(' in
+       pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the backfill does not ask get_commission_rate after the rollback');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '888 rollback postcheck: %', array_to_string(v_bad, '; ');

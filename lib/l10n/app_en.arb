@@ -3020,6 +3020,22 @@
   "@posErrLicenseRequired": {
     "description": "POS: posErrLicenseRequired"
   },
+  "posCashReceived": "Amount received (cash)",
+  "@posCashReceived": {
+    "description": "POS: posCashReceived"
+  },
+  "posChangeDue": "Change due",
+  "@posChangeDue": {
+    "description": "POS: posChangeDue"
+  },
+  "posTenderedShort": "The amount received is less than the total",
+  "@posTenderedShort": {
+    "description": "POS: posTenderedShort"
+  },
+  "posErrTenderedShort": "The amount received is less than the sale total",
+  "@posErrTenderedShort": {
+    "description": "POS: posErrTenderedShort"
+  },
   "posScanBarcode": "Scan barcode",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"

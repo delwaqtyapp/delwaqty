@@ -35,7 +35,9 @@
 -- already carries a commission row. What changes is that a backfilled sale
 -- now says so: the commission row records priced_late/priced_at, and the
 -- wallet line reads "commission priced late, after the sale was recorded".
--- A merchant who can explain a charge does not dispute it.
+-- A merchant who can explain a charge does not dispute it. And a sale the
+-- resolver cannot price is skipped and listed in the run's result, with the
+-- reason, instead of aborting a backfill over many sales.
 --
 -- Voiding a sale
 -- --------------
@@ -264,34 +266,71 @@ CREATE TRIGGER platform_commissions_a_pos_reverse
 -- charge: it resolved the rate with the 590 single source, so a governorate or
 -- per-merchant rule never reached it, and nothing said the charge was late, so
 -- the merchant's statement showed a commission with no explanation.
+--
+-- A third thing changes here: 749's resolver RAISES when no platform rate
+-- exists, where the 590 source returned NULL and the sale was listed as still
+-- missing. An admin running a backfill over a hundred sales must not lose the
+-- whole run over one of them, so this patch catches that raise for the sale it
+-- happens on, skips it, lists it in the RPC's no_platform_rate array with the
+-- reason, and carries on with the rest. The resolver keeps raising: that is
+-- right for a single priced sale, and the backfill is the caller choosing to
+-- continue.
 DO $late$
 DECLARE
   v_def text;
-  v_a1 constant text := $q$ v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
-  v_r1 constant text := $q$ -- 770: the same three-level resolver the delivery path uses (749), so a
- -- governorate or per-merchant rule reaches a backfilled sale too.
- v_rate := public._resolve_commission_rate('merchant', v_sale.merchant_id,
- public._merchant_region(v_sale.merchant_id));$q$;
-  v_a2 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
+  v_a1 constant text := $q$ v_unattributed jsonb := '[]'::jsonb;$q$;
+  v_r1 constant text := $q$ v_unattributed jsonb := '[]'::jsonb;
+ v_no_rate jsonb := '[]'::jsonb;
+ v_rate_failed boolean := false;$q$;
+  v_a2 constant text := $q$ v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
+  v_r2 constant text := $q$ -- 770: the same three-level resolver the delivery path uses (749), so a
+ -- governorate or per-merchant rule reaches a backfilled sale too. The
+ -- resolver raises when no platform rate exists; one sale without a rate must
+ -- not lose a run over a hundred, so it is skipped and reported instead.
+ v_rate_failed := false;
+ BEGIN
+  v_rate := public._resolve_commission_rate('merchant', v_sale.merchant_id,
+  public._merchant_region(v_sale.merchant_id));
+ EXCEPTION WHEN raise_exception THEN
+  v_rate_failed := true;
+  v_no_rate := v_no_rate || jsonb_build_object('sale_id', v_sale.id, 'reason', SQLERRM);
+ END;
+ IF v_rate_failed THEN
+  CONTINUE;
+ END IF;$q$;
+  v_a3 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
  'rate', v_rate, 'commission', v_comm),$q$;
-  v_r2 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
+  v_r3 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
  'rate', v_rate, 'commission', v_comm,
  'priced_late', true, 'priced_at', now()),$q$;
+  v_a4 constant text := $q$ 'skipped_void', v_void, 'unattributed', v_unattributed);$q$;
+  v_r4 constant text := $q$ 'skipped_void', v_void, 'unattributed', v_unattributed,
+ 'no_platform_rate', v_no_rate);$q$;
 BEGIN
   v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
-  IF position('priced_late' in v_def) > 0 THEN
-    RAISE NOTICE '770: backfill already carries the late-pricing record';
+  IF position('no_platform_rate' in v_def) > 0 THEN
+    RAISE NOTICE '770: backfill already carries the late-pricing record and the no-rate skip';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
-      RAISE EXCEPTION '770: backfill rate anchor not found exactly once (body drifted)';
+      RAISE EXCEPTION '770: backfill declare anchor not found exactly once (body drifted)';
     END IF;
     IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+      RAISE EXCEPTION '770: backfill rate anchor not found exactly once (body drifted)';
+    END IF;
+    IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
       RAISE EXCEPTION '770: backfill audit anchor not found exactly once (body drifted)';
     END IF;
-    v_def := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+    IF (length(v_def) - length(replace(v_def, v_a4, ''))) / length(v_a4) <> 1 THEN
+      RAISE EXCEPTION '770: backfill return anchor not found exactly once (body drifted)';
+    END IF;
+    v_def := replace(v_def, v_a1, v_r1);
+    v_def := replace(v_def, v_a2, v_r2);
+    v_def := replace(v_def, v_a3, v_r3);
+    v_def := replace(v_def, v_a4, v_r4);
     EXECUTE v_def;
-    IF position('priced_late' in pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) = 0 THEN
-      RAISE EXCEPTION '770 postcheck: the backfill still prices silently';
+    IF position('priced_late' in pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) = 0
+       OR position('no_platform_rate' in pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '770 postcheck: the backfill still prices silently or still aborts on a missing rate';
     END IF;
   END IF;
 END

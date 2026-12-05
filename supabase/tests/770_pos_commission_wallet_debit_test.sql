@@ -2,7 +2,7 @@
 -- wallet, and a void gives it back. Synthetic fixtures only
 -- (@example.invalid), everything rolls back.
 BEGIN;
-SELECT plan(15);
+SELECT plan(16);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -267,6 +267,84 @@ BEGIN
   END IF;
 END $do$;
 $t10$, '770 a commission priced after the sale records why it appeared');
+
+-- t10b: one sale the resolver cannot price does not lose the run. It is
+-- skipped, listed with its reason, and the rest of the sales still charge
+SELECT lives_ok($t10b$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); mo uuid := (SELECT v FROM _770_fx WHERE k='mo');
+  cw uuid := (SELECT v FROM _770_fx WHERE k='cw');
+  mo2 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid();
+  s_bad uuid := gen_random_uuid(); s_ok uuid := gen_random_uuid();
+  v_r jsonb; v_n int; v_reason text;
+BEGIN
+  -- a second merchant priced by an individual rule, so it resolves without
+  -- the platform row
+  INSERT INTO auth.users(id,email) VALUES (mo2, mo2::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+    VALUES (mo2, mo2::text||'@example.invalid','770 fixture 2','customer')
+    ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
+    VALUES (m2,mo2,'770 till shop 2','grocery','active',true,0,0,15);
+  INSERT INTO public.commission_rates(scope,entity_type,entity_id,rate_pct,set_by,reason)
+    VALUES ('individual','merchant',m2,3,mo,'770 test individual rule');
+
+  INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,
+                               total_amount,payment_method,idempotency_key,status,created_at)
+    VALUES (s_bad,m1,cw,'[]'::jsonb,50,0,50,'cash','770-op-norate','completed', now() - interval '2 hours'),
+           (s_ok, m2,cw,'[]'::jsonb,50,0,50,'cash','770-op-rate',  'completed', now() - interval '1 hour');
+  INSERT INTO public.audit_log(action,resource,resource_id,reason)
+    VALUES ('COMMISSION_MISSING','pos_sale',s_bad::text,'no rule at sale time'),
+           ('COMMISSION_MISSING','pos_sale',s_ok::text, 'no rule at sale time');
+
+  -- take the platform merchant rate away: 749's resolver raises without it
+  CREATE TEMP TABLE _770_rate AS
+    SELECT scope,entity_type,entity_id,rate_pct,set_by,reason FROM public.commission_rates
+     WHERE scope='platform' AND entity_type='merchant' AND entity_id IS NULL;
+  DELETE FROM public.commission_rates WHERE scope='platform' AND entity_type='merchant' AND entity_id IS NULL;
+
+  UPDATE public.users SET role='owner' WHERE id=mo;
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_r := public.admin_backfill_missing_commissions(ARRAY[s_bad,s_ok]);
+  PERFORM set_config('role','none',true);
+
+  -- the sale that could be priced went through in the same run
+  IF v_r->'backfilled' IS NULL OR NOT (v_r->'backfilled' @> to_jsonb(s_ok)) THEN
+    RAISE EXCEPTION '770: the run stopped at the sale with no rate instead of continuing: %', v_r::text;
+  END IF;
+
+  -- the unpriced sale is listed, with the reason
+  SELECT e->>'reason' INTO v_reason
+    FROM jsonb_array_elements(COALESCE(v_r->'no_platform_rate','[]'::jsonb)) e
+   WHERE e->>'sale_id' = s_bad::text LIMIT 1;
+  IF v_reason IS NULL OR v_reason NOT LIKE '%no platform commission rate%' THEN
+    RAISE EXCEPTION '770: the skipped sale is not listed with a reason: %', v_r::text;
+  END IF;
+
+  -- and it was not charged, in the commission table or the wallet
+  SELECT count(*) INTO v_n FROM public.platform_commissions
+   WHERE reference_type='pos_sale' AND reference_id=s_bad;
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION '770: a sale with no rate got a commission row anyway (% rows)', v_n;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_commission_ledger WHERE pos_sale_id=s_bad;
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION '770: a sale with no rate moved the wallet (% ledger rows)', v_n;
+  END IF;
+
+  -- the priced sale in the same run was charged exactly once
+  SELECT count(*) INTO v_n FROM public.merchant_commission_ledger
+   WHERE pos_sale_id=s_ok AND kind='commission';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770: the priced sale in the same run wrote % ledger rows, expected 1', v_n;
+  END IF;
+
+  -- put the platform rate back for whatever follows
+  INSERT INTO public.commission_rates(scope,entity_type,entity_id,rate_pct,set_by,reason)
+    SELECT scope,entity_type,entity_id,rate_pct,set_by,reason FROM _770_rate;
+END $do$;
+$t10b$, '770 a sale with no platform rate is skipped and reported while the run continues');
 
 -- t11: every existing 6-argument caller still reaches the one posting function
 SELECT lives_ok($t11$

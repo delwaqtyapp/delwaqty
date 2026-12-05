@@ -123,33 +123,64 @@ END
 $rb_chk$;
 
 -- ─── 4. the backfill stops claiming the charge was priced late ───────────
+-- Reverses the four edits 770 makes to admin_backfill_missing_commissions:
+-- the two declared variables, the resolver call (with its no-rate skip), the
+-- audit payload, and the extra key in the returned jsonb. The body comes back
+-- byte-identical to the one 607 installs.
 DO $rb_late$
 DECLARE
   v_def text;
-  v_r1 constant text := $q$ -- 770: the same three-level resolver the delivery path uses (749), so a
- -- governorate or per-merchant rule reaches a backfilled sale too.
- v_rate := public._resolve_commission_rate('merchant', v_sale.merchant_id,
- public._merchant_region(v_sale.merchant_id));$q$;
-  v_a1 constant text := $q$ v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
-  v_r2 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
+  v_r1 constant text := $q$ v_unattributed jsonb := '[]'::jsonb;
+ v_no_rate jsonb := '[]'::jsonb;
+ v_rate_failed boolean := false;$q$;
+  v_a1 constant text := $q$ v_unattributed jsonb := '[]'::jsonb;$q$;
+  v_r2 constant text := $q$ -- 770: the same three-level resolver the delivery path uses (749), so a
+ -- governorate or per-merchant rule reaches a backfilled sale too. The
+ -- resolver raises when no platform rate exists; one sale without a rate must
+ -- not lose a run over a hundred, so it is skipped and reported instead.
+ v_rate_failed := false;
+ BEGIN
+  v_rate := public._resolve_commission_rate('merchant', v_sale.merchant_id,
+  public._merchant_region(v_sale.merchant_id));
+ EXCEPTION WHEN raise_exception THEN
+  v_rate_failed := true;
+  v_no_rate := v_no_rate || jsonb_build_object('sale_id', v_sale.id, 'reason', SQLERRM);
+ END;
+ IF v_rate_failed THEN
+  CONTINUE;
+ END IF;$q$;
+  v_a2 constant text := $q$ v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
+  v_r3 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
  'rate', v_rate, 'commission', v_comm,
  'priced_late', true, 'priced_at', now()),$q$;
-  v_a2 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
+  v_a3 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
  'rate', v_rate, 'commission', v_comm),$q$;
+  v_r4 constant text := $q$ 'skipped_void', v_void, 'unattributed', v_unattributed,
+ 'no_platform_rate', v_no_rate);$q$;
+  v_a4 constant text := $q$ 'skipped_void', v_void, 'unattributed', v_unattributed);$q$;
 BEGIN
   v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
-  IF position('priced_late' in v_def) = 0 THEN
+  IF position('priced_late' in v_def) = 0 AND position('no_platform_rate' in v_def) = 0 THEN
     RAISE NOTICE '770 rollback: the backfill does not carry the late-pricing record';
     RETURN;
   END IF;
 
   IF (length(v_def) - length(replace(v_def, v_r1, ''))) / length(v_r1) <> 1 THEN
-    RAISE EXCEPTION '770 rollback aborted: the backfill rate anchor is not present exactly once (body drifted)';
+    RAISE EXCEPTION '770 rollback aborted: the backfill declare anchor is not present exactly once (body drifted)';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_r2, ''))) / length(v_r2) <> 1 THEN
+    RAISE EXCEPTION '770 rollback aborted: the backfill rate anchor is not present exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_r3, ''))) / length(v_r3) <> 1 THEN
     RAISE EXCEPTION '770 rollback aborted: the backfill audit anchor is not present exactly once (body drifted)';
   END IF;
-  v_def := replace(replace(v_def, v_r1, v_a1), v_r2, v_a2);
+  IF (length(v_def) - length(replace(v_def, v_r4, ''))) / length(v_r4) <> 1 THEN
+    RAISE EXCEPTION '770 rollback aborted: the backfill return anchor is not present exactly once (body drifted)';
+  END IF;
+  v_def := replace(v_def, v_r1, v_a1);
+  v_def := replace(v_def, v_r2, v_a2);
+  v_def := replace(v_def, v_r3, v_a3);
+  v_def := replace(v_def, v_r4, v_a4);
   EXECUTE v_def;
 END
 $rb_late$;

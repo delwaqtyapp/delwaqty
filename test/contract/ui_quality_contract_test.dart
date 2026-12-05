@@ -156,6 +156,9 @@ void main() {
         'service_booking_repository_impl.dart',
         'location_provider.dart',
         'wallet_balance.dart',
+        // 785: the default category the till stores on a quick-added product.
+        // Written to products.category, never rendered as a label.
+        'pos_product_lookup.dart',
         // A language selector must show each language in its own script.
         'register_page.dart',
         // Role names sent in a notification payload, not rendered strings.

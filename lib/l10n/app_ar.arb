@@ -4336,6 +4336,5 @@
   "cancelOrderReasonHint": "مثال: الصنف خلص من المخزن",
   "cancelOrderReasonRequired": "اكتب سبب الإلغاء الأول",
   "cancelOrderCaptainAssigned": "الكابتن استلم الطلب خلاص، فمش هينفع يتلغي من هنا. كلم الدعم.",
-  "cancelOrderOutForDelivery": "الطلب في الطريق للعميل، فمش هينفع يتلغي من هنا.",
   "cancelOrderUseReject": "الطلب لسه مستني قبولك، ارفضه من زرار الرفض."
 }

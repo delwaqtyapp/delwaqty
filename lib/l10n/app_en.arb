@@ -4586,6 +4586,5 @@
   "cancelOrderReasonHint": "e.g. we ran out of this item",
   "cancelOrderReasonRequired": "Enter a reason first",
   "cancelOrderCaptainAssigned": "A captain already accepted this order, so it can't be cancelled here. Contact support.",
-  "cancelOrderOutForDelivery": "The order is on its way to the customer, so it can't be cancelled here.",
   "cancelOrderUseReject": "This order is still waiting for you. Use Reject instead."
 }

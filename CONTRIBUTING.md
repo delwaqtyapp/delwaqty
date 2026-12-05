@@ -68,6 +68,17 @@ sprint N: <description>
 - Max line length: 120 characters
 - Document public APIs
 
+### Riverpod 3.x (this repo is on flutter_riverpod 3.4.3)
+
+- `StateNotifier` is legacy in 3.x and is no longer exported from
+  `package:flutter_riverpod/flutter_riverpod.dart`. Use `Notifier` +
+  `NotifierProvider` for mutable state. If a legacy notifier is genuinely
+  needed, import `package:flutter_riverpod/legacy.dart` on purpose.
+- `AsyncValue.valueOrNull` does not exist any more. Use `asData?.value`, or
+  `.value` which is nullable.
+- The `Override` type lives in `package:flutter_riverpod/misc.dart`; a test that
+  passes `List<Override>` to `ProviderScope` needs that import.
+
 ## Environment Setup
 
 ```bash

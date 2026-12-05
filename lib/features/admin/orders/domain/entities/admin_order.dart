@@ -23,23 +23,6 @@ class AdminOrderSummary {
     this.deliveryStatus,
   });
 
-  final String id;
-  final String status;
-  final DateTime? createdAt;
-  final String? dispatchStatus;
-  final String? paymentStatus;
-  final double? totalAmount;
-  final String? merchantId;
-  final String? merchantName;
-  final String? customerId;
-  final String? driverId;
-  final String? deliveryAddress;
-  final String? rideId;
-  final String? rideStatus;
-  final String? deliveryStatus;
-
-  bool get hasDelivery => rideId != null;
-
   factory AdminOrderSummary.fromJson(Map<String, dynamic> json) {
     return AdminOrderSummary(
       id: json['id'] as String,
@@ -58,6 +41,23 @@ class AdminOrderSummary {
       deliveryStatus: json['delivery_status'] as String?,
     );
   }
+
+  final String id;
+  final String status;
+  final DateTime? createdAt;
+  final String? dispatchStatus;
+  final String? paymentStatus;
+  final double? totalAmount;
+  final String? merchantId;
+  final String? merchantName;
+  final String? customerId;
+  final String? driverId;
+  final String? deliveryAddress;
+  final String? rideId;
+  final String? rideStatus;
+  final String? deliveryStatus;
+
+  bool get hasDelivery => rideId != null;
 }
 
 /// One page of `admin_order_list`, with the total the caller can see.
@@ -68,13 +68,6 @@ class AdminOrderPage {
     required this.limit,
     required this.rows,
   });
-
-  final int total;
-  final int offset;
-  final int limit;
-  final List<AdminOrderSummary> rows;
-
-  bool get hasMore => offset + rows.length < total;
 
   factory AdminOrderPage.fromJson(Map<String, dynamic> json) {
     final rows = (json['rows'] as List<dynamic>? ?? const <dynamic>[])
@@ -88,6 +81,13 @@ class AdminOrderPage {
       rows: rows,
     );
   }
+
+  final int total;
+  final int offset;
+  final int limit;
+  final List<AdminOrderSummary> rows;
+
+  bool get hasMore => offset + rows.length < total;
 }
 
 /// The offer a captain received for this delivery.
@@ -103,15 +103,6 @@ class AdminDeliveryOffer {
     this.etaMinutes,
   });
 
-  final String offerId;
-  final String driverId;
-  final String status;
-  final String? captainName;
-  final DateTime? offeredAt;
-  final DateTime? respondedAt;
-  final DateTime? expiresAt;
-  final int? etaMinutes;
-
   factory AdminDeliveryOffer.fromJson(Map<String, dynamic> json) {
     return AdminDeliveryOffer(
       offerId: json['offer_id'] as String,
@@ -124,6 +115,15 @@ class AdminDeliveryOffer {
       etaMinutes: (json['eta_minutes'] as num?)?.toInt(),
     );
   }
+
+  final String offerId;
+  final String driverId;
+  final String status;
+  final String? captainName;
+  final DateTime? offeredAt;
+  final DateTime? respondedAt;
+  final DateTime? expiresAt;
+  final int? etaMinutes;
 }
 
 /// The audit trail the detail screen shows for one order.
@@ -136,12 +136,6 @@ class AdminOrderAuditEntry {
     this.after,
   });
 
-  final String action;
-  final DateTime? createdAt;
-  final String? actor;
-  final String? reason;
-  final Map<String, dynamic>? after;
-
   factory AdminOrderAuditEntry.fromJson(Map<String, dynamic> json) {
     return AdminOrderAuditEntry(
       action: (json['action'] as String?) ?? 'unknown',
@@ -151,6 +145,12 @@ class AdminOrderAuditEntry {
       after: json['after'] as Map<String, dynamic>?,
     );
   }
+
+  final String action;
+  final DateTime? createdAt;
+  final String? actor;
+  final String? reason;
+  final Map<String, dynamic>? after;
 }
 
 /// `admin_order_detail`: the order row, its linked ride, its offers and the
@@ -164,17 +164,6 @@ class AdminOrderDetail {
     required this.audit,
     this.ride,
   });
-
-  final Map<String, dynamic> order;
-  final Map<String, dynamic>? ride;
-  final List<AdminDeliveryOffer> offers;
-  final List<AdminOrderAuditEntry> audit;
-
-  String get id => order['id'] as String;
-  String get status => (order['status'] as String?) ?? 'unknown';
-  String? get rideId => ride?['id'] as String?;
-  String? get rideStatus => ride?['status'] as String?;
-  String? get rideDriverName => ride?['driver_name'] as String?;
 
   factory AdminOrderDetail.fromJson(Map<String, dynamic> json) {
     final offers = (json['offers'] as List<dynamic>? ?? const <dynamic>[])
@@ -193,6 +182,17 @@ class AdminOrderDetail {
       audit: audit,
     );
   }
+
+  final Map<String, dynamic> order;
+  final Map<String, dynamic>? ride;
+  final List<AdminDeliveryOffer> offers;
+  final List<AdminOrderAuditEntry> audit;
+
+  String get id => order['id'] as String;
+  String get status => (order['status'] as String?) ?? 'unknown';
+  String? get rideId => ride?['id'] as String?;
+  String? get rideStatus => ride?['status'] as String?;
+  String? get rideDriverName => ride?['driver_name'] as String?;
 }
 
 double? _asDouble(Object? value) {

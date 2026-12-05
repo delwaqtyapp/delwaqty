@@ -1,11 +1,13 @@
--- Run after migrations 595, 749 and 817. Everything is rolled back.
+-- Run after migrations 595, 708, 749 and 817. Everything is rolled back.
 --
--- What this proves: on a cash order the captain's 'order_driver' row is settled
--- at delivery, because he kept the delivery fee in his hand; on a non-cash order
--- it stays 'computed', because the platform holds the fare; and the payout run
--- refuses a cash delivery row even when the settle at delivery never fired —
--- the backstop, proved on a cancelled cash order, which is exactly the case a
--- cash_collected_at condition would have got wrong.
+-- What this proves: on a cash order the captain's 'order_driver' row is written
+-- only after his collection is stamped — 708's _record_order_settlement returns
+-- before writing anything while cash_collected_at is null, so the delivered,
+-- unstamped order here is asserted to have no row before the stamp. On a
+-- non-cash order the row stays 'computed', because the platform holds the fare.
+-- And the payout run refuses a cash delivery row whether or not the collection
+-- was ever stamped: the backstop, proved on a cancelled cash order, which is
+-- exactly the case a cash_collected_at condition would have got wrong.
 BEGIN;
 
 SELECT plan(14);

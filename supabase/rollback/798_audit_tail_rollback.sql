@@ -69,3 +69,32 @@ $function$;
 
 GRANT EXECUTE ON FUNCTION public._user_verified_badge(uuid) TO anon;
 GRANT EXECUTE ON FUNCTION public._sync_product_image_url() TO PUBLIC;
+
+CREATE OR REPLACE VIEW public.service_providers_with_effective_pricing AS
+ SELECT sp.id,
+    sp.name,
+    sp.category_type,
+    sp.description,
+    sp.profile_image_url,
+    sp.rating,
+    sp.rating_count,
+    public._user_verified_badge(sp.user_id) AS is_verified,
+    sp.is_available,
+    sp.hourly_rate,
+    sp.fixed_price_min,
+    sp.fixed_price_max,
+    sp.city,
+    round(sp.latitude::numeric, 2) AS latitude,
+    round(sp.longitude::numeric, 2) AS longitude,
+    sp.tags,
+    sp.created_at,
+    sp.updated_at,
+    (eff.p ->> 'hourly_rate'::text)::numeric AS effective_hourly_rate,
+    (eff.p ->> 'fixed_price_min'::text)::numeric AS effective_fixed_price_min,
+    (eff.p ->> 'fixed_price_max'::text)::numeric AS effective_fixed_price_max,
+    eff.p ->> 'hourly_source'::text AS hourly_source,
+    eff.p ->> 'fixed_source'::text AS fixed_source,
+    eff.p ->> 'currency'::text AS pricing_currency
+   FROM public.service_providers sp
+     CROSS JOIN LATERAL ( SELECT public.service_provider_effective_pricing(sp.id) AS p) eff
+  WHERE sp.is_available = true OR sp.user_id = auth.uid();

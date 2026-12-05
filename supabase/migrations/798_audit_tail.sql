@@ -1,7 +1,7 @@
 -- Migration 798: the security-audit tail (findings 2, 4, 5, 6, 7 of the
 -- 2026-12-05 review). Finding 1 (public.users INSERT -> owner) is 797;
--- finding 3 (the delete-user edge function) ships in this PR as a code
--- change and needs a function deploy, not this migration.
+-- finding 3 (the delete-user edge function) needed no work: master already
+-- replaced it in f97642c4 and the deployed bundle carries the fix.
 --
 -- 2. public.topup_requests: the INSERT policy only checked
 --    account_id = auth.uid(), while authenticated holds INSERT on all 17
@@ -16,9 +16,13 @@
 --    status='active' with a bare UPDATE.
 -- 5. public.get_user_role(uuid): returned any user's role to any
 --    authenticated caller (live: a customer read 'owner'). Now self or admin.
--- 6. public._user_verified_badge(uuid): anon-executable. Revoked from anon.
---    The public view service_providers_with_effective_pricing keeps working:
---    it runs with the view owner's rights, not the caller's.
+-- 6. public._user_verified_badge(uuid): anon-executable, returning any
+--    user's verified flag to a guest. Revoked from anon. A view lends its
+--    owner's rights to the tables it reads, NOT to the functions it calls, so
+--    the revoke alone breaks the guest browse of
+--    service_providers_with_effective_pricing (anon projecting is_verified got
+--    42501 while count(*) still worked). The view now reads the flag straight
+--    from public.users, which it already reads as its owner.
 -- 7. public._sync_product_image_url(): a trigger function that carried
 --    PUBLIC EXECUTE. Revoked from PUBLIC, anon and authenticated; triggers do
 --    not need EXECUTE at fire time.
@@ -165,7 +169,42 @@ END;
 $function$;
 
 -- ── 6. the badge helper leaves the anonymous surface ────────────────────────
+-- A view lends its owner's rights to the tables it reads, not to the functions
+-- it calls: guests project is_verified through this view, so the revoke alone
+-- breaks their browse path with 42501. Read the flag from the table the view
+-- already reads as its owner, then take the helper off the anonymous surface.
 REVOKE EXECUTE ON FUNCTION public._user_verified_badge(uuid) FROM anon;
+
+CREATE OR REPLACE VIEW public.service_providers_with_effective_pricing AS
+ SELECT sp.id,
+    sp.name,
+    sp.category_type,
+    sp.description,
+    sp.profile_image_url,
+    sp.rating,
+    sp.rating_count,
+    (EXISTS ( SELECT 1
+           FROM public.users u
+          WHERE u.id = sp.user_id AND u.verified_badge)) AS is_verified,
+    sp.is_available,
+    sp.hourly_rate,
+    sp.fixed_price_min,
+    sp.fixed_price_max,
+    sp.city,
+    round(sp.latitude::numeric, 2) AS latitude,
+    round(sp.longitude::numeric, 2) AS longitude,
+    sp.tags,
+    sp.created_at,
+    sp.updated_at,
+    (eff.p ->> 'hourly_rate'::text)::numeric AS effective_hourly_rate,
+    (eff.p ->> 'fixed_price_min'::text)::numeric AS effective_fixed_price_min,
+    (eff.p ->> 'fixed_price_max'::text)::numeric AS effective_fixed_price_max,
+    eff.p ->> 'hourly_source'::text AS hourly_source,
+    eff.p ->> 'fixed_source'::text AS fixed_source,
+    eff.p ->> 'currency'::text AS pricing_currency
+   FROM public.service_providers sp
+     CROSS JOIN LATERAL ( SELECT public.service_provider_effective_pricing(sp.id) AS p) eff
+  WHERE sp.is_available = true OR sp.user_id = auth.uid();
 
 -- ── 7. the image trigger function leaves the client surface ─────────────────
 REVOKE EXECUTE ON FUNCTION public._sync_product_image_url() FROM PUBLIC, anon, authenticated;

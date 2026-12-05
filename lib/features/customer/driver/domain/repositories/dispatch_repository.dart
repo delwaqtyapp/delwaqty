@@ -35,7 +35,7 @@ abstract interface class DispatchRepository {
     String method,
   });
 
-  /// Platform receiving accounts for paying an open captain debt (677).
+  /// Platform receiving accounts for paying an open captain debt (759).
   /// Only accounts with a payment number are returned.
   Future<List<ReceivingAccount>> getReceivingAccounts();
 }

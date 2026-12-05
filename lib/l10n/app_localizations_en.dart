@@ -7048,6 +7048,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'Deleting the merchant permanently removes all its products and reviews. Continue?';
 
+  String get demoShop => 'Demo shop';
+
+  String get markDemoShop => 'Mark as demo shop';
+
+  String get unmarkDemoShop => 'Unmark demo shop';
+
+  String get purgeDemoShop => 'Remove demo shop completely';
+
+  String get purgeDemoShopConfirm =>
+      'This permanently deletes the shop and EVERYTHING under it: products, orders, rides, reviews, payouts and ledger rows. This cannot be undone. Type the shop name below to confirm.';
+
+  String get purgeDemoShopTypeName => 'Type the shop name';
+
+  String get demoShopPurged => 'Demo shop removed completely';
+
+  String get demoShopPurgeFailed => 'Could not remove the demo shop';
+
+  String get demoShopMarked => 'Marked as demo shop';
+
+  String get demoShopUnmarked => 'Demo mark removed';
+
   @override
   String get deleted => 'Deleted successfully';
 
@@ -9215,6 +9236,69 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get refundErrorGeneric =>
       'Could not send the refund request. Try again.';
+
+  @override
+  String get returnRequestTitle => 'Request a return';
+
+  @override
+  String get returnPolicyWarning =>
+      'Cash is refunded only by returning the order. The goods must be in good condition and must not be food or drink. You bear both delivery costs: the original delivery and the return delivery.';
+
+  @override
+  String returnCashBackHint(String goods, String delivery) {
+    return 'Goods price: $goods EGP. The original delivery ($delivery EGP) is not refunded; the return delivery is deducted from the refund.';
+  }
+
+  @override
+  String get returnFoodNotAllowed => 'Food and drink can\'t be returned.';
+
+  @override
+  String get returnUseReturn => 'Cash orders are refunded only by return.';
+
+  @override
+  String get returnRequestSent => 'Return request sent';
+
+  @override
+  String get returnStatusPending => 'Return request under review';
+
+  @override
+  String get returnStatusApproved => 'Return approved — cash back:';
+
+  @override
+  String get returnAwaitingHandover =>
+      'Cash will be handed to you when the return is collected.';
+
+  @override
+  String get returnHanded => 'Cash handed back.';
+
+  @override
+  String get adminReturnKind => 'Return (cash)';
+
+  @override
+  String get adminRefundKind => 'Refund (wallet)';
+
+  @override
+  String get adminReturnCondition => 'Goods are in good condition';
+
+  @override
+  String get adminReturnConditionRequired =>
+      'Confirm the goods are in good condition first';
+
+  @override
+  String get adminReturnFeeHint => 'Return delivery fee (EGP)';
+
+  @override
+  String get adminReturnFeeRequired => 'Enter the return delivery fee';
+
+  @override
+  String get adminReturnApproveBody =>
+      'Cash back to the customer (goods minus return delivery):';
+
+  @override
+  String get adminReturnConfirmHanded => 'Confirm cash handed';
+
+  @override
+  String get adminReturnHanded => 'Cash handover recorded';
 
   @override
   String get adminRefundRequests => 'Refund requests';
@@ -12028,4 +12112,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get debtPaymentAccountsHint =>
       'Pay your debt to any of these numbers and keep the transfer proof.';
+
+  @override
+  String get acceptDeliveries => 'Accept deliveries';
+
+  @override
+  String get acceptingDeliveries => 'You accept new deliveries';
+
+  @override
+  String get notAcceptingDeliveries => "You don't accept new deliveries";
 }

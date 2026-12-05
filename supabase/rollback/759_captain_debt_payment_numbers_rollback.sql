@@ -1,15 +1,15 @@
--- Rollback for 677: get_active_receiving_accounts goes back to the pinned
+-- Rollback for 759: get_active_receiving_accounts goes back to the pinned
 -- live pre-image (601 body), so drivers stop seeing account identifiers
 -- again and only manage_receiving_accounts holders and merchants get the
 -- full rows.
 --
 -- WARNING: after this rollback an indebted captain is back to names without
 -- numbers and cannot pay his debt from the app (R4-CAP-04 returns). That is
--- the pre-677 behaviour, restored deliberately.
+-- the pre-759 behaviour, restored deliberately.
 --
 -- The signature, SECURITY DEFINER flag, search_path and grants are
 -- unchanged, so CREATE OR REPLACE is enough. Both directions are pinned:
--- the body being replaced must be the 677 body, and the restored body must
+-- the body being replaced must be the 759 body, and the restored body must
 -- hash back to the live pre-image md5 cce7433ae7167730db4d3d33e4bd4034
 -- (length 1704). Run as the migration owner (postgres). No top-level
 -- BEGIN/COMMIT.
@@ -18,7 +18,7 @@ DO $rollback$
 DECLARE
   v_oid oid := 'public.get_active_receiving_accounts()'::regprocedure;
   v_src text;
-  c_677_md5 constant text := '5d61f6c294c3995916e03d81a2f93fdd';
+  c_759_md5 constant text := '5d61f6c294c3995916e03d81a2f93fdd';
   c_pre_md5 constant text := 'cce7433ae7167730db4d3d33e4bd4034';
   v_old text := $fn$CREATE OR REPLACE FUNCTION public.get_active_receiving_accounts()
  RETURNS jsonb
@@ -72,13 +72,13 @@ END;
 $body$;$fn$;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid;
-  IF md5(v_src) <> c_677_md5 THEN
-    RAISE EXCEPTION '677 rollback aborted: live body is not the 677 body';
+  IF md5(v_src) <> c_759_md5 THEN
+    RAISE EXCEPTION '759 rollback aborted: live body is not the 759 body';
   END IF;
   EXECUTE v_old;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid;
   IF md5(v_src) <> c_pre_md5 THEN
-    RAISE EXCEPTION '677 rollback aborted: restored body does not match the pre-image';
+    RAISE EXCEPTION '759 rollback aborted: restored body does not match the pre-image';
   END IF;
 END
 $rollback$;

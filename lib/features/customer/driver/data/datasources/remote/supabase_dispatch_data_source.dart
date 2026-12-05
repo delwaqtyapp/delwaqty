@@ -159,7 +159,7 @@ class SupabaseDispatchDataSource {
     return map['withdrawal_id'] as String? ?? '';
   }
 
-  /// Platform receiving accounts for paying an open captain debt (677).
+  /// Platform receiving accounts for paying an open captain debt (759).
   /// The server returns identifiers only to captains with an open
   /// obligation; anyone else gets method/display_name only, so rows without
   /// a number are dropped here and never shown.

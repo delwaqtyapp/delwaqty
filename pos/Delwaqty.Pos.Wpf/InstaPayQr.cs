@@ -25,8 +25,8 @@ namespace Delwaqty.Pos.Wpf
             catch { return false; }
         }
 
-        /// <summary>Open the QR full screen. Says so plainly when there is nothing to show.</summary>
-        public static void Show(Window owner, string dataDir)
+        /// <summary>Open the QR full screen. Says so plainly when there is nothing to show. The amount is the current sale total (R4-C06); the window hides the amount line when the cart is empty (amount &lt;= 0).</summary>
+        public static void Show(Window owner, string dataDir, decimal amount = 0)
         {
             var path = ReceiptAssets.QrPath(dataDir);
             if (!File.Exists(path))
@@ -45,7 +45,7 @@ namespace Delwaqty.Pos.Wpf
                 bmp.EndInit();
                 bmp.Freeze();
 
-                var win = new InstaPayQrWindow(bmp, StoreName(dataDir)) { Owner = owner };
+                var win = new InstaPayQrWindow(bmp, StoreName(dataDir), amount) { Owner = owner };
                 var target = SecondScreen(owner);
                 if (target != null) win.UseScreen(target);
                 win.ShowDialog();

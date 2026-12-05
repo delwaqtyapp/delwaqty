@@ -1,4 +1,4 @@
--- 677 (R4-CAP-04): a captain who owes the platform money can finally see a
+-- 759 (R4-CAP-04): a captain who owes the platform money can finally see a
 -- number to pay it on.
 --
 -- Live hole, proven on prod 2026-12-04 (Round 4, captain team): after a cash
@@ -34,17 +34,17 @@
 --
 -- No top-level BEGIN/COMMIT: the applier owns the transaction.
 -- Apply order: after 676. Rollback:
--- supabase/rollback/677_captain_debt_payment_numbers_rollback.sql.
+-- supabase/rollback/759_captain_debt_payment_numbers_rollback.sql.
 
-DO $pre677$
+DO $pre759$
 BEGIN
   IF md5((SELECT prosrc FROM pg_proc
           WHERE oid = 'public.get_active_receiving_accounts()'::regprocedure))
      <> 'cce7433ae7167730db4d3d33e4bd4034' THEN
-    RAISE EXCEPTION '677 aborted: get_active_receiving_accounts pre-image md5 mismatch - re-pin from prod';
+    RAISE EXCEPTION '759 aborted: get_active_receiving_accounts pre-image md5 mismatch - re-pin from prod';
   END IF;
 END
-$pre677$;
+$pre759$;
 
 CREATE OR REPLACE FUNCTION public.get_active_receiving_accounts()
  RETURNS jsonb
@@ -59,7 +59,7 @@ BEGIN
   IF auth.uid() IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
   END IF;
-  -- 677 (R4-CAP-04): full receiving-account details go to the people who
+  -- 759 (R4-CAP-04): full receiving-account details go to the people who
   -- move platform money: holders of manage_receiving_accounts, merchants
   -- (they pay the platform through these accounts), and now drivers with an
   -- open obligation (they owe the platform through these accounts and

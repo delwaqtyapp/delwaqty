@@ -23,7 +23,7 @@ class ReceivingAccount {
   final String? instructions;
 
   /// The server returns an identifier only to captains with an open debt
-  /// (migration 677); an empty identifier means there is no number to show
+  /// (migration 759); an empty identifier means there is no number to show
   /// for this method.
   bool get hasNumber => identifier.isNotEmpty;
 }

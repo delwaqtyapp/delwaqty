@@ -27,7 +27,7 @@ final _walletDetailProvider = FutureProvider.family<WalletDetail, String>((
   return repo.getWalletDetail(driverId);
 });
 
-/// Platform receiving accounts for paying an open captain debt (677).
+/// Platform receiving accounts for paying an open captain debt (759).
 /// Empty for captains who owe nothing — the server returns no numbers then.
 final _receivingAccountsProvider =
     FutureProvider.family<List<ReceivingAccount>, String>((

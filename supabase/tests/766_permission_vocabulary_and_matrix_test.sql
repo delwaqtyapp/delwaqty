@@ -76,7 +76,7 @@ BEGIN
 
   -- ---------------------------------------- C. the dead caller is fixed --
   PERFORM set_config('role', 'none', true);
-  v_text := pg_get_functiondef('public.assign_order_manual(uuid,uuid,text)'::regprocedure);
+  v_text := pg_get_functiondef('public.assign_order_manual(uuid,uuid,uuid,text)'::regprocedure);
   ASSERT position('DISPATCH_MANUAL' in v_text) = 0,
     '766: assign_order_manual still passes DISPATCH_MANUAL';
   ASSERT position('ORDER_DISPATCH' in v_text) > 0,

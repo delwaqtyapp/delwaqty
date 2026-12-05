@@ -14,14 +14,15 @@
 
 DO $r766$
 DECLARE
-  v_oid oid := to_regprocedure('public.assign_order_manual(uuid,uuid,text)');
+  v_oid oid := to_regprocedure('public.assign_order_manual(uuid,uuid,uuid,text)');
   v_def text;
 BEGIN
-  IF v_oid IS NOT NULL THEN
-    v_def := pg_get_functiondef(v_oid);
-    IF position('''ORDER_DISPATCH''' in v_def) > 0 THEN
-      EXECUTE replace(v_def, '''ORDER_DISPATCH''', '''DISPATCH_MANUAL''');
-    END IF;
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '766 rollback aborted: assign_order_manual(uuid,uuid,uuid,text) is missing';
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  IF position('''ORDER_DISPATCH''' in v_def) > 0 THEN
+    EXECUTE replace(v_def, '''ORDER_DISPATCH''', '''DISPATCH_MANUAL''');
   END IF;
 END
 $r766$;

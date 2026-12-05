@@ -7001,25 +7001,35 @@ class AppLocalizationsAr extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'حذف المتجر سيحذف كل منتجاته وتقييماته نهائيًا. متابعة؟';
 
+  @override
   String get demoShop => 'متجر تجريبي';
 
+  @override
   String get markDemoShop => 'تعليم كمتجر تجريبي';
 
+  @override
   String get unmarkDemoShop => 'إلغاء التعليم كمتجر تجريبي';
 
+  @override
   String get purgeDemoShop => 'حذف المتجر التجريبي نهائيًا';
 
+  @override
   String get purgeDemoShopConfirm =>
       'سيؤدي هذا إلى حذف المتجر نهائيًا وكل ما تحته: المنتجات والطلبات والرحلات والتقييمات والمدفوعات وقيود الحسابات. لا يمكن التراجع عن هذا. اكتب اسم المتجر بالأسفل للتأكيد.';
 
+  @override
   String get purgeDemoShopTypeName => 'اكتب اسم المتجر';
 
+  @override
   String get demoShopPurged => 'تم حذف المتجر التجريبي نهائيًا';
 
+  @override
   String get demoShopPurgeFailed => 'تعذّر حذف المتجر التجريبي';
 
+  @override
   String get demoShopMarked => 'تم التعليم كمتجر تجريبي';
 
+  @override
   String get demoShopUnmarked => 'تم إلغاء التعليم كمتجر تجريبي';
 
   @override
@@ -8449,6 +8459,37 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get posErrInvalidQty => 'الكمية غير صالحة لأحد الأصناف';
+
+  @override
+  String get posErrMerchantSuspended =>
+      'المتجر موقوف — البيع متوقف. تواصل مع الإدارة.';
+
+  @override
+  String get posErrMerchantAccountSuspended =>
+      'حساب صاحب المتجر موقوف — البيع متوقف. تواصل مع الإدارة.';
+
+  @override
+  String get posErrLicenseRequired =>
+      'اشتراك الكاشير منتهي أو غير موجود — جدد الاشتراك عشان تكمّل بيع.';
+
+  @override
+  String get posCashReceived => 'المبلغ المستلم (كاش)';
+
+  @override
+  String get posChangeDue => 'الباقي للعميل';
+
+  @override
+  String get posTenderedShort => 'المبلغ المستلم أقل من الإجمالي';
+
+  @override
+  String get posErrTenderedShort => 'المبلغ المستلم أقل من إجمالي البيع';
+
+  @override
+  String get posTransferRef => 'رقم العملية (التحويل)';
+
+  @override
+  String get posErrTransferRef =>
+      'اكتب رقم العملية (من 6 لـ 64 حرف) عشان نعرف نطابق التحويل';
 
   @override
   String get posScanBarcode => 'مسح الباركود';
@@ -11987,4 +12028,157 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get notAcceptingDeliveries => 'لا تقبل التوصيلات الجديدة';
+
+  @override
+  String get adminOrdersTitle => 'الطلبات';
+
+  @override
+  String get adminOrdersRefresh => 'تحديث';
+
+  @override
+  String get adminOrdersSearchHint => 'رقم الطلب أو عنوان التوصيل';
+
+  @override
+  String get adminOrdersFilterAll => 'الكل';
+
+  @override
+  String get adminOrdersEmpty => 'لا توجد طلبات مطابقة.';
+
+  @override
+  String get adminOrdersLoadFailed => 'تعذر تحميل الطلبات.';
+
+  @override
+  String get adminOrdersRetry => 'إعادة المحاولة';
+
+  @override
+  String get adminOrdersDelivery => 'التوصيل';
+
+  @override
+  String get adminOrdersAssigned => 'مسند لكابتن';
+
+  @override
+  String get adminOrdersCurrency => 'ج.م';
+
+  @override
+  String get adminOrdersPreviousPage => 'الصفحة السابقة';
+
+  @override
+  String get adminOrdersNextPage => 'الصفحة التالية';
+
+  @override
+  String get adminOrdersStatusPending => 'قيد الانتظار';
+
+  @override
+  String get adminOrdersStatusConfirmed => 'مؤكد';
+
+  @override
+  String get adminOrdersStatusPreparing => 'قيد التحضير';
+
+  @override
+  String get adminOrdersStatusReady => 'جاهز';
+
+  @override
+  String get adminOrdersStatusDelivering => 'قيد التوصيل';
+
+  @override
+  String get adminOrdersStatusDelivered => 'تم التوصيل';
+
+  @override
+  String get adminOrdersStatusCancelled => 'ملغي';
+
+  @override
+  String get adminOrderDetailTitle => 'تفاصيل الطلب';
+
+  @override
+  String get adminOrderNotFound => 'الطلب غير موجود أو خارج نطاق صلاحيتك.';
+
+  @override
+  String get adminOrdersFieldStatus => 'الحالة';
+
+  @override
+  String get adminOrdersFieldPayment => 'الدفع';
+
+  @override
+  String get adminOrdersFieldTotal => 'الإجمالي';
+
+  @override
+  String get adminOrdersFieldAddress => 'العنوان';
+
+  @override
+  String get adminOrdersFieldCreated => 'تاريخ الإنشاء';
+
+  @override
+  String get adminOrdersFieldRideStatus => 'حالة التوصيل';
+
+  @override
+  String get adminOrdersFieldCaptain => 'الكابتن';
+
+  @override
+  String get adminOrderOffersTitle => 'العروض المرسلة للكباتن';
+
+  @override
+  String get adminOrderOffersEmpty => 'لم يتم إرسال عروض لهذا التوصيل.';
+
+  @override
+  String get adminOrderAuditTitle => 'إجراءات الإدارة على هذا الطلب';
+
+  @override
+  String get adminOrderAuditEmpty => 'لا يوجد إجراء مسجل بعد.';
+
+  @override
+  String get adminOrderForceCancel => 'إلغاء الطلب إجباريًا';
+
+  @override
+  String get adminOrderReassign => 'تحويل التوصيل لكابتن آخر';
+
+  @override
+  String get adminOrderReasonLabel => 'السبب';
+
+  @override
+  String get adminOrderReasonHint =>
+      'مطلوب: العميل وسجل الإجراءات سيقرآن هذا السبب.';
+
+  @override
+  String get adminOrderDriverIdLabel => 'رقم الكابتن';
+
+  @override
+  String get adminOrderCancelAction => 'تراجع';
+
+  @override
+  String get adminOrderConfirmAction => 'تأكيد';
+
+  @override
+  String get adminOrderActionSucceeded => 'تم.';
+
+  @override
+  String get adminOrderActionFailed => 'تعذر التنفيذ';
+
+  @override
+  String get adminOrderCodeMissingReason => 'السبب مطلوب.';
+
+  @override
+  String get adminOrderCodeForbidden =>
+      'لا تملك صلاحية هذا الإجراء، أو الطلب خارج نطاق منطقتك.';
+
+  @override
+  String get adminOrderCodeTerminalState =>
+      'هذا الطلب تم توصيله أو إلغاؤه بالفعل.';
+
+  @override
+  String get adminOrderCodeRideTerminal => 'التوصيل مكتمل أو ملغي بالفعل.';
+
+  @override
+  String get adminOrderCodeSameDriver => 'هذا الكابتن لديه التوصيل بالفعل.';
+
+  @override
+  String get adminOrderCodeNoLinkedDelivery =>
+      'هذا الطلب ليس له توصيل لتحويله.';
+
+  @override
+  String get adminOrderCodeDriverNotFound => 'لا يوجد كابتن بهذا الرقم.';
+
+  @override
+  String adminOrdersPageSummary(int shown, int total) {
+    return 'بيتم عرض $shown من $total';
+  }
 }

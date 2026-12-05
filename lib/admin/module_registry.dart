@@ -7,6 +7,7 @@ import 'package:delwaqty/features/admin/sanctions/sanctions_module.dart';
 import 'package:delwaqty/features/admin/location_tracking/location_tracking_module.dart';
 import 'package:delwaqty/features/admin/support_chat/support_chat_module.dart';
 import 'package:delwaqty/features/admin/escalation/escalation_module.dart';
+import 'package:delwaqty/features/admin/orders/admin_orders_module.dart';
 import 'package:delwaqty/features/_shared/regions/regions_module.dart';
 import 'package:delwaqty/features/_shared/campaigns/campaigns_module.dart';
 import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
@@ -29,6 +30,7 @@ void registerAdminModules() {
     LocationTrackingModule(),
     SupportChatModule(),
     EscalationModule(),
+    AdminOrdersModule(),
     RegionsModule(),
     CampaignsModule(),
     NotificationsModule(),

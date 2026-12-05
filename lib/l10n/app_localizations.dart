@@ -16112,6 +16112,60 @@ abstract class AppLocalizations {
   /// **'Invalid quantity for one of the items'**
   String get posErrInvalidQty;
 
+  /// POS: posErrMerchantSuspended
+  ///
+  /// In en, this message translates to:
+  /// **'This shop is suspended — selling is stopped. Contact support.'**
+  String get posErrMerchantSuspended;
+
+  /// POS: posErrMerchantAccountSuspended
+  ///
+  /// In en, this message translates to:
+  /// **'The shop owner\'s account is suspended — selling is stopped. Contact support.'**
+  String get posErrMerchantAccountSuspended;
+
+  /// POS: posErrLicenseRequired
+  ///
+  /// In en, this message translates to:
+  /// **'The cashier subscription is missing or expired — renew it to keep selling.'**
+  String get posErrLicenseRequired;
+
+  /// POS: posCashReceived
+  ///
+  /// In en, this message translates to:
+  /// **'Amount received (cash)'**
+  String get posCashReceived;
+
+  /// POS: posChangeDue
+  ///
+  /// In en, this message translates to:
+  /// **'Change due'**
+  String get posChangeDue;
+
+  /// POS: posTenderedShort
+  ///
+  /// In en, this message translates to:
+  /// **'The amount received is less than the total'**
+  String get posTenderedShort;
+
+  /// POS: posErrTenderedShort
+  ///
+  /// In en, this message translates to:
+  /// **'The amount received is less than the sale total'**
+  String get posErrTenderedShort;
+
+  /// POS: posTransferRef
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer reference'**
+  String get posTransferRef;
+
+  /// POS: posErrTransferRef
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the transfer reference (6 to 64 characters) so the transfer can be matched'**
+  String get posErrTransferRef;
+
   /// POS: posScanBarcode
   ///
   /// In en, this message translates to:
@@ -22461,8 +22515,302 @@ abstract class AppLocalizations {
   /// No description provided for @notAcceptingDeliveries.
   ///
   /// In en, this message translates to:
-  /// **'You don't accept new deliveries'**
+  /// **'You don\'t accept new deliveries'**
   String get notAcceptingDeliveries;
+
+  /// No description provided for @adminOrdersTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders'**
+  String get adminOrdersTitle;
+
+  /// No description provided for @adminOrdersRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get adminOrdersRefresh;
+
+  /// No description provided for @adminOrdersSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Order id or delivery address'**
+  String get adminOrdersSearchHint;
+
+  /// No description provided for @adminOrdersFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get adminOrdersFilterAll;
+
+  /// No description provided for @adminOrdersEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No orders match these filters.'**
+  String get adminOrdersEmpty;
+
+  /// No description provided for @adminOrdersLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load orders.'**
+  String get adminOrdersLoadFailed;
+
+  /// No description provided for @adminOrdersRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get adminOrdersRetry;
+
+  /// No description provided for @adminOrdersDelivery.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery'**
+  String get adminOrdersDelivery;
+
+  /// No description provided for @adminOrdersAssigned.
+  ///
+  /// In en, this message translates to:
+  /// **'assigned'**
+  String get adminOrdersAssigned;
+
+  /// No description provided for @adminOrdersCurrency.
+  ///
+  /// In en, this message translates to:
+  /// **'EGP'**
+  String get adminOrdersCurrency;
+
+  /// No description provided for @adminOrdersPreviousPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous page'**
+  String get adminOrdersPreviousPage;
+
+  /// No description provided for @adminOrdersNextPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Next page'**
+  String get adminOrdersNextPage;
+
+  /// No description provided for @adminOrdersStatusPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending'**
+  String get adminOrdersStatusPending;
+
+  /// No description provided for @adminOrdersStatusConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirmed'**
+  String get adminOrdersStatusConfirmed;
+
+  /// No description provided for @adminOrdersStatusPreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing'**
+  String get adminOrdersStatusPreparing;
+
+  /// No description provided for @adminOrdersStatusReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready'**
+  String get adminOrdersStatusReady;
+
+  /// No description provided for @adminOrdersStatusDelivering.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivering'**
+  String get adminOrdersStatusDelivering;
+
+  /// No description provided for @adminOrdersStatusDelivered.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivered'**
+  String get adminOrdersStatusDelivered;
+
+  /// No description provided for @adminOrdersStatusCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get adminOrdersStatusCancelled;
+
+  /// No description provided for @adminOrderDetailTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get adminOrderDetailTitle;
+
+  /// No description provided for @adminOrderNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This order was not found, or it is outside your scope.'**
+  String get adminOrderNotFound;
+
+  /// No description provided for @adminOrdersFieldStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Status'**
+  String get adminOrdersFieldStatus;
+
+  /// No description provided for @adminOrdersFieldPayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment'**
+  String get adminOrdersFieldPayment;
+
+  /// No description provided for @adminOrdersFieldTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Total'**
+  String get adminOrdersFieldTotal;
+
+  /// No description provided for @adminOrdersFieldAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Address'**
+  String get adminOrdersFieldAddress;
+
+  /// No description provided for @adminOrdersFieldCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Created'**
+  String get adminOrdersFieldCreated;
+
+  /// No description provided for @adminOrdersFieldRideStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery status'**
+  String get adminOrdersFieldRideStatus;
+
+  /// No description provided for @adminOrdersFieldCaptain.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain'**
+  String get adminOrdersFieldCaptain;
+
+  /// No description provided for @adminOrderOffersTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Offers sent to captains'**
+  String get adminOrderOffersTitle;
+
+  /// No description provided for @adminOrderOffersEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No offers were sent for this delivery.'**
+  String get adminOrderOffersEmpty;
+
+  /// No description provided for @adminOrderAuditTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Admin actions on this order'**
+  String get adminOrderAuditTitle;
+
+  /// No description provided for @adminOrderAuditEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No admin action recorded yet.'**
+  String get adminOrderAuditEmpty;
+
+  /// No description provided for @adminOrderForceCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Force-cancel this order'**
+  String get adminOrderForceCancel;
+
+  /// No description provided for @adminOrderReassign.
+  ///
+  /// In en, this message translates to:
+  /// **'Reassign the delivery'**
+  String get adminOrderReassign;
+
+  /// No description provided for @adminOrderReasonLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get adminOrderReasonLabel;
+
+  /// No description provided for @adminOrderReasonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Required: the customer and the audit trail will read this.'**
+  String get adminOrderReasonHint;
+
+  /// No description provided for @adminOrderDriverIdLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain id'**
+  String get adminOrderDriverIdLabel;
+
+  /// No description provided for @adminOrderCancelAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get adminOrderCancelAction;
+
+  /// No description provided for @adminOrderConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm'**
+  String get adminOrderConfirmAction;
+
+  /// No description provided for @adminOrderActionSucceeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Done.'**
+  String get adminOrderActionSucceeded;
+
+  /// No description provided for @adminOrderActionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not complete'**
+  String get adminOrderActionFailed;
+
+  /// No description provided for @adminOrderCodeMissingReason.
+  ///
+  /// In en, this message translates to:
+  /// **'A reason is required.'**
+  String get adminOrderCodeMissingReason;
+
+  /// No description provided for @adminOrderCodeForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'You do not hold the permission for this action, or the order is outside your region.'**
+  String get adminOrderCodeForbidden;
+
+  /// No description provided for @adminOrderCodeTerminalState.
+  ///
+  /// In en, this message translates to:
+  /// **'This order is already delivered or cancelled.'**
+  String get adminOrderCodeTerminalState;
+
+  /// No description provided for @adminOrderCodeRideTerminal.
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery is already completed or cancelled.'**
+  String get adminOrderCodeRideTerminal;
+
+  /// No description provided for @adminOrderCodeSameDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'That captain already has this delivery.'**
+  String get adminOrderCodeSameDriver;
+
+  /// No description provided for @adminOrderCodeNoLinkedDelivery.
+  ///
+  /// In en, this message translates to:
+  /// **'This order has no delivery to reassign.'**
+  String get adminOrderCodeNoLinkedDelivery;
+
+  /// No description provided for @adminOrderCodeDriverNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No captain with that id.'**
+  String get adminOrderCodeDriverNotFound;
+
+  /// Pager label: how many rows of the total are on screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing {shown} of {total}'**
+  String adminOrdersPageSummary(int shown, int total);
 }
 
 class _AppLocalizationsDelegate

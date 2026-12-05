@@ -7048,25 +7048,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'Deleting the merchant permanently removes all its products and reviews. Continue?';
 
+  @override
   String get demoShop => 'Demo shop';
 
+  @override
   String get markDemoShop => 'Mark as demo shop';
 
+  @override
   String get unmarkDemoShop => 'Unmark demo shop';
 
+  @override
   String get purgeDemoShop => 'Remove demo shop completely';
 
+  @override
   String get purgeDemoShopConfirm =>
       'This permanently deletes the shop and EVERYTHING under it: products, orders, rides, reviews, payouts and ledger rows. This cannot be undone. Type the shop name below to confirm.';
 
+  @override
   String get purgeDemoShopTypeName => 'Type the shop name';
 
+  @override
   String get demoShopPurged => 'Demo shop removed completely';
 
+  @override
   String get demoShopPurgeFailed => 'Could not remove the demo shop';
 
+  @override
   String get demoShopMarked => 'Marked as demo shop';
 
+  @override
   String get demoShopUnmarked => 'Demo mark removed';
 
   @override
@@ -8524,6 +8534,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get posErrInvalidQty => 'Invalid quantity for one of the items';
+
+  @override
+  String get posErrMerchantSuspended =>
+      'This shop is suspended — selling is stopped. Contact support.';
+
+  @override
+  String get posErrMerchantAccountSuspended =>
+      'The shop owner\'s account is suspended — selling is stopped. Contact support.';
+
+  @override
+  String get posErrLicenseRequired =>
+      'The cashier subscription is missing or expired — renew it to keep selling.';
+
+  @override
+  String get posCashReceived => 'Amount received (cash)';
+
+  @override
+  String get posChangeDue => 'Change due';
+
+  @override
+  String get posTenderedShort => 'The amount received is less than the total';
+
+  @override
+  String get posErrTenderedShort =>
+      'The amount received is less than the sale total';
+
+  @override
+  String get posTransferRef => 'Transfer reference';
+
+  @override
+  String get posErrTransferRef =>
+      'Enter the transfer reference (6 to 64 characters) so the transfer can be matched';
 
   @override
   String get posScanBarcode => 'Scan barcode';
@@ -12113,5 +12155,161 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acceptingDeliveries => 'You accept new deliveries';
 
   @override
-  String get notAcceptingDeliveries => "You don't accept new deliveries";
+  String get notAcceptingDeliveries => 'You don\'t accept new deliveries';
+
+  @override
+  String get adminOrdersTitle => 'Orders';
+
+  @override
+  String get adminOrdersRefresh => 'Refresh';
+
+  @override
+  String get adminOrdersSearchHint => 'Order id or delivery address';
+
+  @override
+  String get adminOrdersFilterAll => 'All';
+
+  @override
+  String get adminOrdersEmpty => 'No orders match these filters.';
+
+  @override
+  String get adminOrdersLoadFailed => 'Could not load orders.';
+
+  @override
+  String get adminOrdersRetry => 'Try again';
+
+  @override
+  String get adminOrdersDelivery => 'Delivery';
+
+  @override
+  String get adminOrdersAssigned => 'assigned';
+
+  @override
+  String get adminOrdersCurrency => 'EGP';
+
+  @override
+  String get adminOrdersPreviousPage => 'Previous page';
+
+  @override
+  String get adminOrdersNextPage => 'Next page';
+
+  @override
+  String get adminOrdersStatusPending => 'Pending';
+
+  @override
+  String get adminOrdersStatusConfirmed => 'Confirmed';
+
+  @override
+  String get adminOrdersStatusPreparing => 'Preparing';
+
+  @override
+  String get adminOrdersStatusReady => 'Ready';
+
+  @override
+  String get adminOrdersStatusDelivering => 'Delivering';
+
+  @override
+  String get adminOrdersStatusDelivered => 'Delivered';
+
+  @override
+  String get adminOrdersStatusCancelled => 'Cancelled';
+
+  @override
+  String get adminOrderDetailTitle => 'Order';
+
+  @override
+  String get adminOrderNotFound =>
+      'This order was not found, or it is outside your scope.';
+
+  @override
+  String get adminOrdersFieldStatus => 'Status';
+
+  @override
+  String get adminOrdersFieldPayment => 'Payment';
+
+  @override
+  String get adminOrdersFieldTotal => 'Total';
+
+  @override
+  String get adminOrdersFieldAddress => 'Address';
+
+  @override
+  String get adminOrdersFieldCreated => 'Created';
+
+  @override
+  String get adminOrdersFieldRideStatus => 'Delivery status';
+
+  @override
+  String get adminOrdersFieldCaptain => 'Captain';
+
+  @override
+  String get adminOrderOffersTitle => 'Offers sent to captains';
+
+  @override
+  String get adminOrderOffersEmpty => 'No offers were sent for this delivery.';
+
+  @override
+  String get adminOrderAuditTitle => 'Admin actions on this order';
+
+  @override
+  String get adminOrderAuditEmpty => 'No admin action recorded yet.';
+
+  @override
+  String get adminOrderForceCancel => 'Force-cancel this order';
+
+  @override
+  String get adminOrderReassign => 'Reassign the delivery';
+
+  @override
+  String get adminOrderReasonLabel => 'Reason';
+
+  @override
+  String get adminOrderReasonHint =>
+      'Required: the customer and the audit trail will read this.';
+
+  @override
+  String get adminOrderDriverIdLabel => 'Captain id';
+
+  @override
+  String get adminOrderCancelAction => 'Cancel';
+
+  @override
+  String get adminOrderConfirmAction => 'Confirm';
+
+  @override
+  String get adminOrderActionSucceeded => 'Done.';
+
+  @override
+  String get adminOrderActionFailed => 'Could not complete';
+
+  @override
+  String get adminOrderCodeMissingReason => 'A reason is required.';
+
+  @override
+  String get adminOrderCodeForbidden =>
+      'You do not hold the permission for this action, or the order is outside your region.';
+
+  @override
+  String get adminOrderCodeTerminalState =>
+      'This order is already delivered or cancelled.';
+
+  @override
+  String get adminOrderCodeRideTerminal =>
+      'The delivery is already completed or cancelled.';
+
+  @override
+  String get adminOrderCodeSameDriver =>
+      'That captain already has this delivery.';
+
+  @override
+  String get adminOrderCodeNoLinkedDelivery =>
+      'This order has no delivery to reassign.';
+
+  @override
+  String get adminOrderCodeDriverNotFound => 'No captain with that id.';
+
+  @override
+  String adminOrdersPageSummary(int shown, int total) {
+    return 'Showing $shown of $total';
+  }
 }

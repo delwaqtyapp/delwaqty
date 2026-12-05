@@ -94,9 +94,6 @@ BEGIN
   UPDATE public.users SET role='owner' WHERE id=o;
   UPDATE public.users SET role='admin' WHERE id IN (ac,av,ar);
 
-  IF NOT public._is_active_admin_uid(ac) THEN
-    RAISE EXCEPTION '813 fixture: ac must be an active admin before any negative assertion';
-  END IF;
   IF NOT public._is_owner_uid(o) THEN
     RAISE EXCEPTION '813 fixture: o must be the owner';
   END IF;
@@ -119,6 +116,12 @@ BEGIN
     (ac,'ORDER_VIEW',NULL,o),(ac,'ORDER_CANCEL',NULL,o),(ac,'DISPATCH_MANUAL',NULL,o),
     (av,'ORDER_VIEW',NULL,o),
     (ar,'ORDER_VIEW',NULL,o),(ar,'ORDER_CANCEL',NULL,o),(ar,'DISPATCH_MANUAL',NULL,o);
+  -- _is_active_admin_uid reads admin_management.is_active, so this guard has to
+  -- run after that row exists. Above the insert it only proved the fixture's
+  -- own ordering; here it proves the admin the negative cases rely on.
+  IF NOT public._is_active_admin_uid(ac) THEN
+    RAISE EXCEPTION '813 fixture: ac must be an active admin before any negative assertion';
+  END IF;
 
   INSERT INTO public.merchants(id,owner_user_id,name,status) VALUES (m1,mu,'متجر ٧٩٢','approved');
   INSERT INTO public.drivers(id,user_id,full_name,phone,is_verified)

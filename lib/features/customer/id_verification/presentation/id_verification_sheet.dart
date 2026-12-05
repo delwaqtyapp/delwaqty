@@ -459,7 +459,9 @@ class IdVerificationStatusTile extends ConsumerWidget {
       ),
       trailing: tappable
           ? Icon(
-              Icons.chevron_right_rounded,
+              Directionality.of(context) == TextDirection.rtl
+                  ? Icons.chevron_left_rounded
+                  : Icons.chevron_right_rounded,
               size: 20,
               color: cs.onSurfaceVariant.withValues(alpha: 0.7),
             )

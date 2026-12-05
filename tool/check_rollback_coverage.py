@@ -82,7 +82,11 @@ def strip_comments(sql: str) -> str:
                 out.append(sql[i:])
                 i = n
             else:
-                out.append(sql[i:j + len(tag)])
+                # The body is kept, but its comments are stripped first: a
+                # function name that appears only in a -- comment inside a DO
+                # block is not coverage. Without this, a rollback whose whole
+                # body is a commented-out name passed the gate.
+                out.append(tag + strip_comments(sql[i + len(tag):j]) + tag)
                 i = j + len(tag)
         else:
             out.append(sql[i])

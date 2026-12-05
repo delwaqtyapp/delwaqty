@@ -45,6 +45,7 @@ namespace Delwaqty.Pos.Wpf
         internal AccountContext Accounts;
         private readonly HashSet<string> _loggedFailures = new HashSet<string>();
         private readonly string _dataDir;   // the merchant+flavor scope dir (#116)
+        private Delwaqty.Pos.Core.Drawer.DrawerSettings _drawer;   // cash drawer, off unless the shop asks
 
         private readonly HttpClientFactory _http = new HttpClientFactory();
         private readonly Delwaqty.Pos.Core.Ota.OtaUpdateService _ota;
@@ -86,6 +87,7 @@ namespace Delwaqty.Pos.Wpf
             _activation = activation;
             _dataDir = activation.CurrentScopeDir;
             _state = state;
+            _drawer = Delwaqty.Pos.Core.Drawer.DrawerSettings.Load(_dataDir);
 
             _sync = new SyncClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, _http.Client);
             _ota = new Delwaqty.Pos.Core.Ota.OtaUpdateService(_http.Client);
@@ -110,6 +112,7 @@ namespace Delwaqty.Pos.Wpf
             UpdateLicenseBadge();
             DeviceText.Text = "الجهاز: " + state.DeviceId + "  |  الإصدار " + PosConfig.AppVersion +
                 "  |  نسخة " + PosConfig.BuildFlavor;
+            LoadDrawerSettingsIntoUi();
 
 #if !SCREENSHOT_TOUR
             // Tour build: no periodic sync - SyncNow is the only path that
@@ -515,6 +518,10 @@ namespace Delwaqty.Pos.Wpf
                 Delwaqty.Pos.Core.Sales.ReceiptProfile.Load(dataDir)?.LogoMode,
                 System.IO.File.Exists(logoFile));
             new ReceiptWindow(receipt, phone, logoFile, header) { Owner = this }.ShowDialog();
+            // The drawer opens once the sale is on the books, AFTER the receipt: the
+            // paper is what the customer is waiting for, and the pulse blocks in the
+            // spooler. A failure only warns; it never blocks anything.
+            PulseDrawerAfterSale();
         }
 
         /// <summary>The app owns the staff switch; the sale path reads it for the paper.</summary>
@@ -1098,7 +1105,14 @@ namespace Delwaqty.Pos.Wpf
                 }
 
                 var pull = await _sync.Pull(_state.MerchantId, null);
-                var summary = PullApplier.Apply(pull, _products);
+                // 858: the till pulls without a cursor, so this is a full pull. This line is
+                // reached only after the RPC returned (an error or timeout throws above).
+                var summary = PullApplier.Apply(pull, _products, true);
+                if (summary.Removed.Count > 0)
+                    SyncFailureReport.AppendNote(_dataDir, "removed " + summary.Removed.Count +
+                        " not sold anymore: " + string.Join("; ", summary.Removed), DateTimeOffset.UtcNow);
+                if (summary.Warning != null)
+                    SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
                 _customers = summary.CustomerList;
                 CustomersGrid.ItemsSource = _customers;
                 if (summary.OpenShiftId != null && _currentShiftId == null)
@@ -1111,6 +1125,7 @@ namespace Delwaqty.Pos.Wpf
                 }
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
+                    (summary.Warning != null ? "\n⚠ " + summary.Warning : "") +
                     (flush.Failures.Count > 0 ? "\nعمليات فشلت: " + flush.Failures.Count + "\n" +
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
                     (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "") +
@@ -1214,6 +1229,127 @@ namespace Delwaqty.Pos.Wpf
         {
             var id = string.IsNullOrEmpty(m.Value) ? m.Key : m.Value;
             return id.Substring(0, Math.Min(8, id.Length));
+        }
+
+        // ==================== CASH DRAWER ====================
+
+        // The drawer hangs off the receipt printer's RJ11 port. It is OFF unless the
+        // shop switches it on and names its printer: a till that opens the drawer by
+        // itself in a shop that never asked for it is worse than one that never does.
+        // A failure is a yellow line, never a dialog: the sale is already recorded and
+        // nothing at the till may wait on the drawer.
+        // Runs AFTER the receipt has been shown, and off the dispatcher: the spooler
+        // calls block, and a print queue that hangs must never hold the till or delay
+        // the paper the customer is waiting for.
+        private async void PulseDrawerAfterSale()
+        {
+            var settings = _drawer;
+            if (settings == null || !settings.Enabled) return;
+            string error;
+            try
+            {
+                error = await System.Threading.Tasks.Task.Run(() => Drawer.TryPulse(settings));
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+            // Every enabled attempt is in the log, success included: the drawer is
+            // cash access, and a shop asking "did it open?" deserves a record.
+            Delwaqty.Pos.Core.Drawer.DrawerLog.Append(_dataDir, DateTimeOffset.Now, "sale", null, error);
+            if (error == null) HideDrawerWarning();
+            else ShowDrawerWarning(error);
+        }
+
+        private void ShowDrawerWarning(string text)
+        {
+            DrawerWarningText.Text = text;
+            DrawerWarningBar.Visibility = Visibility.Visible;
+        }
+
+        private void HideDrawerWarning()
+        {
+            DrawerWarningBar.Visibility = Visibility.Collapsed;
+        }
+
+        // STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and
+        // the device-registered sale path are not shipped). Every drawer action here -
+        // the settings, the manual open - therefore runs under the owner session and is
+        // owner-only by construction, not by a check. That is a gap, not a permissions
+        // design: before staff can sign in at the till, a can_open_drawer permission must
+        // exist end to end (staff row, device, permission flag) and gate both the manual
+        // open and the automatic kick. Do NOT "fix" this by opening it to a staff role.
+        /// <summary>
+        /// A manual open with no sale behind it. Cash-drawer access without a sale is
+        /// exactly what a shop needs a trace of, so a reason is required and the line
+        /// is written before the pulse is sent.
+        /// </summary>
+        private void OpenDrawerNoSale_Click(object sender, RoutedEventArgs e)
+        {
+            if (_drawer == null || !_drawer.Enabled)
+            {
+                StatusText.Text = "فتح الدرج من الشاشة غير مفعّل. فعّله من إعدادات الدرج في تبويب المزامنة والإعدادات.";
+                return;
+            }
+            var reason = InputDialog.Ask(this, "فتح الدرج بدون بيع", "سبب فتح الدرج (مطلوب):", "");
+            if (reason == null) return;
+            reason = reason.Trim();
+            if (reason.Length == 0)
+            {
+                StatusText.Text = "لم يُفتح الدرج: لازم تكتب سبب الفتح.";
+                return;
+            }
+            // The reason goes down BEFORE the pulse: if the send blocks or the process
+            // dies, the record that the drawer was opened by hand still exists.
+            Delwaqty.Pos.Core.Drawer.DrawerLog.Append(_dataDir, DateTimeOffset.Now, "no_sale", reason, null);
+            var error = Drawer.TryPulse(_drawer);
+            if (error != null)
+                Delwaqty.Pos.Core.Drawer.DrawerLog.Append(_dataDir, DateTimeOffset.Now, "no_sale", reason, error);
+            if (error != null) { ShowDrawerWarning(error); return; }
+            HideDrawerWarning();
+            StatusText.Text = "فُتح الدرج بدون بيع — السبب: " + reason;
+        }
+
+        private void LoadDrawerSettingsIntoUi()
+        {
+            if (_drawer == null) return;
+            DrawerEnabledCheck.IsChecked = _drawer.Enabled;
+            DrawerPrinterBox.Text = _drawer.PrinterName ?? "";
+            DrawerPinCombo.SelectedIndex = _drawer.Pin == Delwaqty.Pos.Core.Drawer.DrawerPulse.Pin5 ? 1 : 0;
+            DrawerStatusText.Text = _drawer.Ready
+                ? "الدرج مفعّل على: " + _drawer.PrinterName + " (" + Delwaqty.Pos.Core.Drawer.DrawerPulse.Describe(_drawer.Pin) + ")"
+                : "الدرج متوقف.";
+        }
+
+        private void SaveDrawer_Click(object sender, RoutedEventArgs e)
+        {
+            var name = (DrawerPrinterBox.Text ?? "").Trim();
+            var enabled = DrawerEnabledCheck.IsChecked == true;
+            if (enabled && name.Length == 0)
+            {
+                DrawerStatusText.Text = "اكتب اسم الطابعة الأول: الدرج بيتوصل على كابل طابعة الإيصالات.";
+                return;
+            }
+            var s = new Delwaqty.Pos.Core.Drawer.DrawerSettings
+            {
+                Enabled = enabled,
+                PrinterName = name,
+                Pin = DrawerPinCombo.SelectedIndex == 1
+                    ? Delwaqty.Pos.Core.Drawer.DrawerPulse.Pin5
+                    : Delwaqty.Pos.Core.Drawer.DrawerPulse.Pin2,
+            };
+            try
+            {
+                s.Save(_dataDir);
+                _drawer = s;
+                LoadDrawerSettingsIntoUi();
+                if (!enabled) HideDrawerWarning();
+                StatusText.Text = enabled ? "حُفظ إعداد الدرج: يفتح مع كل بيع." : "حُفظ إعداد الدرج: متوقف.";
+            }
+            catch (Exception ex)
+            {
+                DrawerStatusText.Text = "تعذر حفظ الإعداد: " + ex.Message;
+            }
         }
 
         private void UpdateSyncBadge()

@@ -30,10 +30,29 @@ namespace Delwaqty.Pos.Core.Sync
             public int Customers;
             public string OpenShiftId;
             public string ServerTime;
+            /// <summary>"id name" of each cached product a full pull removed (858).</summary>
+            public readonly List<string> Removed = new List<string>();
+            /// <summary>Arabic warning when a full pull came back empty and nothing was removed (858).</summary>
+            public string Warning;
             public readonly List<PosCustomer> CustomerList = new List<PosCustomer>();
         }
 
         public static Summary Apply(string pullJson, RetailCatalogCache cache)
+        {
+            return Apply(pullJson, cache, false);
+        }
+
+        /// <summary>
+        /// fullPull = the request carried no cursor, so the server's product list IS the
+        /// shop's sellable catalogue (858: the server leaves out unavailable products). Only
+        /// then are cached server products missing from it removed, and only when the
+        /// response says ok:true and carries a products array. An empty list over a
+        /// non-empty cache removes nothing and raises Warning: a shop with a genuinely empty
+        /// catalogue and a pull that broke must not look the same. Ids starting "local-"
+        /// (offline-created, not yet uploaded) are never removed. Callers must not call
+        /// this at all on an error, a timeout or a retry after a failure.
+        /// </summary>
+        public static Summary Apply(string pullJson, RetailCatalogCache cache, bool fullPull)
         {
             var summary = new Summary();
             using (var doc = JsonDocument.Parse(pullJson))
@@ -42,11 +61,16 @@ namespace Delwaqty.Pos.Core.Sync
                 if (root.TryGetProperty("server_time", out var st) && st.ValueKind == JsonValueKind.String)
                     summary.ServerTime = st.GetString();
 
+                var okFlag = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
+                var returned = new HashSet<string>();
+                var sawProducts = false;
                 if (root.TryGetProperty("products", out var products) &&
                     products.ValueKind == JsonValueKind.Array)
                 {
+                    sawProducts = true;
                     foreach (var el in products.EnumerateArray())
                     {
+                        returned.Add(Str(el, "id") ?? "");
                         cache.Upsert(new RetailProduct
                         {
                             Id = Str(el, "id"),
@@ -58,6 +82,26 @@ namespace Delwaqty.Pos.Core.Sync
                             UpdatedAt = Str(el, "updated_at"),
                         });
                         summary.Products++;
+                    }
+                }
+
+                if (fullPull && okFlag && sawProducts)
+                {
+                    var cached = cache.All();
+                    if (summary.Products == 0)
+                    {
+                        if (cached.Count > 0)
+                            summary.Warning = "وصلت قائمة الأصناف فارغة من الخادم فلم يُحذف أي صنف من هذا الجهاز. تأكد من الاتصال أو من حساب المتجر.";
+                    }
+                    else
+                    {
+                        foreach (var c in cached)
+                        {
+                            if (string.IsNullOrEmpty(c.Id) || c.Id.StartsWith("local-", StringComparison.Ordinal)) continue;
+                            if (returned.Contains(c.Id)) continue;
+                            cache.Delete(c.Id);
+                            summary.Removed.Add(c.Id + " " + (c.NameAr ?? c.Name ?? ""));
+                        }
                     }
                 }
 

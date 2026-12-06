@@ -120,6 +120,21 @@ A rollback restores first and drops last. A file that drops a function and then 
 
 One ordering is the exception, and only when a function's return type changes. `CREATE OR REPLACE` cannot change a return type, so the only way back is `DROP FUNCTION` and then `CREATE FUNCTION`, and that pair drops first. It is allowed to, on one condition: the `DROP` and the `CREATE` go inside the same `DO` block, as two `EXECUTE`s, so the pair is one step and a `CREATE` that fails puts the old function back. A `DROP` at the top of the file with the `CREATE` below it is not that exception - under plain psql the `DROP` commits on its own, and a failed `CREATE` leaves the function gone with nothing to restore it. `supabase/rollback/659_get_merchant_deliveries_safe_columns_rollback.sql` is the worked example: 659 changed the return type from `record` to `SETOF rides`, so its rollback drops and recreates inside one block. Its postcheck proves the pre-state came back, not that some desired end state is present: those are different claims, and only the first says the rollback worked. If a rollback cannot be made safe from its own file - because a later migration's patch has to be undone before it can run - it refuses loudly and names the file that has to run first, rather than half-succeeding.
 
+## Reading a CI job log or golden-failures artifact
+
+CI-log access is per-agent: the credential lives with the agent / CI team
+— neither Abqar nor the keeper has one. Anything needing a CI log is the
+agent's job to go fetch, and they deliver the READING (the findings), not
+a link Abqar cannot open. The job-log and artifact endpoints return a 302
+to a pre-signed URL, and the `gh.py` helper refuses redirects by design —
+so request with the credential, capture the 302 `Location` header (do not
+follow it), then download from the signed URL with plain `urllib` (no auth).
+
+- Job log: `GET /repos/delwaqtyapp/delwaqty/actions/jobs/{job_id}/logs`
+- Artifact zip: `GET /repos/delwaqtyapp/delwaqty/actions/artifacts/{artifact_id}/zip`
+- Helper: `~/workspace/gh_download.py <api-path> <out-path>` (uses
+  `add_surrogate_to_request` from the custom-connector-setup bin).
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules

@@ -459,6 +459,10 @@ class IdVerificationStatusTile extends ConsumerWidget {
       ),
       trailing: tappable
           ? Icon(
+              // chevron_right mirrors in RTL (matchTextDirection), so
+              // one icon points forward in both directions. Picking
+              // chevron_left in RTL would render pointing right:
+              // backwards.
               Icons.chevron_right_rounded,
               size: 20,
               color: cs.onSurfaceVariant.withValues(alpha: 0.7),

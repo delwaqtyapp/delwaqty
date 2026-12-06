@@ -1038,11 +1038,27 @@ ALTER TABLE public.pos_debt_ledger
 
 -- The same three methods the till accepts (693), so a debt cannot be paid by a method
 -- that a sale could not be made with. VALIDATE is safe: every existing row is NULL.
-ALTER TABLE public.pos_debt_ledger
-  DROP CONSTRAINT IF EXISTS pos_debt_ledger_method_check;
-ALTER TABLE public.pos_debt_ledger
-  ADD CONSTRAINT pos_debt_ledger_method_check
-  CHECK (method IS NULL OR method = ANY (ARRAY['cash'::text, 'instapay'::text, 'vodafone_cash'::text]));
+--
+-- Added only when it is not already exactly this constraint. An unconditional DROP + ADD
+-- takes ACCESS EXCLUSIVE on pos_debt_ledger and revalidates the whole ledger on every
+-- apply, even when the constraint is already right, and this table only grows: that is a
+-- lock taken for nothing, on production, during an apply. 980 adds the same constraint in
+-- the same shape, so whichever of the two applies second finds it and skips - which is what
+-- keeps them order independent rather than one depending on the other having run.
+DO $method_check$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.pos_debt_ledger'::regclass
+       AND conname = 'pos_debt_ledger_method_check'
+       AND convalidated
+       AND pg_get_constraintdef(oid) LIKE '%vodafone_cash%') THEN
+    ALTER TABLE public.pos_debt_ledger DROP CONSTRAINT IF EXISTS pos_debt_ledger_method_check;
+    ALTER TABLE public.pos_debt_ledger
+      ADD CONSTRAINT pos_debt_ledger_method_check
+      CHECK (method IS NULL OR method = ANY (ARRAY['cash'::text, 'instapay'::text, 'vodafone_cash'::text]));
+  END IF;
+END $method_check$;
 
 -- 471 pinned this table's access surface, and that pin hashes COLUMN privileges: a new
 -- column is a new line in the hash, so the pin drifts unless it is taken again. Re-pin

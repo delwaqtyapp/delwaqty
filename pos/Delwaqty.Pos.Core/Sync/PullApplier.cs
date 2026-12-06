@@ -102,6 +102,16 @@ namespace Delwaqty.Pos.Core.Sync
                     {
                         var goneId = Str(el, "id");
                         if (string.IsNullOrEmpty(goneId)) continue;
+                        // A product restored under the same id arrives in BOTH lists: live
+                        // in products, and its old tombstone here. Within one response the
+                        // live row is the newer fact for that key: both lists are cut by the
+                        // same boundary, and the products list is the table's current state,
+                        // so a row that is live now cannot also be deleted now - a tombstone
+                        // for a live id is an older delete that a later insert superseded.
+                        // It also has to win here rather than by ordering the two loops: the
+                        // tombstone is behind the cursor after this response, so nothing
+                        // would ever put the product back.
+                        if (returned.Contains(goneId)) continue;
                         cache.Delete(goneId);
                         summary.Tombstoned.Add(goneId);
                     }

@@ -67,6 +67,13 @@ concurrency:
 jobs:
   sweep:
     name: Open pull requests that are not based on master
+    # Master's copy only. A manual dispatch from a branch would run that branch's
+    # version of this script with issues: write and checks: write against the
+    # repository-wide tracker and against every open pull request - a dispatch
+    # would then be a way to make a branch's policy write the records master's
+    # policy is judged by. Scheduled runs are on the default branch and pass this
+    # too.
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

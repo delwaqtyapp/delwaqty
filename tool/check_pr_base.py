@@ -180,18 +180,30 @@ def _workflow_jobs(text):
     return [(job_id, name) for job_id, name in jobs]
 
 
+def _glob(pattern, branch):
+    rx = "^" + re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]") + "$"
+    return re.match(rx, branch) is not None
+
+
 def _branch_matches(patterns, branch):
-    """Does a trigger's branches: filter let this branch through? No filter means yes."""
+    """Does a trigger's branches: filter let this branch through? No filter means yes.
+
+    GitHub evaluates the list in order and the last matching pattern decides, so a
+    later positive pattern re-includes a branch an earlier `!` excluded. Stopping at
+    the first `!` would call a branch excluded that GitHub would run on, and the
+    sweep would then publish a verdict for a pull request the guard had judged.
+    """
     if not patterns:
         return True
-
-    def hit(pattern):
-        rx = "^" + re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]") + "$"
-        return re.match(rx, branch) is not None
-
-    if any(hit(p[1:]) for p in patterns if p.startswith("!")):
-        return False
-    return any(hit(p) for p in patterns if not p.startswith("!"))
+    decided = None
+    for pattern in patterns:
+        negated = pattern.startswith("!")
+        if _glob(pattern[1:] if negated else pattern, branch):
+            decided = not negated
+    if any(not pattern.startswith("!") for pattern in patterns):
+        return decided is True
+    # Only negations: everything is included except what they name.
+    return decided is not False
 
 
 def base_guard_status(repo, base):
@@ -238,6 +250,7 @@ def base_guard_status(repo, base):
     if trigger is None:
         return False, f"the copy on `{base}` does not start on `pull_request_target`"
     branches, collecting = [], False
+    ignored, collecting_ignore = [], False
 
     def unquote(value):
         value = value.strip()
@@ -246,22 +259,28 @@ def base_guard_status(repo, base):
         return value
 
     for indent, content in trigger:
-        inline = re.match(r"^branches:\s*\[(.*)\]\s*$", content)
+        inline = re.match(r"^branches(-ignore)?:\s*\[(.*)\]\s*$", content)
         if inline:
-            branches += [unquote(part) for part in inline.group(1).split(",") if part.strip()]
+            target = ignored if inline.group(1) else branches
+            target += [unquote(part) for part in inline.group(2).split(",") if part.strip()]
+            continue
+        if re.match(r"^branches-ignore:\s*$", content):
+            collecting, collecting_ignore = False, True
             continue
         if re.match(r"^branches:\s*$", content):
-            collecting = True
+            collecting, collecting_ignore = True, False
             continue
-        if collecting:
+        if collecting or collecting_ignore:
             m = re.match(r"^-\s*(.+)$", content)
             if m:
-                branches.append(unquote(m.group(1)))
+                (ignored if collecting_ignore else branches).append(unquote(m.group(1)))
                 continue
-            collecting = False
+            collecting = collecting_ignore = False
     if branches and not _branch_matches(branches, base):
         return False, (f"the copy on `{base}` starts only on {branches}, which does not include "
                        f"`{base}`")
+    if ignored and any(_glob(pattern, base) for pattern in ignored):
+        return False, f"the copy on `{base}` ignores `{base}`, so it never starts for it"
     names = _workflow_jobs(text)
     if not any(name == GUARD_CHECK or (name is None and job_id == GUARD_CHECK)
                for job_id, name in names):
@@ -298,8 +317,22 @@ def parse_verdict_key(external_id):
 
 
 def _check_runs(repo, sha):
-    data = api_maybe(f"/repos/{repo}/commits/{sha}/check-runs?check_name={quote(GUARD_CHECK)}&per_page=100")
-    return (data or {}).get("check_runs") or []
+    """Every check run named for the guard on this commit, not only the newest.
+
+    `filter=latest`, which is the API's default, returns one run per check name.
+    This sweep publishes every verdict under the same name and tells them apart by
+    external_id, so the default hides the older ones: a verdict that should have
+    been withdrawn is never seen, and a sibling run can hide the current one.
+    """
+    runs, page = [], 1
+    while True:
+        data = api_maybe(f"/repos/{repo}/commits/{sha}/check-runs"
+                         f"?check_name={quote(GUARD_CHECK)}&filter=all&per_page=100&page={page}")
+        batch = (data or {}).get("check_runs") or []
+        runs += batch
+        if len(batch) < 100:
+            return runs
+        page += 1
 
 
 def our_verdicts(repo, sha):
@@ -308,16 +341,44 @@ def our_verdicts(repo, sha):
             if parse_verdict_key(run.get("external_id")) is not None]
 
 
-def guard_reported(repo, sha):
-    """Has the guard itself produced a verdict on this head?
+def _run_belongs_to(repo, run, number):
+    """Did this check run come from a workflow run on this pull request?
+
+    A check run belongs to a commit, and two pull requests can share a commit while
+    targeting different bases. Without this, the guard run that judged the other
+    pull request would be read as having judged this one, and this one's fallback
+    would be withdrawn while nothing had checked it.
+    """
+    match = re.search(r"/actions/runs/(\d+)", str(run.get("details_url") or ""))
+    if not match:
+        return False
+    data = api_maybe(f"/repos/{repo}/actions/runs/{match.group(1)}")
+    if not data:
+        return False
+    return any(pr.get("number") == number for pr in (data.get("pull_requests") or []))
+
+
+def guard_reported(repo, sha, number):
+    """Has the guard itself judged this pull request on this head?
 
     Presence of a workflow file is not a report, and neither is the text of one.
-    This asks for a check run the guard produced, which is the only thing that
-    says the policy ran.
+    This asks for a check run the guard produced *for this pull request* - and when
+    it cannot establish that, it answers no, because the cost of being wrong that
+    way is a warning that stays too long, and the cost of the other is a pull
+    request with no warning at all.
     """
-    return any(parse_verdict_key(run.get("external_id")) is None
-               and run.get("conclusion") in ("success", "failure")
-               for run in _check_runs(repo, sha))
+    for run in _check_runs(repo, sha):
+        if parse_verdict_key(run.get("external_id")) is not None:
+            continue
+        if run.get("conclusion") not in ("success", "failure"):
+            continue
+        try:
+            if _run_belongs_to(repo, run, number):
+                return True
+        except Exception as err:  # noqa: BLE001 - unattributable is not judged
+            print(f"could not attribute a guard run on {sha[:9]} to #{number}: "
+                  f"{type(err).__name__}: {err}")
+    return False
 
 
 def retract(repo, run, reason):
@@ -374,7 +435,7 @@ def mark_unjudged(repo, rows):
         try:
             runs, why = base_guard_status(repo, base)
             existing = our_verdicts(repo, sha)
-            judged = guard_reported(repo, sha) if runs else False
+            judged = guard_reported(repo, sha, number) if runs else False
         except Exception as err:  # noqa: BLE001 - a lookup that failed is not an answer
             print(f"FAIL: could not read the guard state for #{number} on {base}: "
                   f"{type(err).__name__}: {err}")
@@ -425,16 +486,57 @@ def mark_unjudged(repo, rows):
                 # away the only warning this pull request has.
                 continue
 
-        # 2. Withdraw only what no longer describes this pull request.
+        # 2. Withdraw only what no longer describes this pull request - and re-read
+        # the pull request first, because it can be retargeted back to an earlier
+        # base while this run is working, and then the verdict withdrawn here would
+        # be the one that describes it again.
         for run in others:
-            reason = ("it was issued for a different pull request, base or head than this one "
-                      "has now")
+            parsed = parse_verdict_key(run.get("external_id"))
+            try:
+                now = api(f"/repos/{repo}/pulls/{number}")
+                if (now.get("state") == "open" and now["base"]["ref"] == parsed[1]
+                        and now["head"]["sha"] == parsed[2]):
+                    print(f"#{number} is back on {parsed[1]} at {parsed[2][:9]}; leaving that "
+                          f"verdict in place, it describes the pull request again")
+                    continue
+            except Exception as err:  # noqa: BLE001 - cannot confirm, so leave it alone
+                print(f"FAIL: could not re-read #{number} before withdrawing: "
+                      f"{type(err).__name__}: {err}")
+                failed += 1
+                continue
+            reason = ("it was issued for a base or head this pull request no longer has")
             try:
                 retract(repo, run, reason)
                 withdrawn += 1
             except Exception as err:  # noqa: BLE001 - one row must not strand the rest
                 print(f"FAIL: could not withdraw {run.get('external_id')}: "
                       f"{type(err).__name__}: {err}")
+                failed += 1
+
+        # 3. A verdict left on a head this pull request has moved off. The check run
+        # lives on the commit, so it stays visible there and on any other pull
+        # request that shares that commit, which is a warning nobody owns.
+        try:
+            earlier = api_maybe(f"/repos/{repo}/pulls/{number}/commits?per_page=5") or []
+        except Exception as err:  # noqa: BLE001
+            print(f"FAIL: could not list the commits of #{number}: {type(err).__name__}: {err}")
+            earlier = []
+        for commit in earlier:
+            if not isinstance(commit, dict):
+                continue
+            old_sha = commit.get("sha")
+            if not old_sha or old_sha == sha:
+                continue
+            try:
+                for run in our_verdicts(repo, old_sha):
+                    parsed = parse_verdict_key(run.get("external_id"))
+                    if parsed and parsed[0] == number and run.get("conclusion") == "failure":
+                        retract(repo, run, "this pull request's head has moved on, so the "
+                                           "verdict belongs to a commit it no longer has")
+                        withdrawn += 1
+            except Exception as err:  # noqa: BLE001
+                print(f"FAIL: could not reconcile the previous head {old_sha[:9]} of "
+                      f"#{number}: {type(err).__name__}: {err}")
                 failed += 1
         if runs and judged:
             for run in current:
@@ -508,7 +610,14 @@ def sweep_rows(repo, dead_only=False, include_master=False):
             base = pr["base"]["ref"]
             if base == MASTER and not include_master:
                 continue
-            state, detail = classify(prs_for_head(repo, base))
+            if base == MASTER:
+                # A master row is only here for the verdict pass, which re-reads the
+                # pull request and never uses this classification. Classifying it
+                # would ask the API about the branch every commit has as its head,
+                # and a failure there would end the sweep before it wrote anything.
+                state, detail = "master", f"the base is {MASTER}"
+            else:
+                state, detail = classify(prs_for_head(repo, base))
             if dead_only and state not in DEAD:
                 continue
             rows.append(
@@ -958,9 +1067,15 @@ def self_test():
             self.post_error = post_error
             self.patch_error = patch_error
             self.guard_run = guard_run
+            self.commits = []
+            self.run_prs = [71]
 
         def __call__(self, path, method="GET", payload=None):
             self.calls.append((method, path, payload))
+            if re.search(r"/pulls/\d+/commits", path):
+                return self.commits
+            if "/actions/runs/" in path:
+                return {"pull_requests": [{"number": n} for n in self.run_prs]}
             if "/pulls/" in path:
                 return self.pr
             if "/contents/" in path:
@@ -970,7 +1085,8 @@ def self_test():
             if "/check-runs" in path and method == "GET":
                 runs = list(self.runs)
                 if self.guard_run:
-                    runs.append({"id": 77, "external_id": None, "conclusion": self.guard_run})
+                    runs.append({"id": 77, "external_id": None, "conclusion": self.guard_run,
+                                 "details_url": "https://github.com/o/r/actions/runs/4242/job/9"})
                 return {"check_runs": runs}
             if path.endswith("/check-runs") and method == "POST":
                 if self.post_error:
@@ -1036,11 +1152,11 @@ def self_test():
             fake = Fake(contents=guard_with(text))
             published, withdrawn, failed = run(fake)
             verdict_cases += 1
-            if not fake.posts() and not published:
+            if not fake.posts() and not published and failed == 0:
                 print(f"  self-test ok: {name} is read as the guard running")
             else:
                 failures += 1
-                print(f"  SELF-TEST FAIL {name}: {fake.calls}")
+                print(f"  SELF-TEST FAIL {name} (failed={failed}): {fake.calls}")
 
         # The published verdict: its name, its head, and a key carrying all three parts.
         fake = Fake()
@@ -1140,12 +1256,6 @@ def self_test():
                 "title": "t", "detail": "d", "url": "u"}]
 
         class TwoRows(Fake):
-            def __call__(self, path, method="GET", payload=None):
-                if "/pulls/72" in path:
-                    self.calls.append((method, path, payload))
-                    return {"state": "open", "base": {"ref": "w2-other"}, "head": {"sha": "b" * 40}}
-                return super().__call__(path, method, payload)
-
             def __init__(self, **kw):
                 super().__init__(**kw)
                 self.runs = [{"id": 9, "external_id": verdict_key(71, "w0-older", "a" * 40),
@@ -1198,6 +1308,80 @@ def self_test():
             print(f"  SELF-TEST FAIL: {fake.calls}")
     finally:
         globals()["api"] = saved_api
+
+        # A guard run produced for another pull request does not judge this one.
+        shared_head = Fake(contents={"content": encoded},
+                           runs=current_key, guard_run="success")
+        shared_head.run_prs = [72]
+        published, withdrawn, failed = run(shared_head)
+        verdict_cases += 1
+        if not shared_head.patches():
+            print("  self-test ok: a guard run for another pull request on the same head "
+                  "does not clear this one's verdict")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: withdrew on another PR's guard run: {shared_head.calls}")
+
+        # branches-ignore: a base the workflow ignores gets no run, so it needs a verdict.
+        fake = Fake(contents=guard_with(
+            "on:\n  pull_request_target:\n    branches-ignore: [w1-old]\n"
+            "jobs:\n  base:\n    name: PR base branch\n"))
+        published, withdrawn, failed = run(fake)
+        verdict_cases += 1
+        if len(fake.posts()) == 1:
+            print("  self-test ok: a base matched by branches-ignore gets a verdict")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: branches-ignore was {fake.calls}")
+
+        # Ordered branch filters: the last match decides, so a later positive
+        # pattern re-includes a branch an earlier negation excluded.
+        ordered = guard_with(
+            "on:\n  pull_request_target:\n"
+            "    branches: [release/**, '!release/private/**', release/private/hotfix]\n"
+            "jobs:\n  base:\n    name: PR base branch\n")
+        fake = Fake(contents=ordered,
+                    pr={"state": "open", "base": {"ref": "release/private/hotfix"},
+                        "head": {"sha": "a" * 40}})
+        published, withdrawn, failed = run(fake, [dict(target[0], base="release/private/hotfix")])
+        verdict_cases += 1
+        if not fake.posts():
+            print("  self-test ok: a later positive branch pattern re-includes the base")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: ordered filters were {fake.calls}")
+
+        # A verdict left on a head the pull request has moved off is withdrawn.
+        old_head_verdict = [{"id": 55, "external_id": verdict_key(71, "w1-old", "b" * 40),
+                             "conclusion": "failure"}]
+
+        class OldHead(Fake):
+            def __call__(self, path, method="GET", payload=None):
+                if "/commits/" + "b" * 40 + "/check-runs" in path:
+                    self.calls.append((method, path, payload))
+                    return {"check_runs": old_head_verdict}
+                return super().__call__(path, method, payload)
+
+        fake = OldHead()
+        fake.commits = [{"sha": "b" * 40}]
+        published, withdrawn, failed = run(fake)
+        verdict_cases += 1
+        if withdrawn >= 1 and any(c[1].endswith("/check-runs/55") for c in fake.patches()):
+            print("  self-test ok: a verdict on a head the pull request left is withdrawn")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: previous-head cleanup was {fake.calls}")
+
+        # Retargeted back while the sweep works: the matching verdict is left alone.
+        back = Fake(pr={"state": "open", "base": {"ref": "w0-older"}, "head": {"sha": "a" * 40}},
+                    runs=stale)
+        published, withdrawn, failed = run(back)
+        verdict_cases += 1
+        if not back.patches():
+            print("  self-test ok: a verdict that matches the pull request again is not withdrawn")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: withdrew a matching verdict: {back.calls}")
 
     # Unknown is its own section, never counted as dead.
     body = render_markdown([

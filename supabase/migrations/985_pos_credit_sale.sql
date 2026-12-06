@@ -109,6 +109,20 @@ BEGIN
   IF md5(v_src) <> '7efdb32f2de687ac98ed37da8501f3ee' THEN
     RAISE EXCEPTION '985 precondition failed: platform_commission_summary is not 958''s body (md5 %), so this is not the base 985 was written against', md5(v_src);
   END IF;
+  -- 984 installs the return path this file re-emits, and the CREATE OR REPLACE below
+  -- rewrites cashier_return_sale whole - so a correction 984 made (the stock restore rounds
+  -- to 3 decimals, not to whole units) is silently reverted here unless it is checked. This
+  -- pin is the reason the 958 comment above exists: without it 985 does not care what 984
+  -- installed, and the migration after this one would undo the fix while its own rollback
+  -- put it back.
+  v_src := (SELECT prosrc FROM pg_proc
+             WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'));
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '985 precondition failed: cashier_return_sale is missing (856)';
+  END IF;
+  IF md5(v_src) <> 'e77f0ce76939086abb28133bf7c2b3d0' THEN
+    RAISE EXCEPTION '985 precondition failed: cashier_return_sale is not the body 984 installs (856''s, plus the round-to-3 restore correction; md5 %), so 984 is missing or has moved', md5(v_src);
+  END IF;
   -- Deliberately NOT a precondition: pos_customer_balances (929). 985's functions
   -- never read that view - the sale writes pos_debt_ledger and 929 derives the view
   -- from the same ledger - so requiring it would only order this migration behind
@@ -799,7 +813,7 @@ BEGIN
     v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
+    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 3) - round(v_applied * v_cprev / v_q, 3);
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));

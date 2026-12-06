@@ -75,7 +75,7 @@ BEGIN
     RAISE EXCEPTION '985 rollback: platform_commission_summary is not the 985 body';
   END IF;
 
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'))) <> '8f1b2f0e221f214c253a70ce48fcd10c' THEN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'))) <> 'e5ce7f11834109c1638f8ca59a8ce78a' THEN
     RAISE EXCEPTION '985 rollback: cashier_return_sale is not the 985 body';
   END IF;
 

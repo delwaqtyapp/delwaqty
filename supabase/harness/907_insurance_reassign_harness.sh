@@ -175,6 +175,9 @@ CREATE SCHEMA auth;
 CREATE TABLE harness_ctx (uid uuid);
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT uid FROM harness_ctx LIMIT 1 $$;
 CREATE TABLE drivers (id uuid PRIMARY KEY, user_id uuid);
+CREATE TABLE merchants (id uuid PRIMARY KEY, owner_user_id uuid);
+CREATE FUNCTION public._is_owner_uid(p_uid uuid) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT false $$;
+CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 CREATE TABLE orders (id uuid PRIMARY KEY, driver_id uuid, batch_id uuid, payment_method text, merchant_id uuid,
                      status text NOT NULL DEFAULT 'confirmed', subtotal numeric, delivery_code text,
                      created_at timestamptz NOT NULL DEFAULT now());
@@ -755,6 +758,81 @@ o2_holder=$(psql_db -c "SELECT driver_id FROM driver_insurance_reservations WHER
 [ "$o2_holder" = "$B" ] || fail_case "arm 14: order 2's hold ended with $o2_holder, expected the captain who took it over"
 reconcile "arm 14"
 echo "  arm 14 ok: both account rows are held before the release, and two reassignments in opposite directions both completed"
+
+echo
+echo "-- arm 15: the release request answers against the order as it is, and says what it did"
+held_fixture() {
+  reset_fixture
+  psql_db -c "
+    DELETE FROM driver_insurance_reservations WHERE order_id = '$O1';
+    UPDATE orders SET driver_id = '$A' WHERE id = '$O1';
+    INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES ('$A','$O1',1000,'held')
+      ON CONFLICT (order_id) DO UPDATE SET driver_id = EXCLUDED.driver_id, amount = EXCLUDED.amount, status = 'held', released_at = NULL;
+    INSERT INTO driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+      VALUES ('$A','reserve','$O1',1000,5000,1000,'fixture');
+    UPDATE driver_insurance_accounts SET reserved = 1000 WHERE driver_id = '$A';
+    UPDATE harness_ctx SET uid = '$A_USER';" >/dev/null \
+    || fail_case "arm 15: could not set up a held cover for the captain on the order"
+}
+held_fixture
+pos15=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O1');" 2>&1)
+case "$pos15" in
+  *'"released": true'*) ;;
+  *) fail_case "arm 15: the captain's own release did not report what it did: $pos15" ;;
+esac
+case "$pos15" in
+  *UNAUTHENTICATED*) fail_case "arm 15: the release call never authenticated; the uid stub is shorting the arm before it reaches the lock" ;;
+esac
+st15=$(psql_db -c "SELECT status FROM driver_insurance_reservations WHERE order_id = '$O1'")
+[ "$st15" = "released" ] || fail_case "arm 15: the hold is $st15 after the captain released it"
+# nothing held: on an order with no cover, the answer says so instead of ok.
+# (O1 is not usable here: the reassignment arm above legitimately reserves for the
+# incoming captain, so a release there does release something.)
+o2drv=$(psql_db -c "SELECT driver_id FROM orders WHERE id = '$O2'")
+case "$o2drv" in "$A") u2=$A_USER ;; *) u2=$B_USER ;; esac
+psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id = '$O2'; UPDATE harness_ctx SET uid = '$u2';" >/dev/null
+none15=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O2');" 2>&1)
+case "$none15" in
+  *NOTHING_HELD*) ;;
+  *) fail_case "arm 15: a release with nothing held answered '$none15' instead of saying nothing was held" ;;
+esac
+# contended: the reassignment holds the order row, the outgoing captain's request
+# waits on it, and then answers FORBIDDEN with the incoming captain's hold intact
+held_fixture
+# The reassignment holds the order row while the release request is made: the
+# request must wait on that row, then answer FORBIDDEN, and leave the incoming
+# captain's hold alone. The wait is observed from a third session, not inferred
+# from elapsed time.
+psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN; SELECT 1 FROM public.orders WHERE id = '$O1' FOR UPDATE; SELECT pg_sleep(3); UPDATE public.orders SET driver_id = '$B' WHERE id = '$O1'; COMMIT;" >"$TMP/a15_hold.out" 2>&1 &
+h15=$!
+psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O1');" >"$TMP/a15_call.out" 2>&1 &
+c15=$!
+waited15=no
+for i in $(seq 1 100); do
+  if [ "$(psql_db -c "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%driver_release_insurance_for_order%'")" != "0" ]; then
+    waited15=yes; break
+  fi
+  sleep 0.05
+done
+[ "$waited15" = yes ] || fail_case "arm 15: the release request never waited on the order row the reassignment held"
+if ! wait "$h15"; then sed 's/^/      /' "$TMP/a15_hold.out" | head -4; fail_case "arm 15: the reassignment session failed; its output is above"; fi
+wait "$c15" 2>/dev/null
+blocked15=$(cat "$TMP/a15_call.out")
+case "$blocked15" in
+  *FORBIDDEN*) ;;
+  *) fail_case "arm 15: the outgoing captain's request answered '$blocked15' instead of FORBIDDEN after the reassignment" ;;
+esac
+holder15=$(psql_db -c "SELECT driver_id || '/' || status FROM driver_insurance_reservations WHERE order_id = '$O1'")
+[ "$holder15" = "$B/held" ] || fail_case "arm 15: the incoming captain's hold is $holder15; the outgoing captain's request touched it"
+# The fixture above writes the reservation and its ledger row by hand, and the
+# reassignment writes its own. This arm asserts the lock and the answer, not the
+# ledger, so its rows come back out before the reconciliation the other arms rely
+# on, and the accounts are re-derived from what is actually held.
+psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id IN ('$O1','$O2');
+            DELETE FROM driver_insurance_ledger WHERE order_id IN ('$O1','$O2');
+            UPDATE driver_insurance_accounts a SET reserved = COALESCE((SELECT sum(r.amount) FROM driver_insurance_reservations r WHERE r.driver_id = a.driver_id AND r.status = 'held'), 0);" >/dev/null
+reconcile "arm 15"
+echo "  arm 15 ok: the request waited on the order row, answered FORBIDDEN, and the incoming captain's hold was untouched"
 
 echo "ALL 907 ARMS PASSED"
 exit 0

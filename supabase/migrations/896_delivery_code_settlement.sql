@@ -141,7 +141,37 @@ BEGIN
    WHERE order_id = p_order_id AND kind = 'goods' AND status = 'open'
    FOR UPDATE;
   IF v_ob_id IS NOT NULL THEN
+    -- 896: the insurance account lock is taken before the settlement takes the
+    -- commission account. That is the order the QR path uses (the insurance
+    -- consume at 749:2174 and the release at 749:2197, then the commissions at
+    -- 749:2206) and the order 894's hook now takes; two settlements for the same
+    -- captain in opposite orders deadlock on those two rows.
+    IF o.driver_id IS NOT NULL THEN
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = o.driver_id FOR UPDATE;
+    END IF;
     PERFORM public._749_settle_obligation(v_ob_id, 'delivery_code_confirmed', v_ob_amount, v_ob_amount, 0, 0);
+    -- The hold is the captain's money, and an order that is settled must not keep
+    -- holding it. The QR path releases it in the same breath and so does 894's
+    -- handoff hook; this path settles the same obligation, so it releases it too.
+    -- Without this the reservation stays 'held' for good and the captain's
+    -- available insurance shrinks by that amount every time a code settles a cash
+    -- order - a leak with no error and no screen. _driver_insurance_release is
+    -- idempotent.
+    IF o.driver_id IS NOT NULL THEN
+      PERFORM public._driver_insurance_release(o.driver_id, p_order_id);
+    END IF;
+    -- The shop's side of the handoff, the way the QR path confirms it
+    -- (749:2198). The goods obligation this code just settled is the same one
+    -- the shop answers for, and a handoff left open on a settled order is a row
+    -- the shop is asked to answer with no money behind it: the obligation is
+    -- already closed, so neither confirmation can settle anything from here.
+    -- The guard is the QR path's, so a complaint or a resolved dispute is not
+    -- overwritten.
+    UPDATE public.direct_handoffs
+       SET merchant_confirmed_at = COALESCE(merchant_confirmed_at, now()),
+           driver_confirmed_at = COALESCE(driver_confirmed_at, now()),
+           state = 'both_confirmed'
+     WHERE order_id = p_order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');
     RETURN jsonb_build_object('ok', true,
       'penalty_applied', (o.batch_id IS NOT NULL AND NOT v_scanned),
       'settled', true, 'settled_amount', v_ob_amount);
@@ -193,3 +223,150 @@ BEGIN
     RAISE EXCEPTION '896 postcheck: %', array_to_string(v_bad, '; ');
   END IF;
 END $check896$;
+
+-- ═══ the two locks a settlement touches, and the order they are taken ═══════
+-- A settlement takes the captain's commission account (through _dwallet_post,
+-- called by _749_settle_obligation) and his insurance account (through
+-- _driver_insurance_release). The QR path takes the insurance account first
+-- (749:2174, _driver_insurance_consume) and the commission account second
+-- (749:2193). 894's hook settled first and released after, so one short-paid QR
+-- scan and one handoff for the same captain could each hold what the other
+-- wanted: a deadlock on those two rows, with the merchants playing no part in it.
+-- 877 already set this discipline one layer down, the insurance account before
+-- the reservation. This is the next layer of the same problem, and the answer is
+-- a canonical order rather than a retry: the insurance account first.
+DO $handoff_lock_order$
+DECLARE
+  v_def text; v_n integer;
+  v_a constant text := $q$    IF v_ob_id IS NOT NULL THEN
+      PERFORM public._749_settle_obligation(v_ob_id, 'handoff_confirmed', v_ob_amount, v_ob_amount, 0, 0);$q$;
+  v_b constant text := $q$    IF v_ob_id IS NOT NULL THEN
+      IF v_drv IS NOT NULL THEN
+        PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_drv FOR UPDATE;
+      END IF;
+      PERFORM public._749_settle_obligation(v_ob_id, 'handoff_confirmed', v_ob_amount, v_ob_amount, 0, 0);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
+  IF position('driver_insurance_accounts WHERE driver_id = v_drv FOR UPDATE' in v_def) > 0 THEN
+    RAISE NOTICE '896: confirm_handoff already takes the insurance account first';
+    RETURN;
+  END IF;
+  v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '896: confirm_handoff settle anchor found % times, expected 1', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_a, v_b);
+END $handoff_lock_order$;
+
+-- ═══ the QR scan: lock the set, then read it, then validate, then consume ═══
+-- The scan used to read the open total without a lock, validate the token
+-- against that read, consume the token, and only then lock the rows. With a
+-- second settler in the system - 894's handoff hook and this file's code path
+-- both close the same obligations - rows can settle between the read and the
+-- lock. The token is then spent against a set that no longer exists, and the
+-- cash that cannot be applied goes nowhere. Lock first, read from the locked
+-- set, then validate, then consume.
+DO $qr_lock_first$
+DECLARE
+  v_def text; v_n integer;
+  v_a constant text := $q$  SELECT COALESCE(sum(amount), 0) INTO v_total FROM public.driver_obligations
+   WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open';$q$;
+  v_b constant text := $q$  -- 896: lock the obligation set BEFORE reading the total, so the total the
+  -- token is validated against is the set this transaction holds. Read first and
+  -- lock second, and a concurrent confirmation can settle rows in between: the
+  -- token is then consumed against a set that no longer exists. Same rows, same
+  -- order as the loop below.
+  PERFORM 1 FROM public.driver_obligations
+   WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
+   ORDER BY due_at ASC, created_at ASC
+   FOR UPDATE;
+  SELECT COALESCE(sum(amount), 0) INTO v_total FROM public.driver_obligations
+   WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open';$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  IF position('lock the obligation set BEFORE reading the total' in v_def) > 0 THEN
+    RAISE NOTICE '896: captain_confirm_remittance_qr already locks before it reads';
+    RETURN;
+  END IF;
+  v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '896: QR total-read anchor found % times, expected 1', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_a, v_b);
+END $qr_lock_first$;
+
+-- ═══ the QR scan refuses to keep cash it could not apply ════════════════════
+-- v_cash_left is the part of the token that found no obligation to land on. It
+-- used to be decremented in the loop and never read again: the scan returned ok,
+-- the token was spent, and the difference was recorded nowhere. A silent partial
+-- application of a customer's cash is worse than a refusal, so it is a refusal:
+-- the exception rolls the scan back, token included, and the captain can scan
+-- again once the set has stopped moving.
+DO $qr_leftover$
+DECLARE
+  v_def text; v_n integer;
+  v_a constant text := $q$  END LOOP;
+
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;$q$;
+  v_b constant text := $q$  END LOOP;
+
+  IF v_cash_left > 0 THEN
+    RAISE EXCEPTION '896: % of the remittance token applied to nothing; the scan is refused and the token is not consumed', v_cash_left;
+  END IF;
+
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  IF position('applied to nothing; the scan is refused' in v_def) > 0 THEN
+    RAISE NOTICE '896: captain_confirm_remittance_qr already refuses a leftover';
+    RETURN;
+  END IF;
+  v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '896: QR loop-end anchor found % times, expected 1', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_a, v_b);
+END $qr_leftover$;
+
+-- ═══ postchecks ═════════════════════════════════════════════════════════════
+DO $check896locks$
+DECLARE
+  v_bad text[] := ARRAY[]::text[];
+  v_qr text := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  v_h text := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
+  v_c text := pg_get_functiondef('public.captain_confirm_delivery_code(uuid,text)'::regprocedure);
+BEGIN
+  -- QR: the lock comes before the token is spent, and a leftover is refused.
+  -- The token row itself is locked at the top of the function, so the check has
+  -- to name the obligation-set lock, not just any FOR UPDATE.
+  IF position('lock the obligation set BEFORE reading the total' in v_qr) = 0
+     OR position('lock the obligation set BEFORE reading the total' in v_qr)
+        > position('UPDATE public.merchant_remittance_tokens SET used_at' in v_qr) THEN
+    v_bad := array_append(v_bad, 'the QR scan spends the token before it locks the obligations');
+  END IF;
+  IF position('applied to nothing; the scan is refused' in v_qr) = 0 THEN
+    v_bad := array_append(v_bad, 'the QR scan does not refuse a leftover');
+  END IF;
+
+  -- handoff: insurance account before commission account.
+  IF position('driver_insurance_accounts WHERE driver_id = v_drv FOR UPDATE' in v_h) = 0
+     OR position('driver_insurance_accounts WHERE driver_id = v_drv FOR UPDATE' in v_h)
+        > position('public._749_settle_obligation' in v_h) THEN
+    v_bad := array_append(v_bad, 'confirm_handoff takes the commission account before the insurance account');
+  END IF;
+
+  -- the code path: insurance account first, and the hold released afterwards.
+  IF position('driver_insurance_accounts WHERE driver_id = o.driver_id FOR UPDATE' in v_c) = 0
+     OR position('driver_insurance_accounts WHERE driver_id = o.driver_id FOR UPDATE' in v_c)
+        > position('public._749_settle_obligation' in v_c) THEN
+    v_bad := array_append(v_bad, 'the code path takes the commission account before the insurance account');
+  END IF;
+  IF position('public._driver_insurance_release' in v_c) = 0
+     OR position('public._driver_insurance_release' in v_c) < position('public._749_settle_obligation' in v_c) THEN
+    v_bad := array_append(v_bad, 'the code path does not release the insurance hold after it settles');
+  END IF;
+
+  IF array_length(v_bad, 1) > 0 THEN
+    RAISE EXCEPTION '896 postcheck: %', array_to_string(v_bad, '; ');
+  END IF;
+END $check896locks$;

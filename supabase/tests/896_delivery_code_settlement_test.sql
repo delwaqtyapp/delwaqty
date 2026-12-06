@@ -134,3 +134,72 @@ BEGIN
   ASSERT rr = 7, '896: captain rate is ' || COALESCE(rr::text, 'null');
 END $$;
 ROLLBACK;
+
+-- ══ the code path leaves no hold standing on a finished order ══════════════
+-- The QR path has always released the captain's insurance reservation when it
+-- settles an obligation (749:2193). The code path settled and left the hold
+-- standing, so the captain kept money reserved on an order that was finished,
+-- and the reservation only came back when something else happened to release
+-- it. The handoff releases; this path now releases too.
+--
+-- It also takes the two account locks in the QR path's order, insurance first,
+-- because the commission account is taken inside _749_settle_obligation and a
+-- handoff settling the same captain takes them in that order too.
+BEGIN;
+DO $$
+DECLARE
+  c uuid := gen_random_uuid(); mo uuid := gen_random_uuid(); du uuid := gen_random_uuid();
+  m1 uuid := gen_random_uuid(); dr uuid := gen_random_uuid();
+  o1 uuid := gen_random_uuid();
+  r jsonb; st text; rr numeric; v_c text;
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du]) x;
+  INSERT INTO public.users(id,email,role,full_name,phone)
+    SELECT x, x::text||'@example.invalid', 'customer', 'Fixture '||left(x::text,4),
+           '+2010010'||lpad((row_number() over ())::text,5,'0')
+      FROM unnest(ARRAY[c,mo,du]) x ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id, owner_user_id, name, type, delivery_fee, min_order, status, is_open)
+    VALUES (m1, mo, '896 Hold Fixture', 'restaurant', 15, 20, 'active', true);
+  INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
+    VALUES (dr, du, '896 Hold Driver', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);
+  INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,
+                            subtotal,delivery_fee,total_amount,delivery_code)
+    VALUES (o1,c,m1,'896 Hold Fixture',dr,'delivering','pending','cash',100,20,120,'777888');
+  UPDATE public.orders SET status = 'delivered' WHERE id = o1;
+  UPDATE public.orders SET cash_collected_at = now() WHERE id = o1;
+
+  -- the hold the release is proved against
+  INSERT INTO public.driver_insurance_accounts(driver_id, balance) VALUES (dr, 100);
+  ASSERT public._driver_insurance_reserve(dr, o1, 10) IS TRUE,
+    '896: could not place the insurance hold the release is proved against';
+  ASSERT (SELECT status FROM public.driver_insurance_reservations WHERE order_id = o1) = 'held',
+    '896: the fixture hold is not held, so the release below proves nothing';
+
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  r := public.captain_confirm_delivery_code(o1, '777888');
+  ASSERT (r->>'ok')::boolean IS TRUE, '896: the right code was refused: ' || r::text;
+  ASSERT (r->>'settled')::boolean IS TRUE, '896: the code did not settle: ' || r::text;
+
+  ASSERT (SELECT status FROM public.driver_insurance_reservations WHERE order_id = o1) = 'released',
+    '896: the code settlement left the captain''s insurance hold standing on a finished order';
+  ASSERT EXISTS (SELECT 1 FROM public.driver_insurance_ledger WHERE order_id = o1 AND kind = 'release'),
+    '896: no release row in the insurance ledger';
+  SELECT reserved INTO rr FROM public.driver_insurance_accounts WHERE driver_id = dr;
+  ASSERT rr = 0, '896: the captain''s insurance account still holds ' || COALESCE(rr::text,'null') || ' reserved';
+
+  -- and the order it came from is confirmed to the shop, the way the QR path
+  -- confirms it, so the merchant is not left holding an open handoff
+  SELECT state INTO st FROM public.direct_handoffs WHERE order_id = o1;
+  ASSERT st = 'both_confirmed', '896: the code settlement left the handoff in ' || COALESCE(st,'<no row>');
+
+  -- the lock order the release and the settlement depend on
+  v_c := pg_get_functiondef('public.captain_confirm_delivery_code(uuid,text)'::regprocedure);
+  ASSERT position('driver_insurance_accounts WHERE driver_id = o.driver_id FOR UPDATE' in v_c) > 0,
+    '896: the code path does not lock the captain''s insurance account before it settles';
+  ASSERT position('driver_insurance_accounts WHERE driver_id = o.driver_id FOR UPDATE' in v_c)
+         < position('public._749_settle_obligation' in v_c),
+    '896: the code path takes the commission account before the insurance account';
+  ASSERT position('public._driver_insurance_release' in v_c) > position('public._749_settle_obligation' in v_c),
+    '896: the code path does not release the hold after it settles';
+END $$;
+ROLLBACK;

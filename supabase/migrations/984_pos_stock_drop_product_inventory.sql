@@ -1,0 +1,74 @@
+-- 984_pos_stock_drop_product_inventory.sql
+-- The second copy of stock is gone, and the merchant screen reads the board.
+--
+-- 982 stopped every server writer of product_inventory; 983 snapshotted the products it
+-- disagreed about into pos_stock_reconcile and closed the loop for the merchant. What is
+-- left is the table itself and the merchant app's read of it. Both go here, together,
+-- because a frozen copy that a screen still reads is a screen showing numbers that stopped
+-- moving: that is a regression on the merchant's main profit line, not a tidy-up.
+--
+-- Ordering is enforced, not assumed. This file refuses to run unless 983 recorded its
+-- snapshot, so a missing reconcile table is a loud failure instead of a lost number.
+--
+-- The Dart half of this change is in the same commit:
+-- lib/features/provider/merchant/presentation/providers/merchant_stock_providers.dart now
+-- reads cashier_inventory_board and no longer reads or seeds this table.
+
+-- ===================== 0. the guards =====================
+
+DO $g984$
+DECLARE
+  v_left text;
+BEGIN
+  IF to_regclass('public.pos_stock_reconcile') IS NULL THEN
+    RAISE EXCEPTION '984: pos_stock_reconcile is missing - 983 must run before the copy is dropped';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.pos_stock_backfill_log WHERE note LIKE '983:%') THEN
+    RAISE EXCEPTION '984: 983 recorded no reconcile snapshot - refusing to drop a table whose disagreements would go with it';
+  END IF;
+
+  SELECT string_agg(p.proname, ', ' ORDER BY p.proname) INTO v_left
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.prosrc ILIKE '%product_inventory%';
+  IF v_left IS NOT NULL THEN
+    RAISE EXCEPTION '984: these functions still name product_inventory: %', v_left;
+  END IF;
+END
+$g984$;
+
+-- ===================== 1. the threshold he already saw =====================
+
+-- The merchant screen showed product_inventory.low_stock_threshold. The board shows
+-- products.reorder_level, which is also what the low-stock alert fires on. Where the
+-- merchant never set a reorder level, the copy's threshold becomes it, so the screen keeps
+-- the number he already saw and the alert now uses that same number instead of a default.
+UPDATE public.products p
+   SET reorder_level = pi.low_stock_threshold
+  FROM public.product_inventory pi
+ WHERE pi.product_id = p.id
+   AND p.reorder_level IS NULL
+   AND pi.low_stock_threshold IS NOT NULL
+   AND pi.low_stock_threshold >= 0;
+
+-- ===================== 2. the table =====================
+
+-- The pin goes with the table: cashier_policy_pin_drift() reads every pinned name, and a
+-- pin whose table is gone reports drift forever (471's _cashier_policy_set_md5 returns
+-- 'missing:<table>' for a dropped table, which never equals a pin).
+DELETE FROM public.cashier_policy_pins WHERE table_name = 'product_inventory';
+
+DROP TABLE IF EXISTS public.product_inventory;
+
+DO $d984$
+DECLARE v_after text;
+BEGIN
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_after FROM public.cashier_policy_pin_drift() d;
+  ASSERT v_after IS NULL,
+    '984: 471 policy pin drift after dropping the copy: ' || coalesce(v_after, '(none)');
+END
+$d984$;
+
+NOTIFY pgrst, 'reload schema';

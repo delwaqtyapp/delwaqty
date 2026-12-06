@@ -27,7 +27,11 @@
 --
 -- Postcheck at the end asserts the pre-907 shape is back: the unique index
 -- exists, the plain one does not, the four bodies carry the ON CONFLICT target
--- again, and the two guards 907 added to them are gone.
+-- again, the two guards 907 added to them are gone, driver_file_handoff_complaint
+-- is 533's body again, and direct_handoffs.complaint_filed_by is dropped. That
+-- column is the one piece of 907 this file discards rather than reverses: it
+-- records who filed each complaint, 533's body cannot rebuild it, and leaving it
+-- behind would leave a field nothing writes.
 -- ── also first: refuse while 908's consume body is installed ───────────────
 -- 908 ships after this migration and re-emits _driver_insurance_consume so that
 -- a guarantee payout charges the captain holding the cover. Restoring the 749
@@ -380,6 +384,76 @@ BEGIN
 END;
 $function$;
 
+-- ── the handoff complaint: 533's filer back, and 907's column gone ────────
+-- 907 re-emitted driver_file_handoff_complaint to record who filed a complaint
+-- (direct_handoffs.complaint_filed_by) and to rate-limit by the filer instead of
+-- by the captain holding the row now. Nothing else in the tree writes that
+-- column. Undone nowhere else, rolling 907 back would leave a body reading a
+-- column nothing maintains, and a column nothing owns.
+--
+-- The guard first. This file restores 533's body, so it refuses unless the body
+-- installed now is 907's: applied where 907 was never applied, or after somebody
+-- changed the body, it says so instead of overwriting their change.
+DO $hfc907rb$
+DECLARE
+  v_def text;
+  v_need text[] := ARRAY[
+    'complaint_filed_by = h.driver_id',
+    'WHERE x.complaint_filed_by = h.driver_id'
+  ];
+  f text;
+BEGIN
+  IF to_regprocedure('public.driver_file_handoff_complaint(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '907 rollback: driver_file_handoff_complaint is missing. 533 shipped it and 907 only replaced it; this file will not create a body 907 may never have installed.';
+  END IF;
+  v_def := pg_get_functiondef('public.driver_file_handoff_complaint(uuid,text)'::regprocedure);
+  FOREACH f IN ARRAY v_need LOOP
+    IF position(f IN v_def) = 0 THEN
+      RAISE EXCEPTION '907 rollback: the installed driver_file_handoff_complaint is not 907''s (no [%]). Either 907 was never applied or somebody changed the body since; nothing has been changed by this attempt.', f;
+    END IF;
+  END LOOP;
+END
+$hfc907rb$;
+
+-- 533's body, byte for byte: the rate limit counts by the captain holding the
+-- row again, and nothing writes complaint_filed_by.
+CREATE OR REPLACE FUNCTION public.driver_file_handoff_complaint(p_order_id uuid, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE h public.direct_handoffs%ROWTYPE; v_uid uuid := auth.uid(); v_reason text := btrim(COALESCE(p_reason, ''));
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  IF char_length(v_reason) < 3 OR char_length(v_reason) > 300 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = h.driver_id AND d.user_id = v_uid) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  IF h.state IN ('both_confirmed', 'resolved') OR h.driver_confirmed_at IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
+  END IF;
+  IF h.state = 'complaint' THEN RETURN jsonb_build_object('ok', true, 'already', true); END IF;
+  IF (SELECT count(*) FROM public.direct_handoffs x JOIN public.drivers d ON d.id = x.driver_id
+       WHERE d.user_id = v_uid AND x.complaint_at > now() - interval '24 hours') >= 5 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'RATE_LIMITED');
+  END IF;
+  UPDATE public.direct_handoffs SET state = 'complaint', complaint_reason = v_reason, complaint_at = now() WHERE order_id = p_order_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT u.id, 'شكوى سائق: لم يستلم أجرة التوصيل', 'الطلب ' || left(p_order_id::text, 8) || ' عليه شكوى من السائق.',
+         'handoff_complaint', jsonb_build_object('order_id', p_order_id), 'normal', true
+    FROM public.users u WHERE u.role = 'owner';
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- The column goes with the body that read it. The cost, said plainly: it
+-- records who filed each complaint, and dropping it loses that for every handoff
+-- that moved captain after its complaint was filed. 533's body cannot rebuild it
+-- (it counts by the row's current captain), and keeping the column would leave a
+-- field nothing writes and nothing reads. So it is dropped here, deliberately,
+-- rather than left behind as an orphan.
+ALTER TABLE public.direct_handoffs DROP COLUMN IF EXISTS complaint_filed_by;
+
 -- ── postcheck: the pre-907 shape is back ──────────────────────────────────
 DO $rpc907rb$
 DECLARE v_rpc text;
@@ -433,6 +507,18 @@ BEGIN
   END IF;
   IF to_regprocedure('public._direct_handoff_captain_change()') IS NOT NULL THEN
     RAISE EXCEPTION '907 rollback postcheck: the captain-change function is still present';
+  END IF;
+  -- and the complaint filer is back to 533's, with 907's column gone
+  IF position('complaint_filed_by' in pg_get_functiondef('public.driver_file_handoff_complaint(uuid,text)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: driver_file_handoff_complaint still reads complaint_filed_by';
+  END IF;
+  IF position('JOIN public.drivers d ON d.id = x.driver_id' in pg_get_functiondef('public.driver_file_handoff_complaint(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: the rate limit does not count by the captain holding the row again';
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'direct_handoffs'
+                AND column_name = 'complaint_filed_by') THEN
+    RAISE EXCEPTION '907 rollback postcheck: direct_handoffs still has complaint_filed_by';
   END IF;
 
 END $do$;

@@ -110,7 +110,29 @@ def body_for(conclusion, head, run_url):
     )
 
 
-def report(repo, conclusion, head, run_url, api_fn=api, author=TRACKER_AUTHOR):
+def newer_report_than(repo, issue, api_fn=api, run_time=None):
+    """A report on this issue that is newer than this run, or None.
+
+    A rerun of an older scheduled build can finish after a newer night's failure and
+    would otherwise close the tracker with a success that says nothing about that
+    failure. The comparison is the newest comment's time against this run's start: a
+    success that began before the failure it would close is not evidence about it.
+    An unreadable comment list answers "cannot tell", which leaves the tracker open
+    rather than closing it on a guess.
+    """
+    if not run_time:
+        return None
+    comments = api_fn(f"/repos/{repo}/issues/{issue['number']}/comments?per_page=100")
+    if not isinstance(comments, list):
+        return "the tracker's comments could not be read, so this success cannot say what it closes"
+    times = [c.get("created_at") or "" for c in comments]
+    newest = max(times) if times else ""
+    if newest and newest > run_time:
+        return f"a report at {newest} is newer than this run, which started at {run_time}"
+    return None
+
+
+def report(repo, conclusion, head, run_url, api_fn=api, author=TRACKER_AUTHOR, run_time=None):
     """Write the result where it belongs. Returns a one-line description.
 
     One issue, this workflow's own, and no shared tracker. Sharing the dead-base
@@ -150,6 +172,10 @@ def report(repo, conclusion, head, run_url, api_fn=api, author=TRACKER_AUTHOR):
             done.append(f"opened #{created.get('number')}")
     else:
         for issue in [i for i in mine if i["state"] == "open"]:
+            newer = newer_report_than(repo, issue, api_fn, run_time)
+            if newer:
+                done.append(f"left #{issue['number']} open: {newer}")
+                continue
             api_fn(f"/repos/{repo}/issues/{issue['number']}/comments", "POST", {"body": body})
             api_fn(f"/repos/{repo}/issues/{issue['number']}", "PATCH", {"state": "closed"})
             done.append(f"closed #{issue['number']}")
@@ -168,6 +194,7 @@ def self_test():
             self.issues = issues
             self.page_size = page_size
             self.calls = []
+            self.comments = {}
 
         def __call__(self, path, method="GET", payload=None):
             self.calls.append((method, path, payload))
@@ -175,6 +202,9 @@ def self_test():
                 page = int(path.rsplit("page=", 1)[1])
                 start = (page - 1) * self.page_size
                 return self.issues[start:start + self.page_size]
+            if method == "GET" and "/comments?per_page=100" in path:
+                number = int(path.split("/issues/")[1].split("/")[0])
+                return self.comments.get(number, [])
             if method == "POST" and path.endswith("/issues"):
                 return {"number": 900}
             return {}
@@ -223,6 +253,26 @@ def self_test():
     case("a failure reopens a closed tracker rather than opening a second",
          [closed_tracker], "failure", 1, 1, "reopened #41")
     case("a pass closes the open tracker", [open_tracker], "success", 1, 1, "closed #40")
+    # Ordering: an older success must not close a newer failure's tracker.
+    fake = Fake([open_tracker])
+    fake.comments = {40: [{"created_at": "2026-12-06T04:00:00Z"}]}
+    got = report("o/r", "success", "a" * 40, "https://example/run", api_fn=fake,
+                 run_time="2026-12-06T03:00:00Z")
+    if not fake.patches() and "left #40 open" in got:
+        print("  self-test ok: an older success leaves a newer failure's tracker open")
+    else:
+        failures += 1
+        print(f"  SELF-TEST FAIL an older success closed the tracker: {got!r}, "
+              f"patches {len(fake.patches())}")
+    fake = Fake([open_tracker])
+    fake.comments = {40: [{"created_at": "2026-12-06T02:00:00Z"}]}
+    got = report("o/r", "success", "a" * 40, "https://example/run", api_fn=fake,
+                 run_time="2026-12-06T03:00:00Z")
+    if len(fake.patches()) == 1 and "closed #40" in got:
+        print("  self-test ok: a success newer than the last report closes the tracker")
+    else:
+        failures += 1
+        print(f"  SELF-TEST FAIL a newer success did not close the tracker: {got!r}")
     case("a pass with nothing open says so instead of opening an issue", [],
          "success", 0, 0, "nothing to report")
     case("a pass with only a closed tracker says nothing to report",
@@ -260,7 +310,7 @@ def self_test():
         failures += 1
         print("  SELF-TEST FAIL a scan with no end refused to guess")
 
-    total = 13
+    total = 15
     print(f"report_nightly_build self-test: {total - failures} of {total} cases behaved as intended")
     return failures
 
@@ -276,7 +326,8 @@ def main(argv):
         if not args.get(needed):
             print(f"--{needed.replace('_', '-')} is required", file=sys.stderr)
             return 2
-    print(report(args["repo"], args["conclusion"], args["head"], args["run_url"]))
+    print(report(args["repo"], args["conclusion"], args["head"], args["run_url"],
+                 run_time=args.get("run_time")))
     return 0
 
 

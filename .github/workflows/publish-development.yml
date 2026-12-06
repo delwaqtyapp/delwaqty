@@ -44,17 +44,66 @@ on:
         default: false
         type: boolean
 # This is the only supported publisher. Queue, never cancel, overlapping runs.
-concurrency:
-  group: delwaqty-development-publisher
-  cancel-in-progress: false
+# The lock is on the job that writes, not on the whole run: the CI wait below can
+# take half an hour, and a run holding the shared lock while it waits delays every
+# dispatch queued behind it for no benefit.
 permissions:
   contents: read
   actions: read
 jobs:
+  ci-wait:
+    # Waiting is not publishing, so this job holds no lock. It proves the run id is a
+    # build and then waits for the CI/CD run that gates the same commit - the one
+    # thing that must be true before the publisher is allowed to write anything.
+    # Splitting it out is also what makes the authorization a recheck: the publish
+    # job reads PUBLISH_AUTHORIZED_HEAD after this wait, not before it.
+    if: |
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'master'))
+    runs-on: ubuntu-latest
+    outputs:
+      ci_run: ${{ steps.wait.outputs.ci_run }}
+      head: ${{ steps.wait.outputs.head }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Wait for the CI/CD run that gates this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.ci_run }}
+          PUBLISH_CI_WAIT_SECONDS: '1800'
+        run: |
+          set -euo pipefail
+          # A run id is not a build. CI/CD and Build APK share the run-id space, and a
+          # dispatch naming a CI run would otherwise get as far as downloading
+          # artifacts that are not there. This is a malformed request rather than an
+          # authorization refusal, so it fails instead of skipping quietly.
+          run_workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" --jq .name)
+          if [ "$run_workflow" != "Build APK" ]; then
+            echo "::error::Run $CI_RUN is '$run_workflow', not 'Build APK'. It carries no APK artifacts; nothing was published."
+            exit 1
+          fi
+          head=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" --jq .head_sha)
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          out=$(python3 tool/publish_development.py --wait-for-ci "$head")
+          echo "$out"
+          echo "ci_run=$(printf '%s\n' "$out" | sed -n 's/^ci_run=//p')" >> "$GITHUB_OUTPUT"
+
   publish:
     # workflow_run fires for any conclusion; only a green CI/CD run on master is a
     # candidate. The authorization is checked in the first step, where its refusal
-    # can be printed.
+    # can be printed - and because this job starts after ci-wait, that check reads
+    # the authorization as it stands after the wait, so revoking it during the wait
+    # stops the publish.
+    needs: ci-wait
+    concurrency:
+      group: delwaqty-development-publisher
+      cancel-in-progress: false
     if: |
       github.ref == 'refs/heads/master' &&
       (github.event_name == 'workflow_dispatch' ||
@@ -136,6 +185,9 @@ jobs:
           # cannot write another repo's releases.
           RELEASES_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
           CI_RUN: ${{ steps.gate.outputs.run }}
+          # The run the unlocked wait job settled on. The script re-reads it by id
+          # and checks it itself, so this is a pointer, not a verdict.
+          CI_RUN_ID: ${{ needs.ci-wait.outputs.ci_run }}
         run: python3 tool/publish_development.py "$CI_RUN"
       - name: Prune older builds (only the latest generation stays)
         if: ${{ steps.gate.outputs.skip != 'true' && (inputs.prune || github.event_name == 'workflow_run') }}

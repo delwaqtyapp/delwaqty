@@ -226,8 +226,11 @@ jobs:
           CONCLUSION: ${{ needs.build.result }}
           HEAD: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # When this run started, so a rerun of an older build cannot close a
+          # tracker holding a newer night's failure.
+          RUN_TIME: ${{ github.run_started_at }}
         run: |
           python3 tool/report_nightly_build.py --self-test
           python3 tool/report_nightly_build.py \
             --repo "$GITHUB_REPOSITORY" --conclusion "$CONCLUSION" \
-            --head "$HEAD" --run-url "$RUN_URL"
+            --head "$HEAD" --run-url "$RUN_URL" --run-time "$RUN_TIME"

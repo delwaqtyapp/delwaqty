@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 REPO = 'delwaqtyapp/delwaqty'
 # Release assets live in the PUBLIC builds repo: installed apps and
@@ -167,17 +168,23 @@ def validate_build_run(run, ci_run):
     * a skipped job. `Test` skipped is not `Test` passed, and a CI run whose
       `changes` filter skipped everything is still a green run.
 
-    A skipped job is tolerated in the BUILD run, and only where a job is
-    legitimately absent - the nightly reporter on a dispatch. A skipped flavor is a
-    flavor that was not built.
+    In the BUILD run only the four flavor jobs are read, and each must be
+    `success`, so a skipped flavor is a flavor that was not built. The reporter job
+    is not read at all: a report that could not be written says nothing about APKs
+    that compiled and were signed.
     """
     jobs = {job['name']: job['conclusion'] for job in run.get('jobs') or []}
     missing = BUILD_JOBS - set(jobs)
     # Skipped is tolerated only where a job is legitimately absent - the nightly
     # reporter on a dispatch. A flavor that was skipped is a flavor that was not
     # built, and a run with one of those in it is not a build of all four.
-    not_green = {name: c for name, c in jobs.items()
-                 if c not in ('success', 'skipped') or (c == 'skipped' and name in BUILD_JOBS)}
+    # Only the four flavor jobs decide whether this is a build. The nightly reporter
+    # is a job about where the result is written, not about the artifact: when it
+    # fails, the run still holds four APKs that compiled, were signed and passed
+    # apksigner. The artifact is the product and the report is the notice, so a
+    # failed report is a red job to look at, not a reason to withhold a good build.
+    not_green = {name: jobs.get(name) for name in sorted(BUILD_JOBS)
+                 if jobs.get(name) != 'success'}
     if (run.get('workflowName') != BUILD_WORKFLOW or run.get('status') != 'completed'
             or run.get('conclusion') != 'success' or missing or not_green):
         raise SystemExit(
@@ -187,11 +194,20 @@ def validate_build_run(run, ci_run):
     head = run.get('headSha') or ''
     if not ci_run:
         raise SystemExit(
-            f'No green {CI_WORKFLOW} run on {CI_EVIDENCE_BRANCH} for {head[:9]}, so '
-            f'nothing shows that commit passed Analyze & Format and Test. Refusing to '
-            f'publish a build of a commit no gate covered.')
+            f'No {CI_WORKFLOW} run on {CI_EVIDENCE_BRANCH} for {head[:9]} has been '
+            f'found, so nothing shows that commit passed Analyze & Format and Test. '
+            f'Refusing to publish a build of a commit no gate covered.')
+    status = ci_run.get('status')
+    if status != 'completed':
+        # Pending is its own answer. Calling it "no run" would read as a missing gate
+        # when the gate is still running, and falling back to an older run of the same
+        # commit would report a stale verdict as this commit's evidence.
+        raise SystemExit(
+            f'The {CI_WORKFLOW} run for {head[:9]} is {status}, not finished. A run '
+            f'that has not concluded has not passed, and a newer run is not evidence '
+            f'until it does - refusing rather than publishing on an older one.')
     if (ci_run.get('workflowName') != CI_WORKFLOW or ci_run.get('headSha') != head
-            or ci_run.get('status') != 'completed' or ci_run.get('conclusion') != 'success'):
+            or ci_run.get('conclusion') != 'success'):
         raise SystemExit(
             f'The {CI_WORKFLOW} run offered for {head[:9]} is not a green run of that '
             f'commit: {ci_run.get("workflowName")} {ci_run.get("status")}/'
@@ -223,29 +239,40 @@ def validate_build_run(run, ci_run):
             f'path, and a green run is not a statement that it ran')
 
 
-def ci_run_for(sha, wait_seconds=None, poll_seconds=20):
-    """The CI/CD run that is evidence about `sha`, with its jobs, or None.
+def _ci_run(run_id):
+    """One CI/CD run by id, in the shape validate_build_run reads."""
+    data = json.loads(gh('run', 'view', str(run_id), '-R', REPO, '--json',
+                         'headSha,headBranch,event,status,conclusion,jobs,workflowName'))
+    data['runId'] = int(run_id)
+    return data
+
+
+def ci_run_for(sha, run_id=None, wait_seconds=None, poll_seconds=20):
+    """The newest CI/CD run that is evidence about `sha`, with its jobs.
 
     Only a push to master or a dispatch on master is evidence about a commit; see
     validate_build_run for why the event matters.
 
-    The wait exists because the two runs no longer arrive together. The publisher
-    is triggered by the build finishing, and the build can finish before the CI run
-    for the same commit has. Refusing then is correct but useless: nothing would
-    retry, and the build would sit unpublished until a person noticed, which is the
-    hole the automatic path was added to close this morning. So it waits, for a
-    bounded time, for a qualifying run to complete.
+    Newest first, and a pending newest run is returned as pending rather than
+    stepped over. The first version took the first completed run in API order, so an
+    older failure could be offered as this commit's evidence while a newer run of
+    the same commit was still going. A newer run that has not finished is not
+    evidence yet, and the refusal says which state it is in.
 
-    A completed run is returned whether it is green or not, so the refusal can say
-    what actually happened instead of "no run found".
+    `run_id` skips the search: the workflow's own wait job has already made the
+    selection, and this run re-reads that exact run, so the publisher still checks
+    what it publishes instead of trusting a previous step's output.
+
+    The wait belongs to that unlocked job. Waiting here would hold the shared
+    release lock for up to half an hour and delay every dispatch queued behind it,
+    so the default is no wait at all.
     """
+    if run_id:
+        return _ci_run(run_id)
     if wait_seconds is None:
-        # 30 minutes: a master CI run is about 12 minutes of wall clock, and the
-        # publisher holds its concurrency group while it waits. A longer wait buys
-        # nothing - the authorization is checked again at the end anyway, and a run
-        # that finishes after master has moved is refused.
-        wait_seconds = int(os.environ.get('PUBLISH_CI_WAIT_SECONDS', '1800'))
+        wait_seconds = int(os.environ.get('PUBLISH_CI_WAIT_SECONDS', '0'))
     deadline = time.time() + wait_seconds
+    newest = None
     while True:
         listing = json.loads(gh('api', f'repos/{REPO}/actions/workflows/ci.yml/runs'
                                        f'?head_sha={sha}&per_page=20'))
@@ -253,27 +280,17 @@ def ci_run_for(sha, wait_seconds=None, poll_seconds=20):
                 if r.get('head_sha') == sha
                 and r.get('event') in CI_EVIDENCE_EVENTS
                 and r.get('head_branch') == CI_EVIDENCE_BRANCH]
-        done = [r for r in runs if r.get('status') == 'completed']
-        if done:
-            green = [r for r in done if r.get('conclusion') == 'success']
-            pick = (green or done)[0]
-            jobs = json.loads(gh('api', f'repos/{REPO}/actions/runs/{pick["id"]}/jobs'
-                                        f'?per_page=100'))
-            return {
-                'workflowName': pick.get('name'),
-                'headSha': pick.get('head_sha'),
-                'headBranch': pick.get('head_branch'),
-                'event': pick.get('event'),
-                'status': pick.get('status'),
-                'conclusion': pick.get('conclusion'),
-                'jobs': [{'name': j.get('name'), 'conclusion': j.get('conclusion')}
-                         for j in jobs.get('jobs') or []],
-            }
+        runs.sort(key=lambda r: (r.get('run_number') or 0, r.get('id') or 0), reverse=True)
+        if runs:
+            newest = _ci_run(runs[0]['id'])
+            if newest.get('status') == 'completed':
+                return newest
         if time.time() >= deadline:
-            if runs:
-                print(f'{CI_WORKFLOW} run for {sha[:9]} has not completed after '
-                      f'{wait_seconds}s; refusing rather than publishing on a pending run')
-            return None
+            if newest:
+                print(f'{CI_WORKFLOW} run {newest["runId"]} for {sha[:9]} is still '
+                      f'{newest.get("status")}; refusing rather than publishing on a '
+                      f'run that has not finished')
+            return newest
         print(f'waiting for a {CI_WORKFLOW} run on {CI_EVIDENCE_BRANCH} for {sha[:9]} '
               f'({int(deadline - time.time())}s left)')
         time.sleep(poll_seconds)
@@ -286,7 +303,10 @@ def require_current_master(sha):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('run', help='Fully green Build APK run ID')
+    parser.add_argument('run', nargs='?', help='Fully green Build APK run ID')
+    parser.add_argument('--wait-for-ci', metavar='SHA',
+                        help='Wait for the CI/CD evidence about SHA, print its run id, '
+                             'and exit without publishing')
     args = parser.parse_args()
     # The supported execution path has a cross-run concurrency lock. Do not
     # run this script locally: an OS-only lock cannot serialize other machines.
@@ -294,10 +314,23 @@ def main():
             or os.environ.get('GITHUB_WORKFLOW_REF') != WORKFLOW
             or os.environ.get('GITHUB_REF') != 'refs/heads/master'):
         raise SystemExit('Use the serialized Publish development workflow on master')
+    if args.wait_for_ci:
+        evidence = ci_run_for(args.wait_for_ci)
+        if not evidence:
+            raise SystemExit(f'No {CI_WORKFLOW} run on {CI_EVIDENCE_BRANCH} for '
+                             f'{args.wait_for_ci[:9]}; nothing to publish on')
+        print(f'ci_run={evidence["runId"]}')
+        print(f'status={evidence.get("status")} conclusion={evidence.get("conclusion")}')
+        if evidence.get('status') != 'completed':
+            raise SystemExit(f'{CI_WORKFLOW} run {evidence["runId"]} is still '
+                             f'{evidence.get("status")}; not publishing on a pending run')
+        return
+    if not args.run:
+        parser.error('a Build APK run id is required')
     executable = apksigner_path()
     run = json.loads(gh('run', 'view', args.run, '-R', REPO, '--json',
                         'headSha,status,conclusion,jobs,workflowName'))
-    validate_build_run(run, ci_run_for(run['headSha']))
+    validate_build_run(run, ci_run_for(run['headSha'], run_id=os.environ.get('CI_RUN_ID')))
     publisher_sha = os.environ['GITHUB_SHA']
     require_current_master(publisher_sha)
     reuse = run['headSha'] != publisher_sha

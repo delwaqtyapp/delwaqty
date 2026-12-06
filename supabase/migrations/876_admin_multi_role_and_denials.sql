@@ -21,12 +21,18 @@
 --     denials. get_admin_permissions reports grants, denied and effective as
 --     three lists, so a denial is visible on the panel and not only in the
 --     evaluation.
---   * A later hand grant removes the denial in the same transaction, through an
---     AFTER INSERT trigger that fires only when role_key IS NULL. His most
---     recent explicit act wins: a denial that outlived a later grant would mean
---     he grants a permission, sees it not work, grants it again, and has no way
---     to understand why. The audit row names the denial's reason and who wrote
---     it, so a reversal reads as a reversal.
+--   * The OWNER's later hand grant of that one code removes the denial in the
+--     same transaction, inside grant_admin_permission: his most recent explicit
+--     act wins, and a denial that outlived his own re-grant would mean he
+--     grants a permission, sees it not work, grants it again, and has no way to
+--     understand why. Nobody else's grant lifts it. A supervisor's grant is
+--     region-scoped and routine, a denial is global and the owner's: letting the
+--     supervisor's insert clear it would let a subordinate undo the owner's
+--     explicit act and restore role-derived access beyond the region the
+--     supervisor was ever entitled to decide. The writer refuses that case
+--     outright rather than writing a grant the denial would silently nullify.
+--     The audit row names the denial's reason and who wrote it, so a reversal
+--     reads as a reversal.
 --   * Evaluation order in has_permission: owner, then denial, then grant, then
 --     level default. Denial-before-grant is redundant while the invariant holds
 --     and it is the correct fail-closed default for the day a later migration
@@ -37,7 +43,8 @@
 -- WHY THE SPECIFIC ACT WINS. A denial is the owner naming one code for one
 -- person. A role assignment is a bundle he is handing over. The specific act
 -- outranks the general one, and if he wants that code back for that person he
--- can say so - one click in a panel that shows him the denial. The opposite
+-- can say so, either by granting that one code again or through
+-- owner_lift_admin_permission_denial. The opposite
 -- rule would mean a denial silently evaporates the next time he assigns any
 -- role that happens to include that code: a quiet reversal nobody notices
 -- until that admin can moderate members again.
@@ -84,7 +91,10 @@ ALTER TABLE public.admin_role_assignments FORCE ROW LEVEL SECURITY;
 REVOKE INSERT, UPDATE, DELETE ON public.admin_role_assignments FROM PUBLIC, anon, authenticated;
 DROP POLICY IF EXISTS admin_role_assignments_select ON public.admin_role_assignments;
 CREATE POLICY admin_role_assignments_select ON public.admin_role_assignments
-  FOR SELECT TO authenticated USING (true);
+  FOR SELECT TO authenticated
+  USING (public._is_owner_uid(auth.uid())
+         OR admin_id = auth.uid()
+         OR public.is_supervisor_of(auth.uid(), admin_id));
 
 CREATE TABLE IF NOT EXISTS public.admin_permission_denials (
   admin_id    uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
@@ -99,42 +109,20 @@ ALTER TABLE public.admin_permission_denials FORCE ROW LEVEL SECURITY;
 REVOKE INSERT, UPDATE, DELETE ON public.admin_permission_denials FROM PUBLIC, anon, authenticated;
 DROP POLICY IF EXISTS admin_permission_denials_select ON public.admin_permission_denials;
 CREATE POLICY admin_permission_denials_select ON public.admin_permission_denials
-  FOR SELECT TO authenticated USING (true);
+  FOR SELECT TO authenticated
+  USING (public._is_owner_uid(auth.uid())
+         OR admin_id = auth.uid()
+         OR public.is_supervisor_of(auth.uid(), admin_id));
 
--- ------------------------------------- a hand grant lifts the denial it meets --
-
-CREATE OR REPLACE FUNCTION public._admin_grant_lifts_denial()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $f$
-DECLARE
-  d public.admin_permission_denials%ROWTYPE;
-BEGIN
-  -- Only a hand grant (role_key NULL) lifts a denial. A grant written by a role
-  -- must never do it: assigning a role is not the owner saying "I want this
-  -- code back for this admin".
-  IF NEW.role_key IS NOT NULL THEN
-    RETURN NEW;
-  END IF;
-  DELETE FROM public.admin_permission_denials
-   WHERE admin_id = NEW.admin_id AND permission = NEW.permission
-  RETURNING * INTO d;
-  IF FOUND THEN
-    PERFORM public.write_audit(
-      'PERMISSION_DENIAL_LIFTED', 'admin_permission_denials', NEW.admin_id::text,
-      jsonb_build_object('permission', NEW.permission, 'actor', auth.uid()::text,
-                         'denial_reason', d.reason, 'denied_by', d.denied_by::text,
-                         'denied_at', d.denied_at, 'lifted_by', NEW.granted_by::text));
-  END IF;
-  RETURN NEW;
-END $f$;
-
-DROP TRIGGER IF EXISTS admin_permission_grants_lift_denial ON public.admin_permission_grants;
-CREATE TRIGGER admin_permission_grants_lift_denial
-  AFTER INSERT ON public.admin_permission_grants
-  FOR EACH ROW EXECUTE FUNCTION public._admin_grant_lifts_denial();
+-- ------------------------------ a hand grant lifts the denial it meets --
+--
+-- Review round (876 R1, R6). This used to be an AFTER INSERT trigger on
+-- admin_permission_grants. A trigger sees only the row, so it could not tell
+-- the owner granting one code to one admin from any other hand grant: a
+-- supervisor's region-scoped grant, or the owner applying a role template. It
+-- also never fired when the grant already existed, so a re-grant after a denial
+-- returned success and left the code denied (876 R1). The lift therefore lives
+-- in grant_admin_permission, where the actor and the intent are both known.
 
 -- ------------------------------------ the level, one source, two readers --
 
@@ -487,3 +475,287 @@ BEGIN
     RAISE EXCEPTION '876 postcheck failed for get_admin_permissions';
   END IF;
 END $m876_get_admin_permissions$;
+
+-- ================= review round: 876 R1, R4, R6, M1 =================
+--
+-- Four fixes from the PR review, all in paths 876 already owns. Each is a
+-- guarded anchor patch of a live body, in the same shape as 610's: the anchor
+-- must occur exactly once, the patch is applied by replace, and the result is
+-- re-read and refused if the marker did not land.
+
+-- -------- grant_admin_permission: who may lift a denial, and who may not --------
+DO $m876_grant$
+DECLARE
+  v_oid oid := to_regprocedure('public.grant_admin_permission(uuid,text,uuid)');
+  v_def text;
+  a_decl constant text := $d1$  v_owner boolean;
+  v_rows integer;
+$d1$;
+  i_decl constant text := $d2$  v_owner boolean;
+  v_rows integer;
+  -- 876 R1: the lifted denial, for the audit payload. /* 876 R1 */
+  v_denial_reason text;
+  v_denial_by uuid;
+  v_denial_at timestamptz;
+$d2$;
+  a_check constant text := $c1$    ) THEN
+      RAISE EXCEPTION 'You do not hold this permission' USING ERRCODE = '42501';
+    END IF;
+$c1$;
+  i_check constant text := $c2$    ) THEN
+      RAISE EXCEPTION 'You do not hold this permission' USING ERRCODE = '42501';
+    END IF;
+
+    -- 876 M1: the check above proves a grant row exists, not that the code is
+    -- his to hand on. A denial of the actor's own code is as good as not
+    -- holding it, or a denied supervisor keeps conferring it. /* 876 M1 */
+    IF EXISTS (SELECT 1 FROM public.admin_permission_denials d
+                WHERE d.admin_id = v_actor AND d.permission = p_permission) THEN
+      RAISE EXCEPTION 'You do not hold this permission' USING ERRCODE = '42501';
+    END IF;
+
+    -- 876 R6: the target's denial is the owner saying no, and only the owner
+    -- can lift it. Refuse here instead of writing a grant that has_permission
+    -- would ignore: the supervisor learns the answer was no. /* 876 R6 */
+    IF EXISTS (SELECT 1 FROM public.admin_permission_denials d
+                WHERE d.admin_id = p_admin_id AND d.permission = p_permission) THEN
+      RAISE EXCEPTION 'The owner has denied this permission for this admin; only the owner can lift it'
+        USING ERRCODE = '42501';
+    END IF;
+$c2$;
+  a_ins constant text := $n1$  GET DIAGNOSTICS v_rows = ROW_COUNT;
+$n1$;
+  i_ins constant text := $n2$  GET DIAGNOSTICS v_rows = ROW_COUNT;
+
+  -- 876 R1/R6: a landed grant lifts the denial it meets - but only the owner's.
+  -- A supervisor's landed grant stays blocked by the denial (has_permission
+  -- evaluates the denial before any grant), and the check above already told
+  -- him so. /* 876 R1 */
+  IF v_rows > 0 AND v_owner THEN
+    DELETE FROM public.admin_permission_denials d
+     WHERE d.admin_id = p_admin_id AND d.permission = p_permission
+    RETURNING d.reason, d.denied_by, d.denied_at
+         INTO v_denial_reason, v_denial_by, v_denial_at;
+    IF FOUND THEN
+      PERFORM public.write_audit(
+        'PERMISSION_DENIAL_LIFTED', 'admin_permission_denials', p_admin_id::text,
+        jsonb_build_object('permission', p_permission, 'actor', v_actor::text,
+                           'denial_reason', v_denial_reason,
+                           'denied_by', v_denial_by::text,
+                           'denied_at', v_denial_at, 'path', 'grant'));
+    END IF;
+  END IF;
+$n2$;
+  a_re constant text := $g1$      RETURN;  -- the exact grant already exists: idempotent, no audit
+$g1$;
+  i_re constant text := $g2$      -- 876 R1: the exact grant already exists, so no row is inserted and the
+      -- lift never runs on its own. The owner's re-grant must still lift his
+      -- own denial, or a successful re-grant silently leaves the code denied.
+      IF v_owner THEN
+        DELETE FROM public.admin_permission_denials d
+         WHERE d.admin_id = p_admin_id AND d.permission = p_permission
+        RETURNING d.reason, d.denied_by, d.denied_at
+             INTO v_denial_reason, v_denial_by, v_denial_at;
+        IF FOUND THEN
+          PERFORM public.write_audit(
+            'PERMISSION_DENIAL_LIFTED', 'admin_permission_denials', p_admin_id::text,
+            jsonb_build_object('permission', p_permission, 'actor', v_actor::text,
+                               'denial_reason', v_denial_reason,
+                               'denied_by', v_denial_by::text,
+                               'denied_at', v_denial_at, 'path', 'regrant'));
+        END IF;
+      END IF;
+      RETURN;  -- the exact grant already exists: idempotent, no audit
+$g2$;
+BEGIN
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '876 R1: grant_admin_permission(uuid,text,uuid) missing';
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  IF position('/* 876 M1 */' in v_def) > 0 THEN
+    RAISE NOTICE '876 R1/R6/M1: already applied';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, a_decl, ''))) / length(a_decl) <> 1 THEN
+    RAISE EXCEPTION '876 R1: DECLARE anchor not exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, a_check, ''))) / length(a_check) <> 1 THEN
+    RAISE EXCEPTION '876 M1: actor-holds anchor not exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, a_ins, ''))) / length(a_ins) <> 1 THEN
+    RAISE EXCEPTION '876 R1: insert anchor not exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, a_re, ''))) / length(a_re) <> 1 THEN
+    RAISE EXCEPTION '876 R1: idempotent-return anchor not exactly once';
+  END IF;
+  v_def := replace(v_def, a_decl, i_decl);
+  v_def := replace(v_def, a_check, i_check);
+  v_def := replace(v_def, a_ins, i_ins);
+  v_def := replace(v_def, a_re, i_re);
+  EXECUTE v_def;
+  v_def := pg_get_functiondef(v_oid);
+  IF position('/* 876 M1 */' in v_def) = 0
+     OR position('/* 876 R1 */' in v_def) = 0
+     OR position('/* 876 R6 */' in v_def) = 0 THEN
+    RAISE EXCEPTION '876 R1/R6/M1: patch did not land';
+  END IF;
+END
+$m876_grant$;
+
+-- -------- _admin_exec_role: demotion takes the role assignments too --------
+DO $m876_exec_role$
+DECLARE
+  v_oid oid := to_regprocedure('public._admin_exec_role(uuid,uuid,text,text)');
+  v_def text;
+  a_decl constant text := $r1$  v_removed_grants jsonb; -- 610 M9
+$r1$;
+  i_decl constant text := $r2$  v_removed_grants jsonb; -- 610 M9
+  v_removed_roles text[]; -- 876 R4
+$r2$;
+  a_clean constant text := $r3$    WITH removed AS (
+      DELETE FROM public.admin_permission_grants
+       WHERE admin_id = p_admin_id
+       RETURNING permission, region_id
+    )
+    SELECT array_agg(DISTINCT permission ORDER BY permission),
+           array_agg(DISTINCT region_id ORDER BY region_id),
+           (SELECT jsonb_agg(jsonb_build_object('permission', d.permission, 'region_id', d.region_id)
+                             ORDER BY d.permission, d.region_id NULLS LAST)
+              FROM (SELECT DISTINCT permission, region_id FROM removed) d)
+      INTO v_removed_permissions, v_removed_regions, v_removed_grants
+      FROM removed;
+$r3$;
+  i_clean constant text := $r4$    WITH removed AS (
+      DELETE FROM public.admin_permission_grants
+       WHERE admin_id = p_admin_id
+       RETURNING permission, region_id
+    )
+    SELECT array_agg(DISTINCT permission ORDER BY permission),
+           array_agg(DISTINCT region_id ORDER BY region_id),
+           (SELECT jsonb_agg(jsonb_build_object('permission', d.permission, 'region_id', d.region_id)
+                             ORDER BY d.permission, d.region_id NULLS LAST)
+              FROM (SELECT DISTINCT permission, region_id FROM removed) d)
+      INTO v_removed_permissions, v_removed_regions, v_removed_grants
+      FROM removed;
+
+    -- 876 R4: the role assignments go with the grants. A role that survives a
+    -- demotion hands its level's codes back on the next promotion, and one that
+    -- survives deactivation hands them back on reactivation - the same
+    -- resurrection 553 cleared the grants to stop. /* 876 R4 */
+    WITH removed_roles AS (
+      DELETE FROM public.admin_role_assignments
+       WHERE admin_id = p_admin_id
+       RETURNING role_key
+    )
+    SELECT array_agg(role_key ORDER BY role_key) INTO v_removed_roles FROM removed_roles;
+
+    IF array_length(v_removed_roles, 1) IS NOT NULL THEN
+      PERFORM public.write_audit(
+        'ADMIN_ROLE_ASSIGNMENTS_CLEARED', 'admin_role_assignments', p_admin_id::text,
+        jsonb_build_object('actor', p_actor::text,
+                           'roles', to_jsonb(v_removed_roles),
+                           'reason', p_reason));
+    END IF;
+$r4$;
+BEGIN
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '876 R4: _admin_exec_role(uuid,uuid,text,text) missing';
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  IF position('876 R4' in v_def) > 0 THEN
+    RAISE NOTICE '876 R4 (role change): already applied';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, a_decl, ''))) / length(a_decl) <> 1 THEN
+    RAISE EXCEPTION '876 R4: role-change DECLARE anchor not exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, a_clean, ''))) / length(a_clean) <> 1 THEN
+    RAISE EXCEPTION '876 R4: role-change cleanup anchor not exactly once';
+  END IF;
+  v_def := replace(v_def, a_decl, i_decl);
+  v_def := replace(v_def, a_clean, i_clean);
+  EXECUTE v_def;
+  IF position('876 R4' in pg_get_functiondef(v_oid)) = 0 THEN
+    RAISE EXCEPTION '876 R4: role-change patch did not land';
+  END IF;
+END
+$m876_exec_role$;
+
+-- -------- _admin_exec_deactivate: so does deactivation --------
+DO $m876_exec_deactivate$
+DECLARE
+  v_oid oid := to_regprocedure('public._admin_exec_deactivate(uuid,uuid,text)');
+  v_def text;
+  a_decl constant text := $t1$  v_removed_grants jsonb; -- 610 M9
+$t1$;
+  i_decl constant text := $t2$  v_removed_grants jsonb; -- 610 M9
+  v_removed_roles text[]; -- 876 R4
+$t2$;
+  a_clean constant text := $t3$  WITH removed AS (
+    DELETE FROM public.admin_permission_grants
+     WHERE admin_id = p_admin_id
+     RETURNING permission, region_id
+  )
+  SELECT array_agg(DISTINCT permission ORDER BY permission),
+         array_agg(DISTINCT region_id ORDER BY region_id),
+         (SELECT jsonb_agg(jsonb_build_object('permission', d.permission, 'region_id', d.region_id)
+                           ORDER BY d.permission, d.region_id NULLS LAST)
+            FROM (SELECT DISTINCT permission, region_id FROM removed) d)
+    INTO v_removed_permissions, v_removed_regions, v_removed_grants
+    FROM removed;
+$t3$;
+  i_clean constant text := $t4$  WITH removed AS (
+    DELETE FROM public.admin_permission_grants
+     WHERE admin_id = p_admin_id
+     RETURNING permission, region_id
+  )
+  SELECT array_agg(DISTINCT permission ORDER BY permission),
+         array_agg(DISTINCT region_id ORDER BY region_id),
+         (SELECT jsonb_agg(jsonb_build_object('permission', d.permission, 'region_id', d.region_id)
+                           ORDER BY d.permission, d.region_id NULLS LAST)
+            FROM (SELECT DISTINCT permission, region_id FROM removed) d)
+    INTO v_removed_permissions, v_removed_regions, v_removed_grants
+    FROM removed;
+
+  -- 876 R4: the role assignments go with the grants. A role that survives a
+  -- demotion hands its level's codes back on the next promotion, and one that
+  -- survives deactivation hands them back on reactivation - the same
+  -- resurrection 553 cleared the grants to stop. /* 876 R4 */
+  WITH removed_roles AS (
+    DELETE FROM public.admin_role_assignments
+     WHERE admin_id = p_admin_id
+     RETURNING role_key
+  )
+  SELECT array_agg(role_key ORDER BY role_key) INTO v_removed_roles FROM removed_roles;
+
+  IF array_length(v_removed_roles, 1) IS NOT NULL THEN
+    PERFORM public.write_audit(
+      'ADMIN_ROLE_ASSIGNMENTS_CLEARED', 'admin_role_assignments', p_admin_id::text,
+      jsonb_build_object('actor', p_actor::text,
+                         'roles', to_jsonb(v_removed_roles),
+                         'reason', p_reason));
+  END IF;
+$t4$;
+BEGIN
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '876 R4: _admin_exec_deactivate(uuid,uuid,text) missing';
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  IF position('876 R4' in v_def) > 0 THEN
+    RAISE NOTICE '876 R4 (deactivate): already applied';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, a_decl, ''))) / length(a_decl) <> 1 THEN
+    RAISE EXCEPTION '876 R4: deactivate DECLARE anchor not exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, a_clean, ''))) / length(a_clean) <> 1 THEN
+    RAISE EXCEPTION '876 R4: deactivate cleanup anchor not exactly once';
+  END IF;
+  v_def := replace(v_def, a_decl, i_decl);
+  v_def := replace(v_def, a_clean, i_clean);
+  EXECUTE v_def;
+  IF position('876 R4' in pg_get_functiondef(v_oid)) = 0 THEN
+    RAISE EXCEPTION '876 R4: deactivate patch did not land';
+  END IF;
+END
+$m876_exec_deactivate$;

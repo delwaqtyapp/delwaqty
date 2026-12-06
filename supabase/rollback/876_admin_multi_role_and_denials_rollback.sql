@@ -1,13 +1,22 @@
--- Rollback for 876: remove the multi-role tables, the denial table and the
--- trigger, restore the two patched bodies to their 875 state, and drop the four
--- level roles.
+-- Rollback for 876: remove the multi-role tables and the denial table, restore
+-- the patched bodies to their pre-876 state, and drop the four level roles.
+--
+-- ORDER. Nothing is dropped until every restore above has succeeded and the
+-- dependency check has passed. The drops live in one guarded block at the end
+-- and nowhere else: this file is meant to run without ON_ERROR_STOP, and a raise
+-- does not undo the statements that already committed. A rollback that drops a
+-- table a live function still reads is worse than no rollback at all.
+--
+-- THE CHECK IS IN THE SAME BLOCK AS THE DROPS, and it looks for BOTH kinds of
+-- reference: a call to a helper this file drops, and a direct mention of a table
+-- this file drops. Helper-only was not enough: a restore that missed on
+-- whitespace drift leaves has_permission reading admin_permission_denials with
+-- no helper call in sight, and the table drop would then break the live
+-- permission check.
 --
 -- What this does NOT undo: any row already written to admin_permission_grants
 -- by a future functional role stays as a plain grant once role_key is dropped.
 -- Level roles write no grants, so nothing of 876's own doing is left behind.
-
-DROP TRIGGER IF EXISTS admin_permission_grants_lift_denial ON public.admin_permission_grants;
-DROP FUNCTION IF EXISTS public._admin_grant_lifts_denial();
 
 -- has_permission: remove the denial block and the role arm.
 DO $r876_has_permission$
@@ -104,27 +113,200 @@ $f$;
 REVOKE ALL ON FUNCTION public._default_admin_permissions_for(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._default_admin_permissions_for(uuid) TO service_role;
 
--- The drops run inside one block, after a check, for the same reason as 875's:
--- a raise does not stop the next statement when a rollback file runs without
+-- grant_admin_permission: remove the owner-only lift and the two refusals.
+-- The lift used to be an AFTER INSERT trigger; this file restores the writer
+-- that predates both, so the trigger function is not recreated.
+DO $r876_grant$
+DECLARE
+  v_def text;
+  v_oid oid := to_regprocedure('public.grant_admin_permission(uuid,text,uuid)');
+BEGIN
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '876 rollback: grant_admin_permission(uuid,text,uuid) missing, so nothing was dropped';
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  v_def := replace(v_def, $q1$  -- 876 R1: the lifted denial, for the audit payload. /* 876 R1 */
+  v_denial_reason text;
+  v_denial_by uuid;
+  v_denial_at timestamptz;
+$q1$, '');
+  v_def := replace(v_def, $q2$
+    -- 876 M1: the check above proves a grant row exists, not that the code is
+    -- his to hand on. A denial of the actor's own code is as good as not
+    -- holding it, or a denied supervisor keeps conferring it. /* 876 M1 */
+    IF EXISTS (SELECT 1 FROM public.admin_permission_denials d
+                WHERE d.admin_id = v_actor AND d.permission = p_permission) THEN
+      RAISE EXCEPTION 'You do not hold this permission' USING ERRCODE = '42501';
+    END IF;
+
+    -- 876 R6: the target's denial is the owner saying no, and only the owner
+    -- can lift it. Refuse here instead of writing a grant that has_permission
+    -- would ignore: the supervisor learns the answer was no. /* 876 R6 */
+    IF EXISTS (SELECT 1 FROM public.admin_permission_denials d
+                WHERE d.admin_id = p_admin_id AND d.permission = p_permission) THEN
+      RAISE EXCEPTION 'The owner has denied this permission for this admin; only the owner can lift it'
+        USING ERRCODE = '42501';
+    END IF;
+$q2$, '');
+  v_def := replace(v_def, $q3$
+  -- 876 R1/R6: a landed grant lifts the denial it meets - but only the owner's.
+  -- A supervisor's landed grant stays blocked by the denial (has_permission
+  -- evaluates the denial before any grant), and the check above already told
+  -- him so. /* 876 R1 */
+  IF v_rows > 0 AND v_owner THEN
+    DELETE FROM public.admin_permission_denials d
+     WHERE d.admin_id = p_admin_id AND d.permission = p_permission
+    RETURNING d.reason, d.denied_by, d.denied_at
+         INTO v_denial_reason, v_denial_by, v_denial_at;
+    IF FOUND THEN
+      PERFORM public.write_audit(
+        'PERMISSION_DENIAL_LIFTED', 'admin_permission_denials', p_admin_id::text,
+        jsonb_build_object('permission', p_permission, 'actor', v_actor::text,
+                           'denial_reason', v_denial_reason,
+                           'denied_by', v_denial_by::text,
+                           'denied_at', v_denial_at, 'path', 'grant'));
+    END IF;
+  END IF;
+$q3$, '');
+  v_def := replace(v_def, $q4$      -- 876 R1: the exact grant already exists, so no row is inserted and the
+      -- lift never runs on its own. The owner's re-grant must still lift his
+      -- own denial, or a successful re-grant silently leaves the code denied.
+      IF v_owner THEN
+        DELETE FROM public.admin_permission_denials d
+         WHERE d.admin_id = p_admin_id AND d.permission = p_permission
+        RETURNING d.reason, d.denied_by, d.denied_at
+             INTO v_denial_reason, v_denial_by, v_denial_at;
+        IF FOUND THEN
+          PERFORM public.write_audit(
+            'PERMISSION_DENIAL_LIFTED', 'admin_permission_denials', p_admin_id::text,
+            jsonb_build_object('permission', p_permission, 'actor', v_actor::text,
+                               'denial_reason', v_denial_reason,
+                               'denied_by', v_denial_by::text,
+                               'denied_at', v_denial_at, 'path', 'regrant'));
+        END IF;
+      END IF;
+$q4$, '');
+  EXECUTE v_def;
+  v_def := pg_get_functiondef(v_oid);
+  IF position('876' in v_def) > 0 THEN
+    RAISE EXCEPTION '876 rollback refused: grant_admin_permission still carries the 876 body after the restore, so nothing was dropped';
+  END IF;
+END $r876_grant$;
+
+-- _admin_exec_role: stop clearing role assignments on a role change.
+DO $r876_exec_role$
+DECLARE
+  v_def text;
+  v_oid oid := to_regprocedure('public._admin_exec_role(uuid,uuid,text,text)');
+BEGIN
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '876 rollback: _admin_exec_role(uuid,uuid,text,text) missing, so nothing was dropped';
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  v_def := replace(v_def, $q1$  v_removed_roles text[]; -- 876 R4
+$q1$, '');
+  v_def := replace(v_def, $q2$
+    -- 876 R4: the role assignments go with the grants. A role that survives a
+    -- demotion hands its level's codes back on the next promotion, and one that
+    -- survives deactivation hands them back on reactivation - the same
+    -- resurrection 553 cleared the grants to stop. /* 876 R4 */
+    WITH removed_roles AS (
+      DELETE FROM public.admin_role_assignments
+       WHERE admin_id = p_admin_id
+       RETURNING role_key
+    )
+    SELECT array_agg(role_key ORDER BY role_key) INTO v_removed_roles FROM removed_roles;
+
+    IF array_length(v_removed_roles, 1) IS NOT NULL THEN
+      PERFORM public.write_audit(
+        'ADMIN_ROLE_ASSIGNMENTS_CLEARED', 'admin_role_assignments', p_admin_id::text,
+        jsonb_build_object('actor', p_actor::text,
+                           'roles', to_jsonb(v_removed_roles),
+                           'reason', p_reason));
+    END IF;
+$q2$, '');
+  EXECUTE v_def;
+  v_def := pg_get_functiondef(v_oid);
+  IF position('876' in v_def) > 0 THEN
+    RAISE EXCEPTION '876 rollback refused: _admin_exec_role still carries the 876 body after the restore, so nothing was dropped';
+  END IF;
+END $r876_exec_role$;
+
+-- _admin_exec_deactivate: same, for deactivation.
+DO $r876_exec_deactivate$
+DECLARE
+  v_def text;
+  v_oid oid := to_regprocedure('public._admin_exec_deactivate(uuid,uuid,text)');
+BEGIN
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '876 rollback: _admin_exec_deactivate(uuid,uuid,text) missing, so nothing was dropped';
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  v_def := replace(v_def, $q1$  v_removed_roles text[]; -- 876 R4
+$q1$, '');
+  v_def := replace(v_def, $q2$
+  -- 876 R4: the role assignments go with the grants. A role that survives a
+  -- demotion hands its level's codes back on the next promotion, and one that
+  -- survives deactivation hands them back on reactivation - the same
+  -- resurrection 553 cleared the grants to stop. /* 876 R4 */
+  WITH removed_roles AS (
+    DELETE FROM public.admin_role_assignments
+     WHERE admin_id = p_admin_id
+     RETURNING role_key
+  )
+  SELECT array_agg(role_key ORDER BY role_key) INTO v_removed_roles FROM removed_roles;
+
+  IF array_length(v_removed_roles, 1) IS NOT NULL THEN
+    PERFORM public.write_audit(
+      'ADMIN_ROLE_ASSIGNMENTS_CLEARED', 'admin_role_assignments', p_admin_id::text,
+      jsonb_build_object('actor', p_actor::text,
+                         'roles', to_jsonb(v_removed_roles),
+                         'reason', p_reason));
+  END IF;
+$q2$, '');
+  EXECUTE v_def;
+  v_def := pg_get_functiondef(v_oid);
+  IF position('876' in v_def) > 0 THEN
+    RAISE EXCEPTION '876 rollback refused: _admin_exec_deactivate still carries the 876 body after the restore, so nothing was dropped';
+  END IF;
+END $r876_exec_deactivate$;
+
+-- The drops run inside one block, after the checks, for the reason in the
+-- header: a raise does not stop the next statement when this file runs without
 -- ON_ERROR_STOP, so a check that only raises would still let the DROP lines
 -- execute and break whatever it complained about.
 DO $r876_tail$
 DECLARE
   v_left text;
+  -- OIDs, not text: regprocedure::text drops the schema prefix whenever the
+  -- function is visible on the search_path, so a text comparison silently fails
+  -- to exclude the very functions this block drops.
+  v_doomed constant oid[] := ARRAY[
+    to_regprocedure('public.owner_lift_admin_permission_denial(uuid,text,text)'),
+    to_regprocedure('public.owner_deny_admin_permission(uuid,text,text)'),
+    to_regprocedure('public.owner_revoke_admin_role(uuid,text,text)'),
+    to_regprocedure('public.owner_assign_admin_role(uuid,text,text)'),
+    to_regprocedure('public._admin_role_permissions_for(uuid)'),
+    to_regprocedure('public._admin_role_level(text)'),
+    to_regprocedure('public._level_default_permissions(text)')];
 BEGIN
+  -- Anything still calling a helper this block drops, or still naming a table
+  -- it drops, blocks the whole teardown. The functions being dropped are
+  -- excluded by name because they are the ones that legitimately mention them.
   SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
     INTO v_left
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public'
      AND p.prokind = 'f'
-     AND p.proname NOT IN ('_level_default_permissions', '_admin_role_level',
-                           '_admin_role_permissions_for', '_admin_grant_lifts_denial',
-                           'owner_assign_admin_role', 'owner_revoke_admin_role',
-                           'owner_deny_admin_permission', 'owner_lift_admin_permission_denial')
-     AND pg_get_functiondef(p.oid) ~ '(_level_default_permissions|_admin_role_level|_admin_role_permissions_for)[[:space:]]*\(';
+     AND p.oid <> ALL (v_doomed)
+     AND (
+       pg_get_functiondef(p.oid) ~ '(_level_default_permissions|_admin_role_level|_admin_role_permissions_for)[[:space:]]*\('
+       OR pg_get_functiondef(p.oid) ~ '\madmin_permission_denials\M'
+       OR pg_get_functiondef(p.oid) ~ '\madmin_role_assignments\M'
+     );
   IF v_left IS NOT NULL THEN
-    RAISE EXCEPTION '876 rollback refused: these functions still call the role helpers, so nothing was dropped: %', v_left;
+    RAISE EXCEPTION '876 rollback refused: these functions still call the role helpers or read the tables this file drops, so nothing was dropped: %', v_left;
   END IF;
 
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_lift_admin_permission_denial(uuid, text, text)';

@@ -8,11 +8,16 @@
 --
 -- Mutation, in words: make _admin_role_permissions_for return an empty array and
 -- assertions 2 and 3 fail, because the role stops adding anything. Drop the
--- denial check from has_permission and 7 fails. Drop the AFTER INSERT trigger
--- and 12 and 13 fail, because the hand grant no longer lifts the denial.
+-- denial check from has_permission and 7 fails. Make the lift in
+-- grant_admin_permission fire for any actor instead of the owner only, and 13
+-- fails: the supervisor's refused grant lifts the denial. Delete the lift from
+-- the idempotent branch and 19 fails: the re-grant reports success and leaves
+-- the code denied. Drop the role-assignment cleanup from either lifecycle path
+-- and 24 or 27 fails. Widen either SELECT policy back to USING (true) and 28 or
+-- 29 fails.
 BEGIN;
 
-SELECT plan(14);
+SELECT plan(32);
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -102,20 +107,143 @@ SELECT throws_ok($q$SELECT public.owner_assign_admin_role(
           '22023', 'ROLE_NOT_AVAILABLE_YET',
           '876 a role carrying the old vocabulary is refused rather than silently empty');
 
--- ---- a later hand grant lifts the denial ----
-INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by)
-VALUES ('00000000-0000-4000-8000-0000000000c2', 'MEMBER_MODERATE',
-        '00000000-0000-4000-8000-000000000001');
+-- ---- a supervisor cannot lift the owner's denial (review R6) ----
+DO $fx2$
+DECLARE
+  o  uuid := '00000000-0000-4000-8000-000000000001';
+  c2 uuid := '00000000-0000-4000-8000-0000000000c2';
+  s  uuid := '00000000-0000-4000-8000-0000000000c3';
+  d1 uuid := '00000000-0000-4000-8000-0000000000c4';
+  d2 uuid := '00000000-0000-4000-8000-0000000000c5';
+  rg uuid := '00000000-0000-4000-8000-0000000000e1';
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES
+    (s,  '876-supervisor@example.invalid'),
+    (d1, '876-demote@example.invalid'),
+    (d2, '876-deactivate@example.invalid');
+  UPDATE public.users SET role = 'admin', account_status = 'active' WHERE id IN (s, d1, d2);
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
+    VALUES (s, o, true, o), (d1, o, true, o), (d2, o, true, o);
+  -- the supervisor of the denied admin, holding a delegable code by explicit grant
+  UPDATE public.admin_management SET supervisor_id = s WHERE admin_id = c2;
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by, scope)
+    VALUES (s, rg, o, 'self');
+  INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by, region_id)
+    VALUES (s, 'MEMBER_WARN', o, rg);
+END $fx2$;
+
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
+
+SELECT lives_ok($q$SELECT public.owner_deny_admin_permission(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', 'not for him')$q$,
+          '876 owner denies a delegable code to the governorate admin');
+
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000c3');
+
+SELECT throws_ok($q$SELECT public.grant_admin_permission(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN',
+           '00000000-0000-4000-8000-0000000000e1')$q$,
+          '42501', NULL,
+          '876 a supervisor cannot lift the owner denial: his grant is refused, not silently dropped');
+SELECT is((SELECT count(*) FROM public.admin_permission_denials
+            WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
+              AND permission = 'MEMBER_WARN'),
+          1::bigint,
+          '876 and the owner denial still stands after the supervisor attempt');
+
+-- ---- the owner's own grant lifts it, and lifts it again when the row exists (review R1) ----
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
+
+SELECT lives_ok($q$SELECT public.grant_admin_permission(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', NULL)$q$,
+          '876 the owner grants the denied code back');
 
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000c2');
 
-SELECT ok(public.has_permission('MEMBER_MODERATE', NULL, NULL),
-          '876 a hand grant gives the code back, his most recent act winning');
+SELECT ok(public.has_permission('MEMBER_WARN', NULL, NULL),
+          '876 the code works again for the admin it was denied to');
 SELECT is((SELECT count(*) FROM public.admin_permission_denials
             WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
-              AND permission = 'MEMBER_MODERATE'),
+              AND permission = 'MEMBER_WARN'),
           0::bigint,
           '876 and the denial row is gone in the same transaction');
+
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
+
+SELECT lives_ok($q$SELECT public.owner_deny_admin_permission(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', 'again')$q$,
+          '876 owner denies it a second time');
+SELECT lives_ok($q$SELECT public.grant_admin_permission(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', NULL)$q$,
+          '876 the owner re-grants the code he already granted, so no row is inserted');
+SELECT is((SELECT count(*) FROM public.admin_permission_denials
+            WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
+              AND permission = 'MEMBER_WARN'),
+          0::bigint,
+          '876 and the re-grant still lifts the denial when the grant row already exists');
+
+-- ---- a denied supervisor cannot confer the code he is denied (review M1) ----
+SELECT lives_ok($q$SELECT public.owner_deny_admin_permission(
+           '00000000-0000-4000-8000-0000000000c3', 'MEMBER_WARN', 'not for him either')$q$,
+          '876 owner denies MEMBER_WARN to the supervisor himself');
+
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000c3');
+
+SELECT throws_ok($q$SELECT public.grant_admin_permission(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN',
+           '00000000-0000-4000-8000-0000000000e1')$q$,
+          '42501', NULL,
+          '876 a supervisor denied the code no longer holds it, so he cannot confer it');
+
+-- ---- demotion and deactivation take the role assignments with the grants (review R4) ----
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
+
+SELECT lives_ok($q$SELECT public.owner_assign_admin_role(
+           '00000000-0000-4000-8000-0000000000c4', 'governorate_admin', 'lifecycle')$q$,
+          '876 the owner gives an admin a level role');
+SELECT lives_ok($q$SELECT public._admin_exec_role(
+           '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000c4',
+           'customer', 'demotion test')$q$,
+          '876 the admin is demoted out of the admin role');
+SELECT is((SELECT count(*) FROM public.admin_role_assignments
+            WHERE admin_id = '00000000-0000-4000-8000-0000000000c4'),
+          0::bigint,
+          '876 demotion takes the role assignments, so a re-promotion starts empty');
+
+SELECT lives_ok($q$SELECT public.owner_assign_admin_role(
+           '00000000-0000-4000-8000-0000000000c5', 'center_admin', 'lifecycle')$q$,
+          '876 the owner gives a second admin a level role');
+SELECT lives_ok($q$SELECT public._admin_exec_deactivate(
+           '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000c5',
+           'deactivation test')$q$,
+          '876 the admin is deactivated');
+SELECT is((SELECT count(*) FROM public.admin_role_assignments
+            WHERE admin_id = '00000000-0000-4000-8000-0000000000c5'),
+          0::bigint,
+          '876 deactivation takes the role assignments, so a reactivation starts empty');
+
+-- ---- a plain signed-in account cannot read the admin records (review R5) ----
+INSERT INTO auth.users(id, email) VALUES
+  ('00000000-0000-4000-8000-0000000000c6', '876-customer@example.invalid');
+UPDATE public.users SET role = 'customer', account_status = 'active'
+ WHERE id = '00000000-0000-4000-8000-0000000000c6';
+
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000c6');
+SET LOCAL ROLE authenticated;
+
+SELECT is((SELECT count(*) FROM public.admin_permission_denials), 0::bigint,
+          '876 a plain signed-in account reads no denial records');
+SELECT is((SELECT count(*) FROM public.admin_role_assignments), 0::bigint,
+          '876 and no role assignments either');
+
+RESET ROLE;
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+
+SELECT ok((SELECT count(*) FROM public.admin_permission_denials) >= 1,
+          '876 while the owner still reads them');
+
+RESET ROLE;
 
 -- ---- one source, two readers ----
 SELECT is(public._default_admin_permissions_for('00000000-0000-4000-8000-0000000000c1'),

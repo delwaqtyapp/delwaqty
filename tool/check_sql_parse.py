@@ -9,8 +9,16 @@ syntax error every reviewer read past and no other gate in this repo looks for.
 
 Runs in seconds. Needs pglast (pip install pglast).
 
+psql meta-commands: a rollback may be a psql script rather than plain SQL - a
+`\gset`, an `\if ... \endif` block, a `\copy`. Those are client directives,
+not SQL, and pglast rightly refuses them. They are removed before parsing, and
+everything else is parsed unconditionally - including the SQL inside a
+conditional, which psql might skip and this check will not. That is the point:
+a mistake inside the branch cannot hide behind the branch.
+
 Usage:
     python3 tool/check_sql_parse.py [extra paths...]
+    python3 tool/check_sql_parse.py --self-test
 
 Exit codes:
     0  every file parses as SQL and as PL/pgSQL (known parser limits aside)
@@ -19,6 +27,7 @@ Exit codes:
 """
 import glob
 import io
+import re
 import os
 import sys
 import time
@@ -67,6 +76,66 @@ def targets(extra):
     return paths
 
 
+META_COMMAND = re.compile(r'^\s*\\')
+
+
+def strip_psql_meta(sql):
+    """Remove psql client directives, keeping every line of actual SQL.
+
+    A line whose first non-space character is a backslash is a meta-command
+    (\gset, \if, \endif, \copy, \echo). A trailing \gset on an otherwise
+    complete statement is the same directive at the end of a line, so it is cut
+    from the line and the statement is kept.
+    """
+    kept = []
+    for line in sql.splitlines():
+        if META_COMMAND.match(line):
+            continue
+        if TRAILING_GSET.search(line):
+            # \gset terminates the statement for psql, so the statement needs
+            # its semicolon back or the next statement runs into it.
+            line = TRAILING_GSET.sub(';', line)
+        kept.append(line)
+    return '\n'.join(kept)
+
+
+TRAILING_GSET = re.compile(r'\s+\\gset\s*$')
+
+
+def self_test():
+    """The parser change is only worth having if it is tested as a parser."""
+    from pglast import parse_sql
+    ok_sql = "SELECT to_regclass('audit.row_deletions') IS NOT NULL AS has \\gset\n\\if :has\nCREATE TABLE t(i int);\n\\endif\n\\copy (SELECT 1) TO '/tmp/x.csv' WITH CSV\n"
+    bad_sql = "\\if :has\nCREATE TABLE (i int);\n\\endif\n"
+    strip_only = "\\copy (SELECT 1) TO '/tmp/x.csv'\nSELECT 1;\n"
+
+    cleaned = strip_psql_meta(ok_sql)
+    if '\\' in cleaned:
+        sys.stderr.write('self-test: a meta-command survived stripping\n')
+        return 1
+    if 'CREATE TABLE t(i int);' not in cleaned:
+        sys.stderr.write('self-test: SQL inside an \\if block was dropped\n')
+        return 1
+    try:
+        parse_sql(cleaned)
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write('self-test: valid SQL inside a meta-command block failed to parse: %s\n' % exc)
+        return 1
+    try:
+        parse_sql(strip_psql_meta(bad_sql))
+        sys.stderr.write('self-test: broken SQL inside an \\if block parsed - the check would pass anything\n')
+        return 1
+    except Exception:  # noqa: BLE001 - this is the expected failure
+        pass
+    try:
+        parse_sql(strip_psql_meta(strip_only))
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write('self-test: a \\copy line was not skipped cleanly: %s\n' % exc)
+        return 1
+    print('check_sql_parse --self-test: meta-commands stripped, SQL inside them still parsed, broken SQL still caught')
+    return 0
+
+
 def main(argv):
     try:
         from pglast import parse_plpgsql, parse_sql
@@ -76,6 +145,9 @@ def main(argv):
             '  pip install pglast\n'
             'Refusing to pass silently: without the parser this check proves nothing.\n')
         return 2
+
+    if argv[1:2] == ['--self-test']:
+        return self_test()
 
     paths = targets(argv[1:])
     if not paths:
@@ -87,7 +159,7 @@ def main(argv):
     excused = 0
     for path in paths:
         rel = os.path.relpath(path, ROOT)
-        sql = io.open(path, encoding='utf-8').read()
+        sql = strip_psql_meta(io.open(path, encoding='utf-8').read())
         try:
             parse_sql(sql)
         except Exception as exc:  # noqa: BLE001 - any parse failure is the finding

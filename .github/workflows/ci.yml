@@ -155,6 +155,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m pip install --quiet 'pglast==8.9'
+          # The parser's own test first: a rollback may be a psql script, so the
+          # checker strips meta-commands and parses everything else. That change
+          # is only worth having if it is tested as a parser - valid SQL inside
+          # a \if block must parse, broken SQL inside one must still fail.
+          python3 tool/check_sql_parse.py --self-test
           python3 tool/check_sql_parse.py
   test:
     name: Test

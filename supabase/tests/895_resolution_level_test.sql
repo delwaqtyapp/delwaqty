@@ -75,7 +75,7 @@ BEGIN
     VALUES (ob_b, dr, NULL, o2, m2, 'goods', 100, 'EGP', 'merchant', now() + interval '2 hours', 'open');
   PERFORM public._749_settle_obligation(ob_b, 'handoff', 100, 100, 0, 0);
   SELECT resolution_level INTO lvl FROM public.driver_obligations WHERE id = ob_b;
-  ASSERT lvl IN ('platform_rate','platform_rule','default'),
+  ASSERT lvl IN ('platform_rate','platform_rule'),
     '895: a settlement with no merchant rule recorded level ' || COALESCE(lvl,'null');
   -- the level and the money are the same resolution: the posted commission is
   -- the resolved rate applied to the settled goods total

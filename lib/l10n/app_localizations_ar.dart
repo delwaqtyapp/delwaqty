@@ -158,6 +158,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get merchantDeliveryPolicySaved => 'اتحدّثت شروط التوصيل';
 
   @override
+  String get merchantDeliveryPolicyNoChanges => 'لا توجد تغييرات';
+
+  @override
   String get merchantDeliveryPolicyFailed => 'معرفناش نحدّث شروط التوصيل';
 
   @override

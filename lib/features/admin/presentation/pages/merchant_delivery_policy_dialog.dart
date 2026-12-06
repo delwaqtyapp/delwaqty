@@ -350,6 +350,21 @@ Future<void> showMerchantDeliveryPolicyDialog(
         _PolicyDialog(merchant: merchant, fulfillmentType: fulfillmentType),
   );
   if (params == null || !context.mounted) return;
+  // Nothing changed is its own answer: not a save, not a failure. A reason on
+  // its own is not a change - the 592 RPC refuses it - so claiming a save here
+  // would report a write that did not happen.
+  final typeChanged = params['p_fulfillment_type'] != null;
+  final policyChanged = params.keys.any(
+    (k) => k != 'p_reason' && k != 'p_fulfillment_type',
+  );
+  if (!typeChanged && !policyChanged) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.merchantDeliveryPolicyNoChanges)),
+      );
+    }
+    return;
+  }
   try {
     // The type flips through its own gated RPC (672); the numeric policy
     // fields keep the 592 one.

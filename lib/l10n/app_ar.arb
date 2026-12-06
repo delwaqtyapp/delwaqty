@@ -55,6 +55,7 @@
   "save": "حفظ",
   "merchantDeliveryPolicyTitle": "شروط التوصيل",
   "merchantDeliveryPolicySaved": "اتحدّثت شروط التوصيل",
+  "merchantDeliveryPolicyNoChanges": "لا توجد تغييرات",
   "merchantDeliveryPolicyFailed": "معرفناش نحدّث شروط التوصيل",
   "merchantDeliveryPolicyRange": "من {min} لـ {max}",
   "merchantDeliveryPolicyMinutes": "دقيقة",

@@ -55,6 +55,7 @@
   "save": "Save",
   "merchantDeliveryPolicyTitle": "Delivery terms",
   "merchantDeliveryPolicySaved": "Delivery terms updated",
+  "merchantDeliveryPolicyNoChanges": "No changes",
   "merchantDeliveryPolicyFailed": "Could not update delivery terms",
   "merchantDeliveryPolicyRange": "Enter {min} to {max}",
   "@merchantDeliveryPolicyRange": {"placeholders": {"min": {"type": "String"}, "max": {"type": "String"}}},

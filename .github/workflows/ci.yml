@@ -446,14 +446,16 @@ jobs:
         #
         # The only files that do not run are in the exclusion table below, one per
         # line, each with the reason it is not a test. A line without a reason
-        # fails the job. The list has a hard ceiling: EXCLUSION_CEILING. When it is
-        # reached, the next file needs an argument in review and a PR that raises
-        # the ceiling on its own, not one more line in passing.
+        # fails the job. EXCLUSION_CEILING must EQUAL the number of lines, so the
+        # number is a fact about this file rather than a budget with headroom: a
+        # line added in passing cannot hide under a ceiling that had room for it.
+        # Adding a file therefore needs its own PR that moves the number, with the
+        # argument for the exclusion in the body.
         run: |
           set +e
           set -uo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
-          EXCLUSION_CEILING=12
+          EXCLUSION_CEILING=10
           # One entry per line, always <path>|<reason>. The reason is enforced.
           exclusions=(
             "supabase/tests/392_staging_audit_repair.sql|staging repair script, marked STAGING ONLY, not a migration"
@@ -467,8 +469,12 @@ jobs:
             "supabase/tests/449_battery.sql|the 449 battery, run against two databases and diffed"
             "supabase/tests/reconcile_qa_wallets_reviewed.sql|one-off prod reconciliation from the Nov 23 ledger review"
           )
-          if [ "${#exclusions[@]}" -gt "$EXCLUSION_CEILING" ]; then
-            echo "::error::${#exclusions[@]} exclusions against a ceiling of $EXCLUSION_CEILING. A new exclusion needs its own PR and a raised ceiling, not a line here."
+          if [ "${#exclusions[@]}" -ne "$EXCLUSION_CEILING" ]; then
+            echo "::error::${#exclusions[@]} exclusion(s) and EXCLUSION_CEILING is $EXCLUSION_CEILING; these must be equal, not merely within the ceiling."
+            echo "The exclusions as this branch leaves them:"
+            printf '  %s\n' "${exclusions[@]}"
+            echo "If you added a file: say why in the PR body and set EXCLUSION_CEILING to ${#exclusions[@]} in the same commit."
+            echo "If you removed one: set EXCLUSION_CEILING to ${#exclusions[@]} in the same commit, so the list cannot grow back quietly."
             exit 1
           fi
           excluded=()
@@ -524,7 +530,12 @@ jobs:
             "supabase/tests/service_booking_lockdown_regression.sql|BEHAVIOUR|merchant team|provider completion pending to completed is INVALID_TRANSITION: the services vertical sits on the provider side of the merchant app"
           )
           if [ "${#quarantine[@]}" -ne "$QUARANTINE_CEILING" ]; then
-            echo "::error::the quarantine has ${#quarantine[@]} lines but QUARANTINE_CEILING is $QUARANTINE_CEILING. Delete a fixed file's line and lower the ceiling in the same commit; raising it needs the repo owner's word in the PR body."
+            echo "::error::the quarantine has ${#quarantine[@]} entries and QUARANTINE_CEILING is $QUARANTINE_CEILING; these must be equal."
+            echo "The entries as this branch leaves them:"
+            printf '  %s\n' "${quarantine[@]}"
+            echo "If you drained a file: delete its line and set QUARANTINE_CEILING to ${#quarantine[@]} in the same commit."
+            echo "If two drain PRs merged one after the other: each computed the number against its own branch point, so the second one is now off by the number of lines the first removed. Rebase, recount the entries above, and set QUARANTINE_CEILING to that count."
+            echo "Raising the ceiling needs the repo owner's word in the PR body."
             exit 1
           fi
           declare -A quarantined=()

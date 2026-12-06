@@ -206,37 +206,72 @@ def _branch_matches(patterns, branch):
     return decided is not False
 
 
+GUARD_HISTORY_PAGES = 5
+GUARD_HISTORY_PER_PAGE = 100
+
+
 def guard_observed(repo, base):
     """Has the guard been SEEN to run for a pull request based on this base?
 
-    Returns (observed, evidence). This is the only source of "the guard runs here",
-    and it asks the run history rather than the workflow file: a run records the base
-    of the pull requests it belongs to, and a run that started is the one thing a
-    workflow file cannot tell you. A startup_failure is excluded on purpose - it is
-    the exact silence this whole check exists to catch, and counting it as a run
-    would make the guard's worst state its best evidence.
+    Returns (observed, evidence, error). This is the only source of "the guard runs
+    here", and it asks the run history rather than the workflow file: a run records
+    the base of the pull requests it belongs to, and a run that started is the one
+    thing a workflow file cannot tell you. A startup_failure is excluded on purpose -
+    it is the exact silence this whole check exists to catch, and counting it as a
+    run would make the guard's worst state its best evidence.
+
+    Three ways this can answer, and they are not interchangeable:
+
+    * observed - a qualifying run is on record, with its id and conclusion.
+    * not observed - the history was read to its end and nothing qualified. That is
+      an answer.
+    * error - the history could not be read. That is NOT "not observed": the third
+      return value carries why, and the caller turns it into GUARD_UNREAD and a red
+      run. An unreadable lookup that resolved to "nothing there" is the failure this
+      whole morning was made of.
 
     A workflow file that is not registered answers 404 here; that is not an error,
     it is the answer "no run of this file exists", and the other path still gets
-    asked.
+    asked. Every other status is an error.
+
+    The history is paginated, so one page is not the record: the loop walks up to
+    GUARD_HISTORY_PAGES pages before it says no run exists. A qualifying run at
+    position 101 is still a run, and calling it "never seen to run" would be a claim
+    the data does not support.
     """
+    errors = []
     for path in GUARD_WORKFLOWS:
         name = path.rsplit("/", 1)[-1]
-        try:
-            listing = api(f"/repos/{repo}/actions/workflows/{name}/runs?per_page=50")
-        except Exception as err:  # noqa: BLE001 - unregistered or unreadable, both mean no evidence
-            print(f"could not list runs of {name}: {type(err).__name__}: {err}")
-            continue
-        for run in (listing or {}).get("workflow_runs") or []:
-            if run.get("status") != "completed":
-                continue
-            if run.get("conclusion") in (None, "startup_failure"):
-                continue
-            for pr in run.get("pull_requests") or []:
-                if ((pr.get("base") or {}).get("ref")) == base:
-                    return True, (f"a `{name}` run for a pull request based on `{base}` is on "
-                                  f"record (run {run.get('id')}, {run.get('conclusion')})")
-    return False, None
+        page = 1
+        while page <= GUARD_HISTORY_PAGES:
+            try:
+                listing = api(f"/repos/{repo}/actions/workflows/{name}/runs"
+                              f"?per_page={GUARD_HISTORY_PER_PAGE}&page={page}")
+            except urllib.error.HTTPError as err:
+                if err.code == 404:
+                    break
+                errors.append(f"could not list runs of {name} (page {page}): HTTP {err.code}")
+                break
+            except Exception as err:  # noqa: BLE001 - unreadable is not empty
+                errors.append(f"could not list runs of {name} (page {page}): "
+                              f"{type(err).__name__}: {err}")
+                break
+            runs = (listing or {}).get("workflow_runs") or []
+            for run in runs:
+                if run.get("status") != "completed":
+                    continue
+                if run.get("conclusion") in (None, "startup_failure"):
+                    continue
+                for pr in run.get("pull_requests") or []:
+                    if ((pr.get("base") or {}).get("ref")) == base:
+                        return True, (f"a `{name}` run for a pull request based on `{base}` is on "
+                                      f"record (run {run.get('id')}, {run.get('conclusion')})"), None
+            if len(runs) < GUARD_HISTORY_PER_PAGE:
+                break
+            page += 1
+    if errors:
+        return None, None, "; ".join(errors)
+    return False, None, None
 
 
 def _copy_can_start(text, base, path):
@@ -353,7 +388,29 @@ def base_guard_status(repo, base):
         path, why = stuck
         return GUARD_STUCK, path, why
     path, why = present
-    observed, evidence = guard_observed(repo, base)
+    if path == GUARD_WORKFLOWS[1]:
+        # pull_request_target reads the workflow from the DEFAULT branch, not from
+        # the base the pull request targets. So once the default branch carries the
+        # renamed file, a copy of the old one sitting on an older base cannot start
+        # no matter how correct it reads - the file that runs is the default
+        # branch's, and there is no longer one by that name there.
+        try:
+            default_has_new = api_maybe(
+                f"/repos/{repo}/contents/{GUARD_WORKFLOWS[0]}?ref={quote(MASTER, safe='')}") is not None
+        except Exception as err:  # noqa: BLE001 - unreadable is not an answer
+            return GUARD_UNREAD, path, (
+                f"could not tell whether `{MASTER}` still registers `{GUARD_WORKFLOWS[1]}`: "
+                f"{type(err).__name__}: {err}")
+        if default_has_new:
+            return GUARD_STUCK, path, (
+                f"`{path}` is on `{base}`, but `pull_request_target` runs the copy on `{MASTER}`, "
+                f"and `{MASTER}` carries `{GUARD_WORKFLOWS[0]}` instead. A legacy copy on an older "
+                f"base cannot start: the file that runs is not the one on the base.")
+    observed, evidence, error = guard_observed(repo, base)
+    if error:
+        return GUARD_UNREAD, path, (
+            f"could not read the run history for `{base}`, so whether the guard has ever run there "
+            f"is unknown rather than negative: {error}")
     if observed:
         return GUARD_RUNNING, path, evidence
     return GUARD_UNOBSERVED, path, (
@@ -433,13 +490,19 @@ def our_verdicts(repo, sha):
             if parse_verdict_key(run.get("external_id")) is not None]
 
 
-def _run_belongs_to(repo, run, number):
+def _run_belongs_to(repo, run, number, base):
     """Did this check run come from a workflow run on this pull request?
 
     A check run belongs to a commit, and two pull requests can share a commit while
     targeting different bases. Without this, the guard run that judged the other
     pull request would be read as having judged this one, and this one's fallback
     would be withdrawn while nothing had checked it.
+
+    The base is checked as well as the number, and for the same reason one step
+    further out: a pull request that passes the guard on master and is then
+    retargeted at an older branch keeps its head commit, so a report earned against
+    master would be read as a report on the older base. That report is true of
+    something - just not of what is about to merge.
     """
     match = re.search(r"/actions/runs/(\d+)", str(run.get("details_url") or ""))
     if not match:
@@ -447,10 +510,12 @@ def _run_belongs_to(repo, run, number):
     data = api_maybe(f"/repos/{repo}/actions/runs/{match.group(1)}")
     if not data:
         return False
-    return any(pr.get("number") == number for pr in (data.get("pull_requests") or []))
+    return any(pr.get("number") == number
+               and ((pr.get("base") or {}).get("ref")) == base
+               for pr in (data.get("pull_requests") or []))
 
 
-def guard_reported(repo, sha, number):
+def guard_reported(repo, sha, number, base):
     """Has the guard itself judged this pull request on this head?
 
     Presence of a workflow file is not a report, and neither is the text of one.
@@ -465,7 +530,7 @@ def guard_reported(repo, sha, number):
         if run.get("conclusion") not in ("success", "failure"):
             continue
         try:
-            if _run_belongs_to(repo, run, number):
+            if _run_belongs_to(repo, run, number, base):
                 return True
         except Exception as err:  # noqa: BLE001 - unattributable is not judged
             print(f"could not attribute a guard run on {sha[:9]} to #{number}: "
@@ -531,7 +596,7 @@ def mark_unjudged(repo, rows):
             # itself reported on this head? The base-level state only explains a
             # missing report - it never stands in for one, because a file that reads
             # correctly is not a run.
-            judged = guard_reported(repo, sha, number)
+            judged = guard_reported(repo, sha, number, base)
             print(f"#{number} base {base}: guard {guard_state}"
                   f"{' (' + guard_path + ')' if guard_path else ''}, "
                   f"reported on this head: {judged}")
@@ -552,7 +617,14 @@ def mark_unjudged(repo, rows):
                   and parsed[0] == number and run.get("external_id") != key]
 
         # 1. Publish first, and only if this pull request needs a verdict of its own.
-        if not judged and not any(run.get("conclusion") == "failure" for run in current):
+        #    A pull request that targets master is never given one: the guard runs for
+        #    these, so a missing report on the head means the guard has not got there
+        #    yet, and a failing verdict posted by the sweep would be the sweep
+        #    inventing a result for the one base the guard actually covers. Withdrawal
+        #    below still applies, so an old verdict on master can still be taken back.
+        if base == MASTER:
+            print(f"#{number} targets {MASTER}: no fallback verdict is published for these")
+        elif not judged and not any(run.get("conclusion") == "failure" for run in current):
             if guard_state == GUARD_STUCK:
                 state_line = (
                     f"That branch carries a copy of the guard and that copy cannot start for a "
@@ -1297,9 +1369,14 @@ def self_test():
         """A recorder standing in for the API, so the assertions are about calls made."""
 
         def __init__(self, pr=None, contents=None, runs=None, post_error=None,
-                     patch_error=None, guard_run=None, guard_runs=None):
+                     patch_error=None, guard_run=None, guard_runs=None,
+                     guard_error=None, run_base="w1-old", history_pages=None):
             self.calls = []
             self.guard_runs = guard_runs or []
+            self.guard_error = guard_error
+            self.run_base = run_base
+            # {page number: runs} for the pagination case; page 1 is guard_runs.
+            self.history_pages = history_pages or {}
             self.pr = pr if pr is not None else {
                 "state": "open", "base": {"ref": "w1-old"}, "head": {"sha": "a" * 40}}
             self.contents = contents
@@ -1314,10 +1391,17 @@ def self_test():
             self.calls.append((method, path, payload))
             if re.search(r"/pulls/\d+/commits", path):
                 return self.commits
-            if "/actions/workflows/" in path and path.endswith("/runs?per_page=50"):
-                return {"workflow_runs": self.guard_runs}
+            if "/actions/workflows/" in path and re.search(r"/runs\?per_page=\d+", path):
+                if self.guard_error:
+                    raise RuntimeError(self.guard_error)
+                page = re.search(r"[&?]page=(\d+)", path)
+                page = int(page.group(1)) if page else 1
+                if page == 1:
+                    return {"workflow_runs": self.guard_runs}
+                return {"workflow_runs": self.history_pages.get(page, [])}
             if "/actions/runs/" in path:
-                return {"pull_requests": [{"number": n} for n in self.run_prs]}
+                return {"pull_requests": [{"number": n, "base": {"ref": self.run_base}}
+                                          for n in self.run_prs]}
             if "/pulls/" in path:
                 return self.pr
             if "/contents/" in path:
@@ -1629,7 +1713,7 @@ def self_test():
             "on:\n  pull_request_target:\n"
             "    branches: [release/**, '!release/private/**', release/private/hotfix]\n"
             "jobs:\n  base:\n    name: PR base branch\n")
-        fake = Fake(contents=ordered, guard_run="success",
+        fake = Fake(contents=ordered, guard_run="success", run_base="release/private/hotfix",
                     pr={"state": "open", "base": {"ref": "release/private/hotfix"},
                         "head": {"sha": "a" * 40}})
         published, withdrawn, failed = run(fake, [dict(target[0], base="release/private/hotfix")])
@@ -1750,6 +1834,94 @@ def self_test():
                 failures += 1
                 print(f"  self-test FAIL: {name} read as {got}, wanted "
                       f"{(want_state, want_posts)} ({why})")
+
+        # A report earned against another base is not a report on this one. Same pull
+        # request, same head, retargeted: the master result must not stand in for the
+        # older base, or the older base's fallback is suppressed by evidence about a
+        # tree that is not about to merge.
+        fake = Fake(contents=guard_with(working), guard_run="success", run_base=MASTER)
+        published, withdrawn, failed = run(fake)
+        verdict_cases += 1
+        if len(fake.posts()) == 1:
+            print("  self-test ok: a report earned against another base does not suppress this one")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: a report from another base suppressed the verdict: {fake.calls}")
+
+        # An unreadable run history is not an empty one. 404 means the file is not
+        # registered; anything else means we do not know, and not knowing is a red
+        # run with its own sentence, never "never seen to run".
+        fake = Fake(contents=guard_with(working), guard_error="502 Bad Gateway")
+        globals()["api"] = fake
+        try:
+            state, path, why = base_guard_status("o/r", "w1-old")
+        finally:
+            globals()["api"] = saved_api
+        verdict_cases += 1
+        if state == GUARD_UNREAD and "502" in (why or ""):
+            print("  self-test ok: a run history that could not be read is not 'never ran'")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: an unreadable history read as {state}: {why!r}")
+
+        # The history is paginated: one page is not the record, so a qualifying run
+        # on page 2 has to be found before anyone says it never ran.
+        fake = Fake(contents=guard_with(working),
+                    guard_runs=[{"id": 1, "status": "completed", "conclusion": "success",
+                                 "pull_requests": [{"number": 90, "base": {"ref": "other"}}]}
+                                ] * GUARD_HISTORY_PER_PAGE,
+                    history_pages={2: [{"id": 12, "status": "completed", "conclusion": "success",
+                                        "pull_requests": [{"number": 71,
+                                                           "base": {"ref": "w1-old"}}]}]})
+        globals()["api"] = fake
+        try:
+            state, path, why = base_guard_status("o/r", "w1-old")
+        finally:
+            globals()["api"] = saved_api
+        verdict_cases += 1
+        if state == GUARD_RUNNING and "run 12" in (why or ""):
+            print("  self-test ok: a qualifying run on a later page is found")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: pagination stopped at the first page: {state} {why!r}")
+
+        # A legacy copy on an older base cannot start once master carries the new
+        # name: pull_request_target runs the default branch's file, not the base's.
+        class LegacyOnlyBase(Fake):
+            def __call__(self, path, method="GET", payload=None):
+                if NEW in path and "ref=master" not in path:
+                    self.calls.append((method, path, payload))
+                    raise urllib.error.HTTPError(path, 404, "Not Found", {}, None)
+                return super().__call__(path, method, payload)
+
+        legacy = LegacyOnlyBase(contents={OLD: working, NEW: working},
+                                guard_runs=[{"id": 9, "status": "completed",
+                                             "conclusion": "success",
+                                             "pull_requests": [{"number": 71,
+                                                                "base": {"ref": "w1-old"}}]}])
+        globals()["api"] = legacy
+        try:
+            state, path, why = base_guard_status("o/r", "w1-old")
+        finally:
+            globals()["api"] = saved_api
+        verdict_cases += 1
+        if state == GUARD_STUCK and "cannot start" in (why or ""):
+            print("  self-test ok: a legacy copy on an older base cannot start after the rename")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: a legacy copy read as {state}: {why!r}")
+
+        # A pull request that targets master is never given a fallback verdict: the
+        # guard runs for these, so a missing report means it has not got there yet.
+        fake = Fake(contents=guard_with(working),
+                    pr={"state": "open", "base": {"ref": MASTER}, "head": {"sha": "a" * 40}})
+        published, withdrawn, failed = run(fake, [dict(target[0], base=MASTER)])
+        verdict_cases += 1
+        if not fake.posts() and failed == 0:
+            print("  self-test ok: no fallback verdict is published for a pull request to master")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: published a fallback verdict for master: {fake.calls}")
 
         # The verdict says which of the three it found, not just "the guard cannot
         # start": a copy that is there and cannot start is a different problem from

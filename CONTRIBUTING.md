@@ -166,6 +166,46 @@ END IF;
 
 Absence of the old line is not proof of anything: a different change could have removed it, and a body that never had it passes that check too. The old line is the thing you changed; the new line is the thing you meant, so assert that one.
 
+## Revoking, dropping or renaming because nothing uses it
+
+A migration that removes access to something because nothing uses it has to prove that from the tree, not say it in a comment. A comment is a claim about the snapshot the author was looking at, and the tree keeps moving: two PRs merged a minute apart can each be right alone and wrong together.
+
+This happened. 880 revoked EXECUTE on `is_supervisor_of` from `authenticated`, with a comment saying no policy used it and no client called it. 876 landed a minute later with policies that call `is_supervisor_of` inline, and 880 runs after 876, so the revoke won: every read of the two admin tables by a signed-in non-owner would have failed with permission denied instead of returning no rows. Neither PR caught it; the audit of the merged tree did.
+
+So the migration asserts it, before the revoke:
+
+```sql
+DO $$
+DECLARE
+  v_dep text;
+  v_caller text;
+BEGIN
+  SELECT d.classid::regclass::text INTO v_dep
+    FROM pg_depend d
+   WHERE d.refobjid = 'public.is_supervisor_of(uuid,uuid)'::regprocedure
+   LIMIT 1;
+  SELECT p.oid::regprocedure::text INTO v_caller
+    FROM pg_proc p
+   WHERE p.prosrc LIKE '%is_supervisor_of%'
+     AND p.oid <> 'public.is_supervisor_of(uuid,uuid)'::regprocedure
+   LIMIT 1;
+  IF v_dep IS NOT NULL THEN
+    RAISE EXCEPTION 'refusing to revoke is_supervisor_of: a % depends on it', v_dep;
+  END IF;
+  IF v_caller IS NOT NULL THEN
+    RAISE EXCEPTION 'refusing to revoke is_supervisor_of: % calls it', v_caller;
+  END IF;
+END $$;
+```
+
+What each half catches, and what it does not:
+
+- `pg_depend` matches by object id, so it finds a policy, a view, a trigger, a column default or a check constraint that references the function however it is spelled. A policy appears as `pg_policy` and a view as `pg_rewrite`.
+- A function body is only text to Postgres, so nothing records that it calls the function. The second query matches `pg_proc.prosrc` instead, which catches a named call, qualified or not, in SQL or plpgsql.
+- It does not catch a name assembled at runtime: `EXECUTE 'SELECT probe.is_super' || 'visor_of(...)'` passes this check. That gap is worth knowing rather than papering over, and the same shape of check for a column or a table is `pg_depend` on that object.
+
+Tested in the states that matter: policies present (raises, naming `pg_policy`), only a view left (raises, naming `pg_rewrite`), only a calling function left (raises, naming the caller), everything removed (no error, and the revoke goes through), and a name assembled at runtime (no error, the miss described above).
+
 ## Migration numbers
 
 One allocator: the CI team. A number is claimed by a pushed migration file on an open PR, not by an intention, a branch name or a message.

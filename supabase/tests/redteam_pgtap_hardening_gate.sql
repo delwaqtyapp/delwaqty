@@ -22,7 +22,7 @@
 
 begin;
 
-select plan(37);
+select plan(39);
 
 select tests.create_supabase_user('gate_customer', 'gate-customer@example.invalid');
 
@@ -295,6 +295,64 @@ select is(
   ), ''),
   '',
   'no policy reads a revoked table through a view that is not security_invoker');
+
+-- ------------------------------------------------------------------
+-- 10. the uid-taking helpers are called with the caller, not with a row
+--     (2 tests).
+--
+-- Four helpers take a user id as an argument instead of reading auth.uid():
+-- _is_owner_uid, _is_active_admin_uid, _is_country_admin_uid and the
+-- one-argument is_admin. That shape is fine where the argument IS the subject,
+-- and it is a hole in a policy: is_admin(some_row.user_id) answers "is that
+-- other user an admin", which is not a statement about the caller at all. The
+-- hazard is latent today - no policy does it - and a policy written next week
+-- could make it live without anyone touching these functions. That is exactly
+-- the kind of change a gate is for.
+--
+-- Deliberately NOT constrained here: the scope helpers (_merchant_region_id,
+-- _provider_region_id, _point_region_id, _product_merchant_id and the rest),
+-- whose argument is a row they scope rather than a caller they authenticate.
+-- A test over those would fire on the sanctioned pattern.
+-- ------------------------------------------------------------------
+select is(
+  coalesce((
+    select string_agg(distinct format('policy %s on %s calls is_admin with an argument', pol.polname, pol.t), '; ')
+    from (
+      select p.polname, pc.relname as t,
+             coalesce(pg_get_expr(p.polqual, p.polrelid), '') as q,
+             coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as wc
+      from pg_policy p
+      join pg_class pc on pc.oid = p.polrelid
+      join pg_namespace n on n.oid = pc.relnamespace
+      where n.nspname = 'public'
+    ) pol
+    where pol.q ~* '(?<![_a-z])is_admin[[:space:]]*\([[:space:]]*[^[:space:])]'
+       or pol.wc ~* '(?<![_a-z])is_admin[[:space:]]*\([[:space:]]*[^[:space:])]'
+  ), ''),
+  '',
+  'no policy calls is_admin with an argument, which would ask about another user');
+
+select is(
+  coalesce((
+    select string_agg(distinct format('policy %s on %s calls %s(%s)', c.polname, c.t, c.fn, c.arg), '; ')
+    from (
+      select pol.polname, pol.t, m[1] as fn, btrim(m[2]) as arg
+      from (
+        select p.polname, pc.relname as t,
+               coalesce(pg_get_expr(p.polqual, p.polrelid), '') as q,
+               coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as wc
+        from pg_policy p
+        join pg_class pc on pc.oid = p.polrelid
+        join pg_namespace n on n.oid = pc.relnamespace
+        where n.nspname = 'public'
+      ) pol,
+      lateral regexp_matches(pol.q || ' ' || pol.wc,
+        '(?<![_a-z])(_is_owner_uid|_is_active_admin_uid|_is_country_admin_uid)[[:space:]]*\(([^()]*(?:\([^()]*\))?[^()]*)\)', 'g') m
+    ) c
+    where lower(replace(replace(c.arg, ' ', ''), '(select', '(')) not in ('auth.uid()', '(auth.uid())')
+  ), ''),
+  '',
+  'every policy call to a uid-taking helper passes auth.uid(), not a row column');
 
 -- finish(true) raises on any failure or plan mismatch: without it a
 -- "not ok" line still lets psql exit 0 and the CI gate would be hollow

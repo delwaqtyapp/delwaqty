@@ -422,6 +422,29 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
                                            definition.strip()))
         add("")
 
+    # Privileges. Without these a restore has every object and no access: the
+    # policies come back but the grants that decide whether a policy is ever
+    # consulted do not, so a client role reads and writes nothing. Production's
+    # default ACLs give authenticated only SELECT/REFERENCES/TRIGGER on a new
+    # table, so the write grants exist only as explicit statements like these.
+    _grants = 0
+    for name, grantee, priv, grantable in transport.read_only_rows(REL_ACLS % quote(schema)):
+        add('GRANT %s ON %s.%s TO %s%s;'
+            % (priv, quote_ident(schema), quote_ident(name), quote_ident(grantee),
+               " WITH GRANT OPTION" if grantable else ""))
+        _grants += 1
+    for name, grantee, priv, grantable in transport.read_only_rows(PROC_ACLS % quote(schema)):
+        add('GRANT %s ON FUNCTION %s.%s TO %s%s;'
+            % (priv, quote_ident(schema), quote_ident(name), quote_ident(grantee),
+               " WITH GRANT OPTION" if grantable else ""))
+        _grants += 1
+    for name, grantee, priv, grantable in transport.read_only_rows(SCHEMA_ACLS % quote(schema)):
+        add('GRANT %s ON SCHEMA %s TO %s%s;'
+            % (priv, quote_ident(name), quote_ident(grantee),
+               " WITH GRANT OPTION" if grantable else ""))
+        _grants += 1
+    print("grant statements: %d" % _grants, file=sys.stderr)
+
     # Triggers after views: an INSTEAD OF trigger lives on a view, and a trigger
     # written before its view fails and takes the rest of the file with it.
     # Only triggers on objects this dump creates: production carries guard
@@ -498,6 +521,32 @@ SELECT DISTINCT p.proname FROM pg_proc p
 
 EXTENSIONS = """
 SELECT extname, extversion FROM pg_extension ORDER BY extname
+"""
+
+REL_ACLS = """
+SELECT c.relname, g.grantee::regrole::text, g.privilege_type, g.is_grantable
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace,
+       LATERAL aclexplode(c.relacl) g
+ WHERE n.nspname = %s AND c.relkind IN ('r', 'v', 'S', 'm')
+   AND c.relacl IS NOT NULL AND g.grantee <> c.relowner
+ ORDER BY 1, 2, 3
+"""
+
+PROC_ACLS = """
+SELECT p.proname, g.grantee::regrole::text, g.privilege_type, g.is_grantable
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace,
+       LATERAL aclexplode(p.proacl) g
+ WHERE n.nspname = %s AND p.proacl IS NOT NULL AND g.grantee <> p.proowner
+ ORDER BY 1, 2, 3
+"""
+
+SCHEMA_ACLS = """
+SELECT n.nspname, g.grantee::regrole::text, g.privilege_type, g.is_grantable
+  FROM pg_namespace n, LATERAL aclexplode(n.nspacl) g
+ WHERE n.nspname = %s AND g.grantee <> n.nspowner
+ ORDER BY 2, 3
 """
 
 VIEW_DEPS = """

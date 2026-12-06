@@ -35,7 +35,7 @@ image 110-120, full real data), bottom padding 90→120, subtle cinematics (fade
 ## Gates (orchestrator after dispatch)
 1. `flutter analyze` → 0 • 2. `flutter test` → ≥937 (fix chip/search tests if labels changed) •
 3. Build debug APK → install → relaunch clean (no unbounded/RenderFlex/assertion) •
-4. Commit sprint 173 + push + SESSION_STATUS + Arabic report to user (remind: place real image).
+4. Commit sprint 173 + push + Arabic report to user (remind: place real image). The session record goes in the pull request body; there is no status file in the tree (CONTRIBUTING.md).
 
 ## Constraints all agents
 - ADR-044/075: NO Blur/BackdropFilter in new code, gradients only, RepaintBoundary OK.

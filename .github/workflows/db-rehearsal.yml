@@ -1,0 +1,342 @@
+name: Database rehearsal
+
+# A database anyone can ask for, built from a real production dump, so a chain
+# rehearsal does not depend on one machine's package list. The keeper's local
+# Postgres is 16.2 without postgis and 000_baseline.sql line 19 is
+# `CREATE EXTENSION postgis`, so it cannot build from the migrations or restore
+# a production schema at all.
+#
+# This is dispatch-only and needs the `backup` environment, so it cannot run by
+# accident and cannot run without the credentials the dump already needs.
+#
+# What it does, in order, and it stops at the first thing that refuses:
+#   1. restores the newest production dump into an empty PostGIS database,
+#      schema-only or with data, from the same R2 object the restore check uses;
+#   2. applies the named migrations in the order given, one psql session each,
+#      ON_ERROR_STOP=1, naming the file that refused;
+#   3. rolls them back in reverse order, one transaction each;
+#   4. re-applies them forward on the rolled-back database, because a rollback
+#      that leaves a database the migration cannot re-apply to is a demolition;
+#   5. compares money-table row counts before the round trip and after it, and
+#      prints the difference.
+#
+# It does not decide which migrations make up the chain. It takes the list.
+#
+# SECURITY: WHAT THIS RUNNER HOLDS, AND WHAT MAY THEREFORE REACH A SHELL
+#
+# By step 2 this job has decrypted a production archive and has it on disk. So
+# every value that arrives from outside the workflow is treated as data and
+# never as source:
+#
+#   * Nothing from `inputs.*` or `github.event.*` is written inside a `run:`
+#     block. Every one of them is passed through `env:` and read as "$VAR".
+#     Interpolating a dispatch input into shell source is how a job executes
+#     whatever the dispatcher typed, with the job's own authority, after an
+#     earlier step has already failed.
+#   * The tree that gets rehearsed is master's, or a commit that is already an
+#     ancestor of master. A dispatcher names a commit; a branch name that is not
+#     master, a fork, or a pull request head is refused before anything is
+#     decrypted. Otherwise a pull request could put SQL of its own choosing into
+#     the one runner holding the production archive and the superuser connection.
+#   * Migration names are validated against a shape before they are used to find
+#     a file, because a name like `.*` is a pattern, not a migration.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Commit to rehearse (must already be in master history). Empty means master.'
+        required: false
+        default: ''
+        type: string
+      mode:
+        description: 'schema-only restores structure only; with-data restores rows too'
+        required: false
+        default: 'schema-only'
+        type: choice
+        options: [schema-only, with-data]
+      migrations:
+        description: 'Migrations to apply, in order, space separated (numbers or full stems)'
+        required: true
+        type: string
+      stamp:
+        description: 'Dump stamp to restore (YYYYMMDDTHHMMSSZ). Empty means the newest.'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # Read once, here, and referenced as "$REHEARSE_*" everywhere below.
+  REHEARSE_SHA: ${{ inputs.sha }}
+  REHEARSE_MODE: ${{ inputs.mode }}
+  REHEARSE_MIGRATIONS: ${{ inputs.migrations }}
+  REHEARSE_STAMP: ${{ inputs.stamp }}
+
+jobs:
+  rehearse:
+    name: Rehearse the chain on a restored production dump
+    if: vars.BACKUP_ENABLED == 'true'
+    environment: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        # postgis, because the chain creates extensions a bare image refuses and
+        # 000_baseline needs postgis before anything else runs.
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_PASSWORD: rehearse
+          POSTGRES_DB: rehearse
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The default branch first. Nothing else is checked out until the
+          # commit has been proved to be part of master's history.
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the tree to rehearse, and refuse anything that is not master's history
+        run: |
+          set -euo pipefail
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          if [ -z "${REHEARSE_SHA:-}" ]; then
+            echo "rehearsing the default branch at $(git rev-parse HEAD)"
+            exit 0
+          fi
+          case "$REHEARSE_SHA" in
+            *[!0-9a-f]*|'') echo "::error::sha must be a full lowercase commit sha, not a branch name or a pattern"; exit 1 ;;
+          esac
+          if [ "${#REHEARSE_SHA}" -ne 40 ]; then
+            echo "::error::sha must be the full 40-character commit sha"; exit 1
+          fi
+          git fetch --no-tags origin "$REHEARSE_SHA" || {
+            echo "::error::$REHEARSE_SHA is not a commit in $GITHUB_REPOSITORY"; exit 1; }
+          if ! git merge-base --is-ancestor "$REHEARSE_SHA" "origin/${GITHUB_DEFAULT_BRANCH}"; then
+            echo "::error::$REHEARSE_SHA is not in the history of $GITHUB_DEFAULT_BRANCH. This job decrypts a production archive; a commit that is not already merged does not get to put SQL in front of it."
+            exit 1
+          fi
+          git checkout --detach "$REHEARSE_SHA"
+          echo "rehearsing $REHEARSE_SHA, an ancestor of $GITHUB_DEFAULT_BRANCH"
+        env:
+          GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      - name: Require secrets and variables
+        env:
+          R2_KEY: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
+          BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          missing=()
+          [ -z "$R2_KEY" ] && missing+=("environment secret R2_ACCESS_KEY_ID")
+          [ -z "$R2_SECRET" ] && missing+=("environment secret R2_SECRET_ACCESS_KEY")
+          [ -z "$R2_ACCOUNT" ] && missing+=("environment secret R2_ACCOUNT_ID")
+          [ -z "$BUCKET" ] && missing+=("repository variable R2_BACKUP_BUCKET")
+          [ -z "$PASSPHRASE" ] && missing+=("environment secret BACKUP_PASSPHRASE")
+          if [ ${#missing[@]} -gt 0 ]; then
+            printf '::error::the rehearsal cannot run; missing: %s\n' "$(IFS=', '; echo "${missing[*]}")"
+            exit 1
+          fi
+      # The key is verified by fingerprint before apt is allowed to trust it: a
+      # key trusted because of the URL it came from is a trust decision made by a
+      # URL, and TLS proves the transport, not the key. Fingerprint from
+      # https://www.postgresql.org/download/linux/debian/, and checked against the
+      # file itself with gpg --show-keys, so a key swapped at that URL is caught
+      # here instead of trusted.
+      #
+      # Armored (.asc) at a signed-by path, so the key is trusted for the
+      # postgresql repository only rather than for every repository on the
+      # machine. An armored key written to a .gpg name is the failure this avoids:
+      # the download succeeds, apt cannot read the keyring, and the error that
+      # surfaces reads like a permissions problem.
+      - name: Install postgresql-client 17
+        run: |
+          set -euo pipefail
+          EXPECTED_KEY_FPR=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          wget -qO /tmp/pgdg.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          GOT_KEY_FPR=$(gpg --show-keys --with-colons /tmp/pgdg.asc | awk -F: '/^fpr:/{print $10; exit}')
+          if [ "$GOT_KEY_FPR" != "$EXPECTED_KEY_FPR" ]; then
+            echo "::error::the PostgreSQL apt key has fingerprint ${GOT_KEY_FPR:-none}, expected $EXPECTED_KEY_FPR. Refusing to install packages from a repository key that is not the one postgresql.org publishes."
+            exit 1
+          fi
+          sudo install -d -m 0755 /usr/share/keyrings
+          sudo install -m 0644 /tmp/pgdg.asc /usr/share/keyrings/pgdg.asc
+          sudo sh -c 'echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 openssl
+      - name: Restore the production dump
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
+          BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ENDPOINT="https://${R2_ACCOUNT}.r2.cloudflarestorage.com"
+          if [ -n "${REHEARSE_STAMP:-}" ]; then
+            KEY=$(aws --endpoint-url "$ENDPOINT" s3 ls "s3://${BUCKET}/db/prod/" --recursive \
+                  | awk '{print $4}' | grep -F "prod_${REHEARSE_STAMP}.dump.enc" | head -1)
+          else
+            KEY=$(aws --endpoint-url "$ENDPOINT" s3 ls "s3://${BUCKET}/db/prod/" --recursive \
+                  | awk '{print $4}' | grep -E 'prod_[0-9]{8}T[0-9]{6}Z\.dump\.enc$' | sort | tail -1)
+          fi
+          [ -n "${KEY:-}" ] || { echo "::error::no dump under s3://${BUCKET}/db/prod/"; exit 1; }
+          echo "restoring $KEY in $REHEARSE_MODE mode"
+          aws --endpoint-url "$ENDPOINT" s3 cp "s3://${BUCKET}/${KEY}" prod.dump.enc --only-show-errors
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+            -pass env:PASSPHRASE -in prod.dump.enc -out prod.dump
+          head -c 5 prod.dump | grep -q 'PGDMP' || { echo "::error::the dump did not decrypt to a pg_dump archive"; exit 1; }
+          export PGPASSWORD=rehearse
+          # The dump carries roles and the supabase-owned schemas; --no-owner
+          # because this database has none of those roles and the rehearsal is
+          # about structure and rows, not about who owns what.
+          EXTRA=()
+          [ "$REHEARSE_MODE" = "schema-only" ] && EXTRA+=("--schema-only")
+          /usr/lib/postgresql/17/bin/pg_restore --host 127.0.0.1 --port 5432 --username postgres \
+            --dbname rehearse --no-owner --no-privileges --exit-on-error "${EXTRA[@]}" prod.dump
+      - name: Record money-table row counts before
+        env:
+          PGPASSWORD: rehearse
+        run: |
+          set -euo pipefail
+          PSQL="/usr/lib/postgresql/17/bin/psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d rehearse"
+          # Named tables only, and a table that does not exist says so rather
+          # than counting as zero: "absent" and "empty" are different facts.
+          : > /tmp/counts-before.txt
+          for t in orders driver_obligations merchant_wallets cash_ledger pos_sales direct_handoffs; do
+            if [ "$($PSQL -c "select to_regclass('public.$t') is not null")" = "t" ]; then
+              echo "$t $($PSQL -c "select count(*) from public.$t")" >> /tmp/counts-before.txt
+            else
+              echo "$t absent" >> /tmp/counts-before.txt
+            fi
+          done
+          cat /tmp/counts-before.txt
+      - name: Resolve the chain to files, once
+        run: |
+          set -euo pipefail
+          # The list arrives as one string. It is written to a file and read line
+          # by line, never expanded as shell source: a migration name is data, and
+          # a name like `.*` is a pattern that would match every file in the tree.
+          printf '%s\n' "$REHEARSE_MIGRATIONS" | tr ' ' '\n' | sed '/^$/d' > /tmp/chain.txt
+          if [ ! -s /tmp/chain.txt ]; then
+            echo "::error::the migrations input is empty; there is no chain to rehearse"
+            exit 1
+          fi
+          : > /tmp/chain-files.txt
+          while read -r want; do
+            case "$want" in
+              *[!0-9A-Za-z_.]*) echo "::error::'$want' is not a migration name: letters, digits, underscore and dot only"; exit 1 ;;
+            esac
+            if [[ "$want" =~ ^[0-9]+[A-Za-z]*$ ]]; then
+              shopt -s nullglob
+              matches=(supabase/migrations/"$want"_*.sql)
+              shopt -u nullglob
+            elif [[ "$want" =~ ^[0-9]+[A-Za-z]*_[A-Za-z0-9_]+$ ]]; then
+              matches=("supabase/migrations/${want}.sql")
+            else
+              echo "::error::'$want' is neither a number nor a migration stem"; exit 1
+            fi
+            if [ "${#matches[@]}" -ne 1 ] || [ ! -f "${matches[0]}" ]; then
+              echo "::error::'$want' matches ${#matches[@]} files in this tree, and it has to match exactly one"
+              exit 1
+            fi
+            printf '%s\n' "$(basename "${matches[0]}" .sql)" >> /tmp/chain-files.txt
+          done < /tmp/chain.txt
+          echo "chain, in order:"; cat /tmp/chain-files.txt
+      - name: Apply the chain forward
+        env:
+          PGPASSWORD: rehearse
+        run: |
+          set -euo pipefail
+          PSQL="/usr/lib/postgresql/17/bin/psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d rehearse"
+          while read -r stem; do
+            echo "--- applying $stem"
+            if ! $PSQL -f "supabase/migrations/${stem}.sql" 2>&1 | tail -20; then
+              echo "::error::$stem refused to apply"
+              exit 1
+            fi
+          done < /tmp/chain-files.txt
+      - name: Roll the chain back in reverse
+        env:
+          PGPASSWORD: rehearse
+        run: |
+          set -euo pipefail
+          PSQL="/usr/lib/postgresql/17/bin/psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d rehearse"
+          tac /tmp/chain-files.txt > /tmp/chain-reverse.txt
+          while read -r stem; do
+            rb="supabase/rollback/${stem}_rollback.sql"
+            if [ ! -f "$rb" ]; then
+              echo "::error::$stem has no rollback file; the chain has no per-file reverse"
+              exit 1
+            fi
+            echo "--- rolling back $rb"
+            # One transaction each, so a rollback that fails leaves the database
+            # as the previous one left it rather than half undone.
+            if ! $PSQL -1 -f "$rb" 2>&1 | tail -20; then
+              echo "::error::$rb refused to run"
+              exit 1
+            fi
+          done < /tmp/chain-reverse.txt
+      - name: Re-apply the chain forward on the rolled-back database
+        env:
+          PGPASSWORD: rehearse
+        run: |
+          set -euo pipefail
+          PSQL="/usr/lib/postgresql/17/bin/psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d rehearse"
+          while read -r stem; do
+            echo "--- re-applying $stem"
+            if ! $PSQL -f "supabase/migrations/${stem}.sql" 2>&1 | tail -20; then
+              echo "::error::$stem could not be re-applied after its own rollback; that rollback is a demolition, not a reverse"
+              exit 1
+            fi
+          done < /tmp/chain-files.txt
+      - name: Compare money-table row counts
+        env:
+          PGPASSWORD: rehearse
+        run: |
+          set -euo pipefail
+          PSQL="/usr/lib/postgresql/17/bin/psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d rehearse"
+          : > /tmp/counts-after.txt
+          for t in orders driver_obligations merchant_wallets cash_ledger pos_sales direct_handoffs; do
+            if [ "$($PSQL -c "select to_regclass('public.$t') is not null")" = "t" ]; then
+              echo "$t $($PSQL -c "select count(*) from public.$t")" >> /tmp/counts-after.txt
+            else
+              echo "$t absent" >> /tmp/counts-after.txt
+            fi
+          done
+          echo '=== before'; cat /tmp/counts-before.txt
+          echo '=== after';  cat /tmp/counts-after.txt
+          if diff -q /tmp/counts-before.txt /tmp/counts-after.txt >/dev/null; then
+            echo "row counts unchanged across apply, rollback and re-apply"
+          else
+            echo "::error::money-table row counts changed across the round trip:"
+            diff /tmp/counts-before.txt /tmp/counts-after.txt || true
+            exit 1
+          fi
+      - name: Summary
+        # success(), not always(): a summary that runs after a failed step
+        # describes a database that never existed, which is worse than no summary
+        # because it looks like evidence.
+        if: success()
+        run: |
+          {
+            echo "### Chain rehearsal"
+            echo ""
+            echo "- commit: \`${REHEARSE_SHA:-the default branch}\`"
+            echo "- dump: \`${REHEARSE_STAMP:-newest}\`"
+            echo "- mode: \`${REHEARSE_MODE}\`"
+            echo "- chain: \`${REHEARSE_MIGRATIONS}\`"
+            echo "- result: success"
+            echo ""
+            echo "Apply forward, roll back in reverse, re-apply forward, compare row counts. A chain that cannot be re-applied after its own rollback is not reversible."
+          } >> "$GITHUB_STEP_SUMMARY"

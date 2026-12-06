@@ -106,8 +106,29 @@ CREATE TABLE IF NOT EXISTS public.migration_910_marker (
   had_psu_columns text[] NOT NULL,
   had_products_columns text[] NOT NULL,
   product_selling_units_rows int NOT NULL,
-  products_rows int NOT NULL
+  products_rows int NOT NULL,
+  -- The objects 910 creates beside the columns. The apply creates the eight
+  -- indexes with IF NOT EXISTS and replaces the four constraints, the policy,
+  -- the RPC and the views, so on a database that already carried them 910
+  -- created none of them. Recording which were there is the same rule the
+  -- columns already follow: the rollback drops only what 910 created.
+  had_psu_indexes text[] NOT NULL DEFAULT '{}',
+  had_psu_constraints text[] NOT NULL DEFAULT '{}',
+  had_policy boolean NOT NULL DEFAULT false,
+  had_rpc boolean NOT NULL DEFAULT false,
+  had_products_public boolean NOT NULL DEFAULT false,
+  had_product_images_public boolean NOT NULL DEFAULT false
 );
+-- A marker written by an earlier version of this file keeps the defaults,
+-- which say "910 created all of it" - the behaviour those rows were written
+-- under, and the safe direction: drop what the record cannot vouch for.
+ALTER TABLE public.migration_910_marker
+  ADD COLUMN IF NOT EXISTS had_psu_indexes text[] NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS had_psu_constraints text[] NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS had_policy boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS had_rpc boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS had_products_public boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS had_product_images_public boolean NOT NULL DEFAULT false;
 ALTER TABLE public.migration_910_marker ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.migration_910_marker FROM PUBLIC, anon, authenticated;
 
@@ -124,6 +145,12 @@ DECLARE
   v_changed boolean;
   v_psu_cols text[];
   v_prod_cols text[];
+  v_psu_idx  text[];
+  v_psu_cons text[];
+  v_policy   boolean;
+  v_rpc      boolean;
+  v_ppub     boolean;
+  v_pimg     boolean;
 BEGIN
   SELECT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'product_selling_units'
@@ -155,6 +182,38 @@ BEGIN
     FROM information_schema.columns
    WHERE table_schema = 'public' AND table_name = 'products'
      AND column_name IN ('base_unit_kind','min_money_amount','stock_grams');
+  -- Which of the objects 910 creates were already here. Read before any of
+  -- them is created or replaced below, so this is the shape 910 found.
+  SELECT coalesce(array_agg(c.relname::text ORDER BY c.relname), '{}'::text[])
+    INTO v_psu_idx
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public' AND c.relkind = 'i'
+     AND c.relname = ANY (ARRAY['uq_product_selling_units_default',
+                                'uq_product_selling_units_bundle_piece',
+                                'uq_product_selling_units_carton',
+                                'uq_product_selling_units_liter',
+                                'uq_product_selling_units_pack',
+                                'uq_product_selling_units_money',
+                                'uq_product_selling_units_weight',
+                                'idx_product_selling_units_product']);
+  SELECT coalesce(array_agg(con.conname::text ORDER BY con.conname), '{}'::text[])
+    INTO v_psu_cons
+    FROM pg_constraint con
+   WHERE con.conrelid = to_regclass('public.product_selling_units')
+     AND con.conname = ANY (ARRAY['product_selling_units_money_ladder_chk',
+                                  'product_selling_units_weight_ladder_chk',
+                                  'product_selling_units_unit_kind_chk',
+                                  'product_selling_units_kind_value_chk']);
+  SELECT EXISTS (SELECT 1 FROM pg_policies
+                  WHERE schemaname = 'public' AND tablename = 'product_selling_units'
+                    AND policyname = 'product_selling_units_owner_manage') INTO v_policy;
+  SELECT EXISTS (SELECT 1 FROM pg_proc p
+                   JOIN pg_namespace n ON n.oid = p.pronamespace
+                  WHERE n.nspname = 'public'
+                    AND p.proname = 'get_my_product_units') INTO v_rpc;
+  SELECT to_regclass('public.products_public') IS NOT NULL INTO v_ppub;
+  SELECT to_regclass('public.product_images_public') IS NOT NULL INTO v_pimg;
   -- The single decision the guard reads. It is the OR of the same conditions
   -- the two backup branches below work under; if one of those widens, this
   -- widens with it in the same place.
@@ -164,9 +223,13 @@ BEGIN
                                           had_selling_unit_default, had_allows_kg,
                                           had_allows_piece, changed_something,
                                           had_psu_columns, had_products_columns,
-                                          product_selling_units_rows, products_rows)
+                                          product_selling_units_rows, products_rows,
+                                          had_psu_indexes, had_psu_constraints,
+                                          had_policy, had_rpc,
+                                          had_products_public, had_product_images_public)
   VALUES (true, v_le, v_pu, v_sud, v_kg, v_piece, v_changed,
-          v_psu_cols, v_prod_cols, v_psu, v_prod)
+          v_psu_cols, v_prod_cols, v_psu, v_prod,
+          v_psu_idx, v_psu_cons, v_policy, v_rpc, v_ppub, v_pimg)
   ON CONFLICT (id) DO NOTHING;
   GET DIAGNOSTICS v_ins = ROW_COUNT;
   IF v_ins = 1 THEN

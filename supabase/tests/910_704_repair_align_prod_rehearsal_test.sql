@@ -20,7 +20,7 @@
 -- migration by its repo path. Everything below rolls back.
 
 BEGIN;
-SELECT plan(40);
+SELECT plan(62);
 
 CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
 
@@ -332,6 +332,28 @@ SELECT is((SELECT cardinality(had_psu_columns) FROM public.migration_910_marker)
 SELECT is((SELECT cardinality(had_products_columns) FROM public.migration_910_marker), 3,
   'and the three canonical products columns');
 
+-- The same arm for the objects beside the columns. On this database 910 has
+-- already created all of them, so the apply above found them there and created
+-- none of them - which is exactly what a database at canonical 704 looks like
+-- from the marker's side.
+SELECT is((SELECT cardinality(had_psu_indexes) FROM public.migration_910_marker), 8,
+  'the marker records the eight repair indexes it found already there');
+
+SELECT is((SELECT cardinality(had_psu_constraints) FROM public.migration_910_marker), 4,
+  'and the four repair constraints');
+
+SELECT is((SELECT had_policy FROM public.migration_910_marker), true,
+  'and that the RLS policy predated it');
+
+SELECT is((SELECT had_rpc FROM public.migration_910_marker), true,
+  'and the get_my_product_units RPC');
+
+SELECT is((SELECT had_products_public FROM public.migration_910_marker), true,
+  'and the products_public view');
+
+SELECT is((SELECT had_product_images_public FROM public.migration_910_marker), true,
+  'and product_images_public');
+
 SAVEPOINT r910b;
 \i supabase/rollback/910_704_repair_align_prod_rollback.sql
 
@@ -355,7 +377,134 @@ SELECT is(
       AND column_name = 'selling_unit_default'), 1,
   'while the extra column 910 dropped comes back empty, as before');
 
+SELECT is(
+  (SELECT count(*)::int FROM pg_indexes
+    WHERE schemaname = 'public'
+      AND indexname IN ('uq_product_selling_units_default',
+                        'uq_product_selling_units_bundle_piece',
+                        'uq_product_selling_units_carton',
+                        'uq_product_selling_units_liter',
+                        'uq_product_selling_units_pack',
+                        'uq_product_selling_units_money',
+                        'uq_product_selling_units_weight',
+                        'idx_product_selling_units_product')), 8,
+  'the rollback leaves the eight indexes that were there before 910');
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_constraint
+    WHERE conrelid = 'public.product_selling_units'::regclass
+      AND conname IN ('product_selling_units_money_ladder_chk',
+                      'product_selling_units_weight_ladder_chk',
+                      'product_selling_units_unit_kind_chk',
+                      'product_selling_units_kind_value_chk')), 4,
+  'and the four constraints');
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'product_selling_units'
+      AND policyname = 'product_selling_units_owner_manage'), 1,
+  'and the RLS policy');
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_proc p
+     JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = 'get_my_product_units'), 1,
+  'and the get_my_product_units RPC');
+
+SELECT is(to_regclass('public.products_public') IS NOT NULL, true,
+  'and the products_public view');
+
+SELECT is(to_regclass('public.product_images_public') IS NOT NULL, true,
+  'and product_images_public');
+
 ROLLBACK TO SAVEPOINT r910b;
+
+-- 12. The other direction: a database where 910 created every one of these
+--     objects. None of them was there before it ran, so the rollback has to
+--     remove all of them - and must not recreate a view the database never had.
+--     label_en is put back first so the apply has something to repair and the
+--     guard passes; it drops label_en again on its way through.
+DROP VIEW IF EXISTS public.product_images_public;
+DROP VIEW IF EXISTS public.products_public;
+DROP POLICY IF EXISTS product_selling_units_owner_manage
+  ON public.product_selling_units;
+DROP FUNCTION IF EXISTS public.get_my_product_units(uuid);
+DROP INDEX IF EXISTS public.uq_product_selling_units_default;
+DROP INDEX IF EXISTS public.uq_product_selling_units_bundle_piece;
+DROP INDEX IF EXISTS public.uq_product_selling_units_carton;
+DROP INDEX IF EXISTS public.uq_product_selling_units_liter;
+DROP INDEX IF EXISTS public.uq_product_selling_units_pack;
+DROP INDEX IF EXISTS public.uq_product_selling_units_money;
+DROP INDEX IF EXISTS public.uq_product_selling_units_weight;
+DROP INDEX IF EXISTS public.idx_product_selling_units_product;
+ALTER TABLE public.product_selling_units
+  DROP CONSTRAINT IF EXISTS product_selling_units_money_ladder_chk;
+ALTER TABLE public.product_selling_units
+  DROP CONSTRAINT IF EXISTS product_selling_units_weight_ladder_chk;
+ALTER TABLE public.product_selling_units
+  DROP CONSTRAINT IF EXISTS product_selling_units_unit_kind_chk;
+ALTER TABLE public.product_selling_units
+  DROP CONSTRAINT IF EXISTS product_selling_units_kind_value_chk;
+DELETE FROM public.migration_910_marker;
+ALTER TABLE public.product_selling_units ADD COLUMN IF NOT EXISTS label_en text;
+\i supabase/migrations/910_704_repair_align_prod.sql
+
+SELECT is((SELECT cardinality(had_psu_indexes) FROM public.migration_910_marker), 0,
+  'with none of the indexes there, the marker records none');
+
+SELECT is((SELECT cardinality(had_psu_constraints) FROM public.migration_910_marker), 0,
+  'and none of the constraints');
+
+SELECT is((SELECT had_policy FROM public.migration_910_marker), false,
+  'and no policy');
+
+SELECT is((SELECT had_rpc FROM public.migration_910_marker), false,
+  'and no RPC');
+
+SELECT is((SELECT had_products_public FROM public.migration_910_marker), false,
+  'and no products_public view');
+
+SAVEPOINT r910c;
+\i supabase/rollback/910_704_repair_align_prod_rollback.sql
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_indexes
+    WHERE schemaname = 'public'
+      AND indexname IN ('uq_product_selling_units_default',
+                        'uq_product_selling_units_bundle_piece',
+                        'uq_product_selling_units_carton',
+                        'uq_product_selling_units_liter',
+                        'uq_product_selling_units_pack',
+                        'uq_product_selling_units_money',
+                        'uq_product_selling_units_weight',
+                        'idx_product_selling_units_product')), 0,
+  'the rollback drops the eight indexes 910 created');
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_constraint
+    WHERE conrelid = 'public.product_selling_units'::regclass
+      AND conname IN ('product_selling_units_money_ladder_chk',
+                      'product_selling_units_weight_ladder_chk',
+                      'product_selling_units_unit_kind_chk',
+                      'product_selling_units_kind_value_chk')), 0,
+  'and the four constraints');
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'product_selling_units'
+      AND policyname = 'product_selling_units_owner_manage'), 0,
+  'and the policy');
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_proc p
+     JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = 'get_my_product_units'), 0,
+  'and the RPC');
+
+SELECT is(to_regclass('public.products_public') IS NULL, true,
+  'and does not recreate a view the database never had');
+
+ROLLBACK TO SAVEPOINT r910c;
 
 -- The guard has to agree with the apply about what 910 changed. This database
 -- is the partial shape: the apply backed up and repaired it, so the guard must

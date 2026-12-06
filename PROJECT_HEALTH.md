@@ -114,7 +114,7 @@
 | Document | Status |
 |----------|--------|
 | `AGENTS.md` | Created (governance rules) |
-| `SESSION_STATUS.md` | Active (continuously updated) |
+| `SESSION_STATUS.md` | Removed: the session record lives in the pull request body now (CONTRIBUTING.md, "Reading a CI job log or golden-failures artifact"). This table is the 2026-07-17 snapshot and has not been regenerated since |
 | `docs/DECISION_LOG.md` | 23 ADRs |
 | `docs/ROADMAP.md` | Current (Sprint 11 complete) |
 | `docs/HANDOFF/` | 10 files |

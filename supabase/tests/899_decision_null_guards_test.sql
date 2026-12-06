@@ -1,6 +1,6 @@
--- Run after migration 880. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
+-- Run after migration 899. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
 --
--- 880 makes four decision RPCs refuse a NULL decision instead of acting on it.
+-- 899 makes four decision RPCs refuse a NULL decision instead of acting on it.
 -- Their guard was `IF p_decision NOT IN ('a','b')`, which is NULL when the
 -- argument is NULL: the guard did not fire and the body fell to the branch that
 -- acts. Two of them approved (identity verification, work request), one
@@ -33,16 +33,16 @@ DECLARE
   v_msg text; v_r jsonb;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES
-    (o, 'z880.o@example.invalid'), (c, 'z880.c@example.invalid');
+    (o, 'z899.o@example.invalid'), (c, 'z899.c@example.invalid');
   UPDATE public.users SET role = 'owner' WHERE id = o;
   INSERT INTO public.merchants(id, owner_user_id, name, type)
-    VALUES (m, c, 'z880 merchant', 'grocery');
+    VALUES (m, c, 'z899 merchant', 'grocery');
 
   INSERT INTO public.work_requests(user_id, account_type, service, display_name, id_card_path)
-    VALUES (c, 'driver', 'car', 'Z880 Driver', 'z880/id-card.jpg')
+    VALUES (c, 'driver', 'car', 'Z899 Driver', 'z899/id-card.jpg')
     RETURNING id INTO v_wr;
   INSERT INTO public.customer_id_verifications(user_id, id_card_path)
-    VALUES (c, 'z880/id-card.jpg')
+    VALUES (c, 'z899/id-card.jpg')
     RETURNING id INTO v_iv;
   INSERT INTO public.settlement_requests(requester_id, requester_type, amount,
       requested_at, requested_time, payout_account_number)
@@ -55,36 +55,36 @@ BEGIN
   BEGIN PERFORM public.decide_work_request(v_wr, NULL); v_msg := NULL;
   EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
   ASSERT v_msg LIKE '%p_decision is required%',
-    '880 work_request: NULL not refused with the named argument: ' || coalesce(v_msg, 'no error');
+    '899 work_request: NULL not refused with the named argument: ' || coalesce(v_msg, 'no error');
   ASSERT (SELECT status FROM public.work_requests WHERE id = v_wr) = 'pending',
-    '880 work_request: NULL decision changed the request';
+    '899 work_request: NULL decision changed the request';
   ASSERT (SELECT decided_by FROM public.work_requests WHERE id = v_wr) IS NULL,
-    '880 work_request: NULL decision stamped a decider';
+    '899 work_request: NULL decision stamped a decider';
 
   -- 2. decide_id_verification: NULL must not verify an identity document.
   BEGIN PERFORM public.decide_id_verification(v_iv, NULL); v_msg := NULL;
   EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
   ASSERT v_msg LIKE '%p_decision is required%',
-    '880 id_verification: NULL not refused with the named argument: ' || coalesce(v_msg, 'no error');
+    '899 id_verification: NULL not refused with the named argument: ' || coalesce(v_msg, 'no error');
   ASSERT (SELECT status FROM public.customer_id_verifications WHERE id = v_iv) = 'pending',
-    '880 id_verification: NULL decision changed the verification row';
+    '899 id_verification: NULL decision changed the verification row';
 
   -- 3. decide_user_verification: same guard, same refusal.
   BEGIN PERFORM public.decide_user_verification(c, NULL); v_msg := NULL;
   EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
   ASSERT v_msg LIKE '%p_decision is required%',
-    '880 user_verification: NULL not refused with the named argument: ' || coalesce(v_msg, 'no error');
+    '899 user_verification: NULL not refused with the named argument: ' || coalesce(v_msg, 'no error');
 
   -- 4. owner_decide_settlement_request: NULL must not postpone anything.
   v_r := public.owner_decide_settlement_request(v_sr, NULL);
   ASSERT v_r->>'code' = 'INVALID_DECISION',
-    '880 settlement: NULL not refused as INVALID_DECISION: ' || v_r::text;
+    '899 settlement: NULL not refused as INVALID_DECISION: ' || v_r::text;
   ASSERT v_r->>'detail' = 'p_decision is required',
-    '880 settlement: refusal does not name the missing argument: ' || v_r::text;
+    '899 settlement: refusal does not name the missing argument: ' || v_r::text;
   ASSERT (SELECT status FROM public.settlement_requests WHERE id = v_sr) = 'pending',
-    '880 settlement: NULL decision changed the request';
+    '899 settlement: NULL decision changed the request';
   ASSERT (SELECT postponement_reason FROM public.settlement_requests WHERE id = v_sr) IS NULL,
-    '880 settlement: NULL decision wrote a postponement reason';
+    '899 settlement: NULL decision wrote a postponement reason';
 
   PERFORM pg_temp.as_super();
 END $$;

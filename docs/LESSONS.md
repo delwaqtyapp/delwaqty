@@ -54,6 +54,18 @@ An entry that fixes something of this class lands with its fix. If a lane finds 
 
 ---
 
+## 5. The stub that was easier than production
+
+**Believed:** a fixture that inserted cleanly had been checked by the schema.
+
+**True:** the local stub for `admin_management` was missing the `admin_management_no_self` check and the primary key on `admin_id`, so a fixture that set an admin's supervisor to himself went in without complaint and the hierarchy assertion resting on it was asserting nothing. In CI it failed on the constraint, which is the only reason anyone looked.
+
+**Found by** the same test failing in CI and passing locally, which is a stub disagreeing with production rather than a flake.
+
+**The rule that would have caught it:** a stub that is more permissive than production is a test that passes for a reason that does not exist. Fix the stub to refuse what production refuses, and the test then fails with the database's own error instead of an assertion written to agree with itself.
+
+---
+
 ## Standing note
 
 This file grows. It never gets tidied, and an entry is never removed, even when the code that caused it is gone: the point of an entry is the shape of the mistake, not the specific bug.

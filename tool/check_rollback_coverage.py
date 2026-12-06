@@ -34,6 +34,17 @@ A cron job counts as unscheduled whether the rollback names it
 (cron.unschedule(jobid) FROM cron.job WHERE jobname = 'name'): 521, 525 and 530
 use the second form, and the literal-only rule used to call them gaps.
 
+Some rollbacks run without ON_ERROR_STOP and so have to build their DDL
+dynamically; 876 drops its two tables with
+EXECUTE 'DROP TABLE IF EXISTS public.admin_permission_denials'. A single-literal
+EXECUTE is a statement this file can read, so the text inside it is compared like
+any other SQL. An EXECUTE built from a variable, a concatenation or
+format()/replace() output is not: the statement only exists at run time, so this
+file has found nothing about it. That is a gap with its own message naming the
+line, and no EXEMPT entry can excuse it, because an exemption would hide the
+unread statement instead of answering it. A check that cannot read a statement
+and a check that read it and found it missing must not look the same.
+
 Usage:
     python3 tool/check_rollback_coverage.py [migration...]
 Exit 1 on the first migration with a gap that is neither exempt nor before the
@@ -66,6 +77,7 @@ PRE_RULE_REASON = 'no rollback file, written before the convention'
 EXEMPT = {
     '504_regions_names_sortkey': {
         'reason': 'rollback keeps the name-fix backup table as the record of what the fix changed',
+        'unreadable_execute': 'the one EXECUTE here is a format(...) INTO n count read, so nothing in it drops a table',
         'gaps': [
             'table regions_name_fix_backup is created and never dropped',
         ],
@@ -114,6 +126,7 @@ EXEMPT = {
     },
     '609_platform_review_residuals': {
         'reason': 'rollback keeps the pre-609 balance backup table',
+        'unreadable_execute': 'EXECUTE v_def re-applies a definition read from pg_get_functiondef and edited with replace(), so it cannot drop a table',
         'gaps': [
             'table drivers_earnings_balance_609_backup is created and never dropped',
         ],
@@ -144,6 +157,7 @@ EXEMPT = {
     },
     '788_delivery_recipient_contact': {
         'reason': 'rollback keeps order_recipient_phones on purpose: it holds real recipient details written while 788 was live',
+        'unreadable_execute': 'EXECUTE v_new re-applies a definition read from pg_get_functiondef and edited with replace(), so it cannot drop a table',
         'gaps': [
             'table order_recipient_phones is created and never dropped',
         ],
@@ -160,6 +174,7 @@ EXEMPT = {
     },
     '880_acl_tightening': {
         'reason': 'rollback keeps the captured pre-880 ACL snapshot table',
+        'unreadable_execute': 'the EXECUTEs are format(...) REVOKE/GRANT loops over function privileges, so they cannot drop a table',
         'gaps': [
             'table _acl_tightening_880_prestate is created and never dropped',
         ],
@@ -238,14 +253,142 @@ def strip_comments(sql: str) -> str:
     return ''.join(out)
 
 
-DROP_TABLE = re.compile(r'DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([^;]+);', re.I)
+# A DROP TABLE ends at the next ';' or at the end of the text: the body of a
+# single-literal EXECUTE arrives here without its terminator.
+DROP_TABLE = re.compile(r'DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([^;]+)(?:;|$)', re.I)
+
+
+UNREADABLE_MARK = 'EXECUTE statement(s) this file cannot read'
+
+
+def _quoted_mask(text: str):
+    """True for every position inside a single-quoted literal.
+
+    Needed because the word EXECUTE also appears inside arguments
+    (has_function_privilege('anon', oid, 'EXECUTE')) and in those it is a
+    privilege name, not a statement. A dollar-quoted block is deliberately not
+    masked: a DO $b$ ... $b$ body is code, and the EXECUTE statements this file
+    has to read live inside those bodies.
+    """
+    mask = [False] * len(text)
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "'":
+            j = i + 1
+            while j < n:
+                if text[j] == "'" and j + 1 < n and text[j + 1] == "'":
+                    j += 2
+                    continue
+                if text[j] == "'":
+                    break
+                j += 1
+            end = min(j + 1, n)
+            for k in range(i, end):
+                mask[k] = True
+            i = end
+            continue
+        i += 1
+    return mask
+
+
+def _statement_end(text: str, i: int) -> int:
+    """Index of the ';' ending the statement that starts at i, or len(text)."""
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "'":
+            i += 1
+            while i < n:
+                if text[i] == "'" and i + 1 < n and text[i + 1] == "'":
+                    i += 2
+                    continue
+                if text[i] == "'":
+                    break
+                i += 1
+            i += 1
+            continue
+        if c == '$':
+            m = re.match(r'\$[A-Za-z_0-9]*\$', text[i:])
+            if m:
+                tag = m.group(0)
+                j = text.find(tag, i + len(tag))
+                i = n if j < 0 else j + len(tag)
+                continue
+        if c == ';':
+            return i
+        i += 1
+    return n
+
+
+def _leading_literal(text: str, i: int):
+    """(inner text, index after it) for one literal at i, else (None, i)."""
+    m = re.match(r"\s*'", text[i:])
+    if m:
+        j = i + m.end()
+        out = []
+        while j < len(text):
+            if text[j] == "'" and j + 1 < len(text) and text[j + 1] == "'":
+                out.append("'")
+                j += 2
+                continue
+            if text[j] == "'":
+                return ''.join(out), j + 1
+            out.append(text[j])
+            j += 1
+        return None, i
+    m = re.match(r'\s*(\$[A-Za-z_0-9]*\$)', text[i:])
+    if m:
+        tag = m.group(1)
+        j = text.find(tag, i + m.end())
+        if j >= 0:
+            return text[i + m.end():j], j + len(tag)
+    return None, i
+
+
+def dynamic_ddl(rb: str):
+    """Split the rollback's EXECUTE statements into readable DDL and unreadable ones.
+
+    Returns (readable_sql, unreadable) where unreadable is a list of
+    (line, one-line excerpt). readable_sql is the text inside every
+    single-literal EXECUTE, so a table dropped that way is compared like a table
+    dropped by a plain DROP TABLE. Anything else - EXECUTE v_sql, EXECUTE '...'
+    || name, EXECUTE format(...), EXECUTE replace(...) - is returned as
+    unreadable, because what it runs is only known when it runs.
+    """
+    readable = []
+    unreadable = []
+    mask = _quoted_mask(rb)
+    for m in re.finditer(r'\bEXECUTE\b', rb, re.I):
+        if mask[m.start()]:
+            continue
+        before = re.findall(r'[A-Za-z_]+', rb[max(0, m.start() - 40):m.start()])
+        if before and before[-1].upper() in ('GRANT', 'REVOKE'):
+            continue
+        if re.match(r'\s*(?:FUNCTION|PROCEDURE)\b', rb[m.end():], re.I):
+            continue
+        end = _statement_end(rb, m.end())
+        inner, after = _leading_literal(rb, m.end())
+        if inner is not None and rb[after:end].strip() == '':
+            readable.append(inner)
+            continue
+        line = rb.count('\n', 0, m.start()) + 1
+        excerpt = ' '.join(rb[m.start():end].split())
+        if len(excerpt) > 100:
+            excerpt = excerpt[:97] + '...'
+        unreadable.append((line, excerpt))
+    # Each EXECUTE body is one statement, so give it a terminator: the DROP TABLE
+    # reader ends a statement at ';' or at the end of the text, and without
+    # this every body after the first would run together into one.
+    return ';\n'.join(readable), unreadable
 
 
 def dropped_tables(rb: str) -> set:
     """Every relation named in a DROP TABLE statement, including a list.
 
     DROP TABLE public.a, public.b; drops both, and reading only the first one
-    reported the second as never dropped.
+    reported the second as never dropped. The same holds for a DROP TABLE
+    inside a single-literal EXECUTE, whose text the caller appends here.
     """
     names = set()
     for statement in DROP_TABLE.findall(rb):
@@ -275,24 +418,33 @@ def check(stem: str) -> list:
         return [f'{stem}: no rollback file at {rb_path.relative_to(ROOT)}']
     mig = strip_comments(mig_path.read_text())
     rb = strip_comments(rb_path.read_text())
+    readable, unreadable = dynamic_ddl(rb)
+    # The text inside a single-literal EXECUTE is real SQL, so compare it with
+    # the rest. What cannot be read becomes a note on every gap this file finds,
+    # because it may be the statement that would have removed the object.
+    rb_view = rb + ('\n' + readable if readable else '')
+    note = ''
+    if unreadable:
+        where = '; '.join(f'line {line}: {excerpt}' for line, excerpt in unreadable)
+        note = (f' - and the rollback runs {len(unreadable)} {UNREADABLE_MARK} '
+                f'({where}), so whether it removes this is not established')
     gaps = []
     tables = set(CREATE_TBL.findall(mig))
-    dropped = dropped_tables(rb)
+    dropped = dropped_tables(rb_view)
     for name in sorted(set(CREATE_FN.findall(mig))):
-        if not re.search(r'\b' + re.escape(name) + r'\b', rb):
-            gaps.append(f'{stem}: function {name} is created and never removed or restored')
+        if not re.search(r'\b' + re.escape(name) + r'\b', rb_view):
+            gaps.append(f'{stem}: function {name} is created and never removed or restored{note}')
     for name, table in sorted(set(CREATE_TRG.findall(mig))):
         # A trigger on a table the rollback drops disappears with the table.
-        if re.search(r'\b' + re.escape(name) + r'\b', rb):
+        if re.search(r'\b' + re.escape(name) + r'\b', rb_view):
             continue
-        if table in tables and table_removed(table, rb, dropped):
+        if table in tables and table_removed(table, rb_view, dropped):
             continue
-        gaps.append(f'{stem}: trigger {name} on {table} is created and never dropped, and its table survives')
+        gaps.append(f'{stem}: trigger {name} on {table} is created and never dropped, and its table survives{note}')
     for name in sorted(tables):
-        if not table_removed(name, rb, dropped):
-            gaps.append(f'{stem}: table {name} is created and never dropped')
-    dropped = dropped_tables(rb)
-    unscheduled = set(UNSCHEDULE.findall(rb)) | set(UNSCHEDULE_BY_ID.findall(rb))
+        if not table_removed(name, rb_view, dropped):
+            gaps.append(f'{stem}: table {name} is created and never dropped{note}')
+    unscheduled = set(UNSCHEDULE.findall(rb_view)) | set(UNSCHEDULE_BY_ID.findall(rb_view))
     for job in sorted(set(CREATE_CRON.findall(mig))):
         if job not in unscheduled:
             gaps.append(f'{stem}: cron job {job} is scheduled and never unscheduled')
@@ -317,17 +469,42 @@ def gated_stems() -> set:
             continue
         gaps = check(stem)
         if gaps:
-            excused = set(EXEMPT.get(stem, {}).get('gaps', ()))
-            if not [gap for gap in gaps if gap_text(stem, gap) not in excused]:
+            entry = EXEMPT.get(stem, {})
+            if not [gap for gap in gaps if not excused_gap(stem, gap, entry)]:
                 continue
         gated.add(stem)
     return gated
 
 
+def excused_gap(stem: str, gap: str, entry) -> bool:
+    """Is this gap answered by the migration's EXEMPT entry?
+
+    A gap carrying the unreadable-EXECUTE note is answered only by an entry that
+    also carries 'unreadable_execute', the reason those statements are safe to
+    leave unread. Without that key the note stands: an exemption written for a
+    different gap must not quietly cover a statement this file could not read.
+    """
+    if UNREADABLE_MARK in gap and not entry.get('unreadable_execute'):
+        return False
+    return gap_text(stem, gap) in set(entry.get('gaps', ()))
+
+
 def gap_text(stem: str, gap: str) -> str:
-    """A gap line without its migration prefix, which is how EXEMPT names it."""
+    """A gap line without its migration prefix or its unreadable-EXECUTE note.
+
+    The note names the EXECUTE statements this file could not read, so it moves
+    with every line number and every edit above it. An EXEMPT entry names the gap
+    it answers, not where those statements sit in the file, so the note is
+    stripped for the comparison. It still prints with the gap, so the unread
+    statements stay named in the run output.
+    """
     prefix = f'{stem}: '
-    return gap[len(prefix):] if gap.startswith(prefix) else gap
+    if gap.startswith(prefix):
+        gap = gap[len(prefix):]
+    cut = gap.find(' - and the rollback runs ')
+    if cut >= 0 and UNREADABLE_MARK in gap[cut:]:
+        gap = gap[:cut]
+    return gap
 
 
 def stem_number(stem: str):
@@ -351,8 +528,7 @@ def main(argv):
         entry = EXEMPT.get(stem)
         if entry:
             used_exemptions.add(stem)
-            excused = set(entry.get('gaps', ()))
-            remaining = [gap for gap in gaps if gap_text(stem, gap) not in excused]
+            remaining = [gap for gap in gaps if not excused_gap(stem, gap, entry)]
             if remaining:
                 failures.extend(remaining)
             else:
@@ -360,8 +536,14 @@ def main(argv):
             print(f'EXEMPT {stem}: {entry["reason"]}')
             for gap in gaps:
                 text = gap_text(stem, gap)
-                mark = 'excused' if text in excused else 'FAILING'
-                print(f'       {mark}: {text}')
+                if excused_gap(stem, gap, entry):
+                    mark = 'excused'
+                elif UNREADABLE_MARK in gap:
+                    mark = ("FAILING (add unreadable_execute to this entry with the "
+                            "reason, or make the statement readable)")
+                else:
+                    mark = 'FAILING'
+                print(f'       {mark}: {gap[len(stem) + 2:]}')
             continue
         number = stem_number(stem)
         if (number is not None and number < PRE_RULE

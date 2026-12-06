@@ -15,6 +15,18 @@ on:
       - 'supabase/migrations/**'
       - 'tool/check_migration_numbers.py'
       - '.github/workflows/migration-number-guard.yml'
+  # The cross-ref check needs to read branches other than the one being tested,
+  # which needs credentials. The pull_request job deliberately runs PR-controlled
+  # code with none, so the cross-ref check runs on master, where the code is
+  # trusted, and on demand. The command a person runs before picking a number is
+  # `python3 tool/check_migration_numbers.py --next-free` in their own clone.
+  push:
+    branches: [master]
+    paths:
+      - 'supabase/migrations/**'
+      - 'tool/check_migration_numbers.py'
+      - '.github/workflows/migration-number-guard.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -37,3 +49,23 @@ jobs:
         run: python3 tool/check_migration_numbers.py --self-test
       - name: Check supabase/migrations
         run: python3 tool/check_migration_numbers.py
+
+  across-refs:
+    name: No number carries two different files on any branch
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every branch is the point of this job: a collision between two open
+          # PRs is invisible to a single-tree check, and that is how one number
+          # got claimed twice three times in one morning.
+          fetch-depth: 0
+      - name: Self-test the guard
+        run: python3 tool/check_migration_numbers.py --self-test
+      # Informational and first, so the log always says what the numbers look
+      # like even when the check below fails and stops the job.
+      - name: What is the next free number
+        run: python3 tool/check_migration_numbers.py --next-free --no-fetch
+      - name: Numbers across every branch
+        run: python3 tool/check_migration_numbers.py --across-refs

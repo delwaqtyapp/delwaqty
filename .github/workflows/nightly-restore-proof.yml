@@ -1,0 +1,120 @@
+name: Nightly restore proof
+
+# An archive nobody has ever loaded is a file with a reassuring name. This job
+# takes the archive the dump job uploaded, decrypts it, restores it into a
+# throwaway Postgres 17, and asserts five things about the restored copy. It
+# fails the build on any difference that is not explainable as "the source moved
+# after the dump".
+#
+# It never touches production except to read, through the read-only backup role.
+#
+# Order is load-bearing. A reasonable person collapses this into one
+# `pg_restore --single-transaction`, and it fails with 14 foreign-key violations
+# that look like a corrupt archive. They are not:
+#
+#   1. decrypt
+#   2. create the four roles (anon, authenticated, service_role, supabase_admin)
+#   3. auth_stub.sql            - auth schema, auth.uid(), auth.users and friends
+#   4. pg_restore --section=pre-data   - tables, types, functions, no constraints
+#   5. pg_restore --section=data       - rows
+#   6. auth_stub_rows.sql       - 37 stub rows, BETWEEN data and post-data
+#   7. pg_restore --section=post-data  - indexes, the 14 FKs, policies, triggers
+#   8. the five checks
+#
+# Step 6 cannot move in either direction: earlier and public.users does not exist
+# yet, later and the foreign keys are already created and validated. Do not drop
+# or defer the foreign keys to make it load; a restore that needs its constraints
+# removed proves nothing.
+#
+# When it fails, what it means - kept here rather than only in the spec, because
+# at 3am nobody opens a markdown file:
+#
+#   pre-data, `role "anon" does not exist`  -> step 2 was skipped
+#   post-data, 14 FK violations             -> step 6 ran too late, or produced
+#                                              fewer rows than the data needs
+#   post-data, `auth.uid()`                 -> step 3 was skipped
+#   restored counts lower than source       -> STALE: the source moved after the
+#                                              dump, normal for a nightly archive
+#   one table missing from the restore      -> FAIL: the archive is partial.
+#                                              This is the case the job exists for.
+#   function-body hash differs, counts match -> bodies were lost, or functions
+#                                              changed after the dump
+#   sequences behind their data             -> FAIL: setval did not come through
+on:
+  workflow_run:
+    workflows: ["Nightly prod dump (encrypted)"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  restore:
+    name: restore the archive and check it
+    if: vars.BACKUP_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    environment: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        # Must be 17: the archive is a pg_dump 17 custom-format file and
+        # pg_restore refuses an archive newer than the server.
+        image: postgis/postgis:17-3.4
+        env:
+          POSTGRES_PASSWORD: throwaway-not-a-secret
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take the archive the dump job uploaded
+        uses: actions/download-artifact@v4
+        with:
+          name: prod-dump-encrypted
+          path: archive
+          run-id: ${{ github.event.workflow_run.id || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install age and postgresql-client 17
+        run: |
+          sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 age
+      - name: Decrypt
+        env:
+          AGE_IDENTITY: ${{ secrets.AGE_IDENTITY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$AGE_IDENTITY" || { echo "AGE_IDENTITY secret is not set; the archive cannot be opened" >&2; exit 1; }
+          ENC=$(ls -1 archive/prod_*.dump.age | head -1)
+          printf '%s\n' "$AGE_IDENTITY" > "${RUNNER_TEMP}/age.key"
+          age --decrypt -i "${RUNNER_TEMP}/age.key" -o "${RUNNER_TEMP}/archive.dump" "$ENC"
+          rm -f "${RUNNER_TEMP}/age.key"
+          echo "DUMP=${RUNNER_TEMP}/archive.dump" >> "$GITHUB_ENV"
+          echo "decrypted $(stat -c %s "${RUNNER_TEMP}/archive.dump") bytes"
+      - name: Restore it and check what came back
+        env:
+          PGPASSWORD: throwaway-not-a-secret
+          COMPARE_URL: ${{ secrets.SUPABASE_BACKUP_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${COMPARE_URL}" || { echo "SUPABASE_BACKUP_URL is not set; nothing to compare against" >&2; exit 1; }
+          # The comparison URL must be the read-only backup role. The script only
+          # reads, but a superuser URL in a CI job is one typo from a prod write.
+          ./scripts/restore_check.sh \
+            --dump "$DUMP" \
+            --pg-url "postgresql://postgres:${PGPASSWORD}@localhost:5432/postgres" \
+            --compare-url "$COMPARE_URL" \
+            --auth-stub scripts/auth_stub.sql \
+            --auth-stub-rows scripts/auth_stub_rows.sql \
+            --roles "anon authenticated service_role supabase_admin" \
+            --money-tables "orders rides payment_transactions wallet_funding_requests platform_commissions merchant_commission_ledger pos_sale_payments" \
+            --runbook "$GITHUB_STEP_SUMMARY"

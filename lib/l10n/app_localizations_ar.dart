@@ -9263,7 +9263,6 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get adminReturnHanded => 'تم تسجيل تسليم المبلغ';
 
-
   @override
   String get referralTitle => 'ادعُ أصدقاءك';
 
@@ -9278,6 +9277,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get referralFreeDeliveryActive => 'توصيل مجاني هذا الأسبوع';
+
   @override
   String get adminRefundRequests => 'طلبات الاسترداد';
 
@@ -9322,39 +9322,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get payoutErrorBalance => 'المبلغ أكبر من رصيدك المتاح.';
-  @override
-  String get posCustomersTitle => 'العملاء والديون';
-  @override
-  String get posCustomersEmpty =>
-      'لا يوجد عملاء بعد. أضف أول عميل من الزر أدناه.';
-  @override
-  String get posCustomersSearchHint => 'ابحث بالاسم أو رقم الهاتف';
-  @override
-  String get posCustomerNew => 'عميل جديد';
-  @override
-  String get posCustomerSaved => 'تم حفظ العميل';
-  @override
-  String get posCustomerOwes => 'عليه';
-  @override
-  String get posCustomerTotalOutstanding => 'إجمالي المستحق';
-  @override
-  String get posDebtLedgerTitle => 'حركة الحساب';
-  @override
-  String get posDebtEmpty => 'لا توجد حركات على هذا الحساب بعد';
-  @override
-  String get posDebtCharge => 'بيع آجل';
-  @override
-  String get posDebtPayment => 'دفعة';
-  @override
-  String get posDebtReversal => 'عكس قيد';
-  @override
-  String get posCustomerErrorGeneric => 'تعذر تحميل البيانات. حاول مرة أخرى.';
-  @override
-  String get posCustomerErrorSave => 'تعذر حفظ العميل. حاول مرة أخرى.';
-  @override
-  String get posCustomerErrorNoShop => 'لا يوجد متجر مرتبط بحسابك.';
-  @override
-  String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';
 
   @override
   String get payoutErrorPending => 'لديك طلب سحب قيد المراجعة بالفعل.';
@@ -11949,7 +11916,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get rolesMatrixIntro =>
-      'المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي أدناه داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو مشرفهم. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.';
+      'المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي الخاص بمستواهم داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو مشرفهم. الافتراضي يختلف بحسب المستوى: مشرف القرية لديه الطلبات في قريته فقط، ومشرف المركز أو المحافظة لديه مجموعة التشغيل، فالعمود يخص مستواك أنت. ومنع المالك يلغي الصلاحية حتى لو كان الافتراضي يمنحها، والمنح لا يرفع المنع. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.';
 
   @override
   String get rolesMatrixColPermission => 'الصلاحية';
@@ -11958,10 +11925,43 @@ class AppLocalizationsAr extends AppLocalizations {
   String get rolesMatrixColOwner => 'المالك';
 
   @override
-  String get rolesMatrixColAdmin => 'المشرف (افتراضي)';
+  String get rolesMatrixColAdmin => 'الافتراضي لمستواك';
 
   @override
   String get rolesMatrixColGrant => 'من يمكنه منحها';
+
+  @override
+  String get rolesMatrixColYouHold => 'تملكها الآن';
+
+  @override
+  String get rolesMatrixYouHoldYes => 'نعم';
+
+  @override
+  String get rolesMatrixYouHoldNo => 'لا';
+
+  @override
+  String get rolesMatrixYouHoldFailed =>
+      'تعذّرت قراءة صلاحياتك، لذلك العمود الذي يبيّن ما تملكه مخفي.';
+
+  @override
+  String get permissionReachMemberChanged =>
+      'تغيّر العضو أثناء فتح النافذة، فلم يتغيّر شيء. افتحها مرة أخرى للعضو الذي تقصده.';
+
+  @override
+  String get permissionReachReplaceEverywhere =>
+      'هذه الصلاحية سارية في كل مصر الآن. إضافة منطقة تستبدل ذلك: تبقى للمشرف في تلك المنطقة فقط، لا في كل مكان.';
+
+  @override
+  String get permissionReachReplaceFailedRestored =>
+      'فشل منح المنطقة، فأُعيد منح كل مصر. لم يتغيّر شيء.';
+
+  @override
+  String get permissionReachReplaceFailedLost =>
+      'فشل منح المنطقة وتعذّرت إعادة منح كل مصر. فقد هذا المشرف الصلاحية؛ امنحها له من جديد.';
+
+  @override
+  String get permissionReachChanged =>
+      'تغيّر منح هذا المشرف أثناء التأكيد، فلم يُحذف شيء. راجع القائمة وأكّد من جديد.';
 
   @override
   String get rolesMatrixYes => 'نعم';
@@ -12891,4 +12891,53 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get appointmentNoSuchRight => 'الحق ده مش موجود خلاص';
+
+  @override
+  String get posCustomersTitle => 'العملاء والديون';
+
+  @override
+  String get posCustomersEmpty =>
+      'لا يوجد عملاء بعد. أضف أول عميل من الزر أدناه.';
+
+  @override
+  String get posCustomersSearchHint => 'ابحث بالاسم أو رقم الهاتف';
+
+  @override
+  String get posCustomerNew => 'عميل جديد';
+
+  @override
+  String get posCustomerSaved => 'تم حفظ العميل';
+
+  @override
+  String get posCustomerOwes => 'عليه';
+
+  @override
+  String get posCustomerTotalOutstanding => 'إجمالي المستحق';
+
+  @override
+  String get posDebtLedgerTitle => 'حركة الحساب';
+
+  @override
+  String get posDebtEmpty => 'لا توجد حركات على هذا الحساب بعد';
+
+  @override
+  String get posDebtCharge => 'بيع آجل';
+
+  @override
+  String get posDebtPayment => 'دفعة';
+
+  @override
+  String get posDebtReversal => 'عكس قيد';
+
+  @override
+  String get posCustomerErrorGeneric => 'تعذر تحميل البيانات. حاول مرة أخرى.';
+
+  @override
+  String get posCustomerErrorSave => 'تعذر حفظ العميل. حاول مرة أخرى.';
+
+  @override
+  String get posCustomerErrorNoShop => 'لا يوجد متجر مرتبط بحسابك.';
+
+  @override
+  String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';
 }

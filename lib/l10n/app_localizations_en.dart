@@ -12061,6 +12061,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rolesMatrixColYouHold => 'You hold';
 
   @override
+  String get rolesMatrixYouHoldYes => 'Yes';
+
+  @override
+  String get rolesMatrixYouHoldNo => 'No';
+
+  @override
   String get rolesMatrixYes => 'Yes';
 
   @override

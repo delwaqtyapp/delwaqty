@@ -4545,6 +4545,8 @@
   "@rolesMatrixColAdmin": {"description": "Admin web roles and permissions page / extra roles card."},
   "rolesMatrixColGrant": "Who can grant it",
   "rolesMatrixColYouHold": "You hold",
+  "rolesMatrixYouHoldYes": "Yes",
+  "rolesMatrixYouHoldNo": "No",
   "@rolesMatrixColGrant": {"description": "Admin web roles and permissions page / extra roles card."},
   "rolesMatrixYes": "Yes",
   "@rolesMatrixYes": {"description": "Admin web roles and permissions page / extra roles card."},

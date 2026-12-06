@@ -11934,6 +11934,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get rolesMatrixColYouHold => 'تملكها الآن';
 
   @override
+  String get rolesMatrixYouHoldYes => 'نعم';
+
+  @override
+  String get rolesMatrixYouHoldNo => 'لا';
+
+  @override
   String get rolesMatrixYes => 'نعم';
 
   @override

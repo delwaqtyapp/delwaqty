@@ -4305,6 +4305,8 @@
   "rolesMatrixColAdmin": "الافتراضي لمستواك",
   "rolesMatrixColGrant": "من يمكنه منحها",
   "rolesMatrixColYouHold": "تملكها الآن",
+  "rolesMatrixYouHoldYes": "نعم",
+  "rolesMatrixYouHoldNo": "لا",
   "rolesMatrixYes": "نعم",
   "rolesMatrixIfGranted": "عند المنح فقط",
   "rolesMatrixOwnerOnly": "المالك فقط",

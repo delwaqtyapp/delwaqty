@@ -113,19 +113,20 @@ class AdminRoleMatrixPage extends ConsumerWidget {
                   ),
                 ),
                 Table(
+                  // The owner holds every code, so an Owner column was a
+                  // column of "yes" that cost a fifth of the width the other
+                  // columns need; the intro sentence still says it.
                   columnWidths: heldSet == null
                       ? const {
                           0: FlexColumnWidth(3),
-                          1: FlexColumnWidth(1),
-                          2: FlexColumnWidth(1.4),
-                          3: FlexColumnWidth(1.8),
+                          1: FlexColumnWidth(1.4),
+                          2: FlexColumnWidth(1.8),
                         }
                       : const {
                           0: FlexColumnWidth(3),
-                          1: FlexColumnWidth(1),
-                          2: FlexColumnWidth(1.4),
-                          3: FlexColumnWidth(1),
-                          4: FlexColumnWidth(1.8),
+                          1: FlexColumnWidth(1.4),
+                          2: FlexColumnWidth(1),
+                          3: FlexColumnWidth(1.8),
                         },
                   border: TableBorder.all(color: theme.dividerColor),
                   children: [
@@ -135,7 +136,6 @@ class AdminRoleMatrixPage extends ConsumerWidget {
                       ),
                       children: [
                         cell(l10n.rolesMatrixColPermission, strong: true),
-                        cell(l10n.rolesMatrixColOwner, strong: true),
                         cell(l10n.rolesMatrixColAdmin, strong: true),
                         if (heldSet != null)
                           cell(l10n.rolesMatrixColYouHold, strong: true),
@@ -147,7 +147,6 @@ class AdminRoleMatrixPage extends ConsumerWidget {
                         TableRow(
                           children: [
                             cell(adminPermissionLabel(l10n, row.permission)),
-                            cell(l10n.rolesMatrixYes),
                             cell(
                               row.defaultForViewerLevel
                                   ? l10n.rolesMatrixYes
@@ -156,8 +155,8 @@ class AdminRoleMatrixPage extends ConsumerWidget {
                             if (heldSet != null)
                               cell(
                                 row.heldByViewer
-                                    ? l10n.rolesMatrixYes
-                                    : l10n.rolesMatrixIfGranted,
+                                    ? l10n.rolesMatrixYouHoldYes
+                                    : l10n.rolesMatrixYouHoldNo,
                               ),
                             cell(
                               row.ownerOnly

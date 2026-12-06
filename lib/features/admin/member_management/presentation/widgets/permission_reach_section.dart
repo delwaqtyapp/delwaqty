@@ -109,19 +109,23 @@ class _PermissionReachSectionState
       codeRows: codeRows,
       target: target,
     );
+    final language = Localizations.localeOf(context).languageCode;
+    // The confirm has to carry the scope of the act, not just "are you sure":
+    // a revoke with no region clears every row of that code (610 L9). The rows
+    // are named the way the chips name them, not by id.
+    var message = l10n.areYouSure;
+    if (removesMore) {
+      final named = <String>[];
+      for (final row in revokedBy(codeRows: codeRows, target: target)) {
+        named.add('• ${await _reachName(row, l10n, language)}');
+      }
+      if (!mounted) return;
+      message = [l10n.areYouSure, '', ...named].join('\n');
+    }
     final ok = await ConfirmDialog.show(
       context,
       title: l10n.delete,
-      // The confirm has to carry the scope of the act, not just "are you sure":
-      // a revoke with no region clears every row of that code (610 L9).
-      message: removesMore
-          ? [
-              l10n.areYouSure,
-              '',
-              for (final row in revokedBy(codeRows: codeRows, target: target))
-                '• ${_reachText(l10n, row)}',
-            ].join('\n')
-          : l10n.areYouSure,
+      message: message,
       confirmLabel: l10n.delete,
       isDestructive: true,
     );
@@ -141,8 +145,25 @@ class _PermissionReachSectionState
     );
   }
 
-  String _reachText(AppLocalizations l10n, PermissionReach reach) =>
-      reach.isEverywhere ? l10n.allEgypt : reach.regionId!;
+  /// The name the same screen already shows on the chip, so the confirmation
+  /// names the region a person is about to lose rather than its UUID. The id
+  /// stays as the fallback for the one case where the name cannot be read.
+  Future<String> _reachName(
+    PermissionReach reach,
+    AppLocalizations l10n,
+    String language,
+  ) async {
+    final regionId = reach.regionId;
+    if (regionId == null) return l10n.allEgypt;
+    try {
+      final region = await ref.read(regionByIdProvider(regionId).future);
+      final name = region?.displayName(language);
+      if (name != null && name.trim().isNotEmpty) return name;
+    } catch (_) {
+      // Fall through to the id: a wrong name would be worse than a raw one.
+    }
+    return regionId;
+  }
 
   @override
   Widget build(BuildContext context) {

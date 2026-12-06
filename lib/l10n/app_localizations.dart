@@ -22344,6 +22344,18 @@ abstract class AppLocalizations {
   /// **'You hold'**
   String get rolesMatrixColYouHold;
 
+  /// No description provided for @rolesMatrixYouHoldYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get rolesMatrixYouHoldYes;
+
+  /// No description provided for @rolesMatrixYouHoldNo.
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
+  String get rolesMatrixYouHoldNo;
+
   /// Admin web roles and permissions page / extra roles card.
   ///
   /// In en, this message translates to:

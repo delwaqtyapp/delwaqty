@@ -2,27 +2,61 @@ name: Nightly prod dump (encrypted)
 
 # Nightly logical backup of the prod database. THIS REPOSITORY IS PUBLIC, and
 # workflow artifacts of a public repo are downloadable by any signed-in GitHub
-# user, so the dump is NEVER uploaded in plaintext: it is encrypted with `age`
-# to a public recipient key, the plaintext is deleted, and only the .age file
-# is uploaded (7-day retention). The private key stays offline with the owner.
+# user, so the dump is NEVER uploaded in plaintext: it is encrypted to an age
+# recipient key, the plaintext is deleted, and only the .age file is uploaded
+# (7-day retention). The identity that opens it is held by the owner in his
+# vault; the keypair was proved by sealing a string to this recipient and
+# opening it with that identity before either half was stored.
 #
-# Disabled until the owner sets up (see docs in this header):
-#   1. Repo Environment "backup", deployment branches limited to master.
-#      Put the two secrets below in that environment, not in repo secrets.
-#   2. Environment secret SUPABASE_DB_URL: connection string of a DEDICATED
-#      read-only role (CREATE ROLE backup LOGIN PASSWORD '...'; GRANT
-#      pg_read_all_data TO backup;), pooler session mode, ending in
-#      ?sslmode=require
-#   3. Environment secret AGE_RECIPIENT: the age PUBLIC key (age1...), made
-#      with `age-keygen` on the owner's own device; the private key stays offline.
-#   4. Repo variable BACKUP_ENABLED = true
+# Why discrete values and not one connection string: the password has to arrive
+# without anyone reading it, and the only way that happens is a vault fill into a
+# single field. A whole URL cannot be assembled that way, because the password
+# would have to be known to whoever assembles it. So the connection is read from
+# the standard libpq variables, which pg_dump honours on its own:
 #
-# Restore: age -d -i key.txt prod_X.dump.age > prod.dump, then pg_restore into
-# a scratch database. Do one test restore right after the first run, before
-# trusting the backup. NOT covered by this dump: Storage files (buckets), cron
-# jobs, realtime publications and extensions; those are re-created from the
-# migrations or re-uploaded. Ownership is dropped (--no-owner) but privileges
-# are kept (no --no-privileges), so a restore keeps the ACL hardening.
+#   vars.PGHOST       pooler host, e.g. aws-0-<region>.pooler.supabase.com
+#   vars.PGPORT       5432 (session mode; the transaction pooler is not usable
+#                     for a dump that opens a long catalog read)
+#   vars.PGUSER       the dedicated read-only role, e.g. backup.<project-ref>
+#   vars.PGDATABASE   postgres
+#   secrets.PGPASSWORD  the one secret, filled from the vault
+#   vars.AGE_RECIPIENT  the age public key (age1...). Public by design.
+#
+# None of the variables is a secret. SUPABASE_DB_URL still works if it is set,
+# so nothing that already configures this breaks, but the discrete path is the
+# documented one and the one the vault can actually fill.
+#
+# Setup, in the repo Environment "backup" with deployment branches limited to
+# master:
+#   1. Create the read-only role, and let it read past row level security:
+#        CREATE ROLE backup LOGIN PASSWORD '<generated>';
+#        GRANT pg_read_all_data TO backup;
+#        ALTER ROLE backup BYPASSRLS;
+#      BYPASSRLS is not optional. public has 120 RLS-protected tables and the
+#      backup role owns none of them, so without it the role sees only the rows
+#      its policies allow - for a table with no policy, none at all. pg_dump
+#      runs with row_security off and aborts on the first such table, so the job
+#      fails loudly rather than writing a short archive; the assertion and the
+#      row-count check below are what catch the day someone removes it.
+#   2. Put PGPASSWORD in that environment as a secret.
+#   3. Put PGHOST, PGPORT, PGUSER, PGDATABASE and AGE_RECIPIENT in it as
+#      variables.
+#   4. Set repo variable BACKUP_ENABLED = true.
+#
+# Who can read tonight's archive, in one sentence: it is encrypted to the
+# owner's key and to that night's throwaway identity, and to nothing else.
+# Removing a recipient from the encrypt step changes who can read every backup
+# after it, so it is not a simplification.
+#
+# Restore: age -d -i key.txt -o prod.dump prod_X.dump.age, then
+# pg_restore --no-owner into a scratch database. Do one real test restore after
+# the first run, before trusting the backup.
+#
+# NOT covered by this dump: Storage files (buckets), cron jobs, realtime
+# publications and extensions; those are re-created from the migrations or
+# re-uploaded. The archive carries the production owners; pass --no-owner to
+# pg_restore so a scratch database without those roles still restores.
+# Privileges are kept (no --no-privileges), so a restore keeps the ACL hardening.
 on:
   schedule:
     - cron: '17 1 * * *'
@@ -37,45 +71,235 @@ jobs:
     if: vars.BACKUP_ENABLED == 'true'
     environment: backup
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 45 minutes, not 25: the dump is the cheap part and the restore is the
+    # proof. A job with time for one and not the other produces a file nobody
+    # has opened. The catalog phase is itself slow - 205 relations and ~1,657
+    # function definitions, each a round trip to a pooler - and no full dump has
+    # ever been allowed to finish anywhere, so the first real run is also the
+    # measurement and the step prints its wall clock and byte count.
+    timeout-minutes: 45
+    services:
+      postgres:
+        # The restore proof's throwaway database. Must be 17: the archive is a
+        # pg_dump 17 custom-format file and pg_restore refuses a newer archive
+        # than the server.
+        image: postgis/postgis:17-3.4
+        env:
+          POSTGRES_PASSWORD: throwaway-not-a-secret
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
-      - name: Require secrets
+      - name: Check out the repository
+        # The proof runs scripts/restore_check.sh and two SQL files, and the
+        # recipient is pinned in a file under .github/. A fresh runner has
+        # neither, so this is the first step rather than a later one.
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Require credentials
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
+          PGHOST: ${{ vars.PGHOST }}
+          PGUSER: ${{ vars.PGUSER }}
+          PGDATABASE: ${{ vars.PGDATABASE }}
         run: |
-          if [ -z "$DB_URL" ]; then echo "SUPABASE_DB_URL secret is not set" >&2; exit 1; fi
+          set -eu
+          if [ -n "$DB_URL" ]; then
+            echo "using SUPABASE_DB_URL"
+          else
+            for v in PGHOST PGUSER PGDATABASE; do
+              eval "val=\${$v}"
+              if [ -z "$val" ]; then echo "$v is not set (environment variable, backup)" >&2; exit 1; fi
+            done
+            if [ -z "${PGPASSWORD}" ]; then echo "PGPASSWORD secret is not set" >&2; exit 1; fi
+          fi
+          # The variable decides who can read every archive from here on. A
+          # prefix check cannot tell the owner's key from any other age key, so
+          # the key is pinned in the repository and compared here: changing it
+          # is then a reviewed code change, not a settings change.
+          PINNED=.github/backup-age-recipient
+          [ -f "$PINNED" ] || { echo "no $PINNED in the repository; cannot bind the encryption recipient" >&2; exit 1; }
+          WANT=$(grep -v '^[[:space:]]*#' "$PINNED" | tr -d ' \t\r\n')
+          if [ "$AGE_RECIPIENT" != "$WANT" ]; then
+            echo "AGE_RECIPIENT is not the key pinned in $PINNED" >&2
+            echo "pinned: $WANT" >&2
+            echo "if the owner's key really changed, change the file in the same pull request that explains why" >&2
+            exit 1
+          fi
           case "$AGE_RECIPIENT" in
-            age1*) ;;
-            *) echo "AGE_RECIPIENT secret missing or not an age public key; refusing to dump without encryption" >&2; exit 1 ;;
+            age1*) echo "encryption recipient matches the pinned key" ;;
+            *) echo "AGE_RECIPIENT variable missing or not an age public key; refusing to dump without encryption" >&2; exit 1 ;;
           esac
-      - name: Install postgresql-client 17 and age
+      - name: Install postgresql 17 and age
         run: |
           sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
           wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-17 age
-      - name: Dump and encrypt
+          # The client for the dump, the server for the scratch restore that proves it.
+          sudo apt-get install -y -qq postgresql-client-17 postgresql-17 age
+      - name: Dump
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+          PGHOST: ${{ vars.PGHOST }}
+          PGPORT: ${{ vars.PGPORT }}
+          PGUSER: ${{ vars.PGUSER }}
+          PGDATABASE: ${{ vars.PGDATABASE }}
+          PGSSLMODE: require
         run: |
           set -euo pipefail
           umask 077
           STAMP=$(date -u +%Y%m%dT%H%M%SZ)
           PLAIN="${RUNNER_TEMP}/prod_${STAMP}.dump"
-          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --no-owner \
+          echo "STAMP=${STAMP}" >> "$GITHUB_ENV"
+          echo "PLAIN=${PLAIN}" >> "$GITHUB_ENV"
+          # libpq reads PGHOST/PGPORT/PGUSER/PGDATABASE/PGPASSWORD/PGSSLMODE from
+          # the environment; the URL, when set, overrides all of them.
+          if [ -n "${DB_URL}" ]; then
+            # The URL alone selects the connection: a discrete PGPORT or PGHOST
+            # left in the environment would fill in any field the URL omits.
+            set -- "$DB_URL"
+            unset PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD
+          else
+            set --
+          fi
+          STARTED=$(date +%s)
+          /usr/lib/postgresql/17/bin/pg_dump "$@" --format=custom --no-owner \
+            --lock-wait-timeout 60s \
             --schema=public --schema=supabase_migrations --schema=auth --file="$PLAIN"
-          /usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN" | wc -l
-          age -r "$AGE_RECIPIENT" -o "prod_${STAMP}.dump.age" "$PLAIN"
+          ELAPSED=$(( $(date +%s) - STARTED ))
+          BYTES=$(stat -c %s "$PLAIN")
+          ENTRIES=$(/usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN" | wc -l)
+          echo "dump: ${ELAPSED}s, ${BYTES} bytes, ${ENTRIES} archive entries"
+          {
+            echo "### First real dump"
+            echo ""
+            echo "| dump wall clock | ${ELAPSED}s |"
+            echo "| plaintext bytes | ${BYTES} |"
+            echo "| archive entries | ${ENTRIES} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "DUMP_SECONDS=${ELAPSED}" >> "$GITHUB_ENV"
+          echo "PHASE_DUMP=ok" >> "$GITHUB_ENV"
+          echo "DUMP_BYTES=${BYTES}" >> "$GITHUB_ENV"
+      - name: Prove the role reads every row, and the dump restores them
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+          PGHOST: ${{ vars.PGHOST }}
+          PGPORT: ${{ vars.PGPORT }}
+          PGUSER: ${{ vars.PGUSER }}
+          PGDATABASE: ${{ vars.PGDATABASE }}
+          PGSSLMODE: require
+        run: |
+          set -euo pipefail
+          PGBIN=/usr/lib/postgresql/17/bin
+          # An RLS-protected table with no policy: the role either reads past row
+          # level security or reads nothing, so its row count is the whole test.
+          TABLE=public.admin_roles
+          if [ -n "${DB_URL}" ]; then
+            set -- "$DB_URL"
+            # PGSSLMODE stays: it is the TLS requirement for the connection,
+            # not a connection field the URL would override.
+            unset PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD
+          else
+            set --
+          fi
+          BYPASS=$("$PGBIN/psql" "$@" -Atc "select rolbypassrls from pg_roles where rolname = current_user")
+          if [ "$BYPASS" != "t" ]; then
+            echo "the backup role cannot read past row level security (rolbypassrls=${BYPASS:-unknown})" >&2
+            echo "fix: ALTER ROLE <backup role> BYPASSRLS;" >&2
+            exit 1
+          fi
+          LIVE=$("$PGBIN/psql" "$@" -Atc "select count(*) from ${TABLE}")
+          "$PGBIN/initdb" -D "${RUNNER_TEMP}/pgdata" -A trust -U postgres >/dev/null
+          "$PGBIN/pg_ctl" -D "${RUNNER_TEMP}/pgdata" -w \
+            -o "-p 55432 -k ${RUNNER_TEMP}" -l "${RUNNER_TEMP}/pg.log" start
+          "$PGBIN/createdb" -h "${RUNNER_TEMP}" -p 55432 -U postgres scratch
+          # The table definition and then its rows. Post-data (indexes, foreign
+          # keys) is skipped: none of it is needed to count rows, and leaving it
+          # out keeps the restore free of objects this scratch cluster lacks.
+          # Schema and table as separate arguments: passing public.admin_roles as
+          # a -t pattern is a match on a table name, not a qualified name, and a
+          # selector that matches nothing looks exactly like a lost table.
+          "$PGBIN/pg_restore" -h "${RUNNER_TEMP}" -p 55432 -U postgres -d scratch \
+            --section=pre-data -n public -t admin_roles "$PLAIN" >/dev/null 2>&1 || true
+          EXISTS=$("$PGBIN/psql" -h "${RUNNER_TEMP}" -p 55432 -U postgres -d scratch \
+            -Atc "select to_regclass('${TABLE}') is not null")
+          if [ "$EXISTS" != "t" ]; then
+            echo "the archive does not carry a definition for ${TABLE}; nothing to compare" >&2
+            exit 1
+          fi
+          "$PGBIN/pg_restore" -h "${RUNNER_TEMP}" -p 55432 -U postgres -d scratch \
+            --section=data -n public -t admin_roles --exit-on-error "$PLAIN"
+          RESTORED=$("$PGBIN/psql" -h "${RUNNER_TEMP}" -p 55432 -U postgres -d scratch \
+            -Atc "select count(*) from ${TABLE}")
+          "$PGBIN/pg_ctl" -D "${RUNNER_TEMP}/pgdata" -m immediate stop
+          echo "${TABLE}: ${LIVE} row(s) live, ${RESTORED} row(s) in the restored dump"
+          if [ "$RESTORED" -eq 0 ]; then
+            echo "${TABLE} is empty in the restored dump, so the comparison proves nothing" >&2
+            exit 1
+          fi
+          # The live count is read after the dump, so the archive can only hold
+          # fewer rows than production does now - never more. More is the wrong
+          # source; fewer is somebody having deleted a row between the two reads,
+          # which is not a reason to throw away a complete archive.
+          if [ "$RESTORED" -gt "$LIVE" ]; then
+            echo "the restored dump holds more rows than production does: live=${LIVE} restored=${RESTORED}" >&2
+            exit 1
+          fi
+          if [ "$RESTORED" -lt "$LIVE" ]; then
+            echo "note: production gained $((LIVE - RESTORED)) row(s) after the dump was taken" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Encrypt, and prove only ciphertext is left
+        env:
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ENC="prod_${STAMP}.dump.age"
+          # A throwaway identity, generated here and never written anywhere it
+          # survives: it lives in RUNNER_TEMP for the length of this job, is
+          # removed before the upload, and no artefact and no log line carries
+          # it. Its only purpose is that this job can open the ciphertext it just
+          # wrote, which is the one failure an archive cannot report about
+          # itself: encrypted to the wrong key, it passes every check we have.
+          age-keygen -o "${RUNNER_TEMP}/throwaway.key" 2>/dev/null
+          THROWAWAY=$(age-keygen -y "${RUNNER_TEMP}/throwaway.key")
+          STARTED=$(date +%s)
+          age -r "$AGE_RECIPIENT" -r "$THROWAWAY" -o "$ENC" "$PLAIN"
+          echo "encrypt: $(( $(date +%s) - STARTED ))s, $(stat -c %s "$ENC") bytes ciphertext"
+          # Prove it opens: decrypt with the throwaway and compare the plaintext's
+          # hash. This is a real decrypt of the file that will be uploaded, not a
+          # round trip through a copy made on the way past.
+          age --decrypt -i "${RUNNER_TEMP}/throwaway.key" -o "${RUNNER_TEMP}/restore.dump" "$ENC"
+          test "$(sha256sum "${RUNNER_TEMP}/restore.dump" | cut -d' ' -f1)" = "$(sha256sum "$PLAIN" | cut -d' ' -f1)"
+          # The decrypted copy stays only until the restore proof has read it;
+          # the cleanup step shreds it and the throwaway key together, and runs
+          # even when a step above fails.
           shred -u "$PLAIN" || rm -f "$PLAIN"
-          sha256sum "prod_${STAMP}.dump.age" | tee "prod_${STAMP}.dump.age.sha256"
-          # Hard stop: the plaintext must be gone and only ciphertext may sit
-          # in the upload directory.
+          echo "PHASE_ENCRYPT=ok" >> "$GITHUB_ENV"
+          sha256sum "$ENC" | tee "${ENC}.sha256"
+          echo "| ciphertext bytes | $(stat -c %s "$ENC") |" >> "$GITHUB_STEP_SUMMARY"
+          # Hard stop: the plaintext must be gone and only ciphertext may sit in
+          # the upload directory. The decrypted copy and the throwaway key are
+          # removed by the cleanup step, which runs even on failure.
           test ! -e "$PLAIN"
           test "$(ls prod_*.dump 2>/dev/null | wc -l)" = 0
-          head -c 22 "prod_${STAMP}.dump.age" | grep -q 'age-encryption.org'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+          head -c 22 "$ENC" | grep -q 'age-encryption.org'
+      - name: Upload the archive
+        id: upload
+        # Before the restore proof, deliberately: if the proof fails the archive
+        # is already in the bucket. A night where the proof failed is a night
+        # where we have a backup and know the proof is broken; restoring first
+        # can lose both. The job goes red either way.
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prod-dump-encrypted
           path: |
@@ -83,3 +307,65 @@ jobs:
             prod_*.dump.age.sha256
           retention-days: 7
           if-no-files-found: error
+      - name: Restore the archive and count what came back
+        env:
+          COMPARE_URL: ${{ secrets.SUPABASE_DB_URL }}
+          C_HOST: ${{ vars.PGHOST }}
+          C_PORT: ${{ vars.PGPORT }}
+          C_USER: ${{ vars.PGUSER }}
+          C_DB: ${{ vars.PGDATABASE }}
+          C_PASS: ${{ secrets.PGPASSWORD }}
+          PGPASSWORD: throwaway-not-a-secret
+        run: |
+          set -euo pipefail
+          # The comparison source is the read-only backup role: the script only
+          # reads, but a superuser URL in CI is one typo from a production write.
+          # With the documented discrete variables there is no SUPABASE_DB_URL to
+          # reuse, and an empty comparison source used to end as a success with
+          # nothing compared.
+          if [ -z "${COMPARE_URL}" ]; then
+            for v in C_HOST C_USER C_DB C_PASS; do
+              eval "val=\${$v}"
+              [ -n "$val" ] || { echo "$v is not set, so there is no comparison source and the restore proof would assert nothing" >&2; exit 1; }
+            done
+            COMPARE_URL=$(python3 -c 'import sys,urllib.parse as q;u,p,h,port,d=sys.argv[1:6];print("postgresql://%s:%s@%s:%s/%s?sslmode=require"%(q.quote(u,safe=""),q.quote(p,safe=""),h,port,d))' \
+              "$C_USER" "$C_PASS" "$C_HOST" "${C_PORT:-5432}" "$C_DB")
+            echo "comparing against the backup role directly; SUPABASE_DB_URL is not set"
+          fi
+          ./scripts/restore_check.sh \
+            --dump "${RUNNER_TEMP}/restore.dump" \
+            --pg-url "postgresql://postgres:${PGPASSWORD}@localhost:5432/postgres" \
+            --compare-url "$COMPARE_URL" \
+            --require-comparison \
+            --auth-stub scripts/auth_stub.sql \
+            --auth-stub-rows scripts/auth_stub_rows.sql \
+            --roles "anon authenticated service_role supabase_admin" \
+            --money-tables "orders rides payment_transactions wallet_funding_requests platform_commissions merchant_commission_ledger pos_sale_payments" \
+            --runbook "$GITHUB_STEP_SUMMARY"
+          echo "PHASE_RESTORE=ok" >> "$GITHUB_ENV"
+      - name: Remove the decrypted copy and the throwaway key
+        if: always()
+        run: |
+          set -euo pipefail
+          shred -u "${RUNNER_TEMP}/restore.dump" 2>/dev/null || rm -f "${RUNNER_TEMP}/restore.dump"
+          shred -u "${RUNNER_TEMP}/throwaway.key" 2>/dev/null || rm -f "${RUNNER_TEMP}/throwaway.key"
+          test ! -e "${RUNNER_TEMP}/restore.dump"
+          test ! -e "${RUNNER_TEMP}/throwaway.key"
+      - name: Say which part failed
+        if: failure()
+        env:
+          UPLOAD_OUTCOME: ${{ steps.upload.outcome }}
+        run: |
+          set -eu
+          # Four different sentences, not one red X: at 3am the difference
+          # between "we have no backup" and "we have a backup we cannot prove"
+          # decides whether somebody gets out of bed.
+          # PHASE_UPLOAD was never set by anything, so a successful upload
+          # followed by a failed proof reported "not uploaded" - the one sentence
+          # that tells somebody there is nothing to recover from.
+          if   [ "${PHASE_DUMP:-}"    != "ok" ]; then echo "THE DUMP FAILED - there is no archive from tonight" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${PHASE_ENCRYPT:-}" != "ok" ]; then echo "THE DECRYPT FAILED - the archive was written but does not open with the throwaway, so it may not open with the owner's key either" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${UPLOAD_OUTCOME:-}" != "success" ]; then echo "THE UPLOAD FAILED - the archive exists on the runner and was not uploaded" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${PHASE_RESTORE:-}" != "ok" ]; then echo "THE RESTORE PROOF FAILED - the archive was uploaded and could not be restored and counted" >> "$GITHUB_STEP_SUMMARY"
+          else echo "a step failed after the restore proof passed" >> "$GITHUB_STEP_SUMMARY"
+          fi

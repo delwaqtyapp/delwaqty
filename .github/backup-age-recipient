@@ -1,0 +1,5 @@
+# The owner's age public key. Every archive is encrypted to it and to that night's
+# throwaway identity, and to nothing else, so this line decides who can read a
+# backup. The nightly job compares vars.AGE_RECIPIENT against it and refuses to
+# dump when they differ; changing the recipient is a reviewed change to this file.
+age1tzgt5uaf49d4j4e7y0tfsyr6ttpdlcm6mk25u0q5p4h52zakjaqqurdfcp

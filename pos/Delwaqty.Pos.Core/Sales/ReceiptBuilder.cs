@@ -66,13 +66,16 @@ namespace Delwaqty.Pos.Core.Sales
             sb.AppendLine(Line('-'));
             foreach (var l in sale.Lines)
             {
-                sb.AppendLine(TrimTo(l.Name, Width));
-                // 0.75 kg of meat has to read as a weight on the paper, not as "1" - and at
-                // the precision it was priced at. Money is "0.##", but a line priced from
-                // 0.333 kg printed as "0.33" beside a total priced from 0.333 does not add
-                // up on the paper, and the cashier cannot explain it to the customer.
-                var qtyText = l.UnitLabel.Length > 0 ? FmtQty(l.Qty) + " " + l.UnitLabel : FmtQty(l.Qty);
-                sb.AppendLine("   " + Pad("", qtyText, Fmt(l.UnitPrice), Fmt(l.Total)));
+                // The unit rides on the NAME line, not in the quantity column. The quantity
+                // slot is six characters and the row is Width wide: "0.75" fits, "0.75 كجم"
+                // does not, and Pad does not clip - the row grows past Width and TrimTo cuts
+                // the end, which is the AMOUNT. A line total of 255 printed as "2" on a
+                // receipt the customer is holding. The name line has room, so the unit goes
+                // there, and the quantity column keeps the number at the precision it was
+                // priced at.
+                var nameText = l.UnitLabel.Length > 0 ? l.Name + " " + l.UnitLabel : l.Name;
+                sb.AppendLine(TrimTo(nameText, Width));
+                sb.AppendLine("   " + Pad("", FmtQty(l.Qty), Fmt(l.UnitPrice), Fmt(l.Total)));
             }
             sb.AppendLine(Line('-'));
             sb.AppendLine(RowTotal("الإجمالي قبل الخصم", sale.Subtotal));

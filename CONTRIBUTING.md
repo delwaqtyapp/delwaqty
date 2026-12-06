@@ -118,3 +118,27 @@ Use GitHub Issues with:
 - Steps to reproduce
 - Expected vs actual behavior
 - Screenshots if applicable
+
+## Reading a CI job log
+
+Job logs are readable with the token this repository already uses. The endpoint does not return the log: it returns a 302 to a pre-signed Azure blob URL, and the signature is in the URL. That redirect is where every failure here comes from.
+
+| What the client does | What it gets |
+| --- | --- |
+| Sends the token, follows the redirect, forwards `Authorization` | **401** from Azure, `InvalidAuthenticationInfo` |
+| Sends no token | **403** from GitHub, `Must have admin rights to Repository` - misleading, and not a permission problem |
+| Sends the token, then fetches the redirect target with no `Authorization` header | **200**, the log |
+| Asks for the log of a job that started seconds ago | **404** `BlobNotFound` - the blob is not written yet, not forbidden |
+
+The third row is the recipe:
+
+```bash
+loc=$(curl -sS -o /dev/null -D - -H "Authorization: Bearer $TOKEN" \
+  "https://api.github.com/repos/delwaqtyapp/delwaqty/actions/jobs/$JOB_ID/logs" \
+  | awk 'tolower($1)=="location:"{print $2}' | tr -d '\r')
+curl -sS "$loc" -o job.log      # no Authorization header: the URL is already signed
+```
+
+`curl -L` does the same thing correctly, because it drops custom headers when the redirect crosses hosts; `gh api .../logs` works too. A client that forwards the header across the redirect, or that sends no token at all, produces exactly the two errors above.
+
+Both errors read like a permissions problem and neither is one. The token is a classic PAT owned by the `delwaqtyapp` user with `repo` and `workflow` scopes and admin on this repository. Nothing needs to be granted for a log to be read; the request just has to be made in two steps.

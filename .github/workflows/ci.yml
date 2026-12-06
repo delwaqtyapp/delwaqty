@@ -383,17 +383,35 @@ jobs:
       - name: Say which generator this is
         run: flutter --version
       - name: Generate
-        run: flutter gen-l10n
+        run: |
+          # Delete the checked-in output before generating. If gen-l10n writes
+          # nothing - a renamed output dir, a broken config, a generator that
+          # silently skips a locale - the files stay missing and the next step
+          # fails on a deletion. Without this, an unchanged tree and a generator
+          # that never ran look exactly the same, and both pass.
+          rm -f lib/l10n/app_localizations*.dart
+          flutter gen-l10n
+          shopt -s nullglob
+          generated=(lib/l10n/app_localizations*.dart)
+          if [ ${#generated[@]} -eq 0 ]; then
+            echo "::error::flutter gen-l10n wrote no app_localizations*.dart into lib/l10n/. The comparison below would have compared nothing and passed."
+            exit 1
+          fi
+          echo "gen-l10n wrote ${#generated[@]} file(s): ${generated[*]}"
       - name: Fail if the generator would have written something else
         run: |
-          if ! git diff --quiet -- lib/l10n/; then
-            echo "::error::lib/l10n/ differs from what flutter gen-l10n emits with Flutter $FLUTTER_VERSION."
+          # git status, not git diff: a locale added to the ARBs produces an
+          # untracked app_localizations_xx.dart, which git diff cannot see and
+          # would report as a clean tree.
+          if [ -n "$(git status --porcelain -- lib/l10n/)" ]; then
+            echo "::error::lib/l10n/ is not what flutter gen-l10n emits with Flutter $FLUTTER_VERSION: modified, deleted or untracked files."
             echo "Run 'flutter gen-l10n' and commit the result; do not hand-edit generated files."
+            git --no-pager status --porcelain -- lib/l10n/
             git --no-pager diff --stat -- lib/l10n/
             git --no-pager diff -- lib/l10n/ | head -200
             exit 1
           fi
-          echo "lib/l10n/ is exactly what the generator emits."
+          echo "lib/l10n/ is exactly what the generator emits, with nothing untracked."
 
   pgtap-rls:
     # The job name is historical and kept on purpose: it is a required check on

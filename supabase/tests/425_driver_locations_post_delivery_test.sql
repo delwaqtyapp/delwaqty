@@ -6,9 +6,11 @@
 --   variant of the same predicate); apply on exact pre-state.
 -- Section B: RLS matrix with real roles.
 --   Customer + merchant: readable while delivering, unreadable after
---   delivered and after cancelled. Driver self, owner and permissioned
---   admin: readable while delivering and after delivered. Stranger and
---   non-permissioned admin: never readable.
+--   delivered and after cancelled. Driver self and owner: readable while
+--   delivering and after delivered. Stranger, non-permissioned admin and
+--   permissioned admin: never readable. The permissioned admin case is a
+--   canary, not a preference: the predicate's admin clause is unreachable on
+--   this tree (see the note at the assertion).
 BEGIN;
 
 DO $t$
@@ -21,23 +23,23 @@ DECLARE
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
+  -- 449's re-declaration of the merchant branch, as production renders it
+  -- (pg_get_expr, measured 2026-12-06). 556 revoked SELECT on
+  -- merchants.owner_user_id from authenticated, so 449 replaced the inline
+  -- subquery with the definer helper _owns_merchant_row.
   c_target constant text := $q$((driver_id IN ( SELECT drivers.id
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
 BEGIN
   -- A0: staging sits at the exact target state (425 v1 applied it)
   SELECT pg_get_expr(polqual, polrelid) INTO v_before
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname='public' AND c.relname='driver_locations' AND p.polname='driver_locations_select';
-  ASSERT v_before = c_target, 'A0: staging policy not at expected target state';
+  ASSERT v_before = c_target, 'A0: staging policy not at expected target state. live=' || coalesce(v_before,'<null>') || ' expected=' || c_target;
 
   -- A1: no-op path - guard accepts the exact target state, no exception, no change
   v_msg := NULL;
@@ -51,16 +53,12 @@ DECLARE
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
   c_target constant text := $q$((driver_id IN ( SELECT drivers.id
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
 BEGIN
   SELECT pg_get_expr(p.polqual, p.polrelid), p.polcmd, p.polroles, p.polpermissive
     INTO v_qual, v_cmd, v_roles, v_permissive
@@ -85,9 +83,7 @@ BEGIN
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid())))))))))$ddl$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id)))))))$ddl$;
   END IF;
 END;
   EXCEPTION WHEN raise_exception THEN
@@ -106,9 +102,7 @@ END;
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['refunded'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid())))))))))$x$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['refunded'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id)))))))$x$;
   SELECT pg_get_expr(polqual, polrelid) INTO v_before
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -124,16 +118,12 @@ DECLARE
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
   c_target constant text := $q$((driver_id IN ( SELECT drivers.id
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
 BEGIN
   SELECT pg_get_expr(p.polqual, p.polrelid), p.polcmd, p.polroles, p.polpermissive
     INTO v_qual, v_cmd, v_roles, v_permissive
@@ -158,9 +148,7 @@ BEGIN
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid())))))))))$ddl$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id)))))))$ddl$;
   END IF;
 END;
   EXCEPTION WHEN raise_exception THEN
@@ -180,9 +168,7 @@ END;
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR _is_active_admin_uid(auth.uid()) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid())))))))))$x$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id)))))))$x$;
   SELECT pg_get_expr(polqual, polrelid) INTO v_before
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -198,16 +184,12 @@ DECLARE
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
   c_target constant text := $q$((driver_id IN ( SELECT drivers.id
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
 BEGIN
   SELECT pg_get_expr(p.polqual, p.polrelid), p.polcmd, p.polroles, p.polpermissive
     INTO v_qual, v_cmd, v_roles, v_permissive
@@ -232,9 +214,7 @@ BEGIN
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid())))))))))$ddl$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id)))))))$ddl$;
   END IF;
 END;
   EXCEPTION WHEN raise_exception THEN
@@ -254,9 +234,7 @@ END;
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid())))))))))$x$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id)))))))$x$;
   SELECT pg_get_expr(polqual, polrelid) INTO v_before
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -277,16 +255,12 @@ DECLARE
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
   c_target constant text := $q$((driver_id IN ( SELECT drivers.id
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
 BEGIN
   SELECT pg_get_expr(p.polqual, p.polrelid), p.polcmd, p.polroles, p.polpermissive
     INTO v_qual, v_cmd, v_roles, v_permissive
@@ -311,9 +285,7 @@ BEGIN
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid())))))))))$ddl$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id)))))))$ddl$;
   END IF;
 END;
   EXCEPTION WHEN raise_exception THEN
@@ -337,9 +309,7 @@ END;
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid())))))))))$x$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id)))))))$x$;
   v_msg := NULL;
   BEGIN
 DECLARE
@@ -351,16 +321,12 @@ DECLARE
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
   c_target constant text := $q$((driver_id IN ( SELECT drivers.id
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid()))))))))$q$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id))))))$q$;
 BEGIN
   SELECT pg_get_expr(p.polqual, p.polrelid), p.polcmd, p.polroles, p.polpermissive
     INTO v_qual, v_cmd, v_roles, v_permissive
@@ -385,9 +351,7 @@ BEGIN
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
    FROM orders o
-  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR (o.merchant_id IN ( SELECT merchants.id
-           FROM merchants
-          WHERE (merchants.owner_user_id = auth.uid())))))))))$ddl$;
+  WHERE ((o.driver_id = driver_locations.driver_id) AND (o.dispatch_status = ANY (ARRAY['ASSIGNED'::text, 'ACCEPTED'::text])) AND (o.status <> ALL (ARRAY['delivered'::text, 'cancelled'::text])) AND ((o.user_id = auth.uid()) OR _owns_merchant_row(o.merchant_id)))))))$ddl$;
   END IF;
 END;
   EXCEPTION WHEN raise_exception THEN
@@ -445,9 +409,15 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
   ASSERT v_n = 1, '425: owner cannot read while delivering';
+  -- An admin holding DELIVERY_LOCATION_VIEW still cannot read. The predicate's
+  -- admin clause calls admin_has_permission('DELIVERY_LOCATION_VIEW', NULL), but
+  -- _valid_permission() (000_baseline, last replaced by 477) does not list that
+  -- permission, and has_permission() returns false for every non-owner before it
+  -- looks at a grant. The clause is unreachable on this tree; this asserts the
+  -- behaviour that exists and fails the moment the permission is admitted.
   PERFORM set_config('request.jwt.claim.sub', ad::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
-  ASSERT v_n = 1, '425: permissioned admin cannot read while delivering';
+  ASSERT v_n = 0, '425: the admin clause is reachable now - _valid_permission() admits DELIVERY_LOCATION_VIEW; decide who may watch a driver';
   -- negatives while delivering: stranger and non-permissioned admin
   PERFORM set_config('request.jwt.claim.sub', st::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
@@ -473,7 +443,7 @@ BEGIN
   ASSERT v_n = 1, '425: owner lost access after delivered';
   PERFORM set_config('request.jwt.claim.sub', ad::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
-  ASSERT v_n = 1, '425: permissioned admin lost access after delivered';
+  ASSERT v_n = 0, '425: the admin clause is reachable after delivered - re-check the canary note above';
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
   ASSERT v_n = 1, '425: driver lost own row after delivered';

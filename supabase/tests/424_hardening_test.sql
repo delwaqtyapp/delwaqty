@@ -29,6 +29,13 @@ BEGIN
     (m,'424 M',mu,'restaurant','active',true),
     (ma,'424 MA',ua,'grocery','active',true),
     (mb,'424 MB',ub,'grocery','active',true);
+  -- 691: pos_create_sale refuses CASHIER_LICENSE_REQUIRED before it reaches the
+  -- replay lookup, so the two POS fixtures need an eligible licence or the
+  -- cross-merchant key probe below fails for a reason that is not the key.
+  -- 471/612's predicate takes status issued/active inside expiry+grace.
+  INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, expires_at) VALUES
+    (ma,'zz-test-424-lic-a','trial','issued', now() + interval '30 days'),
+    (mb,'zz-test-424-lic-b','trial','issued', now() + interval '30 days');
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,subtotal,total_amount,delivery_fee,delivery_latitude,delivery_longitude)
     VALUES (o1,c,m,d1,'delivering','unpaid','cash',100,120,20,30.001,31.001);
   INSERT INTO public.rides(id,rider_id,driver_id,order_id,status,payment_status,payment_method,fare,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
@@ -108,9 +115,17 @@ BEGIN
             WHERE n.nspname='public' AND p.proname='pos_create_sale');
   -- pre-589 values kept for history; post-589 (owner-only replace) are the CI/prod pair;
   -- a2835534... is the 596 fail-loud body (security-pinned, same in CI and prod).
+  -- 7ee1fa5a... is the 945 body: 945_pos_sale_idempotent_race_lock put the
+  -- pg_advisory_xact_lock back before the replay lookup and added the
+  -- unique_violation handler, so the body is no longer either 693-era pin.
+  -- Checked against 945's own postcheck (prosrc ffef6bf2063d073e09680c9252699930)
+  -- by building the function from 945's DDL in a scratch Postgres and hashing
+  -- pg_get_functiondef; prod still runs the 693 body (prosrc b5e4ff8c...), so
+  -- this is the CI-side value and the 693 one stays for a database that has not
+  -- applied 945.
   ASSERT v_md5 IN ('ca32bc89277d6777be2ac66f0c3a8683','0004abb4841688095ae1a2ae58ebb488',
                    '3a6565de07253f945fcbc73f91f6225c','ef12af6f0503b10d4496b2f0da8de8c3',
-                   'a2835534ddb6b1d20eb660a010defadb'),
+                   'a2835534ddb6b1d20eb660a010defadb','7ee1fa5ad1a857ffc1ea9090219e11a9'),
     '424: pos body at unexpected md5 '||v_md5;
   -- per-merchant index proof: the SAME key under TWO merchants must both
   -- insert (the dropped global constraint would 23505 the second)

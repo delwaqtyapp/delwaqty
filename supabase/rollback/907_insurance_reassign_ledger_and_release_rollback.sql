@@ -14,7 +14,16 @@
 --
 -- Index first, bodies second: the unique index is rebuilt before the bodies that
 -- name it are restored, so an interruption can never leave a writer that needs
--- the conflict target without the index behind it.
+-- the conflict target without the index behind it. That order only holds inside
+-- one transaction, so this file MUST be run as a single transaction:
+--
+--     psql --single-transaction -f 907_insurance_reassign_ledger_and_release_rollback.sql
+--
+-- Run statement by statement, the index commits before the bodies are restored,
+-- and a repeat reserve event written in that window meets the legacy uniqueness
+-- rule with no conflict handler: the insurance operation behind it aborts. The
+-- file cannot wrap itself - the rollback convention here forbids BEGIN/COMMIT in
+-- the file - so the harness and every caller pass --single-transaction.
 --
 -- Postcheck at the end asserts the pre-907 shape is back: the unique index
 -- exists, the plain one does not, the four bodies carry the ON CONFLICT target
@@ -336,6 +345,10 @@ BEGIN
   EXECUTE v_def;
 END $rekey907$;
 
+-- ── (g) a change of captain no longer voids the confirmation ──────────────
+DROP TRIGGER IF EXISTS trg_direct_handoff_captain_change ON public.direct_handoffs;
+DROP FUNCTION IF EXISTS public._direct_handoff_captain_change();
+
 -- ── postcheck: the pre-907 shape is back ──────────────────────────────────
 DO $do$
 DECLARE
@@ -371,5 +384,13 @@ BEGIN
   END IF;
   IF position('907:START' in pg_get_functiondef('public._trg_order_driver_insurance_reserve()'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '907 rollback postcheck: the orders trigger still re-keys the obligation';
+  END IF;
+  -- and the captain-change trigger left with part (g)
+  IF EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+              WHERE c.relname = 'direct_handoffs' AND t.tgname = 'trg_direct_handoff_captain_change') THEN
+    RAISE EXCEPTION '907 rollback postcheck: the captain-change trigger is still on direct_handoffs';
+  END IF;
+  IF to_regprocedure('public._direct_handoff_captain_change()') IS NOT NULL THEN
+    RAISE EXCEPTION '907 rollback postcheck: the captain-change function is still present';
   END IF;
 END $do$;

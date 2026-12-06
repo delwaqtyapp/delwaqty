@@ -55,8 +55,9 @@ MIG_749="$HERE/../migrations/749_settlement_fix.sql"
 MIG_894="$HERE/../migrations/894_handoff_settlement.sql"
 MIG_NEW="$HERE/../migrations/904_remittance_scan_lock_order.sql"
 MIG_ROLLBACK="$HERE/../rollback/904_remittance_scan_lock_order_rollback.sql"
-HOLD=2          # seconds the handoff session holds its rows before asking for the account
-SETTLE_WAIT=1   # seconds the scan is given to reach its blocking point
+SYNC_TIMEOUT=20 # seconds any session is given to reach the point the case needs
+ADV_SETTLE=904001 # advisory key the settlement session announces its two rows with
+ADV_GATE=904002   # advisory key a handoff session announces its lock point with
 
 DRV='11111111-1111-1111-1111-111111111111'
 DRV_USER='33333333-3333-3333-3333-333333333333'
@@ -97,7 +98,11 @@ TMP="$(mktemp -d)"
 CREATED=()
 cleanup() {
   for db in "${CREATED[@]:-}"; do
-    [ -n "$db" ] && psql "$ADMIN_URL" -X -q -c "DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1 || true
+    # WITH (FORCE) disconnects whatever is still attached. On an interrupted run the
+    # sessions a case started can still be connected, and a plain DROP DATABASE is
+    # refused while they are: the error is hidden below and the database is left
+    # behind under a random name this script no longer tracks.
+    [ -n "$db" ] && psql "$ADMIN_URL" -X -q -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" >/dev/null 2>&1 || true
   done
   rm -rf "$TMP"
 }
@@ -113,10 +118,28 @@ newdb() {
   done
   return 1
 }
-newdb || fail_safety "could not create a throwaway database (needs CREATEDB on $ADMIN_URL)"
+# Never print a credential. The URL may carry a password, and a CI log outlives the
+# run that wrote it.
+redact_url() { printf '%s' "$1" | sed -E 's#(://[^:/@]*):[^@]*@#\1:***@#'; }
+newdb || fail_safety "could not create a throwaway database (needs CREATEDB on $(redact_url "$ADMIN_URL"))"
 BASE_URL="$(printf '%s' "$ADMIN_URL" | sed -E 's#/[^/]*$##')"
 DSN="$BASE_URL/$NEWDB"
 psql_db() { psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
+
+# Bounded synchronization. A sleep decides the interleaving by timing, so a case can
+# pass because the other session had not arrived yet, or fail because it arrived
+# late. These wait for the state a case needs and give up loudly.
+wait_for_advisory() { # $1 = key; 0 once a session holds it
+  local i
+  for i in $(seq 1 $((SYNC_TIMEOUT * 20))); do
+    if [ "$(psql_db -c "SELECT count(*) FROM pg_locks
+                          WHERE locktype = 'advisory' AND objid = $1 AND granted")" = "1" ]; then
+      return 0
+    fi
+    sleep 0.05
+  done
+  return 1
+}
 
 # ── stubs: the columns and calls the shipped bodies need, nothing else ──────
 make_stubs() {
@@ -213,6 +236,25 @@ extract_const() { # file constname out
   [ -s "$3" ] || fail_case "could not extract constant $2 from $1"
 }
 
+# The lock text a case runs, wrapped in the smallest function that can hold it open.
+make_handoff_wrapper() { # $1 = function name, $2 = lock text file
+  {
+    echo "CREATE OR REPLACE FUNCTION $1(p_order_id uuid, p_pause int)"
+    echo " RETURNS text LANGUAGE plpgsql AS \$function\$"
+    echo "DECLARE h public.direct_handoffs%ROWTYPE;"
+    echo "BEGIN"
+    cat "$2"
+    # announced after the lock text has run: the gate arm waits for this instead of
+    # sleeping and hoping the statement got that far
+    echo "  PERFORM pg_advisory_lock($ADV_GATE);"
+    echo "  PERFORM pg_sleep(p_pause);"
+    echo "  PERFORM public._driver_insurance_release(h.driver_id, p_order_id);"
+    echo "  UPDATE driver_obligations SET status = 'settled' WHERE order_id = p_order_id AND kind = 'goods';"
+    echo "  RETURN 'handoff done';"
+    echo "END \$function\$;"
+  }
+}
+
 install_bodies() { # $1 = old | new
   local scan="$TMP/scan_$1.sql" handoff="$TMP/handoff_$1.sql"
   if [ "$1" = "old" ]; then
@@ -223,20 +265,19 @@ install_bodies() { # $1 = old | new
   else
     psql_db -c "SELECT pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);" > "$scan.raw"
     extract_const "$MIG_NEW" v_hf_lock_b "$TMP/hf_lock_$1.sql"
+    # 904's own lock text with the participation gate cut out, so the arm below can
+    # show the state before the gate rather than a retyped copy of it
+    sed '/AND (EXISTS (SELECT 1 FROM public.direct_handoffs h2$/,/d\.user_id = auth\.uid()))$/d' \
+      "$TMP/hf_lock_$1.sql" > "$TMP/hf_lock_gateoff.sql"
+    if grep -q 'EXISTS' "$TMP/hf_lock_gateoff.sql"; then
+      fail_case "could not cut the participation gate out of 904's lock text"
+    fi
+    make_handoff_wrapper harness_handoff_gateoff "$TMP/hf_lock_gateoff.sql" > "$TMP/handoff_gateoff.sql"
+    psql_db -f "$TMP/handoff_gateoff.sql" >/dev/null \
+      || fail_case "installing the ungated handoff sequence failed"
   fi
   sed "s/public\.captain_confirm_remittance_qr/harness_scan_$1/" "$scan.raw" > "$scan"
-  {
-    echo "CREATE OR REPLACE FUNCTION harness_handoff_$1(p_order_id uuid, p_pause int)"
-    echo " RETURNS text LANGUAGE plpgsql AS \$function\$"
-    echo "DECLARE h public.direct_handoffs%ROWTYPE;"
-    echo "BEGIN"
-    cat "$TMP/hf_lock_$1.sql"
-    echo "  PERFORM pg_sleep(p_pause);"
-    echo "  PERFORM public._driver_insurance_release(h.driver_id, p_order_id);"
-    echo "  UPDATE driver_obligations SET status = 'settled' WHERE order_id = p_order_id AND kind = 'goods';"
-    echo "  RETURN 'handoff done';"
-    echo "END \$function\$;"
-  } > "$handoff"
+  make_handoff_wrapper "harness_handoff_$1" "$TMP/hf_lock_$1.sql" > "$handoff"
   psql_db -f "$scan" >/dev/null || fail_case "installing the $1 scan body failed"
   psql_db -f "$handoff" >/dev/null || fail_case "installing the $1 handoff sequence failed"
 }
@@ -279,30 +320,71 @@ run_case() { # $1 = label, $2 = body (old|new), $3 = orders, $4 = on|off
   reset_fixture "$3" "$4"
   local blocked_order
   blocked_order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at DESC LIMIT 1")
-  # the settlement path: takes the order it is settling, then the captain's account
+  # the settlement path: takes the order it is settling, then the captain's account.
+  # It announces the two rows with an advisory lock, then waits until another session
+  # is actually blocked on a row lock before it asks for the account. The sessions
+  # meet by construction: no sleep decides the interleaving, and a scan that never
+  # contends fails the case instead of passing it.
   psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 >"$A" 2>&1 <<SQL &
 BEGIN;
 SELECT 1 FROM driver_obligations WHERE order_id = '$blocked_order' FOR UPDATE;
 SELECT 1 FROM direct_handoffs WHERE order_id = '$blocked_order' FOR UPDATE;
-SELECT pg_sleep($HOLD);
+SELECT pg_advisory_lock($ADV_SETTLE);
+DO \$sync\$
+DECLARE i int;
+BEGIN
+  FOR i IN 1..$((SYNC_TIMEOUT * 20)) LOOP
+    -- a row-lock wait shows up as an ungranted transactionid lock, measured on
+    -- PostgreSQL 16.2 rather than assumed: a FOR UPDATE conflict on another
+    -- session's row is not a tuple entry in pg_locks
+    IF EXISTS (SELECT 1 FROM pg_locks
+                WHERE NOT granted AND pid <> pg_backend_pid()) THEN
+      RETURN;
+    END IF;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  RAISE EXCEPTION '904 harness: no session reached a row lock within $SYNC_TIMEOUT s, so the scan never contended and this case would prove nothing';
+END \$sync\$;
 SELECT 1 FROM driver_insurance_accounts WHERE driver_id = '$DRV' FOR UPDATE;
 COMMIT;
 SQL
   local pid=$!
-  sleep 0.3
+  if ! wait_for_advisory "$ADV_SETTLE"; then
+    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    fail_case "case '$1': the settlement session never took its two rows"
+  fi
   psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_scan_$2('tok-$3-$4');" >"$B" 2>&1
   local rcB=$?
   wait $pid; local rcA=$?
 
-  local dead=no
-  grep -qi "deadlock detected" "$A" "$B" && dead=yes
+  local dead=no dead_A=no dead_B=no
+  grep -qi "deadlock detected" "$A" && dead_A=yes
+  grep -qi "deadlock detected" "$B" && dead_B=yes
+  if [ "$dead_A" = yes ] || [ "$dead_B" = yes ]; then dead=yes; fi
   echo "---- case: $1 (body=$2, orders=$3, insurance=$4)"
   echo "   settlement session rc=$rcA:"; sed 's/^/      /' "$A" | head -12
   echo "   scan session rc=$rcB:"; sed 's/^/      /' "$B" | head -8
   echo "   deadlock: $dead"
+  echo "   sessions that ran to their end: settlement=$([ $rcA -eq 0 ] && echo yes || echo no) scan=$([ $rcB -eq 0 ] && echo yes || echo no)"
+  # A session that did not run to its end is not evidence of anything. The one
+  # allowed non-zero exit is the deadlock victim, and only when its own output
+  # carries the deadlock.
+  local bad=no
+  if [ $rcA -ne 0 ] && [ "$dead_A" = no ]; then bad=yes; fi
+  if [ $rcB -ne 0 ] && [ "$dead_B" = no ]; then bad=yes; fi
+  if grep -q "ERROR" "$A" && [ "$dead_A" = no ]; then bad=yes; fi
+  if grep -q "ERROR" "$B" && [ "$dead_B" = no ]; then bad=yes; fi
+  if [ "$bad" = yes ]; then
+    # the case detail went to the results file, which a failure makes unreadable
+    { echo "---- case: $1 (body=$2, orders=$3, insurance=$4)"
+      echo "   settlement session rc=$rcA:"; sed 's/^/      /' "$A" | head -20
+      echo "   scan session rc=$rcB:"; sed 's/^/      /' "$B" | head -20
+    } >&2
+    fail_case "case '$1': a session failed for a reason other than the expected deadlock, so this case proves nothing"
+  fi
   psql_db -c "SELECT 'settled=' || count(*) FILTER (WHERE status = 'settled') || '/' || count(*)
                 FROM driver_obligations;" | sed 's/^/   after: /'
-  echo "$2 $3 $4 $dead"
+  echo "$2 $3 $4 $dead $rcA $rcB"
 }
 
 echo "== installing stubs and bodies"
@@ -360,6 +442,15 @@ expect() { # body orders insurance expected
   if [ "$got" != "$4" ]; then
     echo "MISMATCH: body=$1 orders=$2 insurance=$3 expected deadlock=$4 got=$got"
     FAIL=1
+    return
+  fi
+  # a no-deadlock verdict only counts when both sessions ran to their end
+  local rca rcb
+  rca=$(awk -v b="$1" -v n="$2" -v s="$3" '$1==b && $2==n && $3==s {print $5}' "$RESULTS")
+  rcb=$(awk -v b="$1" -v n="$2" -v s="$3" '$1==b && $2==n && $3==s {print $6}' "$RESULTS")
+  if [ "$4" = no ] && { [ "$rca" != "0" ] || [ "$rcb" != "0" ]; }; then
+    echo "MISMATCH: body=$1 orders=$2 insurance=$3 says no deadlock but a session did not complete (settlement rc=$rca scan rc=$rcb)"
+    FAIL=1
   fi
 }
 # the old body: safe only while the held order sits inside the first fetch
@@ -397,13 +488,67 @@ case "$new_out" in
   *) echo "   new sequence: DOES NOT REFUSE"; FAIL=1 ;;
 esac
 
+# ── the account lock is gated on participation ─────────────────────────────
+# driver_insurance_accounts is one row per captain, shared by every order and every
+# shop he works, so a caller who is not a party to the handoff must not be able to
+# hold it. Each run opens the shipped lock text in a transaction, waits until it has
+# run, and probes the account from a second session: locked means the caller took it.
+echo
+echo "== a caller who is not a party to the handoff does not take the captain's account lock"
+probe_account() { # prints free | locked
+  if psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c \
+       "BEGIN; SELECT 1 FROM driver_insurance_accounts WHERE driver_id = '$DRV' FOR UPDATE NOWAIT; COMMIT;" >/dev/null 2>&1; then
+    echo free
+  else
+    echo locked
+  fi
+}
+GATE_RESULT=unset
+run_gate() { # $1 = function, $2 = uid, $3 = label
+  reset_fixture 2 on
+  psql_db -c "UPDATE harness_ctx SET uid = '$2';" >/dev/null
+  local order
+  order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at LIMIT 1")
+  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 >"$TMP/gate_$3.out" 2>&1 <<SQL &
+BEGIN;
+SELECT $1('$order', 3);
+COMMIT;
+SQL
+  local gp=$!
+  if ! wait_for_advisory "$ADV_GATE"; then
+    kill "$gp" 2>/dev/null; wait "$gp" 2>/dev/null
+    sed 's/^/      /' "$TMP/gate_$3.out" | head -8
+    fail_case "the $3 handoff never reached its lock point"
+  fi
+  GATE_RESULT=$(probe_account)
+  wait $gp || true
+}
+party_uid=$(psql_db -c "SELECT user_id FROM drivers WHERE id = '$DRV'")
+stranger_uid=$(psql_db -c "SELECT gen_random_uuid()")
+run_gate harness_handoff_new "$party_uid" party;      gate_party=$GATE_RESULT
+run_gate harness_handoff_new "$stranger_uid" stranger; gate_stranger=$GATE_RESULT
+run_gate harness_handoff_gateoff "$stranger_uid" ungated; gate_ungated=$GATE_RESULT
+psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null
+echo "   party caller, 904 as shipped:    account $gate_party (must be locked)"
+echo "   stranger caller, 904 as shipped: account $gate_stranger (must be free)"
+echo "   stranger caller, gate removed:   account $gate_ungated (must be locked: that is the state before this change)"
+[ "$gate_party" = locked ] \
+  || { echo "GATE FAILURE: a party caller no longer takes the account lock, so the gate is not what keeps a stranger out"; FAIL=1; }
+[ "$gate_stranger" = free ] \
+  || { echo "GATE FAILURE: a caller who is not a party took the captain's account lock"; FAIL=1; }
+[ "$gate_ungated" = locked ] \
+  || { echo "GATE FAILURE: the ungated text did not take the account lock, so this arm proves nothing about the gate"; FAIL=1; }
+
 # ── what the fixed scan costs: 200 open orders, no contention ──────────────
 echo
-echo "== scan duration at 200 open obligations, no other session (seconds)"
+  echo "== scan duration at 200 open obligations, no other session (seconds)"
 for body in old new; do
   reset_fixture 200 on
   t0=$(date +%s%N)
-  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_scan_$body('tok-200-on');" >/dev/null 2>&1
+  if ! psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_scan_$body('tok-200-on');" >"$TMP/t_$body.out" 2>&1; then
+    sed 's/^/      /' "$TMP/t_$body.out" | head -8
+    fail_case "the $body scan failed at 200 obligations, so its duration measures nothing"
+  fi
   t1=$(date +%s%N)
   echo "   $body body: $(( (t1 - t0) / 1000000 )) ms"
 done

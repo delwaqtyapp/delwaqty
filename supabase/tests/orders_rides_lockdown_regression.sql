@@ -75,9 +75,21 @@ BEGIN
 
   -- 616: merchant_complete_order now fails loud without a rate (was a silent
   -- 3% fallback); seed the explicit 3% account_type rule it records.
+  -- The seed is a fixture written as the owner (commission_rules is owner-only
+  -- since the lockdown); it rolls back with the file. The denial is proven next.
+  PERFORM set_config('role','none',true);
   UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='merchant';
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active)
     VALUES ('account_type','merchant',3,'EGP',CURRENT_DATE - 30,true);
+
+  -- negative proof: the merchant still cannot write commission_rules himself
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_blocked := false;
+  BEGIN
+    UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='merchant';
+  EXCEPTION WHEN insufficient_privilege THEN v_blocked := true; END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'merchant wrote commission_rules'; END IF;
 
   -- the sanctioned completion path records the commission
   SELECT public.merchant_complete_order(o) INTO v_res;

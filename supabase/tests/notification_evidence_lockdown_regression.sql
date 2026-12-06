@@ -28,13 +28,13 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', u::text, true);
   PERFORM set_config('role','authenticated',true);
 
-  -- 1. destinations: unreadable and unwritable
+  -- 1. destinations: unreadable and unwritable. The denial is the assertion; the
+  -- old second SELECT sat outside the handler and raised 42501 before it.
   v_blocked := false;
   BEGIN
     PERFORM count(*) FROM public.notification_destinations;
   EXCEPTION WHEN insufficient_privilege THEN v_blocked := true; END;
-  SELECT count(*) INTO v_count FROM public.notification_destinations;
-  IF v_count <> 0 AND NOT v_blocked THEN RAISE EXCEPTION 'client reads push routing'; END IF;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'client reads push routing'; END IF;
 
   -- 2. tokens: cannot see or delete other users' tokens
   SELECT count(*) INTO v_count FROM public.notification_tokens WHERE user_id = other;

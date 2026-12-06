@@ -28,12 +28,24 @@ BEGIN
       payment_method, subtotal, total_amount)
     VALUES (ord, c, mer, 'pending', 'pending', 'cash', 50, 65);
 
-  -- owning merchant sees the contact
+  -- 640: the phone reaches the merchant only when the customer shares it
+  UPDATE public.users SET share_phone_with_orders = true WHERE id = c;
+
+  -- owning merchant sees the contact (name and number: the customer shares)
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
   PERFORM set_config('role','authenticated',true);
   EXECUTE 'SELECT count(*) FROM public.merchant_order_contacts($1) WHERE order_id = $2 AND full_name = ''Fixture Customer'' AND phone = ''01000000001'''
     INTO v_cnt USING mer, ord;
   IF v_cnt <> 1 THEN RAISE EXCEPTION 'owning merchant cannot see customer contact'; END IF;
+
+  -- sharing off: the row stays, the number is withheld as NULL (640's contract)
+  PERFORM set_config('role','none',true);
+  UPDATE public.users SET share_phone_with_orders = false WHERE id = c;
+  PERFORM set_config('request.jwt.claim.sub', o::text, true);
+  PERFORM set_config('role','authenticated',true);
+  EXECUTE 'SELECT count(*) FROM public.merchant_order_contacts($1) WHERE order_id = $2 AND full_name = ''Fixture Customer'' AND phone IS NULL'
+    INTO v_cnt USING mer, ord;
+  IF v_cnt <> 1 THEN RAISE EXCEPTION 'an unshared number is not withheld as NULL'; END IF;
 
   -- other merchant refused
   PERFORM set_config('request.jwt.claim.sub', o2::text, true);

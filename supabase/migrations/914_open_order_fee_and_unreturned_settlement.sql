@@ -695,6 +695,216 @@ BEGIN
   END IF;
 END $check914$;
 
+-- ── the suspension branch, re-emitted with its precondition ────────────────
+-- What this replaces: public._settlement_escalation_sweep() whole, as 830 left
+-- it (830:81 is its last definition on master; 529, 395 and the baseline are
+-- earlier versions of the same function). Nothing else patches it: checked
+-- against master, the only open changes touching driver_obligations are 907's
+-- reassign release and this file.
+--
+-- Why it is replaced rather than guarded from outside: step 2 of the sweep sums
+-- every open or disputed platform-owed obligation and suspends the captain once
+-- that total passes settlement_suspension_amount. It reads no due date, no
+-- reminder and no complaint, so the first run after any debt suspends him. The
+-- postcheck below can only refuse a schedule that arms the escalation without
+-- the reminder ladder, which is not the same thing as the branch having an order.
+--
+-- The change is one predicate: an obligation counts toward suspension only once
+-- it has already produced its ops complaint (escalated_at IS NOT NULL, set in
+-- step 1 of this same sweep after due_at + settlement_escalation_hours). A debt
+-- created this morning is therefore not a suspension on the next run; it walks
+-- the rungs. Disputed obligations stop counting toward suspension as well, which
+-- is deliberate: a captain is not suspended over a debt he is contesting.
+--
+-- Everything else in the body is 830's, unchanged: the complaint insert, the
+-- cash warning, the suspension window and the reactivation branch. The
+-- reactivation sum is NOT filtered - it decides when a suspension lifts, and a
+-- debt that is still outstanding should keep him suspended whether or not it has
+-- been complained about yet.
+DO $check_830$
+DECLARE
+  v_src text;
+BEGIN
+  IF to_regprocedure('public._settlement_escalation_sweep()') IS NULL THEN
+    RAISE EXCEPTION '914 precondition: public._settlement_escalation_sweep() does not exist. 830 has not been applied; re-read both before re-running.';
+  END IF;
+  v_src := pg_get_functiondef('public._settlement_escalation_sweep()'::regprocedure);
+  IF position('HAVING sum(o.amount) FILTER (WHERE o.status IN (''open'',''disputed'')) > v_amount' IN v_src) = 0 THEN
+    RAISE EXCEPTION '914 precondition: the live _settlement_escalation_sweep does not carry 830''s suspension sum. It was changed after 830; re-read the current body and 914 before re-running, because this replacement would silently revert that change.';
+  END IF;
+  IF position('escalated_at IS NOT NULL' IN v_src) > 0 THEN
+    RAISE EXCEPTION '914 precondition: _settlement_escalation_sweep already filters on escalated_at. 914 has already been applied, or another change made the same fix; re-read both before re-running.';
+  END IF;
+END $check_830$;
+
+CREATE OR REPLACE FUNCTION public._settlement_escalation_sweep()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_cfg public.platform_settings;
+  ob RECORD;
+  v_count integer := 0;
+  v_driver RECORD;
+  v_amount numeric;
+  v_days integer;
+BEGIN
+  PERFORM set_config('app.escalation_rpc', 'true', true);
+  SELECT * INTO v_cfg FROM public._settlement_settings();
+  v_amount := COALESCE(v_cfg.settlement_suspension_amount, 1500);
+  v_days := COALESCE(v_cfg.settlement_suspension_days, 5);
+
+  -- 1) Overdue individual obligations -> ops complaint (unchanged behavior)
+  FOR ob IN
+    SELECT o.*, d.user_id AS driver_uid
+      FROM public.driver_obligations o
+      JOIN public.drivers d ON d.id = o.driver_id
+     WHERE o.status = 'open'
+       AND o.owed_to = 'platform'
+       AND o.escalated_at IS NULL
+       AND o.due_at + make_interval(hours => COALESCE(v_cfg.settlement_escalation_hours, 24)) < now()
+  LOOP
+    INSERT INTO public.complaints
+      (order_id, ride_id, complainant_id, respondent_id, reporter_id,
+       complaint_type, category, subject, description, status, priority)
+    VALUES
+      (ob.order_id, ob.ride_id, ob.driver_uid, ob.driver_uid, ob.driver_uid,
+       'driver', 'settlement_overdue',
+       'مديونية كاش متأخرة',
+       'الكابتن متأخر عن توريد ' || ob.amount::text || ' ' || ob.currency ||
+         ' (نوع: ' || ob.kind || '، مستحق لـ ' || ob.owed_to || ') منذ ' ||
+         ob.due_at::date::text || '.',
+       'pending', 'high');
+    UPDATE public.driver_obligations SET escalated_at = now() WHERE id = ob.id;
+    v_count := v_count + 1;
+  END LOOP;
+
+  -- 1b) Early cash warning (SPEC-17) lives in _cash_warning_sweep() so it can also run alone.
+  v_count := v_count + public._cash_warning_sweep();
+
+  -- 2) Outstanding > suspension amount -> auto-suspend 5 days
+  FOR v_driver IN
+    SELECT o.driver_id, d.user_id AS driver_uid,
+           sum(o.amount) FILTER (WHERE o.status IN ('open','disputed')) AS outstanding
+      FROM public.driver_obligations o
+      JOIN public.drivers d ON d.id = o.driver_id
+     WHERE o.status IN ('open','disputed')
+       AND o.owed_to = 'platform'
+       -- The ladder is debt, reminder, complaint, suspension, in that order.
+       -- A debt that has not yet produced its ops complaint is still on a rung
+       -- above this one, so it does not count toward the suspension total.
+       -- Without this, a debt created this morning suspends a captain on the
+       -- next run of this sweep, before the reminder and before the complaint.
+       AND o.escalated_at IS NOT NULL
+     GROUP BY o.driver_id, d.user_id
+    HAVING sum(o.amount) FILTER (WHERE o.status IN ('open','disputed')) > v_amount
+  LOOP
+    -- Skip if already suspended for settlement and still within the window
+    IF EXISTS (
+      SELECT 1 FROM public.drivers d
+      WHERE d.id = v_driver.driver_id
+        AND d.settlement_suspended_until IS NOT NULL
+        AND d.settlement_suspended_until > now()
+    ) THEN
+      CONTINUE;
+    END IF;
+
+    UPDATE public.drivers
+       SET settlement_suspended_until = now() + make_interval(days => v_days),
+           is_online = false
+     WHERE id = v_driver.driver_id;
+    UPDATE public.users
+       SET account_status = 'suspended'
+     WHERE id = v_driver.driver_uid
+       AND account_status = 'active';
+
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority)
+    VALUES (
+      v_driver.driver_uid,
+      'إيقاف مؤقت لمدة ' || v_days || ' أيام',
+      'تم إيقاف حسابك ' || v_days || ' أيام لأن المديونية غير الموردة تجاوزت ' ||
+        v_amount::text || ' جنيه. الإجمالي القائم: ' ||
+        COALESCE(v_driver.outstanding,0)::text || ' جنيه. قم بالتوريد لاستعادة حسابك.',
+      'settlement_suspension',
+      jsonb_build_object('driver_id', v_driver.driver_id,
+                         'outstanding', v_driver.outstanding,
+                         'suspended_days', v_days),
+      'high');
+    v_count := v_count + 1;
+
+    -- Ops audit trail (kept from previous behavior)
+    IF NOT EXISTS (
+      SELECT 1 FROM public.complaints c
+       WHERE c.respondent_id = v_driver.driver_uid
+         AND c.category = 'settlement_suspension_review'
+         AND c.status IN ('pending','investigating','escalated','open')
+    ) THEN
+      INSERT INTO public.complaints
+        (complainant_id, respondent_id, reporter_id, complaint_type, category,
+         subject, description, status, priority)
+      VALUES
+        (v_driver.driver_uid, v_driver.driver_uid, v_driver.driver_uid,
+         'driver', 'settlement_suspension_review',
+         'إيقاف كابتن لتجاوز حد التسوية',
+         'تم إيقاف الكابتن ' || v_days || ' أيام: مديونية غير موردة ' ||
+           COALESCE(v_driver.outstanding,0)::text || ' جنيه (الحد: ' || v_amount::text || ').',
+         'pending', 'urgent');
+      v_count := v_count + 1;
+    END IF;
+  END LOOP;
+
+  -- 3) Reactivate drivers whose suspension expired and balance is back in limit.
+  --    If still over the limit at expiry, extend the suspension another window.
+  FOR v_driver IN
+    SELECT d.id AS driver_id, d.user_id AS driver_uid, d.settlement_suspended_until,
+           COALESCE((SELECT sum(o.amount) FROM public.driver_obligations o
+                      WHERE o.driver_id = d.id AND o.status IN ('open','disputed')
+                        AND o.owed_to = 'platform'), 0) AS outstanding
+      FROM public.drivers d
+     WHERE d.settlement_suspended_until IS NOT NULL
+       AND d.settlement_suspended_until <= now()
+  LOOP
+    IF v_driver.outstanding > v_amount THEN
+      UPDATE public.drivers
+         SET settlement_suspended_until = now() + make_interval(days => v_days)
+       WHERE id = v_driver.driver_id;
+      v_count := v_count + 1;
+    ELSE
+      UPDATE public.drivers SET settlement_suspended_until = NULL WHERE id = v_driver.driver_id;
+      -- Do not revive a user suspended by ops for a different reason.
+      UPDATE public.users
+         SET account_status = 'active'
+       WHERE id = v_driver.driver_uid
+         AND account_status = 'suspended'
+         AND NOT EXISTS (
+           SELECT 1 FROM public.sanctions s
+            WHERE s.target_user_id = v_driver.driver_uid
+              AND s.is_active);
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority)
+      VALUES (
+        v_driver.driver_uid,
+        'تمت استعادة حسابك',
+        'انتهت فترة الإيقاف ومديونيتك الحالية ' || v_driver.outstanding::text ||
+          ' جنيه ضمن الحد المسموح. يمكنك استقبال الطلبات من جديد.',
+        'settlement_reactivation',
+        jsonb_build_object('driver_id', v_driver.driver_id,
+                           'outstanding', v_driver.outstanding),
+        'high');
+      v_count := v_count + 1;
+    END IF;
+  END LOOP;
+
+  -- 4) Direct payments: a customer-marked transfer the merchant has not answered inside the
+  --    window becomes a dispute for the owner (owner decision 2026-11-30).
+  v_count := v_count + public._direct_payment_sweep();
+
+  RETURN v_count;
+END;
+$function$
+;
+
 -- ── postcheck: the rungs cannot be armed out of order ──────────────────────
 -- 914 makes a remainder owed to the platform, and the only thing between that
 -- debt and a captain's account is the order the sweeps run in: a reminder
@@ -717,10 +927,34 @@ BEGIN
   IF to_regclass('cron.job') IS NULL THEN
     RETURN;
   END IF;
-  SELECT EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_settlement_escalation_sweep%'),
-         EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_obligation_reminder_sweep%')
+  -- active matters: pg_cron keeps a deactivated job as a row with active =
+  -- false, so a deactivated reminder job would otherwise satisfy the guard while
+  -- no reminder ever runs. Both predicates read the same column for that reason.
+  SELECT EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_settlement_escalation_sweep%' AND j.active),
+         EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_obligation_reminder_sweep%' AND j.active)
     INTO v_escalation, v_reminder;
   IF v_escalation AND NOT v_reminder THEN
     RAISE EXCEPTION '914 postcheck: _settlement_escalation_sweep is scheduled and _obligation_reminder_sweep is not. A captain would be suspended with no reminder and no complaint first. Arm the reminder ladder in the same change.';
   END IF;
 END $check_sweep_order$;
+
+-- ── postcheck: the suspension branch has its precondition ─────────────────
+-- The guard above is about the schedule; this one is about the branch. If the
+-- replacement above did not land, or a later migration re-emits 830's body, the
+-- sweep goes back to suspending on a debt created that morning and nothing else
+-- in this file would notice.
+DO $check_suspension_precondition$
+DECLARE
+  v_src text;
+BEGIN
+  IF to_regprocedure('public._settlement_escalation_sweep()') IS NULL THEN
+    RAISE EXCEPTION '914 postcheck: _settlement_escalation_sweep is missing';
+  END IF;
+  v_src := pg_get_functiondef('public._settlement_escalation_sweep()'::regprocedure);
+  IF position('AND o.escalated_at IS NOT NULL' IN v_src) = 0 THEN
+    RAISE EXCEPTION '914 postcheck: the suspension branch does not require an ops complaint before it suspends. A debt created this morning would suspend a captain on the next run.';
+  END IF;
+  IF position('HAVING sum(o.amount) FILTER (WHERE o.status IN (''open'',''disputed'')) > v_amount' IN v_src) = 0 THEN
+    RAISE EXCEPTION '914 postcheck: the suspension sum no longer reads the platform-owed total as 830 wrote it; re-read the body.';
+  END IF;
+END $check_suspension_precondition$;

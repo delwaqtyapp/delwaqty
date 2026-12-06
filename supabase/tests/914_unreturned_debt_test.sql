@@ -177,9 +177,20 @@ BEGIN
   -- settlement_suspension_amount. Scheduling that sweep without the reminder
   -- ladder is what turns this debt into a suspension with nothing sent first.
   IF to_regclass('cron.job') IS NOT NULL THEN
-    ASSERT NOT (EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_settlement_escalation_sweep%')
-                AND NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_obligation_reminder_sweep%')),
+    ASSERT NOT (EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_settlement_escalation_sweep%' AND j.active)
+                AND NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_obligation_reminder_sweep%' AND j.active)),
       '914: the escalation sweep is scheduled without the reminder ladder, so a captain can be suspended with no reminder and no complaint sent first';
   END IF;
+  -- ══ 10. the suspension branch cannot fire before the complaint ══════════
+  -- The guard above is about the schedule. This is about the branch itself: the
+  -- suspension sum must count only obligations that have already produced their
+  -- ops complaint, or the first run after a debt created that morning suspends a
+  -- captain who was never reminded and never complained about.
+  DECLARE
+    v_src text := pg_get_functiondef('public._settlement_escalation_sweep()'::regprocedure);
+  BEGIN
+    ASSERT position('AND o.escalated_at IS NOT NULL' IN v_src) > 0,
+      '914: the suspension branch does not require an ops complaint before it suspends';
+  END;
 END $$;
 ROLLBACK;

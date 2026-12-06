@@ -208,6 +208,72 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._driver_insurance_consume(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
 
+-- ── (b2) the authorization reads the identity that pays ────────────────────
+-- The settlement's permission check and its payout must read the same captain.
+-- Before this section admin_settle_from_insurance authorized on
+-- _749_obligation_region, which is the OBLIGATION's captain, while (b) charges
+-- the captain holding the cover. After a take-over those are two different
+-- people: a region-limited approver whose grant covers the captain the
+-- obligation was created for could move the balance of the captain who holds the
+-- cover, and the captain whose money left was never authorized.
+--
+-- The fallback is written out rather than implied. With nothing to resolve (no
+-- hold, no obligation, no handoff) the obligation's captain is the payer, exactly
+-- as (b) falls back; and a region that still cannot be resolved goes through
+-- _ops_scope_region to the country level, never to "no region" - a null that
+-- authorizes is worse than the defect this fixes.
+CREATE OR REPLACE FUNCTION public._749_obligation_payer_region(p_obligation_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_captain uuid; v_order uuid; v_merchant uuid; v_region uuid;
+BEGIN
+  SELECT ob.driver_id, ob.order_id, ob.merchant_id
+    INTO v_captain, v_order, v_merchant
+    FROM public.driver_obligations ob WHERE ob.id = p_obligation_id;
+  -- The captain the payout will charge. _driver_insurance_payer answers NULL when
+  -- there is nothing to resolve, and then the obligation's captain pays, which is
+  -- the same fallback (b) makes.
+  v_captain := COALESCE(public._driver_insurance_payer(v_order), v_captain);
+  SELECT COALESCE(public._driver_region(v_captain), public._merchant_region(v_merchant))
+    INTO v_region;
+  RETURN public._ops_scope_region(v_region);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_obligation_payer_region(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The caller's two reads of the old region (the NULL guard and the check) become
+-- reads of the payer's region. Anchored on the exact call text and counted: this
+-- refuses rather than half-applying if the body moved.
+DO $do$
+DECLARE
+  v_def text;
+  v_old text := 'public._749_obligation_region(p_obligation_id)';
+  v_new text := 'public._749_obligation_payer_region(p_obligation_id)';
+  v_n int;
+BEGIN
+  v_def := pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure);
+  v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION '908: the settlement region check appears % times in admin_settle_from_insurance, expected the NULL guard and the permission check (2). Nothing has been changed by this attempt', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+  RAISE NOTICE '908: admin_settle_from_insurance authorizes the captain the payout charges';
+END $do$;
+
+DO $do$
+DECLARE v_src text;
+BEGIN
+  v_src := pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure);
+  IF position('public._749_obligation_payer_region(p_obligation_id)' in v_src) = 0 THEN
+    RAISE EXCEPTION '908 postcheck: admin_settle_from_insurance does not authorize on the payer''s region';
+  END IF;
+  IF position('public._749_obligation_region(p_obligation_id)' in v_src) > 0 THEN
+    RAISE EXCEPTION '908 postcheck: admin_settle_from_insurance still authorizes on the obligation''s region';
+  END IF;
+END $do$;
+
 -- ── (c) the debit confirmation goes to the captain who was debited ─────────
 -- Both callers told ob.driver_id's user "your insurance was debited". With the
 -- payer resolved above, that captain can be someone else: the payer heard

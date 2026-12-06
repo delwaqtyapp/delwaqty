@@ -183,6 +183,25 @@ BEGIN
   END LOOP;
 END $do$;
 
+-- Put the settlement's authorization back where it was, and drop the helper,
+-- before the payer rule goes: the helper names the rule, and the rule cannot be
+-- dropped while a function still calls it.
+DO $do$
+DECLARE
+  v_def text;
+  v_old text := 'public._749_obligation_payer_region(p_obligation_id)';
+  v_new text := 'public._749_obligation_region(p_obligation_id)';
+  v_n int;
+BEGIN
+  v_def := pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure);
+  v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION '908 rollback: the payer-region check appears % times in admin_settle_from_insurance, expected 2. Nothing has been changed by this attempt', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+END $do$;
+DROP FUNCTION IF EXISTS public._749_obligation_payer_region(uuid);
+
 -- last: nothing names the rule any more
 DROP FUNCTION IF EXISTS public._driver_insurance_payer(uuid);
 
@@ -210,6 +229,12 @@ BEGIN
   END IF;
   IF to_regprocedure('public._driver_insurance_payer(uuid)') IS NOT NULL THEN
     RAISE EXCEPTION '908 rollback postcheck: the payer rule is still installed';
+  END IF;
+  IF to_regprocedure('public._749_obligation_payer_region(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '908 rollback postcheck: the payer-region helper is still installed';
+  END IF;
+  IF position('public._749_obligation_region(p_obligation_id)' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '908 rollback postcheck: admin_settle_from_insurance does not authorize on the obligation''s region again';
   END IF;
   IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef(v_msr::regprocedure)) > 0
      OR position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) > 0 THEN

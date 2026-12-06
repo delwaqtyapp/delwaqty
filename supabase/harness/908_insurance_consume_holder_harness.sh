@@ -31,6 +31,15 @@
 # payout waits for its row lock, and the call refuses instead of charging the
 # name it read before the lock.
 #
+# Arm 9 is the authorization: the obligation's captain and the captain holding
+# the cover are in different regions, and the approver's grant covers the
+# obligation's captain only. 9a puts the pre-fix expression back on the deployed
+# body and shows the defect - the check passes and the holder's balance pays.
+# 9b restores the fix and shows the same call refused, with nothing charged. 9c
+# moves the grant to the holder's region and shows the settlement still works,
+# which is what makes 9b a refusal of the wrong approver rather than a refusal of
+# everyone.
+#
 # The standing reconciliation after every arm: per captain, reserved equals the
 # sum of that captain's held reservations, the ledger's net equals the amount
 # held per held order, and no held reservation is left on an order whose
@@ -65,6 +74,8 @@ A_USER='aaaaaaaa-1111-0000-0000-000000000001'
 B_USER='bbbbbbbb-1111-0000-0000-000000000002'
 O1='11111111-0000-0000-0000-000000000001'
 O2='22222222-0000-0000-0000-000000000002'
+R1='dddddddd-0000-0000-0000-000000000001'
+R2='dddddddd-0000-0000-0000-000000000002'
 
 ADMIN_URL="${1:?usage: 908_insurance_consume_holder_harness.sh <admin-db-url>}"
 fail_safety() { echo "SAFETY REFUSAL: $1" >&2; exit 1; }
@@ -119,7 +130,29 @@ CREATE TABLE insurance_settings (id int PRIMARY KEY, insurance_enabled boolean N
 INSERT INTO insurance_settings VALUES (1, true);
 CREATE FUNCTION public._insurance_enabled() RETURNS boolean LANGUAGE sql STABLE AS
   $$ SELECT COALESCE(insurance_enabled, false) FROM insurance_settings WHERE id = 1 $$;
-CREATE TABLE drivers (id uuid PRIMARY KEY, user_id uuid);
+CREATE TABLE drivers (id uuid PRIMARY KEY, user_id uuid, region_id uuid);
+-- The region chain the settlement's authorization runs through, reduced to what
+-- it decides here: which region a captain's account belongs to, and whether the
+-- approver's grant covers it. Unset harness.grant_region means "covers
+-- everything", which is how the arms that do not care about regions keep
+-- exercising the payout itself.
+CREATE FUNCTION public._driver_region(p_driver uuid) RETURNS uuid LANGUAGE sql STABLE AS
+  $$ SELECT region_id FROM drivers WHERE id = p_driver $$;
+CREATE FUNCTION public._merchant_region(p_merchant uuid) RETURNS uuid LANGUAGE sql STABLE AS
+  $$ SELECT NULL::uuid $$;
+CREATE FUNCTION public._ops_scope_region(p_region uuid) RETURNS uuid LANGUAGE sql STABLE AS
+  $$ SELECT COALESCE(p_region, '00000000-0000-4000-8000-000000000000'::uuid) $$;
+CREATE FUNCTION public.has_permission(p_permission text, p_region uuid) RETURNS boolean LANGUAGE sql STABLE AS
+  $$ SELECT COALESCE(current_setting('harness.grant_region', true), '') = ''
+            OR current_setting('harness.grant_region', true) = p_region::text $$;
+CREATE FUNCTION public._749_obligation_region(p_obligation_id uuid) RETURNS uuid LANGUAGE plpgsql STABLE AS
+$f$
+DECLARE v uuid;
+BEGIN
+  SELECT COALESCE(public._driver_region(ob.driver_id), public._merchant_region(ob.merchant_id))
+    INTO v FROM driver_obligations ob WHERE ob.id = p_obligation_id;
+  RETURN public._ops_scope_region(v);
+END $f$;
 CREATE TABLE harness_barrier (name text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE notifications (user_id uuid, title text, body text, type text, data jsonb, priority text,
   send_push boolean, idempotency_key text);
@@ -159,6 +192,12 @@ CREATE FUNCTION public.admin_settle_from_insurance(p_obligation_id uuid, p_reaso
 RETURNS jsonb LANGUAGE plpgsql AS $f$
 DECLARE ob public.driver_obligations%ROWTYPE; v_d_user uuid; v_consumed numeric;
 BEGIN
+  -- The shipped authorization, verbatim from 749, so the migration's patch lands
+  -- on the same two lines it patches in production.
+  IF public._749_obligation_region(p_obligation_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the obligation''s captain or merchant region cannot be resolved and there is no root region to fall back to';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_obligation_region(p_obligation_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id;
   v_consumed := public._driver_insurance_consume(ob.driver_id, ob.order_id, ob.amount);
   SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;
@@ -186,6 +225,21 @@ INSERT INTO driver_insurance_accounts (driver_id, balance, reserved) VALUES
   ('$A', 5000, 0), ('$B', 5000, 1000);
 INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES ('$B','$O1',1000,'held');
 INSERT INTO driver_obligations (order_id, driver_id, kind, status, amount) VALUES ('$O1','$A','goods','settled',1000);
+SQL
+}
+
+reset_region_fixture() {
+  psql_db >/dev/null <<SQL || fail_case "region fixture reset failed"
+TRUNCATE driver_insurance_ledger, driver_insurance_reservations, driver_insurance_accounts, notifications, driver_obligations, direct_handoffs, harness_barrier;
+DELETE FROM drivers;
+-- A was assigned the order and is the captain the obligation was created for;
+-- the cover for the order is held by B, who took the order over. Different
+-- regions, so a grant that covers one does not cover the other.
+INSERT INTO drivers (id, user_id, region_id) VALUES ('$A','$A_USER','$R1'), ('$B','$B_USER','$R2');
+INSERT INTO driver_insurance_accounts (driver_id, balance, reserved) VALUES
+  ('$A', 5000, 0), ('$B', 5000, 1000);
+INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES ('$B','$O1',1000,'held');
+INSERT INTO driver_obligations (order_id, driver_id, kind, status, amount) VALUES ('$O1','$A','goods','open',300);
 SQL
 }
 
@@ -255,6 +309,7 @@ psql_db -c "SELECT public._driver_insurance_consume('$A','$O1',300);" >/dev/null
 [ "$(reserved_of "$B")" = "1000.00" ] || fail_case "arm 0: expected the holder's cover to stay frozen on the pre-908 body"
 [ "$(payout_payer "$O1")" = "$A" ] || fail_case "arm 0: expected the payout row to name the released captain on the pre-908 body"
 echo "  arm 0 ok: the pre-908 body charges the released captain (5000.00 -> 4700.00) and leaves the holder's 1000.00 frozen"
+
 
 # ── the fix under test ────────────────────────────────────────────────────
 psql_db -f "$MIG_908" >/dev/null || fail_case "the 908 migration failed on the harness schema"
@@ -389,6 +444,73 @@ psql_db -c "SELECT public.merchant_stop_remittance((SELECT id FROM driver_obliga
   || fail_case "arm 8: the notice does not state the amount taken"
 echo "  arm 8b ok: 700 taken, one notice, and it says 700"
 reconcile "arm 8b"
+
+# ── ARM 9: the permission is checked against the captain who pays ─────────
+# The take-over again, read through the permission this time. The obligation's
+# captain is A in region R1, the cover is held by B in region R2, and the
+# approver's grant covers R1 only.
+#
+# 9a takes the authorization back to the pre-fix expression on the deployed body
+# (the obligation's captain) and makes the same call: it passes, and B's balance
+# pays. That is the defect, reproduced on the code without the fix, so 9b cannot
+# pass for an unrelated reason.
+# 9b puts the authorization back and calls again: refused, and nobody is charged.
+# 9c moves the grant to the payer's region: the same call settles, which is what
+# shows the fix authorizes the payer rather than refusing everyone.
+psql_db >/dev/null <<'SQL' || fail_case "arm 9: could not take the authorization back to the pre-fix expression"
+DO $do$
+DECLARE
+  v_def text;
+  v_old text := 'public._749_obligation_payer_region(p_obligation_id)';
+  v_new text := 'public._749_obligation_region(p_obligation_id)';
+  v_n int;
+BEGIN
+  v_def := pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure);
+  v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION 'arm 9: the payer-region check appears % times, expected 2', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+END $do$;
+SQL
+reset_region_fixture
+out="$(psql_db -c "SET harness.grant_region = '$R1'; SELECT public.admin_settle_from_insurance((SELECT id FROM driver_obligations WHERE order_id='$O1'), 'guarantee')::text;" 2>&1)"
+case "$out" in *FORBIDDEN*) fail_case "arm 9a: the pre-fix authorization refused, so this arm cannot show the defect: $out";; esac
+[ "$(balance_of "$B")" = "4700.00" ] || fail_case "arm 9a: expected the pre-fix authorization to let the settlement charge the holder B, whose region was never authorized, balance $(balance_of "$B")"
+[ "$(balance_of "$A")" = "5000.00" ] || fail_case "arm 9a: the obligation's captain was charged on the pre-fix authorization, balance $(balance_of "$A")"
+[ "$(payout_payer "$O1")" = "$B" ] || fail_case "arm 9a: the payout row names $(payout_payer "$O1"), expected the holder"
+echo "  arm 9a ok: the pre-fix authorization approved A's region and charged B (5000.00 -> 4700.00)"
+
+psql_db >/dev/null <<'SQL' || fail_case "arm 9: could not put the payer-region authorization back"
+DO $do$
+DECLARE
+  v_def text;
+  v_old text := 'public._749_obligation_region(p_obligation_id)';
+  v_new text := 'public._749_obligation_payer_region(p_obligation_id)';
+  v_n int;
+BEGIN
+  v_def := pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure);
+  v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION 'arm 9: the obligation-region check appears % times, expected 2', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+END $do$;
+SQL
+reset_region_fixture
+out="$(psql_db -c "SET harness.grant_region = '$R1'; SELECT public.admin_settle_from_insurance((SELECT id FROM driver_obligations WHERE order_id='$O1'), 'guarantee')::text;" 2>&1)"
+case "$out" in *FORBIDDEN*) ;; *) fail_case "arm 9b: an approver whose grant covers only the obligation captain's region settled anyway: $out";; esac
+[ "$(balance_of "$B")" = "5000.00" ] || fail_case "arm 9b: the holder was charged by a refused settlement, balance $(balance_of "$B")"
+[ "$(status_of "$O1")" = "held" ] || fail_case "arm 9b: the refusal left the hold $(status_of "$O1")"
+[ "$(payout_payer "$O1")" = "none" ] || fail_case "arm 9b: the refusal wrote a payout row naming $(payout_payer "$O1")"
+echo "  arm 9b ok: the grant that covers the obligation captain is refused, nothing charged"
+out="$(psql_db -c "SET harness.grant_region = '$R2'; SELECT public.admin_settle_from_insurance((SELECT id FROM driver_obligations WHERE order_id='$O1'), 'guarantee')::text;" 2>&1)"
+case "$out" in *FORBIDDEN*) fail_case "arm 9c: the approver whose grant covers the payer's region was refused: $out";; esac
+[ "$(balance_of "$B")" = "4700.00" ] || fail_case "arm 9c: the holder was not charged by the authorized settlement, balance $(balance_of "$B")"
+[ "$(balance_of "$A")" = "5000.00" ] || fail_case "arm 9c: the obligation's captain was charged, balance $(balance_of "$A")"
+[ "$(payout_payer "$O1")" = "$B" ] || fail_case "arm 9c: the payout row names $(payout_payer "$O1"), expected the holder"
+echo "  arm 9c ok: the grant that covers the payer settles, and the payer pays"
+reconcile "arm 9c"
 
 echo "ALL 908 ARMS PASSED"
 exit 0

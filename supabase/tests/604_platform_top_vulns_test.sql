@@ -178,6 +178,14 @@ BEGIN
   -- handler, which passes VACUOUSLY on its own marker raise (the marker
   -- itself matches the first LIKE) — the strict form below re-raises the
   -- marker, as 595 does with ZZ595.
+  -- 901: the rate can come from either table now, so "no merchant rate" means
+  -- neither table answers. Before 901 the charging path read commission_rates
+  -- only, so deleting that one row was the whole condition; the ladder reads
+  -- commission_rules as well, and this fixture's own rule near the top of the
+  -- file would answer 3% and the assertion below would pass while testing
+  -- nothing. The assertions themselves are unchanged.
+  UPDATE public.commission_rules SET is_active = false
+   WHERE entity_type = 'account_type' AND entity_key = 'merchant' AND effective_from = CURRENT_DATE - 30;
   DELETE FROM public.commission_rates WHERE scope = 'platform' AND entity_type = 'merchant' AND entity_id IS NULL;
   BEGIN
     PERFORM public._direct_commission_post(o4);
@@ -188,6 +196,8 @@ BEGIN
     ASSERT msg LIKE '749: no platform commission rate for merchant%', '604-2e: wrong error: '||msg;
   END;
   ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o4), '604-2e: partial post survived the fail-loud raise';
+  UPDATE public.commission_rules SET is_active = true
+   WHERE entity_type = 'account_type' AND entity_key = 'merchant' AND effective_from = CURRENT_DATE - 30;
   INSERT INTO public.commission_rates (scope, entity_type, entity_id, rate_pct, set_by, reason)
     VALUES ('platform', 'merchant', NULL, 3, '00000000-0000-0000-0000-000000000000'::uuid, 'migration 749 seed');
 

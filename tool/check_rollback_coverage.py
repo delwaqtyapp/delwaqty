@@ -41,6 +41,12 @@ ENFORCED = [
     '749_settlement_fix',
     '854_captain_open_obligations',
     '887_admin_review_withdrawal_region',
+    # 901's rollback was the third undo tonight that could not undo: it dropped
+    # both resolvers before it found it could not finish, and it never restored
+    # the money path it had redirected. Listed so the coverage check keeps it
+    # complete from here on.
+    '901_one_commission_resolver',
+    '902_resolution_level',
 ]
 
 CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)

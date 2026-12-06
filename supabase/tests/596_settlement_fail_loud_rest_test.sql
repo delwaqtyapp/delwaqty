@@ -29,6 +29,10 @@ BEGIN
   UPDATE public.commission_rules SET is_active = false
    WHERE (entity_type = 'account_type' AND entity_key IN ('provider','merchant'))
       OR (entity_type = 'service_category' AND entity_key = 'plumbing');
+  -- 901: as in 595, the ladder reads commission_rates too, so clearing the rules
+  -- alone is not "no rate": the seeded platform rows would answer and the
+  -- fail-loud cases below would pass while testing nothing.
+  DELETE FROM public.commission_rates WHERE entity_type IN ('merchant','driver','provider');
 
   -- ── A: provider completion with NO rule raises, status rolls back ──
   INSERT INTO auth.users(id,email) VALUES (c,c::text||'@example.invalid'),(p1,p1::text||'@example.invalid');

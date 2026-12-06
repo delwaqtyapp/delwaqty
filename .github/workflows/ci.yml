@@ -119,6 +119,11 @@ jobs:
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py
+          # A migration number is assigned at merge time, and these files name
+          # their own number in messages and file paths. A leftover from an
+          # earlier number sends the reader to a file that no longer exists.
+          python3 tool/check_migration_number_refs.py --self-test
+          python3 tool/check_migration_number_refs.py
   test:
     name: Test
     runs-on: ubuntu-latest

@@ -5191,7 +5191,7 @@
   "appointmentGranted": "الحق اتمنح",
   "appointmentRevoke": "اسحب",
   "appointmentRevokeTitle": "سحب حق تعيين",
-  "appointmentRevokeBody": "هيتم سحب {permission} على {region} من الأدمن ده. متأكد؟",
+  "appointmentRevokeBody": "هيتم سحب صلاحية {permission} على {region} من الأدمن ده. متأكد؟",
   "appointmentRevoked": "الحق اتسحب",
   "appointmentAllRegions": "كل المناطق",
   "appointmentUnknownRegion": "منطقة غير معروفة",

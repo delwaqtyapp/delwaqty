@@ -12789,7 +12789,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String appointmentRevokeBody(String permission, String region) {
-    return 'هيتم سحب $permission على $region من الأدمن ده. متأكد؟';
+    return 'هيتم سحب صلاحية $permission على $region من الأدمن ده. متأكد؟';
   }
 
   @override

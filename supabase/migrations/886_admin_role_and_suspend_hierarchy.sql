@@ -143,8 +143,9 @@ BEGIN
       pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure),
       pg_get_functiondef('public.revoke_admin_permission(uuid,text,uuid)'::regprocedure)]
   LOOP
-    IF position('_assert_may_appoint' in v_def) > 0 THEN
-      RAISE EXCEPTION '886 aborted: a permission RPC already carries the gate';
+    IF position('_assert_may_appoint' in v_def) > 0
+       OR position('_assert_may_delegate' in v_def) > 0 THEN
+      RAISE EXCEPTION '886 aborted: a permission RPC already carries a gate';
     END IF;
   END LOOP;
 END
@@ -386,9 +387,12 @@ BEGIN
     END IF;
     EXECUTE replace(v_def, r.anchor, r.repl);
     v_def := pg_get_functiondef(r.sig::regprocedure);
-    IF position('_assert_may_appoint' in v_def) = 0
+    IF position('_assert_may_delegate' in v_def) = 0
        OR position('_lock_admin_row' in v_def) = 0 THEN
-      RAISE EXCEPTION '886 postcheck: % did not take the gate and the lock', r.sig;
+      RAISE EXCEPTION '886 postcheck: % did not take the not-above gate and the lock', r.sig;
+    END IF;
+    IF position('_assert_may_appoint' in v_def) > 0 THEN
+      RAISE EXCEPTION '886 postcheck: % took the strictly-below gate instead of not above', r.sig;
     END IF;
     -- 610's own refusals must all still be there: this migration narrows those
     -- two functions, it does not replace their rules.

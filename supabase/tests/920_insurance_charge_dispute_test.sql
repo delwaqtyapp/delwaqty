@@ -129,7 +129,13 @@ BEGIN
   ASSERT (v->>'code') = 'ABOVE_CEILING', 'a refund above the ceiling must be refused, got '||v::text;
   SELECT status INTO v_status FROM public.insurance_charge_disputes WHERE id = v_id;
   ASSERT v_status = 'open', 'a refused refund must leave the dispute open, got '||v_status;
-  SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id = d1;
+  -- The captain's balance is read the way the app reads it. authenticated has no
+  -- SELECT on driver_insurance_accounts (749 revokes it; 853 answers app reads
+  -- through this definer RPC), so a table probe here tests a level the product
+  -- never uses and goes red the next time a grant is tightened.
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  SELECT (public.driver_insurance_overview()->>'balance')::numeric INTO v_bal;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   ASSERT v_bal = 380, 'no money may move when the refund is refused, balance '||v_bal;
   UPDATE public.platform_settings SET insurance_adjust_ceiling = NULL WHERE id = 'default';
 
@@ -137,7 +143,9 @@ BEGIN
   v := public.owner_resolve_insurance_charge_dispute(v_id, true, 'captain is right', 'key-920-refund-2');
   ASSERT (v->>'ok')::boolean AND (v->>'status') = 'upheld', 'the decision must be upheld, got '||v::text;
   ASSERT (v->>'refund_ledger_id') IS NOT NULL, 'an upheld dispute must name the ledger row that refunded it';
-  SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id = d1;
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  SELECT (public.driver_insurance_overview()->>'balance')::numeric INTO v_bal;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   ASSERT v_bal = 500, 'the refund must restore the balance, got '||v_bal;
   SELECT count(*) INTO n FROM public.driver_insurance_ledger WHERE driver_id = d1 AND kind = 'adjust' AND amount = 120;
   ASSERT n = 1, 'the refund must write one adjust ledger row, found '||n;
@@ -326,7 +334,9 @@ BEGIN
   v := public.owner_resolve_insurance_charge_dispute(v_id, true, 'pay it again', 'key-920-race-1');
   ASSERT (v->>'code') = 'ALREADY_REFUNDED',
     'a charge already refunded must refuse a second refund, got '||v::text;
-  SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id = d1;
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  SELECT (public.driver_insurance_overview()->>'balance')::numeric INTO v_bal;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   ASSERT v_bal = 500, 'no money may move on that refusal, balance '||v_bal;
   SELECT status INTO v_status FROM public.insurance_charge_disputes WHERE id = v_id;
   ASSERT v_status = 'open', 'the refused decision must leave the dispute open, got '||v_status;

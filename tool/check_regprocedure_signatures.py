@@ -38,12 +38,20 @@ to catch:
     defect in an early migration even though it resolves today. The migration
     timeline below answers that question; the database answers the other one.
 
-The connection string never carries a password on a command line, because a
-process argument is readable by every user on the box through ps, is kept in
-shell history, and is echoed into any log that prints the command. It is read
-from --dsn-file or from PGDSN and then split into the libpq environment
-variables - PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE - which
-psql reads. A --dsn value that carries a password is refused rather than used.
+Three sources can supply the connection string - --dsn, --dsn-file, PGDSN - and
+exactly one wins: the one stated most explicitly, in that order. When several are
+set and they agree, the most explicit is used and the run prints which source
+that was. When they disagree the run refuses and prints both, because an operator
+who states a target and a tool that checks another one produces evidence about a
+system nobody is deploying, and the output looks exactly like success.
+
+The password rule is about the path, not the value: the same password in a file
+the process reads is fine, and on a command line it is not, wherever it came
+from. A process argument is readable by every user on the box through ps, is kept
+in shell history, and is echoed into any log that prints the command. So a
+password-bearing --dsn is refused, a password read from --dsn-file or PGDSN is
+used, and the string is split into the libpq environment variables - PGHOST,
+PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE - which psql reads.
 
 What it connected to is printed, read back from the server with
 current_database() and current_user, never parsed from the string. A run that
@@ -285,25 +293,128 @@ def emit_sql(casts):
     )
 
 
-def dsn_carries_password(dsn):
-    """Does this connection string hold a password? Then it does not belong on argv.
+SOURCE_ARGUMENT = 'argument'
+SOURCE_FILE = 'file'
+SOURCE_ENVIRONMENT = 'environment'
 
-    A command line is readable by every process on the box through ps, it lands in
-    shell history, and on a runner it lands in any log that echoes the command. A
-    connection string is a credential, so it is read from a file or the
-    environment and never from an argument.
-    """
+
+def dsn_password(dsn):
+    """The password a connection string carries, or None. Never printed."""
     if not dsn:
-        return False
+        return None
     if dsn.startswith('postgres://') or dsn.startswith('postgresql://'):
         try:
-            return bool(urllib.parse.urlparse(dsn).password)
+            parsed = urllib.parse.urlparse(dsn)
         except ValueError:
-            return True
+            return None
+        return urllib.parse.unquote(parsed.password) if parsed.password else None
     for part in dsn.split():
         if part.lower().startswith('password='):
-            return bool(part.split('=', 1)[1])
-    return False
+            return part.split('=', 1)[1] or None
+    return None
+
+
+def redact(dsn):
+    """The connection string with its password replaced, so it can be printed.
+
+    A refusal has to show both targets, and showing a credential to explain that
+    it is in the wrong place would put it in a log.
+    """
+    if not dsn:
+        return dsn
+    if dsn.startswith('postgres://') or dsn.startswith('postgresql://'):
+        try:
+            parsed = urllib.parse.urlparse(dsn)
+        except ValueError:
+            return '<unparseable connection string>'
+        if not parsed.password:
+            return dsn
+        userinfo = ''
+        if parsed.username:
+            userinfo = urllib.parse.quote(parsed.username) + ':***@'
+        netloc = userinfo + (parsed.hostname or '')
+        if parsed.port:
+            netloc += ':%d' % parsed.port
+        return urllib.parse.urlunparse(parsed._replace(netloc=netloc))
+    return re.sub(r'(?i)(password\s*=\s*)\S+', r'\1***', dsn)
+
+
+def dsn_sources(args, environ):
+    """Every connection string this invocation supplies, most explicit first.
+
+    Returns [(kind, label, value)]. A --dsn-file that cannot be read is a refusal,
+    not a reason to fall through to the next source: an operator who points at a
+    file and gets a run against the environment has been answered about a
+    different database than the one they named.
+    """
+    found = []
+    if args.dsn is not None:
+        found.append((SOURCE_ARGUMENT, '--dsn', args.dsn))
+    if args.dsn_file is not None:
+        try:
+            with open(args.dsn_file, encoding='utf-8') as fh:
+                found.append((SOURCE_FILE, '--dsn-file %s' % args.dsn_file, fh.read().strip()))
+        except OSError as exc:
+            raise SystemExit('regprocedure: cannot read --dsn-file %s: %s. Falling through to '
+                             'another source would answer about a different database.'
+                             % (args.dsn_file, exc))
+    if environ.get('PGDSN'):
+        found.append((SOURCE_ENVIRONMENT, 'PGDSN', environ['PGDSN'].strip()))
+    return found
+
+
+def resolve_dsn(sources):
+    """One connection string, the source that supplied it, and a refusal if not.
+
+    Exactly one source wins, the one stated most explicitly: --dsn, then
+    --dsn-file, then PGDSN. More than one is fine when they agree and a refusal
+    when they do not, because an operator who states a target and a tool that
+    checks another one produces evidence about a system nobody is deploying - and
+    the output looks exactly like success.
+    """
+    if not sources:
+        return None, None, None
+    kind, label, winner = sources[0]
+    disagreeing = [(k, l, v) for k, l, v in sources[1:] if v != winner]
+    if disagreeing:
+        lines = ['  %s: %s' % (label, redact(winner))]
+        lines += ['  %s: %s' % (l, redact(v)) for _k, l, v in disagreeing]
+        return None, None, (
+            'more than one connection string is set and they disagree, so this run cannot '
+            'say which database it would inspect:\n' + '\n'.join(lines) +
+            '\nUnset all but one. The most explicit source wins when they agree; picking one '
+            'of two different targets silently is how a checker ends up producing evidence '
+            'about the wrong database.')
+    return winner, (kind, label), None
+
+
+def password_on_argv(dsn, argv, source):
+    """Why this connection string's password is reachable through the arguments.
+
+    The rule is about the path, not the value: the same password in a file the
+    process reads is fine, and on a command line it is not, wherever it came from.
+    A process argument is readable by every user on the box through ps, is kept in
+    shell history, and is echoed into any log that prints the command.
+
+    So a password-bearing --dsn is refused because the argument is the path, and
+    an argument elsewhere that carries this password in credential shape is
+    refused too. A bare substring match is not enough: a password of "postgres"
+    would match every postgresql:// in sight.
+    """
+    password = dsn_password(dsn)
+    if not password:
+        return None
+    if source and source[0] == SOURCE_ARGUMENT:
+        return 'the connection string on the command line carries a password'
+    shapes = [password, urllib.parse.quote(password, safe='')]
+    for arg in argv:
+        lowered = arg.lower()
+        for shape in shapes:
+            if not shape:
+                continue
+            if ('password=' + shape).lower() in lowered or (':' + shape + '@') in arg:
+                return 'the password appears in a command-line argument'
+    return None
 
 
 def libpq_env(dsn):
@@ -485,14 +596,46 @@ def self_test():
     assert defined_at(same, 'public', 'f', ('uuid',), (600, 900)) is False
     # A signature no file installs is undecidable, not a defect.
     assert defined_at(events, 'public', 'dynamic', ('uuid',), (950, 0)) is None
+    # One source wins, the most explicit. Two that disagree refuse and show both,
+    # without either credential.
+    arg = (SOURCE_ARGUMENT, '--dsn', 'postgresql://u@db/x')
+    fil = (SOURCE_FILE, '--dsn-file /f', 'postgresql://u@db/x')
+    env = (SOURCE_ENVIRONMENT, 'PGDSN', 'postgresql://u@db/x')
+    assert resolve_dsn([arg, fil, env])[1][0] == SOURCE_ARGUMENT
+    assert resolve_dsn([fil, env])[1][0] == SOURCE_FILE
+    assert resolve_dsn([env])[1][0] == SOURCE_ENVIRONMENT
+    assert resolve_dsn([arg, fil, env])[0] == 'postgresql://u@db/x'
+    differing = [(SOURCE_ARGUMENT, '--dsn', 'postgresql://u@arg/db'),
+                 (SOURCE_FILE, '--dsn-file /f', 'postgresql://u@file/db')]
+    dsn, source, refusal = resolve_dsn(differing)
+    assert dsn is None and source is None and 'arg/db' in refusal and 'file/db' in refusal
+    dsn, _source, refusal = resolve_dsn([
+        (SOURCE_ARGUMENT, '--dsn', 'postgresql://u:secret@a/db'),
+        (SOURCE_FILE, '--dsn-file /f', 'postgresql://u:other@b/db')])
+    assert dsn is None and 'secret' not in refusal and 'other' not in refusal
+    assert 'a/db' in refusal and 'b/db' in refusal
+    # The password rule is about the path: a file password is fine, an argument one
+    # is not, and a password that is a common word does not match every DSN in sight.
+    assert password_on_argv('postgresql://u:pw@h/db', ['--dsn-file', '/f'],
+                            (SOURCE_FILE, '--dsn-file /f')) is None
+    assert password_on_argv('postgresql://u:pw@h/db', ['--dsn', 'postgresql://u:pw@h/db'],
+                            (SOURCE_ARGUMENT, '--dsn'))
+    assert password_on_argv('postgresql://u:pw@h/db', ['--note', 'password=pw'],
+                            (SOURCE_FILE, '--dsn-file /f'))
+    assert password_on_argv('postgresql://u:postgres@h/db', ['--dsn-file', '/postgres/dsn'],
+                            (SOURCE_FILE, '--dsn-file /postgres/dsn')) is None
+    assert redact('host=h password=pw dbname=d') == 'host=h password=*** dbname=d'
+    assert redact('postgresql://u:pw@h:5432/db') == 'postgresql://u:***@h:5432/db'
     print('self-test: ok')
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--dsn', help='connection string WITHOUT a password; split into the PG* '
-                                  'environment and never passed on. A password-bearing value is '
-                                  'refused: use --dsn-file or PGDSN')
+    ap.add_argument('--dsn', help='connection string; the most explicit source, and the one '
+                                  'that wins when several are set and agree. Split into the PG* '
+                                  'environment and never passed on. A password in it is refused, '
+                                  'because an argument is readable through ps: use --dsn-file or '
+                                  'PGDSN, or leave the password out and set PGPASSWORD')
     ap.add_argument('--dsn-file', help='file holding the connection string, read by this process '
                                        'instead of taking it on the command line')
     ap.add_argument('--static', action='store_true', help='parse the tree; a hint, always exits 0')
@@ -508,18 +651,20 @@ def main():
     if args.emit_sql:
         sys.stdout.write(emit_sql(casts))
         return 0
-    dsn = args.dsn
-    if args.dsn_file:
-        with open(args.dsn_file, encoding='utf-8') as fh:
-            dsn = fh.read().strip()
-    elif os.environ.get('PGDSN'):
-        dsn = os.environ['PGDSN'].strip()
-    if dsn_carries_password(dsn):
-        print('::error::the connection string carries a password, and a command line is readable '
-              'through ps, kept in shell history and echoed into logs. Put it in --dsn-file or '
-              'PGDSN; the password never belongs in argv.', file=sys.stderr)
+    dsn, source, refusal = resolve_dsn(dsn_sources(args, os.environ))
+    if refusal:
+        print('::error::' + refusal, file=sys.stderr)
+        return 2
+    on_argv = password_on_argv(dsn, sys.argv[1:], source)
+    if on_argv:
+        print('::error::%s, and a command line is readable through ps, kept in shell history and '
+              'echoed into logs. The password came from %s: put it in --dsn-file or PGDSN, or '
+              'leave it out of the string and set PGPASSWORD.'
+              % (on_argv, source[1] if source else 'the PG* environment'), file=sys.stderr)
         return 2
     if dsn is not None or os.environ.get('PGHOST'):
+        print('regprocedure: connection string from %s'
+              % (source[1] if source else 'the PG* environment'))
         return run_dsn(dsn, casts, events, probes)
     if args.static:
         return run_static(casts, events, unreadable, probes)

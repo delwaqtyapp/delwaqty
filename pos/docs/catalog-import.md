@@ -29,16 +29,16 @@ does not carry today, and a CSV opened by Excel loses nothing the importer needs
 | `item_id` | no | the product's own id in this cashier. An export fills it; a supplier file does not. The one key a rename cannot change - see Matching |
 | `barcode` | no | unique inside the shop (`400_pos_barcode_uniqueness`); empty is allowed for loose goods. Two shops may use the same barcode for different goods. Stored canonical: leading and trailing spaces, tabs and line breaks are trimmed, and an empty value becomes "no barcode", exactly as migration 400 does it |
 | `name_ar` | yes | what the cashier searches and prints |
-| `name_en` | no | |
-| `category` | no | free text; creates the category on first use |
+| `name_en` | no | the product's primary `name` - the server calls this column `name`, and the cashier calls it `Name` |
+| `category` | no | free text on the product, and the text is the category - see Categories |
 | `unit` | no | `piece` (default), `kg`, `g`, `litre`, `pack` |
 | `price` | yes | per `unit`, in EGP, `.` decimal separator, no thousands separator |
-| `compare_at_price` | no | the crossed-out price |
+| `compare_at_price` | no | the crossed-out price the customer app draws; `products.compare_at_price` on the server |
 | `stock` | no | a decimal is allowed when `unit` is `kg` or `g` |
 | `image` | no | file name of a picture in the images folder - see Pictures |
 | `image_url` | no | an https link to a hosted picture; secondary, never required |
-| `sku` | no | unique inside the shop; the stable key for a product that has no barcode |
-| `available` | no | `1`/`0`, default `1` |
+| `sku` | no | unique inside the shop; the stable key for a product that has no barcode; `products.sku` on the server |
+| `available` | no | `1`/`0`, default `1`; `products.is_available` on the server, and the flag that decides whether the item can be sold online |
 
 Pharmacy adds: `scientific_name`, `form` (`tablet`, `capsule`, `syrup`, `cream`,
 `drops`, `injection`, `suppository`, `sachet`, `inhaler`, `solution`), `concentration`,
@@ -72,6 +72,32 @@ barcode or a SKU.
 When a row carries both `item_id` and `barcode`, the two must agree. If the `item_id` names one
 product and the `barcode` names another, the row is rejected: applying it would merge two
 products into one, or move a barcode off the product that is actually wearing it.
+
+## Categories
+
+`category` is text on the product, and the text is the category. Nothing is created: not a
+`categories` row, not a `catalog_categories` row.
+
+That is not a shortcut, it is what the platform already does. `public.categories` has no
+`merchant_id` - it is a platform-wide list, and one shop's import has no business writing into
+it. `public.catalog_categories` is per merchant, but migration 721 moved the customer app's
+category chips off it and onto the merchant's own distinct product categories. Writing rows there
+would make a second list that nothing reads, and two lists that disagree is worse than one.
+
+The consequence, said plainly because it is the thing that looks wrong to a shopkeeper: a
+renamed category in a file **splits**. Products already carrying the old text keep it, the new
+rows get the new text, and the shop has two categories where it had one. So:
+
+- The preview lists **every category name the file introduces that the shop does not already
+  have**, by name, before apply. A rename shows up there as a new category beside the old one,
+  which is where someone notices it.
+- Renaming a category across the catalogue is a separate, explicit action, the same as removing
+  a product or clearing its picture. It is never a side effect of an import.
+
+One more thing the platform does that the contract has to say out loud: migration 721 gives a
+**new** product with a blank category the shop's own type (`food` becomes `restaurant`). So a
+blank `category` cell on a new row is not an empty category, it is the shop type. On an existing
+product a blank cell leaves the category alone, like every other blank cell.
 
 ## Templates, one per merchant type
 
@@ -156,6 +182,25 @@ a PC with no network - which is the same requirement as offline sign-in. Pushing
 catalogue to the platform is a second step, and it is the one that needs the merchant
 type to be known (item 4 of the build order).
 
+### Where the columns live
+
+Three of the contract's columns have no home in the cashier's model today: `compare_at_price`,
+`sku` and `available` (`name_en` already does - it is the product's `name`). All three exist on
+`public.products` as `compare_at_price`, `sku` and `is_available`, and they are not decoration:
+the crossed-out price is what the customer app draws, and `is_available` decides whether the item
+can be sold online. So the contract keeps them and the model gains them; dropping them would make
+the import lossy by design.
+
+Gaining them is two-sided, and the second side is the one that bites. `cashier_sync_pull` sends
+seven fields today - `id`, `name`, `name_ar`, `price`, `stock`, `barcode`, `updated_at` - and
+`RetailCatalogCache.Upsert` is `INSERT OR REPLACE`. A pull after an import therefore **replaces
+the row and blanks every column the pull does not send**. An imported SKU, crossed-out price or
+availability flag disappears at the next sync unless the pull carries it too.
+
+So the model extension and the widened pull land in one change, not two, and the pull is a
+server-side function, which means it needs a migration number. Until that change lands the runner
+may write these three on the device but nothing may rely on them surviving a sync.
+
 The same columns go the other way: an export writes the shop's current catalogue as a file of
 this shape, `item_id` filled. That is what makes a catalogue portable between tills, and it is
 what gives a barcode-less product an identity a rename cannot take away (see Matching). The
@@ -188,7 +233,9 @@ medicines stays off.
 
 1. this contract and its templates;
 2. **selling by weight** - unit + fractional quantity on the sale line, exact money;
-3. the product model extension in the cashier (`image_url`, `category`, `unit`, decimal stock);
+3. the product model extension in the cashier (`image_url`, `category`, `unit`, decimal stock,
+   `compare_at_price`, `sku`, `available`) **together with** the widened `cashier_sync_pull`
+   payload, in one change - see Where the columns live;
 4. the import runner: parse, validate, preview, apply;
 5. **the export** - the same columns back out with `item_id` filled, as its own change, and a
    gate on telling any shop it can re-import a file (see What it writes);

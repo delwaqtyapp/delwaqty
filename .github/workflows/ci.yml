@@ -605,6 +605,20 @@ jobs:
           no_evidence=()
           tapped=0
           marked=0
+          # A file that ERRORED (rc != 0) is a file that stopped mid-way, not a
+          # test with a different label, and there are one or two per run.
+          # Sharing the new-failure budget with them costs exactly the
+          # diagnostic that matters: for an ASSERT inside a DO block the
+          # "not ok" line is empty of information and the ERROR message is the
+          # whole thing.
+          errored_detailed=0
+          ERRORED_DETAIL_BUDGET=10
+          # A quarantined file that is still failing is the recorded state, not
+          # news. It prints its whole output once per run so it stays visible,
+          # and it spends none of the new-failure budget - otherwise a handful
+          # of them sorting early is how the first genuinely new failure ends up
+          # printing nothing.
+          quarantine_printed=0
           still_failing=()
           now_passing=()
           passed=0
@@ -647,13 +661,13 @@ jobs:
               if [ "$bad" -eq 1 ]; then
                 still_failing+=("$f")
                 echo "QUARANTINED $f (${quarantined[$f]}) still failing, as recorded"
-                if [ "$detailed" -lt "$DETAIL_BUDGET" ]; then
-                  detailed=$((detailed + 1))
-                  echo "    ---- full output of $f ----"
+                if [ "$quarantine_printed" -eq 0 ]; then
+                  quarantine_printed=1
+                  echo "    ---- full output of $f (the first still-failing quarantined file this run) ----"
                   sed 's/^/    /' "$out"
                   echo "    ---- end of $f ----"
                 else
-                  echo "    (full output not printed: $DETAIL_BUDGET files already printed in full; every failing line follows)"
+                  echo "    (quarantined and still failing, as recorded. Full output is printed once per run, for the first one; every failing line follows, and this spends none of the new-failure budget.)"
                   grep -E '^[[:space:]]*not ok [0-9]+' "$out" | sed 's/^/    /'
                 fi
               else
@@ -668,13 +682,18 @@ jobs:
             elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
               errored+=("$f")
               echo "ERROR $f (exit $rc)"
-              if [ "$detailed" -lt "$DETAIL_BUDGET" ]; then
-                detailed=$((detailed + 1))
+              if [ "$errored_detailed" -lt "$ERRORED_DETAIL_BUDGET" ]; then
+                errored_detailed=$((errored_detailed + 1))
                 echo "    ---- full output of $f ----"
                 sed 's/^/    /' "$out"
                 echo "    ---- end of $f ----"
               else
-                echo "    (full output not printed: $DETAIL_BUDGET failing files already printed in full; last lines follow)"
+                # Truncating the diagnostic to save log space trades the only
+                # useful bytes for the least useful ones. The ERROR, DETAIL,
+                # HINT and CONTEXT lines are printed in full whatever the
+                # budget says.
+                echo "    (full output not printed: $ERRORED_DETAIL_BUDGET errored files already printed in full. The ERROR/DETAIL/HINT/CONTEXT lines follow in full, then the last lines.)"
+                grep -nE 'ERROR:|DETAIL:|HINT:|CONTEXT:' "$out" | sed 's/^/    /'
                 tail -20 "$out" | sed 's/^/    /'
               fi
             elif [ "$bad" -eq 1 ]; then
@@ -743,7 +762,7 @@ jobs:
             printf '::error::%s\n' "${now_passing[@]}"
           fi
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ]; then
-            echo "full output printed for $detailed file(s); $(( ${#failed[@]} + ${#errored[@]} + ${#still_failing[@]} - detailed )) printed as failing lines only, not counting the ${#now_passing[@]} quarantined file(s) that now pass (always printed in full)"
+            echo "full output printed for $detailed failing file(s) and $errored_detailed errored file(s), plus $quarantine_printed still-failing quarantined file(s) (one per run, no budget spent); the rest printed as failing lines only, not counting the ${#now_passing[@]} quarantined file(s) that now pass (always printed in full)"
             echo "::error::${#failed[@]} file(s) with failing assertions and ${#errored[@]} file(s) with errors, not counting the ${#still_failing[@]} quarantined"
           fi
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then

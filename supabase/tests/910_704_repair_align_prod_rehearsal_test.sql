@@ -1,0 +1,174 @@
+-- Rehearsal for migration 910: run it against prod's shape, not the repo's.
+--
+-- Why this file exists: CI builds the chain from scratch, so 704 creates the
+-- repo shape, 910's guard sees no label_en, and the backup block takes its
+-- no-op branch. The copy branch - the one that has to preserve 15 merchant
+-- labels on prod - is never executed anywhere before prod runs it. This test
+-- fabricates prod's 757 shape inside its own transaction, runs the real
+-- migration file against it, and rolls the whole thing back.
+--
+-- The shape fabricated here is prod's, read live on 2026-12-06 06:24 EET:
+--   product_selling_units: 7 columns (id, product_id, unit_kind, label_en,
+--     label_ar, is_default, created_at), 15 rows, 15 distinct products, all
+--     unit_kind 'piece', every label_en and label_ar populated.
+--   products: 15 rows, every selling_unit_default 'piece', plus
+--     selling_unit_allows_kg / selling_unit_allows_piece.
+-- Prod's 15 label_en values are one repeated string; the fixture uses 15
+-- distinct ones so the copy is checked value by value, not just by count.
+--
+-- The runner hands each file to psql from the repo root, so \i resolves the
+-- migration by its repo path. Everything below rolls back.
+
+BEGIN;
+SELECT plan(13);
+
+CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
+
+-- 1. Tear down to prod's shape. The view and the indexes go first because
+--    they depend on the columns being dropped; 910 recreates all of them.
+DROP VIEW IF EXISTS public.products_public CASCADE;
+ALTER TABLE public.product_selling_units DROP CONSTRAINT IF EXISTS product_selling_units_kind_value_chk;
+ALTER TABLE public.product_selling_units DROP CONSTRAINT IF EXISTS product_selling_units_unit_kind_chk;
+ALTER TABLE public.product_selling_units DROP CONSTRAINT IF EXISTS product_selling_units_weight_ladder_chk;
+ALTER TABLE public.product_selling_units DROP CONSTRAINT IF EXISTS product_selling_units_money_ladder_chk;
+DROP INDEX IF EXISTS public.idx_product_selling_units_product;
+DROP INDEX IF EXISTS public.uq_product_selling_units_weight;
+DROP INDEX IF EXISTS public.uq_product_selling_units_money;
+DROP INDEX IF EXISTS public.uq_product_selling_units_pack;
+DROP INDEX IF EXISTS public.uq_product_selling_units_liter;
+DROP INDEX IF EXISTS public.uq_product_selling_units_carton;
+DROP INDEX IF EXISTS public.uq_product_selling_units_bundle_piece;
+DROP INDEX IF EXISTS public.uq_product_selling_units_default;
+ALTER TABLE public.product_selling_units
+  DROP COLUMN IF EXISTS grams,
+  DROP COLUMN IF EXISTS amount_egp,
+  DROP COLUMN IF EXISTS item_count,
+  DROP COLUMN IF EXISTS liters,
+  DROP COLUMN IF EXISTS fixed_price_egp,
+  DROP COLUMN IF EXISTS approx_weight_grams,
+  DROP COLUMN IF EXISTS is_active,
+  DROP COLUMN IF EXISTS sort_order,
+  DROP COLUMN IF EXISTS updated_at;
+ALTER TABLE public.products
+  DROP COLUMN IF EXISTS base_unit_kind,
+  DROP COLUMN IF EXISTS min_money_amount,
+  DROP COLUMN IF EXISTS stock_grams;
+
+-- 2. Prod-only columns, with prod's content.
+ALTER TABLE public.product_selling_units ADD COLUMN IF NOT EXISTS label_en text;
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS selling_unit_default text,
+  ADD COLUMN IF NOT EXISTS selling_unit_allows_kg boolean,
+  ADD COLUMN IF NOT EXISTS selling_unit_allows_piece boolean;
+
+-- 3. Fixtures: one merchant, 15 products, 15 selling units, one per product.
+DO $fx$
+DECLARE
+  v_u  uuid := gen_random_uuid();
+  v_m  uuid := gen_random_uuid();
+  v_p  uuid;
+  v_i  int;
+  v_en text[] := ARRAY['كيلو','نص كيلو','ربع كيلو','كيلو ونص','ميت جرام',
+                       'ميتين جرام','خمسين جرام','تلات ترب كيلو','سبعين جرام',
+                       'تلاتة كيلو','خمسة كيلو','اتنين كيلو','بخمسة جنيه',
+                       'بعشرة جنيه','بخمستاشر جنيه'];
+  v_ar text[] := ARRAY['كيلوجرام','نصف كيلو','ربع كيلو','كيلو ونصف','مائة جرام',
+                       'مائتا جرام','خمسون جرام','ثلاثة أرباع كيلو','سبعون جرام',
+                       'ثلاثة كيلو','خمسة كيلو','كيلوان','خمسة جنيهات',
+                       'عشرة جنيهات','خمسة عشر جنيها'];
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES (v_u, v_u::text || '@example.invalid');
+  INSERT INTO public.users(id, email, role)
+    VALUES (v_u, v_u::text || '@example.invalid', 'customer')
+    ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.merchants(id, owner_user_id, name, type, status)
+    VALUES (v_m, v_u, 'R910-REHEARSAL', 'restaurant', 'active');
+  FOR v_i IN 1..15 LOOP
+    v_p := gen_random_uuid();
+    INSERT INTO public.products(id, merchant_id, category, name, price, is_available,
+                                selling_unit_default, selling_unit_allows_kg,
+                                selling_unit_allows_piece)
+      VALUES (v_p, v_m, 'vegetables', 'R910-P' || v_i, 100 + v_i, true,
+              'piece', false, true);
+    INSERT INTO public.product_selling_units(id, product_id, unit_kind, label_en,
+                                             label_ar, is_default, created_at)
+      VALUES (gen_random_uuid(), v_p, 'piece', v_en[v_i], v_ar[v_i], true,
+              now() - (v_i || ' days')::interval);
+  END LOOP;
+  INSERT INTO _r910_expected(label_en, label_ar)
+    SELECT v_en[i], v_ar[i] FROM generate_series(1, 15) i;
+END $fx$;
+
+-- 4. Run the real migration, unmodified, against prod's shape.
+\i supabase/migrations/910_704_repair_align_prod.sql
+
+-- 5. What the copy branch has to have done.
+SELECT ok(to_regclass('public.product_selling_units_910_backup') IS NOT NULL,
+  'the backup table exists after 910 runs on prod shape');
+
+SELECT is((SELECT count(*)::int FROM public.product_selling_units_910_backup), 15,
+  'backup holds one row per source row (15)');
+
+SELECT is(
+  (SELECT array_agg(md5(label_en) ORDER BY md5(label_en))
+     FROM public.product_selling_units_910_backup),
+  (SELECT array_agg(md5(label_en) ORDER BY md5(label_en)) FROM _r910_expected),
+  'every label_en value is byte-identical in the backup');
+
+SELECT is(
+  (SELECT array_agg(md5(label_ar) ORDER BY md5(label_ar))
+     FROM public.product_selling_units_910_backup),
+  (SELECT array_agg(md5(label_ar) ORDER BY md5(label_ar)) FROM _r910_expected),
+  'every label_ar value is byte-identical in the backup');
+
+SELECT is((SELECT count(*)::int FROM public.products_910_unit_columns_backup), 15,
+  'products backup holds one row per product (15)');
+
+SELECT is((SELECT count(*)::int FROM public.products_910_unit_columns_backup
+            WHERE selling_unit_default = 'piece'), 15,
+  'selling_unit_default values are preserved in the products backup');
+
+-- 6. The end state is the repo's, on both tables.
+SELECT is(
+  (SELECT array_agg(attname::text ORDER BY attname) FROM pg_attribute
+    WHERE attrelid = 'public.product_selling_units'::regclass
+      AND attnum > 0 AND NOT attisdropped),
+  (SELECT array_agg(c ORDER BY c) FROM unnest(ARRAY[
+     'id','product_id','unit_kind','label_ar','is_default','created_at',
+     'grams','amount_egp','item_count','liters','fixed_price_egp',
+     'approx_weight_grams','is_active','sort_order','updated_at']) c),
+  'product_selling_units ends on the repo 15 columns, label_en gone');
+
+SELECT is(
+  (SELECT count(*)::int FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'products'
+      AND column_name IN ('selling_unit_default','selling_unit_allows_kg',
+                          'selling_unit_allows_piece')), 0,
+  'the three prod-only products columns are gone');
+
+SELECT is(
+  (SELECT count(*)::int FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'products'
+      AND column_name IN ('base_unit_kind','min_money_amount','stock_grams')), 3,
+  'the three repo products columns are present');
+
+SELECT is((SELECT count(*)::int FROM public.products WHERE base_unit_kind = 'piece'), 15,
+  'selling_unit_default was mapped into base_unit_kind, not lost');
+
+SELECT is((SELECT count(*)::int FROM public.product_selling_units), 15,
+  'all 15 rows survive the repair on prod shape');
+
+-- 7. A second run is a no-op: the guard sees no label_en, the backup is not
+--    doubled, and nothing raises.
+\i supabase/migrations/910_704_repair_align_prod.sql
+
+SELECT is((SELECT count(*)::int FROM public.product_selling_units_910_backup), 15,
+  'second run leaves the backup at 15 rows, not 30');
+
+SELECT is(
+  (SELECT (SELECT count(*)::int FROM public.product_selling_units)
+        + (SELECT count(*)::int FROM public.products)), 30,
+  'second run changes no row counts');
+
+SELECT * FROM finish();
+ROLLBACK;

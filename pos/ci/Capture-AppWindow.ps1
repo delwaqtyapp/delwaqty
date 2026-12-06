@@ -6,14 +6,18 @@
 # owner read a black terminal with runner JSON in it as our app leaking a
 # console (it was `C:\ProgramData\GitHub\Host`, the runner logging itself).
 #
-# This takes the union of the visible top-level windows that belong to the app's
-# process and nothing else. Dialogs are separate windows owned by the same
-# process, so a dialog step captures the dialog together with the window behind
-# it and never anything from another process.
+# Two modes, because one rect does not fit both kinds of step:
+#   -Main    the largest visible top-level window the app owns: the till.
+#   -Dialog  the app's foreground window, which is the dialog or screen that
+#            step just opened, falling back to the till if the foreground
+#            window belongs to another process. Capturing the union instead
+#            would shrink a 560pt dialog into a corner of a 1920pt window and
+#            make the words unreadable, which is the same as no capture.
 function Save-AppWindow {
     param(
         [Parameter(Mandatory = $true)][int]$ProcessId,
-        [Parameter(Mandatory = $true)][string]$Path
+        [Parameter(Mandatory = $true)][string]$Path,
+        [switch]$Dialog
     )
 
     if (-not ("TourCapture" -as [type])) {
@@ -37,17 +41,43 @@ public static class TourCapture
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
 
-    // "left,top,right,bottom" of every visible top-level window this process
-    // owns, or the empty string when it owns none. Windows smaller than 40x40
-    // are skipped: a WPF app parks invisible helper windows at the origin and
-    // one of those would otherwise pin the capture to 0,0.
-    public static string Union(int targetProcessId)
+    private static string AsRect(RECT rect)
     {
-        int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
-        bool any = false;
+        return rect.Left + "," + rect.Top + "," + rect.Right + "," + rect.Bottom;
+    }
+
+    private static bool Usable(RECT rect)
+    {
+        // A WPF app parks invisible helper windows at the origin; one of those
+        // would otherwise pin the capture to 0,0 or to a 1x1 rect.
+        return rect.Right - rect.Left >= 100 && rect.Bottom - rect.Top >= 100;
+    }
+
+    // The window this process has in front right now - the dialog the step
+    // just opened - or the empty string when another process owns the
+    // foreground (a tooltip, a shell window, the runner's own console).
+    public static string Foreground(int targetProcessId)
+    {
+        IntPtr handle = GetForegroundWindow();
+        uint processId;
+        GetWindowThreadProcessId(handle, out processId);
+        if (processId != (uint)targetProcessId || !IsWindowVisible(handle)) return "";
+        RECT rect;
+        if (!GetWindowRect(handle, out rect) || !Usable(rect)) return "";
+        return AsRect(rect);
+    }
+
+    // The largest visible top-level window this process owns: the till itself.
+    public static string Largest(int targetProcessId)
+    {
+        long bestArea = 0;
+        string best = "";
 
         EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
         {
@@ -56,24 +86,21 @@ public static class TourCapture
             if (processId != (uint)targetProcessId || !IsWindowVisible(hWnd)) return true;
 
             RECT rect;
-            if (!GetWindowRect(hWnd, out rect)) return true;
-            if (rect.Right - rect.Left < 40 || rect.Bottom - rect.Top < 40) return true;
+            if (!GetWindowRect(hWnd, out rect) || !Usable(rect)) return true;
 
-            any = true;
-            if (rect.Left < left) left = rect.Left;
-            if (rect.Top < top) top = rect.Top;
-            if (rect.Right > right) right = rect.Right;
-            if (rect.Bottom > bottom) bottom = rect.Bottom;
+            long area = (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top);
+            if (area > bestArea) { bestArea = area; best = AsRect(rect); }
             return true;
         }, IntPtr.Zero);
 
-        return any ? left + "," + top + "," + right + "," + bottom : "";
+        return best;
     }
 }
 "@
     }
 
-    $rect = [TourCapture]::Union($ProcessId)
+    $rect = if ($Dialog) { [TourCapture]::Foreground($ProcessId) } else { "" }
+    if ([string]::IsNullOrEmpty($rect)) { $rect = [TourCapture]::Largest($ProcessId) }
     if ([string]::IsNullOrEmpty($rect)) {
         throw "capture: process $ProcessId has no visible window to capture"
     }
@@ -82,9 +109,6 @@ public static class TourCapture
     $left = [int]$parts[0]; $top = [int]$parts[1]
     $width = [int]$parts[2] - $left
     $height = [int]$parts[3] - $top
-    if ($width -lt 100 -or $height -lt 100) {
-        throw "capture: window rect is ${width}x${height} for process $ProcessId, too small to be the app"
-    }
 
     Add-Type -AssemblyName System.Drawing
     $bitmap = New-Object System.Drawing.Bitmap $width, $height

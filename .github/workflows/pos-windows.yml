@@ -239,7 +239,11 @@ jobs:
             $proc.Refresh()
             if ($proc.HasExited -or $proc.MainWindowHandle -eq 0 -or [string]::IsNullOrEmpty($proc.MainWindowTitle)) { throw "tour window not alive at $slug" }
             Start-Sleep -Milliseconds 700
-            Save-AppWindow -ProcessId $proc.Id -Path (Join-Path $PWD "screenshots\$slug.png")
+            # A dialog step captures the dialog itself: the till behind it is
+            # context, but a 560pt dialog inside a 1920pt window is a picture
+            # whose words cannot be read.
+            $dialogStep = $slug.StartsWith("dialog-") -or $slug.StartsWith("screen-")
+            Save-AppWindow -ProcessId $proc.Id -Path (Join-Path $PWD "screenshots\$slug.png") -Dialog:$dialogStep
             "captured: $slug.png <- $(Get-Content $ready -Raw)"
             New-Item -ItemType File -Force (Join-Path $env:DELWAQTY_TOUR_DIR "ack-$slug") | Out-Null
           }

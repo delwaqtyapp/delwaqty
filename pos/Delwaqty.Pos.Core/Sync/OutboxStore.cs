@@ -210,6 +210,26 @@ namespace Delwaqty.Pos.Core.Sync
             }
         }
 
+        /// <summary>
+        /// When the last close this till queued was refused for good, or null when none
+        /// has been. A refusal written after a pull was requested is newer than that pull
+        /// response, so the response's word about the shift is the older fact.
+        /// </summary>
+        public DateTimeOffset? LastRejectedCloseAt()
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT MAX(rejected_at) FROM outbox WHERE type = 'rpc:daily_close'" +
+                    " AND rejected_at IS NOT NULL;";
+                var v = cmd.ExecuteScalar();
+                if (v == null || v == DBNull.Value) return null;
+                return DateTimeOffset.Parse(Convert.ToString(v),
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind);
+            }
+        }
+
         public bool HasCloseOpFor(string shiftId)
         {
             if (string.IsNullOrWhiteSpace(shiftId)) return false;
@@ -218,6 +238,9 @@ namespace Delwaqty.Pos.Core.Sync
                 cmd.CommandText =
                     "SELECT COUNT(*) FROM outbox o" +
                     " WHERE o.type = $t" +
+                    // A close the server refused for good never happened: the server's
+                    // own word about that shift wins, so the till may adopt it back.
+                    "   AND o.rejected_at IS NULL" +
                     "   AND (o.payload LIKE $p" +
                     "        OR EXISTS (SELECT 1 FROM id_map m" +
                     "                     WHERE m.kind = 'shift' AND m.server_id = $s" +

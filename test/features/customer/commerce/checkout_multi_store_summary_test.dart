@@ -157,6 +157,11 @@ class _ScriptedOrderRepository implements OrderRepository {
   /// Each entry is either an Exception to throw or an Order to return.
   final List<Object> results;
   final List<String?> sentGroupIds = [];
+
+  /// The payment method each call carried. A behaviour test asserts on this,
+  /// not on the text of checkout_page.dart: a rail reached through a helper
+  /// in another file never shows up here as anything but what was sent.
+  final List<String?> sentPaymentMethods = [];
   var calls = 0;
 
   @override
@@ -180,6 +185,7 @@ class _ScriptedOrderRepository implements OrderRepository {
     String? recipientPhone,
   }) async {
     sentGroupIds.add(checkoutGroupId);
+    sentPaymentMethods.add(paymentMethod);
     final result = results[calls++];
     if (result is Exception) throw result;
     return result as Order;
@@ -390,6 +396,52 @@ void main() {
     expect(await cartRepo.getCheckoutGroupId(), freshId);
 
     // Flush the snackbar's tracking timer so the tree disposes cleanly.
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('checkout offers cash only, and cash is what it sends', (
+    tester,
+  ) async {
+    // The call is made to fail after it is recorded: on success the page
+    // navigates with context.go, and this harness has no router. What the
+    // test is about - which method leaves the app - happens before that.
+    final orderRepo = _ScriptedOrderRepository([
+      Exception('recorded, then stopped'),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          multiStoreCartEnabledProvider.overrideWith((_) async => false),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final l10n = AppLocalizations.of(tester.element(find.byType(CheckoutPage)));
+
+    // On the rendered screen: the cash rail is offered, no wallet option is.
+    expect(find.text(l10n.cashOnDelivery), findsOneWidget);
+    expect(find.text(l10n.paymentWallet), findsNothing);
+
+    await tester.tap(find.text('Place Order'));
+    await tester.pumpAndSettle();
+
+    // What left the app. This is the assertion that survives a refactor:
+    // whatever builds the request, a wallet method reaches here or it does
+    // not, and the test does not care which file the decision lives in.
+    expect(orderRepo.sentPaymentMethods, ['cash']);
+
+    // Flush the snackbar and cart timers so the tree disposes cleanly.
     await tester.pump(const Duration(seconds: 1));
   });
 }

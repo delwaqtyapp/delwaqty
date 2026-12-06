@@ -3,7 +3,12 @@ on:
   push:
     branches: [master, 'release/**']
   pull_request:
-    branches: [master]
+    # Any base branch, not just master. A pull request into a stacked branch
+    # matched nothing here, so a stack could land with no CI on it at all and
+    # master's push run was the only gate - after the merge, which is not a
+    # gate. This repository is public, so the full matrix on a stacked PR costs
+    # runner time and no money. If the repository is ever made private, Actions
+    # minutes become a bill and this decision has to be revisited.
   # The four APK builds are the heaviest thing in this workflow and a pull
   # request does not need a shippable binary - tests and analyze are what a
   # PR has to prove. They run on master, on release branches, and on demand:
@@ -174,14 +179,23 @@ jobs:
         # the summary cannot disagree.
         if: failure()
         run: |
+          # A run step is bash -e without pipefail, so a failing find inside a
+          # pipeline would exit through the last command and write a short list.
+          set -o pipefail
           if [ -z "$RUNNER_TEMP" ]; then
             echo "RUNNER_TEMP is not set; there is nowhere to stage the failure images." >&2
             exit 1
           fi
           marker="$RUNNER_TEMP/golden-run-start"
           stage="$RUNNER_TEMP/golden-failures"
-          rm -rf "$stage"
-          mkdir -p "$stage"
+          if ! rm -rf "$stage" || ! mkdir -p "$stage"; then
+            {
+              echo "## Golden failures"
+              echo
+              echo "The staging directory could not be created, so nothing was listed and nothing was staged."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           {
             echo "## Golden failures"
             echo
@@ -233,11 +247,33 @@ jobs:
             if [ "$copied" -eq 0 ]; then
               echo "No file under test/**/failures was written by this run, so the failure was not a golden or the golden wrote nothing."
             else
+              # The same list travels inside the artifact as manifest.txt, so the
+              # artifact can say what it holds without the log or this summary.
+              # Built from the staged files before manifest.txt exists, so the
+              # manifest lists the images and not itself. The failure is caught
+              # here rather than left to exit through the last command of the
+              # pipeline: a short manifest would be worse than none.
+              if ! ( cd "$stage" && find . -type f -print0 | sort -z ) | tr '\0' '\n' | sed 's|^\./||' > "$RUNNER_TEMP/golden-manifest"; then
+                echo "The list of staged files could not be built, so this run wrote no manifest. The artifact holds the images but no list of them."
+                exit 1
+              fi
+              if [ -e "$stage/manifest.txt" ]; then
+                # A staged file already sits on the manifest's own name. Keep its
+                # bytes under the same ~1 suffix the collision scheme above uses,
+                # so the manifest never replaces a failure image.
+                mv "$stage/manifest.txt" "$stage/manifest.txt~1"
+                sed -i 's|^manifest\.txt$|manifest.txt~1|' "$RUNNER_TEMP/golden-manifest"
+                echo "manifest.txt was already a staged file; it was kept as manifest.txt~1."
+                echo
+              fi
+              install -D -m 0644 "$RUNNER_TEMP/golden-manifest" "$stage/manifest.txt"
               echo "Files this run wrote under failures/ ($copied):"
               echo
               echo '```text'
-              ( cd "$stage" && find . -type f -print0 | sort -z ) | tr '\0' '\n' | sed 's|^\./||' | tr '`' "'"
+              tr '`' "'" < "$RUNNER_TEMP/golden-manifest"
               echo '```'
+              echo
+              echo "manifest.txt inside the artifact lists these same $copied file(s)."
             fi
             if [ "$renamed" -ne 0 ]; then
               echo

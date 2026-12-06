@@ -35,6 +35,13 @@
 --    refused on level even though 610 lets the call through, 610's
 --    hold-the-permission rule still stands, and a target in another region is
 --    refused on region, not on level.
+-- E. demotion is not a delegated action: a non-owner with ADMIN_ROLE_ASSIGN cannot
+--    take an existing admin out of the admin role through either form of
+--    assign_admin_role, an admin-scope name on the same target still passes (it moves
+--    nothing), and the owner demotes the same target without a refusal. The suspension
+--    cap counts ADMIN_DEACTIVATED and cannot see this path, and reactivate_admin cannot
+--    put back the row a demotion deletes, so this is the one removal that must stay
+--    owner-only.
 -- D. eleven targets, one above the measured batch boundary. The batch lock rule
 --    in CONTRIBUTING measures a loop FETCH at 10 rows (PostgreSQL 16.2: rows 1-10
 --    locked, row 11 free, same at 5,000 rows), so eleven is the first fixture
@@ -396,6 +403,60 @@ BEGIN
   SELECT count(*) INTO n FROM public.admin_management WHERE admin_id = ANY (v) AND is_active;
   IF n <> 0 THEN
     RAISE EXCEPTION '886 D: % of the 11 targets are still active after the loop', n;
+  END IF;
+
+  -- E. demotion: owner-only, both forms
+  -- E1: a governorate admin with ADMIN_ROLE_ASSIGN demotes the center admin under
+  -- him. Level, region and supervision all pass, so without the demotion rule this
+  -- call deletes cta's management row and clears its grants.
+  PERFORM pg_temp.as_user(ga);
+  BEGIN
+    PERFORM public.assign_admin_role(cta, 'customer', '886 E delegated demotion');
+    RAISE EXCEPTION '886 E: a delegated admin demoted a subordinate through the uuid form';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'DEMOTE_ADMIN_NEEDS_OWNER' THEN
+      RAISE EXCEPTION '886 E: uuid-form demotion refused with %, expected DEMOTE_ADMIN_NEEDS_OWNER', SQLERRM;
+    END IF;
+  END;
+  IF NOT EXISTS (SELECT 1 FROM public.admin_management WHERE admin_id = cta AND is_active) THEN
+    RAISE EXCEPTION '886 E: the refused demotion still removed the target''s management row';
+  END IF;
+
+  -- E2: the same call with 'admin' is not a demotion and must not be refused
+  PERFORM public.assign_admin_role(cta, 'admin', '886 E no-op role refresh');
+  IF NOT EXISTS (SELECT 1 FROM public.admin_management WHERE admin_id = cta AND is_active) THEN
+    RAISE EXCEPTION '886 E: an admin-scope role refresh was treated as a demotion';
+  END IF;
+
+  -- E3: the email form, by a country admin (the form still enters 385's body, whose
+  -- _is_country_admin_uid gate a governorate actor cannot pass - that is a separate
+  -- finding, so this case uses the actor who does reach the write)
+  PERFORM pg_temp.as_user(ca);
+  BEGIN
+    PERFORM public.assign_admin_role((SELECT email FROM public.users WHERE id = ga),
+                                     'customer', '886 E delegated demotion by email');
+    RAISE EXCEPTION '886 E: a delegated admin demoted a subordinate through the email form';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'DEMOTE_ADMIN_NEEDS_OWNER' THEN
+      RAISE EXCEPTION '886 E: email-form demotion refused with %, expected DEMOTE_ADMIN_NEEDS_OWNER', SQLERRM;
+    END IF;
+  END;
+  IF NOT EXISTS (SELECT 1 FROM public.admin_management WHERE admin_id = ga AND is_active) THEN
+    RAISE EXCEPTION '886 E: the refused email-form demotion still removed the row';
+  END IF;
+
+  -- E4: and an admin-scope name on the same form is not a demotion either
+  PERFORM public.assign_admin_role((SELECT email FROM public.users WHERE id = ga),
+                                   'governorate_admin', '886 E no-op by email');
+  IF NOT EXISTS (SELECT 1 FROM public.admin_management WHERE admin_id = ga AND is_active) THEN
+    RAISE EXCEPTION '886 E: an admin-scope name by email was treated as a demotion';
+  END IF;
+
+  -- E5: the owner demotes the same target, and the row goes
+  PERFORM pg_temp.as_user(o);
+  PERFORM public.assign_admin_role(cta, 'customer', '886 E owner demotion');
+  IF EXISTS (SELECT 1 FROM public.admin_management WHERE admin_id = cta) THEN
+    RAISE EXCEPTION '886 E: the owner''s demotion did not remove the management row';
   END IF;
 END $$;
 

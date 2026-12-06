@@ -31,6 +31,13 @@
 --     both refused. This is where the ladder earns its keep.
 --   deactivate_admin also carries the suspension cap below: one admin per 24 hours
 --   without the owner, and above the village rung not even one.
+--   assign_admin_role, both forms, also refuses a DEMOTION from a non-owner. Taking
+--   an existing admin out of the admin role deletes the management row and clears the
+--   grants (553), and reactivate_admin cannot put the row back: only the owner can
+--   recreate it. The suspension cap does not see it either, because it counts
+--   ADMIN_DEACTIVATED. Without this rule a non-owner holding ADMIN_ROLE_ASSIGN has an
+--   uncapped and irreversible way to remove admin access, which is wider than the
+--   containment this file states and is not the delegation the owner asked for.
 --   All seven: the owner passes everywhere and a null actor is refused before
 --   anything is read. The actor must also hold what the action requires: for the
 --   five that is the action's own code, and for grant/revoke it is 610's rule - the
@@ -362,7 +369,12 @@ BEGIN
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
     'ADMIN_ROLE_ASSIGN');
-  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);
+  IF NOT public._is_owner_uid(auth.uid())
+     AND p_new_role NOT IN ('admin', 'owner')
+     AND EXISTS (SELECT 1 FROM public.admin_management m WHERE m.admin_id = p_admin_id) THEN
+    RAISE EXCEPTION 'DEMOTE_ADMIN_NEEDS_OWNER' USING ERRCODE = 'P0001';
+  END IF;$q$),
       ('public.change_admin_supervisor(uuid,uuid,text)', 'ADMIN_SUPERVISOR_ASSIGN', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -426,6 +438,10 @@ BEGIN
   IF position('_assert_suspend_needs_owner' in v_def) = 0 THEN
     RAISE EXCEPTION '886 postcheck: deactivate_admin lost the suspension cap';
   END IF;
+  IF position('DEMOTE_ADMIN_NEEDS_OWNER' in pg_get_functiondef('public.assign_admin_role(uuid,text,text)'::regprocedure)) = 0
+     OR position('DEMOTE_ADMIN_NEEDS_OWNER' in pg_get_functiondef('public.assign_admin_role(text,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '886 postcheck: a delegated caller can still demote an existing admin';
+  END IF;
 END
 $b0$;
 
@@ -459,6 +475,15 @@ BEGIN
       WHERE a.admin_id = v_target ORDER BY a.region_id LIMIT 1),
     'ADMIN_ROLE_ASSIGN');
   PERFORM public._assert_admin_regions_in_scope(auth.uid(), v_target);
+  -- 886: the same demotion rule as the uuid form, expressed on this form's role
+  -- vocabulary. A member role takes the target out of the admin role; an admin-scope
+  -- name ('center_admin' and the rest) maps to users.role = 'admin' in 385's body and
+  -- moves nothing, so it is not a demotion and stays available to a delegated caller.
+  IF NOT public._is_owner_uid(auth.uid())
+     AND p_role IN ('customer', 'driver', 'merchant', 'provider', 'delivery')
+     AND EXISTS (SELECT 1 FROM public.admin_management m WHERE m.admin_id = v_target) THEN
+    RAISE EXCEPTION 'DEMOTE_ADMIN_NEEDS_OWNER' USING ERRCODE = 'P0001';
+  END IF;
   -- The identifier is resolved once, above, and the write is bound to that id.
   -- Passing p_email through would let the legacy executor resolve it a second time:
   -- an email or phone changed between the two lookups would send an admin action to

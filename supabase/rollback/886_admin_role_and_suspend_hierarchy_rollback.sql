@@ -35,7 +35,12 @@ BEGIN
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
     'ADMIN_ROLE_ASSIGN');
-  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);
+  IF NOT public._is_owner_uid(auth.uid())
+     AND p_new_role NOT IN ('admin', 'owner')
+     AND EXISTS (SELECT 1 FROM public.admin_management m WHERE m.admin_id = p_admin_id) THEN
+    RAISE EXCEPTION 'DEMOTE_ADMIN_NEEDS_OWNER' USING ERRCODE = 'P0001';
+  END IF;$q$),
       ('public.change_admin_supervisor(uuid,uuid,text)', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -84,6 +89,7 @@ BEGIN
     IF position('_assert_may_appoint' in v_def) > 0
        OR position('_assert_admin_regions_in_scope' in v_def) > 0
        OR position('_assert_suspend_needs_owner' in v_def) > 0
+       OR position('DEMOTE_ADMIN_NEEDS_OWNER' in v_def) > 0
        OR position('forbidden: owner only' in v_def) = 0 THEN
       RAISE EXCEPTION 'r886 postcheck: % did not go back to the owner-only guard', r.sig;
     END IF;
@@ -115,7 +121,8 @@ END;
 $function$;$ddl$;
   v_def := pg_get_functiondef('public.assign_admin_role(text,text,text)'::regprocedure);
   IF position('forbidden: owner only' in v_def) = 0
-     OR position('_assert_may_appoint' in v_def) > 0 THEN
+     OR position('_assert_may_appoint' in v_def) > 0
+     OR position('DEMOTE_ADMIN_NEEDS_OWNER' in v_def) > 0 THEN
     RAISE EXCEPTION 'r886 postcheck: assign_admin_role(text,text,text) did not go back to the owner-only guard';
   END IF;
 END

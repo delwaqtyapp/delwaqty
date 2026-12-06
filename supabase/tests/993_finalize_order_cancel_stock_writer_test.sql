@@ -1,4 +1,5 @@
 -- 983: cancelling an order puts the stock back through the trigger, once, with the right kind.
+-- Numbered 993, not 983: 983 already belongs to another suite for migration 983, and a second suite for one migration takes the next free test number. This file covers migration 983.
 --
 -- Why this file exists: _finalize_order_cancel is one of the writers 983 only tells the KIND
 -- to. It does not insert a movement of its own and it does not claim the ledger row, so the

@@ -1,4 +1,5 @@
 -- 983: an admin stock edit is a count adjustment, once, and a new product opens a batch.
+-- Numbered 994, not 983: 983 already belongs to another suite for migration 983, and a second suite for one migration takes the next free test number. This file covers migration 983.
 --
 -- Why this file exists: admin_upsert_product writes products.stock_quantity and inserts no
 -- movement of its own, so the accounting trigger writes the row. 983 stamps the kind as

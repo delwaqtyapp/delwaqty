@@ -1,4 +1,5 @@
 -- 983: a staff walk-in sale writes one 'sale' movement and a replay writes none.
+-- Numbered 996, not 983: 983 already belongs to another suite for migration 983, and a second suite for one migration takes the next free test number. This file covers migration 983.
 --
 -- Why this file exists: staff_create_walk_in_sale updates the product and then inserts its
 -- own movement, which under the old trigger meant the trigger's guess landed first and the

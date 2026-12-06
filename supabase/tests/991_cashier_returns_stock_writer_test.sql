@@ -1,4 +1,5 @@
 -- 983: a return and its undo each write exactly one movement, with their own kind.
+-- Numbered 991, not 983: 983 already belongs to another suite for migration 983, and a second suite for one migration takes the next free test number. This file covers migration 983.
 --
 -- Why this file exists: cashier_return_sale and cashier_return_undo both insert their own
 -- movement AFTER they update the product. Under the old trigger, which decided ownership by

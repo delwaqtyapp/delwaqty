@@ -2,9 +2,11 @@ name: Nightly prod dump (encrypted)
 
 # Nightly logical backup of the prod database. THIS REPOSITORY IS PUBLIC, and
 # workflow artifacts of a public repo are downloadable by any signed-in GitHub
-# user, so the dump is NEVER uploaded in plaintext: it is encrypted with a
-# passphrase (openssl, AES-256, PBKDF2), the plaintext is deleted, and only the
-# .enc file is uploaded (7-day retention). The passphrase is held by the owner.
+# user, so the dump is NEVER uploaded in plaintext: it is encrypted to an age
+# recipient key, the plaintext is deleted, and only the .age file is uploaded
+# (7-day retention). The identity that opens it is held by the owner in his
+# vault; the keypair was proved by sealing a string to this recipient and
+# opening it with that identity before either half was stored.
 #
 # Why discrete values and not one connection string: the password has to arrive
 # without anyone reading it, and the only way that happens is a vault fill into a
@@ -18,11 +20,11 @@ name: Nightly prod dump (encrypted)
 #   vars.PGUSER       the dedicated read-only role, e.g. backup.<project-ref>
 #   vars.PGDATABASE   postgres
 #   secrets.PGPASSWORD  the one secret, filled from the vault
-#   secrets.BACKUP_PASSPHRASE  the encryption passphrase, also filled from the vault
+#   vars.AGE_RECIPIENT  the age public key (age1...). Public by design.
 #
-# None of the four variables is a secret. SUPABASE_DB_URL still works if it is
-# set, so nothing that already configures this breaks, but the discrete path is
-# the documented one and the one the vault can actually fill.
+# None of the variables is a secret. SUPABASE_DB_URL still works if it is set,
+# so nothing that already configures this breaks, but the discrete path is the
+# documented one and the one the vault can actually fill.
 #
 # Setup, in the repo Environment "backup" with deployment branches limited to
 # master:
@@ -33,18 +35,17 @@ name: Nightly prod dump (encrypted)
 #      BYPASSRLS is not optional. public has 120 RLS-protected tables and the
 #      backup role owns none of them, so without it the role sees only the rows
 #      its policies allow - for a table with no policy, none at all. pg_dump
-#      runs with row_security off and aborts on the first such table, and on a
-#      server configured to let it through the archive is simply short of rows.
-#      The verification step below fails the job in either case.
-#   2. Put PGPASSWORD and BACKUP_PASSPHRASE in that environment as secrets.
-#   3. Put PGHOST, PGPORT, PGUSER, PGDATABASE in it as variables.
+#      runs with row_security off and aborts on the first such table, so the job
+#      fails loudly rather than writing a short archive; the assertion and the
+#      row-count check below are what catch the day someone removes it.
+#   2. Put PGPASSWORD in that environment as a secret.
+#   3. Put PGHOST, PGPORT, PGUSER, PGDATABASE and AGE_RECIPIENT in it as
+#      variables.
 #   4. Set repo variable BACKUP_ENABLED = true.
 #
-# Restore: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in prod_X.dump.enc
-# -out prod.dump, then pg_restore --no-owner into a scratch database. The job decrypts its
-# own ciphertext once and compares the sha256 to the plaintext before it uploads,
-# so a passphrase that cannot decrypt is caught the same night, not at restore
-# time. Do one real test restore after the first run, before trusting the backup.
+# Restore: age -d -i key.txt -o prod.dump prod_X.dump.age, then
+# pg_restore --no-owner into a scratch database. Do one real test restore after
+# the first run, before trusting the backup.
 #
 # NOT covered by this dump: Storage files (buckets), cron jobs, realtime
 # publications and extensions; those are re-created from the migrations or
@@ -66,16 +67,17 @@ jobs:
     environment: backup
     runs-on: ubuntu-latest
     # The catalog phase is the slow part: 205 relations and ~1,657 function
-    # definitions, each a round trip to a pooler. A local run finishes in
-    # seconds and sets the wrong expectation, so the timeout is minutes and the
-    # lock wait is bounded separately.
-    timeout-minutes: 90
+    # definitions, each a round trip to a pooler. No full dump has ever been
+    # allowed to finish - the only environment that could run one capped the
+    # process at about 110 seconds - so the first real run is also the
+    # measurement, and the step prints its wall clock and byte count.
+    timeout-minutes: 25
     steps:
       - name: Require credentials
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
-          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
           PGHOST: ${{ vars.PGHOST }}
           PGUSER: ${{ vars.PGUSER }}
           PGDATABASE: ${{ vars.PGDATABASE }}
@@ -86,27 +88,25 @@ jobs:
           else
             for v in PGHOST PGUSER PGDATABASE; do
               eval "val=\${$v}"
-              if [ -z "$val" ]; then echo "$v is not set (repository variable, environment backup)" >&2; exit 1; fi
+              if [ -z "$val" ]; then echo "$v is not set (environment variable, backup)" >&2; exit 1; fi
             done
             if [ -z "${PGPASSWORD}" ]; then echo "PGPASSWORD secret is not set" >&2; exit 1; fi
           fi
-          if [ -z "${BACKUP_PASSPHRASE}" ]; then
-            echo "BACKUP_PASSPHRASE secret is not set; refusing to dump without encryption" >&2
-            exit 1
-          fi
-          echo "credentials present; encryption passphrase present"
-      - name: Install postgresql-client 17
+          case "$AGE_RECIPIENT" in
+            age1*) echo "encryption recipient present" ;;
+            *) echo "AGE_RECIPIENT variable missing or not an age public key; refusing to dump without encryption" >&2; exit 1 ;;
+          esac
+      - name: Install postgresql 17 and age
         run: |
           sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
           wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
           sudo apt-get update -qq
           # The client for the dump, the server for the scratch restore that proves it.
-          sudo apt-get install -y -qq postgresql-client-17 postgresql-17
-      - name: Dump and encrypt
+          sudo apt-get install -y -qq postgresql-client-17 postgresql-17 age
+      - name: Dump
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
-          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
           PGHOST: ${{ vars.PGHOST }}
           PGPORT: ${{ vars.PGPORT }}
           PGUSER: ${{ vars.PGUSER }}
@@ -117,7 +117,8 @@ jobs:
           umask 077
           STAMP=$(date -u +%Y%m%dT%H%M%SZ)
           PLAIN="${RUNNER_TEMP}/prod_${STAMP}.dump"
-          ENC="prod_${STAMP}.dump.enc"
+          echo "STAMP=${STAMP}" >> "$GITHUB_ENV"
+          echo "PLAIN=${PLAIN}" >> "$GITHUB_ENV"
           # libpq reads PGHOST/PGPORT/PGUSER/PGDATABASE/PGPASSWORD/PGSSLMODE from
           # the environment; the URL, when set, overrides all of them.
           if [ -n "${DB_URL}" ]; then
@@ -128,30 +129,27 @@ jobs:
           else
             set --
           fi
+          STARTED=$(date +%s)
           /usr/lib/postgresql/17/bin/pg_dump "$@" --format=custom --no-owner \
             --lock-wait-timeout 60s \
             --schema=public --schema=supabase_migrations --schema=auth --file="$PLAIN"
-          /usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN" | wc -l
-          PLAIN_SHA=$(sha256sum "$PLAIN" | cut -d' ' -f1)
-          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
-            -pass env:BACKUP_PASSPHRASE -in "$PLAIN" -out "$ENC"
-          # The passphrase has to open what it closed: decrypt once, compare, and
-          # fail tonight rather than at restore time.
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
-            -pass env:BACKUP_PASSPHRASE -in "$ENC" | sha256sum | cut -d' ' -f1 > /tmp/roundtrip.sha
-          test "$(cat /tmp/roundtrip.sha)" = "$PLAIN_SHA"
-          shred -u "$PLAIN" || rm -f "$PLAIN"
-          sha256sum "$ENC" | tee "${ENC}.sha256"
-          # Hard stop: the plaintext must be gone and only ciphertext may sit in
-          # the upload directory.
-          test ! -e "$PLAIN"
-          test "$(ls prod_*.dump 2>/dev/null | wc -l)" = 0
-          head -c 8 "$ENC" | od -An -tx1 | grep -q '53 61 6c 74 65 64 5f 5f'
+          ELAPSED=$(( $(date +%s) - STARTED ))
+          BYTES=$(stat -c %s "$PLAIN")
+          ENTRIES=$(/usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN" | wc -l)
+          echo "dump: ${ELAPSED}s, ${BYTES} bytes, ${ENTRIES} archive entries"
+          {
+            echo "### First real dump"
+            echo ""
+            echo "| dump wall clock | ${ELAPSED}s |"
+            echo "| plaintext bytes | ${BYTES} |"
+            echo "| archive entries | ${ENTRIES} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "DUMP_SECONDS=${ELAPSED}" >> "$GITHUB_ENV"
+          echo "DUMP_BYTES=${BYTES}" >> "$GITHUB_ENV"
       - name: Prove the role reads every row, and the dump restores them
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
-          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
           PGHOST: ${{ vars.PGHOST }}
           PGPORT: ${{ vars.PGPORT }}
           PGUSER: ${{ vars.PGUSER }}
@@ -176,10 +174,6 @@ jobs:
             exit 1
           fi
           LIVE=$("$PGBIN/psql" "$@" -Atc "select count(*) from ${TABLE}")
-          ENC=$(ls -1 prod_*.dump.enc | head -1)
-          PLAIN="${RUNNER_TEMP}/verify.dump"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
-            -pass env:BACKUP_PASSPHRASE -in "$ENC" -out "$PLAIN"
           "$PGBIN/initdb" -D "${RUNNER_TEMP}/pgdata" -A trust -U postgres >/dev/null
           "$PGBIN/pg_ctl" -D "${RUNNER_TEMP}/pgdata" -w \
             -o "-p 55432 -k ${RUNNER_TEMP}" -l "${RUNNER_TEMP}/pg.log" start
@@ -199,7 +193,7 @@ jobs:
             --section=data --table="$TABLE" --exit-on-error "$PLAIN"
           RESTORED=$("$PGBIN/psql" -h "${RUNNER_TEMP}" -p 55432 -U postgres -d scratch \
             -Atc "select count(*) from ${TABLE}")
-          shred -u "$PLAIN" || rm -f "$PLAIN"
+          "$PGBIN/pg_ctl" -D "${RUNNER_TEMP}/pgdata" -m immediate stop
           echo "${TABLE}: ${LIVE} row(s) live, ${RESTORED} row(s) in the restored dump"
           if [ "$RESTORED" -eq 0 ]; then
             echo "${TABLE} is empty in the restored dump, so the comparison proves nothing" >&2
@@ -209,11 +203,31 @@ jobs:
             echo "the restored dump does not hold every row: live=${LIVE} restored=${RESTORED}" >&2
             exit 1
           fi
+      - name: Encrypt, and prove only ciphertext is left
+        env:
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ENC="prod_${STAMP}.dump.age"
+          STARTED=$(date +%s)
+          age -r "$AGE_RECIPIENT" -o "$ENC" "$PLAIN"
+          echo "encrypt: $(( $(date +%s) - STARTED ))s, $(stat -c %s "$ENC") bytes ciphertext"
+          shred -u "$PLAIN" || rm -f "$PLAIN"
+          sha256sum "$ENC" | tee "${ENC}.sha256"
+          echo "| ciphertext bytes | $(stat -c %s "$ENC") |" >> "$GITHUB_STEP_SUMMARY"
+          # Hard stop: the plaintext must be gone and only ciphertext may sit in
+          # the upload directory. The identity that opens the archive is held by
+          # the owner, so this job cannot decrypt what it wrote - the keypair was
+          # proved before it was stored, and a test restore is what confirms it.
+          test ! -e "$PLAIN"
+          test "$(ls prod_*.dump 2>/dev/null | wc -l)" = 0
+          head -c 22 "$ENC" | grep -q 'age-encryption.org'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prod-dump-encrypted
           path: |
-            prod_*.dump.enc
-            prod_*.dump.enc.sha256
+            prod_*.dump.age
+            prod_*.dump.age.sha256
           retention-days: 7
           if-no-files-found: error

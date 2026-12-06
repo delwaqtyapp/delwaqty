@@ -1,4 +1,8 @@
--- Run after migrations 448, 449 and 667. Fixtures rolled back.
+-- Run after migrations 448, 449, 667 and 906. Fixtures rolled back.
+-- 906 is in that list because it is the migration that takes REFERENCES and TRIGGER
+-- out of the applier's default ACL in public, which assertion A reads. A standalone run
+-- that stops before 906 sees those two privileges in the default and stops on the
+-- assertion rather than on a real regression.
 -- Verifies:
 --   A. the postgres/public default ACL is the hardened set: tables ->
 --      authenticated SELECT and MAINTAIN (906 removed REFERENCES and TRIGGER

@@ -63,6 +63,29 @@
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
+-- ─── replay guard ──────────────────────────────────────────────────────────
+-- This file's records are what the rollback restores from. Running it a second
+-- time would overwrite them with a snapshot of the already-hardened state, and
+-- the rollback would then have nothing to restore and would refuse - a recovery
+-- record destroyed by a harmless-looking re-run. So a replay stops here.
+DO $guard$
+DECLARE
+  v_rows int;
+BEGIN
+  IF to_regclass('public._906_revoked') IS NULL THEN
+    RETURN;
+  END IF;
+  -- Dynamic, because a plain reference to the table in this block would be parsed
+  -- even on the first run, when the table does not exist yet.
+  EXECUTE 'SELECT count(*) FROM public._906_revoked' INTO v_rows;
+  IF v_rows > 0 THEN
+    RAISE EXCEPTION '906: this migration has already been applied here - its record of what it '
+      'changed is present. Refusing to replay, because a replay would overwrite the record the '
+      'rollback restores from. Drop public._906_* deliberately if you mean to run it again.';
+  END IF;
+END
+$guard$;
+
 -- ─── precheck: nothing has drifted, so any pin that moves below is ours ────
 DO $pre$
 DECLARE
@@ -120,12 +143,20 @@ DROP TABLE IF EXISTS public._906_revoked;
 DROP TABLE IF EXISTS public._906_pin_before;
 DROP TABLE IF EXISTS public._906_default_before;
 DROP TABLE IF EXISTS public._906_surface_before;
+DROP TABLE IF EXISTS public._906_applier;
 
 CREATE TABLE public._906_revoked (
-  schema_name text NOT NULL,
-  relname     text NOT NULL,
-  grantee     text NOT NULL,
-  PRIMARY KEY (schema_name, relname, grantee)
+  schema_name text  NOT NULL,
+  relname     text  NOT NULL,
+  grantee     text  NOT NULL,
+  -- The privilege, not just the pair: a role can hold REFERENCES without TRIGGER,
+  -- and a rollback that granted both would commit a grant this migration never
+  -- removed (591 took TRIGGER from authenticated on driver_earnings, for one).
+  privilege   text  NOT NULL,
+  -- The relation as it was. A rollback that finds a different relation under the
+  -- same name is looking at a replacement and must not hand it the old grants.
+  rel_oid     oid   NOT NULL,
+  PRIMARY KEY (schema_name, relname, grantee, privilege)
 );
 
 CREATE TABLE public._906_pin_before (
@@ -147,8 +178,8 @@ CREATE TABLE public._906_surface_before (
   surface    text[] NOT NULL
 );
 
-INSERT INTO public._906_revoked (schema_name, relname, grantee)
-SELECT n.nspname, c.relname, g.rolname
+INSERT INTO public._906_revoked (schema_name, relname, grantee, privilege, rel_oid)
+SELECT n.nspname, c.relname, g.rolname, p.privilege_type, c.oid
   FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
   CROSS JOIN LATERAL aclexplode(c.relacl) p
@@ -158,7 +189,13 @@ SELECT n.nspname, c.relname, g.rolname
    AND pg_has_role(c.relowner, 'MEMBER')
    AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
    AND g.rolname IN ('anon', 'authenticated')
- GROUP BY 1, 2, 3;
+ GROUP BY 1, 2, 3, 4, 5;
+
+CREATE TABLE public._906_applier (
+  role_name text PRIMARY KEY
+);
+
+INSERT INTO public._906_applier (role_name) VALUES (current_user);
 
 INSERT INTO public._906_pin_before (table_name, pin, pinned_at)
 SELECT table_name, pin, pinned_at FROM public.cashier_policy_pins;
@@ -175,14 +212,41 @@ SELECT g.rolname, array_agg(DISTINCT p.privilege_type ORDER BY p.privilege_type)
    AND g.rolname IN ('anon', 'authenticated')
  GROUP BY 1;
 
+-- RLS as well as the revokes: "nobody can reach it" should not rest on a single
+-- GRANT statement being right in every environment, and the repo's own public-table
+-- policy check requires it of every table in public.
+ALTER TABLE public._906_revoked        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public._906_pin_before     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public._906_default_before ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public._906_surface_before ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public._906_applier        ENABLE ROW LEVEL SECURITY;
+
 REVOKE ALL ON public._906_revoked FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON public._906_pin_before FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON public._906_default_before FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON public._906_surface_before FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON public._906_applier FROM PUBLIC, anon, authenticated, service_role;
 
 INSERT INTO public._906_surface_before (table_name, surface)
 SELECT p.table_name, pg_temp._906_surface(to_regclass(format('public.%I', p.table_name)), true)
   FROM public.cashier_policy_pins p;
+
+-- The drift assertion again, now that the expected surfaces are captured. Under
+-- READ COMMITTED a change that commits between the first assertion and this
+-- capture would otherwise be captured as expected, and the re-pin would adopt it.
+-- A change before the capture stops the migration here; a change after it fails
+-- the surface comparison in step 3.
+DO $pre2$
+DECLARE
+  v_drift text;
+BEGIN
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
+    FROM public.cashier_policy_pin_drift() AS d;
+  ASSERT v_drift IS NULL,
+    '906: a cashier policy pin drifted between the first check and the surface capture ('
+    || v_drift || '); the captured surface would have adopted that change';
+END
+$pre2$;
 
 -- ─── 1. the relations a migration can reach ────────────────────────────────
 -- public (owned by the applier) and supabase_functions (owned by
@@ -329,6 +393,7 @@ DECLARE
   v_def    int;
   v_moved  text[];
   v_should text[];
+  v_extra  text[];
 BEGIN
   -- nothing a migration can reach still carries the two privileges
   SELECT string_agg(n.nspname || '.' || c.relname, ', ' ORDER BY n.nspname, c.relname)
@@ -362,6 +427,24 @@ BEGIN
   v_want := ARRAY['net._http_response', 'net.http_request_queue',
                   'public.geography_columns', 'public.geometry_columns',
                   'public.spatial_ref_sys'];
+
+  -- pgTAP creates two relations in public, and this database has it installed
+  -- whenever the pgTAP suite runs. If their owner is not a role this migration can
+  -- act as, they are measured residue like the five above and have to be in the
+  -- expected set; if they are applier-owned the revoke above closed them and they
+  -- never appear. Matched by extension membership, never by name, so a relation
+  -- that merely shares one of those names is still a failure.
+  SELECT array_agg(DISTINCT n.nspname || '.' || c.relname)
+    INTO v_extra
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_depend d ON d.objid = c.oid AND d.deptype = 'e'
+    JOIN pg_extension e ON e.oid = d.refobjid
+   WHERE e.extname = 'pgtap' AND n.nspname = 'public';
+  IF v_extra IS NOT NULL THEN
+    SELECT array_agg(DISTINCT x ORDER BY x) INTO v_want FROM unnest(v_want || v_extra) AS x;
+  END IF;
+
   ASSERT v_res IS NOT DISTINCT FROM v_want,
     '906: the measured residue changed: expected ' || v_want::text || ', found ' || coalesce(v_res::text, '{}');
 

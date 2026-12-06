@@ -1,63 +1,126 @@
 -- Rollback for migration 906: put back exactly what 906 recorded, and nothing else.
 --
--- 906 wrote three small tables before it changed anything:
---   _906_revoked        the (schema, relation, grantee) pairs it revoked
---   _906_pin_before     the pin rows as they stood before the re-pin
---   _906_default_before the applier's default ACL rows in public it dropped
+-- 906 wrote five small tables before it changed anything:
+--   _906_revoked         the (schema, relation, grantee, privilege) rows it revoked,
+--                        with each relation's oid as it was
+--   _906_pin_before      the pin rows as they stood before the re-pin
+--   _906_default_before  the applier's default ACL rows in public it dropped
+--   _906_surface_before  the access surface each pinned table had to read like
+--   _906_applier         the role that applied 906
 --
--- The rollback restores those rows and only those rows. It does not re-grant
--- every relation that looks like it should have the privilege, and it does not
--- recompute pins from whatever the database currently says: either of those
--- would restore more than 906 removed, and the second would write a drifted
--- table as the baseline. The pin restore is a copy of the dump, then an
--- assertion that every row matches it.
+-- The rollback restores those rows and only those rows. It does not re-grant every
+-- relation that looks like it should have the privilege, it grants only the
+-- privilege recorded for each pair - a role can hold REFERENCES without TRIGGER,
+-- and 591 took TRIGGER from authenticated on driver_earnings, so granting both
+-- would commit a grant 906 never removed - and it does not recompute pins from
+-- whatever the database currently says.
+--
+-- Three refusals before it changes anything, because each means the state being
+-- reversed is no longer the state 906 created:
+--   * a pin had already drifted;
+--   * this session is not the role that applied 906, so ALTER DEFAULT PRIVILEGES
+--     would restore the wrong role's defaults and leave the applier's revoked;
+--   * a relation 906 recorded is now a different relation under the same name, so
+--     it must not be handed the old grants.
+--
+-- The proof is a before/after dump of the ACL on every recorded relation: what the
+-- rollback added must equal the recorded rows, and nothing may have been removed.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
 DO $pre$
 DECLARE
-  v_drift text;
+  v_drift    text;
+  v_applier  text;
+  v_replaced text;
 BEGIN
-  IF to_regclass('public._906_pin_before') IS NULL THEN
-    RAISE EXCEPTION '906 rollback: _906_pin_before is missing, so there is no recorded state to restore';
+  IF to_regclass('public._906_revoked') IS NULL
+     OR to_regclass('public._906_pin_before') IS NULL
+     OR to_regclass('public._906_applier') IS NULL THEN
+    RAISE EXCEPTION '906 rollback: the 906 records are missing, so there is no recorded state to restore';
   END IF;
+
   -- the function returns SETOF text: alias it before aggregating
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
   ASSERT v_drift IS NULL,
     '906 rollback: a cashier policy pin had already drifted before this rollback (' || v_drift
     || '); restoring the recorded pins would hide that change';
+
+  SELECT role_name INTO v_applier FROM public._906_applier;
+  IF v_applier IS NULL THEN
+    RAISE EXCEPTION '906 rollback: _906_applier is empty, so the role whose default ACL 906 dropped is unknown';
+  END IF;
+  IF current_user::text <> v_applier THEN
+    RAISE EXCEPTION '906 rollback: this session runs as %, and 906 was applied by %. ALTER DEFAULT '
+      'PRIVILEGES would restore the wrong role''s defaults and leave %''s revoked. Run the rollback '
+      'as % or not at all.', current_user, v_applier, v_applier, v_applier;
+  END IF;
+
+  SELECT string_agg(DISTINCT r.schema_name || '.' || r.relname, ', ')
+    INTO v_replaced
+    FROM public._906_revoked r
+   WHERE to_regclass(format('%I.%I', r.schema_name, r.relname)) IS DISTINCT FROM r.rel_oid;
+  ASSERT v_replaced IS NULL,
+    '906 rollback: these relations are no longer the ones 906 acted on, so they must not be given its '
+    'grants: ' || coalesce(v_replaced, '');
 END
 $pre$;
 
--- ─── 1. the grants 906 removed, to the grantees that actually held them ────
+-- ─── the before dump: the ACL of every recorded relation as found ──────────
+DROP TABLE IF EXISTS pg_temp._906_acl_before;
+CREATE TABLE pg_temp._906_acl_before AS
+SELECT format('%I.%I', r.schema_name, r.relname) AS rel,
+       g.rolname AS grantee,
+       p.privilege_type AS privilege
+  FROM public._906_revoked r
+  JOIN pg_class c ON c.oid = to_regclass(format('%I.%I', r.schema_name, r.relname))
+  CROSS JOIN LATERAL aclexplode(c.relacl) p
+  JOIN pg_roles g ON g.oid = p.grantee;
+
+-- ─── 1. the privileges 906 removed, one recorded privilege at a time ───────
 DO $grant$
 DECLARE
   r       record;
   v_count int := 0;
 BEGIN
-  FOR r IN SELECT schema_name, relname, grantee FROM public._906_revoked ORDER BY 1, 2, 3 LOOP
-    EXECUTE format('GRANT REFERENCES, TRIGGER ON TABLE %I.%I TO %I',
-                   r.schema_name, r.relname, r.grantee);
+  FOR r IN SELECT schema_name, relname, grantee, privilege
+             FROM public._906_revoked ORDER BY 1, 2, 3, 4
+  LOOP
+    EXECUTE format('GRANT %s ON TABLE %I.%I TO %I',
+                   r.privilege, r.schema_name, r.relname, r.grantee);
     v_count := v_count + 1;
   END LOOP;
-  RAISE NOTICE '906 rollback: re-granted % recorded (relation, grantee) pairs', v_count;
+  RAISE NOTICE '906 rollback: re-granted % recorded (relation, grantee, privilege) rows', v_count;
   ASSERT v_count > 0, '906 rollback: _906_revoked is empty, nothing was recorded to restore';
 END
 $grant$;
 
--- ─── 2. the default ACL rows 906 dropped, as recorded ─────────────────────
+-- ─── the after dump ────────────────────────────────────────────────────────
+DROP TABLE IF EXISTS pg_temp._906_acl_after;
+CREATE TABLE pg_temp._906_acl_after AS
+SELECT format('%I.%I', r.schema_name, r.relname) AS rel,
+       g.rolname AS grantee,
+       p.privilege_type AS privilege
+  FROM public._906_revoked r
+  JOIN pg_class c ON c.oid = to_regclass(format('%I.%I', r.schema_name, r.relname))
+  CROSS JOIN LATERAL aclexplode(c.relacl) p
+  JOIN pg_roles g ON g.oid = p.grantee;
+
+-- ─── 2. the default ACL rows 906 dropped, for the role that applied it ─────
 DO $defaults$
 DECLARE
-  r       record;
-  v_count int := 0;
+  r         record;
+  v_applier text;
+  v_count   int := 0;
 BEGIN
+  SELECT role_name INTO v_applier FROM public._906_applier;
   FOR r IN SELECT grantee, privileges FROM public._906_default_before ORDER BY grantee LOOP
     EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT %s ON TABLES TO %I',
-                   current_user, array_to_string(r.privileges, ', '), r.grantee);
+                   v_applier, array_to_string(r.privileges, ', '), r.grantee);
     v_count := v_count + 1;
   END LOOP;
-  RAISE NOTICE '906 rollback: restored % default ACL rows in public', v_count;
+  RAISE NOTICE '906 rollback: restored % default ACL rows in public for %', v_count, v_applier;
 END
 $defaults$;
 
@@ -87,17 +150,44 @@ $pin$;
 -- ─── 4. postcheck, then drop the bookkeeping ──────────────────────────────
 DO $chk$
 DECLARE
-  v_missing text;
-  v_drift   text;
+  v_missing  text;
+  v_added    text[];
+  v_removed  text[];
+  v_recorded text[];
+  v_drift    text;
 BEGIN
-  -- every recorded pair holds both privileges again
-  SELECT string_agg(r.schema_name || '.' || r.relname || ':' || r.grantee, ', ' ORDER BY 1)
+  -- every recorded privilege is held again
+  SELECT string_agg(r.schema_name || '.' || r.relname || ':' || r.grantee || ':' || r.privilege,
+                    ', ' ORDER BY 1)
     INTO v_missing
     FROM public._906_revoked r
-   WHERE NOT (has_table_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname), 'REFERENCES')
-              AND has_table_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname), 'TRIGGER'));
+   WHERE NOT has_table_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname), r.privilege);
   ASSERT v_missing IS NULL,
-    '906 rollback: these recorded pairs did not get both privileges back: ' || coalesce(v_missing, '');
+    '906 rollback: these recorded privileges did not come back: ' || coalesce(v_missing, '');
+
+  -- the before/after dump, both directions: what the rollback added must be
+  -- exactly the recorded rows, and it must have removed nothing.
+  SELECT array_agg(x ORDER BY x) INTO v_added FROM (
+    SELECT rel || ':' || grantee || ':' || privilege AS x FROM pg_temp._906_acl_after
+    EXCEPT
+    SELECT rel || ':' || grantee || ':' || privilege FROM pg_temp._906_acl_before) s;
+
+  SELECT array_agg(x ORDER BY x) INTO v_recorded FROM (
+    SELECT format('%I.%I', schema_name, relname) || ':' || grantee || ':' || privilege AS x
+      FROM public._906_revoked) s;
+
+  ASSERT v_added IS NOT DISTINCT FROM v_recorded,
+    '906 rollback: the privileges this rollback added are not exactly the recorded rows; added: '
+    || coalesce(array_to_string(v_added, ', '), '(none)')
+    || '; recorded: ' || coalesce(array_to_string(v_recorded, ', '), '(none)');
+
+  SELECT array_agg(x ORDER BY x) INTO v_removed FROM (
+    SELECT rel || ':' || grantee || ':' || privilege AS x FROM pg_temp._906_acl_before
+    EXCEPT
+    SELECT rel || ':' || grantee || ':' || privilege FROM pg_temp._906_acl_after) s;
+  ASSERT v_removed IS NULL,
+    '906 rollback: the rollback removed privileges it did not record: '
+    || coalesce(array_to_string(v_removed, ', '), '');
 
   -- the function returns SETOF text: alias it before aggregating
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
@@ -111,3 +201,4 @@ DROP TABLE public._906_revoked;
 DROP TABLE public._906_pin_before;
 DROP TABLE public._906_default_before;
 DROP TABLE public._906_surface_before;
+DROP TABLE public._906_applier;

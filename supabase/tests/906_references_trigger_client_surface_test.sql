@@ -34,6 +34,7 @@ DECLARE
   v_def    text;
   v_defapp int;
   v_new    text;
+  v_extra  text[];
 BEGIN
   -- ─── A. nothing reachable still carries the two privileges ──────────────
   SELECT string_agg(n.nspname || '.' || c.relname, ', ' ORDER BY n.nspname, c.relname)
@@ -65,6 +66,23 @@ BEGIN
   v_want := ARRAY['net._http_response', 'net.http_request_queue',
                   'public.geography_columns', 'public.geometry_columns',
                   'public.spatial_ref_sys'];
+
+  -- pgTAP is installed in this database - it is installed before every SQL test
+  -- runs - and it creates two relations in public. If their owner is a role 906
+  -- cannot act as, they are measured residue and belong in the expected set; if
+  -- they are applier-owned, 906 closed them and they never appear here. Matched by
+  -- extension membership, never by name: a relation that merely shares one of
+  -- those names is still a failure.
+  SELECT array_agg(DISTINCT n.nspname || '.' || c.relname)
+    INTO v_extra
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_depend d ON d.objid = c.oid AND d.deptype = 'e'
+    JOIN pg_extension e ON e.oid = d.refobjid
+   WHERE e.extname = 'pgtap' AND n.nspname = 'public';
+  IF v_extra IS NOT NULL THEN
+    SELECT array_agg(DISTINCT x ORDER BY x) INTO v_want FROM unnest(v_want || v_extra) AS x;
+  END IF;
   ASSERT v_res IS NOT DISTINCT FROM v_want,
     '906: the measured residue changed: expected ' || v_want::text || ', found ' || coalesce(v_res::text, '{}');
 
@@ -121,14 +139,13 @@ BEGIN
 
   -- ─── D. the future: a new table in public inherits nothing ──────────────
   CREATE TABLE public.zz906_new_table(id int);
-  SELECT string_agg(g.rolname || ':' || p.privilege_type, ', ' ORDER BY g.rolname, p.privilege_type)
+  -- Effective privileges, not the grant rows: a default ACL for PUBLIC would be
+  -- inherited by both client roles without appearing as a grant to either.
+  SELECT string_agg(r || ':' || p, ', ' ORDER BY r, p)
     INTO v_new
-    FROM pg_class c
-    CROSS JOIN LATERAL aclexplode(c.relacl) p
-    JOIN pg_roles g ON g.oid = p.grantee
-   WHERE c.oid = 'public.zz906_new_table'::regclass
-     AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
-     AND g.rolname IN ('anon', 'authenticated');
+    FROM unnest(ARRAY['anon', 'authenticated']) AS r,
+         unnest(ARRAY['REFERENCES', 'TRIGGER']) AS p
+   WHERE has_table_privilege(r, 'public.zz906_new_table', p);
   DROP TABLE public.zz906_new_table;
   ASSERT v_new IS NULL,
     '906: a brand new table in public still inherits REFERENCES/TRIGGER: ' || coalesce(v_new, '');
@@ -176,8 +193,34 @@ BEGIN
   ASSERT to_regclass('public._906_revoked') IS NOT NULL
      AND to_regclass('public._906_pin_before') IS NOT NULL
      AND to_regclass('public._906_default_before') IS NOT NULL
-     AND to_regclass('public._906_surface_before') IS NOT NULL,
+     AND to_regclass('public._906_surface_before') IS NOT NULL
+     AND to_regclass('public._906_applier') IS NOT NULL,
     '906: the record tables are missing; the rollback has nothing to restore from';
+
+  -- Every record table carries RLS as well as the revokes. The revokes alone would
+  -- be enough today; this is the assertion that keeps it true if one GRANT line
+  -- ever changes, and the repo's public-table policy requires it of every table.
+  SELECT string_agg(c.relname, ', ' ORDER BY c.relname) INTO v_bad
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public' AND c.relname LIKE '\_906\_%' AND NOT c.relrowsecurity;
+  ASSERT v_bad IS NULL,
+    '906: these record tables do not have RLS enabled: ' || coalesce(v_bad, '');
+
+  -- The record names the privilege, not just the pair: a role can hold REFERENCES
+  -- without TRIGGER, and the rollback grants only what is recorded here.
+  ASSERT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = '_906_revoked'
+                    AND column_name = 'privilege')
+     AND EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = '_906_revoked'
+                    AND column_name = 'rel_oid'),
+    '906: _906_revoked lost its privilege or rel_oid column, so the rollback cannot restore exactly';
+
+  -- The applier is recorded, so the rollback restores that role's default ACL and
+  -- refuses to run as anybody else.
+  ASSERT (SELECT count(*) FROM public._906_applier) = 1,
+    '906: _906_applier does not hold exactly one row';
 
   -- The surface proof is only as good as its coverage: every pinned table must
   -- have a recorded surface, or the re-pin would have had nothing to compare

@@ -2,6 +2,9 @@
 -- Environment-aware: 424b replaces bodies only on prod-state md5s, so the
 -- working-hours / pos sections branch on the LIVE md5 (staging
 -- keeps its newer 398/400 bodies; prod gets the 424b targets).
+-- Every body pin in this file is md5(prosrc) between the dollar tags, named
+-- with the migration that defines the body it hashes, so a reader can
+-- recompute it from the tree. A pin nobody can recompute is not evidence.
 BEGIN;
 DO $$
 DECLARE
@@ -75,10 +78,18 @@ BEGIN
   ASSERT (v_r->>'ok')::boolean OR (v_r->>'success')::boolean, '424: completed wallet ride not rateable: '||v_r::text;
 
   -- ── provider_set_working_hours ──────────────────────────────────
-  v_md5 := (SELECT md5(pg_get_functiondef(p.oid)) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+  -- Pin convention: md5(prosrc), the body between the dollar tags as Postgres
+  -- stores it - the convention 958's guard uses. It is recomputable from the
+  -- tree by anyone; md5(pg_get_functiondef()) is not, because Postgres rebuilds
+  -- that text and no file holds it.
+  --   3aea8994... = 398_working_hours_overnight.sql:67, the chain's body. 424b's
+  --                 guard sees a staging pre-state on a chain-built database and
+  --                 skips its backport, so this is what CI runs against.
+  --   3e9d0ad3... = 424b_prod_backports.sql:413, the prod body (no overnight window).
+  v_md5 := (SELECT md5(p.prosrc) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
             WHERE n.nspname='public' AND p.proname='provider_set_working_hours');
-  ASSERT v_md5 IN ('23fb4da4e061c3b88aa483e234825932','7c2f6d1b25ca39384e35120df2aa0210'),
-    '424: working_hours body at unexpected md5 '||v_md5;
+  ASSERT v_md5 IN ('3aea8994f7ef078cedc11b68967085e9','3e9d0ad3f17e1ffd97b2b3171229e96a'),
+    '424: working_hours body at unexpected md5(prosrc) '||v_md5;
   PERFORM set_config('request.jwt.claim.sub', mu::text, true);
   v_blocked := false;
   BEGIN
@@ -86,7 +97,12 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
   ASSERT v_blocked, '424: 24:30 opening time accepted';
   v_r := public.provider_set_working_hours('[{"day":1,"open":"09:00","close":"23:00"}]'::jsonb);
-  IF v_md5 = '23fb4da4e061c3b88aa483e234825932' THEN
+  -- NOTE: the two branches below assert OPPOSITE behaviour for the same input
+  -- (day 2, 18:00-02:00): accepted under 398's overnight semantics, rejected under
+  -- prod's close-after-open rule. On a chain-built database only the first branch
+  -- can run, so CI proves one of the two and the other is unexercised. Which rule
+  -- is correct is the owner's decision; it is not settled by a test edit.
+  IF v_md5 = '3aea8994f7ef078cedc11b68967085e9' THEN
     -- staging 398 semantics: overnight window (close < open) is valid
     v_r := public.provider_set_working_hours('[{"day":2,"open":"18:00","close":"02:00"}]'::jsonb);
     PERFORM set_config('role','none',true);
@@ -104,14 +120,18 @@ BEGIN
   END IF;
 
   -- ── pos_create_sale: merchant-scoped replay + per-merchant index ─
-  v_md5 := (SELECT md5(pg_get_functiondef(p.oid)) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+  -- Pin convention: md5(prosrc), as above.
+  --    ffef6bf2... = 945_pos_sale_idempotent_race_lock.sql:89, the chain's last body
+  --    ad23d49a... = 424b_prod_backports.sql:592, the prod backport target
+  -- 945 is the last definition of pos_create_sale on master. 691, 692, 693 and 945
+  -- all re-created it after the newest body the old five-value list could match
+  -- (596), so that list could not match a chain-built database by construction.
+  -- The five pg_get_functiondef values were dropped rather than translated: they
+  -- were not recomputable from the tree, which is why they went stale unnoticed.
+  v_md5 := (SELECT md5(p.prosrc) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
             WHERE n.nspname='public' AND p.proname='pos_create_sale');
-  -- pre-589 values kept for history; post-589 (owner-only replace) are the CI/prod pair;
-  -- a2835534... is the 596 fail-loud body (security-pinned, same in CI and prod).
-  ASSERT v_md5 IN ('ca32bc89277d6777be2ac66f0c3a8683','0004abb4841688095ae1a2ae58ebb488',
-                   '3a6565de07253f945fcbc73f91f6225c','ef12af6f0503b10d4496b2f0da8de8c3',
-                   'a2835534ddb6b1d20eb660a010defadb'),
-    '424: pos body at unexpected md5 '||v_md5;
+  ASSERT v_md5 IN ('ffef6bf2063d073e09680c9252699930','ad23d49aa55b653ca98ee9b8a0a17c2b'),
+    '424: pos body at unexpected md5(prosrc) '||v_md5;
   -- per-merchant index proof: the SAME key under TWO merchants must both
   -- insert (the dropped global constraint would 23505 the second)
   PERFORM set_config('role','none',true);

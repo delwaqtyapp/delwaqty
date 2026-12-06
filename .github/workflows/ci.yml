@@ -3,7 +3,12 @@ on:
   push:
     branches: [master, 'release/**']
   pull_request:
-    branches: [master]
+    # Any base branch, not just master. A pull request into a stacked branch
+    # matched nothing here, so a stack could land with no CI on it at all and
+    # master's push run was the only gate - after the merge, which is not a
+    # gate. This repository is public, so the full matrix on a stacked PR costs
+    # runner time and no money. If the repository is ever made private, Actions
+    # minutes become a bill and this decision has to be revisited.
   # The four APK builds are the heaviest thing in this workflow and a pull
   # request does not need a shippable binary - tests and analyze are what a
   # PR has to prove. They run on master, on release branches, and on demand:
@@ -143,6 +148,12 @@ jobs:
         run: python3 -m unittest discover -s tool -p test_publish_development.py
       - name: Prune safety tests
         run: python3 -m unittest discover -s tool -p test_prune_development.py
+      - name: Mark the start of the test run
+        # The upload below must carry only what this run wrote. A marker taken
+        # here - after checkout, pub get and codegen, before any test runs -
+        # lets the failure step tell a file this run produced from one that was
+        # already sitting under a path that happens to match.
+        run: touch "$RUNNER_TEMP/golden-run-start"
       - name: Run tests with coverage
         run: flutter test --coverage
       - name: Upload coverage
@@ -150,6 +161,119 @@ jobs:
         with:
           name: coverage-report
           path: coverage/lcov.info
+      - name: Collect the golden failures
+        # A golden failure destroys its own evidence: the masterImage, testImage
+        # and maskedDiff are written under a failures/ directory and die with the
+        # runner, so a 30-44% diff across eight glass dialogs is a number nobody
+        # can look at.
+        #
+        # Two rules hold here. Rendered literally, never as Markdown: a path in
+        # this repo can be influenced by a contributor, and a summary a reviewer
+        # reads and trusts must not carry links or formatting they chose - so
+        # every path, directory included, is printed inside a fenced text block
+        # with backticks mapped to quotes. And selected by what this run wrote,
+        # not by where a file happens to live: the marker above decides that, so
+        # a checked-in or unrelated file under a matching path is not swept in.
+        #
+        # Everything staged is also what the summary lists, so the artifact and
+        # the summary cannot disagree.
+        if: failure()
+        run: |
+          if [ -z "$RUNNER_TEMP" ]; then
+            echo "RUNNER_TEMP is not set; there is nowhere to stage the failure images." >&2
+            exit 1
+          fi
+          marker="$RUNNER_TEMP/golden-run-start"
+          stage="$RUNNER_TEMP/golden-failures"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          {
+            echo "## Golden failures"
+            echo
+            if [ ! -f "$marker" ]; then
+              echo "The run marker is missing, so this run cannot say which files it wrote. Nothing listed, nothing staged."
+              exit 1
+            fi
+            dirs="$RUNNER_TEMP/failure-dirs"
+            if ! find test -type d -name failures -print0 > "$dirs" 2>/dev/null; then
+              echo "The search for failures/ directories failed. Nothing listed, nothing staged."
+              exit 1
+            fi
+            copied=0
+            skipped=0
+            renamed=0
+            renames="$RUNNER_TEMP/golden-renames"
+            : > "$renames"
+            while IFS= read -r -d '' d; do
+              files="$RUNNER_TEMP/failure-files"
+              if ! find "$d" -type f -newer "$marker" -print0 > "$files" 2>/dev/null; then
+                skipped=$((skipped + 1))
+                continue
+              fi
+              while IFS= read -r -d '' f; do
+                # upload-artifact rejects a file path containing any of
+                # : " < > | * ? or a control character, and it fails the whole
+                # upload rather than that one file - so a single golden whose
+                # test name contains a colon would take every failure image with
+                # it, and the step would look broken instead of the name being
+                # wrong. Stage a safe name, and say what was renamed.
+                safe="$(printf '%s' "$f" | tr ':"<>|*?' '________' | tr -d '\r\n')"
+                dest="$stage/$safe"
+                n=1
+                while [ -e "$dest" ]; do
+                  n=$((n + 1))
+                  dest="$stage/$safe~$n"
+                done
+                if install -D -m 0644 "$f" "$dest"; then
+                  copied=$((copied + 1))
+                  if [ "$dest" != "$stage/$f" ]; then
+                    renamed=$((renamed + 1))
+                    printf '%s -> %s\n' "$f" "${dest#"$stage"/}" >> "$renames"
+                  fi
+                else
+                  skipped=$((skipped + 1))
+                fi
+              done < "$files"
+            done < "$dirs"
+            if [ "$copied" -eq 0 ]; then
+              echo "No file under test/**/failures was written by this run, so the failure was not a golden or the golden wrote nothing."
+            else
+              echo "Files this run wrote under failures/ ($copied):"
+              echo
+              echo '```text'
+              ( cd "$stage" && find . -type f -print0 | sort -z ) | tr '\0' '\n' | sed 's|^\./||' | tr '`' "'"
+              echo '```'
+            fi
+            if [ "$renamed" -ne 0 ]; then
+              echo
+              echo "$renamed file(s) were renamed to be uploadable; the original path is on the left:"
+              echo
+              echo '```text'
+              tr '`' "'" < "$renames"
+              echo '```'
+            fi
+            if [ "$skipped" -ne 0 ]; then
+              echo
+              echo "$skipped path(s) could not be listed or staged and are not in the artifact."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload golden failure images
+        # Only the staged copy: the files this run actually wrote, taken out of
+        # their failures/ directories. Selecting by directory alone under
+        # if: failure() could sweep in unrelated or checked-in files that sit
+        # under a matching path even when no golden ran.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: ${{ runner.temp }}/golden-failures
+          # Hidden files are excluded by default, and a golden whose file name
+          # starts with a dot would then be the one case the artifact is missing
+          # - in the run where it is the one that failed. This directory holds
+          # nothing but files this run staged, so there is nothing to hide from.
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
 
   gitleaks:
     name: Secret scan
@@ -162,6 +286,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   pgtap-rls:
+    # The job name is historical and kept on purpose: it is a required check on
+    # master, and renaming it here would leave branch protection waiting for a
+    # check that never reports. What it runs is no longer RLS negatives only -
+    # every .sql test under supabase/tests, 247 files as of this commit. Rename
+    # it deliberately, in a change that updates the required-check list in the
+    # same PR, on a quiet master.
     name: pgTAP RLS negative tests
     needs: changes
     if: ${{ always() && needs.changes.outputs.db != 'false' }}
@@ -172,15 +302,17 @@ jobs:
         with:
           version: 3.2.0
       - name: Start local database
+        # --debug is not decoration: without it a migration that RAISEs a notice
+        # about what it changed writes into silence, and the log says nothing.
         run: |
           # The runner sometimes hands us a host with 54322 already bound, which fails the container
           # start before any test runs. Retry the START only, never the tests, and print who holds
           # the ports so the cause can be found. Fails after 3 failed starts.
-          echo "listeners on 54320-54323 before start:"
+          echo "listeners on 54320-54323:"
           ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo none
           started=0
           for attempt in 1 2 3; do
-            if supabase db start; then started=1; break; fi
+            if supabase db start --debug; then started=1; break; fi
             echo "supabase db start failed (attempt $attempt of 3)"
             ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo 'no listener on 54320-54323'
             supabase stop --no-backup || true
@@ -199,232 +331,237 @@ jobs:
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
-      - name: Run negative RLS tests
+      - name: Run every SQL test under supabase/tests
+        # Every .sql file under supabase/tests runs because it exists. There is no
+        # list of tests to keep in step with the tree: adding a test is adding a
+        # file, and a branch that merges master inherits this step unchanged
+        # instead of resolving a conflict in a hand-written -f list.
+        #
+        # The only files that do not run are in the exclusion table below, one per
+        # line, each with the reason it is not a test. A line without a reason
+        # fails the job. The list has a hard ceiling: EXCLUSION_CEILING. When it is
+        # reached, the next file needs an argument in review and a PR that raises
+        # the ceiling on its own, not one more line in passing.
         run: |
-          set -euo pipefail
+          set +e
+          set -uo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
-          # One path per line, no "-f" prefixes and no line continuations. The
-          # list becomes psql arguments in the loop below, so a mis-typed
-          # continuation cannot glue two tokens into one argument and make psql
-          # ignore a file while still exiting 0. The count check fails the job
-          # if the command line and the list ever disagree.
-          files=(
-            supabase/tests/redteam_pgtap_negative_rls.sql
-            supabase/tests/redteam_pgtap_hardening_gate.sql
-            supabase/tests/430_rides_insert_guard_test.sql
-            supabase/tests/434_whatsapp_otp_number_test.sql
-            supabase/tests/455_cashier_short_keys_only_test.sql
-            supabase/tests/464_courier_fare_test.sql
-            supabase/tests/465_delivery_pricing_bounds_test.sql
-            supabase/tests/467_email_facebook_signup_test.sql
-            supabase/tests/468_auth_email_change_sync_test.sql
-            supabase/tests/469_signup_role_allowlist_test.sql
-            supabase/tests/470_spatial_ref_sys_merchant_pins_test.sql
-            supabase/tests/471_cashier_actor_foundation_test.sql
-            supabase/tests/522_cashier_audit_log_test.sql
-            supabase/tests/527_problem_radar_test.sql
-            supabase/tests/528_merchant_direct_payment_test.sql
-            supabase/tests/529_direct_dues_and_cash_warning_test.sql
-            supabase/tests/533_merchant_commission_wallet_test.sql
-            supabase/tests/535_wallet_followup_test.sql
-            supabase/tests/530_settlement_sweep_cron_test.sql
-            supabase/tests/531_delivery_proof_fallback_test.sql
-            supabase/tests/537_delivery_proof_hardening_test.sql
-            supabase/tests/539_handoff_shop_context_test.sql
-            supabase/tests/544_topup_manual_review_test.sql
-            supabase/tests/545_ratings_favorites_integrity_test.sql
-            supabase/tests/546_complaint_delete_notification_cleanup_test.sql
-            supabase/tests/547_complaint_kpi_status_test.sql
-            supabase/tests/549_verification_count_matches_list_test.sql
-            supabase/tests/550_definer_search_path_test.sql
-            supabase/tests/532_direct_client_reads_test.sql
-            supabase/tests/admin_lockdown_534_regression.sql
-            supabase/tests/work_request_inbox_555_regression.sql
-            supabase/tests/874_work_request_region_fail_closed_test.sql
-            supabase/tests/user_roles_554_regression.sql
-            supabase/tests/589_cashier_money_owner_only_and_rides_admin_select_test.sql
-            supabase/tests/587_sweep_grants_and_review_view_test.sql
-            supabase/tests/588_sweep_grants_destructive_test.sql
-            supabase/tests/590_commission_single_source_test.sql
-            supabase/tests/590_commission_region_scope_test.sql
-            supabase/tests/591_revoke_legacy_money_surface_test.sql
-            supabase/tests/592_admin_update_merchant_delivery_policy_test.sql
-            supabase/tests/594_my_order_commission_ride_rows_test.sql
-            supabase/tests/690_pos_suspended_merchant_cannot_sell_test.sql
-            supabase/tests/691_pos_requires_cashier_license_test.sql
-            supabase/tests/692_pos_cash_tendered_change_test.sql
-            supabase/tests/693_pos_transfer_reference_test.sql
-            supabase/tests/595_settlement_fail_loud_test.sql
-            supabase/tests/598_coupon_value_checks_test.sql
-            supabase/tests/616_commission_silent_rates_test.sql
-            supabase/tests/606_egp_only_sweep_test.sql
-            supabase/tests/607_commission_residuals_test.sql
-            supabase/tests/603_admin_permissions_hardening_regression.sql
-            supabase/tests/648_admin_permission_region_and_owner_set_test.sql
-            supabase/tests/649_admin_create_requires_grant_test.sql
-            supabase/tests/651_default_admin_permissions_single_source_test.sql
-            supabase/tests/652_thread_region_into_permission_checks_test.sql
-            supabase/tests/653_deliveries_view_recipient_phone_identity_mask_test.sql
-            supabase/tests/654_backfill_user_region_from_location_test.sql
-            supabase/tests/655_row_permission_requires_unscoped_grant_test.sql
-            supabase/tests/658_approval_exec_requires_grant_test.sql
-            supabase/tests/659_get_merchant_deliveries_safe_columns_test.sql
-            supabase/tests/661_sanction_revoke_requires_grant_test.sql
-            supabase/tests/665_delivery_status_scopes_ride_region_test.sql
-            supabase/tests/666_sanctions_write_lockdown_test.sql
-            supabase/tests/667_default_privileges_and_write_sweep_test.sql
-            supabase/tests/620_chat_sender_role_clamp_test.sql
-            supabase/tests/672_platform_default_delivery_radius_test.sql
-            supabase/tests/673_multi_store_cart_test.sql
-            supabase/tests/674_campaign_feed_optional_region_test.sql
-            supabase/tests/675_admin_authority_requires_active_account_test.sql
-            supabase/tests/676_offer_approval_exec_test.sql
-            supabase/tests/726_demo_shop_removal_test.sql
-            supabase/tests/687_money_approvals_delegated_test.sql
-            supabase/tests/706_merchant_captain_chat_test.sql
-            supabase/tests/621_admin_delete_chat_scope_test.sql
-            supabase/tests/622_review_reviewer_avatar_test.sql
-            supabase/tests/623_wallet_order_payment_test.sql
-            supabase/tests/624_cashier_accounts_subscriptions_test.sql
-            supabase/tests/625_cashier_set_username_test.sql
-            supabase/tests/626_cashier_owner_resolve_test.sql
-            supabase/tests/627_cashier_license_issue_plan_catalog_test.sql
-            supabase/tests/629_cashier_entitlements_test.sql
-            supabase/tests/630_cashier_device_registration_test.sql
-            supabase/tests/631_cashier_sync_per_op_flags_test.sql
-            supabase/tests/632_cashier_platform_actions_test.sql
-            supabase/tests/633_cashier_cancel_delivery_test.sql
-            supabase/tests/635_cashier_license_issue_trial_first_test.sql
-            supabase/tests/636_cashier_plans_active_months_guard_test.sql
-            supabase/tests/637_cashier_plans_term_and_price_guards_test.sql
-            supabase/tests/638_cashier_plan_prices_6_and_12_months_test.sql
-            supabase/tests/640_number_sharing_opt_in_test.sql
-            supabase/tests/641_product_images_test.sql
-            supabase/tests/643_cashier_staff_pull_test.sql
-            supabase/tests/644_number_sharing_captain_test.sql
-            supabase/tests/650_cashier_staff_login_resolve_test.sql
-            supabase/tests/669_cashier_receipt_profile_test.sql
-            supabase/tests/670_cashier_payment_ref_proof_test.sql
-            supabase/tests/671_cashier_receipt_logo_mode_test.sql
-            supabase/tests/662_cashier_staff_login_first_password_test.sql
-            supabase/tests/609_platform_review_residuals_test.sql
-            supabase/tests/610_admin_sweep_leftovers_test.sql
-            supabase/tests/611_badge_owner_docless_grant_test.sql
-            supabase/tests/612_cashier_platform_owner_exemption_test.sql
-            supabase/tests/613_merchant_order_permission_gates_test.sql
-            supabase/tests/614_driver_operational_gates_test.sql
-            supabase/tests/615_bulk_price_pct_dedupe_test.sql
-            supabase/tests/617_platform_discovery_8_25_test.sql
-            supabase/tests/618_product_review_one_per_customer_test.sql
-            supabase/tests/619_chat_notify_collapse_test.sql
-            supabase/tests/597_users_reference_guard_test.sql
-            supabase/tests/596_settlement_fail_loud_rest_test.sql
-            supabase/tests/601_admin_money_fixes_test.sql
-            supabase/tests/602_admin_update_delivery_status_test.sql
-            supabase/tests/604_platform_top_vulns_test.sql
-            supabase/tests/605_admin_list_withdrawal_requests_test.sql
-            supabase/tests/delete_user_data_583_regression.sql
-            supabase/tests/admin_create_notification_584_regression.sql
-            supabase/tests/financial_helpers_561_regression.sql
-            supabase/tests/593_profile_photos_owner_write_test.sql
-            supabase/tests/receiving_accounts_562_regression.sql
-            supabase/tests/product_inventory_563_regression.sql
-            supabase/tests/platform_public_config_564_regression.sql
-            supabase/tests/fk_covering_indexes_565_regression.sql
-            supabase/tests/create_order_key_566_regression.sql
-            supabase/tests/submit_order_payment_567_regression.sql
-            supabase/tests/reject_settlement_audit_568_regression.sql
-            supabase/tests/merchant_settlement_model_569_regression.sql
-            supabase/tests/driver_confirm_lockout_570_regression.sql
-            supabase/tests/role_change_extra_roles_572_regression.sql
-            supabase/tests/role_change_row_lock_573_regression.sql
-            supabase/tests/user_active_role_check_574_regression.sql
-            supabase/tests/revoke_validates_permission_575_regression.sql
-            supabase/tests/deliveries_offer_masking_577_regression.sql
-            supabase/tests/customer_id_verification_578_regression.sql
-            supabase/tests/offered_ride_lockdown_581_regression.sql
-            supabase/tests/admin_review_payout_557_regression.sql
-            supabase/tests/wallet_topup_558_regression.sql
-            supabase/tests/wallet_pay_559_regression.sql
-            supabase/tests/public_table_select_revokes_556_regression.sql
-            supabase/tests/driver_earnings_ride_560_regression.sql
-            supabase/tests/526_busy_for_now_auto_accept_test.sql
-            supabase/tests/472_contact_phone_verified_login_test.sql
-            supabase/tests/473_whatsapp_otp_request_limits_test.sql
-            supabase/tests/474_work_with_us_requests_test.sql
-            supabase/tests/475_signup_customer_only_test.sql
-            supabase/tests/476_email_signup_cap_test.sql
-            supabase/tests/477_verified_badge_test.sql
-            supabase/tests/479_storefront_guarded_fields_test.sql
-            supabase/tests/480_badge_auto_clear_test.sql
-            supabase/tests/481_document_locks_and_badge_status_test.sql
-            supabase/tests/478_identity_documents_policies_test.sql
-            supabase/tests/523_admin_write_permissions_test.sql
-            supabase/tests/521_order_chats_test.sql
-            supabase/tests/525_area_admin_test.sql
-            supabase/tests/791_captain_expiry_and_holds_test.sql
-            supabase/tests/admin_demote_clears_grants_553_regression.sql
-            supabase/tests/708_cash_settlement_after_collection_test.sql
-            supabase/tests/681_chat_support_reopen_guard_test.sql
-            supabase/tests/790_captain_onboarding_trust_test.sql
-            supabase/tests/704_product_selling_units_test.sql
-            supabase/tests/858_cashier_pull_available_only_test.sql
-            supabase/tests/744_admin_appointment_grants_test.sql
-            supabase/tests/757_products_pin_repin_test.sql
-            supabase/tests/788_delivery_recipient_contact_test.sql
-            supabase/tests/789_nearby_merchants_test.sql
-            supabase/tests/794_receiver_resolver_role_gate_test.sql
-            supabase/tests/798_audit_tail_test.sql
-            supabase/tests/796_cashier_create_shop_test.sql
-            supabase/tests/797_users_insert_guard_test.sql
-            supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql
-            supabase/tests/837_shift_float_correction_test.sql
-            supabase/tests/849_captain_customer_refused_test.sql
-            supabase/tests/853_platform_switches_and_insurance_complete_test.sql
-            supabase/tests/872_id_card_approval_grants_badge_test.sql
-            supabase/tests/873_id_verification_customer_only_test.sql
-            supabase/tests/875_admin_default_permissions_by_level_test.sql
-            supabase/tests/856_cashier_returns_test.sql
-            supabase/tests/860_admin_region_assignments_scope_default_test.sql
-            supabase/tests/879_driver_obligations_code_hidden_test.sql
-            supabase/tests/749_settlement_fix_test.sql
-            supabase/tests/749_handoff_charge_test.sql
-            supabase/tests/803_exec_grant_and_write_gates_test.sql
-            supabase/tests/854_captain_open_obligations_test.sql
-            supabase/tests/861_driver_block_reason_test.sql
-            supabase/tests/851_wallet_accounting_test.sql
+          EXCLUSION_CEILING=12
+          # One entry per line, always <path>|<reason>. The reason is enforced.
+          exclusions=(
+            "supabase/tests/392_staging_audit_repair.sql|staging repair script, marked STAGING ONLY, not a migration"
+            "supabase/tests/395_platform_credit_concurrency_staging.sql|committed-fixture two-session race that needs a staging database"
+            "supabase/tests/428_suggestions_concurrency_staging.sql|committed-fixture two-session race that needs a staging database"
+            "supabase/tests/400_race_setup.sql|committed fixtures for the two-session POS race, not a test"
+            "supabase/tests/400_race_sale.sql|losing session of that race, meaningless unless the winner holds its transaction"
+            "supabase/tests/400_race_sale_winner.sql|winning session of that race, holds its transaction open with pg_sleep"
+            "supabase/tests/400_race_verify_cleanup.sql|verify and cleanup half of that race"
+            "supabase/tests/449_seed.sql|a fixture, not a test: applied in the same psql session as the 449 and 451 suites (see the prefix table below)"
+            "supabase/tests/449_battery.sql|the 449 battery, run against two databases and diffed"
+            "supabase/tests/reconcile_qa_wallets_reviewed.sql|one-off prod reconciliation from the Nov 23 ledger review"
           )
-          args=()
-          for f in "${files[@]}"; do
-            if [ ! -f "$f" ]; then
-              echo "::error::the pgTAP list names a file that is not in the tree: $f"
+          if [ "${#exclusions[@]}" -gt "$EXCLUSION_CEILING" ]; then
+            echo "::error::${#exclusions[@]} exclusions against a ceiling of $EXCLUSION_CEILING. A new exclusion needs its own PR and a raised ceiling, not a line here."
+            exit 1
+          fi
+          excluded=()
+          for entry in "${exclusions[@]}"; do
+            path="${entry%%|*}"
+            why="${entry#*|}"
+            if [ -z "$path" ] || [ -z "$why" ] || [ "$why" = "$entry" ]; then
+              echo "::error::exclusion without a reason, or without a path: $entry"
               exit 1
             fi
-            args+=(-f "$f")
+            if [ ! -f "$path" ]; then
+              echo "::error::an exclusion names a file that is not in the tree: $path"
+              exit 1
+            fi
+            excluded+=("$path")
           done
-          n_flags=$(printf '%s\n' "${args[@]}" | grep -c '^-f$' || true)
-          echo "pgTAP files intended: ${#files[@]}; -f flags on the psql command line: ${n_flags}"
-          if [ "$n_flags" -ne "${#files[@]}" ]; then
-            echo "::error::the psql argument list does not match the file list"
+          # Quarantine: files that exist, run, and still fail for a known reason. They are
+          # run on purpose, so a file that starts passing is caught and must leave this
+          # table. One entry per line: <path>|<class>|<owner>|<reason>. All four fields
+          # are enforced. QUARANTINE_CEILING must equal the number of lines exactly: the
+          # number only goes down, in the same commit that deletes the fixed file's line.
+          # Raising it needs the owner of this repo's word in the PR body, not an edit.
+          QUARANTINE_CEILING=33
+          quarantine=(
+            "supabase/tests/392_cash_handoff_test.sql|MONEY|money chain|driver_obligations unchanged: money chain to say whether test or code is wrong"
+            "supabase/tests/395_platform_credit_test.sql|MONEY|money chain|goods obligation net of gift: money chain to say whether test or code is wrong"
+            "supabase/tests/settlement_system_regression.sql|MONEY|money chain|no goods obligation for cash order: money chain to say whether test or code is wrong"
+            "supabase/tests/wallet_integrity_regression.sql|MONEY|money chain|wallet rows must start at 0 under the 410 ledger guard: fixture or wallet model"
+            "supabase/tests/417_merchant_payout_race_test.sql|MONEY|money chain|NULL decision acted on at line 150"
+            "supabase/tests/400_pos_barcode_uniqueness_test.sql|STALE|cashier team|pos_create_sale raises at line 57 for the fixture sale"
+            "supabase/tests/424_hardening_test.sql|STALE-PIN|cashier team|pos body md5 pin is older than the current body"
+            "supabase/tests/442_shop_staff_core_test.sql|SEC556|cashier team|reads products as authenticated, SELECT revoked by 556"
+            "supabase/tests/446_product_presets_test.sql|SEC556|cashier team|reads products as authenticated, SELECT revoked by 556"
+            "supabase/tests/445_cashier_type_gates_test.sql|STALE|cashier team|merchants.staff_settings column no longer exists"
+            "supabase/tests/454_cashier_short_license_keys_test.sql|STALE|cashier team|legacy key path returns UNKNOWN_KEY"
+            "supabase/tests/426_rls_wrap_merge_test.sql|SEC556|merchant team|reads merchants as authenticated, SELECT revoked by 556"
+            "supabase/tests/merchant_order_contacts_regression.sql|BEHAVIOUR|merchant team|owning merchant cannot see customer contact"
+            "supabase/tests/449_customer_surface_hardening_test.sql|STALE|merchant team|asserts 449 leaves base-table SELECT alone, 556 changed it"
+            "supabase/tests/451_owner_surface_followups_test.sql|HARNESS|ci team|449_seed users survive the fixture drop, so a second consumer cannot re-seed"
+            "supabase/tests/444_staff_admin_exec_test.sql|STALE|merchant team|type advertising is in neither or both partitions"
+            "supabase/tests/notification_evidence_lockdown_regression.sql|SEC556|security reviewer|reads notification_destinations as authenticated, access revoked"
+            "supabase/tests/service_table_lockdown_regression.sql|SEC556|security reviewer|reads whatsapp_otp_verifications as authenticated, access revoked"
+            "supabase/tests/orders_rides_lockdown_regression.sql|SEC556|security reviewer|inserts public.rides as authenticated, INSERT no longer granted"
+            "supabase/tests/405_storage_region_scope_test.sql|STALE|security reviewer|expects a region-scoped identity or driver or audio storage policy"
+            "supabase/tests/412_provider_documents_bucket_test.sql|STALE|security reviewer|expects the provider_documents bucket to exist"
+            "supabase/tests/413_redteam_r1_function_and_field_guards_test.sql|STALE|security reviewer|admin_effective_permissions now restricted to subject or active admin"
+            "supabase/tests/418_product_featured_admin_only_test.sql|STALE|security reviewer|admin_effective_permissions now restricted to subject or active admin"
+            "supabase/tests/414_otp_ip_cap_and_promo_read_lockdown_test.sql|STALE|security reviewer|414 function live check fails"
+            "supabase/tests/443_whatsapp_otp_number_rebased_test.sql|STALE-PIN|security reviewer|source text check on request_whatsapp_otp"
+            "supabase/tests/551_lookup_email_revoke_anon_test.sql|STALE|security reviewer|expects authenticated to keep lookup_email_by_phone"
+            "supabase/tests/425_driver_locations_post_delivery_test.sql|STALE-PIN|security reviewer|staging policy not at expected target state"
+            "supabase/tests/503_admin_order_hardening_test.sql|STALE|security reviewer|expects trigger orders_guard_sensitive, moved by 556"
+            "supabase/tests/441_login_identifier_no_email_test.sql|BEHAVIOUR|security reviewer|phone resolution returns empty"
+            "supabase/tests/campaign_region_admin_rpcs_regression.sql|BEHAVIOUR|security reviewer|admin RPC returns FORBIDDEN for the fixture admin"
+            "supabase/tests/driver_lifecycle_regression.sql|BEHAVIOUR|security reviewer|legacy writer still accessible to the driver role"
+            "supabase/tests/booking_commission_regression.sql|BEHAVIOUR|money chain|booking transition pending to inProgress is INVALID_TRANSITION: commission subject, so the money chain owns it"
+            "supabase/tests/service_booking_lockdown_regression.sql|BEHAVIOUR|merchant team|provider completion pending to completed is INVALID_TRANSITION: the services vertical sits on the provider side of the merchant app"
+          )
+          if [ "${#quarantine[@]}" -ne "$QUARANTINE_CEILING" ]; then
+            echo "::error::the quarantine has ${#quarantine[@]} lines but QUARANTINE_CEILING is $QUARANTINE_CEILING. Delete a fixed file's line and lower the ceiling in the same commit; raising it needs the repo owner's word in the PR body."
             exit 1
           fi
-          psql "$DB" -v ON_ERROR_STOP=1 "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
-        shell: bash
-      - name: Fail on any pgTAP "not ok"
-        run: |
-          # psql exits 0 even when a pgTAP assertion fails, so read the log.
-          # A mis-edited file list is worse: psql prints "extra command-line
-          # argument" and runs the rest, so a test file that was never executed
-          # still reads as green. Catch that before the assertion check.
-          if grep -n "extra command-line argument" "$RUNNER_TEMP/pgtap.log"; then
-            echo "::error::psql ignored a file in the pgTAP list (see lines above)"
+          declare -A quarantined=()
+          for entry in "${quarantine[@]}"; do
+            IFS='|' read -r qpath qclass qowner qwhy <<< "$entry"
+            if [ -z "$qpath" ] || [ -z "$qclass" ] || [ -z "$qowner" ] || [ -z "$qwhy" ]; then
+              echo "::error::quarantine line needs path, class, owner and reason: $entry"
+              exit 1
+            fi
+            if [ ! -f "$qpath" ]; then
+              echo "::error::a quarantine line names a file that is not in the tree: $qpath"
+              exit 1
+            fi
+            quarantined["$qpath"]="$qclass, owner $qowner"
+          done
+          # The vendor directory holds the pgTAP helper library, installed by its
+          # own step. It is out of scope here rather than excluded, so the exclusion
+          # table stays a list of tests we chose not to run.
+          mapfile -t all < <(find supabase/tests -name '*.sql' -not -path 'supabase/tests/vendor/*' -not -path 'supabase/tests/quarantine/*' | sort)
+          run=()
+          for f in "${all[@]}"; do
+            keep=1
+            for e in "${excluded[@]}"; do
+              if [ "$f" = "$e" ]; then keep=0; break; fi
+            done
+            if [ "$keep" -eq 1 ]; then run+=("$f"); fi
+          done
+          echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # Fixtures a suite needs in the SAME session, applied in order:
+          # <pre-sql>|<fixture file>. 449_seed.sql creates public.zz449 and the
+          # personas the 449 and 451 suites read; a global seed step would leave
+          # those rows in a database every other file shares, which is a trap for
+          # the next suite someone writes. The pre-sql drops the fixture table
+          # first so a second consumer can apply it again in its own session, and
+          # the loop runs the same pre-sql again after the test, pass or fail, so
+          # the fixture cannot outlive the last consumer either.
+          declare -A prefix=(
+            ["supabase/tests/449_customer_surface_hardening_test.sql"]="drop table if exists public.zz449 cascade|supabase/tests/449_seed.sql"
+            ["supabase/tests/451_owner_surface_followups_test.sql"]="drop table if exists public.zz449 cascade|supabase/tests/449_seed.sql"
+          )
+          if [ $(( ${#run[@]} + ${#excluded[@]} )) -ne "${#all[@]}" ]; then
+            echo "::error::files on disk (${#all[@]}) do not equal files to run (${#run[@]}) plus files excluded (${#excluded[@]})"
             exit 1
           fi
-          if grep -nE '^[[:space:]]*(not ok|# Looks like you (failed|planned))' "$RUNNER_TEMP/pgtap.log"; then
-            echo "::error::pgTAP reported failing assertions (see lines above)"
+          # Each file gets its own psql session so one failure cannot hide the rest:
+          # the run reports every failing file, not just the first. Most of these
+          # files are not pgTAP, they fail by raising, so the exit code is the
+          # verdict; the pgTAP ones are caught by their own "not ok" lines.
+          failed=()
+          errored=()
+          still_failing=()
+          now_passing=()
+          passed=0
+          handed=0
+          for f in "${run[@]}"; do
+            out="$RUNNER_TEMP/one_test.log"
+            handed=$((handed + 1))
+            if [ -n "${prefix[$f]:-}" ]; then
+              pre="${prefix[$f]}"
+              echo "psql <- ${pre#*|} then $f"
+              psql "$DB" -v ON_ERROR_STOP=1 -q -c "${pre%%|*}" -f "${pre#*|}" -f "$f" > "$out" 2>&1
+            else
+              echo "psql <- $f"
+              psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f" > "$out" 2>&1
+            fi
+            rc=$?
+            # Cleanup, unconditionally: a fixture that outlives the test that made
+            # it contaminates every file after it. redteam_pgtap_negative_rls's
+            # "RLS enabled on every public table" sweep tripped over zz449 exactly
+            # that way, because the seed recreates the fixture table after the
+            # pre-sql dropped it and nothing dropped it again. The pre-sql IS the
+            # reset, so run it once more as the cleanup - and run it whether the
+            # test passed or failed, because the failing case is exactly when the
+            # fixture is left behind. Standing rule: a test that creates anything
+            # in public removes it in the same session; if it cannot, this does.
+            if [ -n "${prefix[$f]:-}" ]; then
+              psql "$DB" -q -c "${prefix[$f]%%|*}" > /dev/null 2>&1 || true
+            fi
+            bad=0
+            if [ "$rc" -ne 0 ]; then
+              bad=1
+            elif grep -qE '^[[:space:]]*not ok [0-9]+' "$out" || grep -qE '# Looks like you (failed|planned)' "$out"; then
+              bad=1
+            fi
+            if [ -n "${quarantined[$f]:-}" ]; then
+              if [ "$bad" -eq 1 ]; then
+                still_failing+=("$f")
+                echo "QUARANTINED $f (${quarantined[$f]}) still failing, as recorded"
+              else
+                now_passing+=("$f")
+                echo "QUARANTINE-PASSES $f now passes: delete its line and lower QUARANTINE_CEILING in .github/workflows/ci.yml"
+              fi
+            elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
+              errored+=("$f")
+              echo "ERROR $f (exit $rc)"
+              tail -6 "$out" | sed 's/^/    /'
+            elif [ "$bad" -eq 1 ]; then
+              failed+=("$f")
+              echo "FAIL  $f"
+              grep -E '^[[:space:]]*not ok [0-9]+' "$out" | head -6 | sed 's/^/    /'
+            else
+              passed=$((passed + 1))
+            fi
+          done
+          # The run itself is checked against the computed list: the number of files
+          # psql was handed must equal the number the workflow worked out above. The
+          # old guard compared two numbers derived from the same hand-written list,
+          # so a mistake in the list was invisible to it; this one derives the list
+          # from the tree and then proves every file in it reached psql.
+          if [ "$handed" -ne "${#run[@]}" ]; then
+            echo "::error::psql was handed $handed files but the workflow computed ${#run[@]}"
             exit 1
           fi
-          grep -cE '^[[:space:]]*ok ' "$RUNNER_TEMP/pgtap.log" | xargs echo "pgTAP ok lines:" || true
+          {
+            echo "### SQL tests under supabase/tests"
+            echo ""
+            echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
+            echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
+            echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
+            if [ "${#failed[@]}" -gt 0 ]; then
+              echo ""
+              echo "**Failing assertions**"
+              printf -- '- %s\n' "${failed[@]}"
+            fi
+            if [ "${#errored[@]}" -gt 0 ]; then
+              echo ""
+              echo "**Errors**"
+              printf -- '- %s\n' "${errored[@]}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${#now_passing[@]}" -gt 0 ]; then
+            echo "::error::${#now_passing[@]} quarantined file(s) now pass. Delete their lines and lower QUARANTINE_CEILING: the quarantine only shrinks."
+            printf '::error::%s\n' "${now_passing[@]}"
+          fi
+          if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ]; then
+            echo "::error::${#failed[@]} file(s) with failing assertions and ${#errored[@]} file(s) with errors, not counting the ${#still_failing[@]} quarantined"
+          fi
+          if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
+            exit 1
+          fi
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

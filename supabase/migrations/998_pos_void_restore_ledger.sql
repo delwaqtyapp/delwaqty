@@ -1,4 +1,4 @@
--- 987_pos_void_restore_ledger.sql
+-- 998_pos_void_restore_ledger.sql
 -- A voided legacy sale puts the stock back and now says so on the ledger.
 --
 -- The loss. 983 made every stock writer state its kind and whether it owns the ledger row, so
@@ -25,7 +25,7 @@
 -- than rewriting a body it was not written against. No top-level BEGIN/COMMIT: the applier
 -- wraps the batch. DDL is top-level so the Management API does not split it.
 
-DO $g987$
+DO $g998$
 DECLARE
   v_oid oid := to_regprocedure('public._pos_void_core(uuid,text,uuid)');
   v_src text;
@@ -35,18 +35,18 @@ DECLARE
          AND stock_quantity IS NOT NULL;$a$;
   v_new text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '987: _pos_void_core is missing';
+  ASSERT v_oid IS NOT NULL, '998: _pos_void_core is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%void restore (legacy)%' THEN
-    RAISE NOTICE '987: _pos_void_core already records the legacy restore, skipped';
+    RAISE NOTICE '998: _pos_void_core already records the legacy restore, skipped';
   ELSE
     IF md5(v_src) <> 'fc2cf5f5f9a5ab3de1e9e3da5c9d3d32' OR length(v_src) <> 3705 THEN
-      RAISE EXCEPTION '987: _pos_void_core is not the body 983 leaves (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+      RAISE EXCEPTION '998: _pos_void_core is not the body 983 leaves (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
-    ASSERT position(v_anchor IN v_def) > 0, '987: the legacy restore anchor is not in the body';
+    ASSERT position(v_anchor IN v_def) > 0, '998: the legacy restore anchor is not in the body';
     v_new := replace(v_def, v_anchor, v_anchor || $n$
-      -- 987: the restore above is this writer's, so this writer records it. 983 told the
+      -- 998: the restore above is this writer's, so this writer records it. 983 told the
       -- trigger the caller owns the ledger row on this arm; before this INSERT nobody did.
       INSERT INTO public.pos_stock_moves
         (merchant_id, product_id, kind, qty, note, created_by, sale_id)
@@ -57,21 +57,21 @@ BEGIN
        WHERE p.id = (v_line->>'product_id')::uuid
          AND p.merchant_id = v_sale.merchant_id
          AND p.stock_quantity IS NOT NULL;$n$);
-    ASSERT v_new <> v_def, '987: the rewrite was a no-op';
+    ASSERT v_new <> v_def, '998: the rewrite was a no-op';
     EXECUTE v_new;
   END IF;
 END
-$g987$;
+$g998$;
 
 -- The state this migration exists to produce, asserted rather than assumed.
-DO $a987$
+DO $a998$
 DECLARE v_src text;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)');
   ASSERT v_src LIKE '%void restore (legacy)%',
-    '987: the legacy void arm still restores stock without a ledger row';
+    '998: the legacy void arm still restores stock without a ledger row';
   ASSERT v_src LIKE '%pos.stock_ledger%',
-    '987: 983 is not applied - this migration must not run before it';
+    '998: 983 is not applied - this migration must not run before it';
 END
-$a987$;
+$a998$;

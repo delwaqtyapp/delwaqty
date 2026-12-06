@@ -1,7 +1,12 @@
 -- Winner session of the deterministic two-session race (#96). Holds its
 -- transaction open with pg_sleep AFTER the sale insert so the loser
--- (400_race_sale.sql, started ~1.5s later) is guaranteed to block on the
--- advisory lock until this COMMIT, then replay the committed row.
+-- (400_race_sale.sql, started ~1.5s later) arrives while this transaction is open.
+--
+-- What the loser waits on is the unique index pos_sales_merchant_idempotency_uq,
+-- not an advisory lock: pos_create_sale takes no lock and has no ON CONFLICT, so
+-- the loser's insert blocks on the index and then fails with 23505. That is the
+-- defect this race exists to expose, and it is why the loser is required to have
+-- waited rather than merely to agree.
 begin;
 select set_config('request.jwt.claim.sub','40000000-0000-0000-0000-0000000000a1',true);
 select public.pos_create_sale(

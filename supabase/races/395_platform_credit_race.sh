@@ -17,13 +17,23 @@ set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 race_init "${1:-}"
 FILE="$(cd "$(dirname "$0")/../tests" && pwd)/395_platform_credit_concurrency_staging.sql"
+race_claim 395
 
-trap 'psql_section "$FILE" cleanup cleanup-trap || true' EXIT
+# The trap is installed after setup, not before it. Installed first, a second
+# invocation whose setup was refused - which is what happens when the first run's
+# fixtures are still there - ran cleanup anyway and deleted the first run's rows.
+on_exit() {
+  local rc=$?
+  race_cleanup "$FILE" cleanup cleanup-trap || rc=1
+  race_release
+  exit "$rc"
+}
 
 if ! psql_section "$FILE" setup setup; then
-  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; exit 1
+  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; race_release; exit 1
 fi
 ok "setup (fixtures committed)"
+trap on_exit EXIT
 
 # Pair 1: the same customer, two checkouts. The first holds the lock, the second
 # must block and then see the committed order.
@@ -42,6 +52,6 @@ run_section "$FILE" race_diff_2 diff_2 "blocked on that lock, then saw the reduc
 finish_section
 
 run_section "$FILE" verify verify "the balances and orders the race must leave"
-run_section "$FILE" cleanup cleanup "fixtures removed"
+race_cleanup "$FILE" cleanup cleanup
 
 race_done

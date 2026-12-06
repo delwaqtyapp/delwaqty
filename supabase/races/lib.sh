@@ -39,17 +39,28 @@ race_init() {
       localhost|127.0.0.1|::1) : ;;
       *)
         ok=0
-        echo "refusing to run a race against $DB: it reaches '$host', and these commit rows and are local-only" >&2
+        echo "refusing to run a race against $(_race_redact "$DB"): it reaches '$host', and these commit rows and are local-only" >&2
         ;;
     esac
   done <<< "$(_race_url_hosts "$DB")"
   if [ "$seen" -eq 0 ]; then
-    echo "refusing to run a race against $DB: no host could be read from it, and these commit rows and are local-only" >&2
+    echo "refusing to run a race against $(_race_redact "$DB"): no host could be read from it, and these commit rows and are local-only" >&2
     exit 2
   fi
   [ "$ok" -eq 1 ] || exit 2
-  LOG="${RACE_LOG_DIR:-/tmp/races}/$(basename "$0" .sh)"
-  mkdir -p "$LOG"
+  # One directory per invocation, created by mktemp: a predictable path under a
+  # shared /tmp can be pre-created by another local user, and two runs writing the
+  # same files overwrite each other's evidence - including the sale id the POS race
+  # compares. mktemp -d makes it 0700 and owned by this user, and the name is not
+  # guessable, so redirection cannot land in a file someone else prepared.
+  local base="${RACE_LOG_DIR:-${TMPDIR:-/tmp}}"
+  mkdir -p "$base" 2>/dev/null || true
+  LOG="$(mktemp -d "$base/races-$(basename "$0" .sh)-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")" \
+    || { echo "cannot create a log directory under $base" >&2; exit 2; }
+  # Every runner names its run, not just 428: a marker row that says which
+  # invocation wrote it is the only thing that lets cleanup prove it owns the rows
+  # it is about to delete.
+  RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
   FAILED=0
 }
 
@@ -58,8 +69,24 @@ race_init() {
 # different string than the one the connection uses.
 _race_decode() { printf '%b' "${1//%/\\x}"; }
 
-# _race_url_hosts <url>: every host this URL can connect to, one per line - the
-# authority's, then each host= in the query string, which overrides it.
+# _race_redact <url>: the URL with the password masked.
+#
+# A refusal that prints the caller's connection string prints their password too,
+# into a terminal, a CI log, or a file somebody else can read, and a credential in
+# a log is a credential that has to be rotated. The message is about where the
+# connection goes, so the host stays and the credential does not. Both places a
+# password can appear are masked: the user-info of the authority, and a password=
+# in the query string.
+_race_redact() {
+  local url="$1"
+  url="$(printf '%s' "$url" | sed -E 's#(://[^:/@]*):[^@]*@#\1:***@#')"
+  url="$(printf '%s' "$url" | sed -E 's#([?&]password=)[^&]*#\1***#Ig')"
+  printf '%s' "$url"
+}
+
+# _race_url_hosts <url>: every host this URL can connect to, one per line - each
+# host in the authority, then every host= and hostaddr= in the query string, which
+# overrides it.
 _race_url_hosts() {
   local rest auth host q pair
   rest="${1#*://}"
@@ -69,15 +96,27 @@ _race_url_hosts() {
   rest="${rest%%#*}"
   auth="${rest%%/*}"
   host="${auth##*@}"
-  case "$host" in
-    \[*\]*) host="${host#\[}"; host="${host%%\]*}" ;;
-    *)      host="${host%%:*}" ;;
-  esac
-  _race_decode "$host"; printf '\n'
+  # libpq takes a comma-separated host list and tries each in turn, so reading only
+  # the text before the first colon left every host after the first unread: with
+  # localhost:1,db.example:5432 the guard passed and the session went to db.example.
+  local IFS=',' h
+  for h in $host; do
+    case "$h" in
+      \[*\]*) h="${h#\[}"; h="${h%%\]*}" ;;
+      *)      h="${h%%:*}" ;;
+    esac
+    _race_decode "$h"; printf '\n'
+  done
   local IFS='&'
   for pair in $q; do
     case "$pair" in
-      host=*) _race_decode "${pair#host=}"; printf '\n' ;;
+      # hostaddr is a destination in its own right: libpq connects to the address
+      # even when the authority names localhost.
+      host=*|hostaddr=*)
+        local IFS=','
+        for h in ${pair#*=}; do _race_decode "$h"; printf '\n'; done
+        local IFS='&'
+        ;;
     esac
   done
 }
@@ -133,6 +172,73 @@ finish_section() {
   if wait "$RACE_PID"; then ok "$RACE_LABEL ($RACE_WHAT)"; else
     fail "$RACE_LABEL ($RACE_WHAT)"; tail -15 "$LOG/$RACE_LABEL.out" | sed 's/^/    /'
   fi
+}
+
+# race_claim <key>: hold the fixture set for this invocation, or refuse.
+#
+# These fixtures are committed rows with fixed ids, so two invocations against the
+# same database are not two tests, they are one test and one wrecking crew: the
+# second fails its setup on the first's rows and then deletes them on the way out,
+# because its cleanup selects by fixture id and not by run. A marker row cannot fix
+# that for the fixtures that are identified by id rather than by a marker, so the
+# exclusion is the claim itself - a session-level advisory lock held by a psql
+# process for the whole run, taken before anything is written.
+#
+# try, not wait: a second invocation should say why it stopped rather than hang
+# behind the first for as long as the first takes.
+race_claim() {
+  local key="race-fixtures:$1" probe="$LOG/claim"
+  : > "$probe"
+  psql "$DB" -X -q -t -A -v ON_ERROR_STOP=1 -c \
+    "select case when pg_try_advisory_lock(hashtext('$key')) then 'held' else 'busy' end; \
+     select pg_sleep(3600);" > "$probe" 2>&1 &
+  CLAIM_PID=$!
+  local waited=0
+  while [ "$waited" -lt 100 ]; do
+    if grep -q 'held' "$probe" 2>/dev/null; then return 0; fi
+    if grep -q 'busy' "$probe" 2>/dev/null; then
+      echo "refusing to run: another invocation holds the $1 fixtures in this database" >&2
+      kill "$CLAIM_PID" 2>/dev/null || true
+      exit 2
+    fi
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  echo "refusing to run: could not claim the $1 fixtures (no answer from $(_race_redact "$DB"))" >&2
+  kill "$CLAIM_PID" 2>/dev/null || true
+  exit 2
+}
+
+# race_release: drop the claim. Called from the exit trap, after cleanup.
+race_release() {
+  [ -n "${CLAIM_PID:-}" ] || return 0
+  kill "$CLAIM_PID" 2>/dev/null || true
+  wait "$CLAIM_PID" 2>/dev/null || true
+  CLAIM_PID=""
+}
+
+# race_cleanup <file> <section> <label>: cleanup whose status is read.
+#
+# Three things the previous shape got wrong. It ran the deletes one statement at a
+# time, so a failure halfway left the earlier ones committed and the later ones not
+# - partial state that reads as a completed cleanup. It discarded the output and the
+# exit status, so a run that could not restore the database reported success. And it
+# ran the same file the verdict runs, so a failing assertion stopped it before it
+# deleted anything. One transaction, ON_ERROR_STOP, and a failure that counts as a
+# failure:
+race_cleanup() {
+  local out rc
+  out="$( { race_prologue; section "$1" "$2"; } \
+    | psql "$DB" -X -q -1 -v ON_ERROR_STOP=1 -v run_id="$RUN_ID" -f - 2>&1 )"
+  rc=$?
+  printf '%s\n' "$out" > "$LOG/$3.out"
+  if [ "$rc" -ne 0 ]; then
+    echo "  CLEANUP FAILED: $3 did not remove the fixtures, so the database is not in the state this run started from"
+    printf '%s\n' "$out" | tail -15 | sed 's/^/    /'
+    FAILED=$((FAILED + 1))
+    return 1
+  fi
+  ok "$3 (fixtures removed)"
 }
 
 # The head start is what makes the overlap deterministic rather than hopeful: the

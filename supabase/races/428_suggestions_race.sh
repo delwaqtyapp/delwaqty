@@ -23,13 +23,22 @@ set -uo pipefail
 race_init "${1:-}"
 FILE="$(cd "$(dirname "$0")/../tests" && pwd)/428_suggestions_concurrency_staging.sql"
 
-RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
-trap 'psql_section "$FILE" cleanup cleanup-trap || true' EXIT
+race_claim 428
+
+# Installed after setup: a run whose setup was refused has no fixtures of its own
+# to remove, and the ones already there belong to somebody else's run.
+on_exit() {
+  local rc=$?
+  race_cleanup "$FILE" cleanup cleanup-trap || rc=1
+  race_release
+  exit "$rc"
+}
 
 if ! psql_section "$FILE" setup setup; then
-  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; exit 1
+  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; race_release; exit 1
 fi
 ok "setup (fixtures committed)"
+trap on_exit EXIT
 
 start_section "$FILE" race_1 race_1 "held the per-user lock across pg_sleep"
 sleep "$HEAD_START"
@@ -40,6 +49,6 @@ psql_section "$FILE" race_2 race_2 \
 finish_section
 
 run_section "$FILE" verify verify "race_2 denied after waiting on race_1's lock, count exactly 10"
-run_section "$FILE" cleanup cleanup "fixtures removed"
+race_cleanup "$FILE" cleanup cleanup
 
 race_done

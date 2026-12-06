@@ -28,11 +28,22 @@ TESTS="$(cd "$(dirname "$0")/../tests" && pwd)"
 # delete is by fixture identity (the race key, the fixture owner), never by
 # "everything that looks like a test".
 cleanup_fixtures() {
-  psql "$DB" -X -q -v ON_ERROR_STOP=1 -f - >/dev/null 2>&1 <<'SQL' || true
+  # One transaction (-1) and a status that is read: a failure halfway used to leave
+  # the earlier deletes committed, the later ones not, and the runner reporting
+  # success. Every delete is scoped to this fixture's merchant as well as its key,
+  # so it cannot reach a row another shop created with the same key.
+  local out rc
+  out="$(psql "$DB" -X -q -1 -v ON_ERROR_STOP=1 -f - 2>&1 <<'SQL'
 delete from public.platform_commissions
  where reference_type='pos_sale'
-   and reference_id in (select id from public.pos_sales where idempotency_key='zz-400-race-key');
-delete from public.pos_sales where idempotency_key='zz-400-race-key';
+   and reference_id in (select id from public.pos_sales
+                         where idempotency_key='zz-400-race-key'
+                           and merchant_id in (select id from public.merchants
+                                                where owner_user_id='40000000-0000-0000-0000-0000000000a1'));
+delete from public.pos_sales
+ where idempotency_key='zz-400-race-key'
+   and merchant_id in (select id from public.merchants
+                        where owner_user_id='40000000-0000-0000-0000-0000000000a1');
 delete from public.products
  where merchant_id in (select id from public.merchants
                         where owner_user_id='40000000-0000-0000-0000-0000000000a1');
@@ -42,13 +53,34 @@ delete from public.cashier_licenses
 delete from public.merchants where owner_user_id='40000000-0000-0000-0000-0000000000a1';
 delete from auth.users where id='40000000-0000-0000-0000-0000000000a1';
 SQL
+)"
+  rc=$?
+  printf '%s\n' "$out" > "$LOG/cleanup.out"
+  if [ "$rc" -ne 0 ]; then
+    echo "  CLEANUP FAILED: the POS fixtures were not removed; the database is not in the state this run started from"
+    printf '%s\n' "$out" | tail -15 | sed 's/^/    /'
+    FAILED=$((FAILED + 1))
+    return 1
+  fi
+  ok "cleanup (fixtures removed)"
 }
-trap cleanup_fixtures EXIT
+
+# The claim is taken before anything is written, and the trap is installed only
+# after setup succeeds: a second invocation whose setup is refused has no fixtures
+# of its own and must not remove the first run's.
+race_claim 400
+on_exit() {
+  local rc=$?
+  cleanup_fixtures || rc=1
+  race_release
+  exit "$rc"
+}
 
 if ! psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/400_race_setup.sql" > "$LOG/setup.out" 2>&1; then
-  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; exit 1
+  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; race_release; exit 1
 fi
 ok "setup (fixtures committed)"
+trap on_exit EXIT
 
 psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/400_race_sale_winner.sql" > "$LOG/winner.out" 2>&1 &
 winner=$!
@@ -70,6 +102,19 @@ if [ -n "$winner_sale" ] && [ "$winner_sale" = "$loser_sale" ]; then
   ok "both sessions returned the same sale ($winner_sale)"
 else
   fail "the sessions did not return the same sale (winner ${winner_sale:-none}, loser ${loser_sale:-none})"
+fi
+
+# The overlap has to be shown, not assumed. A loser that started after the winner
+# committed returns the same id and leaves the same stock, so the two assertions
+# above would pass over two serial checkouts that contended over nothing. The
+# loser measures its own call, and a call that blocked is the evidence.
+loser_wait=$(grep -oE 'RACE_ELAPSED_MS=[0-9]+' "$LOG/loser.out" | tail -1 | cut -d= -f2)
+if [ -n "$loser_wait" ] && [ "$loser_wait" -ge 500 ]; then
+  ok "loser overlapped the winner (its call took ${loser_wait}ms, so it waited)"
+elif [ -z "$loser_wait" ]; then
+  fail "the loser did not report how long its call took, so overlap is unproven"
+else
+  fail "the loser's call took ${loser_wait}ms: it did not wait, so the sessions may have been serial"
 fi
 
 psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/400_race_verify.sql" > "$LOG/verify.out" 2>&1 \

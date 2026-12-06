@@ -199,15 +199,13 @@ DROP POLICY IF EXISTS pos_stock_levels_owner ON public.pos_stock_levels;
 CREATE POLICY pos_stock_levels_owner ON public.pos_stock_levels FOR SELECT TO authenticated
   USING (EXISTS (SELECT 1 FROM public.pos_stock_batches b
                   WHERE b.id = pos_stock_levels.batch_id
-                    AND (public.is_merchant_owner(b.merchant_id) OR public.is_admin())))
-  );
+                    AND (public.is_merchant_owner(b.merchant_id) OR public.is_admin())));
 
 -- Read-only for the same reason: deleting an op row would let an offline operation
 -- replay, which is the guarantee client_op_id exists for.
 DROP POLICY IF EXISTS pos_stock_ops_owner ON public.pos_stock_ops;
 CREATE POLICY pos_stock_ops_owner ON public.pos_stock_ops FOR SELECT TO authenticated
-  USING (public.is_merchant_owner(merchant_id) OR public.is_admin())
-  );
+  USING (public.is_merchant_owner(merchant_id) OR public.is_admin());
 
 DROP POLICY IF EXISTS pos_alert_dismissals_owner ON public.pos_alert_dismissals;
 CREATE POLICY pos_alert_dismissals_owner ON public.pos_alert_dismissals FOR ALL TO authenticated

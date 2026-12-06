@@ -382,6 +382,29 @@ jobs:
         run: flutter pub get
       - name: Say which generator this is
         run: flutter --version
+      - name: Name any missing translation, before the generator says it vaguely
+        # A red that says "localization generation failed" gets retried until it
+        # passes. This runs first and says which locale, which key and which file,
+        # so whoever sees the red Publish knows what to open.
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, sys
+          template = json.load(open('lib/l10n/app_en.arb', encoding='utf-8'))
+          keys = [k for k in template if not k.startswith('@')]
+          bad = 0
+          for path in sorted(glob.glob('lib/l10n/app_*.arb')):
+              if os.path.basename(path) == 'app_en.arb':
+                  continue
+              locale = os.path.basename(path)[4:-4]
+              doc = json.load(open(path, encoding='utf-8'))
+              missing = [k for k in keys if k not in doc]
+              if missing:
+                  bad += 1
+                  shown = ', '.join(missing[:20])
+                  more = '' if len(missing) <= 20 else f' and {len(missing) - 20} more'
+                  print(f'::error::locale {locale} is missing {len(missing)} key(s) from {path}: {shown}{more}')
+          sys.exit(1 if bad else 0)
+          PY
       - name: Generate
         run: |
           # Delete the checked-in output before generating. If gen-l10n writes
@@ -394,7 +417,7 @@ jobs:
           shopt -s nullglob
           generated=(lib/l10n/app_localizations*.dart)
           if [ ${#generated[@]} -eq 0 ]; then
-            echo "::error::flutter gen-l10n wrote no app_localizations*.dart into lib/l10n/. The comparison below would have compared nothing and passed."
+            echo "::error::flutter gen-l10n wrote no app_localizations*.dart into lib/l10n/. The comparison below would have compared nothing and passed. Check the locale and key named above."
             exit 1
           fi
           echo "gen-l10n wrote ${#generated[@]} file(s): ${generated[*]}"
@@ -404,7 +427,7 @@ jobs:
           # untracked app_localizations_xx.dart, which git diff cannot see and
           # would report as a clean tree.
           if [ -n "$(git status --porcelain -- lib/l10n/)" ]; then
-            echo "::error::lib/l10n/ is not what flutter gen-l10n emits with Flutter $FLUTTER_VERSION: modified, deleted or untracked files."
+            echo "::error::lib/l10n/ is not what flutter gen-l10n emits with Flutter $FLUTTER_VERSION: modified, deleted or untracked files. The locale and file are in the list below; a hand-edited file is the usual cause."
             echo "Run 'flutter gen-l10n' and commit the result; do not hand-edit generated files."
             git --no-pager status --porcelain -- lib/l10n/
             git --no-pager diff --stat -- lib/l10n/

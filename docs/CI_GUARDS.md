@@ -17,27 +17,32 @@ header - do not leave it implying a guarantee it does not give.
 
 | guard | answers | does NOT answer |
 |---|---|---|
-| Migration number guard (single tree) | do two files in this one tree share a number | is this number free anywhere else |
-| Migration number guard (`--across-refs`) | does any number carry different files on any branch | whether a branch was pushed after the fetch it used - the output prints the ref count, the fetch state and the time for that reason |
-| `check_migration_numbers.py --next-free` | what holds each number across every origin branch, and the next free one | the same, for a ref it could not read: those are printed and fail the run |
-| Secret scan (pull request) | does this PR's own commit range contain a secret | whether the repository's history does - that is `secret-history-scan.yml`, on cron |
-| pgTAP applied-schema artifact | what the database actually contains after the whole chain applies | whether that database matches production; it is a reading artifact, not a restore artifact |
-| Null-assertion lint | does a test read a value from a table and then assert on it without checking it is not NULL | whether the value is the right one |
-| `db_parity.py` body-diff | do these two databases hold the same body for this signature, pinned by fingerprint | why they differ, or which one is correct |
-| `db_parity.py` registry rows | do the two migration registries differ | whether either registry is complete - reported, not failed |
-| Localizations match the generator | does `flutter gen-l10n` with the pinned Flutter version reproduce `lib/l10n/` exactly, after the checked-in output is deleted first | whether the strings themselves are right; whether an ARB edit is missing its generated counterpart in a way the generator agrees with; it compares the tree against the generator, not the strings against each other |
-| PR base branch | is this PR based on the branch it claims | whether the change belongs on that branch |
+| Migration number guard | do two files in this one tree share a number | is this number free anywhere else - that needs the other branches, and this check reads one tree |
+| Secret scan (gitleaks) | does the checkout this job made contain a secret gitleaks can see | a complete audit of the repository's past: it reports on the checkout it was given, and on a pull request that is not the same set of commits as the whole history |
+| Localizations match the generator | does `flutter gen-l10n` with the pinned Flutter version reproduce `lib/l10n/` exactly, after the checked-in output is deleted first | whether the strings themselves are right; it compares the tree against the generator, not the strings against each other |
+| PR base branch | is this pull request based on `master`, and is that base still a live branch | whether the change belongs on that branch, or whether it is any good |
 
 Two rules that came out of the same night:
 
 - **A check that cannot tell "nothing to check" from "the check did not run" must
-  fail, not pass.** A MONEY export with no `blob` field is a failed query, not a
-  clean database; a ref that could not be read is not a free number.
+  fail, not pass.** A query that returned an error and a query that returned no
+  rows are different answers, and a ref that could not be read is not a free
+  number. The localization guard deletes the generated output before regenerating
+  for exactly this reason: an unchanged tree and a generator that never ran look
+  identical otherwise, and both would pass.
 - **A NULL comparison is not a false one.** `IF v <> 75 THEN RAISE` is not taken
   when `v` is NULL, so a test whose row was invisible to the session passes having
-  compared nothing. Read, check it is not NULL with its own message, then assert.
+  compared nothing. Read the value, check it is not NULL with its own message,
+  then assert.
 
-Where a guard's baseline exists (`tool/null_assertion_baseline.txt`,
-`tool/db_parity_baseline.txt`), it is a debt list with a date, not a set of
-known-good assertions. It only shrinks, and an entry that moves comes back as a new
+Where a guard keeps a baseline, it is a debt list with a date, not a set of
+known-good results: it only shrinks, and an entry that moves comes back as a new
 finding rather than inheriting an exemption.
+
+## What is not listed here
+
+Checks that live in an open pull request are not in this table. This file describes
+what runs on `master`, not what is planned, because a document that describes a
+check nobody wrote is the same defect as a check that answers the wrong question -
+and it is worse in one way, since it makes the next person believe the check
+exists. When a guard lands, its row lands with it, in the same pull request.

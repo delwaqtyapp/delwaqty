@@ -39,8 +39,10 @@
 --      NEW credit sale to that customer is refused. Authorisation first, mutable state
 --      second;
 --   R. an app user can reach cashier_return_sale: the privilege is asserted for
---      authenticated and against anon, and the function is then called as authenticated,
---      because 985 creates it on a database where 856 never ran;
+--      authenticated and against anon, the function is called as authenticated, and the
+--      assertion is shown able to fail by revoking the grant inside this transaction. What
+--      R does NOT prove: that 985 supplies the grant, because the chain applies 856 first
+--      and 856 grants it too - see the comment at R;
 --   H. a partial debt payment leaves the commission deferred;
 --   I. the payment is allocated to the sale it paid, and a replay writes nothing;
 --   J. clearing the sale's debt makes its commission 'computed', and the paid sale can
@@ -514,6 +516,22 @@ BEGIN
   RESET ROLE;
   ASSERT v_state IS DISTINCT FROM '42501',
     '985 R: an authenticated call was refused with insufficient_privilege, so the grant is missing';
+END $$;
+
+-- What R proves and what it does not. This file runs against the whole chain, and the chain
+-- applies 856, whose own GRANT gives authenticated EXECUTE before 985 ever runs - so R passes
+-- even if 985's GRANT is deleted. R proves the function is reachable by an app user; it does
+-- NOT prove 985 supplies the grant. The block below is the sensitivity proof: the assertion
+-- above is capable of failing. The privilege is taken away inside this transaction and put
+-- back, and the file rolls back at the end regardless.
+DO $$
+BEGIN
+  EXECUTE 'REVOKE ALL ON FUNCTION public.cashier_return_sale(uuid, text, jsonb, text, uuid) FROM authenticated';
+  ASSERT NOT has_function_privilege('authenticated','public.cashier_return_sale(uuid,text,jsonb,text,uuid)','EXECUTE'),
+    '985 R: has_function_privilege still says yes after the grant was taken away, so R cannot fail and proves nothing';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.cashier_return_sale(uuid, text, jsonb, text, uuid) TO authenticated';
+  ASSERT has_function_privilege('authenticated','public.cashier_return_sale(uuid,text,jsonb,text,uuid)','EXECUTE'),
+    '985 R: the privilege did not come back after the grant was restored';
 END $$;
 
 END

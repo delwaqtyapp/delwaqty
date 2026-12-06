@@ -13,6 +13,17 @@ history predates the rule and a gate over all of it would block every DB
 change. Add a migration here when its rollback is written, and this keeps it
 honest from then on.
 
+What opt-in must never mean is silent. Every migration not on ENFORCED is printed
+as UNCHECKED, by name, with the reason, so a green run says what it did not look
+at instead of implying it looked at everything. A check whose name promises
+coverage and whose body covers four files is the same defect as a required check
+satisfied by its own absence: the number is green and the world is unmeasured.
+
+The rule to hold when writing any guard here, and the reason the UNCHECKED list
+exists: a guard that depends on a function returning NULL to fail is a guard that
+can stop failing without anyone noticing. Test the thing you mean to test, and if
+you cannot test it, say so in the output rather than counting it as verified.
+
 #867 replaces this opt-in list with automatic enforcement over every migration
 that ships a rollback. Once it lands, the entries here are duplicates: delete
 945's entry with the rest rather than keeping it as a second source of truth.
@@ -131,6 +142,13 @@ def check(stem: str) -> list:
     return gaps
 
 
+def unchecked(stem: str) -> str:
+    """Why this migration is not enforced, in words rather than by omission."""
+    if not (RB / f'{stem}_rollback.sql').exists():
+        return 'no rollback file in supabase/rollback, so there is nothing to prove complete'
+    return 'a rollback ships, but this migration is not on ENFORCED'
+
+
 def main(argv):
     targets = argv[1:] or ENFORCED
     failures = []
@@ -140,6 +158,12 @@ def main(argv):
             failures.extend(gaps)
         else:
             print(f'{stem}: rollback covers every created object')
+    if not argv[1:]:
+        enforced = set(ENFORCED)
+        for path in sorted(MIG.glob('*.sql')):
+            if path.stem in enforced:
+                continue
+            print(f'UNCHECKED {path.stem}: {unchecked(path.stem)}')
     for line in failures:
         print('GAP ' + line, file=sys.stderr)
     return 1 if failures else 0

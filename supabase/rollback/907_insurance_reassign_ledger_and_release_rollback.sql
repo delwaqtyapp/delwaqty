@@ -549,31 +549,120 @@ BEGIN
 
 END $do$;
 
-DO $msr907rb$
+-- ── merchant_stop_remittance back to the four-argument body 749 shipped ───
+-- Written out, not patched in place. The block this replaces read the live
+-- five-argument body, cut the guard out of its text and EXECUTEd the result: a
+-- reader could not see what the restored function was, and the rollback-coverage
+-- checker could not tell whether this file restored the name at all, so it
+-- reported a gap on this migration. The body below is 749:2242 verbatim.
+--
+-- 907 made the real function take five arguments and left the four-argument name
+-- as a delegate to it. Replacing that delegate with 749's body and then dropping
+-- the five-argument form puts the shipped function back and leaves nothing
+-- delegating, with no text surgery on a live definition.
+CREATE OR REPLACE FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 DECLARE
-  v_def text; v_from int; v_to int;
+  ob public.driver_obligations%ROWTYPE; v_m uuid; v_short numeric;
+  v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid;
 BEGIN
--- ── merchant_stop_remittance back to the four-argument body it had ───────
--- The five-argument form is the real function; the four-argument one delegates
--- to it. Rolling back takes the guard out of the real body, renames it back and
--- drops the five-argument form, so the four-argument function is the body 749
--- shipped again and nothing delegates.
-IF to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL THEN
-  v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'::regprocedure);
-  v_from := position('  -- 907:EXPECT:START' in v_def);
-  v_to   := position('  -- 907:EXPECT:END' in v_def);
-  IF v_from = 0 OR v_to = 0 OR v_to < v_from THEN
-    RAISE EXCEPTION '907 rollback: merchant_stop_remittance takes the captain but the guard this file removes is not in the body; nothing has been changed by this attempt';
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  IF p_mode NOT IN ('insurance', 'cash') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_MODE'); END IF;
+  IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  IF p_actual_amount IS NULL OR p_actual_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
+  IF NOT FOUND OR ob.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF ob.kind <> 'goods' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_KIND'); END IF;
+  IF round(p_actual_amount, 2) > ob.amount THEN RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_HIGH'); END IF;
+  IF round(p_actual_amount, 2) = ob.amount THEN
+    RETURN jsonb_build_object('ok', true, 'already', true, 'code', 'NO_SHORTFALL');
   END IF;
-  v_def := substr(v_def, 1, v_from - 1)
-        || substr(v_def, v_to + length('  -- 907:EXPECT:END') + 1);
-  v_def := replace(v_def, ', p_expected_driver_id uuid)', ')');
-  IF position('p_expected_driver_id' in v_def) > 0 THEN
-    RAISE EXCEPTION '907 rollback: the five-argument body still names p_expected_driver_id after the guard was cut; nothing has been changed by this attempt';
+  v_short := ob.amount - round(p_actual_amount, 2);
+
+  IF p_mode = 'insurance' THEN
+    -- 749 (round 26, LESSON-040): the toggle is a kill-switch — the
+    -- insurance path is a guarantee payout (§4v), unavailable while OFF.
+    -- The merchant picks 'cash' instead. Cash mode is NEVER blocked.
+    IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
+    v_consumed := public._driver_insurance_consume(ob.driver_id, ob.order_id, v_short);
+    v_excess := v_short - v_consumed;
+    PERFORM public._merchant_cash_credit(v_m, v_consumed, ob.order_id, 'stop_remittance_shortfall',
+      'stop remittance — ' || public._749_clean_text(p_reason), auth.uid());
+    IF v_excess > 0 THEN
+      -- RESOLVED 01:21 EET: the merchant's credit is CAPPED at the captain's
+      -- available insurance; the excess is the MERCHANT's loss (he accepted
+      -- the under-insured captain after BOTH notifications — warning +
+      -- floating, §4q). The platform bears NOTHING. The excess is recorded
+      -- as an informational ledger row (balance unchanged) + admin notified.
+      INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+      SELECT v_m, 'merchant_borne_excess', ob.order_id, v_excess,
+             COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = v_m), 0),
+             'merchant bore the excess: accepted the under-insured captain for this batch', auth.uid()
+       WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+                          WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+      SELECT u.id, 'نقص تأمين — حالة نزاع', 'وقف توريد: التأمين مش مغطي النقص (' || v_excess::text || ' جنيه). النقص ده على التاجر — هو وافق على الكابتن بعد التنبيهين.',
+             'insurance_shortfall_dispute', jsonb_build_object('driver_id', ob.driver_id, 'merchant_id', v_m, 'order_id', ob.order_id, 'excess', v_excess), 'high', true
+        FROM public.users u WHERE u.role = 'owner';
+    END IF;
+    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', round(p_actual_amount, 2), round(p_actual_amount, 2), v_short, 0);
+  ELSE
+    -- Path (b): settled in full in cash — no insurance deduction, no credit.
+    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance_cash', round(p_actual_amount, 2), ob.amount, v_short, v_short);
   END IF;
-  EXECUTE v_def;
-  DROP FUNCTION public.merchant_stop_remittance(uuid,numeric,text,text,uuid);
-  RAISE NOTICE '907 rollback: merchant_stop_remittance is the four-argument body again';
-END IF;
-END
-$msr907rb$;
+
+  IF ob.order_id IS NOT NULL THEN
+    PERFORM public._driver_insurance_release(ob.driver_id, ob.order_id);
+    UPDATE public.direct_handoffs SET merchant_confirmed_at = COALESCE(merchant_confirmed_at, now()),
+      driver_confirmed_at = COALESCE(driver_confirmed_at, now()), state = 'both_confirmed'
+     WHERE order_id = ob.order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');
+    PERFORM public._749_post_remittance_commissions(ob.driver_id, v_m, ob.order_id, ob.amount);
+  END IF;
+  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;
+  IF p_mode = 'insurance' THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_m_user, 'تم تسوية النقص', 'تم تسوية النقص — ' || v_consumed::text || ' جنيه اتخصمت من تأمين الكابتن واتضافت لمحفظتك.' ||
+            CASE WHEN v_excess > 0 THEN ' النقص اللي فوق تأمين الكابتن (' || v_excess::text || ' جنيه) عليك — انت وافقت على الكابتن بعد التنبيهين.' ELSE '' END,
+            'stop_remittance', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short, 'merchant_borne_excess', v_excess), true);
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_d_user, 'تم خصم من فلوس التأمين', 'تم خصم ' || v_consumed::text || ' جنيه من فلوس التأمين — وردت أقل من المطلوب.',
+            'stop_remittance', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short), true);
+  ELSE
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_m_user, 'تم الاستلام كاش بالكامل', 'الكابتن دفع النقص كاش — استلمت فلوسك بالكامل.',
+            'stop_remittance_cash', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short), true);
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_d_user, 'تمت التسوية كاش', 'دفعت النقص كاش للتاجر — مفيش خصم من التأمين.',
+            'stop_remittance_cash', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short), true);
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'settled_via',
+    CASE WHEN p_mode = 'insurance' THEN 'stop_remittance' ELSE 'stop_remittance_cash' END,
+    'shortfall', v_short,
+    'credited_from_insurance', CASE WHEN p_mode = 'insurance' THEN v_consumed ELSE 0 END,
+    'merchant_borne_excess', CASE WHEN p_mode = 'insurance' THEN v_excess ELSE 0 END);
+END;
+$function$;
+
+DROP FUNCTION IF EXISTS public.merchant_stop_remittance(uuid, numeric, text, text, uuid);
+
+DO $msr907post$
+DECLARE
+  v_src text;
+BEGIN
+  IF to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '907 rollback postcheck: the five-argument merchant_stop_remittance is still there';
+  END IF;
+  v_src := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure);
+  IF position('p_expected_driver_id' IN v_src) > 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: the restored merchant_stop_remittance still names p_expected_driver_id';
+  END IF;
+  IF position('907:' IN v_src) > 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: the restored merchant_stop_remittance still carries a 907 marker';
+  END IF;
+END $msr907post$;

@@ -134,10 +134,15 @@ BEGIN
   -- level that no longer exists". The guard was never true, so the block never
   -- ran, and it could not have run against this schema.
   --
-  -- The coverage moved with the unmerged resolver. Which scope answered a rate -
-  -- platform, governorate or individual - is now uncovered anywhere on master.
-  -- That is a known gap, written down here rather than left as an absence
-  -- nobody remembers. The rate itself is covered above: commission_rate 3 on the
+  -- The scope selection is covered, and not here: 749_settlement_fix_test section
+  -- 4f (line 3598) asserts the three levels on master's resolver - platform
+  -- fallback 7 for a driver and 3 for a merchant, a Cairo governorate rate of 2
+  -- beating the platform rate, Alexandria keeping 3, an individual rate of 5
+  -- beating the governorate, and one merchant's override not touching another.
+  -- What that section cannot assert is the resolver's own answer to "which level
+  -- won": _resolve_commission_rate returns a bare numeric, and the label lived
+  -- only in the unmerged 888 resolver. So the gap is the label, not the scopes.
+  -- The rate for this order is covered above as well: commission_rate 3 on the
   -- merchant row and 7 on the captain row.
 
   -- ── a repeat confirm posts nothing, from either side ──

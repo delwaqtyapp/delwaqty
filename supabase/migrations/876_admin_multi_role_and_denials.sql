@@ -256,6 +256,11 @@ BEGIN
   IF p_role_key IS NULL OR NOT EXISTS (SELECT 1 FROM public.admin_roles r WHERE r.role_key = p_role_key) THEN
     RAISE EXCEPTION 'INVALID_ROLE' USING ERRCODE = '22023';
   END IF;
+  -- Serialize with _admin_exec_role and _admin_exec_deactivate, which lock this
+  -- row before their cleanup. Without the lock an assignment can commit between
+  -- the active check and the insert, after the cleanup has already run, and
+  -- survive a deactivation it should not have outlived (PR 739 review).
+  PERFORM 1 FROM public.users WHERE id = p_admin_id FOR UPDATE;
   IF NOT public._is_active_admin_uid(p_admin_id) THEN
     RAISE EXCEPTION 'NOT_AN_ACTIVE_ADMIN' USING ERRCODE = '22023';
   END IF;

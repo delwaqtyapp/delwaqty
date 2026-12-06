@@ -18,7 +18,7 @@
 -- denied admin's retained grant row authorizes again.
 BEGIN;
 
-SELECT plan(38);
+SELECT plan(39);
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -224,6 +224,23 @@ SELECT is((SELECT count(*) FROM public.admin_role_assignments
           '876 deactivation takes the role assignments, so a reactivation starts empty');
 
 -- ---- a plain signed-in account cannot read the admin records (review R5) ----
+-- A row has to exist for the isolation assertion to mean anything. Every
+-- assignment above was removed by the lifecycle tests, so a policy widened to
+-- USING (true) would still return 0 and the assertion would pass while covering
+-- nothing (PR 739 review). Leave one in place first.
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
+
+-- Written directly rather than through owner_assign_admin_role: this file has
+-- already assigned and revoked roles above, and a fixture that depends on that
+-- history is the kind of test that passes for the wrong reason.
+INSERT INTO public.admin_role_assignments(admin_id, role_key, assigned_by, reason)
+VALUES ('00000000-0000-4000-8000-0000000000c1', 'governorate_admin',
+        '00000000-0000-4000-8000-000000000001', 'isolation fixture')
+ON CONFLICT DO NOTHING;
+
+SELECT ok((SELECT count(*) FROM public.admin_role_assignments) >= 1,
+          '876 a role assignment stands while the customer read-isolation check runs');
+
 INSERT INTO auth.users(id, email) VALUES
   ('00000000-0000-4000-8000-0000000000c6', '876-customer@example.invalid');
 UPDATE public.users SET role = 'customer', account_status = 'active'

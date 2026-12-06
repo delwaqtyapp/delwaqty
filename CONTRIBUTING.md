@@ -138,6 +138,14 @@ Take the highest number on live master plus one, and skip anything that list sho
 
 If two PRs claim one number, neither keeps it: the later merge renumbers. Where there is a choice, renumber the file whose own body does not mention its number - moving a file is a rename, editing a self-reference is a change to a reviewed file. `tool/check_migration_numbers.py` refuses two files under one number in the same tree, and deliberately does not fire on a number below master's high-water mark, because that one the merge-time rule settles.
 
+### The number decides what has already run
+
+On a PR branch, that branch's migrations and master's are applied together, in numeric order. A migration's number therefore decides which files have run before it, and an anchor has to exist at that point, not merely on the author's branch.
+
+This is a correctness rule, not a preference, and it has already cost a night. A migration numbered 888 rewrote the poster's rate lines, and master's 894 anchors on the line that 749 leaves. On the branch, 888 ran before 894, the anchor was gone, and the job failed with `894: poster anchor not found exactly once`. Master's CI is green on the same 894, because nothing runs between 887 and 894 there.
+
+So write an anchor against the body as it will exist at that migration's own position in the sequence. The anchor-patch pattern (649, 658, 676, 744) aborts unless its anchor occurs exactly once, and that check runs against the tree as it stands when the file runs. Renumbering a migration can change whether it applies at all, and a green local run says nothing about it, because local has no master.
+
 ### Allocated, not yet in a file
 
 An allocation is a number the CI team has promised to an open PR before that PR's file carries it. The command above cannot see one, because there is nothing in the tree yet. Allocations live in the pinned issue [Migration number allocations](https://github.com/delwaqtyapp/delwaqty/issues/792), edited in place rather than by commit; the command above stays the check, and an allocation is a promise rather than a fact about a file.

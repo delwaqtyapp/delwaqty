@@ -30,6 +30,20 @@ sprint N: <description>
 - Keep description under 72 characters
 - Reference issues: `sprint 5: add login (#42)`
 
+Every commit from any agent must carry an `Agent: <agent-name>` trailer
+in the standard git trailer format, in the footer after a blank line:
+
+```
+sprint N: <description>
+
+Agent: <agent-name>
+```
+
+The trailer names the agent that made the commit, inside the commit
+object, so it survives rebase and merge and the Merge Guard can say who
+made each commit. Human commits do not need the trailer; agent commits
+without one are not merged.
+
 ## Pull Request Process
 
 1. **Create branch** from `master`:

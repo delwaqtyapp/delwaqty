@@ -297,7 +297,12 @@ make_handoff_wrapper() { # $1 = function name, $2 = lock text file
     echo "  END;"
     echo "  END IF;"
     echo "  PERFORM public._driver_insurance_release(h.driver_id, p_order_id);"
-    echo "  UPDATE driver_obligations SET status = 'settled' WHERE order_id = p_order_id AND kind = 'goods';"
+    # settlement is the second confirmation: a wrapper that settled whatever state it
+    # was handed made the first-confirmation control settle too, so the control proved
+    # nothing. It settles only a handoff both sides have confirmed.
+    echo "  IF h.driver_confirmed_at IS NOT NULL AND h.merchant_confirmed_at IS NOT NULL THEN"
+    echo "    UPDATE driver_obligations SET status = 'settled' WHERE order_id = p_order_id AND kind = 'goods' AND status = 'open';"
+    echo "  END IF;"
     echo "  RETURN '\"handoff done\"'::jsonb;"
     echo "END \$function\$;"
   }

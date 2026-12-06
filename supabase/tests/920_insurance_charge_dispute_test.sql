@@ -378,6 +378,40 @@ BEGIN
            WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = false,
     '920: a refiled dispute must come back as unread';
 
+  -- ── 22. the captain reads a debt in pounds, not in format characters ─────
+  -- The notice template's hash characters are not numeric placeholders and it
+  -- had no decimal positions, so a charge of 12.50 reached the captain as a
+  -- hash and a rounded 13. This is the only string here that reaches a person
+  -- who is not us, about his own money.
+  DECLARE
+    l_small bigint; v_disp3 jsonb; v_body text;
+  BEGIN
+    INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+      VALUES (d1,'guarantee_payout',gen_random_uuid(),-12.50,337.50,0,'920 fractional charge')
+      RETURNING id INTO l_small;
+    PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+    PERFORM set_config('role','authenticated',true);
+    v_disp3 := public.captain_dispute_insurance_charge(l_small, 'the shop kept half the cash');
+    ASSERT (v_disp3->>'ok')::boolean, '920: the fractional charge must be disputable, got '||v_disp3::text;
+    SELECT body INTO v_body FROM public.notifications
+     WHERE idempotency_key = 'insurance-dispute-charge-' || l_small::text;
+    ASSERT v_body IS NOT NULL, '920: the owner must be told about the fractional charge';
+    ASSERT position('#' IN v_body) = 0, '920: the owner notice prints a format character: '||v_body;
+    ASSERT position('12.50' IN v_body) > 0,
+      '920: the owner notice must print 12.50, not a rounded figure: '||v_body;
+    PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+    v := public.owner_resolve_insurance_charge_dispute(
+           (v_disp3->>'dispute_id')::bigint, true, 'the captain is right', 'key-920-frac-1');
+    ASSERT (v->>'ok')::boolean, '920: the fractional refund must post, got '||v::text;
+    SELECT body INTO v_body FROM public.notifications
+     WHERE idempotency_key = 'insurance-dispute-decision-' || (v_disp3->>'dispute_id');
+    ASSERT v_body IS NOT NULL, '920: the captain must be told about the fractional refund';
+    ASSERT position('#' IN v_body) = 0, '920: the captain notice prints a format character: '||v_body;
+    ASSERT position('12.50' IN v_body) > 0,
+      '920: the captain notice must print 12.50, not a rounded figure: '||v_body;
+    PERFORM set_config('role','none',true);
+  END;
+
   RAISE NOTICE '920 test: all assertions passed';
 END $$;
 

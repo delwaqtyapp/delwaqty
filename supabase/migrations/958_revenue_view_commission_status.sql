@@ -20,13 +20,65 @@
 -- writer of platform_commissions.status = 'reversed' reverses a POS sale:
 -- pos_void_sale / _pos_void_core (000_baseline:14837, 361:2601, 365:573,
 -- 442:420) when the sale is voided at the till, and _pos_return_commission
--- (856:214) when it is fully returned. No writer ever reverses an 'order' or
--- 'order_driver' row. So today a reversed row is commission the platform never
--- earned and never collected: the sale it was computed on was undone. The schema
--- cannot express the other two cases - earned and given back after collection,
--- or earned and never received - and if either is ever added it will land in the
--- same status as "the sale never happened". That is a modelling gap; this
--- migration does not decide it.
+-- (856:197, the CASE at 856:218) when the whole sale is returned. No writer ever
+-- reverses an 'order', 'order_driver', 'ride' or 'service_booking' row. So today
+-- a reversed row is commission the platform never earned and never collected:
+-- the sale it was computed on was undone.
+--
+-- WHICH STATUS STRINGS ARE LIVE. platform_commissions_status_check
+-- (000_baseline:346) admits computed, settled and reversed, and has never been
+-- altered, so 'fulfilled' and 'pending' are strings no writer can produce. They
+-- are read in five places, checked one by one rather than by grep:
+--   replaced by a later migration, so no database runs these:
+--     000_baseline:13838-13839  platform_commission_summary, replaced by 488
+--     000_baseline:14295-14296  platform_revenue_breakdown, replaced by 383
+--     374:362-363               both functions, replaced by 375, then 383/488
+--     375:302-303,611-612       both functions, replaced by 383/488
+--   live, and fixed here:
+--     383:170-171               platform_revenue_breakdown
+--   live, already correct:
+--     488:29-31                 platform_commission_summary. This migration only
+--                               adds the status filter its by-rate breakdown
+--                               was missing (488:32-36), which is why the
+--                               summary's total and its by-rate array
+--                               disagreed by exactly the reversed rows.
+--
+-- WHAT EACH FIGURE MEANS AFTER THIS MIGRATION, in the app's own vocabulary (the
+-- app calls settled "fulfilled" and computed "pending"):
+--   fulfilled_commission = settled    collected and paid out
+--   pending_commission   = computed   accrued, not yet paid
+--   total_commission     = settled + computed, i.e. everything but reversed
+-- A partially returned POS sale sits in pending_commission at its reduced
+-- amount: _pos_return_commission recomputes gross/commission/net from the
+-- unreturned total and sets the row back to 'computed' (856:215-219), and only a
+-- return of the whole sale makes it 'reversed'.
+--
+-- NO FOURTH STATUS, AND NO REASON COLUMN YET. The two cases the schema cannot
+-- express - earned and given back after collection, earned and never received -
+-- have no writer, and a status with no writer is a figure that is always zero.
+-- They arrive together with the writer that produces them; a reason column on
+-- this table arrives at the same time, not before. What is written down instead
+-- is on the column and on the CHECK, as the two COMMENT ON statements at the end
+-- of this file, so the next reader finds it where they look for it.
+--
+-- A RETURN AFTER SETTLEMENT IS STILL COUNTED AS COLLECTED, and this migration
+-- does not change that: _pos_return_commission returns early on a settled row
+-- (856:209), so a sale returned after its commission was settled keeps the
+-- commission in fulfilled_commission. Closing that needs a writer and a decision
+-- about where the money comes back from, not a status.
+--
+-- get_admin_profile IS NOT IN THIS MIGRATION, and its status string is not the
+-- reason. Its total_earnings sums platform_commissions WHERE member_id is the
+-- admin's own user id (000_baseline:9782). member_id is the paying member on the
+-- row - a driver, a merchant owner, a provider owner - never an admin, so the
+-- figure reads 0 on every admin profile whether or not 'fulfilled' is repaired.
+-- The app renders it as "Revenue earned from your managed region"
+-- (lib/l10n/app_en.arb:1992-1993, admin_profile_page.dart:175), which is a
+-- region-scoped revenue figure. Making it mean that needs the target admin's
+-- regions, and the only helper that resolves a region scope,
+-- _kpi_effective_regions (374:16), resolves it for auth.uid() rather than for
+-- another user. That is its own change, with its own decision about what an
+-- owner may see of another admin's revenue; it is not folded in here.
 --
 -- Guards: full-body CREATE OR REPLACE on all three, each refusing a body that is
 -- neither the pinned current one nor this migration's own, so a re-run is a
@@ -245,3 +297,12 @@ BEGIN
   );
 END;
 $function$;
+
+-- The status vocabulary, written where a reader will look for it: on the column
+-- and on the CHECK. Idempotent, and the only part of this migration that changes
+-- no function body.
+COMMENT ON COLUMN public.platform_commissions.status IS
+  'computed = accrued, not yet paid; settled = collected and paid out; reversed = the sale behind this row was voided at the till or returned in full, so the commission was never earned and never collected. A partial return does not reverse: the row stays computed at its reduced amount (_pos_return_commission, 856:218). A return after the row was settled leaves it settled (856:209). There is no status for earned-and-given-back-after-collection or for earned-and-never-received; add one only with the writer that produces it, and add the reason column at the same time.';
+
+COMMENT ON CONSTRAINT platform_commissions_status_check ON public.platform_commissions IS
+  'Admits computed, settled and reversed since 000_baseline:346. App readers call settled "fulfilled" and computed "pending" (488:29-31, 958): a reader filtering on either of those two strings matches nothing and reports zero.';

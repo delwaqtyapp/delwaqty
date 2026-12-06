@@ -67,6 +67,18 @@ BEGIN
     RAISE EXCEPTION '958: commission_by_rate sums to %, expected 30 with reversed excluded', v_sum;
   END IF;
 
+  -- The status vocabulary is documented where a reader looks for it.
+  IF col_description('public.platform_commissions'::regclass,
+       (SELECT attnum FROM pg_attribute
+         WHERE attrelid = 'public.platform_commissions'::regclass AND attname = 'status')) IS NULL THEN
+    RAISE EXCEPTION '958: platform_commissions.status carries no comment';
+  END IF;
+  IF (SELECT obj_description(oid, 'pg_constraint') FROM pg_constraint
+       WHERE conrelid = 'public.platform_commissions'::regclass
+         AND conname = 'platform_commissions_status_check') IS NULL THEN
+    RAISE EXCEPTION '958: platform_commissions_status_check carries no comment';
+  END IF;
+
   RAISE NOTICE '958_revenue_view_commission_status_test: all assertions passed';
 END $$;
 

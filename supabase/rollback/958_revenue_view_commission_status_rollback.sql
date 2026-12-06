@@ -237,3 +237,24 @@ BEGIN
   END IF;
 END
 $post$;
+
+-- The comment state 958 found: neither object carried one, in 000_baseline or in
+-- any migration since. Restoring the bodies but leaving 958's comments behind
+-- would not put the schema back the way it was.
+COMMENT ON COLUMN public.platform_commissions.status IS NULL;
+COMMENT ON CONSTRAINT platform_commissions_status_check ON public.platform_commissions IS NULL;
+
+DO $post$
+BEGIN
+  IF col_description('public.platform_commissions'::regclass,
+       (SELECT attnum FROM pg_attribute
+         WHERE attrelid = 'public.platform_commissions'::regclass AND attname = 'status')) IS NOT NULL THEN
+    RAISE EXCEPTION '958 rollback postcheck: platform_commissions.status still carries a comment';
+  END IF;
+  IF (SELECT obj_description(oid, 'pg_constraint') FROM pg_constraint
+       WHERE conrelid = 'public.platform_commissions'::regclass
+         AND conname = 'platform_commissions_status_check') IS NOT NULL THEN
+    RAISE EXCEPTION '958 rollback postcheck: platform_commissions_status_check still carries a comment';
+  END IF;
+END
+$post$;

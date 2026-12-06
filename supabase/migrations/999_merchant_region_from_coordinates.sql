@@ -1,5 +1,5 @@
--- 968_merchant_region_from_coordinates.sql
--- ROLLBACK
+-- 999_merchant_region_from_coordinates.sql
+-- forward
 --
 -- WHAT THIS DOES
 --   A merchant's region is decided by the merchant's own coordinates
@@ -15,6 +15,18 @@
 --   Part C  a shop cannot be active without coordinates, so the NULL case stops
 --           existing instead of being defined sixty times
 --
+-- DATA CHANGE (its own line, because it is not a schema change)
+--   This migration demotes any active shop that has no coordinates to 'pending'
+--   before it installs the trigger that forbids that state. Today that is one
+--   row: 4c497133-129c-4047-bf65-2b334f552009, a shop named "owner", active
+--   since 2026-11-27 with no latitude, longitude or address. The statement is
+--   guarded, idempotent, and reversible in one statement; it logs the count and
+--   the ids it moved.
+--   That shop belongs to the platform owner's own account (owner_user_id
+--   8a23b719-a923-4a18-bd6e-04972097fb4b, role 'owner'), so no customer's
+--   business goes offline: platform_kpi_summary.active_merchants reads 7 before
+--   and 6 after for an unscoped viewer, which is the intended consequence.
+--
 -- NAMED CASE (a196d4ff)
 --   Before: ...0126 from the owner's region preference, fe37483a from the
 --           shop's coordinates.
@@ -29,24 +41,98 @@
 --   grace-hour lookups still call _merchant_region, which still reads the owner.
 --
 -- NUMBER
---   968. Renumbered from 961 on main's instruction at 13:35, because #917 claims
---   961 and it is in flight. Live map as of that message: 955, 957, 958, 960,
---   961, 962, 963, 964, 965 claimed; 959 = audit-gates-837-838's 941, 966 = the
---   deliveries revoke renumber, 967 = audit-gates-837-838's 942, 968 = this.
+--   999. Renumbered from 961 on main's instruction at 13:35, then from 968 to 999
+--   on 2026-12-07: 968 was claimed by three branches at once (this one, 975's
+--   finance region, and the cashier stock-writer series), and a migration number
+--   has to be unique across everything in flight. The 961 history is kept because
+--   it is why the file is not numbered 962: 955, 957, 958, 960, 961, 962, 963, 964
+--   and 965 were claimed; 959 = audit-gates-837-838's 941, 966 = the deliveries
+--   revoke renumber, 967 = audit-gates-837-838's 942.
 
 
--- Restores the exact bodies this migration replaced, then removes Part C.
+-- ---------- Preflight: the objects this migration rewrites must be here -----
+-- Cheap existence checks only. A body pin would be better, but the four payout
+-- functions were last redefined in 610 and the two gates in 749, and pinning
+-- their prosrc would make this migration abort on any later comment-only edit
+-- to the same function. The bodies are lifted verbatim from those files, so a
+-- drift shows up as a CREATE OR REPLACE that is a no-op, not as a bad rewrite.
+DO $$
+DECLARE
+  v_missing text[] := '{}';
+  v_name text;
+BEGIN
+  FOREACH v_name IN ARRAY ARRAY[
+    '_merchant_region_id(uuid)', '_member_region_id(uuid)',
+    '_749_merchant_withdrawal_region(uuid)', '_749_settlement_request_region(uuid)',
+    'admin_review_payout(uuid,boolean,text)', 'admin_mark_payout_paid(uuid,text)',
+    'admin_reverse_payout(uuid,text)', 'admin_list_payout_requests(text,integer)'
+  ] LOOP
+    IF to_regprocedure('public.' || v_name) IS NULL THEN
+      v_missing := v_missing || v_name;
+    END IF;
+  END LOOP;
+  IF array_length(v_missing, 1) > 0 THEN
+    RAISE EXCEPTION '999_preflight_missing: %', array_to_string(v_missing, ', ');
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'merchants'
+       AND column_name IN ('latitude', 'longitude')
+     GROUP BY table_schema, table_name HAVING count(*) = 2
+  ) THEN
+    RAISE EXCEPTION '999_preflight_missing: public.merchants.latitude/longitude';
+  END IF;
+END;
+$$;
 
 
--- ---------- undo Part C ----------
+-- ---------- Part A: the 749 region gates ask the shop ---------------
 
-DROP TRIGGER IF EXISTS trg_merchants_require_coordinates ON public.merchants;
-DROP FUNCTION IF EXISTS public.merchants_require_coordinates_to_go_live();
+-- _749_merchant_withdrawal_region: public._merchant_region(w.merchant_id)  ->  public._merchant_region_id(w.merchant_id)
+CREATE OR REPLACE FUNCTION public._749_merchant_withdrawal_region(p_withdrawal_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT public._merchant_region_id(w.merchant_id)
+    INTO v FROM public.merchant_insurance_withdrawals w WHERE w.id = p_withdrawal_id;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
+END;
+$function$;
+
+-- _749_settlement_request_region: public._merchant_region(sr.requester_id)  ->  public._merchant_region_id(sr.requester_id)
+CREATE OR REPLACE FUNCTION public._749_settlement_request_region(p_request_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT CASE WHEN sr.requester_type = 'driver' THEN public._driver_region(sr.requester_id)
+              ELSE public._merchant_region_id(sr.requester_id) END
+    INTO v FROM public.settlement_requests sr WHERE sr.id = p_request_id;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
+END;
+$function$;
 
 
--- ---------- undo Part B (verbatim from 610) ----------
+-- ---------- Part B: the payout surfaces ask the shop ---------------
 
--- admin_review_payout back to public._member_region_id(v_merchant.owner_user_id)
+-- admin_review_payout: public._member_region_id(v_merchant.owner_user_id)  ->  public._merchant_region_id(v_merchant.id)   (1 occurrence)
 CREATE OR REPLACE FUNCTION public.admin_review_payout(p_request_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -106,7 +192,7 @@ BEGIN
   END IF;
   -- 610 M2: region scope. Owner bypasses; everyone else must be in scope
   -- for the merchant's region, and an unresolvable region fails closed.
-  v_region := public._member_region_id(v_merchant.owner_user_id);
+  v_region := public._merchant_region_id(v_merchant.id);
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
@@ -155,7 +241,7 @@ BEGIN
 END;
 $function$;
 
--- admin_mark_payout_paid back to public._member_region_id(v_merchant.owner_user_id)
+-- admin_mark_payout_paid: public._member_region_id(v_merchant.owner_user_id)  ->  public._merchant_region_id(v_merchant.id)   (1 occurrence)
 CREATE OR REPLACE FUNCTION public.admin_mark_payout_paid(p_request_id uuid, p_note text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -194,7 +280,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
   END IF;
   -- 610 M2: same region gate as the review (marking paid is the same money).
-  v_region := public._member_region_id(v_merchant.owner_user_id);
+  v_region := public._merchant_region_id(v_merchant.id);
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
@@ -221,7 +307,7 @@ BEGIN
 END;
 $function$;
 
--- admin_reverse_payout back to public._member_region_id(v_merchant.owner_user_id)
+-- admin_reverse_payout: public._member_region_id(v_merchant.owner_user_id)  ->  public._merchant_region_id(v_merchant.id)   (1 occurrence)
 CREATE OR REPLACE FUNCTION public.admin_reverse_payout(p_request_id uuid, p_reason text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -264,7 +350,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
   END IF;
   -- 610 M2: same region gate as the review (a reversal moves money back).
-  v_region := public._member_region_id(v_merchant.owner_user_id);
+  v_region := public._merchant_region_id(v_merchant.id);
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
@@ -302,7 +388,7 @@ BEGIN
 END;
 $function$;
 
--- admin_list_payout_requests back to public._member_region_id(m.owner_user_id)
+-- admin_list_payout_requests: public._member_region_id(m.owner_user_id)  ->  public._merchant_region_id(m.id)   (2 occurrences)
 CREATE OR REPLACE FUNCTION public.admin_list_payout_requests(
   p_status text DEFAULT 'pending', p_limit integer DEFAULT 50)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path TO 'public', 'pg_temp' AS $$
@@ -331,58 +417,94 @@ BEGIN
          -- their region scope (an unresolvable merchant region is hidden
          -- from non-owners, matching the REGION_UNKNOWN review gate).
          AND (public._is_owner_uid(auth.uid())
-              OR (public._member_region_id(m.owner_user_id) IS NOT NULL
-                  AND public._region_in_scope(auth.uid(), public._member_region_id(m.owner_user_id))))
+              OR (public._merchant_region_id(m.id) IS NOT NULL
+                  AND public._region_in_scope(auth.uid(), public._merchant_region_id(m.id))))
        ORDER BY r.created_at
        LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
 END $$;
 
 
--- ---------- undo Part A (verbatim from 749) ----------
-
--- _749_merchant_withdrawal_region back to public._merchant_region(w.merchant_id)
-CREATE OR REPLACE FUNCTION public._749_merchant_withdrawal_region(p_withdrawal_id uuid)
- RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE v uuid;
+-- ---------- Part C, step 1: make the data satisfy the rule ----------
+-- A migration that needs a hand-run UPDATE first is a migration that gets
+-- skipped. The rule is made true by the migration itself, in the same
+-- transaction as the trigger that will keep it true, so the repository is the
+-- only thing anyone has to run.
+--
+-- Guarded exactly as a hand-written statement would be, and idempotent: a second
+-- run matches zero rows and says so. It names what it moved in the log, so the
+-- run book records a real data change and not just a schema change.
+--
+-- Today this moves one row: 4c497133-129c-4047-bf65-2b334f552009, a shop named
+-- "owner", active since 2026-11-27 with no latitude, no longitude and no address.
+DO $$
+DECLARE
+  v_ids   uuid[];
+  v_count integer;
 BEGIN
-  SELECT public._merchant_region(w.merchant_id)
-    INTO v FROM public.merchant_insurance_withdrawals w WHERE w.id = p_withdrawal_id;
-  -- 749 review fix (third pass): an unresolvable account region is NOT a
-  -- refusal. Prod has no region on any captain or merchant (users.region_id is
-  -- written by nothing in the repo), so refusing here would switch settlement
-  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
-  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
-  -- which only the owner and country-level admins cover, so a grant scoped to
-  -- one governorate still cannot touch an account we know nothing about.
-  RETURN public._ops_scope_region(v);
+  WITH moved AS (
+    UPDATE public.merchants
+       SET status = 'pending'
+     WHERE status = 'active'
+       AND (latitude IS NULL OR longitude IS NULL)
+    RETURNING id
+  )
+  SELECT coalesce(array_agg(id), '{}'::uuid[]), count(*) INTO v_ids, v_count FROM moved;
+
+  IF v_count = 0 THEN
+    RAISE NOTICE '999: no active merchant lacked coordinates; nothing demoted (second run is a no-op).';
+  ELSE
+    RAISE NOTICE '999: demoted % active merchant(s) with no coordinates to pending: %', v_count, array_to_string(v_ids, ', ');
+  END IF;
+END;
+$$;
+
+-- ---------- Part C: a shop cannot be live without coordinates ---------------
+-- The platform's answer for a shop's region is the shop's own coordinates
+-- (_merchant_region_id -> _point_region_id). A live shop with no coordinates
+-- therefore has no region, and every scope check downstream has to invent an
+-- answer. Rather than teach sixty call sites what NULL means, the value is made
+-- unreachable: a shop cannot enter or remain in status 'active' without both
+-- coordinates. This is the only place a shop goes live, so it is the only place
+-- the rule needs to exist.
+--
+-- It fires for every writer, including postgres and service_role: the invariant
+-- is about the row, not about who is writing it.
+CREATE OR REPLACE FUNCTION public.merchants_require_coordinates_to_go_live()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NEW.status = 'active'
+     AND (NEW.latitude IS NULL OR NEW.longitude IS NULL) THEN
+    RAISE EXCEPTION
+      'merchant_requires_coordinates: merchant % cannot be active without both latitude and longitude (a shop''s region is derived from its coordinates)', NEW.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
 END;
 $function$;
 
--- _749_settlement_request_region back to public._merchant_region(sr.requester_id)
-CREATE OR REPLACE FUNCTION public._749_settlement_request_region(p_request_id uuid)
- RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE v uuid;
-BEGIN
-  SELECT CASE WHEN sr.requester_type = 'driver' THEN public._driver_region(sr.requester_id)
-              ELSE public._merchant_region(sr.requester_id) END
-    INTO v FROM public.settlement_requests sr WHERE sr.id = p_request_id;
-  -- 749 review fix (third pass): an unresolvable account region is NOT a
-  -- refusal. Prod has no region on any captain or merchant (users.region_id is
-  -- written by nothing in the repo), so refusing here would switch settlement
-  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
-  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
-  -- which only the owner and country-level admins cover, so a grant scoped to
-  -- one governorate still cannot touch an account we know nothing about.
-  RETURN public._ops_scope_region(v);
-END;
-$function$;
+DROP TRIGGER IF EXISTS trg_merchants_require_coordinates ON public.merchants;
+CREATE TRIGGER trg_merchants_require_coordinates
+  BEFORE INSERT OR UPDATE ON public.merchants
+  FOR EACH ROW
+  EXECUTE FUNCTION public.merchants_require_coordinates_to_go_live();
 
 
--- NOTE: this rollback deliberately does not touch GRANT/REVOKE. Those were set
--- by 749 and 610 and are unchanged by 968; repeating them here would be a second
--- writer for the same ACL, which is the mistake 947's rollback made with 392.
+-- ---------- Postcheck (run by hand; printed, not asserted) ------------------
+-- 1. The region the platform now reports for the named merchant:
+--      SELECT public._merchant_region_id('a196d4ff-...'::uuid);   -- expect fe37483a-...
+-- 2. The two resolvers must agree on every shop that has coordinates:
+--      SELECT count(*) FROM public.merchants m
+--       WHERE m.latitude IS NOT NULL AND m.longitude IS NOT NULL
+--         AND public._merchant_region(m.id) IS DISTINCT FROM public._merchant_region_id(m.id);
+-- 3. Live shops that Part C will now refuse to touch:
+--      SELECT id, name, status FROM public.merchants
+--       WHERE status = 'active' AND (latitude IS NULL OR longitude IS NULL);
+--    Expected: zero. Any row here cannot be updated at all until it is given
+--    coordinates or demoted, so this list is a finding, not a footnote.
+-- 4. The guard refuses, and refuses only that:
+--      UPDATE public.merchants SET status = 'active' WHERE latitude IS NULL;  -- must raise
+--      UPDATE public.merchants SET name = name WHERE status = 'pending';      -- must not raise
 

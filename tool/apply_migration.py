@@ -408,11 +408,27 @@ class Refused(Exception):
     """A decision not to proceed, with the reason."""
 
 
+SHAPE_SOURCE = re.compile(
+    r"^-- SHAPE_DUMP SOURCE (\S+) DATABASE (\S+) SERVER (\S*)", re.M)
+
+
+def shape_source_of(text):
+    """(source, database, server) a shape dump was taken from, or None.
+
+    A shape dump drops and recreates every table it names, so the one target it
+    must never be applied to is the database it was taken from. The line is
+    emitted by tool/shape_dump.py and checked against the proven target.
+    """
+    m = SHAPE_SOURCE.search(text)
+    return (m.group(1), m.group(2), m.group(3)) if m else None
+
+
 class Migration:
     def __init__(self, path, check_transactions=True):
         self.path = path
         self.version, self.name, self.digits = parse_filename(path)
         self.text = path.read_text(encoding="utf-8")
+        self.shape_source = shape_source_of(self.text)
         # --verify is read-only: it compares text and never runs the file, so a
         # file that carries its own BEGIN/COMMIT (000_baseline does) is a file
         # --verify must still be able to check. The wrapper checks apply only
@@ -636,7 +652,10 @@ class ApiTransport:
                           "dashboard under Account -> Access Tokens")
         self.project = project
         self.token = token
-        self.expected_database = None
+        # The endpoint always runs against the project's default database, so the
+        # database name is knowable and prove_target must compare it rather than
+        # print it. A guard that only prints is a guard that is not there.
+        self.expected_database = "postgres"
         self.target = "project:%s" % project
 
     def _post(self, sql):
@@ -748,6 +767,32 @@ def prove_target(transport):
 # ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
+def refuse_shape_dump_onto_source(transport, migrations, database, server):
+    """Refuse to apply a shape dump to the database it was taken from.
+
+    Two independent bindings, because a project label is not a database: the
+    source recorded in the file must not be this run's target, and the server
+    address recorded in the file must not be the server this session reached.
+    Either match means the dump is being run back onto its own source, which
+    replaces every table it names.
+    """
+    for m in migrations:
+        if not m.shape_source:
+            continue
+        source, source_db, source_server = m.shape_source
+        same_target = (source == transport.target and source_db == database)
+        same_server = (source_server and source_server == server
+                       and source_db == database)
+        if same_target or same_server:
+            raise Refused(
+                "%s is a shape dump of %s taken from server %s, and this run "
+                "targets that same database. The file drops and recreates every "
+                "table it names, so applying it here would replace the database "
+                "with a copy of itself. Nothing was written."
+                % (m.name, source, source_server or "(unrecorded)"))
+    return None
+
+
 def high_water(transport):
     rows = transport.rows(HIGH_WATER_SQL)
     try:
@@ -1873,7 +1918,8 @@ def main(argv):
                                  check_transactions=not args.verify)
         versions = [m.version for m in migrations]
         transport = transport_for(args.target)
-        prove_target(transport)
+        database, server, _user = prove_target(transport)
+        refuse_shape_dump_onto_source(transport, migrations, database, server)
 
         if args.verify:
             return verify(transport, migrations, probe=not args.no_probe,

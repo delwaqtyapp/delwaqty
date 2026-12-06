@@ -388,7 +388,7 @@ $rev953$;
 GRANT EXECUTE ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text, uuid) TO authenticated;
 
 -- ─── 3. a void reverses a deferred commission too ────────────────────────────
-CREATE FUNCTION public._pos_void_core(p_sale_id uuid, p_reason text, p_actor uuid)
+CREATE OR REPLACE FUNCTION public._pos_void_core(p_sale_id uuid, p_reason text, p_actor uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -472,7 +472,7 @@ BEGIN
 END;
 $function$;
 -- ─── 4. a partial return keeps the commission deferred ───────────────────────
-CREATE FUNCTION public._pos_return_commission(p_sale_id uuid, p_total numeric, p_returned_before numeric, p_returned_after numeric)
+CREATE OR REPLACE FUNCTION public._pos_return_commission(p_sale_id uuid, p_total numeric, p_returned_before numeric, p_returned_after numeric)
  RETURNS text
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$

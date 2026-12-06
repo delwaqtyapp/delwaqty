@@ -6,9 +6,16 @@
 --   pos_sale_payments, pos_debt_ledger, pos_customers, platform_commissions and its
 --   status check. Everything this test asserts on is the real object.
 --   STUBBED: nothing. This file runs against the whole chain in CI, so there is no
---   stand-in to declare. If it is ever run against a hand-built harness instead, the
---   harness must carry the real bodies of the five functions above or the run proves
---   nothing about 953.
+--   stand-in to declare.
+--   ORDER: the chain applies 945's pos_create_sale body first, then 953 on top of it.
+--   953 pins 945's body by md5 and rebuilds it with a tenth argument, so a run that
+--   skips 945 proves nothing about 953.
+--   HAND-BUILT HARNESS (if one is ever used instead of the chain): it must carry the
+--   real bodies of the five functions above plus 945's body, and must say which gates
+--   it stood in for. The local run on 2026-12-06 stubbed has_permission,
+--   _kpi_effective_regions, _cashier_entitlement_ok, _price_order_line and
+--   get_commission_rate, so that run proved the SQL and the money arithmetic, not the
+--   license gate.
 --
 -- What it checks:
 --   A. a credit sale (آجل) to a live customer of this shop is accepted, writes the

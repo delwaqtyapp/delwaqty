@@ -165,10 +165,14 @@ BEGIN
   ASSERT position('_merchant_region_id' in v) > 0, '653: viewdef lost the region argument';
   ASSERT position('user_id = auth.uid()' in v) > 0, '653: viewdef lost the assigned-driver branch';
   ASSERT position('_offer_area_only' in v) > 0, '653: viewdef lost the 577 address mask';
+  -- 966 revokes UPDATE from authenticated and leaves SELECT, so this pin now
+  -- asserts the closed door rather than the open one. service_role keeps UPDATE:
+  -- the trigger below still guards every write that reaches the view.
   ASSERT has_table_privilege('authenticated','public.deliveries','SELECT')
-     AND has_table_privilege('authenticated','public.deliveries','UPDATE')
-     AND NOT has_table_privilege('anon','public.deliveries','SELECT'),
-    '653: deliveries ACL moved';
+     AND NOT has_table_privilege('authenticated','public.deliveries','UPDATE')
+     AND NOT has_table_privilege('anon','public.deliveries','SELECT')
+     AND has_table_privilege('service_role','public.deliveries','UPDATE'),
+    '653: deliveries ACL moved (966: authenticated SELECT only, service_role UPDATE kept)';
   ASSERT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.deliveries'::regclass
                     AND tgname = 'deliveries_view_update'),

@@ -218,6 +218,9 @@ namespace Delwaqty.Pos.Core.Sync
                 cmd.CommandText =
                     "SELECT COUNT(*) FROM outbox o" +
                     " WHERE o.type = $t" +
+                    // A close the server refused for good never happened: the server's
+                    // own word about that shift wins, so the till may adopt it back.
+                    "   AND o.rejected_at IS NULL" +
                     "   AND (o.payload LIKE $p" +
                     "        OR EXISTS (SELECT 1 FROM id_map m" +
                     "                     WHERE m.kind = 'shift' AND m.server_id = $s" +

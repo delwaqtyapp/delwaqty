@@ -22,7 +22,7 @@
 --
 -- Everything rolls back.
 BEGIN;
-SELECT plan(9);
+SELECT plan(10);
 
 -- The column is val, not v: the blocks below declare v jsonb, and a column
 -- called v inside a plpgsql block makes every reference to it ambiguous
@@ -35,6 +35,7 @@ SELECT lives_ok($f$
 DO $d$
 DECLARE c1 uuid := gen_random_uuid(); c2 uuid := gen_random_uuid();
         m1 uuid := gen_random_uuid(); o1 uuid := gen_random_uuid();
+        o2 uuid := gen_random_uuid();
 BEGIN
   INSERT INTO public.users(id, email, full_name, role) VALUES
     (c1, c1::text||'@example.invalid', '926 customer',   'customer'),
@@ -44,10 +45,11 @@ BEGIN
     VALUES (m1, c1, '926 shop', 15, 20, 'active', true);
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status,
                             payment_method, subtotal, delivery_fee, total_amount)
-    VALUES (o1, c2, m1, 'confirmed', 'paid', 'card', 10, 15, 25);
-  INSERT INTO _t926(k, val) VALUES ('c1', c1), ('c2', c2), ('m1', m1), ('o1', o1);
+    VALUES (o1, c2, m1, 'confirmed', 'paid', 'card', 10, 15, 25),
+           (o2, c2, m1, 'confirmed', 'paid', 'card', 10, 15, 25);
+  INSERT INTO _t926(k, val) VALUES ('c1', c1), ('c2', c2), ('m1', m1), ('o1', o1), ('o2', o2);
 END $d$;
-$f$, '926 fixture: two customers, one shop, one paid order');
+$f$, '926 fixture: two customers, one shop, two paid orders');
 
 -- ── the refusal ───────────────────────────────────────────────────────────
 SELECT lives_ok($a$
@@ -137,18 +139,22 @@ BEGIN
     RAISE EXCEPTION '926h: the conflict must not move the balance';
   END IF;
 
-  -- same id, different type: different money, and it must land
+  -- a second credit on its own reference is second money, and it must land.
+  -- It does NOT ride the same reference_id: 558:57 keeps a partial unique index
+  -- on (user_id, type, reference_id) with no reference_type, and 610 gave credit
+  -- rows a user_id, so two credits for one reference_id collide there whatever
+  -- their type. Asserting otherwise was asserting something production refuses.
   v_other := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
-                                   '926 delay apology', 'delay_apology', (SELECT val FROM _t926 WHERE k='o1'));
+                                   '926 delay apology', 'delay_apology', (SELECT val FROM _t926 WHERE k='o2'));
   IF COALESCE((v_other->>'ok')::boolean, false) IS NOT TRUE OR (v_other->>'duplicate') IS NOT NULL THEN
-    RAISE EXCEPTION '926i: a different reference_type for the same id must credit, got %', v_other::text;
+    RAISE EXCEPTION '926i: a second credit on its own reference must land, got %', v_other::text;
   END IF;
   IF (SELECT balance FROM public.wallets WHERE id = v_wallet) <> 200 THEN
     RAISE EXCEPTION '926i: the second money must take the balance to 200, got %',
       (SELECT balance FROM public.wallets WHERE id = v_wallet);
   END IF;
 END $d$;
-$g$, '926f-i a named credit lands once, dedupes on retry, conflicts on a changed amount, and a second type is second money');
+$g$, '926f-i a named credit lands once, dedupes on retry, conflicts on a changed amount, and a second credit on its own reference lands');
 
 -- ── a real caller, end to end ─────────────────────────────────────────────
 SELECT lives_ok($j$
@@ -183,6 +189,37 @@ BEGIN
   END IF;
 END $d$;
 $j$, '926j/k the real caller refunds once and a repeated call credits nothing');
+
+-- ── the collision that the older index still causes ───────────────────────
+-- Same reference_id, different reference_type: 601's index would allow it, and
+-- 558's does not, so the insert raises a unique violation that _wallet_credit
+-- does not translate into a refusal. A refund and a delay apology for one order
+-- therefore cannot both post, and the caller gets an exception rather than
+-- ok:false with a code. This is recorded, not endorsed: it is the money chain's
+-- call whether 558's index should exempt credit rows.
+SELECT lives_ok($h$
+DO $d$
+DECLARE v jsonb; v_caught boolean := false; v_msg text;
+BEGIN
+  PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+  BEGIN
+    v := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
+                               '926 second type, same order', 'delay_apology',
+                               (SELECT val FROM _t926 WHERE k='o1'));
+  EXCEPTION WHEN unique_violation THEN
+    v_caught := true; v_msg := SQLERRM;
+  END;
+  IF NOT v_caught THEN
+    RAISE EXCEPTION '926n: expected the older index to refuse a second credit on the same reference_id, got %', v::text;
+  END IF;
+  IF position('wallet_transactions_user_type_ref_uniq' in v_msg) = 0 THEN
+    RAISE EXCEPTION '926n: the refusal must come from wallet_transactions_user_type_ref_uniq, got %', v_msg;
+  END IF;
+  IF (SELECT balance FROM public.wallets w WHERE w.user_id = (SELECT val FROM _t926 WHERE k='c1')) <> 200 THEN
+    RAISE EXCEPTION '926n: the refused credit must not move the balance';
+  END IF;
+END $d$;
+$h$, '926n a second reference_type on the same reference_id is refused by the 558 index, not by a code');
 
 -- ── the shape ─────────────────────────────────────────────────────────────
 SELECT is((SELECT proargdefaults IS NOT NULL FROM pg_proc

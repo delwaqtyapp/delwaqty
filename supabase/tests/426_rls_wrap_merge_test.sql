@@ -10,6 +10,22 @@
 -- changed policy.
 BEGIN;
 
+-- 556 revoked the caller's read of public.merchants: table SELECT gone, authenticated
+-- keeps only (id), anon keeps nothing. This file replays the 2026-11-23 body of
+-- "Merchants can view orders for their merchant", which reads merchants.id and
+-- merchants.owner_user_id as the caller, so on a post-556 database every
+-- SELECT ... FROM orders probe below answers 42501 before 426 is exercised at all.
+-- Assert the surface 556 left, then take back only those two columns, inside the
+-- transaction this file rolls back at the end.
+DO $$
+BEGIN
+  ASSERT NOT has_column_privilege('authenticated','public.merchants','owner_user_id','SELECT'),
+         '556 surface: authenticated regained merchants.owner_user_id';
+  ASSERT NOT has_column_privilege('anon','public.merchants','id','SELECT'),
+         '556 surface: anon regained a direct read of merchants';
+END $$;
+GRANT SELECT (id, owner_user_id) ON public.merchants TO authenticated, anon;
+
 CREATE TEMP TABLE _probe(phase text, name text, val text);
 -- the battery records results while impersonating authenticated/anon
 GRANT INSERT ON pg_temp._probe TO authenticated;

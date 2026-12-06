@@ -56,7 +56,7 @@ BEGIN
   -- assignment already reaches; without these rows the approve below stops at
   -- the region gate instead of reaching the guards this file is about.
   INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
-    (u1,v_root,'417 fixture'),(u2,v_root,'417 fixture'),(u3,v_root,'417 fixture');
+    (u1,v_root,'manual'),(u2,v_root,'manual'),(u3,v_root,'manual');
 
   -- unauthenticated
   PERFORM set_config('role','authenticated',true);

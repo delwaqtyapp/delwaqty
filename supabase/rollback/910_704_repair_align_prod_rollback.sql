@@ -46,43 +46,39 @@
 --     `selling_unit_allows_* = ...` out when its own flag is false. Naming a
 --     column the rollback did not re-add is an error, not a no-op.
 --
---       UPDATE product_selling_units u SET unit_kind = b.unit_kind,
---              label_ar = b.label_ar,
---              is_default = b.is_default
---              -- , label_en = b.label_en   only when had_label_en
---         FROM public.product_selling_units_910_backup b
---        WHERE u.id = b.id
---          AND b.snapshot_id = (SELECT snapshot_id
---                                 FROM public.product_selling_units_910_backup
---                                WHERE label_en IS NOT NULL OR label_ar IS NOT NULL
---                                ORDER BY snapshot_at DESC, snapshot_id DESC
---                                LIMIT 1);
---       -- the label_en column here only when had_label_en
---       INSERT INTO product_selling_units (id, product_id, unit_kind, label_en,
---              label_ar, is_default, created_at)
---         SELECT id, product_id, unit_kind, label_en, label_ar, is_default,
---              created_at
---           FROM public.product_selling_units_910_backup b
---          WHERE b.snapshot_id = (SELECT snapshot_id
---                                   FROM public.product_selling_units_910_backup
---                                  WHERE label_en IS NOT NULL OR label_ar IS NOT NULL
---                                  ORDER BY snapshot_at DESC, snapshot_id DESC
---                                  LIMIT 1)
---            AND NOT EXISTS (SELECT 1 FROM product_selling_units u
---                             WHERE u.id = b.id);
---       UPDATE products p SET selling_unit_default = b.selling_unit_default
---              -- , selling_unit_allows_kg = b.selling_unit_allows_kg
---              -- , selling_unit_allows_piece = b.selling_unit_allows_piece
---              --   each only when the marker's own flag for it is true
---         FROM public.products_910_unit_columns_backup b
---        WHERE p.id = b.id
---          AND b.snapshot_id = (SELECT snapshot_id
---                                 FROM public.products_910_unit_columns_backup
---                                WHERE selling_unit_default IS NOT NULL
---                                   OR selling_unit_allows_kg IS NOT NULL
---                                   OR selling_unit_allows_piece IS NOT NULL
---                                ORDER BY snapshot_at DESC, snapshot_id DESC
---                                LIMIT 1);
+--     Each column picks its OWN source row. A snapshot is not a unit of truth:
+--     the rollback re-adds label_en and label_ar empty while unit_kind survives,
+--     so a reapply writes a snapshot whose label_ar is populated and whose
+--     label_en is null. Selecting one snapshot and reading every column from it
+--     would then write that null over the English text. For each column take the
+--     newest snapshot where THAT column is not null, independently:
+--
+--       UPDATE product_selling_units u SET
+--              label_en   = (SELECT b.label_en FROM public.product_selling_units_910_backup b
+--                             WHERE b.id = u.id AND b.label_en IS NOT NULL
+--                             ORDER BY b.snapshot_at DESC, b.snapshot_id DESC LIMIT 1),
+--              label_ar   = (SELECT b.label_ar FROM public.product_selling_units_910_backup b
+--                             WHERE b.id = u.id AND b.label_ar IS NOT NULL
+--                             ORDER BY b.snapshot_at DESC, b.snapshot_id DESC LIMIT 1),
+--              unit_kind  = (SELECT b.unit_kind FROM public.product_selling_units_910_backup b
+--                             WHERE b.id = u.id AND b.unit_kind IS NOT NULL
+--                             ORDER BY b.snapshot_at DESC, b.snapshot_id DESC LIMIT 1),
+--              is_default = (SELECT b.is_default FROM public.product_selling_units_910_backup b
+--                             WHERE b.id = u.id
+--                             ORDER BY b.snapshot_at DESC, b.snapshot_id DESC LIMIT 1)
+--        WHERE u.id IN (SELECT id FROM public.product_selling_units_910_backup);
+--
+--     Reinsert rows the dedup removed the same way, one row per id, with each
+--     column from its own newest non-null snapshot. products works identically,
+--     with selling_unit_default and the two flags each choosing their own row.
+--
+--     Costs, written down so they are not discovered later: a column that was
+--     null in every snapshot stays null, which is right because nothing was
+--     there to lose; an operator who deliberately clears one column and
+--     reapplies gets the older value back for that column only, not for the
+--     others; and the lookup names columns, so a column added to the snapshot
+--     later needs its own line here.
+--
 --   * The wrong 704's exact view/RLS (if it created any) is NOT
 --     restored — it was never in the repo and its shape is unknown.
 --     The rollback restores the 449 view, which is the last KNOWN
@@ -142,16 +138,25 @@ ALTER TABLE public.product_selling_units
 ALTER TABLE public.product_selling_units
   DROP CONSTRAINT IF EXISTS product_selling_units_kind_value_chk;
 
--- 6. Drop the 9 columns the repair added.
-ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS updated_at;
-ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS sort_order;
-ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS is_active;
-ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS approx_weight_grams;
-ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS fixed_price_egp;
-ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS liters;
-ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS item_count;
-ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS amount_egp;
-ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS grams;
+-- 6. Drop the 9 columns the repair added - only the ones it added. The marker
+--    names the canonical columns that were already there, and a database at
+--    canonical 704 that also carried selling_unit_default passes the guard, so
+--    an unconditional drop would take 704's own columns with no snapshot of
+--    their values.
+DO $$
+DECLARE
+  v_had text[];
+  c     text;
+BEGIN
+  SELECT had_psu_columns INTO v_had FROM public.migration_910_marker WHERE id;
+  FOREACH c IN ARRAY ARRAY['updated_at','sort_order','is_active',
+                           'approx_weight_grams','fixed_price_egp','liters',
+                           'item_count','amount_egp','grams'] LOOP
+    IF NOT (c = ANY (coalesce(v_had, '{}'::text[]))) THEN
+      EXECUTE format('ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS %I', c);
+    END IF;
+  END LOOP;
+END $$;
 
 -- 7. Re-add the wrong-704 columns the database actually had, and only those.
 --    The marker recorded which of them existed before 910. Re-adding one that
@@ -221,16 +226,23 @@ BEGIN
   END IF;
 END $imgview$;
 
--- 9. Drop the products columns the repair added (data in them is lost
---    — expected: the repair data is unit config only, recreatable
---    from the merchant form; base_unit_kind values came from the
---    now-dropped selling_unit_default column).
-ALTER TABLE public.products
-  DROP COLUMN IF EXISTS stock_grams;
-ALTER TABLE public.products
-  DROP COLUMN IF EXISTS min_money_amount;
-ALTER TABLE public.products
-  DROP COLUMN IF EXISTS base_unit_kind;
+-- 9. Drop the products columns the repair added, and only those (data in them
+--    is lost - expected: the repair data is unit config only, recreatable from
+--    the merchant form; base_unit_kind values came from the now-dropped
+--    selling_unit_default column). Same rule as step 6: the marker names the
+--    canonical columns that were already there.
+DO $$
+DECLARE
+  v_had text[];
+  c     text;
+BEGIN
+  SELECT had_products_columns INTO v_had FROM public.migration_910_marker WHERE id;
+  FOREACH c IN ARRAY ARRAY['stock_grams','min_money_amount','base_unit_kind'] LOOP
+    IF NOT (c = ANY (coalesce(v_had, '{}'::text[]))) THEN
+      EXECUTE format('ALTER TABLE public.products DROP COLUMN IF EXISTS %I', c);
+    END IF;
+  END LOOP;
+END $$;
 
 -- 9b. Drop the table comment 910 set: it describes the 704 shape this
 --     rollback has just removed. Column comments went with their columns.

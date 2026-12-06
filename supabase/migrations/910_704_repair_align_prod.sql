@@ -89,7 +89,11 @@
 -- decides here whether it had anything to repair, so widening the apply's
 -- condition cannot leave the guard asking a different question. The four
 -- per-column flags and the two row counts are the operator's record of the
--- shape 910 found.
+-- shape 910 found, and `had_psu_columns`/`had_products_columns` name which of
+-- the twelve canonical columns were already there, so the rollback drops only
+-- the ones 910 created. A database at canonical 704 that also carries
+-- selling_unit_default passes the guard, and without this record the rollback
+-- would drop columns 704 made.
 CREATE TABLE IF NOT EXISTS public.migration_910_marker (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
   applied_at timestamptz NOT NULL DEFAULT now(),
@@ -99,6 +103,8 @@ CREATE TABLE IF NOT EXISTS public.migration_910_marker (
   had_allows_kg boolean NOT NULL,
   had_allows_piece boolean NOT NULL,
   changed_something boolean NOT NULL,
+  had_psu_columns text[] NOT NULL,
+  had_products_columns text[] NOT NULL,
   product_selling_units_rows int NOT NULL,
   products_rows int NOT NULL
 );
@@ -116,6 +122,8 @@ DECLARE
   v_kg   boolean;
   v_piece boolean;
   v_changed boolean;
+  v_psu_cols text[];
+  v_prod_cols text[];
 BEGIN
   SELECT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'product_selling_units'
@@ -135,6 +143,18 @@ BEGIN
                     AND column_name = 'selling_unit_allows_piece') INTO v_piece;
   SELECT count(*) INTO v_psu FROM public.product_selling_units;
   SELECT count(*) INTO v_prod FROM public.products;
+  SELECT coalesce(array_agg(column_name::text ORDER BY column_name), '{}'::text[])
+    INTO v_psu_cols
+    FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name = 'product_selling_units'
+     AND column_name IN ('grams','amount_egp','item_count','liters',
+                         'fixed_price_egp','approx_weight_grams','is_active',
+                         'sort_order','updated_at');
+  SELECT coalesce(array_agg(column_name::text ORDER BY column_name), '{}'::text[])
+    INTO v_prod_cols
+    FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name = 'products'
+     AND column_name IN ('base_unit_kind','min_money_amount','stock_grams');
   -- The single decision the guard reads. It is the OR of the same conditions
   -- the two backup branches below work under; if one of those widens, this
   -- widens with it in the same place.
@@ -143,8 +163,10 @@ BEGIN
   INSERT INTO public.migration_910_marker(id, had_label_en, had_products_unit_columns,
                                           had_selling_unit_default, had_allows_kg,
                                           had_allows_piece, changed_something,
+                                          had_psu_columns, had_products_columns,
                                           product_selling_units_rows, products_rows)
-  VALUES (true, v_le, v_pu, v_sud, v_kg, v_piece, v_changed, v_psu, v_prod)
+  VALUES (true, v_le, v_pu, v_sud, v_kg, v_piece, v_changed,
+          v_psu_cols, v_prod_cols, v_psu, v_prod)
   ON CONFLICT (id) DO NOTHING;
   GET DIAGNOSTICS v_ins = ROW_COUNT;
   IF v_ins = 1 THEN

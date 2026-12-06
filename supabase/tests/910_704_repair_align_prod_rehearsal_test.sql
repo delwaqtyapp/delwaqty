@@ -20,7 +20,7 @@
 -- migration by its repo path. Everything below rolls back.
 
 BEGIN;
-SELECT plan(35);
+SELECT plan(40);
 
 CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
 
@@ -302,6 +302,60 @@ SELECT is((SELECT obj_description('public.product_selling_units'::regclass)), NU
   'the rollback drops the table comment 910 set, because the shape it described is gone');
 
 ROLLBACK TO SAVEPOINT r910;
+
+-- 11. The canonical shape plus one extra column: 704's twelve columns already
+--     there, and a populated selling_unit_default on top. 910 repairs it, so the
+--     guard passes - and the rollback must drop only the columns 910 created,
+--     not the twelve that were there before it ran.
+ALTER TABLE public.product_selling_units
+  ADD COLUMN IF NOT EXISTS grams int,
+  ADD COLUMN IF NOT EXISTS amount_egp numeric(10,2),
+  ADD COLUMN IF NOT EXISTS item_count int,
+  ADD COLUMN IF NOT EXISTS liters numeric(10,3),
+  ADD COLUMN IF NOT EXISTS fixed_price_egp numeric(10,2),
+  ADD COLUMN IF NOT EXISTS approx_weight_grams int,
+  ADD COLUMN IF NOT EXISTS is_active boolean,
+  ADD COLUMN IF NOT EXISTS sort_order int,
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz;
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS base_unit_kind text,
+  ADD COLUMN IF NOT EXISTS min_money_amount numeric(10,2),
+  ADD COLUMN IF NOT EXISTS stock_grams int;
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS selling_unit_default text;
+UPDATE public.products SET selling_unit_default = 'piece' WHERE selling_unit_default IS NULL;
+DELETE FROM public.migration_910_marker;
+\i supabase/migrations/910_704_repair_align_prod.sql
+
+SELECT is((SELECT cardinality(had_psu_columns) FROM public.migration_910_marker), 9,
+  'the marker records the nine canonical product_selling_units columns it found');
+
+SELECT is((SELECT cardinality(had_products_columns) FROM public.migration_910_marker), 3,
+  'and the three canonical products columns');
+
+SAVEPOINT r910b;
+\i supabase/rollback/910_704_repair_align_prod_rollback.sql
+
+SELECT is(
+  (SELECT count(*)::int FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'product_selling_units'
+      AND column_name IN ('grams','amount_egp','item_count','liters',
+                          'fixed_price_egp','approx_weight_grams','is_active',
+                          'sort_order','updated_at')), 9,
+  'the rollback leaves the nine canonical columns that were there before 910');
+
+SELECT is(
+  (SELECT count(*)::int FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'products'
+      AND column_name IN ('base_unit_kind','min_money_amount','stock_grams')), 3,
+  'and the three canonical products columns');
+
+SELECT is(
+  (SELECT count(*)::int FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'products'
+      AND column_name = 'selling_unit_default'), 1,
+  'while the extra column 910 dropped comes back empty, as before');
+
+ROLLBACK TO SAVEPOINT r910b;
 
 -- The guard has to agree with the apply about what 910 changed. This database
 -- is the partial shape: the apply backed up and repaired it, so the guard must

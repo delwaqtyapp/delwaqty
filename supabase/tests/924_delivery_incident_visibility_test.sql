@@ -1,4 +1,4 @@
--- Run after 681. Fixtures rolled back.
+-- Run after 924. Fixtures rolled back.
 -- Verifies (R4-CAP-08):
 --   A. a captain reports a problem and the report is stored (ok:true);
 --   B. the reporter reads his own report back through the RPC, with
@@ -57,36 +57,36 @@ BEGIN
   -- A: the reporter files the report.
   PERFORM pg_temp.as_user(u1);
   a := public.report_delivery_incident(r, 'breakdown', 'engine stopped');
-  IF (a->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '681 A: report failed: %', a; END IF;
+  IF (a->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '924 A: report failed: %', a; END IF;
   v_inc := (a->>'incident_id')::uuid;
 
   -- B: the reporter reads it back through the RPC.
   v_items := public.get_my_delivery_incidents();
-  IF jsonb_array_length(v_items) <> 1 THEN RAISE EXCEPTION '681 B: reporter must see exactly his report, got %', v_items; END IF;
-  IF v_items->0->>'kind' <> 'breakdown' THEN RAISE EXCEPTION '681 B: kind mismatch, got %', v_items; END IF;
-  IF v_items->0->>'note' <> 'engine stopped' THEN RAISE EXCEPTION '681 B: note mismatch, got %', v_items; END IF;
-  IF v_items->0->>'status' <> 'open' THEN RAISE EXCEPTION '681 B: status must be open, got %', v_items; END IF;
+  IF jsonb_array_length(v_items) <> 1 THEN RAISE EXCEPTION '924 B: reporter must see exactly his report, got %', v_items; END IF;
+  IF v_items->0->>'kind' <> 'breakdown' THEN RAISE EXCEPTION '924 B: kind mismatch, got %', v_items; END IF;
+  IF v_items->0->>'note' <> 'engine stopped' THEN RAISE EXCEPTION '924 B: note mismatch, got %', v_items; END IF;
+  IF v_items->0->>'status' <> 'open' THEN RAISE EXCEPTION '924 B: status must be open, got %', v_items; END IF;
 
   -- C: another captain sees nothing through the RPC.
   PERFORM pg_temp.as_user(u2);
   v_items := public.get_my_delivery_incidents();
-  IF v_items <> '[]'::jsonb THEN RAISE EXCEPTION '681 C: non-reporter must see no reports, got %', v_items; END IF;
+  IF v_items <> '[]'::jsonb THEN RAISE EXCEPTION '924 C: non-reporter must see no reports, got %', v_items; END IF;
 
   -- D: the owner was notified about the new report.
   IF NOT EXISTS (SELECT 1 FROM public.notifications
                   WHERE user_id = o_user
                     AND idempotency_key = 'incident-' || v_inc::text) THEN
-    RAISE EXCEPTION '681 D: owner got no incident notice';
+    RAISE EXCEPTION '924 D: owner got no incident notice';
   END IF;
 
   -- E: direct table read — reporter sees his row, another captain none.
   PERFORM set_config('role','authenticated',true);
   PERFORM pg_temp.as_user(u1);
   SELECT count(*) INTO v_n FROM public.delivery_incidents WHERE id = v_inc;
-  IF v_n <> 1 THEN RAISE EXCEPTION '681 E: reporter must read his own row, got %', v_n; END IF;
+  IF v_n <> 1 THEN RAISE EXCEPTION '924 E: reporter must read his own row, got %', v_n; END IF;
   PERFORM pg_temp.as_user(u2);
   SELECT count(*) INTO v_n FROM public.delivery_incidents WHERE id = v_inc;
-  IF v_n <> 0 THEN RAISE EXCEPTION '681 E: non-reporter must read zero rows, got %', v_n; END IF;
+  IF v_n <> 0 THEN RAISE EXCEPTION '924 E: non-reporter must read zero rows, got %', v_n; END IF;
   PERFORM set_config('role','none',true);
 END $$;
 

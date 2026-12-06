@@ -1,13 +1,13 @@
--- Rollback for 681: report_delivery_incident goes back to the pinned
+-- Rollback for 924: report_delivery_incident goes back to the pinned
 -- live pre-image (baseline body), the reporter SELECT policy is dropped,
 -- and get_my_delivery_incidents is dropped.
 --
 -- WARNING: after this rollback a problem report is a black hole again
 -- (R4-CAP-08 returns): the captain cannot read his own report (403) and
--- nobody is notified when a report arrives. That is the pre-681
+-- nobody is notified when a report arrives. That is the pre-924
 -- behaviour, restored deliberately.
 --
--- Both directions are pinned: the body being replaced must be the 681
+-- Both directions are pinned: the body being replaced must be the 924
 -- body, and the restored body must hash back to the live pre-image md5
 -- f922ed756d2dc09b5b81c246a003c86a (length 1271). Run as the migration
 -- owner (postgres). No top-level BEGIN/COMMIT.
@@ -62,12 +62,12 @@ $fn$;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid;
   IF md5(v_src) <> c_681_md5 THEN
-    RAISE EXCEPTION '681 rollback aborted: live body is not the 681 body';
+    RAISE EXCEPTION '924 rollback aborted: live body is not the 924 body';
   END IF;
   EXECUTE v_old;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid;
   IF md5(v_src) <> c_pre_md5 THEN
-    RAISE EXCEPTION '681 rollback aborted: restored body does not match the pre-image';
+    RAISE EXCEPTION '924 rollback aborted: restored body does not match the pre-image';
   END IF;
   DROP POLICY IF EXISTS delivery_incidents_select_reporter ON public.delivery_incidents;
   DROP FUNCTION IF EXISTS public.get_my_delivery_incidents();

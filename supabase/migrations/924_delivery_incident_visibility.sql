@@ -1,4 +1,4 @@
--- 681 (R4-CAP-08): a problem report stops being a black hole.
+-- 924 (R4-CAP-08): a problem report stops being a black hole.
 --
 -- Live hole, proven on prod 2026-12-04 (Round 4, captain team): the
 -- captain reports a problem, sees "reported", and then nothing. His own
@@ -37,7 +37,7 @@ BEGIN
   IF md5((SELECT prosrc FROM pg_proc
           WHERE oid = 'public.report_delivery_incident(uuid,text,text)'::regprocedure))
      <> 'f922ed756d2dc09b5b81c246a003c86a' THEN
-    RAISE EXCEPTION '681 aborted: report_delivery_incident pre-image md5 mismatch - re-pin from prod';
+    RAISE EXCEPTION '924 aborted: report_delivery_incident pre-image md5 mismatch - re-pin from prod';
   END IF;
 END
 $pre681$;
@@ -122,7 +122,7 @@ BEGIN
   INSERT INTO trip_events (ride_id, event_type, actor)
     VALUES (p_ride_id, 'incident_reported', v_role);
 
-  -- 681: route the report to a follow-up. The admin queue already exists
+  -- 924: route the report to a follow-up. The admin queue already exists
   -- (list_delivery_incidents) but nobody was told a report arrived, so
   -- reports sat unseen. The owner is the only guaranteed follower-up
   -- today — notify the earliest owner account. Who owns follow-up

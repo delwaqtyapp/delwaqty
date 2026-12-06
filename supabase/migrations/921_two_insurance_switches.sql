@@ -34,6 +34,12 @@ COMMENT ON COLUMN public.insurance_settings.merchant_insurance_enabled IS
 -- Inherit, do not default. A platform with the one switch on had merchant cover
 -- working; splitting the switch must not quietly turn a live money feature off
 -- for every shop.
+--
+-- This is a ONE-TIME COPY, not a tracker. It runs once, here, at apply time.
+-- After this statement the merchant column never re-reads insurance_enabled:
+-- the two move independently from the first flip, and nothing keeps them equal.
+-- If you are reading this because you expected the merchant side to follow the
+-- captain side, it does not, by design - that is the whole point of the split.
 UPDATE public.insurance_settings
    SET merchant_insurance_enabled = insurance_enabled
  WHERE id = 1 AND merchant_insurance_enabled IS DISTINCT FROM insurance_enabled;

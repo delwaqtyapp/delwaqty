@@ -25,6 +25,9 @@ namespace Delwaqty.Pos.Core.Sync
         /// <summary>Unacknowledged commission-less sales (698): the only copy
         /// once the server has pushed them, since it never re-reports them.</summary>
         public readonly CommissionMissingStore CommissionMissing;
+        /// <summary>Where the last successful pull got to (857). The till polls every
+        /// 15 seconds, so it must ask only for what changed since then.</summary>
+        public readonly PullCursorStore PullCursor;
 
         /// <summary>
         /// Non-null when a legacy import failed or its row counts did not add
@@ -48,6 +51,7 @@ namespace Delwaqty.Pos.Core.Sync
                 Outbox = new OutboxStore(_db, false);
                 Sales = new LocalSalesLog(_db, false);
                 CommissionMissing = new CommissionMissingStore(_db);
+                PullCursor = new PullCursorStore(_db);
                 if (importLegacy)
                 {
                     var dir = Path.GetDirectoryName(path);

@@ -4,7 +4,7 @@ Why things are the way they are. Written for the person who asks in six days.
 
 Rules for this file:
 
-- Newest first. Append only. An old entry is never rewritten. A decision that changed gets a new entry that says it supersedes the old one, and why.
+- Newest first. An entry is dated when the fact became true, and once it is in the file it is never edited. A later entry that changes it says, by date, which entry it supersedes and why. A register that gets rewritten reads as settled and hides how it got there, which is the thing a register exists to prevent.
 - Every entry has a date, the decision in one line, who decided, and what it rests on.
 - An entry rebuilt from the deciding team's chat history, not written when the decision was made, is marked RECONSTRUCTED. Treat it as a summary, not an original.
 - No secrets, keys, bank figures, message ids, or quotes of the owner's private messages. This repository is public. Cite a source by PR, file or ADR.

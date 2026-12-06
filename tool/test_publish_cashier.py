@@ -1,4 +1,5 @@
 import json
+import tempfile
 import subprocess
 from pathlib import Path
 import unittest
@@ -48,19 +49,33 @@ class CashierPublisherSafetyTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             cashier.validate_manifest(empty)
 
-    def test_merge_preserves_flutter_channels_and_top_level_keys(self):
+    def test_merge_preserves_flutter_channels_and_stamps_the_cashier_commit(self):
         manifest = flutter_manifest()
+        commit = 'c' * 40
         merged = cashier.merge(manifest, 12, {
             'cashier-net8': ('delwaqty-cashier-setup-net8-b12.exe', 'b' * 64),
-        })
+        }, commit)
         for flavor in ('customer', 'admin', 'driver', 'provider'):
             self.assertEqual(merged['channels'][flavor], manifest['channels'][flavor])
-        self.assertEqual(merged['sourceCommit'], 'abc')
+        # The cashier names its own build commit, and no channel inherits one.
+        self.assertEqual(merged['channels']['cashier-net8']['sourceCommit'], commit)
+        self.assertNotIn('sourceCommit', merged)
+        self.assertNotIn('sourceCommit', manifest['channels']['customer'])
         self.assertEqual(merged['channels']['cashier-net8']['version'], 12)
         self.assertEqual(merged['channels']['cashier-net8']['sha256'], 'b' * 64)
         # net48 is retired: the publisher never adds that channel back.
         self.assertNotIn('cashier-net48', merged['channels'])
         self.assertNotIn('cashier-net8', manifest['channels'])  # input untouched
+
+    def test_each_build_gets_its_own_tag_and_notes(self):
+        self.assertEqual(cashier.build_tag(178), '1.0.0-b178')
+        commit = 'f' * 40
+        notes = cashier.cashier_release_notes(commit, 178, {
+            'cashier-net8': ('delwaqty-cashier-setup-net8-b178.exe', 'b' * 64)})
+        self.assertIn(f'Source commit: {commit}', notes)
+        self.assertIn('delwaqty-cashier-setup-net8-b178.exe', notes)
+        self.assertIn('b' * 64, notes)
+        self.assertIn(cashier.TAG, notes)
 
     def test_monotonic_refuses_same_or_lower_build(self):
         manifest = flutter_manifest()
@@ -148,6 +163,114 @@ class CashierPublisherSafetyTest(unittest.TestCase):
         for workflow in (pos, flutter):
             self.assertIn('delwaqty-development-publisher', workflow)
             self.assertIn('cancel-in-progress: false', workflow)
+
+
+
+
+    def test_a_release_is_asked_for_by_tag_and_404_means_absent(self):
+        calls = []
+
+        def fake_gh(*args):
+            calls.append(args)
+            # The listing, drafts included: /releases/tags answers for published
+            # releases only, and a draft left by an interrupted run is the case a
+            # retry meets.
+            if '/releases?' in args[1]:
+                return json.dumps([{'tag_name': '1.0.0-b7', 'body': 'x', 'draft': True},
+                                   {'tag_name': '1.0.0-b6', 'body': 'y', 'draft': False}])
+            raise subprocess.CalledProcessError(1, 'gh', output='gh: Not Found (HTTP 404)')
+
+        with patch.object(cashier, 'gh', side_effect=fake_gh):
+            found = cashier.release_by_tag('1.0.0-b7')
+            self.assertEqual(found['tag_name'], '1.0.0-b7')
+            self.assertTrue(found['draft'], 'a leftover draft must be found, not read as absent')
+            self.assertIsNone(cashier.release_by_tag('1.0.0-b8'))
+        self.assertTrue(any('/releases?' in call[1] for call in calls), calls)
+
+    def test_a_draft_release_is_published_before_anything_reports_success(self):
+        calls = []
+        with patch.object(cashier, 'gh', side_effect=lambda *a: calls.append(a) or ''):
+            cashier.published({'draft': True}, '1.0.0-b7')
+        self.assertTrue(any('edit' in call and '--draft=false' in call for call in calls), calls)
+
+    def test_a_retry_matches_the_artefact_digests_not_the_notes(self):
+        installers = {'cashier-net8': ('delwaqty-cashier-setup-net8-b7.exe', 'a' * 64)}
+        marker = cashier.artifact_marker(installers, 7)
+        self.assertEqual(cashier.marker_of({'body': marker}),
+                         marker.split('artifacts: ', 1)[1].rstrip(' -->'))
+        changed = {'cashier-net8': ('delwaqty-cashier-setup-net8-b7.exe', 'b' * 64)}
+        self.assertNotEqual(cashier.marker_of({'body': cashier.artifact_marker(changed, 7)}),
+                            marker.split('artifacts: ', 1)[1].rstrip(' -->'))
+
+    def test_a_repeat_verifies_the_downloadable_bytes_and_the_public_record(self):
+        # "Already published" is a claim about what a client can fetch, so the
+        # repeat path proves it instead of reading it off the manifest.
+        installers = {'cashier-net8': ('delwaqty-cashier-setup-net8-b7.exe', 'a' * 64)}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = cashier.artifact_marker(installers, 7)
+            record = {'tag_name': '1.0.0-b7', 'draft': False,
+                      'body': marker.split('artifacts: ', 1)[1].rstrip(' -->') and marker}
+
+            def fake_gh(*args):
+                if args[0] == 'release' and args[1] == 'download':
+                    target = Path(args[args.index('-D') + 1])
+                    target.mkdir(parents=True, exist_ok=True)
+                    (target / installers['cashier-net8'][0]).write_bytes(b'not the bytes')
+                    return ''
+                return ''
+
+            with patch.object(cashier, 'gh', side_effect=fake_gh), \
+                 patch.object(cashier, 'release_by_tag', return_value=record):
+                with self.assertRaises(SystemExit) as caught:
+                    cashier.verify_published(root, installers, 7)
+                self.assertIn('not these bytes', str(caught.exception))
+
+        # A draft build record is not a published one.
+        with tempfile.TemporaryDirectory() as tmp2:
+            root2 = Path(tmp2)
+            with patch.object(cashier, 'gh', side_effect=fake_gh), \
+                     patch.object(cashier, 'digest', return_value=installers['cashier-net8'][1]), \
+                     patch.object(cashier, 'release_by_tag',
+                                  return_value={'tag_name': '1.0.0-b7', 'draft': True, 'body': marker}):
+                    with self.assertRaises(SystemExit) as caught:
+                        cashier.verify_published(root2, installers, 7)
+                    self.assertIn('draft', str(caught.exception))
+
+    def test_the_build_record_is_a_draft_until_the_manifest_carries_it(self):
+        # A visible per-build release claims the build shipped. It must not be
+        # visible before the manifest that makes that true.
+        source = Path(cashier.__file__).read_text()
+        create = source.index("gh('release', 'create', per_build")
+        draft = source.index("'--draft',", create)
+        manifest_write = source.index("str(merged_path), '--clobber'")
+        publish = source.index('published(release_by_tag(per_build) or tagged, per_build)')
+        self.assertLess(create, draft)
+        self.assertLess(draft, manifest_write)
+        self.assertLess(manifest_write, publish)
+
+    def test_a_non_forward_build_is_rejected_before_anything_is_published(self):
+        # The order of "reject" and "publish" decides whether a rejected build is
+        # invisible or downloadable.
+        source = Path(cashier.__file__).read_text()
+        # The call inside main, not the declaration above it: matching the
+        # declaration would pass even if the production call moved after the
+        # upload.
+        decide = source.index('merged, repeat = plan_publish(manifest, build')
+        upload = source.index("gh('release', 'upload', TAG, '-R', REPO, str(paths[key]))")
+        tag = source.index("gh('release', 'create', per_build")
+        self.assertLess(decide, upload)
+        self.assertLess(decide, tag)
+
+    def test_the_build_tag_is_created_before_the_manifest_is_rewritten(self):
+        # The forward-only guard refuses a build at or below the published one,
+        # so a tag failure after the upload would strand every retry.
+        source = Path(cashier.__file__).read_text()
+        tag = source.index("gh('release', 'create', per_build")
+        upload = source.index("str(merged_path), '--clobber'")
+        self.assertLess(tag, upload,
+                        'a per-build tag failure after the manifest upload makes the retry impossible')
+
 
 
 if __name__ == '__main__':

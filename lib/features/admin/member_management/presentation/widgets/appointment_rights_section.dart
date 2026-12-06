@@ -69,18 +69,16 @@ class _AppointmentRightsSectionState
       await call();
       ref.invalidate(adminAppointmentRightsProvider(widget.memberId));
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(success)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(success)));
     } catch (e) {
       if (!mounted) return;
       final text = appErrorDetail(e);
       final message = text.contains('No such appointment right')
           ? l10n.appointmentNoSuchRight
           : adminActionErrorMessage(l10n, e);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -180,9 +178,8 @@ class _AppointmentRightsSectionState
                         subtitle: Text(
                           [
                             r.regionName ?? l10n.appointmentAllRegions,
-                            MaterialLocalizations.of(
-                              context,
-                            ).formatMediumDate(r.grantedAt),
+                            MaterialLocalizations.of(context)
+                                .formatMediumDate(r.grantedAt),
                           ].join(' · '),
                         ),
                         trailing: TextButton(
@@ -206,11 +203,12 @@ class _AppointmentRightsSectionState
 class _GrantAppointmentRightDialog extends StatefulWidget {
   const _GrantAppointmentRightDialog();
 
-  static Future<({String code, String? regionId})?> show(BuildContext context) =>
-      showDialog<({String code, String? regionId})>(
-        context: context,
-        builder: (_) => const _GrantAppointmentRightDialog(),
-      );
+  static Future<({String code, String? regionId})?> show(
+    BuildContext context,
+  ) => showDialog<({String code, String? regionId})>(
+    context: context,
+    builder: (_) => const _GrantAppointmentRightDialog(),
+  );
 
   @override
   State<_GrantAppointmentRightDialog> createState() =>
@@ -260,9 +258,7 @@ class _GrantAppointmentRightDialogState
           DropdownButtonFormField<String>(
             initialValue: _code,
             isExpanded: true,
-            decoration: InputDecoration(
-              labelText: l10n.appointmentRightLabel,
-            ),
+            decoration: InputDecoration(labelText: l10n.appointmentRightLabel),
             items: [
               for (final code in _codes)
                 DropdownMenuItem(value: code, child: Text(code)),
@@ -286,7 +282,8 @@ class _GrantAppointmentRightDialogState
                 onPressed: _pickRegion,
                 icon: const Icon(Icons.place_outlined, size: 18),
                 label: Text(
-                  _region?.displayName(language) ?? l10n.appointmentChooseRegion,
+                  _region?.displayName(language) ??
+                      l10n.appointmentChooseRegion,
                 ),
               ),
             ),
@@ -300,9 +297,9 @@ class _GrantAppointmentRightDialogState
         FilledButton(
           onPressed: _code == null || (!_allRegions && _region == null)
               ? null
-              : () => Navigator.of(
-                  context,
-                ).pop((code: _code!, regionId: _region?.id)),
+              : () =>
+                    Navigator.of(context)
+                        .pop((code: _code!, regionId: _region?.id)),
           child: Text(l10n.appointmentGrant),
         ),
       ],

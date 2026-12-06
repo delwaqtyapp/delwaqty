@@ -9,50 +9,52 @@ void main() {
         permission: 'ORDER_CANCEL',
         reason: '  cancels without telling the shop  ',
       );
-      expect(params.keys.toSet(), {
-        'p_admin_id',
-        'p_permission',
-        'p_reason',
-      });
+      expect(params.keys.toSet(), {'p_admin_id', 'p_permission', 'p_reason'});
       expect(params['p_admin_id'], 'admin-1');
       expect(params['p_permission'], 'ORDER_CANCEL');
       expect(params['p_reason'], 'cancels without telling the shop');
     });
 
-    test('refuses a blank reason instead of sending a denial nobody can explain', () {
-      for (final blank in ['', '   ', '\n\t ']) {
-        expect(
-          () => denyPermissionParams(
-            adminId: 'admin-1',
-            permission: 'ORDER_CANCEL',
-            reason: blank,
-          ),
-          throwsArgumentError,
-          reason: 'reason was "$blank"',
-        );
-      }
-    });
+    test(
+      'refuses a blank reason instead of sending a denial nobody can explain',
+      () {
+        for (final blank in ['', '   ', '\n\t ']) {
+          expect(
+            () => denyPermissionParams(
+              adminId: 'admin-1',
+              permission: 'ORDER_CANCEL',
+              reason: blank,
+            ),
+            throwsArgumentError,
+            reason: 'reason was "$blank"',
+          );
+        }
+      },
+    );
   });
 
   group('lift', () {
-    test('carries denied_at as UTC ISO-8601, because it identifies the row', () {
-      // A local time with an offset: the payload must be the same instant in
-      // UTC, or the lift is compared against the wrong timestamp.
-      final local = DateTime.parse('2026-12-06T09:30:00+02:00').toLocal();
-      final params = liftDenialParams(
-        adminId: 'admin-1',
-        permission: 'MEMBER_BAN',
-        reason: 'the shop asked us to lift it',
-        deniedAt: local,
-      );
-      expect(params.keys.toSet(), {
-        'p_admin_id',
-        'p_permission',
-        'p_reason',
-        'p_denied_at',
-      });
-      expect(params['p_denied_at'], '2026-12-06T07:30:00.000Z');
-    });
+    test(
+      'carries denied_at as UTC ISO-8601, because it identifies the row',
+      () {
+        // A local time with an offset: the payload must be the same instant in
+        // UTC, or the lift is compared against the wrong timestamp.
+        final local = DateTime.parse('2026-12-06T09:30:00+02:00').toLocal();
+        final params = liftDenialParams(
+          adminId: 'admin-1',
+          permission: 'MEMBER_BAN',
+          reason: 'the shop asked us to lift it',
+          deniedAt: local,
+        );
+        expect(params.keys.toSet(), {
+          'p_admin_id',
+          'p_permission',
+          'p_reason',
+          'p_denied_at',
+        });
+        expect(params['p_denied_at'], '2026-12-06T07:30:00.000Z');
+      },
+    );
 
     test('refuses a blank reason', () {
       expect(

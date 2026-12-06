@@ -105,12 +105,12 @@ class _PermissionDenialsSectionState
       await call();
       ref.invalidate(adminDenialsProvider(widget.memberId));
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(success)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(success)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(_failure(l10n, e))));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_failure(l10n, e))));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -222,9 +222,8 @@ class _PermissionDenialsSectionState
                         title: Text(d.permission),
                         subtitle: Text(
                           [
-                            MaterialLocalizations.of(
-                              context,
-                            ).formatMediumDate(d.deniedAt),
+                            MaterialLocalizations.of(context)
+                                .formatMediumDate(d.deniedAt),
                             if ((d.reason ?? '').trim().isNotEmpty) d.reason!,
                           ].join(' · '),
                         ),
@@ -310,7 +309,9 @@ class _PermissionReasonDialogState extends State<_PermissionReasonDialog> {
             DropdownButtonFormField<String>(
               initialValue: _code,
               isExpanded: true,
-              decoration: InputDecoration(labelText: l10n.denialPermissionLabel),
+              decoration: InputDecoration(
+                labelText: l10n.denialPermissionLabel,
+              ),
               items: [
                 for (final code in widget.codes ?? const <String>[])
                   DropdownMenuItem(value: code, child: Text(code)),
@@ -318,7 +319,10 @@ class _PermissionReasonDialogState extends State<_PermissionReasonDialog> {
               onChanged: (v) => setState(() => _code = v),
             )
           else
-            Text(widget.fixedCode!, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(
+              widget.fixedCode!,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
           const SizedBox(height: 12),
           TextField(
             controller: _reason,
@@ -341,9 +345,7 @@ class _PermissionReasonDialogState extends State<_PermissionReasonDialog> {
         FilledButton(
           onPressed: _code == null || reason.isEmpty
               ? null
-              : () => Navigator.of(
-                  context,
-                ).pop((code: _code!, reason: reason)),
+              : () => Navigator.of(context).pop((code: _code!, reason: reason)),
           child: Text(widget.confirmLabel),
         ),
       ],

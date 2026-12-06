@@ -1,0 +1,186 @@
+import 'package:delwaqty/features/admin/presentation/widgets/admin_product_editor_dialog.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// A product whose stock_quantity is NULL is not tracked. This is the case the
+/// bug hit: the dialog pre-filled 0, so a rename saved 0 over NULL and started
+/// tracking the product at zero.
+const _untracked = <String, dynamic>{
+  'id': 'p1',
+  'name': 'Rice',
+  'price': 25.0,
+  'compare_at_price': null,
+  'category': 'grocery',
+  'image_url': '',
+  'description': '',
+  'is_available': true,
+  'stock_quantity': null,
+};
+
+const _tracked = <String, dynamic>{
+  'id': 'p2',
+  'name': 'Rice',
+  'price': 25.0,
+  'compare_at_price': null,
+  'category': 'grocery',
+  'image_url': '',
+  'description': '',
+  'is_available': true,
+  'stock_quantity': 12,
+};
+
+/// Opens the dialog over a host page and returns the payload it pops with.
+Future<Map<String, dynamic>?> _openAndSave(
+  WidgetTester tester,
+  Map<String, dynamic> product, {
+  String? typeIntoStock,
+}) async {
+  Map<String, dynamic>? popped;
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: const Locale('en'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              onPressed: () async {
+                popped = await showDialog<Map<String, dynamic>>(
+                  context: context,
+                  builder: (_) => AdminProductEditorDialog(
+                    product: product,
+                    merchantId: 'm1',
+                    l10n: AppLocalizations.of(context),
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+
+  final stockField = find.widgetWithText(TextField, 'Stock quantity');
+  expect(stockField, findsOneWidget);
+
+  if (typeIntoStock != null) {
+    await tester.enterText(stockField, typeIntoStock);
+    await tester.pump();
+  }
+
+  await tester.tap(find.text('Save Product'));
+  await tester.pumpAndSettle();
+  return popped;
+}
+
+String _stockText(WidgetTester tester) {
+  final field = tester.widget<TextField>(
+    find.widgetWithText(TextField, 'Stock quantity'),
+  );
+  return field.controller!.text;
+}
+
+void main() {
+  testWidgets('an untracked product opens with an empty stock field', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: AdminProductEditorDialog(
+                product: _untracked,
+                merchantId: 'm1',
+                l10n: AppLocalizations.of(context),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(_stockText(tester), isEmpty, reason: 'NULL stock must not read as 0');
+  });
+
+  testWidgets('renaming an untracked product sends no stock at all', (
+    tester,
+  ) async {
+    final popped = await _openAndSave(tester, _untracked);
+    expect(popped, isNotNull);
+    expect(
+      popped!.containsKey('stock_quantity'),
+      isFalse,
+      reason: 'the rename must not carry a stock value it was never given',
+    );
+  });
+
+  testWidgets('renaming a tracked product leaves its stock untouched', (
+    tester,
+  ) async {
+    Map<String, dynamic>? captured;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  captured = await showDialog<Map<String, dynamic>>(
+                    context: context,
+                    builder: (_) => AdminProductEditorDialog(
+                      product: _tracked,
+                      merchantId: 'm1',
+                      l10n: AppLocalizations.of(context),
+                    ),
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(_stockText(tester), '12');
+
+    await tester.tap(find.text('Save Product'));
+    await tester.pumpAndSettle();
+
+    expect(captured, isNotNull);
+    expect(
+      captured!.containsKey('stock_quantity'),
+      isFalse,
+      reason: 'an untouched field must not rewrite the stock',
+    );
+  });
+
+  testWidgets('typing a stock value sends that value', (tester) async {
+    final popped = await _openAndSave(tester, _tracked, typeIntoStock: '7');
+    expect(popped!['stock_quantity'], 7);
+  });
+
+  testWidgets('starting to track an untracked product sends the number typed', (
+    tester,
+  ) async {
+    final popped = await _openAndSave(tester, _untracked, typeIntoStock: '3');
+    expect(popped!['stock_quantity'], 3);
+  });
+}

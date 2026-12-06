@@ -107,6 +107,27 @@ void main() {
             ],
           };
         }
+        if (name == 'my_wallet_summary') {
+          // 851's wallet: the 42.50 owed is the shop's dues, not a balance.
+          return {
+            'ok': true,
+            'code': 'OK',
+            'account_type': 'merchant',
+            'account_id': 'm',
+            'available': 0,
+            'shortfall': 42.5,
+            'owed_to_you': 0,
+            'earnings': 0,
+            'compensations': 0,
+            'dues': 42.5,
+            'prepaid_credit': 0,
+            'earnings_direct': 0,
+            'dues_known': true,
+            'has_activity': true,
+            'currency': 'EGP',
+            'as_of': '2026-12-01T00:00:00+02:00',
+          };
+        }
         return {
           'ok': true,
           'merchant_id': 'm',
@@ -142,7 +163,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('You owe the platform'), findsOneWidget);
+    expect(find.text('You owe'), findsOneWidget);
+    expect(find.textContaining('42.50'), findsOneWidget);
     expect(find.text('InstaPay'), findsOneWidget);
     expect(find.text('Vodafone Cash'), findsOneWidget);
     expect(find.textContaining('ACCT_'), findsWidgets);

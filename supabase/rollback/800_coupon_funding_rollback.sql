@@ -29,7 +29,7 @@ REVOKE ALL ON FUNCTION public.apply_coupon(text, numeric) FROM PUBLIC, anon, aut
 -- ─── 2. the expiry prefix goes back ──────────────────────────────────────
 DO $rb_expiry$
 DECLARE
-  v_def text;
+  v_def text; v_sig regprocedure; v_n integer;
   v_r constant text := $q$      -- 800: redeem_coupon's reasons already start with 'coupon_'
       -- ('coupon_expired'), so this used to raise COUPON_COUPON_EXPIRED.
       raise exception '%', case when upper(v_coupon->>'reason') like 'COUPON[_]%'
@@ -37,7 +37,17 @@ DECLARE
                                  else 'COUPON_' || upper(v_coupon->>'reason') end;$q$;
   v_a constant text := $q$      raise exception 'COUPON_%', upper(v_coupon->>'reason');$q$;
 BEGIN
-  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure);
+  -- Resolve create_order by name: its argument list has changed since 800 was
+  -- written. The count guard is the safety: it refuses rather than picking an
+  -- overload, and removing it is not a simplification.
+  SELECT count(*) INTO v_n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'create_order';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '800 rollback aborted: expected exactly 1 public.create_order, found %', v_n;
+  END IF;
+  SELECT p.oid::regprocedure INTO v_sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'create_order';
+  v_def := pg_get_functiondef(v_sig);
   IF position('COUPON[_]%' in v_def) = 0 THEN
     RAISE NOTICE '800 rollback: create_order does not carry the 800 form';
     RETURN;
@@ -62,14 +72,18 @@ DECLARE v_def text;
   v_mc := round(v_m_base * v_mr / 100, 2);$q$;
   v_a4 constant text := $q$  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
   v_mc := round(p_goods_total * v_mr / 100, 2);$q$;
-  v_r5 constant text := $q$  PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  v_r5 constant text := $q$  v_mw := public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  -- 800: 749 assigns this call's result and raises the merchant's commission
+  -- notice only when the ledger row was actually created (`IF v_mw IS NOT NULL`).
+  -- The assignment is kept here for that reason: a bare PERFORM would compile
+  -- and would silently stop the merchant hearing the amount.
   -- 800: a platform-funded coupon is the platform's share of the bill; pay it
   -- into the shop's goods money, once per order (_merchant_cash_credit is
   -- idempotent per (order, kind)).
   PERFORM public._merchant_cash_credit(p_merchant,
             COALESCE(public._order_platform_coupon(p_order), 0),
             p_order, 'platform_coupon', 'platform-funded coupon', NULL);$q$;
-  v_a5 constant text := $q$  PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);$q$;
+  v_a5 constant text := $q$  v_mw := public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);$q$;
   v_r6 constant text := $q$          'order', p_order, v_m_base, v_mr,
           v_mc, v_m_base - v_mc, 'EGP', 'settled', now())$q$;
   v_a6 constant text := $q$          'order', p_order, p_goods_total, v_mr,

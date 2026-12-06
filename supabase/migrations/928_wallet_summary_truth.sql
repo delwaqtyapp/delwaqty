@@ -21,6 +21,25 @@
 --    commission stays pending - unknown - instead of being read as settled at
 --    zero. Without that clause a rate cut would turn a debit nobody posted into
 --    a settled order, which is the one direction that loses money.
+--    The missing row is expected when any one of three readings holds, and the
+--    three are written as alternatives - one OR group - not as a chain of ANDs
+--    that all have to pass. The first published version of this migration
+--    (416250f) wrote them as a chain, so a cash order at a zero rate had to be
+--    both "settled at zero" and "already remitted" before it counted at all, and
+--    an unremitted cash order left the headline readable when it was not:
+--      (a) the order's own rate makes the commission zero, so there was never an
+--          amount to post;
+--      (b) a rate row for this merchant changed after the order was created, so
+--          the rate it settled under cannot be read from the current rows;
+--      (c) the order is cash and the captain has not settled the goods
+--          obligation for it with the merchant.
+--    (c) is the remittance. 749's _record_order_settlement writes that obligation
+--    at delivery - kind 'goods', owed_to 'merchant' always, due two hours after
+--    collection - and it stays open until the remittance is confirmed
+--    (merchant_confirm_obligation_paid, or the merchant's remittance QR), which is
+--    what settles it. Until then the merchant has not been paid for the goods he
+--    handed over, so his dues are not final whatever the commission came to, and
+--    a zero rate does not make them final.
 -- 2. available summed merchant_cash_ledger. merchant_borne_excess rows are
 --    memos: 749 writes them directly, copies balance_after, and leaves
 --    merchant_cash_balances untouched - its own comment says "informational
@@ -139,6 +158,10 @@ SELECT 'captain'::text,
               GROUP BY driver_id) ob ON ob.driver_id = d.id;
 -- <<< pin:851
 
+-- A deparse comparison, not a string compare: both sides go through
+-- PostgreSQL's own deparser, so formatting, schema qualification and the casts it
+-- adds cannot make the canonical view look changed, and a same-shape edit to any
+-- expression cannot make a changed view look canonical.
 DO $drift$
 DECLARE
   v_live text;
@@ -215,29 +238,52 @@ SELECT 'merchant'::text AS account_type,
                                  WHERE d.order_id = o.id AND d.state IN ('cancelled', 'closed_unpaid'))
                 AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
                                  WHERE l.order_id = o.id AND l.kind = 'commission')
-                -- An order whose own rate makes the commission zero is settled with
-                -- no row to show for it: _mwallet_post returns early on a zero amount
-                -- and both ledgers carry CHECK (amount <> 0), so absence of a row
-                -- cannot mean unsettled when there was never an amount to post.
-                -- The rate is the one the posting path would use for this order.
-                AND round(COALESCE(o.subtotal, 0) * COALESCE(
-                      public._resolve_commission_rate('merchant', o.merchant_id,
-                                                      public._merchant_region(o.merchant_id)), 0)
-                      / 100, 2) <> 0
-                -- ... and only when that rate was already in force when the order
-                -- was created. If a rate row changed afterwards, the rate this
-                -- order settled under cannot be read from the current rows, so a
-                -- missing commission stays pending (unknown) instead of being read
-                -- as settled at zero. A rate cut must not be able to turn a debit
-                -- nobody posted into a settled order.
-                AND NOT EXISTS (
-                      SELECT 1 FROM public.commission_rates cr
-                       WHERE cr.entity_type = 'merchant'
-                         AND ((cr.scope = 'individual' AND cr.entity_id = o.merchant_id)
-                           OR (cr.scope = 'governorate' AND cr.entity_id =
-                                 public._region_governorate_id(public._merchant_region(o.merchant_id)))
-                           OR (cr.scope = 'platform' AND cr.entity_id IS NULL))
-                         AND cr.set_at > o.created_at)
+                -- The absence of a commission row is only "settled" when one of the
+                -- three readings below holds. It is one OR group on purpose: each is a
+                -- reason the row is legitimately missing, and any one of them alone is
+                -- enough. Written as a chain of ANDs (416250f) each clause became a
+                -- condition the others had to pass, and a cash order at a zero rate then
+                -- had to be both "settled at zero" and "already remitted" to count at
+                -- all - so an unremitted cash order read as a final number.
+                AND (
+                  -- (a) the order's own rate makes the commission zero, so there was
+                  -- never an amount to post: _mwallet_post returns early on a zero
+                  -- amount and both ledgers carry CHECK (amount <> 0), so absence of a
+                  -- row cannot mean unsettled when there was never an amount to post.
+                  -- The rate is the one the posting path would use for this order.
+                  round(COALESCE(o.subtotal, 0) * COALESCE(
+                        public._resolve_commission_rate('merchant', o.merchant_id,
+                                                        public._merchant_region(o.merchant_id)), 0)
+                        / 100, 2) <> 0
+                  -- (b) or the rate changed after the order was created. If a rate row
+                  -- changed afterwards, the rate this order settled under cannot be read
+                  -- from the current rows, so a missing commission is unknown rather than
+                  -- settled at zero. A rate cut must not turn a debit nobody posted into
+                  -- a settled order.
+                  OR EXISTS (
+                        SELECT 1 FROM public.commission_rates cr
+                         WHERE cr.entity_type = 'merchant'
+                           AND ((cr.scope = 'individual' AND cr.entity_id = o.merchant_id)
+                             OR (cr.scope = 'governorate' AND cr.entity_id =
+                                   public._region_governorate_id(public._merchant_region(o.merchant_id)))
+                             OR (cr.scope = 'platform' AND cr.entity_id IS NULL))
+                           AND cr.set_at > o.created_at)
+                  -- (c) or the customer paid the captain in cash and the captain has not
+                  -- settled the goods obligation for this order with the merchant yet.
+                  -- 749 writes that obligation at delivery (_record_order_settlement,
+                  -- kind 'goods', owed_to 'merchant' always, due two hours after
+                  -- collection) and it stays open until the remittance is confirmed -
+                  -- merchant_confirm_obligation_paid, or the merchant's remittance QR.
+                  -- Until it is settled the merchant has not been paid for the goods he
+                  -- handed over, so his dues are not final whatever the commission came
+                  -- to, and a zero rate does not make them final.
+                  OR (lower(COALESCE(o.payment_method, '')) = 'cash'
+                      AND NOT EXISTS (SELECT 1 FROM public.driver_obligations ob
+                                       WHERE ob.order_id = o.id
+                                         AND ob.kind = 'goods'
+                                         AND ob.owed_to = 'merchant'
+                                         AND ob.status = 'settled'))
+                )
               GROUP BY o.merchant_id) pend ON pend.merchant_id = m.id
 UNION ALL
 SELECT 'captain'::text,
@@ -291,6 +337,9 @@ BEGIN
   END IF;
   IF position('commission_rates' IN v_def) = 0 OR position('set_at' IN v_def) = 0 THEN
     RAISE EXCEPTION '928 postcheck: the view does not check whether the rate changed after the order was created';
+  END IF;
+  IF position('driver_obligations' IN v_def) = 0 OR position('owed_to' IN v_def) = 0 THEN
+    RAISE EXCEPTION '928 postcheck: the pending inference does not read driver_obligations.owed_to, so an unremitted cash order still reads as settled';
   END IF;
   IF has_table_privilege('authenticated', 'public.account_wallet_balances', 'SELECT')
      OR has_table_privilege('anon', 'public.account_wallet_balances', 'SELECT') THEN

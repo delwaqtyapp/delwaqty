@@ -72,29 +72,52 @@ SELECT 'merchant'::text AS account_type,
                                  WHERE d.order_id = o.id AND d.state IN ('cancelled', 'closed_unpaid'))
                 AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
                                  WHERE l.order_id = o.id AND l.kind = 'commission')
-                -- An order whose own rate makes the commission zero is settled with
-                -- no row to show for it: _mwallet_post returns early on a zero amount
-                -- and both ledgers carry CHECK (amount <> 0), so absence of a row
-                -- cannot mean unsettled when there was never an amount to post.
-                -- The rate is the one the posting path would use for this order.
-                AND round(COALESCE(o.subtotal, 0) * COALESCE(
-                      public._resolve_commission_rate('merchant', o.merchant_id,
-                                                      public._merchant_region(o.merchant_id)), 0)
-                      / 100, 2) <> 0
-                -- ... and only when that rate was already in force when the order
-                -- was created. If a rate row changed afterwards, the rate this
-                -- order settled under cannot be read from the current rows, so a
-                -- missing commission stays pending (unknown) instead of being read
-                -- as settled at zero. A rate cut must not be able to turn a debit
-                -- nobody posted into a settled order.
-                AND NOT EXISTS (
-                      SELECT 1 FROM public.commission_rates cr
-                       WHERE cr.entity_type = 'merchant'
-                         AND ((cr.scope = 'individual' AND cr.entity_id = o.merchant_id)
-                           OR (cr.scope = 'governorate' AND cr.entity_id =
-                                 public._region_governorate_id(public._merchant_region(o.merchant_id)))
-                           OR (cr.scope = 'platform' AND cr.entity_id IS NULL))
-                         AND cr.set_at > o.created_at)
+                -- The absence of a commission row is only "settled" when one of the
+                -- three readings below holds. It is one OR group on purpose: each is a
+                -- reason the row is legitimately missing, and any one of them alone is
+                -- enough. Written as a chain of ANDs (416250f) each clause became a
+                -- condition the others had to pass, and a cash order at a zero rate then
+                -- had to be both "settled at zero" and "already remitted" to count at
+                -- all - so an unremitted cash order read as a final number.
+                AND (
+                  -- (a) the order's own rate makes the commission zero, so there was
+                  -- never an amount to post: _mwallet_post returns early on a zero
+                  -- amount and both ledgers carry CHECK (amount <> 0), so absence of a
+                  -- row cannot mean unsettled when there was never an amount to post.
+                  -- The rate is the one the posting path would use for this order.
+                  round(COALESCE(o.subtotal, 0) * COALESCE(
+                        public._resolve_commission_rate('merchant', o.merchant_id,
+                                                        public._merchant_region(o.merchant_id)), 0)
+                        / 100, 2) <> 0
+                  -- (b) or the rate changed after the order was created. If a rate row
+                  -- changed afterwards, the rate this order settled under cannot be read
+                  -- from the current rows, so a missing commission is unknown rather than
+                  -- settled at zero. A rate cut must not turn a debit nobody posted into
+                  -- a settled order.
+                  OR EXISTS (
+                        SELECT 1 FROM public.commission_rates cr
+                         WHERE cr.entity_type = 'merchant'
+                           AND ((cr.scope = 'individual' AND cr.entity_id = o.merchant_id)
+                             OR (cr.scope = 'governorate' AND cr.entity_id =
+                                   public._region_governorate_id(public._merchant_region(o.merchant_id)))
+                             OR (cr.scope = 'platform' AND cr.entity_id IS NULL))
+                           AND cr.set_at > o.created_at)
+                  -- (c) or the customer paid the captain in cash and the captain has not
+                  -- settled the goods obligation for this order with the merchant yet.
+                  -- 749 writes that obligation at delivery (_record_order_settlement,
+                  -- kind 'goods', owed_to 'merchant' always, due two hours after
+                  -- collection) and it stays open until the remittance is confirmed -
+                  -- merchant_confirm_obligation_paid, or the merchant's remittance QR.
+                  -- Until it is settled the merchant has not been paid for the goods he
+                  -- handed over, so his dues are not final whatever the commission came
+                  -- to, and a zero rate does not make them final.
+                  OR (lower(COALESCE(o.payment_method, '')) = 'cash'
+                      AND NOT EXISTS (SELECT 1 FROM public.driver_obligations ob
+                                       WHERE ob.order_id = o.id
+                                         AND ob.kind = 'goods'
+                                         AND ob.owed_to = 'merchant'
+                                         AND ob.status = 'settled'))
+                )
               GROUP BY o.merchant_id) pend ON pend.merchant_id = m.id
 UNION ALL
 SELECT 'captain'::text,
@@ -127,6 +150,10 @@ SELECT 'captain'::text,
               GROUP BY driver_id) ob ON ob.driver_id = d.id;
 -- <<< pin:928
 
+-- A deparse comparison, not a string compare: both sides go through
+-- PostgreSQL's own deparser, so formatting, schema qualification and the casts it
+-- adds cannot make the canonical view look changed, and a same-shape edit to any
+-- expression cannot make a changed view look canonical.
 DO $guard$
 DECLARE
   v_live text;

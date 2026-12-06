@@ -563,6 +563,8 @@
                         </DataGrid>
                         <Button Content="إلغاء الفاتورة كلها (عملية بالخطأ)" Padding="14,8" HorizontalAlignment="Left"
                                 Click="VoidSale_Click" Background="#B71C1C" Foreground="White"/>
+                        <Button Content="إرفاق إثبات تحويل للفاتورة المحددة" Padding="14,8" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                Click="AttachProof_Click" Background="#1565C0" Foreground="White"/>
                         <Button Content="مرتجع أصناف من الفاتورة المحددة" Padding="14,8" Margin="0,8,0,0" HorizontalAlignment="Left"
                                 Click="ReturnItems_Click" Background="#E65100" Foreground="White"/>
                         <Button Content="سجل المرتجعات" Padding="14,8" Margin="0,8,0,0" HorizontalAlignment="Left"

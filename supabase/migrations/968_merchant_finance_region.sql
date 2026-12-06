@@ -127,6 +127,24 @@
 --      by moving it into their own, and could claim an unassigned shop outright.
 --      Both are refused now, and every successful set or claim writes an
 --      audit_log row.
+--   6. THE COLUMN IS GUARD-PROTECTED FOR EVERY ROLE. The sensitive-fields guard
+--      exempts admins, so an admin holding an edit permission could write
+--      finance_region_id directly and never reach the setter, which made the
+--      setter's refusals decoration. The three finance fields are now refused for
+--      every client-role writer, admin or not; the setter (SECURITY DEFINER) is the
+--      only writer, and the go-live trigger's assignment is invisible to the guard
+--      because it fires first and compares what the caller sent.
+--   7. CREATION IS NORMALISED, AND A PENDING SHOP GOES LIVE WHEN IT HAS A
+--      LOCATION. Three live paths insert an active shop with no pin - merchant
+--      signup (472:340), category-aware provisioning (438:170) and work-request
+--      approval (525:352) - and work_requests has no coordinates at all, so
+--      refusing those inserts would fail signup itself. A created active row with
+--      no pin is stored 'pending'; a deliberate UPDATE to active with no pin still
+--      raises; and a pending shop is promoted to active when it gets both
+--      coordinates and its owner's account is verified, which is the condition both
+--      approval paths already set. Promotion is from 'pending' only, so 'suspended'
+--      and 'rejected' are never undone, and a client-role write does not promote,
+--      which keeps the guard's rule that status is managed by the RPCs.
 --   OPEN IN THIS PR, TRACKED, NOT CLOSED HERE: 5 (the discrepancy RPC is not
 --   scoped by coverage: it returns owner ids, exact coordinates and both regions
 --   for every discrepant or unassigned shop to any active admin, including one
@@ -376,16 +394,26 @@ begin
       raise exception 'fulfillment_type is managed by the admin RPCs';
     end if;
 
-    -- 968: a merchant may correct where they deliver from; they may not move who
-    -- governs their money. Only an admin action sets these three.
+  end if;
+
+  -- 968 review finding: the block above exempts admins, and the RLS policy on
+  -- merchants lets an admin update the row, so a holder of an edit permission could
+  -- write these three directly and never reach admin_set_merchant_finance_region -
+  -- which would make that setter's refusals decoration. These three are therefore
+  -- refused for EVERY client-role writer, admin or not: the setter is the only
+  -- writer, and it runs SECURITY DEFINER as its owner. The go-live trigger's own
+  -- assignment is not caught here, because this trigger fires first (name order:
+  -- trg_merchant_guard_sensitive before trg_merchants_require_coordinates) and
+  -- compares the values the caller sent, not the ones computed after it.
+  if current_user in ('authenticated', 'anon') then
     if NEW.finance_region_id is distinct from OLD.finance_region_id then
-      raise exception 'finance_region_id is set by an admin: a merchant may correct where they deliver from, not who governs their money';
+      raise exception 'finance_region_id is set by admin_set_merchant_finance_region: a merchant may correct where they deliver from, not who governs their money';
     end if;
     if NEW.finance_region_set_at is distinct from OLD.finance_region_set_at then
-      raise exception 'finance_region_set_at is set by an admin';
+      raise exception 'finance_region_set_at is set by admin_set_merchant_finance_region';
     end if;
     if NEW.finance_region_set_by is distinct from OLD.finance_region_set_by then
-      raise exception 'finance_region_set_by is set by an admin';
+      raise exception 'finance_region_set_by is set by admin_set_merchant_finance_region';
     end if;
   end if;
   return NEW;
@@ -746,6 +774,40 @@ BEGIN
   IF NEW.longitude IS NOT NULL AND (NEW.longitude < -180 OR NEW.longitude > 180) THEN
     RAISE EXCEPTION 'merchant_coordinates_invalid: merchant % longitude % is outside -180..180', NEW.id, NEW.longitude
       USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- CREATION MUST KEEP WORKING. Three live paths insert a shop as 'active' with no
+  -- pin, and none of them has a pin to give: handle_new_user (472:340, merchant
+  -- signup), _provision_business_target (438:170) and decide_work_request
+  -- (525:352). work_requests carries no latitude or longitude at all. Refusing
+  -- those inserts would fail merchant signup outright, so a created active row with
+  -- no pin is STORED as 'pending': it is not live without a location, and saying so
+  -- is more honest than either a silent lie or a broken signup.
+  IF TG_OP = 'INSERT' AND NEW.status = 'active'
+     AND (NEW.latitude IS NULL OR NEW.longitude IS NULL) THEN
+    NEW.status := 'pending';
+  END IF;
+
+  -- AND IT GOES LIVE WHEN IT HAS A LOCATION. Promotion only from 'pending', so
+  -- 'suspended' and 'rejected' - which are decisions - are never undone here, and
+  -- only when the owner's account is verified, which is the condition both approval
+  -- paths already set (signup when documents are not required, decide_work_request
+  -- on approval). Client-role writers are excluded so that the guard's rule "status
+  -- is managed by the admin RPCs" still holds for a direct PostgREST write; the
+  -- merchant's own path, update_my_storefront (479:14), is SECURITY DEFINER and
+  -- reaches this as its owner.
+  IF TG_OP = 'UPDATE' AND NEW.status = 'pending' AND OLD.status = 'pending'
+     -- On a PIN WRITE, not on any edit: without this, Part 2's own backfill - which
+     -- updates rows with coordinates and no region - would quietly activate every
+     -- pending shop that already had a pin, and so would a rename.
+     AND (NEW.latitude IS DISTINCT FROM OLD.latitude
+          OR NEW.longitude IS DISTINCT FROM OLD.longitude)
+     AND NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL
+     AND current_user NOT IN ('authenticated', 'anon')
+     AND EXISTS (SELECT 1 FROM public.users u
+                  WHERE u.id = NEW.owner_user_id
+                    AND u.verification_status = 'approved') THEN
+    NEW.status := 'active';
   END IF;
 
   IF NEW.status = 'active' THEN

@@ -34,7 +34,7 @@
 -- wrong role and can pass for the wrong reason.
 BEGIN;
 
-SELECT plan(32);
+SELECT plan(37);
 
 -- Two distinct GOVERNORATES, taken from the table rather than invented: the stored
 -- finance region is the governorate ancestor of the polygon the pin falls in, so
@@ -65,10 +65,21 @@ SELECT ok((SELECT count(*) FROM information_schema.columns
   '968A3: merchants carries finance_region_id, finance_region_set_at and finance_region_set_by');
 
 -- ---------------------------------------------------------------- B ---------
-SELECT throws_ok(
-  $t$ INSERT INTO public.merchants (name, status) VALUES ('zz968 active no coords', 'active') $t$,
-  '23514', NULL,
-  '968B: an active shop with no coordinates is refused on INSERT');
+-- Creation is normalised, not refused: three live paths insert an active shop with
+-- no pin (merchant signup 472:340, provisioning 438:170, work-request approval
+-- 525:352) and none of them has a pin to give, so a refusal here would fail
+-- signup itself. The row is stored pending, which is the truth: it is not live.
+CREATE TEMP TABLE t968_norm AS SELECT gen_random_uuid() AS id;
+SELECT lives_ok(
+  $t$ WITH ins AS (
+        INSERT INTO public.merchants (id, name, status)
+        SELECT id, 'zz968 active no coords', 'active' FROM t968_norm
+        RETURNING id
+      ) SELECT count(*) FROM ins $t$,
+  '968B: an active shop with no coordinates can be created');
+SELECT is((SELECT status FROM public.merchants WHERE id = (SELECT id FROM t968_norm)),
+  'pending',
+  '968B2: and it is stored pending, not active - creation is normalised, not refused');
 
 -- ---------------------------------------------------------------- C ---------
 CREATE TEMP TABLE t968_m (id uuid);
@@ -226,6 +237,11 @@ SELECT lives_ok(
        WHERE id = (SELECT mid FROM t968_unassigned) $t$,
   '968N1: the shop''s own owner can still correct the pin');
 RESET ROLE;
+-- The edit must have LANDED, or the assertion below passes because RLS refused the
+-- write and nothing was tested at all.
+SELECT is((SELECT latitude FROM public.merchants WHERE id = (SELECT mid FROM t968_unassigned)),
+  30.1000::numeric,
+  '968N2: the pin edit landed - the owner really did move the pin');
 SELECT ok((SELECT finance_region_id FROM public.merchants
             WHERE id = (SELECT mid FROM t968_unassigned)) IS NULL,
   '968N: a client pin edit did not hand the shop a finance region - the pin is not authority');
@@ -296,6 +312,24 @@ SELECT ok(EXISTS (SELECT 1 FROM public.audit_log
 
 SELECT set_config('request.jwt.claims', '{}', true);
 SELECT set_config('request.jwt.claim.sub', '', true);
+
+-- ---------------------------------------------------------------- V ----------
+-- Promotion: a shop created pending by an approval path goes live the moment it has
+-- a location, and its region is computed by the same transition rule. The writer is
+-- not a client role here, because the guard's "status is managed by the admin RPCs"
+-- rule still applies to a direct client write; update_my_storefront (479:14) is
+-- SECURITY DEFINER and reaches the trigger as its owner.
+UPDATE public.users SET verification_status = 'approved' WHERE id = (SELECT uid FROM t968_owner);
+CREATE TEMP TABLE t968_promo AS SELECT gen_random_uuid() AS mid;
+INSERT INTO public.merchants (id, name, status, owner_user_id)
+  SELECT mid, 'zz968 promotion', 'pending', (SELECT uid FROM t968_owner) FROM t968_promo;
+UPDATE public.merchants SET latitude = 30.0444, longitude = 31.2357
+ WHERE id = (SELECT mid FROM t968_promo);
+SELECT is((SELECT status FROM public.merchants WHERE id = (SELECT mid FROM t968_promo)),
+  'active',
+  '968V: a verified owner''s pending shop goes live when it gets a location');
+SELECT ok((SELECT finance_region_id FROM public.merchants WHERE id = (SELECT mid FROM t968_promo)) IS NOT NULL,
+  '968V2: and the promotion assigned its finance region through the same transition');
 
 -- ------------------------------------------------- T, U (fixes 2 and 4) ------
 -- A scoped admin cannot reach this surface at all: every payout RPC opens with

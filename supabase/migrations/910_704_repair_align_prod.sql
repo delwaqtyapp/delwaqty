@@ -173,7 +173,7 @@ ALTER TABLE public.product_selling_units
 --    remap, backfill, dedup; §D label_en drop). A row count or a checksum
 --    cannot give a merchant's typed text back, so this is a per-row copy of
 --    the seven columns prod carries today, plus the time it was taken.
---    Restoring is a plain INSERT ... SELECT from this table. The DDL is
+--    Restoring is a plain INSERT ... SELECT from the latest snapshot. The DDL is
 --    EXECUTEd behind the label_en check rather than declared unconditionally
 --    because on the repo shape (CI, a fresh DB) label_en does not exist and
 --    there is nothing to preserve.
@@ -190,24 +190,29 @@ BEGIN
   END IF;
   EXECUTE $ddl$
     CREATE TABLE IF NOT EXISTS public.product_selling_units_910_backup AS
-      SELECT id, product_id, unit_kind, label_en, label_ar, is_default, created_at,
-             now() AS backed_up_at
+      SELECT gen_random_uuid() AS snapshot_id, now() AS snapshot_at,
+             id, product_id, unit_kind, label_en, label_ar, is_default, created_at
         FROM public.product_selling_units
        WHERE false
   $ddl$;
   EXECUTE $ddl$ALTER TABLE public.product_selling_units_910_backup ENABLE ROW LEVEL SECURITY$ddl$;
   EXECUTE $ddl$REVOKE ALL ON public.product_selling_units_910_backup FROM anon, authenticated$ddl$;
   SELECT count(*) INTO v_rows FROM public.product_selling_units;
-  IF NOT EXISTS (SELECT 1 FROM public.product_selling_units_910_backup) THEN
-    EXECUTE $ddl$
-      INSERT INTO public.product_selling_units_910_backup
-        (id, product_id, unit_kind, label_en, label_ar, is_default, created_at)
-      SELECT id, product_id, unit_kind, label_en, label_ar, is_default, created_at
-        FROM public.product_selling_units
-    $ddl$;
-  END IF;
-  SELECT count(*) INTO v_bak FROM public.product_selling_units_910_backup;
-  RAISE NOTICE '910: public.product_selling_units_910_backup holds % rows; source product_selling_units holds % rows', v_bak, v_rows;
+  -- One snapshot per apply, not one snapshot ever. A rollback keeps this table,
+  -- so an operator who rolls back, changes data and re-applies would otherwise
+  -- hit a non-empty backup, skip the copy, and lose the newer values to the
+  -- drop while the old row count still looked right.
+  EXECUTE $ddl$
+    INSERT INTO public.product_selling_units_910_backup
+      (snapshot_id, snapshot_at, id, product_id, unit_kind, label_en, label_ar,
+       is_default, created_at)
+    SELECT gen_random_uuid(), now(), id, product_id, unit_kind, label_en,
+           label_ar, is_default, created_at
+      FROM public.product_selling_units
+  $ddl$;
+  SELECT count(*) INTO v_bak FROM public.product_selling_units_910_backup
+   WHERE snapshot_at = (SELECT max(snapshot_at) FROM public.product_selling_units_910_backup);
+  RAISE NOTICE '910: latest backup snapshot holds % rows; source product_selling_units holds % rows', v_bak, v_rows;
 END $$;
 
 -- 2. 'kg' is the wrong-704 variant of 'weight' (its substituted expressions
@@ -453,24 +458,25 @@ BEGIN
   END IF;
   EXECUTE $ddl$
     CREATE TABLE IF NOT EXISTS public.products_910_unit_columns_backup AS
-      SELECT id, selling_unit_default, selling_unit_allows_kg, selling_unit_allows_piece,
-             now() AS backed_up_at
+      SELECT gen_random_uuid() AS snapshot_id, now() AS snapshot_at,
+             id, selling_unit_default, selling_unit_allows_kg, selling_unit_allows_piece
         FROM public.products
        WHERE false
   $ddl$;
   EXECUTE $ddl$ALTER TABLE public.products_910_unit_columns_backup ENABLE ROW LEVEL SECURITY$ddl$;
   EXECUTE $ddl$REVOKE ALL ON public.products_910_unit_columns_backup FROM anon, authenticated$ddl$;
   SELECT count(*) INTO v_rows FROM public.products;
-  IF NOT EXISTS (SELECT 1 FROM public.products_910_unit_columns_backup) THEN
-    EXECUTE $ddl$
-      INSERT INTO public.products_910_unit_columns_backup
-        (id, selling_unit_default, selling_unit_allows_kg, selling_unit_allows_piece)
-      SELECT id, selling_unit_default, selling_unit_allows_kg, selling_unit_allows_piece
-        FROM public.products
-    $ddl$;
-  END IF;
-  SELECT count(*) INTO v_bak FROM public.products_910_unit_columns_backup;
-  RAISE NOTICE '910: public.products_910_unit_columns_backup holds % rows; source products holds % rows', v_bak, v_rows;
+  EXECUTE $ddl$
+    INSERT INTO public.products_910_unit_columns_backup
+      (snapshot_id, snapshot_at, id, selling_unit_default, selling_unit_allows_kg,
+       selling_unit_allows_piece)
+    SELECT gen_random_uuid(), now(), id, selling_unit_default, selling_unit_allows_kg,
+           selling_unit_allows_piece
+      FROM public.products
+  $ddl$;
+  SELECT count(*) INTO v_bak FROM public.products_910_unit_columns_backup
+   WHERE snapshot_at = (SELECT max(snapshot_at) FROM public.products_910_unit_columns_backup);
+  RAISE NOTICE '910: latest backup snapshot holds % rows; source products holds % rows', v_bak, v_rows;
 END $$;
 
 ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_default;

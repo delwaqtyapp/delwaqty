@@ -23,18 +23,26 @@
 --       UPDATE product_selling_units u SET unit_kind = b.unit_kind,
 --              label_en = b.label_en, label_ar = b.label_ar,
 --              is_default = b.is_default
---         FROM public.product_selling_units_910_backup b WHERE u.id = b.id;
+--         FROM public.product_selling_units_910_backup b
+--        WHERE u.id = b.id
+--          AND b.snapshot_at = (SELECT max(snapshot_at)
+--                                 FROM public.product_selling_units_910_backup);
 --       INSERT INTO product_selling_units (id, product_id, unit_kind, label_en,
 --              label_ar, is_default, created_at)
 --         SELECT id, product_id, unit_kind, label_en, label_ar, is_default,
 --              created_at
 --           FROM public.product_selling_units_910_backup b
---          WHERE NOT EXISTS (SELECT 1 FROM product_selling_units u
+--          WHERE b.snapshot_at = (SELECT max(snapshot_at)
+--                                   FROM public.product_selling_units_910_backup)
+--            AND NOT EXISTS (SELECT 1 FROM product_selling_units u
 --                             WHERE u.id = b.id);
 --       UPDATE products p SET selling_unit_default = b.selling_unit_default,
 --              selling_unit_allows_kg = b.selling_unit_allows_kg,
 --              selling_unit_allows_piece = b.selling_unit_allows_piece
---         FROM public.products_910_unit_columns_backup b WHERE p.id = b.id;
+--         FROM public.products_910_unit_columns_backup b
+--        WHERE p.id = b.id
+--          AND b.snapshot_at = (SELECT max(snapshot_at)
+--                                 FROM public.products_910_unit_columns_backup);
 --   * The wrong 704's exact view/RLS (if it created any) is NOT
 --     restored — it was never in the repo and its shape is unknown.
 --     The rollback restores the 449 view, which is the last KNOWN

@@ -525,7 +525,7 @@ jobs:
           # are enforced. QUARANTINE_CEILING must equal the number of lines exactly: the
           # number only goes down, in the same commit that deletes the fixed file's line.
           # Raising it needs the owner of this repo's word in the PR body, not an edit.
-          QUARANTINE_CEILING=19
+          QUARANTINE_CEILING=18
           quarantine=(
             "supabase/tests/392_cash_handoff_test.sql|MONEY|money chain|driver_obligations unchanged: money chain to say whether test or code is wrong"
             "supabase/tests/395_platform_credit_test.sql|MONEY|money chain|goods obligation net of gift: money chain to say whether test or code is wrong"
@@ -539,7 +539,6 @@ jobs:
             "supabase/tests/service_table_lockdown_regression.sql|SEC556|security reviewer|reads whatsapp_otp_verifications as authenticated, access revoked"
             "supabase/tests/orders_rides_lockdown_regression.sql|SEC556|security reviewer|inserts public.rides as authenticated, INSERT no longer granted"
             "supabase/tests/405_storage_region_scope_test.sql|STALE|security reviewer|expects a region-scoped identity or driver or audio storage policy"
-            "supabase/tests/413_redteam_r1_function_and_field_guards_test.sql|STALE|security reviewer|fixtures are hard-coded staging QA accounts (qa.lab-owner-1 etc, 413:5-23) that no migration, seed or CI step creates, so the suite cannot run on a chain-built database; the permissions restriction in the old note is the symptom, not the cause"
             "supabase/tests/418_product_featured_admin_only_test.sql|STALE|security reviewer|same staging QA fixtures as 413 (418:5-20), created by nothing in the chain; the permissions restriction in the old note is the symptom, not the cause"
             "supabase/tests/551_lookup_email_revoke_anon_test.sql|STALE|security reviewer|expects authenticated to keep lookup_email_by_phone"
             "supabase/tests/441_login_identifier_no_email_test.sql|BEHAVIOUR|security reviewer|phone resolution returns empty"

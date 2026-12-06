@@ -1,32 +1,56 @@
 -- 413 regression: red team round 1 function authorization + sensitive-field guards.
--- Actual-role fixtures: the staging QA accounts (qa.* / pilot.* villages).
--- Transactional: every write rolls back; no staging state is mutated.
---
--- Roles exercised (real staging rows):
---   owner    qa.lab-owner-1          04f4163a-d06f-4e93-98ec-9f0b980d0492
---   admin    qa.admin-plain-1        b02d03fb-c0d6-4b3d-9e5a-076eaebba0b5
---   customer qa.customer-001         5c242e8a-8bdf-444e-a7d4-fa72f3ad6f2a
---   driver   qa.driver-1             user dd17c3a7-36a1-4a96-8cf5-333f9055b7bc
---                                    driver row 77777777-7777-4777-8777-000000000701
---   merchant qa.merchant-grocery-1   user 39e7c174-3361-4b67-a711-0a9011e44bb7
---                                    merchant 22222222-2222-4222-8222-000000000202
---                                    product  66666666-6666-4666-8666-000000020201
+-- Synthetic fixtures, created below in the DECLARE block and rolled back.
+-- This file used to run against the staging QA accounts by hard-coded UUID; those
+-- rows exist nowhere in the repository - no migration, seed or CI step creates
+-- them - so the suite could not run on a database built by the chain, and its first
+-- call made the failure read like a permissions change. The roles exercised are the
+-- same shapes, now built from gen_random_uuid(): owner, admin (active
+-- admin_management row), customer, driver, merchant with one product and one
+-- service provider.
 BEGIN;
 DO $$
 DECLARE
-  v_owner    uuid := '04f4163a-d06f-4e93-98ec-9f0b980d0492';
-  v_admin    uuid := 'b02d03fb-c0d6-4b3d-9e5a-076eaebba0b5';
-  v_customer uuid := '5c242e8a-8bdf-444e-a7d4-fa72f3ad6f2a';
-  v_driver_u uuid := 'dd17c3a7-36a1-4a96-8cf5-333f9055b7bc';
-  v_driver   uuid := '77777777-7777-4777-8777-000000000701';
-  v_merch_u  uuid := '39e7c174-3361-4b67-a711-0a9011e44bb7';
-  v_merchant uuid := '22222222-2222-4222-8222-000000000202';
-  v_product  uuid := '66666666-6666-4666-8666-000000020201';
-  v_region   uuid := '905b0ccc-f2ed-5306-b661-233b49edd400'; -- from user_region_preferences
+  v_owner    uuid := gen_random_uuid();
+  v_admin    uuid := gen_random_uuid();
+  v_customer uuid := gen_random_uuid();
+  v_driver_u uuid := gen_random_uuid();
+  v_driver   uuid := gen_random_uuid();
+  v_merch_u  uuid := gen_random_uuid();
+  v_merchant uuid := gen_random_uuid();
+  v_product  uuid := gen_random_uuid();
+  v_provider uuid := gen_random_uuid();
+  v_region   uuid := gen_random_uuid();
   v_err  text;
   v_j    jsonb;
   v_new  uuid;
 BEGIN
+  -- Fixture shapes: an owner (role 'owner' makes _is_active_admin_uid true), an
+  -- admin (role 'admin' plus an active admin_management row, exactly what that
+  -- predicate tests), a customer, a driver, and a merchant with one product and one
+  -- available service provider behind it for the anon catalogue check.
+  INSERT INTO auth.users(id, email)
+    SELECT g, g::text||'@m413.invalid'
+    FROM unnest(ARRAY[v_owner,v_admin,v_customer,v_driver_u,v_merch_u]) g;
+  INSERT INTO public.users(id, email, role)
+    SELECT g, g::text||'@m413.invalid', r
+    FROM (VALUES (v_owner,'owner'), (v_admin,'admin'), (v_customer,'customer'),
+                 (v_driver_u,'driver'), (v_merch_u,'merchant')) AS x(g,r)
+    ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
+    VALUES (v_admin, v_owner, true);
+  INSERT INTO public.regions(id, code, type, name_ar)
+    VALUES (v_region, 'M413-R', 'village', 'm413 region');
+  INSERT INTO public.merchants(id, owner_user_id, name, type, status, is_open)
+    VALUES (v_merchant, v_merch_u, 'm413 store', 'grocery', 'active', true);
+  INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active,
+                             accepts_deliveries, service_types, max_delivery_distance_km, max_weight_kg)
+    VALUES (v_driver, v_driver_u, 'm413 driver', 'approved', true, true, true,
+            ARRAY['parcel']::text[], 15, 20);
+  INSERT INTO public.products(id, merchant_id, name, price, is_available)
+    VALUES (v_product, v_merchant, 'm413 product', 10, true);
+  INSERT INTO public.service_providers(id, user_id, name, category_type,
+                                       is_verified, is_available)
+    VALUES (v_provider, v_driver_u, 'm413 provider', 'plumbing', true, true);
   -- ── (1) admin_effective_permissions authorization ─────────────────────────
   -- customer reading another admin's permissions: blocked
   PERFORM set_config('request.jwt.claim.sub', v_customer::text, true);
@@ -62,8 +86,15 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub','',true);
   ASSERT NOT coalesce(public.is_admin(),false),'anon admin predicate must be false';
   PERFORM 1 FROM public.categories LIMIT 1;
-  PERFORM 1 FROM public.products LIMIT 1;
-  PERFORM 1 FROM public.service_providers LIMIT 1;
+  -- 556 closed anon's direct SELECT on products and service_providers and names
+  -- products_public and service_providers_with_effective_pricing as the guest path
+  -- (556:4-6). Repointed here, and the check now requires a visible row rather than
+  -- the absence of an error: a bare PERFORM 1 ... LIMIT 1 would have passed on a
+  -- view that returned nothing. categories is untouched by 556 and stays direct.
+  ASSERT (SELECT count(*) FROM public.products_public) >= 1,
+    'm413 t2: anon must see at least one product through products_public';
+  ASSERT (SELECT count(*) FROM public.service_providers_with_effective_pricing) >= 1,
+    'm413 t2: anon must see at least one provider through the effective-pricing view';
   PERFORM set_config('role','authenticated',true);
   -- ── (3) merchants.settlement_model guard ──────────────────────────────────
   PERFORM set_config('role', 'authenticated', true);

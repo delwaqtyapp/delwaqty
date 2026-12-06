@@ -64,11 +64,16 @@ DECLARE
   v_ts    timestamptz;
   v_view  public.service_providers_with_effective_pricing;
 BEGIN
-  -- T0 the policy carries the constraint
-  SELECT with_check INTO v_pol FROM pg_policies
+  -- T0 (updated by 911) the policy is gone and a client holds no INSERT at all.
+  -- 911 closed the direct-insert path: create_topup_request is SECURITY DEFINER
+  -- and is the only writer, so a client filing a row by hand is not a path this
+  -- product has. This assertion used to prove the policy was constrained; it now
+  -- proves there is no policy left to constrain.
+  SELECT count(*) INTO v_n FROM pg_policies
    WHERE schemaname='public' AND tablename='topup_requests' AND policyname='topup_owner_insert';
-  ASSERT v_pol LIKE '%pending%' AND v_pol LIKE '%reviewed_by%' AND v_pol LIKE '%receiver_wallet_snapshot%',
-    format('798 FAIL: topup_owner_insert not constrained: %s', v_pol);
+  ASSERT v_n = 0, '798 FAIL (911): topup_owner_insert is still present';
+  ASSERT NOT has_table_privilege('authenticated', 'public.topup_requests', 'INSERT'),
+    '798 FAIL (911): authenticated still holds INSERT on topup_requests';
 
   -- T1 a forged approved top-up is refused (finding 2)
   PERFORM pg_temp.as_user(v_cust);
@@ -86,9 +91,14 @@ BEGIN
     RAISE EXCEPTION '798 FAIL: a client could still forge receiver_wallet_snapshot';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-  -- T3 a plain pending request is still allowed
-  INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
-  VALUES (v_cust, 50, 'pending', 'instapay');
+  -- T3 (updated by 911) a plain pending request is refused too: a client cannot
+  -- file one at all, only create_topup_request can.
+  BEGIN
+    INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
+    VALUES (v_cust, 50, 'pending', 'instapay');
+    RAISE EXCEPTION '798 FAIL (911): a client could still file a top-up request';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   EXECUTE 'RESET ROLE';
 
   -- T4 a driver can no longer move their own settlement marker or status

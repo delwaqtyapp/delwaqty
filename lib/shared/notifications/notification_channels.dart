@@ -87,7 +87,10 @@ class NotificationChannels {
     ),
     NotificationChannel(
       '/wallet',
-      contexts: {AppContext.customer, AppContext.provider},
+      // Customer wallets are closed for the trial, so the customer app has no
+      // /wallet route: a stale deep link there would push an unmatched route.
+      // The provider context keeps it for the merchant wallet.
+      contexts: {AppContext.provider},
     ),
     NotificationChannel('/home-services', contexts: {AppContext.customer}),
     NotificationChannel(

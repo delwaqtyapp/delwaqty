@@ -408,11 +408,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           ]
         : [
             _BentoActionItem(
-              icon: Icons.account_balance_wallet_rounded,
-              label: l10n.wallet,
-              onTap: () => context.push('/wallet'),
-            ),
-            _BentoActionItem(
               icon: Icons.stars_rounded,
               label: l10n.rewards,
               onTap: () => context.push('/rewards'),

@@ -176,6 +176,7 @@ CREATE FUNCTION public._insurance_enabled() RETURNS boolean LANGUAGE sql STABLE 
   $$ SELECT COALESCE(insurance_enabled, false) FROM insurance_settings WHERE id = 1 $$;
 CREATE SCHEMA auth;
 CREATE TABLE harness_ctx (uid uuid);
+CREATE TABLE harness_barrier (name text PRIMARY KEY);
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT uid FROM harness_ctx LIMIT 1 $$;
 CREATE TABLE drivers (id uuid PRIMARY KEY, user_id uuid);
 CREATE TABLE merchants (id uuid PRIMARY KEY, owner_user_id uuid);
@@ -976,11 +977,12 @@ psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';
   || fail_case "arm 17: could not build a pending handoff"
 # one statement: the captain changes and the complaint is filed with it
 psql_db -c "UPDATE direct_handoffs SET driver_id = '$B', state = 'complaint',
-                   complaint_reason = 'not paid', complaint_at = now(), complaint_filed_by = '$A'
+                   complaint_reason = 'not paid', complaint_at = now(), complaint_filed_by = '$A',
+                   driver_confirmed_at = now()
              WHERE order_id = '$O1';" >/dev/null \
   || fail_case "arm 17: the statement that files a complaint and moves the row failed"
-q17=$(psql_db -c "SELECT driver_id || '/' || state || '/' || complaint_filed_by || '/' || (complaint_reason = 'not paid') || '/' || (complaint_at IS NOT NULL) FROM direct_handoffs WHERE order_id = '$O1'")
-[ "$q17" = "$B/complaint/$A/true/true" ] \
+q17=$(psql_db -c "SELECT driver_id || '/' || state || '/' || complaint_filed_by || '/' || (complaint_reason = 'not paid') || '/' || (complaint_at IS NOT NULL) || '/' || (driver_confirmed_at IS NULL) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$q17" = "$B/complaint/$A/true/true/true" ] \
   || fail_case "arm 17: the row is $q17; a complaint filed in the same statement as a change of captain was lost"
 reconcile "arm 17"
 echo "  arm 17 ok: the complaint and its record survive a change of captain made in the same statement"

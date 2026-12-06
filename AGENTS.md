@@ -22,12 +22,12 @@ Before writing ANY code:
 - [ ] Read `PROJECT_CONSTITUTION.md` (highest authority)
 - [ ] Read `docs/HANDOFF/` (all files)
 - [ ] Read `AGENTS.md` (this file)
-- [ ] Read `SESSION_STATUS.md`
+- [ ] Read the pull request or issue that carries the work in flight: session and status logs do not live in this repository (see CONTRIBUTING.md, "Reading a CI job log or golden-failures artifact")
 - [ ] Understand the current architecture
 
-## 2. SESSION_STATUS.md — Continuous Update
+## 2. Where the session record lives
 
-Maintain `SESSION_STATUS.md` at the project root. Always reflect:
+Do not maintain a status file in this repository. A session record belongs in the pull request or the issue that carries the work; run output belongs in the run's artifact; anything that has to outlive a branch is kept outside the repository and linked from the pull request (CONTRIBUTING.md, "Reading a CI job log or golden-failures artifact"). A file at the root that accumulates this is a public disclosure surface nobody reviews before it grows, and this repository is public. The pull request body should always reflect:
 
 - **Current task** — what is actively being worked on
 - **Files modified** — every file touched in the session
@@ -138,7 +138,7 @@ Every major milestone MUST produce:
 - [ ] Git Push
 - [ ] Sprint Report (in `docs/HANDOFF/`)
 - [ ] Updated Documentation (HANDOFF, ROADMAP, docs/adr/ — or the frozen DECISION_LOG archive for ADRs 1–168)
-- [ ] Updated `SESSION_STATUS.md`
+- [ ] The pull request body carries the session record (task, files, decisions, verification), not a file in the tree
 
 ## 12. Refactoring
 

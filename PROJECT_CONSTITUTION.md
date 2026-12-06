@@ -115,7 +115,7 @@ Always maintain:
 | Document | Location | Purpose |
 |----------|----------|---------|
 | PROJECT_CONSTITUTION.md | Project root | Highest-level authority (this document) |
-| SESSION_STATUS.md | Project root | Live task tracker |
+| (no session log in the tree) | — | Session and status logs live outside the repository, in the pull request or issue that carries the work; see CONTRIBUTING.md, "Reading a CI job log or golden-failures artifact" |
 | AGENTS.md | Project root | AI agent rules |
 | ROADMAP.md | Project root | Feature roadmap |
 | architecture/ | Project root | Platform Kernel architecture docs |

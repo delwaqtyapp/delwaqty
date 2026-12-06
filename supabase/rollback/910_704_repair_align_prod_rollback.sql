@@ -72,6 +72,11 @@
 --     column from its own newest non-null snapshot. products works identically,
 --     with selling_unit_default and the two flags each choosing their own row.
 --
+--     This is the rule for EVERY restore in this repo, not only this one. A
+--     restore that picks one snapshot and reads all its columns from that row
+--     takes columns from a row that never carried them, and the loss is silent.
+--     Copy this per-column shape when writing the next rollback.
+--
 --     Costs, written down so they are not discovered later: a column that was
 --     null in every snapshot stays null, which is right because nothing was
 --     there to lose; an operator who deliberately clears one column and

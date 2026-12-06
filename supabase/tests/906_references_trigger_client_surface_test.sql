@@ -207,7 +207,10 @@ BEGIN
   SELECT string_agg(c.relname, ', ' ORDER BY c.relname) INTO v_bad
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
-   WHERE n.nspname = 'public' AND c.relname LIKE '\_906\_%' AND NOT c.relrowsecurity;
+   WHERE n.nspname = 'public' AND c.relname LIKE '\_906\_%' AND NOT c.relrowsecurity
+     -- tables only: the primary key indexes share the name prefix and cannot have
+     -- RLS, so without this the assertion fails on the very tables it is checking.
+     AND c.relkind IN ('r', 'p');
   ASSERT v_bad IS NULL,
     '906: these record tables do not have RLS enabled: ' || coalesce(v_bad, '');
 

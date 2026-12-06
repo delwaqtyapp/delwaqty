@@ -1,0 +1,35 @@
+name: Dead base sweep
+
+# The per-PR check cannot fire retroactively: a pull request already sitting on a
+# merged base never emits another pull_request event, so it can sit there green
+# forever. PR 753 sat like that for four hours with its base merged at 01:04.
+#
+# So once a night, list the open pull requests whose base has already been merged or
+# closed, and keep one tracking issue in step with that list. The issue is the
+# report: this run is red only when the sweep itself could not do its job, because a
+# job that is red every night for finding something is a job people learn to ignore.
+#
+# The stacks - a PR based on another open PR - are deliberately not in this list.
+# They are a merge-order decision, not a dead base, and the per-PR check names them
+# when it runs.
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  sweep:
+    name: Open pull requests whose base is dead
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep one issue in step with the list
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tool/check_pr_base.py --tracking-issue

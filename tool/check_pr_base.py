@@ -94,17 +94,23 @@ def problems(base, state, detail, pr_number=None):
         f"Correct base: {MASTER}",
         f"Fix: retarget the pull request to {MASTER} (in the UI: Edit next to the title, then the "
         f"base branch; with the CLI: gh pr edit {pr_number or '<number>'} --base {MASTER}).",
+        f"A retarget moves the pointer, it does not re-run anything: the checks on this PR were "
+        f"earned against {base} and say nothing about {MASTER}. Push a new commit after retargeting "
+        f"- an empty one is enough - so the checks run against the base that will receive the merge.",
     ]
 
 
-def api(path):
-    """GET a path on the GitHub API and return parsed JSON, or raise."""
+def api(path, method="GET", payload=None):
+    """Call the GitHub API and return parsed JSON, or raise."""
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if not token:
         raise RuntimeError("no GITHUB_TOKEN in the environment, so the API cannot be read")
     url = f"https://api.github.com{path}"
+    body = None if payload is None else json.dumps(payload).encode()
     request = urllib.request.Request(
         url,
+        data=body,
+        method=method,
         headers={
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
@@ -147,9 +153,12 @@ def check_one(repo, base, number):
     return 1
 
 
-def sweep(repo):
-    found = 0
-    page = 1
+DEAD = ("dead-merged", "dead-closed")
+
+
+def sweep_rows(repo, dead_only=False):
+    """Return every open PR whose base is not master, with its base's state."""
+    rows, page = [], 1
     while True:
         open_prs = api(f"/repos/{repo}/pulls?state=open&per_page=100&page={page}")
         if not open_prs:
@@ -158,18 +167,99 @@ def sweep(repo):
             base = pr["base"]["ref"]
             if base == MASTER:
                 continue
-            found += 1
             state, detail = classify(prs_for_head(repo, base))
-            print(f"#{pr['number']} {pr['title']!r} targets {base} ({state}: {detail})")
-            for line in problems(base, state, detail, pr["number"]):
-                print(f"  {line}")
+            if dead_only and state not in DEAD:
+                continue
+            rows.append(
+                {
+                    "number": pr["number"],
+                    "title": pr["title"],
+                    "base": base,
+                    "state": state,
+                    "detail": detail,
+                    "url": pr["html_url"],
+                }
+            )
         if len(open_prs) < 100:
             break
         page += 1
-    if not found:
-        print(f"OK: every open pull request targets {MASTER}.")
+    return rows
+
+
+def render_markdown(rows):
+    """The body of the tracking issue: what is wrong, and what to do about it."""
+    lines = [
+        "Open pull requests whose base branch has already been merged or closed. Merging one of "
+        "these writes its change into a branch master no longer follows, reports success, and leaves "
+        "master unchanged - and every check on it is green, because the checks ran against the same "
+        "dead branch.",
+        "",
+        "| PR | base branch | what happened to it |",
+        "| --- | --- | --- |",
+    ]
+    for row in rows:
+        lines.append(f"| [#{row['number']}]({row['url']}) {row['title']} | `{row['base']}` | {row['detail']} |")
+    lines += [
+        "",
+        "**Fix:** retarget each one to `master`, then push a new commit (an empty one is enough) so "
+        "its checks run against the base that will receive the merge. A retarget on its own moves "
+        "the pointer and leaves the old greens standing.",
+        "",
+        "This issue is rewritten by the nightly sweep and closes itself when the list is empty.",
+    ]
+    return "\n".join(lines)
+
+
+def upsert_issue(repo, rows):
+    """Keep exactly one open tracking issue, in step with the list."""
+    title = "Open pull requests whose base branch is dead"
+    open_issues = []
+    page = 1
+    while True:
+        batch = api(f"/repos/{repo}/issues?state=open&per_page=100&page={page}")
+        if not batch:
+            break
+        open_issues += [i for i in batch if "pull_request" not in i]
+        if len(batch) < 100:
+            break
+        page += 1
+    existing = next((i for i in open_issues if i["title"] == title), None)
+
+    if not rows:
+        if existing:
+            api(f"/repos/{repo}/issues/{existing['number']}/comments", "POST",
+                {"body": "The last dead base is gone. Closing; the sweep reopens this if one comes back."})
+            api(f"/repos/{repo}/issues/{existing['number']}", "PATCH", {"state": "closed"})
+            print(f"no dead bases left; closed issue #{existing['number']}")
+            return 0
+        print(f"OK: no open pull request targets a dead base, and there is no issue to close.")
         return 0
-    print(f"\nFAIL: {found} open pull request(s) do not target {MASTER}.")
+
+    body = render_markdown(rows)
+    if existing:
+        api(f"/repos/{repo}/issues/{existing['number']}", "PATCH", {"body": body})
+        print(f"updated issue #{existing['number']} with {len(rows)} pull request(s)")
+    else:
+        created = api(f"/repos/{repo}/issues", "POST", {"title": title, "body": body})
+        print(f"opened issue #{created['number']} with {len(rows)} pull request(s)")
+    for row in rows:
+        print(f"  #{row['number']} targets {row['base']} ({row['state']}: {row['detail']})")
+    # A scheduled sweep's red has to mean the sweep failed, not that it found
+    # something: a job that is red every night for doing its job is a job people
+    # learn to ignore, and then it is not a check any more. The issue is the report.
+    return 0
+
+
+def sweep(repo, dead_only=False):
+    rows = sweep_rows(repo, dead_only=dead_only)
+    if not rows:
+        print(f"OK: no open pull request targets a dead base." if dead_only else f"OK: every open pull request targets {MASTER}.")
+        return 0
+    for row in rows:
+        print(f"#{row['number']} {row['title']!r} targets {row['base']} ({row['state']}: {row['detail']})")
+        for line in problems(row["base"], row["state"], row["detail"], row["number"]):
+            print(f"  {line}")
+    print(f"\nFAIL: {len(rows)} open pull request(s) with a base that is not {MASTER}.")
     return 1
 
 
@@ -218,7 +308,37 @@ def self_test():
         else:
             print(f"  self-test ok: the {name} message names the base found, the base wanted and the fix")
 
-    total = len(cases) + 1 + 4
+    # The retarget line matters as much as the finding: a retargeted PR keeps the
+    # greens it earned against the dead base, so the message has to ask for a new
+    # head rather than a new base alone.
+    retarget = "\n".join(problems("w875-x", "dead-merged", "merged as #737", 753))
+    if "does not re-run" not in retarget or "empty one is enough" not in retarget:
+        failures += 1
+        print("  SELF-TEST FAIL: the message does not say a retarget needs a new head")
+    else:
+        print("  self-test ok: the message asks for a new head, not only a new base")
+
+    rows = [
+        {"number": 741, "title": "884: drop the flat list", "base": "w876-admin", "state": "dead-merged",
+         "detail": "it was merged as #739 at 03:49", "url": "https://github.com/o/r/pull/741"},
+        {"number": 636, "title": "778: a cash order can be refunded", "base": "w772-coupon", "state": "dead-closed",
+         "detail": "it was closed unmerged as #634", "url": "https://github.com/o/r/pull/636"},
+    ]
+    body = render_markdown(rows)
+    wanted = ["#741", "w876-admin", "#739", "#636", "w772-coupon", "#634", "closes itself"]
+    missing = [w for w in wanted if w not in body]
+    if missing:
+        failures += 1
+        print(f"  SELF-TEST FAIL: the issue body is missing {missing}")
+    else:
+        print("  self-test ok: the issue body names each PR, its base and what happened to it")
+    if body.count("| [#") != len(rows):
+        failures += 1
+        print(f"  SELF-TEST FAIL: {body.count('| [#')} table rows for {len(rows)} pull requests")
+    else:
+        print("  self-test ok: one table row per pull request")
+
+    total = len(cases) + 1 + 4 + 3
     if failures:
         print(f"SELF-TEST FAILED: {failures} of {total} cases")
         return 1
@@ -229,17 +349,22 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--sweep", action="store_true", help="check every open pull request, not just this one")
+    parser.add_argument("--dead-only", action="store_true", help="with --sweep, only the ones on a dead base")
+    parser.add_argument("--tracking-issue", action="store_true",
+                        help="keep one open issue in step with the open PRs on a dead base")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
 
     if args.self_test:
         return self_test()
     try:
-        if args.sweep:
+        if args.sweep or args.tracking_issue:
             repo = os.environ.get("GITHUB_REPOSITORY", "")
             if not repo:
                 raise RuntimeError("GITHUB_REPOSITORY is missing, so there is no repository to sweep")
-            return sweep(repo)
+            if args.tracking_issue:
+                return upsert_issue(repo, sweep_rows(repo, dead_only=True))
+            return sweep(repo, dead_only=args.dead_only)
         repo, base, number = event_pr()
         return check_one(repo, base, number)
     except Exception as err:  # noqa: BLE001 - a check that cannot run must not pass

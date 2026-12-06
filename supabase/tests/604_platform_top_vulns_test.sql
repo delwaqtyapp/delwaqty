@@ -73,7 +73,17 @@ BEGIN
 
   -- ── (1) deliveries view trigger ──────────────────────────────────────────
   -- The caller is c: the rider (sees the row) and a driver (passes the driver check).
+  -- 966 revokes UPDATE on this view from authenticated, so the trigger chain below
+  -- is driven as service_role, which keeps the privilege. The client's door is
+  -- asserted shut first, because that is what 966 bought.
   PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+  BEGIN
+    UPDATE public.deliveries SET status = 'arrived' WHERE id = r1;
+    RAISE EXCEPTION '604-1z: authenticated still UPDATEs the deliveries view (966 did not land)';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  PERFORM set_config('role','service_role',true);
   -- (a) unassigned ride, non-accept step: the old NULL-driver hole let any driver do this.
   BEGIN
     UPDATE public.deliveries SET status = 'arrived' WHERE id = r1;
@@ -97,7 +107,7 @@ BEGIN
   ASSERT st = 'matched', '604-1b: accept did not match: '||st;
   ASSERT did = drc, '604-1b: accept did not assign the caller';
   ASSERT acc_at > now() - interval '2 minutes' AND acc_at > '2002-01-01'::timestamptz, '604-1b: client timestamp was trusted: '||acc_at;
-  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','service_role',true);
   -- (c) illegal jump accepted -> delivered.
   BEGIN
     UPDATE public.deliveries SET status = 'delivered' WHERE id = r1;
@@ -137,7 +147,7 @@ BEGIN
   SELECT status INTO st FROM public.rides WHERE id = r1;
   ASSERT st = 'cancelled', '604-1g: cancel did not land: '||st;
   -- (h) reject from accepted returns the ride to searching and clears the driver.
-  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','service_role',true);
   UPDATE public.deliveries SET status = 'accepted' WHERE id = r4;
   UPDATE public.deliveries SET status = 'rejected' WHERE id = r4;
   PERFORM set_config('role','none',true);

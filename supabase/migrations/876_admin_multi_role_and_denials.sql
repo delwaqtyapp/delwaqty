@@ -48,6 +48,21 @@
 -- role that happens to include that code: a quiet reversal nobody notices
 -- until that admin can moderate members again.
 --
+-- LOCK ORDER, for every path that takes both. A path that locks a `users` row
+-- and then writes or locks the admin tables takes the `users` row FIRST, always.
+-- The four paths that do it:
+--   * 573 role_change_row_lock - locks the target users row before the role change
+--   * _admin_exec_role        - users row, then admin_role_assignments and grants
+--   * _admin_exec_deactivate  - users row, then the same two tables
+--   * owner_assign_admin_role - users row, then admin_role_assignments
+-- No path in the tree takes an assignment or a grant lock before a users lock, and
+-- the next function that needs both follows this instead of choosing. The lock in
+-- owner_assign_admin_role is the one that makes the order matter: without it an
+-- assignment could commit between the active check and the insert, after a
+-- concurrent deactivation's cleanup had already run, and survive it. A deadlock
+-- (40P01) in this area is two paths disagreeing about this order, never a reason
+-- to remove the lock.
+--
 -- WHO CAN REACH IT, BEFORE AND AFTER. Four new owner-only RPCs; every existing
 -- caller keeps its reach. An admin gains a code only when the owner assigns a
 -- role that carries it or grants it by hand, and loses a code only when the

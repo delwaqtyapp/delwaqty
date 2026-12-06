@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Migration transaction lint: migrations numbered 470 and up must not contain
 # top-level transaction control (BEGIN; COMMIT; ROLLBACK; START TRANSACTION; ABORT;).
-# The applier (apply_one.py) wraps each file in its own transaction together with
+# The applier (tool/apply_migration.py) wraps each file in its own transaction with
 # the registry insert; a file that COMMITs on its own commits whatever it ran even
 # when it is probed inside a rolled-back wrapper (471 was applied that way once).
 # Older files are grandfathered. PL/pgSQL "BEGIN" blocks have no semicolon after

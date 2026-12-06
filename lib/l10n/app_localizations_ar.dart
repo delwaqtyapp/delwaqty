@@ -12526,6 +12526,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get insRefundToACustomer => 'استرداد لعميل';
 
   @override
+  String get insRefundOwed => 'مستحق لعميل، لسه ما اتصرفش';
+
+  @override
+  String get insRefundPaid => 'اتصرف لعميل نقدًا';
+
+  @override
   String get insSettlement => 'تسوية';
 
   @override

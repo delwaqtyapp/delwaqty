@@ -5002,6 +5002,8 @@
     "description": "Insurance wallets and platform switches"
   },
   "insRefundToACustomer": "Refund to a customer",
+  "insRefundOwed": "Owed to a customer, not yet paid",
+  "insRefundPaid": "Paid to a customer in cash",
   "@insRefundToACustomer": {
     "description": "Insurance wallets and platform switches"
   },

@@ -12676,6 +12676,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get insRefundToACustomer => 'Refund to a customer';
 
   @override
+  String get insRefundOwed => 'Owed to a customer, not yet paid';
+
+  @override
+  String get insRefundPaid => 'Paid to a customer in cash';
+
+  @override
   String get insSettlement => 'Settlement';
 
   @override

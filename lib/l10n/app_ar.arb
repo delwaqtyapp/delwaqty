@@ -4732,6 +4732,8 @@
     "description": "Insurance wallets and platform switches"
   },
   "insRefundToACustomer": "استرداد لعميل",
+  "insRefundOwed": "مستحق لعميل، لسه ما اتصرفش",
+  "insRefundPaid": "اتصرف لعميل نقدًا",
   "@insRefundToACustomer": {
     "description": "Insurance wallets and platform switches"
   },

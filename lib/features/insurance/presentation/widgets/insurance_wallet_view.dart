@@ -25,6 +25,24 @@ String _ledgerKind(AppLocalizations l10n, String k) => switch (k) {
   _ => l10n.insSettlement,
 };
 
+/// What a ledger row is called.
+///
+/// A `refund_payout` debit leaves the merchant's insurance before the customer is
+/// paid: 977 records what is owed as a pending obligation and 1003 records the cash
+/// handover. "Refund to a customer" reads as done, so the row says which of the two
+/// it is - owed or paid - from the `payment_state` the server sends. When the server
+/// does not send one (an older build of it) or the obligation was withdrawn, the
+/// neutral label stays: it is the only one that does not assert a payment.
+String insuranceLedgerTitle(AppLocalizations l10n, Map<String, dynamic> row) {
+  final kind = (row['kind'] as String?) ?? '';
+  if (kind != 'refund_payout') return _ledgerKind(l10n, kind);
+  return switch (row['payment_state']) {
+    'owed' => l10n.insRefundOwed,
+    'paid' => l10n.insRefundPaid,
+    _ => l10n.insRefundToACustomer,
+  };
+}
+
 String _status(AppLocalizations l10n, String s) => switch (s) {
   'pending' => l10n.insUnderReview,
   'approved' => l10n.insApproved,
@@ -662,10 +680,7 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                      _ledgerKind(
-                        AppLocalizations.of(context),
-                        l['kind'] as String,
-                      ),
+                      insuranceLedgerTitle(AppLocalizations.of(context), l),
                     ),
                     subtitle: Text(_date(l['created_at'])),
                     trailing: Text(

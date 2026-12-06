@@ -23424,6 +23424,18 @@ abstract class AppLocalizations {
   /// **'Refund to a customer'**
   String get insRefundToACustomer;
 
+  /// No description provided for @insRefundOwed.
+  ///
+  /// In en, this message translates to:
+  /// **'Owed to a customer, not yet paid'**
+  String get insRefundOwed;
+
+  /// No description provided for @insRefundPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid to a customer in cash'**
+  String get insRefundPaid;
+
   /// Insurance wallets and platform switches
   ///
   /// In en, this message translates to:

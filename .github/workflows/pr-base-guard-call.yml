@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   base:
-    uses: delwaqtyapp/delwaqty/.github/workflows/pr-base-guard.yml@master
+    uses: delwaqtyapp/delwaqty/.github/workflows/pr-base-guard.yml@ci/guard-test-base
     permissions:
       contents: read
       pull-requests: read

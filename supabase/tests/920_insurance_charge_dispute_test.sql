@@ -260,6 +260,14 @@ BEGIN
   SELECT count(*) INTO n FROM public.notifications
    WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_charge2::text || '-%';
   ASSERT n = 2, 'each active owner must be told once per charge, found '||n;
+  -- Withdraw it again: this section proves filing works with two owners, and
+  -- leaving the dispute open here would make the next section's empty-queue
+  -- assertion fail on this section's own fixture.
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v2 := public.captain_withdraw_insurance_charge_dispute((v->>'dispute_id')::bigint);
+  ASSERT (v2->>'ok')::boolean, 'the two-owner filing must be withdrawable, got '||v2::text;
+  PERFORM set_config('role','none',true);
 
   -- ── 14. the queue is empty once nothing is open ───────────────────────────
   PERFORM set_config('request.jwt.claim.sub', au::text, true);
@@ -394,7 +402,7 @@ BEGIN
     v_disp3 := public.captain_dispute_insurance_charge(l_small, 'the shop kept half the cash');
     ASSERT (v_disp3->>'ok')::boolean, '920: the fractional charge must be disputable, got '||v_disp3::text;
     SELECT body INTO v_body FROM public.notifications
-     WHERE idempotency_key = 'insurance-dispute-charge-' || l_small::text;
+     WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_small::text || '-%';
     ASSERT v_body IS NOT NULL, '920: the owner must be told about the fractional charge';
     ASSERT position('#' IN v_body) = 0, '920: the owner notice prints a format character: '||v_body;
     ASSERT position('12.50' IN v_body) > 0,

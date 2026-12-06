@@ -1,0 +1,29 @@
+# Known staging/prod applied-state findings.
+#
+# Line shape: <check> <signature-or-version> | owner=<agent or PR> | reason=<one line>
+#
+# A line here is a REMINDER, not a pass: the check fails only on a finding
+# that is not listed. Delete lines as the drift closes; the run prints the
+# ones that are now stale. An entry with no owner, or owner=nobody, is
+# itself a finding - an unowned quarantine entry becomes permanent.
+
+only-on-staging _account_region_id(p_user_id uuid) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging has 803, prod has no 803 helper
+only-on-staging _has_explicit_grant(p_actor uuid, p_permission text, p_region_id uuid) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging has 803, prod has no 803 helper
+only-on-staging captain_open_obligations() | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging holds a placeholder; 854 on master defines the real function and is unapplied on prod
+only-on-staging get_my_product_units(p_product_id uuid) | owner=branch fix/752-704-repair-align-prod @226a00b8 | reason=prod 704 diverged per ADR-177; repair 752 unmerged and unapplied
+only-on-staging merchant_list_open_obligations(p_merchant_id uuid) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging holds a placeholder; 854 on master defines the real function and is unapplied on prod
+body-diff _exec_requires_grant(p_actor uuid, p_permission text, p_region_id uuid) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 658_approval_exec_requires_grant
+body-diff _member_exec_delete(p_actor uuid, p_member_id uuid, p_reason text) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod holds a pre-803 body (803 is its only file)
+body-diff _member_exec_revoke_sanction(p_actor uuid, p_sanction_id uuid, p_reason text) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod holds a pre-803 body (803 is its only file)
+body-diff _member_exec_sanction(p_actor uuid, p_member_id uuid, p_sanction_type text, p_reason text, p_duration_days integer, p_amount numeric, p_evidence_url text, p_via_approval boolean) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod holds a pre-803 body (803 is its only file)
+body-diff _offer_exec_approve(p_actor uuid, p_offer_id uuid, p_reason text) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 676_offer_approval_exec
+body-diff _offer_exec_publish(p_actor uuid, p_offer_id uuid, p_reason text) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 676_offer_approval_exec
+body-diff add_admin_note(p_complaint_id uuid, p_note text) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 361_lab_f06_f07_f08_regional_isolation
+body-diff admin_update_member_profile(p_member_id uuid, p_full_name text, p_phone text) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 361_lab_f06_f07_f08_regional_isolation
+body-diff decide_user_verification(p_user_id uuid, p_decision text, p_reason text) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 361_lab_f06_f07_f08_regional_isolation
+body-diff get_or_create_grace(p_user_id uuid) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 361_lab_f06_f07_f08_regional_isolation
+body-diff restore_user(p_user_id uuid, p_reason text) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 000_baseline
+body-diff start_live_share(p_ride_id uuid, p_duration_minutes integer) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 361_lab_f06_f07_f08_regional_isolation
+body-diff stop_live_share(p_session_id uuid) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 361_lab_f06_f07_f08_regional_isolation
+body-diff update_member_dob(p_date_of_birth date, p_member_id uuid) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 000_baseline
+body-diff update_service_booking_status(p_booking_id uuid, p_status text, p_final_price numeric) | owner=agent-01M81MH9G8R73FQH4QMXC0EHGY (DB team) | reason=staging runs 803, prod runs 596_settlement_fail_loud_rest

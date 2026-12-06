@@ -467,7 +467,7 @@ jobs:
           # are enforced. QUARANTINE_CEILING must equal the number of lines exactly: the
           # number only goes down, in the same commit that deletes the fixed file's line.
           # Raising it needs the owner of this repo's word in the PR body, not an edit.
-          QUARANTINE_CEILING=30
+          QUARANTINE_CEILING=29
           quarantine=(
             "supabase/tests/392_cash_handoff_test.sql|MONEY|money chain|driver_obligations unchanged: money chain to say whether test or code is wrong"
             "supabase/tests/395_platform_credit_test.sql|MONEY|money chain|goods obligation net of gift: money chain to say whether test or code is wrong"
@@ -489,7 +489,6 @@ jobs:
             "supabase/tests/412_provider_documents_bucket_test.sql|STALE|security reviewer|expects the provider_documents bucket to exist"
             "supabase/tests/413_redteam_r1_function_and_field_guards_test.sql|STALE|security reviewer|admin_effective_permissions now restricted to subject or active admin"
             "supabase/tests/418_product_featured_admin_only_test.sql|STALE|security reviewer|admin_effective_permissions now restricted to subject or active admin"
-            "supabase/tests/414_otp_ip_cap_and_promo_read_lockdown_test.sql|STALE|security reviewer|414 function live check fails"
             "supabase/tests/443_whatsapp_otp_number_rebased_test.sql|STALE-PIN|security reviewer|source text check on request_whatsapp_otp"
             "supabase/tests/551_lookup_email_revoke_anon_test.sql|STALE|security reviewer|expects authenticated to keep lookup_email_by_phone"
             "supabase/tests/425_driver_locations_post_delivery_test.sql|STALE-PIN|security reviewer|staging policy not at expected target state"

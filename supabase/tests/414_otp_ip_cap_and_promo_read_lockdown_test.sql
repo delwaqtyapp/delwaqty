@@ -18,7 +18,10 @@ DELETE FROM public.whatsapp_otp_verifications WHERE phone LIKE '+2015554141%' OR
 
 DO $test$
 BEGIN
-  ASSERT md5(pg_get_functiondef('public.request_whatsapp_otp(text,text)'::regprocedure)) = '2e2f0086c65bac716c937af718debf86', '414 function live';
+  -- 923 re-emitted this body, so a byte-identical pin cannot hold any more. What
+  -- 414 owns is the per-IP bucket inside the live body: that is what is asserted
+  -- now, and 923's own test asserts the requester keying beside it.
+  ASSERT position('otp-ip-anon:' in pg_get_functiondef('public.request_whatsapp_otp(text,text)'::regprocedure)) > 0, '414 per-IP anon bucket still in the live body';
   ASSERT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='coupons' AND policyname='coupons authenticated read' AND cmd='SELECT' AND roles='{authenticated}' AND qual='(is_active = true)'), 'coupons read policy authenticated-only';
   ASSERT NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='coupons' AND policyname='Coupons are viewable by everyone'), 'anon coupons read policy removed';
   ASSERT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='promo_codes' AND policyname='promo authenticated read' AND cmd='SELECT' AND roles='{authenticated}' AND qual='(is_active = true)'), 'promo read policy authenticated-only';

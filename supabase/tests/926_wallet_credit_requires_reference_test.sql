@@ -140,10 +140,10 @@ BEGIN
   END IF;
 
   -- a second credit on its own reference is second money, and it must land.
-  -- It does NOT ride the same reference_id: 558:57 keeps a partial unique index
-  -- on (user_id, type, reference_id) with no reference_type, and 610 gave credit
-  -- rows a user_id, so two credits for one reference_id collide there whatever
-  -- their type. Asserting otherwise was asserting something production refuses.
+  -- This case rides its own reference_id (o2). The same reference_id with a
+  -- different reference_type is the next assertion: 974 replaced 558's
+  -- (user_id, type, reference_id) key with one that carries reference_type, so
+  -- two obligations on one order both post.
   v_other := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
                                    '926 delay apology', 'delay_apology', (SELECT val FROM _t926 WHERE k='o2'));
   IF COALESCE((v_other->>'ok')::boolean, false) IS NOT TRUE OR (v_other->>'duplicate') IS NOT NULL THEN
@@ -190,13 +190,14 @@ BEGIN
 END $d$;
 $j$, '926j/k the real caller refunds once and a repeated call credits nothing');
 
--- ── the collision that the older index still causes ───────────────────────
--- Same reference_id, different reference_type: 601's index would allow it, and
--- 558's does not, so the insert raises a unique violation that _wallet_credit
--- does not translate into a refusal. A refund and a delay apology for one order
--- therefore cannot both post, and the caller gets an exception rather than
--- ok:false with a code. This is recorded, not endorsed: it is the money chain's
--- call whether 558's index should exempt credit rows.
+-- ── the collision 558's index used to cause, now payable ──────────────────
+-- Same reference_id, different reference_type: 601's index allows it and 558's
+-- did not, so the insert raised a unique violation. 974 replaced the 558 key
+-- with (user_id, type, COALESCE(reference_type, ''), reference_id), so a refund
+-- and a delay apology for one order are both postable. This assertion was 926n
+-- in the negative - a refusal recorded by name - and is asserted in the
+-- positive here; 974_wallet_credit_reference_type_index_test.sql proves it
+-- against the index itself.
 SELECT lives_ok($h$
 DO $d$
 DECLARE v jsonb;
@@ -205,17 +206,24 @@ BEGIN
   v := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
                              '926 second type, same order', 'delay_apology',
                              (SELECT val FROM _t926 WHERE k='o1'));
-  IF COALESCE((v->>'ok')::boolean, true) THEN
-    RAISE EXCEPTION '926n: the 558 index refuses a second credit on the same reference_id, so this must not answer ok, got %', v::text;
+  IF COALESCE((v->>'ok')::boolean, false) IS NOT TRUE OR (v->>'code') IS DISTINCT FROM 'OK' THEN
+    RAISE EXCEPTION '926n: a second reference_type on the same reference_id is second money and must post, got %', v::text;
   END IF;
-  IF (v->>'code') IS DISTINCT FROM 'IDEMPOTENCY_CONFLICT' THEN
-    RAISE EXCEPTION '926n: a refused credit must answer with a code, not raise; got %', v::text;
+  IF (v->>'duplicate') IS NOT NULL THEN
+    RAISE EXCEPTION '926n: the apology is not a duplicate of the refund: %', v::text;
   END IF;
-  IF (SELECT balance FROM public.wallets w WHERE w.user_id = (SELECT val FROM _t926 WHERE k='c1')) <> 200 THEN
-    RAISE EXCEPTION '926n: the refused credit must not move the balance';
+  IF (SELECT balance FROM public.wallets w WHERE w.user_id = (SELECT val FROM _t926 WHERE k='c1')) <> 300 THEN
+    RAISE EXCEPTION '926n: both obligations must reach the balance, it is %',
+      (SELECT balance FROM public.wallets w WHERE w.user_id = (SELECT val FROM _t926 WHERE k='c1'));
+  END IF;
+  IF (SELECT count(*) FROM public.wallet_transactions t
+        JOIN public.wallets w ON w.id = t.wallet_id
+       WHERE w.user_id = (SELECT val FROM _t926 WHERE k='c1')
+         AND t.reference_id = (SELECT val FROM _t926 WHERE k='o1')) <> 2 THEN
+    RAISE EXCEPTION '926n: the order must carry both obligations, one row each';
   END IF;
 END $d$;
-$h$, '926n a second reference_type on the same reference_id is refused with a code, not a Postgres error');
+$h$, '926n a second reference_type on the same reference_id posts, and both reach the balance');
 
 -- ── the shape ─────────────────────────────────────────────────────────────
 SELECT is((SELECT proargdefaults IS NOT NULL FROM pg_proc

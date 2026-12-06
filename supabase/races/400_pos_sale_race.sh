@@ -62,25 +62,33 @@ SQL
     FAILED=$((FAILED + 1))
     return 1
   fi
+  CLEANUP_OK=1
   ok "cleanup (fixtures removed)"
 }
 
-# The claim is taken before anything is written, and the trap is installed only
-# after setup succeeds: a second invocation whose setup is refused has no fixtures
-# of its own and must not remove the first run's.
+# The claim is taken before anything is written, and the trap goes in immediately
+# after it: a runner killed during setup still has to give the claim back, and a
+# trap installed after setup leaves that window open. Cleanup is gated on setup
+# having succeeded instead. Setup is one transaction (400_race_setup.sql wraps
+# itself), so a setup that fails writes nothing - which is why there is nothing to
+# clean up in that case, and why a refused setup can no longer delete a first run's
+# fixtures.
 race_claim 400
 on_exit() {
   local rc=$?
-  cleanup_fixtures || rc=1
+  if [ "$SETUP_OK" -eq 1 ] && [ "$CLEANUP_OK" -eq 0 ]; then
+    cleanup_fixtures || rc=1
+  fi
   race_release
   exit "$rc"
 }
+trap on_exit EXIT
 
 if ! psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/400_race_setup.sql" > "$LOG/setup.out" 2>&1; then
-  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; race_release; exit 1
+  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; exit 1
 fi
+SETUP_OK=1
 ok "setup (fixtures committed)"
-trap on_exit EXIT
 
 psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/400_race_sale_winner.sql" > "$LOG/winner.out" 2>&1 &
 winner=$!
@@ -106,15 +114,28 @@ fi
 
 # The overlap has to be shown, not assumed. A loser that started after the winner
 # committed returns the same id and leaves the same stock, so the two assertions
-# above would pass over two serial checkouts that contended over nothing. The
-# loser measures its own call, and a call that blocked is the evidence.
+# above would pass over two serial checkouts that contended over nothing.
+#
+# Duration alone is not that proof: a serial replay can take half a second under
+# load and clear any threshold set low enough not to be flaky. So the loser also
+# reports what it could see BEFORE it called - the count of sales under the raced
+# key, read under Read Committed in its own transaction. Zero means the winner had
+# not committed yet at that instant, which is the overlap; one would mean the
+# winner was already committed and the two calls were serial. The two facts
+# together - nothing visible before, then a call that took time - are the overlap,
+# and neither on its own is.
 loser_wait=$(grep -oE 'RACE_ELAPSED_MS=[0-9]+' "$LOG/loser.out" | tail -1 | cut -d= -f2)
-if [ -n "$loser_wait" ] && [ "$loser_wait" -ge 500 ]; then
-  ok "loser overlapped the winner (its call took ${loser_wait}ms, so it waited)"
+loser_seen=$(grep -oE 'RACE_SEEN_BEFORE=[0-9]+' "$LOG/loser.out" | tail -1 | cut -d= -f2)
+if [ -z "$loser_seen" ]; then
+  fail "the loser did not report what it saw before its call, so overlap is unproven"
+elif [ "$loser_seen" -ne 0 ]; then
+  fail "the loser could already see $loser_seen sale(s) under the raced key when it started: the winner had committed, so the sessions were serial"
+elif [ -n "$loser_wait" ] && [ "$loser_wait" -ge 500 ]; then
+  ok "loser overlapped the winner (nothing visible before its call, then ${loser_wait}ms waiting)"
 elif [ -z "$loser_wait" ]; then
   fail "the loser did not report how long its call took, so overlap is unproven"
 else
-  fail "the loser's call took ${loser_wait}ms: it did not wait, so the sessions may have been serial"
+  fail "the loser's call took ${loser_wait}ms with no sale visible before it: it neither waited nor replayed, so the sessions may have been serial"
 fi
 
 psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/400_race_verify.sql" > "$LOG/verify.out" 2>&1 \

@@ -22,6 +22,11 @@
 -- take them the other way round.
 
 -- == setup ==
+-- One transaction: a failure on the coupon or the credit grant used to leave the
+-- users, the store and the products committed, and the runner read the failed exit
+-- as "nothing was written". On a database that is reused, the next attempt then
+-- failed on those rows and the race could never start.
+begin;
 insert into auth.users(id,email) values
   ('face0000-0000-4000-8000-0000000000c2','zz-race-c2@example.invalid'),
   ('face0000-0000-4000-8000-0000000000c3','zz-race-c3@example.invalid'),
@@ -50,6 +55,7 @@ insert into public.coupons(code, description, discount_type, discount_value, min
 values ('ZZ-RACE5', 'zz race coupon', 'fixed', 5, 0, 10, true);
 select public._platform_credit_grant('face0000-0000-4000-8000-0000000000c2', 20, null);
 select public._platform_credit_grant('face0000-0000-4000-8000-0000000000c3', 20, null);
+commit;
 
 -- == race_same_1 ==
 -- create_order takes the same-key advisory lock (403: hashtext(uid||':'||key)) and
@@ -177,5 +183,11 @@ delete from public.orders where idempotency_key like 'zz-race-%'
   and user_id in ('face0000-0000-4000-8000-0000000000c2','face0000-0000-4000-8000-0000000000c3');
 delete from public.products where id in ('face0000-0000-4000-8000-000000000061','face0000-0000-4000-8000-000000000062');
 delete from public.merchants where id='face0000-0000-4000-8000-000000000051';
-delete from auth.users where email like 'zz-race-%@example.invalid';
+-- By id, and the email is only a second condition. An email pattern is a claim
+-- about a naming convention, not about ownership: it also matches a user another
+-- run created, and deleting it would remove a live run's fixtures.
+delete from auth.users
+ where id in ('face0000-0000-4000-8000-0000000000c2','face0000-0000-4000-8000-0000000000c3',
+              'face0000-0000-4000-8000-0000000000aa')
+   and email like 'zz-race-%@example.invalid';
 select 'zz-race fixtures removed' as cleanup;

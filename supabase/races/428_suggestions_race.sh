@@ -25,20 +25,27 @@ FILE="$(cd "$(dirname "$0")/../tests" && pwd)/428_suggestions_concurrency_stagin
 
 race_claim 428
 
-# Installed after setup: a run whose setup was refused has no fixtures of its own
-# to remove, and the ones already there belong to somebody else's run.
+# The trap goes in with the claim, so a runner killed during setup still releases
+# it. Cleanup is gated on setup having succeeded: a run whose setup was refused has
+# no fixtures of its own to remove, and the ones already there belong to somebody
+# else's run. It is also skipped when the explicit cleanup already succeeded -
+# running it twice drops a table that is already gone, and the second attempt fails
+# the step over a race that passed.
 on_exit() {
   local rc=$?
-  race_cleanup "$FILE" cleanup cleanup-trap || rc=1
+  if [ "$SETUP_OK" -eq 1 ] && [ "$CLEANUP_OK" -eq 0 ]; then
+    race_cleanup "$FILE" cleanup cleanup-trap || rc=1
+  fi
   race_release
   exit "$rc"
 }
+trap on_exit EXIT
 
 if ! psql_section "$FILE" setup setup; then
-  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; race_release; exit 1
+  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; exit 1
 fi
+SETUP_OK=1
 ok "setup (fixtures committed)"
-trap on_exit EXIT
 
 start_section "$FILE" race_1 race_1 "held the per-user lock across pg_sleep"
 sleep "$HEAD_START"

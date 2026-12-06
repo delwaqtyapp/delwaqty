@@ -62,6 +62,14 @@ race_init() {
   # it is about to delete.
   RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
   FAILED=0
+  # Read by the EXIT trap. SETUP_OK gates whether this invocation has fixtures of
+  # its own to remove at all; CLEANUP_OK stops the trap repeating a cleanup that
+  # already succeeded - a second run of it drops a table that is already gone and
+  # turns a passing race into exit 1.
+  SETUP_OK=0
+  CLEANUP_OK=0
+  CLAIM_TAKEN=""
+  RACE_FAMILY=""
 }
 
 # _race_decode <text>: percent-decode. A host written as %6cocalhost reaches
@@ -79,7 +87,11 @@ _race_decode() { printf '%b' "${1//%/\\x}"; }
 # in the query string.
 _race_redact() {
   local url="$1"
-  url="$(printf '%s' "$url" | sed -E 's#(://[^:/@]*):[^@]*@#\1:***@#')"
+  # The password may contain an @ itself: postgresql://alice:se@cret@db.example/x
+  # used to be masked as far as the first @, leaving "cret" in the message. The
+  # password runs to the last @ before the path, the query or the fragment, and
+  # nothing else in the authority can contain one.
+  url="$(printf '%s' "$url" | sed -E 's#(://[^:/@]*):[^/?#]*@#\1:***@#')"
   url="$(printf '%s' "$url" | sed -E 's#([?&]password=)[^&]*#\1***#Ig')"
   printf '%s' "$url"
 }
@@ -174,47 +186,94 @@ finish_section() {
   fi
 }
 
-# race_claim <key>: hold the fixture set for this invocation, or refuse.
+# race_claim <family>: take this fixture family for this run, or refuse.
 #
 # These fixtures are committed rows with fixed ids, so two invocations against the
 # same database are not two tests, they are one test and one wrecking crew: the
-# second fails its setup on the first's rows and then deletes them on the way out,
-# because its cleanup selects by fixture id and not by run. A marker row cannot fix
-# that for the fixtures that are identified by id rather than by a marker, so the
-# exclusion is the claim itself - a session-level advisory lock held by a psql
-# process for the whole run, taken before anything is written.
+# second fails its setup on the first's rows and then deletes them on the way out.
+# The exclusion is the claim.
 #
-# try, not wait: a second invocation should say why it stopped rather than hang
-# behind the first for as long as the first takes.
+# The claim is a row with an owner and an expiry, not a lock held by a session.
+# A session-held advisory lock needs a client process alive for the whole run, and
+# that process is the problem. psql does not print a result until the statement
+# after it has finished, so a claim that printed 'held' and then slept printed
+# nothing until the sleep ended and every runner timed out waiting for it. And a
+# SIGTERM to that client does not end its backend: with
+# client_connection_check_interval at its default the server does not notice the
+# closed client during pg_sleep, so the lock outlived the runner by up to the hour
+# of sleep and the next run was refused by a process that no longer existed. A row
+# has neither property. It is written by a statement that returns at once, and it
+# is released by a delete, so there is no session to keep alive and nothing to
+# signal.
+#
+# The expiry is what says whether the previous run is gone. A whole race here is
+# seconds - the longest single hold is 428's 8s - so five minutes cannot pre-empt a
+# live run, and a killed one does not refuse the next for longer than that. A claim
+# that is absent is still not proof that prior work stopped; the row-ownership
+# markers in the SQL are what protect the rows, and they are checked by cleanup.
 race_claim() {
-  local key="race-fixtures:$1" probe="$LOG/claim"
-  : > "$probe"
-  psql "$DB" -X -q -t -A -v ON_ERROR_STOP=1 -c \
-    "select case when pg_try_advisory_lock(hashtext('$key')) then 'held' else 'busy' end; \
-     select pg_sleep(3600);" > "$probe" 2>&1 &
-  CLAIM_PID=$!
-  local waited=0
-  while [ "$waited" -lt 100 ]; do
-    if grep -q 'held' "$probe" 2>/dev/null; then return 0; fi
-    if grep -q 'busy' "$probe" 2>/dev/null; then
-      echo "refusing to run: another invocation holds the $1 fixtures in this database" >&2
-      kill "$CLAIM_PID" 2>/dev/null || true
-      exit 2
-    fi
-    sleep 0.1
-    waited=$((waited + 1))
-  done
-  echo "refusing to run: could not claim the $1 fixtures (no answer from $(_race_redact "$DB"))" >&2
-  kill "$CLAIM_PID" 2>/dev/null || true
+  RACE_FAMILY="$1"
+  local out rc answer holder expires
+  out="$(psql "$DB" -X -q -t -A -v ON_ERROR_STOP=1 -v family="$1" -v owner="$RUN_ID" -f - 2>&1 <<'SQL'
+do $$
+begin
+  create table if not exists public.zz_race_claim(
+    family     text primary key,
+    owner      text not null,
+    claimed_at timestamptz not null default clock_timestamp(),
+    expires_at timestamptz not null);
+  revoke all on public.zz_race_claim from public, anon, authenticated;
+exception when duplicate_table or unique_violation then null;
+end $$;
+with taken as (
+  insert into public.zz_race_claim(family, owner, expires_at)
+  values (:'family', :'owner', clock_timestamp() + interval '5 minutes')
+  on conflict (family) do update
+     set owner = excluded.owner, claimed_at = clock_timestamp(), expires_at = excluded.expires_at
+   where zz_race_claim.owner = excluded.owner
+      or zz_race_claim.expires_at < clock_timestamp()
+  returning 1
+)
+select case when exists(select 1 from taken) then 'held'
+            else 'busy ' || coalesce((select owner from public.zz_race_claim where family = :'family'), '?')
+                 || ' ' || coalesce((select greatest(0, round(extract(epoch from expires_at - clock_timestamp())))::text
+                                       from public.zz_race_claim where family = :'family'), '?')
+       end;
+SQL
+)"
+  rc=$?
+  answer="$(printf '%s\n' "$out" | tail -1)"
+  if [ "$rc" -eq 0 ] && [ "$answer" = "held" ]; then
+    CLAIM_TAKEN=1
+    return 0
+  fi
+  case "$answer" in
+    busy\ *)
+      set -- $answer
+      holder="${2:-?}"; expires="${3:-?}"
+      echo "refusing to run: $holder holds the $RACE_FAMILY fixtures in this database (its claim expires in ${expires}s)" >&2
+      ;;
+    *)
+      echo "refusing to run: could not claim the $RACE_FAMILY fixtures" >&2
+      printf '%s\n' "$out" | tail -5 | sed 's/^/    /' >&2
+      ;;
+  esac
   exit 2
 }
 
-# race_release: drop the claim. Called from the exit trap, after cleanup.
+# race_release: give the claim back, before or after cleanup.
+#
+# A delete, not a signal. If it cannot reach the database the claim expires on its
+# own within five minutes, which is the whole point of owning it in a row.
 race_release() {
-  [ -n "${CLAIM_PID:-}" ] || return 0
-  kill "$CLAIM_PID" 2>/dev/null || true
-  wait "$CLAIM_PID" 2>/dev/null || true
-  CLAIM_PID=""
+  [ -n "${CLAIM_TAKEN:-}" ] || return 0
+  if ! psql "$DB" -X -q -v ON_ERROR_STOP=1 -v family="$RACE_FAMILY" -v owner="$RUN_ID" -f - >/dev/null 2>&1 <<'SQL'
+delete from public.zz_race_claim where family = :'family' and owner = :'owner';
+SQL
+  then
+    echo "  WARNING: could not release the $RACE_FAMILY claim; it expires within five minutes" >&2
+  fi
+  CLAIM_TAKEN=""
 }
 
 # race_cleanup <file> <section> <label>: cleanup whose status is read.
@@ -246,6 +305,7 @@ race_cleanup() {
     FAILED=$((FAILED + 1))
     return 1
   fi
+  CLEANUP_OK=1
   ok "$3 (fixtures removed)"
 }
 

@@ -19,21 +19,26 @@ race_init "${1:-}"
 FILE="$(cd "$(dirname "$0")/../tests" && pwd)/395_platform_credit_concurrency_staging.sql"
 race_claim 395
 
-# The trap is installed after setup, not before it. Installed first, a second
-# invocation whose setup was refused - which is what happens when the first run's
-# fixtures are still there - ran cleanup anyway and deleted the first run's rows.
+# The trap goes in with the claim, so a runner killed during setup still releases
+# it. Cleanup is gated on setup having succeeded, and setup is one transaction in
+# the SQL file: a second invocation whose setup was refused - which is what happens
+# when the first run's fixtures are still there - has written nothing, so there is
+# nothing of its own to remove and it must not remove the first run's.
 on_exit() {
   local rc=$?
-  race_cleanup "$FILE" cleanup cleanup-trap || rc=1
+  if [ "$SETUP_OK" -eq 1 ] && [ "$CLEANUP_OK" -eq 0 ]; then
+    race_cleanup "$FILE" cleanup cleanup-trap || rc=1
+  fi
   race_release
   exit "$rc"
 }
+trap on_exit EXIT
 
 if ! psql_section "$FILE" setup setup; then
-  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; race_release; exit 1
+  echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; exit 1
 fi
+SETUP_OK=1
 ok "setup (fixtures committed)"
-trap on_exit EXIT
 
 # Pair 1: the same customer, two checkouts. The first holds the lock, the second
 # must block and then see the committed order.

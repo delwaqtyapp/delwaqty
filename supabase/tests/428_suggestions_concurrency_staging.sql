@@ -133,7 +133,8 @@ end $$;
 begin;
 do $$
 declare
-  v_owner   text := 'zz-sugg-race:setup:' || coalesce(nullif(current_setting('race.run_id', true), ''), 'manual');
+  v_run     text := nullif(current_setting('race.run_id', true), '');
+  v_owner   text := 'zz-sugg-race:setup:' || coalesce(v_run, 'manual');
   v_marker  text;
   v_started timestamptz;
 begin
@@ -143,6 +144,19 @@ begin
   assert v_marker is not null,
     '428 race cleanup: no marker row, so nothing says what this table is; refusing to touch anything';
   if v_marker <> v_owner then
+    -- A runner session (race.run_id set by lib.sh) is the orphan path: the run that
+    -- wrote the marker is gone, what it left is a failed run's state, and the next
+    -- run has to be able to start - so it is named and removed.
+    --
+    -- A session with no run id is a person piping a section into psql, and it cannot
+    -- tell an orphan from a run that is executing right now. Its marker mismatch is
+    -- not evidence that the other run died: deleting on it would take a live run's
+    -- fixtures away mid-race and fail that run's verify. So it refuses, and says
+    -- what it found.
+    if v_run is null then
+      raise exception '428 race cleanup: the marker belongs to run %, not to a manual session, and a manual session cannot tell a crashed run from a live one; refusing to delete (age_seconds=%)',
+        v_marker, round(extract(epoch from clock_timestamp() - v_started));
+    end if;
     raise warning 'MARKER ORPHANED run=% age_seconds=%',
       v_marker, round(extract(epoch from clock_timestamp() - v_started));
   end if;

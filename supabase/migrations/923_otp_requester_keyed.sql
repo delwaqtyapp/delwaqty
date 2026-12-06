@@ -49,6 +49,19 @@
 -- genuine code runs into it. RATE_LIMITED stays for the requester's own bucket,
 -- which is the only place it is true.
 --
+-- Correction, and the review that caught it. The first version of this file keyed
+-- both the hourly and the daily count on the requester, and did not notice that the
+-- hourly one was the only limit protecting the phone: ten keys at one request each
+-- exhausted the number's day inside ten minutes, where the phone-wide hourly limit
+-- had made that cost three requests an hour. A cap that can be multiplied by
+-- choosing more keys is not a cap. The number's hour is back beside the per-key one.
+--
+-- Issuance is also serialised per phone now, for the same reason one row is assumed
+-- everywhere below: two requests under different keys could read "no live row" in the
+-- same instant and both insert, leaving two live challenges, after which the newer
+-- requester refuses the older one while that caller is holding a code, and cap
+-- recovery can hand back a challenge an overlapping issuance already superseded.
+--
 -- The test this needs, stated so it cannot be satisfied by a passing shape: with
 -- the old phone-only predicate restored, an attacker's request must (a) kill the
 -- victim's pending code and (b) charge her hour, and the new assertions must fail
@@ -100,6 +113,7 @@ declare
   v_hour int;
   v_day int;
   v_phone_day int;
+  v_phone_hour int;                                    -- 923: the phone's own hour
   v_global int;
   v_challenge uuid := gen_random_uuid();
   v_ip text := public._lookup_caller_ip();              -- 923
@@ -134,6 +148,14 @@ begin
   if v_number is null or v_number !~ '^\+[1-9][0-9]{7,14}$' then
     return jsonb_build_object('ok', false, 'code', 'WHATSAPP_NOT_CONFIGURED');
   end if;
+
+  -- 923: one issuance at a time per phone. Two requests under different keys could
+  -- otherwise read "no live row" in the same instant and both insert, which leaves two
+  -- live challenges where everything below assumes one: the newer requester then
+  -- refuses the older one, who is holding a code, and cap recovery can return a
+  -- challenge that an overlapping issuance has already superseded. Transaction-scoped,
+  -- on the normalized phone, taken before the first read that decides issuance.
+  perform pg_advisory_xact_lock(hashtext('923_otp_issue'), hashtext(v_norm));
 
   -- 923: who is asking, and who this number belongs to by history. On the first
   -- request a number ever gets there are no rows, so v_est is null and the rule
@@ -183,11 +205,19 @@ begin
   -- 923: the cost cap, per destination, over everybody's rows - it protects the
   -- WhatsApp bill and is not a judgement about this caller. A caller who already
   -- holds a live code gets that code back rather than a refusal.
-  select count(*) into v_phone_day
+  select count(*) filter (where created_at > now() - interval '1 hour'),
+         count(*)
+    into v_phone_hour, v_phone_day
     from public.whatsapp_otp_verifications
    where phone = v_norm
      and created_at > now() - interval '24 hours';
-  if v_phone_day >= 10 then
+  -- 923: the hour is back, and it is the number's, not the caller's. The first
+  -- version of this file keyed both counts on the requester and did not notice that
+  -- the hourly one was the only limit standing between one phone and ten keys: a cap
+  -- that can be multiplied by choosing more keys is not a cap, and ten requests in
+  -- ten minutes costs an attacker less than three requests an hour did. Three rows an
+  -- hour for the number, whoever asks, answered exactly like the daily cap below.
+  if v_phone_hour >= 3 or v_phone_day >= 10 then
     -- 923: returning a live code is a disclosure, so it is decided on the row being
     -- returned, not on history. v_est is read from an earlier snapshot than v_live:
     -- without the two predicates below, a request that passes the history check can
@@ -292,6 +322,12 @@ BEGIN
   END IF;
   IF position('v_live.purpose = v_purpose' in v_def) = 0 THEN
     RAISE EXCEPTION '923 postcheck: the reuse branch can return a code issued for another purpose';
+  END IF;
+  IF position('923_otp_issue' in v_def) = 0 THEN
+    RAISE EXCEPTION '923 postcheck: issuance is not serialised per phone';
+  END IF;
+  IF position('v_phone_hour' in v_def) = 0 THEN
+    RAISE EXCEPTION '923 postcheck: the phone-wide hourly limit is missing';
   END IF;
   IF position('coalesce(v_live.requester_uid::text' in v_def) = 0 THEN
     RAISE EXCEPTION '923 postcheck: the reuse branch does not check the live row''s own requester';

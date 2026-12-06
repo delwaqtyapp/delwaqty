@@ -6,6 +6,9 @@
 --
 --   A-F  the installed body. A stranger against a live code is refused, the code
 --        survives, and nothing of hers is charged.
+--   I    the phone's own hour is back: three rows for the number inside the hour,
+--        written by three different keys, refuse a fourth key that has spent nothing
+--        of its own. Without it the cap is multiplied by choosing more keys.
 --   H    the reuse branch decides on the row it returns: a live code written by
 --        another requester is not handed back, and a capped password_reset request
 --        is not answered with a registration code.
@@ -50,7 +53,7 @@ UPDATE public.platform_settings SET whatsapp_otp_number = '+201555550000' WHERE 
 DELETE FROM public.whatsapp_otp_verifications
  WHERE phone IN ('+201092300011','+201092300022','+201092300033','+201092300044',
                  '+201092300066','+201092300077','+201092300088','+201092300099',
-                 '+201092300111','+201092300122');
+                 '+201092300111','+201092300122','+201092300133');
 DELETE FROM public.identifier_lookup_attempts WHERE k LIKE '%203.0.113.2%';
 
 DO $pre$ BEGIN
@@ -310,6 +313,34 @@ BEGIN
     'H2b: the same-purpose reuse must still work: ' || r::text;
   ASSERT r->>'otp_code' = '666666', 'H2b: the code returned must be the live one: ' || r::text;
 END $h2$;
+
+-- ── I. the phone's own hour ──────────────────────────────────────────────────
+-- Three rows for the number inside the hour, by three different keys, none of them
+-- live. A fourth key that has spent nothing of its own must be refused by the
+-- number's limit. On the body at d9765ead this request is served: both counts are
+-- keyed on the caller, so ten keys at one request each exhaust the number's day
+-- inside ten minutes where the phone-wide hour used to make that cost three an hour.
+DO $i0$ BEGIN
+  INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, expires_at, created_at, requester_ip)
+  VALUES ('+201092300133','131313','register',true,now() - interval '1 minute',now() - interval '5 minutes','203.0.113.291'),
+         ('+201092300133','141414','register',true,now() - interval '1 minute',now() - interval '4 minutes','203.0.113.292'),
+         ('+201092300133','151515','register',true,now() - interval '1 minute',now() - interval '3 minutes','203.0.113.293');
+END $i0$;
+
+DO $i1$
+DECLARE r jsonb; v_rows int;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  PERFORM set_config('request.headers', '{"x-forwarded-for":"203.0.113.294"}', true);
+  r := public.request_whatsapp_otp('+201092300133', 'register');
+  ASSERT r->>'code' = 'OTP_BUDGET',
+    'I1: the phone''s hourly limit must refuse a fresh key, got: ' || r::text;
+  ASSERT coalesce(r->>'otp_code', '') = '',
+    'I1: the refusal must carry no code: ' || r::text;
+  SELECT count(*) INTO v_rows FROM public.whatsapp_otp_verifications
+   WHERE phone = '+201092300133' AND requester_ip = '203.0.113.294';
+  ASSERT v_rows = 0, 'I1: the refused request must not write a row, rows: ' || v_rows;
+END $i1$;
 
 -- ── F. the mutation: the pre-923 body on the same data ───────────────────────
 -- 473's body, verbatim apart from the name: phone-only budget, phone-only

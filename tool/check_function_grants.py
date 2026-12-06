@@ -64,7 +64,8 @@ INTERNAL = {
 CREATE = re.compile(
     r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z_][a-z0-9_]*)\s*\(', re.I)
 GRANT = re.compile(
-    r'GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.([a-z_][a-z0-9_]*)\s*\(', re.I)
+    r'(?:GRANT|REVOKE)\s+(?:ALL\s+)?(?:EXECUTE\s+)?ON\s+FUNCTION\s+public\.([a-z_][a-z0-9_]*)\s*\(',
+    re.I)
 
 
 def strip_comments(sql: str) -> str:
@@ -80,7 +81,7 @@ def check(path: Path):
     raw = path.read_text(encoding='utf-8')
     sql = strip_comments(raw)
     created = names(CREATE, sql)
-    granted = names(GRANT, sql)
+    granted = names(GRANT, sql)  # GRANT or REVOKE: either one answers who may call it
     gaps = sorted(n for n in created - granted if n not in INTERNAL)
     return created, granted, gaps
 
@@ -151,7 +152,7 @@ def main(argv):
     print(f'{len(targets)} migrations, {len(gaps)} functions with no grant '
           f'({len(gaps) - len(new)} in the baseline)')
     for (mig, fn), path in sorted(new.items()):
-        print(f'  GAP {mig}: {fn} created here, no GRANT EXECUTE in this file')
+        print(f'  GAP {mig}: {fn} created here, with no GRANT and no REVOKE in this file')
     return 1 if new else 0
 
 

@@ -135,6 +135,12 @@ follow it), then download from the signed URL with plain `urllib` (no auth).
 - Helper: `~/workspace/gh_download.py <api-path> <out-path>` (uses
   `add_surrogate_to_request` from the custom-connector-setup bin).
 
+Session and status logs do not live in this repository. A run log belongs in
+the run's artifact, a status note belongs in the pull request or the issue that
+needs it, and a file at the repository root that accumulates either is a public
+disclosure surface that nobody reviews before it grows. If a working record needs
+to outlive a branch, keep it outside the repository and link to it.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules

@@ -1,0 +1,32 @@
+name: Migration applier self-test
+
+# tool/apply_migration.py is the only thing that writes production's migration
+# registry, and the registry row is written inside the migration's own
+# transaction. Its refusals are proven here rather than read: a batch that
+# commits a file without its registry row is the outcome it exists to make
+# impossible, and a guard that refuses a number at or below the high-water has
+# to be shown refusing one.
+#
+# No database and no secrets: --self-test exercises the refusals, the batch it
+# builds and the target parsing. The end-to-end proof (a real PostgreSQL, a
+# migration that raises, an already-recorded version, an edited file) is run by
+# hand when the tool changes; see the PR that added it.
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  self-test:
+    name: apply_migration.py --self-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the applier self-test
+        run: python3 tool/apply_migration.py --self-test

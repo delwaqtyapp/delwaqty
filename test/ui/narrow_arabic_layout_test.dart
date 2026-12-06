@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -671,9 +672,30 @@ void _registerOrderPageTests(
         ],
       );
       expect(tester.takeException(), isNull);
+      // The price rows sit below the fold after the tracking reorder
+      // (ETA card + driver section + 280-tall map on top) and the
+      // ListView builds lazily, so they are not built until the list is
+      // scrolled to them. Scroll first — this is the measurement: if the
+      // amounts are still not reachable or overflow, the test fails here
+      // and that is a real 320dp problem, not a missing scroll.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.scrollUntilVisible(
+        find.textContaining('2469.00'),
+        200,
+        scrollable: find.byType(ListView).first,
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
       // Full amount, never ellipsized.
       expect(find.textContaining('2469.00'), findsWidgets);
       expect(find.textContaining('2494.00'), findsWidgets);
+      // And actually readable: the rendered amount lines are not cut off.
+      for (final amount in ['2469.00', '2494.00']) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.textContaining(amount).first,
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+      }
     });
   });
 

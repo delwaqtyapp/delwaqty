@@ -20,7 +20,7 @@
 -- migration by its repo path. Everything below rolls back.
 
 BEGIN;
-SELECT plan(20);
+SELECT plan(22);
 
 CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
 
@@ -216,6 +216,27 @@ SELECT is(
 
 SELECT is((SELECT had_label_en FROM public.migration_910_marker), true,
   'the second run leaves the marker as first written, not overwritten');
+
+-- 9. The partial shape: selling_unit_default present and populated, its two
+--    companion flags absent. The snapshot must still be taken, with the
+--    missing columns written as null.
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS selling_unit_default text;
+UPDATE public.products SET selling_unit_default = 'kg'
+ WHERE id IN (SELECT id FROM public.products ORDER BY id LIMIT 3);
+\i supabase/migrations/910_704_repair_align_prod.sql
+
+SELECT is(
+  (SELECT count(*)::int FROM public.products_910_unit_columns_backup b
+    WHERE b.snapshot_at = (SELECT max(snapshot_at) FROM public.products_910_unit_columns_backup)
+      AND b.selling_unit_default = 'kg'), 3,
+  'a populated selling_unit_default is snapshotted without its companion flags');
+
+SELECT is(
+  (SELECT count(*)::int FROM public.products_910_unit_columns_backup b
+    WHERE b.snapshot_at = (SELECT max(snapshot_at) FROM public.products_910_unit_columns_backup)
+      AND b.selling_unit_allows_kg IS NULL AND b.selling_unit_allows_piece IS NULL),
+  (SELECT count(*)::int FROM public.products),
+  'the columns that did not exist are written as null in that snapshot');
 
 -- With the marker gone, the guard must refuse rather than drop what 704 made.
 DELETE FROM public.migration_910_marker;

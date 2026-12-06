@@ -190,7 +190,7 @@ BEGIN
   END IF;
   EXECUTE $ddl$
     CREATE TABLE IF NOT EXISTS public.product_selling_units_910_backup AS
-      SELECT gen_random_uuid() AS snapshot_id, now() AS snapshot_at,
+      SELECT gen_random_uuid() AS snapshot_id, clock_timestamp() AS snapshot_at,
              id, product_id, unit_kind, label_en, label_ar, is_default, created_at
         FROM public.product_selling_units
        WHERE false
@@ -198,7 +198,9 @@ BEGIN
   EXECUTE $ddl$ALTER TABLE public.product_selling_units_910_backup ENABLE ROW LEVEL SECURITY$ddl$;
   EXECUTE $ddl$REVOKE ALL ON public.product_selling_units_910_backup FROM anon, authenticated$ddl$;
   SELECT count(*) INTO v_rows FROM public.product_selling_units;
-  -- One snapshot per apply, not one snapshot ever. A rollback keeps this table,
+  -- One snapshot per apply, not one snapshot ever. clock_timestamp(), not now():
+  -- now() is the transaction's start time, so two applies inside one
+  -- transaction would be indistinguishable. A rollback keeps this table,
   -- so an operator who rolls back, changes data and re-applies would otherwise
   -- hit a non-empty backup, skip the copy, and lose the newer values to the
   -- drop while the old row count still looked right.
@@ -206,7 +208,7 @@ BEGIN
     INSERT INTO public.product_selling_units_910_backup
       (snapshot_id, snapshot_at, id, product_id, unit_kind, label_en, label_ar,
        is_default, created_at)
-    SELECT gen_random_uuid(), now(), id, product_id, unit_kind, label_en,
+    SELECT gen_random_uuid(), clock_timestamp(), id, product_id, unit_kind, label_en,
            label_ar, is_default, created_at
       FROM public.product_selling_units
   $ddl$;
@@ -441,42 +443,77 @@ END $$;
 -- have no repo equivalent to migrate to — the repo design expresses
 -- "allowed units" as the absence/presence of rows in
 -- product_selling_units, so nothing is lost.
--- Snapshot of the three prod-only columns before they go, for the same
--- reason as §B's: selling_unit_default holds the merchant's own base-unit
--- word and no count can restore it. Guarded on all three columns so it
--- stays a no-op on the repo shape.
+-- Snapshot of the prod-only columns before they go, for the same reason as
+-- §B's: selling_unit_default holds the merchant's own base-unit word and no
+-- count can restore it. Taken when ANY of the three exists, not only when all
+-- three do: a database carrying selling_unit_default without its companion
+-- flags would otherwise skip the snapshot and then drop the column that holds
+-- data. The absent columns are written as NULL, so the backup table keeps one
+-- fixed shape and the restore still reads the latest snapshot.
 DO $$
 DECLARE
-  v_rows int;
-  v_bak int;
+  v_sud   boolean;
+  v_kg    boolean;
+  v_piece boolean;
+  v_rows  int;
+  v_bak   int;
+  v_fill  text := '';
+  v_n     int;
 BEGIN
-  IF (SELECT count(*) FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = 'products'
-         AND column_name IN ('selling_unit_default','selling_unit_allows_kg','selling_unit_allows_piece')) <> 3 THEN
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_default') INTO v_sud;
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_allows_kg') INTO v_kg;
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_allows_piece') INTO v_piece;
+  IF NOT (v_sud OR v_kg OR v_piece) THEN
     RAISE NOTICE '910: products has none of the prod-only unit columns (repo shape) - nothing to back up';
     RETURN;
   END IF;
   EXECUTE $ddl$
     CREATE TABLE IF NOT EXISTS public.products_910_unit_columns_backup AS
-      SELECT gen_random_uuid() AS snapshot_id, now() AS snapshot_at,
-             id, selling_unit_default, selling_unit_allows_kg, selling_unit_allows_piece
+      SELECT gen_random_uuid() AS snapshot_id, clock_timestamp() AS snapshot_at, id,
+             NULL::text AS selling_unit_default,
+             NULL::boolean AS selling_unit_allows_kg,
+             NULL::boolean AS selling_unit_allows_piece
         FROM public.products
        WHERE false
   $ddl$;
   EXECUTE $ddl$ALTER TABLE public.products_910_unit_columns_backup ENABLE ROW LEVEL SECURITY$ddl$;
   EXECUTE $ddl$REVOKE ALL ON public.products_910_unit_columns_backup FROM anon, authenticated$ddl$;
   SELECT count(*) INTO v_rows FROM public.products;
-  EXECUTE $ddl$
+  EXECUTE format($f$
     INSERT INTO public.products_910_unit_columns_backup
       (snapshot_id, snapshot_at, id, selling_unit_default, selling_unit_allows_kg,
        selling_unit_allows_piece)
-    SELECT gen_random_uuid(), now(), id, selling_unit_default, selling_unit_allows_kg,
-           selling_unit_allows_piece
+    SELECT gen_random_uuid(), clock_timestamp(), id, %s, %s, %s
       FROM public.products
-  $ddl$;
+  $f$,
+    CASE WHEN v_sud   THEN 'selling_unit_default'     ELSE 'NULL::text'    END,
+    CASE WHEN v_kg    THEN 'selling_unit_allows_kg'   ELSE 'NULL::boolean' END,
+    CASE WHEN v_piece THEN 'selling_unit_allows_piece' ELSE 'NULL::boolean' END);
   SELECT count(*) INTO v_bak FROM public.products_910_unit_columns_backup
    WHERE snapshot_at = (SELECT max(snapshot_at) FROM public.products_910_unit_columns_backup);
-  RAISE NOTICE '910: latest backup snapshot holds % rows; source products holds % rows', v_bak, v_rows;
+  -- Counts per column through EXECUTE: a static reference to a column that
+  -- does not exist would be planned even on the branch that never runs.
+  v_fill := '';
+  IF v_sud THEN
+    EXECUTE 'SELECT count(*) FROM public.products WHERE selling_unit_default IS NOT NULL' INTO v_n;
+    v_fill := v_fill || format('selling_unit_default=%s ', v_n);
+  END IF;
+  IF v_kg THEN
+    EXECUTE 'SELECT count(*) FROM public.products WHERE selling_unit_allows_kg IS NOT NULL' INTO v_n;
+    v_fill := v_fill || format('selling_unit_allows_kg=%s ', v_n);
+  END IF;
+  IF v_piece THEN
+    EXECUTE 'SELECT count(*) FROM public.products WHERE selling_unit_allows_piece IS NOT NULL' INTO v_n;
+    v_fill := v_fill || format('selling_unit_allows_piece=%s ', v_n);
+  END IF;
+  RAISE NOTICE '910: latest backup snapshot holds % rows; source products holds % rows (non-null: %)',
+    v_bak, v_rows, coalesce(nullif(v_fill, ''), 'none');
 END $$;
 
 ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_default;

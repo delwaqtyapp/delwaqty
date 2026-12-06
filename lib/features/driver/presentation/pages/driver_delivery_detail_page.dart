@@ -29,6 +29,7 @@ import 'package:delwaqty/features/customer/driver/presentation/providers/dispatc
 import 'package:delwaqty/features/customer/ride/presentation/widgets/ride_map.dart';
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/cash_collection_card.dart';
+import 'package:delwaqty/features/_shared/delivery_proof/delivery_code_pull_page.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/customer_refused_button.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/maps/maps_service.dart';
@@ -699,6 +700,44 @@ class _DriverDeliveryDetailPageState
                               }
                             },
                       child: Text(l10n.podNoCode),
+                    ),
+                  // 896 shipped the six-digit code and the QR with no screen to
+                  // pull them from. A refusal claim has to prove the captain
+                  // pulled the code while the order was still with the customer,
+                  // so the pull gets its own screen here.
+                  if (status == 'inTrip')
+                    OutlinedButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              final pulled = await Navigator.of(context)
+                                  .push<bool>(
+                                    MaterialPageRoute(
+                                      builder: (_) => DeliveryCodePullPage(
+                                        rideId: order.id,
+                                        driverId: driverId,
+                                        canAttach: order.driverId == driverId,
+                                      ),
+                                    ),
+                                  );
+                              if (pulled == true && mounted) {
+                                ref.invalidate(
+                                  deliveryOrderByIdProvider(order.id),
+                                );
+                                ref.invalidate(
+                                  activeDeliveryProvider(driverId),
+                                );
+                                ref.invalidate(
+                                  cashCollectionStateProvider(order.id),
+                                );
+                                ref.invalidate(driverStatsProvider(driverId));
+                                ref.invalidate(
+                                  driverEarningsProvider(driverId),
+                                );
+                              }
+                            },
+                      icon: const Icon(Icons.qr_code_2),
+                      label: Text(l10n.deliveryPullCode),
                     ),
                   // The customer will not take the delivery: the captain is
                   // the only person at the door, so the report is his. The

@@ -9263,7 +9263,6 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get adminReturnHanded => 'تم تسجيل تسليم المبلغ';
 
-
   @override
   String get referralTitle => 'ادعُ أصدقاءك';
 
@@ -12891,4 +12890,127 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get appointmentNoSuchRight => 'الحق ده مش موجود خلاص';
+
+  @override
+  String get deliveryCodePullSixDigitsHint =>
+      'الكود ٦ أرقام. اكتبه زي ما هو عند العميل.';
+
+  @override
+  String get deliveryCodePullConfirmed => 'تم تأكيد الاستلام بالكود.';
+
+  @override
+  String deliveryCodePullWrongCode(int count) {
+    return 'الكود غلط، والمحاولة اتسجلت. فاضل $count محاولات قبل ما الطلب يتقفل مؤقتًا.';
+  }
+
+  @override
+  String get deliveryCodePullLocked =>
+      'الطلب مقفول مؤقتًا بعد محاولات كتير. جرّب بعد شوية.';
+
+  @override
+  String get deliveryCodePullAlreadyUsed =>
+      'الكود ده اتستخدم قبل كده، والمحاولة دي اتسجلت. متسجلش تأكيد استلام جديد.';
+
+  @override
+  String get deliveryCodePullNoCode =>
+      'الطلب ده مفيهوش كود. استخدم زرار تأكيد الاستلام العادي.';
+
+  @override
+  String get deliveryCodePullNotYourOrder => 'الطلب ده مش معاك.';
+
+  @override
+  String get deliveryCodePullNotFound => 'مش لاقيين الطلب ده.';
+
+  @override
+  String get deliveryCodePullSignInAgain => 'سجّل الدخول تاني وجرّب.';
+
+  @override
+  String get deliveryCodePullCannotAccept =>
+      'مش عارفين نقبل الكود دلوقتي. جرّب تاني.';
+
+  @override
+  String get deliveryCodePullOffline =>
+      'مش عارفين نوصّل للسيرفر دلوقتي، فالمحاولة متسجلتش. جرّب تاني.';
+
+  @override
+  String get deliveryCodePullScanNoDigits =>
+      'الكود اللي اتقرا مفيهوش أرقام. جرّب تقرا تاني.';
+
+  @override
+  String get deliveryCodePullAttemptRecorded =>
+      'اتسجل إنك حاولت تسحب الكود. كمّل بالصورة عشان البلاغ يبقى كامل.';
+
+  @override
+  String get deliveryCodePullAttemptNotRecorded =>
+      'محاولتك متسجلتش. جرّب تاني قبل ما تسيب المكان، لأن من غير السجل ده البلاغ مش مدعوم.';
+
+  @override
+  String get deliveryCodePullPhotoInvalid =>
+      'الصورة كبيرة أو مش صورة. جرّب صورة تانية.';
+
+  @override
+  String get deliveryCodePullPhotoUploadFailed => 'الصورة مترفعتش. جرّب تاني.';
+
+  @override
+  String get deliveryCodePullPhotoLinked =>
+      'الصورة اتسجلت ومربوطة بمحاولة سحب الكود. كمّل البلاغ من شاشة الطلب.';
+
+  @override
+  String get deliveryCodePullPhotoNotLinkedRecent =>
+      'الصورة اتسجلت، بس مش مربوطة بمحاولة سحب حديثة. البلاغ هيراجعه حد من الفريق.';
+
+  @override
+  String get deliveryCodePullPhotoNotLinked =>
+      'الصورة اترفعت بس ماتربطتش بالسجل. جرّب تربطها تاني، من غير ما تصوّر من جديد.';
+
+  @override
+  String get deliveryCodePullCustomerCode => 'كود العميل';
+
+  @override
+  String get deliveryCodePullIntro =>
+      'اسحب كود العميل قبل ما تسلّم الطلب. الكود ٦ أرقام، ولو معندوش QR اكتبه بإيدك.';
+
+  @override
+  String get deliveryCodePullConfirmCode => 'تأكيد الكود';
+
+  @override
+  String get deliveryCodePullScanQr => 'امسح الـ QR';
+
+  @override
+  String deliveryCodePullUnlockIn(int count) {
+    return 'فاضل $count دقيقة على ما الطلب يتفتح تاني.';
+  }
+
+  @override
+  String get deliveryCodePullCustomerRefusesTitle =>
+      'العميل مش راضي يفتح الكود؟';
+
+  @override
+  String get deliveryCodePullRefusalHowTo =>
+      'سجّل إنك حاولت، وصوّر شاشة الكود عند العميل، وبعدها بلّغ من شاشة الطلب إن العميل رفض الاستلام.';
+
+  @override
+  String get deliveryCodePullNotAssignedBody =>
+      'الطلب ده مش متسجل عليك، فمش هينفع تسجّل محاولة أو صورة عليه.';
+
+  @override
+  String get deliveryCodePullRetryAttempt => 'حاول تسجيل المحاولة تاني';
+
+  @override
+  String get deliveryCodePullCustomerRefused => 'العميل رفض يفتح الكود';
+
+  @override
+  String get deliveryCodePullAttemptIsRecorded => 'المحاولة متسجلة';
+
+  @override
+  String get deliveryCodePullPhotoIsLinked => 'الصورة مربوطة';
+
+  @override
+  String get deliveryCodePullPhotographCode => 'صوّر شاشة الكود عند العميل';
+
+  @override
+  String get deliveryCodePullLinkPhoto => 'اربط الصورة بالسجل';
+
+  @override
+  String get deliveryPullCode => 'سحب كود العميل';
 }

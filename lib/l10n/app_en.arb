@@ -5494,5 +5494,53 @@
   "posCustomerErrorGeneric": "Could not load the customers. Try again.",
   "posCustomerErrorSave": "Could not save the customer. Try again.",
   "posCustomerErrorNoShop": "No shop is linked to your account.",
-  "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner."
+  "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner.",
+  "deliveryCodePullSixDigitsHint": "The code is 6 digits. Type it exactly as the customer shows it.",
+  "deliveryCodePullConfirmed": "Delivery confirmed with the code.",
+  "deliveryCodePullWrongCode": "Wrong code, and the attempt was recorded. {count} attempts left before the order locks for a while.",
+  "@deliveryCodePullWrongCode": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deliveryCodePullLocked": "The order is locked for a while after too many attempts. Try again shortly.",
+  "deliveryCodePullAlreadyUsed": "This code was already used, and this attempt was recorded. No new delivery confirmation was recorded.",
+  "deliveryCodePullNoCode": "This order has no code. Use the normal confirm-delivery button.",
+  "deliveryCodePullNotYourOrder": "This order is not assigned to you.",
+  "deliveryCodePullNotFound": "We can't find this order.",
+  "deliveryCodePullSignInAgain": "Sign in again and try.",
+  "deliveryCodePullCannotAccept": "We can't accept the code right now. Try again.",
+  "deliveryCodePullOffline": "We can't reach the server right now, so the attempt was not recorded. Try again.",
+  "deliveryCodePullScanNoDigits": "The scanned code has no digits. Try scanning again.",
+  "deliveryCodePullAttemptRecorded": "Your attempt to pull the code was recorded. Add the photo so the report is complete.",
+  "deliveryCodePullAttemptNotRecorded": "Your attempt was not recorded. Try again before you leave, because without that record the report is unsupported.",
+  "deliveryCodePullPhotoInvalid": "The photo is too large or not an image. Try another photo.",
+  "deliveryCodePullPhotoUploadFailed": "The photo did not upload. Try again.",
+  "deliveryCodePullPhotoLinked": "The photo was recorded and linked to the code-pull attempt. Finish the report from the order screen.",
+  "deliveryCodePullPhotoNotLinkedRecent": "The photo was recorded, but it is not linked to a recent pull attempt. Someone from the team will review the report.",
+  "deliveryCodePullPhotoNotLinked": "The photo uploaded but was not linked to the record. Try linking it again without taking a new one.",
+  "deliveryCodePullCustomerCode": "Customer code",
+  "deliveryCodePullIntro": "Pull the customer's code before you hand over the order. It is 6 digits; if there is no QR, type it in yourself.",
+  "deliveryCodePullConfirmCode": "Confirm code",
+  "deliveryCodePullScanQr": "Scan the QR",
+  "deliveryCodePullUnlockIn": "{count} minutes until the order unlocks again.",
+  "@deliveryCodePullUnlockIn": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deliveryCodePullCustomerRefusesTitle": "Customer won't open the code?",
+  "deliveryCodePullRefusalHowTo": "Record that you tried, photograph the code screen at the customer, then report from the order screen that the customer refused delivery.",
+  "deliveryCodePullNotAssignedBody": "This order is not assigned to you, so you cannot record an attempt or a photo on it.",
+  "deliveryCodePullRetryAttempt": "Try recording the attempt again",
+  "deliveryCodePullCustomerRefused": "Customer refused to open the code",
+  "deliveryCodePullAttemptIsRecorded": "Attempt recorded",
+  "deliveryCodePullPhotoIsLinked": "Photo linked",
+  "deliveryCodePullPhotographCode": "Photograph the code screen at the customer",
+  "deliveryCodePullLinkPhoto": "Link the photo to the record",
+  "deliveryPullCode": "Pull customer code"
 }

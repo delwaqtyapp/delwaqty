@@ -23997,6 +23997,41 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'That right is already gone.'**
   String get appointmentNoSuchRight;
+
+  String get deliveryCodePullSixDigitsHint;
+  String get deliveryCodePullConfirmed;
+  String deliveryCodePullWrongCode(int count);
+  String get deliveryCodePullLocked;
+  String get deliveryCodePullAlreadyUsed;
+  String get deliveryCodePullNoCode;
+  String get deliveryCodePullNotYourOrder;
+  String get deliveryCodePullNotFound;
+  String get deliveryCodePullSignInAgain;
+  String get deliveryCodePullCannotAccept;
+  String get deliveryCodePullOffline;
+  String get deliveryCodePullScanNoDigits;
+  String get deliveryCodePullAttemptRecorded;
+  String get deliveryCodePullAttemptNotRecorded;
+  String get deliveryCodePullPhotoInvalid;
+  String get deliveryCodePullPhotoUploadFailed;
+  String get deliveryCodePullPhotoLinked;
+  String get deliveryCodePullPhotoNotLinkedRecent;
+  String get deliveryCodePullPhotoNotLinked;
+  String get deliveryCodePullCustomerCode;
+  String get deliveryCodePullIntro;
+  String get deliveryCodePullConfirmCode;
+  String get deliveryCodePullScanQr;
+  String deliveryCodePullUnlockIn(int count);
+  String get deliveryCodePullCustomerRefusesTitle;
+  String get deliveryCodePullRefusalHowTo;
+  String get deliveryCodePullNotAssignedBody;
+  String get deliveryCodePullRetryAttempt;
+  String get deliveryCodePullCustomerRefused;
+  String get deliveryCodePullAttemptIsRecorded;
+  String get deliveryCodePullPhotoIsLinked;
+  String get deliveryCodePullPhotographCode;
+  String get deliveryCodePullLinkPhoto;
+  String get deliveryPullCode;
 }
 
 class _AppLocalizationsDelegate

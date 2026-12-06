@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Dump the shape of named tables so a rehearsal database can be built from it.
+
+Why this exists: a rehearsal is only worth running against the shape the target
+actually has. Rebuilding that shape from the migration chain rehearses a database
+that never had the problem - CI does exactly that, and 910's copy branch, the one
+that has to preserve prod's rows, never runs there. So the shape comes from the
+target itself: column definitions, constraints, indexes, row-level security and
+its policies, views, functions, and the rows.
+
+Read-only. Every query this runs is a catalog or table read; there is no path
+here to a write, and the transport it uses refuses one.
+
+  tool/shape_dump.py --target project:<ref> --tables products,product_selling_units \
+                     --views products_public --functions get_my_product_units --out /tmp/shape.sql
+"""
+import argparse
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def _applier():
+    spec = importlib.util.spec_from_file_location("apply_migration", HERE / "apply_migration.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+COLUMNS = """
+SELECT c.relname, a.attname,
+       format_type(a.atttypid, a.atttypmod),
+       a.attnotnull,
+       pg_get_expr(d.adbin, d.adrelid)
+  FROM pg_attribute a
+  JOIN pg_class c ON c.oid = a.attrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+ WHERE n.nspname = %s AND c.relname = ANY(%s) AND a.attnum > 0 AND NOT a.attisdropped
+ ORDER BY c.relname, a.attnum
+"""
+
+CONSTRAINTS = """
+SELECT c.relname, con.conname, pg_get_constraintdef(con.oid)
+  FROM pg_constraint con
+  JOIN pg_class c ON c.oid = con.conrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = %s AND c.relname = ANY(%s)
+ ORDER BY c.relname, con.conname
+"""
+
+INDEXES = """
+SELECT c.relname, ic.relname, pg_get_indexdef(i.indexrelid)
+  FROM pg_index i
+  JOIN pg_class c ON c.oid = i.indrelid
+  JOIN pg_class ic ON ic.oid = i.indexrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = %s AND c.relname = ANY(%s)
+   AND NOT EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid)
+ ORDER BY c.relname, ic.relname
+"""
+
+RLS = """
+SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = %s AND c.relname = ANY(%s)
+"""
+
+POLICIES = """
+SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
+  FROM pg_policies
+ WHERE schemaname = %s AND tablename = ANY(%s)
+ ORDER BY tablename, policyname
+"""
+
+VIEWS = """
+SELECT c.relname, pg_get_viewdef(c.oid, true)
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = %s AND c.relname = ANY(%s) AND c.relkind = 'v'
+ ORDER BY c.relname
+"""
+
+FUNCTIONS = """
+SELECT p.proname, pg_get_functiondef(p.oid)
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname = %s AND p.proname = ANY(%s)
+ ORDER BY p.proname
+"""
+
+
+def role_list(roles):
+    """The pg_policies roles column, which psql returns as {a,b} and the API as a
+    list. Either way the policy names roles, and dropping them would apply the
+    policy to PUBLIC."""
+    if not roles:
+        return []
+    if isinstance(roles, list):
+        return [str(role) for role in roles]
+    text = str(roles).strip()
+    if text.startswith("{") and text.endswith("}"):
+        text = text[1:-1]
+    return [part.strip().strip('"') for part in text.split(",") if part.strip()]
+
+
+def literal(value):
+    """One Python value as a SQL literal. Nothing here is a parameter."""
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, dict):
+        import json
+        return quote(json.dumps(value, sort_keys=True)) + "::jsonb"
+    if isinstance(value, list):
+        return "ARRAY[" + ", ".join(literal(item) for item in value) + "]"
+    return quote(str(value))
+
+
+def quote(text):
+    return "'" + text.replace("'", "''") + "'"
+
+
+def sql_array(names):
+    """A text[] literal. The transport takes no bind parameters, so this is the
+    only way a name reaches a query, and it is quoted here."""
+    return "ARRAY[" + ", ".join(quote(name) for name in names) + "]::text[]"
+
+
+def rows_of(transport, schema, table):
+    """Every row of one table, as dicts.
+
+    Asked for as JSON rather than as columns because both transports flatten a
+    result row to strings and render NULL as an empty string, which cannot be
+    told apart from a real empty string. JSON keeps null, true and false, and the
+    numbers as numbers, so the rehearsal database gets the same values.
+    """
+    rows = transport.read_only_rows(
+        "SELECT coalesce(json_agg(row_to_json(t)), '[]'::json) FROM "
+        "(SELECT * FROM %s.%s) t" % (quote_ident(schema), quote_ident(table)))
+    if not rows or not rows[0]:
+        return []
+    return json.loads(rows[0][0])
+
+
+def quote_ident(name):
+    return '"' + name.replace('"', '""') + '"'
+
+
+def dump(transport, schema, tables, views, functions, out):
+    lines = []
+    add = lines.append
+    add("-- Shape dump from %s, schema %s." % (transport.target, schema))
+    add("-- Generated by tool/shape_dump.py so a rehearsal can run against the")
+    add("-- target's real shape instead of the migration chain's. Review before use:")
+    add("-- this recreates tables and copies rows, and it is not a migration.")
+    add("")
+
+    columns = transport.read_only_rows(COLUMNS % (quote(schema), sql_array(tables)))
+    by_table = {}
+    for table, column, type_name, not_null, default in columns:
+        by_table.setdefault(table, []).append((column, type_name, not_null, default))
+    for table in tables:
+        if table not in by_table:
+            add("-- %s.%s: NOT FOUND on this target" % (schema, table))
+            add("")
+            continue
+        add("DROP TABLE IF EXISTS %s.%s CASCADE;" % (quote_ident(schema), quote_ident(table)))
+        add("CREATE TABLE %s.%s (" % (quote_ident(schema), quote_ident(table)))
+        parts = []
+        for column, type_name, not_null, default in by_table[table]:
+            piece = "  %s %s" % (quote_ident(column), type_name)
+            if default:
+                piece += " DEFAULT %s" % default
+            if not_null:
+                piece += " NOT NULL"
+            parts.append(piece)
+        add(",\n".join(parts))
+        add(");")
+        add("")
+
+    for table, name, definition in transport.read_only_rows(CONSTRAINTS % (quote(schema), sql_array(tables))):
+        add("ALTER TABLE %s.%s ADD CONSTRAINT %s %s;"
+            % (quote_ident(schema), quote_ident(table), quote_ident(name), definition))
+    add("")
+
+    for table, name, definition in transport.read_only_rows(INDEXES % (quote(schema), sql_array(tables))):
+        add("%s;" % definition)
+    add("")
+
+    for table, enabled, forced in transport.read_only_rows(RLS % (quote(schema), sql_array(tables))):
+        if enabled:
+            add("ALTER TABLE %s.%s ENABLE ROW LEVEL SECURITY;"
+                % (quote_ident(schema), quote_ident(table)))
+        if forced:
+            add("ALTER TABLE %s.%s FORCE ROW LEVEL SECURITY;"
+                % (quote_ident(schema), quote_ident(table)))
+    add("")
+
+    for table, name, permissive, roles, command, using, check in \
+            transport.read_only_rows(POLICIES % (quote(schema), sql_array(tables))):
+        statement = "CREATE POLICY %s ON %s.%s AS %s FOR %s" % (
+            quote_ident(name), quote_ident(schema), quote_ident(table),
+            "PERMISSIVE" if permissive == "PERMISSIVE" else "RESTRICTIVE", command)
+        for role in role_list(roles):
+            statement += " TO %s" % quote_ident(role)
+        if using:
+            statement += " USING (%s)" % using
+        if check:
+            statement += " WITH CHECK (%s)" % check
+        add(statement + ";")
+    add("")
+
+    for name, definition in transport.read_only_rows(VIEWS % (quote(schema), sql_array(views))):
+        add("DROP VIEW IF EXISTS %s.%s CASCADE;" % (quote_ident(schema), quote_ident(name)))
+        add("CREATE VIEW %s.%s AS\n%s;" % (quote_ident(schema), quote_ident(name),
+                                           definition.strip()))
+        add("")
+
+    for name, definition in transport.read_only_rows(FUNCTIONS % (quote(schema), sql_array(functions))):
+        add(definition.strip().rstrip(";") + ";")
+        add("")
+
+    for table in tables:
+        if table not in by_table:
+            continue
+        names = [column for column, _, _, _ in by_table[table]]
+        count = 0
+        for row in rows_of(transport, schema, table):
+            values = ", ".join(literal(row.get(name)) for name in names)
+            add("INSERT INTO %s.%s (%s) VALUES (%s);"
+                % (quote_ident(schema), quote_ident(table),
+                   ", ".join(quote_ident(name) for name in names), values))
+            count += 1
+        add("-- %s.%s: %d row(s)" % (schema, table, count))
+        add("")
+
+    text = "\n".join(lines) + "\n"
+    if out:
+        Path(out).write_text(text, encoding="utf-8")
+        print("wrote %s (%d bytes, %d statement(s))" % (out, len(text), text.count(";")))
+    else:
+        print(text)
+    return 0
+
+
+def main(argv):
+    applier = _applier()
+    parser = argparse.ArgumentParser(
+        description="Dump the shape and rows of named tables, read-only, for a rehearsal.")
+    parser.add_argument("--target", required=True,
+                        help="postgresql://user@host:5432/db or project:<ref>")
+    parser.add_argument("--schema", default="public")
+    parser.add_argument("--tables", default="", help="comma-separated")
+    parser.add_argument("--views", default="", help="comma-separated")
+    parser.add_argument("--functions", default="", help="comma-separated")
+    parser.add_argument("--out", help="write here instead of stdout")
+    args = parser.parse_args(argv)
+
+    def names(text):
+        return [part.strip() for part in text.split(",") if part.strip()]
+
+    try:
+        transport = applier.transport_for(args.target)
+        applier.prove_target(transport)
+        return dump(transport, args.schema, names(args.tables), names(args.views),
+                    names(args.functions), args.out)
+    except applier.Refused as exc:
+        print("refused: %s" % exc, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

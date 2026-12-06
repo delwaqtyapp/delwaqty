@@ -27,6 +27,8 @@
 -- does not recognise: restoring the wrong line is how a rollback quietly changes
 -- the money path.
 
+BEGIN;
+
 -- ── Refuse before touching anything if 902 is still on top ────────────────
 DO $pre$
 DECLARE
@@ -35,6 +37,10 @@ BEGIN
   v_post := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
   IF position('merchant_level' in v_post) > 0 THEN
     RAISE EXCEPTION '901 rollback: 902 is still installed (the posting body returns merchant_level). Run supabase/rollback/902_resolution_level_rollback.sql first. Nothing has been changed by this attempt.';
+  END IF;
+  IF position('resolution_level = v_mres' in
+       pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '901 rollback: 902 is still installed (the direct-payment post records a level). Run supabase/rollback/902_resolution_level_rollback.sql first. Nothing has been changed by this attempt.';
   END IF;
 END $pre$;
 
@@ -112,8 +118,15 @@ DECLARE
   v_r_de constant text := $q$        v_rate := public.get_commission_rate('merchant', v_merchant_type, v_merchant_uid);$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position(v_a_os in v_def) = 0 THEN
+  IF position(v_a_os in v_def) = 0 AND position(v_r_os in v_def) > 0 THEN
     RAISE NOTICE '901 rollback: the order settlement already passes the owner id';
+  ELSIF position(v_a_os in v_def) = 0 THEN
+    -- Neither the call 901 installs nor the call 590 installed is in the body.
+    -- Skipping here would announce success and leave the settlement on whichever
+    -- reader the reformatted body happens to use, which after the resolver swap
+    -- may be the commission_rates-only one: a merchant with a 0% account rule
+    -- would be charged the platform rate. Refuse and name the writer.
+    RAISE EXCEPTION '901 rollback: _record_order_settlement carries neither the 901 shop-row call nor the 590 owner-id call, so this rollback cannot prove which reader it uses. Refusing to leave the settlement on an unknown reader.';
   ELSE
     v_n := (length(v_def) - length(replace(v_def, v_a_os, ''))) / length(v_a_os);
     IF v_n <> 1 THEN
@@ -123,8 +136,10 @@ BEGIN
   END IF;
 
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
-  IF position(v_a_de in v_def) = 0 THEN
+  IF position(v_a_de in v_def) = 0 AND position(v_r_de in v_def) > 0 THEN
     RAISE NOTICE '901 rollback: the delivery earnings already pass the owner id';
+  ELSIF position(v_a_de in v_def) = 0 THEN
+    RAISE EXCEPTION '901 rollback: _record_delivery_earnings carries neither the 901 shop-row call nor the 590 owner-id call, so this rollback cannot prove which reader it uses. Refusing to leave the delivery earnings on an unknown reader.';
   ELSE
     v_n := (length(v_def) - length(replace(v_def, v_a_de, ''))) / length(v_a_de);
     IF v_n <> 1 THEN
@@ -396,6 +411,13 @@ BEGIN
   IF position('_commission_rate_resolution' in v_settle) > 0 OR position('_commission_rate_resolution' in v_earn) > 0 THEN
     v_bad := array_append(v_bad, 'a delivery-time writer still calls a function this rollback dropped');
   END IF;
+  -- each delivery writer reads commission_rules again, proved on the body
+  IF position('public.get_commission_rate(''merchant'', v_merchant_type, v_merchant_uid)' in v_settle) = 0 THEN
+    v_bad := array_append(v_bad, '_record_order_settlement does not read the owner-id commission rate after the rollback');
+  END IF;
+  IF position('public.get_commission_rate(''merchant'', v_merchant_type, v_merchant_uid)' in v_earn) = 0 THEN
+    v_bad := array_append(v_bad, '_record_delivery_earnings does not read the owner-id commission rate after the rollback');
+  END IF;
   -- the backfill asks a reader that still exists, when the backfill exists
   IF to_regprocedure('public.admin_backfill_missing_commissions(uuid[])') IS NOT NULL THEN
     IF position('_commission_rate_resolution' in
@@ -411,3 +433,5 @@ BEGIN
     RAISE EXCEPTION '901 rollback postcheck: %', array_to_string(v_bad, '; ');
   END IF;
 END $check$;
+
+COMMIT;

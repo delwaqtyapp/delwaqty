@@ -23,6 +23,8 @@
 -- re-apply of 902 picks it up as it is. The report function is dropped because
 -- it is 902's own and nothing else reads it.
 
+BEGIN;
+
 -- ── Refuse before touching anything if 901 is already gone ────────────────
 DO $pre$
 BEGIN
@@ -75,8 +77,13 @@ DECLARE
   v_r_post constant text := $q$    v_post := public._749_post_remittance_commissions(ob.driver_id, ob.merchant_id, ob.order_id, ob.amount);
     -- 902: the level that answered for the merchant's rate comes back from the
     -- posting call itself, so the column describes the money that was posted.
+    -- COALESCE, because the debit may already carry the level the path that
+    -- created it recorded: a direct order is charged at delivery or at payment
+    -- confirmation by _direct_commission_post, and the settlement then prices
+    -- nothing. Overwriting there would replace the level that priced the money
+    -- with one from a call that took nothing.
     UPDATE public.driver_obligations
-       SET resolution_level = v_post->>'merchant_level'
+       SET resolution_level = COALESCE(v_post->>'merchant_level', resolution_level)
      WHERE id = p_obligation_id
        AND v_post ? 'merchant_level';$q$;
   v_a_post constant text := $q$    PERFORM public._749_post_remittance_commissions(ob.driver_id, ob.merchant_id, ob.order_id, ob.amount);$q$;
@@ -95,6 +102,48 @@ BEGIN
   EXECUTE replace(replace(v_def, v_r_post, v_a_post), v_r_decl, v_a_decl);
 END $writer$;
 
+-- ── The direct-payment post: back to the refusing call, recording no level ─
+DO $direct$
+DECLARE
+  v_def text;
+  v_r_decl constant text := $q$  v_merchant_owner uuid; v_driver_uid uuid;
+  v_mres jsonb;   -- 902: the resolution the merchant rate came from$q$;
+  v_a_decl constant text := $q$  v_merchant_owner uuid; v_driver_uid uuid;$q$;
+  v_r_rate constant text := $q$  -- 902: the level comes from the resolution that prices the debit, so this
+  -- path records the provenance of the money it charges.
+  v_mres := public._commission_rate_resolution('merchant', o.merchant_id, public._merchant_region(o.merchant_id));
+  IF (v_mres->>'rate') IS NULL THEN
+    RAISE EXCEPTION '749: no platform commission rate for % (seed missing)', 'merchant';
+  END IF;
+  v_m_rate := (v_mres->>'rate')::numeric;$q$;
+  v_a_rate constant text := $q$  v_m_rate := public._require_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
+  v_r_post constant text := $q$  -- 902: the debit and its level are written by the same call. A replay returns
+  -- NULL here and records nothing, leaving the level the original charge wrote.
+  IF public._mwallet_post(o.merchant_id, 'commission', -v_m, p_order_id, 'order delivered', NULL) IS NOT NULL THEN
+    UPDATE public.driver_obligations
+       SET resolution_level = v_mres->>'level'
+     WHERE order_id = p_order_id AND kind = 'goods'
+       AND resolution_level IS NULL;
+  END IF;$q$;
+  v_a_post constant text := $q$  PERFORM public._mwallet_post(o.merchant_id, 'commission', -v_m, p_order_id, 'order delivered', NULL);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
+  IF position('resolution_level = v_mres->>''level''' in v_def) = 0 THEN
+    RAISE NOTICE '902 rollback: the direct post records no level';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_r_decl, ''))) / length(v_r_decl) <> 1 THEN
+    RAISE EXCEPTION '902 rollback: the 902 direct DECLARE anchor not found exactly once (body drifted). Nothing has been changed by this attempt.';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_r_rate, ''))) / length(v_r_rate) <> 1 THEN
+    RAISE EXCEPTION '902 rollback: the 902 direct rate block not found exactly once (body drifted). Nothing has been changed by this attempt.';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_r_post, ''))) / length(v_r_post) <> 1 THEN
+    RAISE EXCEPTION '902 rollback: the 902 direct wallet block not found exactly once (body drifted). Nothing has been changed by this attempt.';
+  END IF;
+  EXECUTE replace(replace(replace(v_def, v_r_rate, v_a_rate), v_r_post, v_a_post), v_r_decl, v_a_decl);
+END $direct$;
+
 -- ── The report 902 added ─────────────────────────────────────────────────
 DROP FUNCTION IF EXISTS public._settlements_without_a_configured_rule();
 
@@ -104,6 +153,7 @@ DECLARE
   v_bad text[] := ARRAY[]::text[];
   v_post text;
   v_settle text;
+  v_direct text;
 BEGIN
   v_post := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
   v_settle := pg_get_functiondef('public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric)'::regprocedure);
@@ -119,6 +169,16 @@ BEGIN
   IF position('resolution_level' in v_settle) > 0 THEN
     v_bad := array_append(v_bad, 'the settlement still writes a level');
   END IF;
+  v_direct := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
+  IF position('resolution_level' in v_direct) > 0 THEN
+    v_bad := array_append(v_bad, 'the direct post still records a level');
+  END IF;
+  IF position('_commission_rate_resolution' in v_direct) > 0 THEN
+    v_bad := array_append(v_bad, 'the direct post still resolves for a level');
+  END IF;
+  IF position('_require_commission_rate' in v_direct) = 0 THEN
+    v_bad := array_append(v_bad, 'the direct post no longer refuses a missing merchant rate');
+  END IF;
   IF to_regprocedure('public._settlements_without_a_configured_rule()') IS NOT NULL THEN
     v_bad := array_append(v_bad, 'the reconciliation report still exists');
   END IF;
@@ -132,3 +192,5 @@ BEGIN
     RAISE EXCEPTION '902 rollback postcheck: %', array_to_string(v_bad, '; ');
   END IF;
 END $check$;
+
+COMMIT;

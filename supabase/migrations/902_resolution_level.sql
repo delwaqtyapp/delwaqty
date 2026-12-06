@@ -99,8 +99,13 @@ DECLARE
   v_r_post constant text := $q$    v_post := public._749_post_remittance_commissions(ob.driver_id, ob.merchant_id, ob.order_id, ob.amount);
     -- 902: the level that answered for the merchant's rate comes back from the
     -- posting call itself, so the column describes the money that was posted.
+    -- COALESCE, because the debit may already carry the level the path that
+    -- created it recorded: a direct order is charged at delivery or at payment
+    -- confirmation by _direct_commission_post, and the settlement then prices
+    -- nothing. Overwriting there would replace the level that priced the money
+    -- with one from a call that took nothing.
     UPDATE public.driver_obligations
-       SET resolution_level = v_post->>'merchant_level'
+       SET resolution_level = COALESCE(v_post->>'merchant_level', resolution_level)
      WHERE id = p_obligation_id
        AND v_post ? 'merchant_level';$q$;
 BEGIN
@@ -122,11 +127,77 @@ BEGIN
   EXECUTE replace(replace(v_def, v_a_decl, v_r_decl), v_a_post, v_r_post);
 END $writer$;
 
+-- The direct-payment path is the other place a merchant commission debit is
+-- created: a direct order is charged at delivery and at payment confirmation by
+-- _direct_commission_post, which posts the wallet debit itself. The poster then
+-- finds that debit already there, _mwallet_post returns NULL on conflict, and the
+-- settlement correctly records no level for a call that took nothing - so if this
+-- path does not record one, the obligation is settled with no provenance and no
+-- other call can supply it.
+--
+-- It resolves the same inputs the poster's merchant leg resolves (the shop row
+-- and its region), so the level it records is the level that priced the debit.
+-- The record is conditional on the debit being created by this call: a replay
+-- returns NULL from _mwallet_post and records nothing, and the obligation keeps
+-- the level the original charge wrote.
+DO $direct$
+DECLARE
+  v_def text;
+  v_n_req int;
+  v_n_res int;
+  v_a_decl constant text := $q$  v_merchant_owner uuid; v_driver_uid uuid;$q$;
+  v_r_decl constant text := $q$  v_merchant_owner uuid; v_driver_uid uuid;
+  v_mres jsonb;   -- 902: the resolution the merchant rate came from$q$;
+  v_a_req constant text := $q$  v_m_rate := public._require_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
+  v_a_res constant text := $q$  v_m_rate := public._resolve_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
+  v_r_rate constant text := $q$  -- 902: the level comes from the resolution that prices the debit, so this
+  -- path records the provenance of the money it charges.
+  v_mres := public._commission_rate_resolution('merchant', o.merchant_id, public._merchant_region(o.merchant_id));
+  IF (v_mres->>'rate') IS NULL THEN
+    RAISE EXCEPTION '749: no platform commission rate for % (seed missing)', 'merchant';
+  END IF;
+  v_m_rate := (v_mres->>'rate')::numeric;$q$;
+  v_a_post constant text := $q$  PERFORM public._mwallet_post(o.merchant_id, 'commission', -v_m, p_order_id, 'order delivered', NULL);$q$;
+  v_r_post constant text := $q$  -- 902: the debit and its level are written by the same call. A replay returns
+  -- NULL here and records nothing, leaving the level the original charge wrote.
+  IF public._mwallet_post(o.merchant_id, 'commission', -v_m, p_order_id, 'order delivered', NULL) IS NOT NULL THEN
+    UPDATE public.driver_obligations
+       SET resolution_level = v_mres->>'level'
+     WHERE order_id = p_order_id AND kind = 'goods'
+       AND resolution_level IS NULL;
+  END IF;$q$;
+BEGIN
+  IF to_regprocedure('public._commission_rate_resolution(text,uuid,uuid,uuid,text)') IS NULL THEN
+    RAISE NOTICE '902: no resolver on this environment; the direct post records no level';
+    RETURN;
+  END IF;
+  v_def := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
+  IF position('resolution_level = v_mres->>''level''' in v_def) > 0 THEN
+    RAISE NOTICE '902: the direct post already records the level it charged at';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a_decl, ''))) / length(v_a_decl) <> 1 THEN
+    RAISE EXCEPTION '902: direct post DECLARE anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a_post, ''))) / length(v_a_post) <> 1 THEN
+    RAISE EXCEPTION '902: direct post wallet anchor not found exactly once';
+  END IF;
+  v_n_req := (length(v_def) - length(replace(v_def, v_a_req, ''))) / length(v_a_req);
+  v_n_res := (length(v_def) - length(replace(v_def, v_a_res, ''))) / length(v_a_res);
+  IF v_n_req + v_n_res <> 1 THEN
+    RAISE EXCEPTION '902: the direct post rate line is neither the refusing form 901 installs (% found) nor the resolved form 749 leaves (% found)', v_n_req, v_n_res;
+  END IF;
+  EXECUTE replace(replace(replace(v_def, v_a_decl, v_r_decl),
+                          CASE WHEN v_n_req = 1 THEN v_a_req ELSE v_a_res END,
+                          v_r_rate), v_a_post, v_r_post);
+END $direct$;
+
 DO $check902$
 DECLARE
   v_bad text[] := ARRAY[]::text[];
   v_post text;
   v_settle text;
+  v_direct text;
   v_req text;
   v_msg_req text;
 BEGIN
@@ -155,8 +226,18 @@ BEGIN
     IF position('CASE WHEN v_mw IS NOT NULL THEN v_mres->>''level'' END' in v_post) = 0 THEN
       v_bad := array_append(v_bad, 'the posting function reports a level even when it priced nothing');
     END IF;
-    IF position('resolution_level = v_post->>''merchant_level''' in v_settle) = 0 THEN
-      v_bad := array_append(v_bad, 'the settlement does not record the level the posting call used');
+    IF position('resolution_level = COALESCE(v_post->>''merchant_level'', resolution_level)' in v_settle) = 0 THEN
+      v_bad := array_append(v_bad, 'the settlement does not record the level the posting call used, or would overwrite the level the charge recorded');
+    END IF;
+    -- the direct-payment path creates the merchant debit for a direct order, so
+    -- it is the path that knows the level: if it does not record one, the
+    -- obligation is settled with no provenance and no other call can supply it.
+    v_direct := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
+    IF position('_commission_rate_resolution' in v_direct) = 0 THEN
+      v_bad := array_append(v_bad, 'the direct-payment post resolves no level');
+    END IF;
+    IF position('resolution_level = v_mres->>''level''' in v_direct) = 0 THEN
+      v_bad := array_append(v_bad, 'the direct-payment post does not record the level it charged at');
     END IF;
     -- the level must not be re-resolved inside the settlement: that is the
     -- second answer this column exists to avoid

@@ -13,7 +13,7 @@ DECLARE
   m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid(); dr uuid := gen_random_uuid();
   o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid(); o3 uuid := gen_random_uuid();
   ob_old uuid := gen_random_uuid(); ob_a uuid := gen_random_uuid(); ob_b uuid := gen_random_uuid();
-  n integer; lvl text; amt numeric; rr numeric; st text;
+  n integer; lvl text; amt numeric; rr numeric; st text; v_src text;
 BEGIN
   -- whatever the database already holds: our fixtures decide their own rules
   UPDATE public.commission_rules SET is_active = false
@@ -105,5 +105,24 @@ BEGIN
   UPDATE public.commission_rules SET is_active = true WHERE description = '902 fixture inactive';
   SELECT count(*) INTO n FROM public._settlements_without_a_configured_rule() q WHERE q.obligation_id = ob_b;
   ASSERT n = 0, '902: the reconciliation query reported a settlement whose rule is usable';
+
+  -- ── The path that creates the debit records the level ───────────────────
+  -- A direct order's merchant commission is charged by _direct_commission_post,
+  -- not by the poster, so the settlement prices nothing and has no level of its
+  -- own to record. If that path records none, the obligation is settled with no
+  -- provenance and no other call can supply it (review on #760). Asserted on the
+  -- bodies because the alternative - a direct-order fixture driven through the
+  -- trigger - needs a payment row and a delivery transition to say the same
+  -- thing; the migration's own postcheck asserts it again at apply time.
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public._direct_commission_post(uuid)'::regprocedure;
+  ASSERT position('_commission_rate_resolution' in v_src) > 0,
+    '902: the direct-payment post resolves no level';
+  ASSERT position('resolution_level = v_mres->>''level''' in v_src) > 0,
+    '902: the direct-payment post does not record the level it charged at';
+  ASSERT position('IF public._mwallet_post(o.merchant_id, ''commission'', -v_m, p_order_id, ''order delivered'', NULL) IS NOT NULL THEN' in v_src) > 0,
+    '902: the direct-payment post records a level even when the debit already existed';
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric)'::regprocedure;
+  ASSERT position('COALESCE(v_post->>''merchant_level'', resolution_level)' in v_src) > 0,
+    '902: the settlement would overwrite a level the charge already recorded';
 END $$;
 ROLLBACK;

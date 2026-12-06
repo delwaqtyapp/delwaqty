@@ -68,6 +68,13 @@ BEGIN
   v_j := public.approve_topup_request(v_id);
   ASSERT (v_j->>'ok')::boolean IS FALSE, '911 T3: approval with no proof and no reference succeeded';
   ASSERT v_j->>'code' = 'NO_PROOF_NO_REFERENCE', format('911 T3: code is %s', v_j->>'code');
+
+  -- Read the state outside the authenticated role. wallets carries only
+  -- "Users can view own wallet" (auth.uid() = user_id), so a read made as the
+  -- owner returns no row and a NULL balance, which is indistinguishable from a
+  -- balance that never moved. The approval above ran as the owner; the reading
+  -- below runs as the test's own role, where RLS does not hide the row.
+  EXECUTE 'RESET ROLE';
   ASSERT (SELECT status FROM public.topup_requests WHERE id = v_id) = 'pending',
     '911 T3: status moved on a refusal';
   ASSERT NOT EXISTS (SELECT 1 FROM public.regional_collections WHERE topup_request_id = v_id),
@@ -88,9 +95,13 @@ BEGIN
   EXECUTE 'SET LOCAL ROLE authenticated';
   v_j := public.approve_topup_request(v_id2);
   ASSERT (v_j->>'ok')::boolean IS TRUE, format('911 T4: approval refused: %s', v_j);
-  SELECT balance INTO v_bal FROM public.wallets WHERE user_id = v_cust;
-  ASSERT v_bal = 75, format('911 T4: balance is %s, expected 75', v_bal);
   EXECUTE 'RESET ROLE';
+  -- Same read outside the authenticated role as T3: as the owner, the customer's
+  -- wallet row is invisible and the balance reads NULL rather than 75.
+  SELECT balance INTO v_bal FROM public.wallets WHERE user_id = v_cust;
+  ASSERT v_bal IS NOT NULL,
+    '911 T4: no wallet row for the customer after an approval that returned ok';
+  ASSERT v_bal = 75, format('911 T4: balance is %s, expected 75', v_bal);
 
   -- ── T5 a pending cash row that predates the CHECK is still unapprovable ──
   -- The constraint is dropped only to build the row a pre-911 database could
@@ -111,9 +122,9 @@ BEGIN
   v_j := public.approve_topup_request(v_id3);
   ASSERT (v_j->>'ok')::boolean IS FALSE, '911 T5: a legacy cash row was approved';
   ASSERT v_j->>'code' = 'METHOD_NOT_A_TOPUP', format('911 T5: code is %s', v_j->>'code');
+  EXECUTE 'RESET ROLE';
   ASSERT (SELECT status FROM public.topup_requests WHERE id = v_id3) = 'pending',
     '911 T5: status moved on a refused approval';
-  EXECUTE 'RESET ROLE';
 
   -- ── T6 the CHECK refuses a pending cash row from any writer ──────────────
   BEGIN

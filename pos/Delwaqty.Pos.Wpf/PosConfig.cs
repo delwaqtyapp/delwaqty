@@ -28,5 +28,10 @@ namespace Delwaqty.Pos.Wpf
 
         /// <summary>How often the background sync flushes the outbox and pulls.</summary>
         public const int SyncIntervalSeconds = 60;
+        /// <summary>857: the catalog/customer poll. Shorter than the sync tick on
+        /// purpose - the pull is cheap now that it only asks for changes, and a price
+        /// edited on another device should reach the till in seconds, while the push
+        /// and the license refresh stay on the 60-second tick.</summary>
+        public const int PullIntervalSeconds = 15;
     }
 }

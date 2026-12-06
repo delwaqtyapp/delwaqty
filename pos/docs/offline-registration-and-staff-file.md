@@ -80,6 +80,14 @@ still asks the server.
   thing that should cover both, in one mechanism rather than two that can disagree; until it
   does, this is a residual risk of the same size as the verifier's, and it is written here so
   the two are read together.
+- **Offline permissions are advisory, and that is a fact rather than a choice.** The roster is
+  plain JSON that any same-user process can rewrite, so **nothing on the device can enforce
+  what a staff member may do**. The server enforces it when the outbox syncs, and not before.
+  What the offline feature therefore promises is not that the work was authorised at the moment
+  it happened, but that it was recorded and will be judged later. That is an acceptable promise
+  for a village shop whose till sits behind a counter, and it is not acceptable if anyone
+  believes the till is enforcing - the difference between those two readings is the whole
+  reason this paragraph exists.
 - **An old verifier set can be put back (residual risk).** The MAC says where a set came from,
   not that it is current. A process that saves a valid set before an employee's password reset
   can restore it afterwards and the old password signs in offline again, and a local counter

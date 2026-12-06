@@ -1176,15 +1176,17 @@ namespace Delwaqty.Pos.Wpf
                 var cursor = _localDb.PullCursor.Read(_state.MerchantId);
                 var ledgerAfter = _ledgerFromStart ? (long?)null : cursor.LedgerAfter;
                 var productsSince = _productsFromStart ? null : cursor.ProductsSince;
-                // The moment the request goes out: the server's answer describes the
-                // shop as of this moment or later, never earlier.
-                var requestedAt = DateTimeOffset.UtcNow;
+                // This till's order value at the moment the request goes out: the server's
+                // answer describes the shop as of this moment or later, never earlier. A
+                // durable counter, not the clock: a backward step must not make this pull
+                // look newer than a refusal recorded after it.
+                var requestedSeq = _localDb.Outbox.NextSyncSeq();
                 var pull = await _sync.Pull(_state.MerchantId, productsSince, cursor.CustomersSince, ledgerAfter);
                 // A full pull only when this request carried no product cursor. With a
                 // cursor the product list is a change set, so absence from it removes
                 // nothing; a deletion arrives as a tombstone instead (857).
                 var summary = PullApplier.Apply(pull, _products, _productsFromStart || cursor.IsEmpty);
-                summary.RequestedAt = requestedAt;
+                summary.RequestedSeq = requestedSeq;
                 // The cursor moves ONLY on ok:true. A pull that failed, or that came back
                 // without an ok, leaves the old cursor in place, so the next poll asks for
                 // the same window again instead of skipping what it never applied.
@@ -1216,12 +1218,12 @@ namespace Delwaqty.Pos.Wpf
         /// A store that cannot be read refuses the adoption rather than allowing it: a
         /// shift wrongly reopened costs money, a shift not adopted costs one tap.
         /// </summary>
-        private bool ShouldAdoptServerShift(string serverOpenShiftId, DateTimeOffset pullRequestedAt)
+        private bool ShouldAdoptServerShift(string serverOpenShiftId, long pullRequestedSeq)
         {
             try
             {
                 return ShiftAdoption.ShouldAdopt(serverOpenShiftId, _currentShiftId,
-                    _localDb.Outbox, pullRequestedAt);
+                    _localDb.Outbox, pullRequestedSeq);
             }
             catch (Exception)
             {
@@ -1244,7 +1246,7 @@ namespace Delwaqty.Pos.Wpf
                 SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
             _customers = summary.CustomerList;
             CustomersGrid.ItemsSource = _customers;
-            if (ShouldAdoptServerShift(summary.OpenShiftId, summary.RequestedAt))
+            if (ShouldAdoptServerShift(summary.OpenShiftId, summary.RequestedSeq))
             {
                 // A shift opened on another device, or one this till closed and the server
                 // refused to close: adopt it locally.

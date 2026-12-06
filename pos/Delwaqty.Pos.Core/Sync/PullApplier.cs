@@ -37,12 +37,13 @@ namespace Delwaqty.Pos.Core.Sync
             /// </summary>
             public decimal? OpenShiftFloat;
             /// <summary>
-            /// When this pull was REQUESTED. A pull response is a snapshot, and a close
-            /// this till queued can be refused by the server after the request was made
-            /// and before the response is applied: the snapshot's word about the shift is
-            /// then older than the refusal, and adoption has to know which is newer.
+            /// This till's order value when the pull was REQUESTED (OutboxStore.NextSyncSeq).
+            /// A pull response is a snapshot, and a close this till queued can be refused by
+            /// the server after the request was made and before the response is applied: the
+            /// snapshot's word about the shift is then older than the refusal, and adoption
+            /// has to know which is newer. A counter, not the clock: the clock steps back.
             /// </summary>
-            public DateTimeOffset RequestedAt;
+            public long RequestedSeq;
             public string ServerTime;
             /// <summary>"id name" of each cached product a full pull removed (858).</summary>
             public readonly List<string> Removed = new List<string>();

@@ -28,6 +28,17 @@ namespace Delwaqty.Pos.Core.Sync
         /// </summary>
         public const string ShiftNotOpen = "SHIFT_NOT_OPEN";
 
+        /// <summary>The server refused, and it will refuse the same way on every retry.</summary>
+        public const string KindRefused = "refused";
+
+        /// <summary>
+        /// The server answered for good, but the answer cannot say whether the write landed.
+        /// A close answered SHIFT_NOT_OPEN is exactly what a close the server already applied
+        /// looks like once its reply is lost, so it is not a refusal and is not recorded as
+        /// one.
+        /// </summary>
+        public const string KindUnconfirmed = "unconfirmed";
+
         public static bool IsTerminal(string opType, string reason)
         {
             if (string.IsNullOrEmpty(reason)) return false;

@@ -88,6 +88,28 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Rejected_Close_Does_Not_Veto_Adopting_The_Shift_The_Server_Still_Reports_Open()
+        {
+            // The server refused this close for good ("SHIFT_NOT_OPEN" on every retry):
+            // the close never happened, so the server's word about that shift wins and
+            // the till takes it back. Vetoing here would leave the cashier holding a
+            // shift the till cannot close and cannot replace.
+            var path = NewDbPath();
+            try
+            {
+                using (var store = new OutboxStore(path))
+                {
+                    var serverShift = Guid.NewGuid().ToString();
+                    var op = OutboxPayloads.DailyClose(serverShift, 100m);
+                    store.Enqueue(op);
+                    store.MarkRejected(op.OpId, "SHIFT_NOT_OPEN", DateTimeOffset.UtcNow);
+                    Assert.True(ShiftAdoption.ShouldAdopt(serverShift, null, store));
+                }
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
         public void An_Acknowledged_Close_Still_Blocks_Adopting_That_Shift()
         {
             // The bug CodeRabbit found: once the close reached the server it left the

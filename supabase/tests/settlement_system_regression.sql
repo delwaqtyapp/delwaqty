@@ -95,13 +95,26 @@ BEGIN
   PERFORM set_config('role','none',true);
   IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'completion failed: %', a; END IF;
 
+  -- 708, before the stamp: the order is delivered and cash, and nothing is
+  -- settled yet. This is the half that can fail - if settlement still ran at
+  -- delivery time these rows would already be here.
+  PERFORM 1 FROM public.driver_obligations WHERE order_id=o AND kind='goods';
+  IF FOUND THEN RAISE EXCEPTION '708: goods obligation exists before the collection stamp'; END IF;
+  PERFORM 1 FROM public.driver_earnings WHERE order_id=o;
+  IF FOUND THEN RAISE EXCEPTION '708: earnings exist before the collection stamp'; END IF;
+
   -- 708: a cash order's settlement rows are recorded when the captain confirms
-  -- he has the cash, not at delivery. Collect before asserting on them.
+  -- he has the cash, not at delivery. Collect before asserting on them, and
+  -- assert the collection itself landed - the COLLECTED code, the paid status
+  -- and the stamp - not merely ok.
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
   a := public.confirm_cash_collection('order', o);
   PERFORM set_config('role','none',true);
-  IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'cash collection failed: %', a; END IF;
+  IF a->>'ok' <> 'true' OR a->>'code' <> 'COLLECTED' THEN
+    RAISE EXCEPTION 'cash collection failed: %', a; END IF;
+  PERFORM 1 FROM public.orders WHERE id=o AND payment_status='paid' AND cash_collected_at IS NOT NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION '708: the collection did not stamp the order paid'; END IF;
 
   -- Goods obligation: subtotal 100 (§4b), owed to the merchant (§4n), due at
   -- collection + 2h — 749 §4a replaced the old settings-driven window with the
@@ -188,21 +201,37 @@ BEGIN
   END;
 
   -- ============ 3. Escalation + suspension sweeps =======================
-  -- v_ob is 1h overdue; escalation window is 24h -> not yet escalated.
+  -- 830: the goods obligation this flow produced is owed to the MERCHANT, and a
+  -- captain is never warned, complained about, suspended or kept suspended for
+  -- cash the shop owes him. So it stays out of the sweep even at 25h overdue.
   PERFORM public._settlement_escalation_sweep();
   PERFORM 1 FROM public.complaints WHERE category='settlement_overdue' AND order_id=o;
   IF FOUND THEN RAISE EXCEPTION 'escalation fired before its window'; END IF;
 
   UPDATE public.driver_obligations SET due_at = now() - interval '25 hours' WHERE id=v_ob;
   PERFORM public._settlement_escalation_sweep();
-  PERFORM 1 FROM public.complaints WHERE category='settlement_overdue' AND order_id=o AND priority='high';
-  IF NOT FOUND THEN RAISE EXCEPTION 'no escalation complaint'; END IF;
+  PERFORM 1 FROM public.complaints WHERE category='settlement_overdue' AND order_id=o;
+  IF FOUND THEN RAISE EXCEPTION '830: a merchant-owed obligation escalated against the captain'; END IF;
   PERFORM 1 FROM public.driver_obligations WHERE id=v_ob AND escalated_at IS NOT NULL;
+  IF FOUND THEN RAISE EXCEPTION '830: a merchant-owed obligation was stamped escalated'; END IF;
+
+  -- The same window on a PLATFORM-owed obligation still escalates, once. This is
+  -- the arm that proves the sweep still fires; without it the assertions above
+  -- would pass just as well with the sweep switched off.
+  INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,due_at)
+    VALUES (d1,'goods',1,'platform',now() - interval '25 hours');
+  PERFORM public._settlement_escalation_sweep();
+  PERFORM 1 FROM public.complaints WHERE category='settlement_overdue' AND priority='high';
+  IF NOT FOUND THEN RAISE EXCEPTION 'no escalation complaint for a platform-owed obligation'; END IF;
+  PERFORM 1 FROM public.driver_obligations
+   WHERE driver_id=d1 AND kind='goods' AND owed_to='platform' AND escalated_at IS NOT NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'escalated_at not stamped'; END IF;
   -- Second sweep: no duplicate.
   PERFORM public._settlement_escalation_sweep();
-  SELECT count(*) INTO v_count FROM public.complaints WHERE category='settlement_overdue' AND order_id=o;
+  SELECT count(*) INTO v_count FROM public.complaints WHERE category='settlement_overdue';
   IF v_count <> 1 THEN RAISE EXCEPTION 'duplicate escalation complaints: %', v_count; END IF;
+  DELETE FROM public.driver_obligations
+   WHERE driver_id=d1 AND kind='goods' AND owed_to='platform' AND amount=1;
 
   -- Suspension review: outstanding above the 5000 setting.
   INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,due_at)
@@ -424,13 +453,17 @@ BEGIN
     PERFORM set_config('role','none',true);
     IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'model B completion failed: %', a; END IF;
 
-    -- 708: the same gate in model B - the obligation exists only after the
-    -- captain confirms collection.
+    -- 708: the same gate in model B, checked on both sides of the stamp.
+    PERFORM 1 FROM public.driver_obligations WHERE order_id=o4 AND kind='goods';
+    IF FOUND THEN RAISE EXCEPTION '708 model B: goods obligation exists before the collection stamp'; END IF;
     PERFORM set_config('request.jwt.claim.sub', u3::text, true);
     PERFORM set_config('role','authenticated',true);
     a := public.confirm_cash_collection('order', o4);
     PERFORM set_config('role','none',true);
-    IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'model B cash collection failed: %', a; END IF;
+    IF a->>'ok' <> 'true' OR a->>'code' <> 'COLLECTED' THEN
+      RAISE EXCEPTION 'model B cash collection failed: %', a; END IF;
+    PERFORM 1 FROM public.orders WHERE id=o4 AND payment_status='paid' AND cash_collected_at IS NOT NULL;
+    IF NOT FOUND THEN RAISE EXCEPTION '708 model B: the collection did not stamp the order paid'; END IF;
 
     -- Goods owed to the MERCHANT now; no ledger credit in model B.
     SELECT id INTO v_obm FROM public.driver_obligations

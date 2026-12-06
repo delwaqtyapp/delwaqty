@@ -23,6 +23,14 @@ BEGIN
     ON CONFLICT(id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (adm,u4,true);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (adm,v_root,'descendants');
+  -- 610 M2: admin_review_payout resolves the merchant's region through
+  -- _member_region_id, which reads user_region_preferences and nothing else.
+  -- With no row there for a merchant owner the approve path answers
+  -- REGION_UNKNOWN (or REGION_FORBIDDEN) and never reaches the happy path this
+  -- file exists to prove, so the fixture gives the three merchant owners a
+  -- region inside the country admin's scope.
+  INSERT INTO public.user_region_preferences(user_id,region_id,source)
+    SELECT g, v_root, '417 fixture' FROM unnest(ARRAY[u1,u2,u3]) g;
   -- 557/651: approving a payout moves merchant money and needs an explicit
   -- grant; the default admin set deliberately excludes it (651:33-44).
   INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (adm,'FINANCIAL_SETTLEMENT_APPROVE');

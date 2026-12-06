@@ -364,6 +364,12 @@ begin
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('E: completion failed: %s', a);
 
+  -- 708: the direct-model cash order settles on the collection stamp too.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o2);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('E: cash collection failed: %s', a);
+
   assert exists(select 1 from public.driver_obligations
     where order_id=o2 and kind='goods' and amount=35 and owed_to='merchant'),
     'E: direct-model goods obligation is net and owed to merchant';

@@ -33,7 +33,10 @@ BEGIN
   END IF;
 
   -- (2) A wallet with a forged starting balance must be rejected; a
-  -- zero-balance wallet must be accepted.
+  -- zero-balance wallet must be accepted. State the precondition the test
+  -- needs: the ledger flag is off, so the guard is the thing refusing this
+  -- insert and not an inherited session setting.
+  PERFORM set_config('delwaqty.ledger_write', 'off', true);
   v_denied := false;
   BEGIN
     INSERT INTO public.wallets (user_id, balance, currency) VALUES (u, 9999, 'EGP');

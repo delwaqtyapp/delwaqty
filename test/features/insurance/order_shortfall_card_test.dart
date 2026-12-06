@@ -50,8 +50,12 @@ void main() {
 
   test('a recorded acceptance is still a success', () async {
     final api = InsuranceApi(
-      call: (name, params) async =>
-          {'ok': true, 'goods': 100, 'covered': 60, 'shortfall': 40},
+      call: (name, params) async => {
+        'ok': true,
+        'goods': 100,
+        'covered': 60,
+        'shortfall': 40,
+      },
     );
     await expectLater(api.acceptOrderShortfall('o1'), completes);
   });

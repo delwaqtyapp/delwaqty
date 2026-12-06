@@ -3,6 +3,7 @@
 ## Customer app
 - Checkout launch blockers: saved-address picker with default preselect (coords included, Place Order works without a map pin), delivery fee shown in the order summary and included in the total (matches what the server charges), map picker no longer crashes on web (graceful placeholder + GPS timeout).
 - Arabic search bar truncation fixed; cart snackbar launch blocker fixed.
+- Live map during a captain reassignment: while the order lookup and the trip snapshot name different drivers, the live-map section hides itself until they agree again, for at most one 5-second poll. The customer never sees or calls the wrong captain.
 
 ## Driver app
 - App bar title shortened ("Delivery Das…" fixed), Withdraw button legible when disabled, offline delivery hub has an empty state instead of a blank area.

@@ -394,6 +394,97 @@ BEGIN
     '985 M: a replay of a recorded payment must still answer idempotent, got ' || coalesce(r::text,'null');
   ASSERT (SELECT count(*) FROM public.pos_debt_ledger l WHERE l.customer_id = c4 AND l.kind = 'payment') = 2,
     '985 M: the replay must not have written a third payment row';
+  -- O. the same key, two customers. The identity of a payment includes the customer:
+  -- without it the second customer's payment on the same day and the same key is taken
+  -- for a replay of the first, so money is taken at the counter and nothing is written.
+  DECLARE
+    c5 uuid; c6 uuid; s5 uuid; r5 jsonb; r6 jsonb;
+  BEGIN
+    INSERT INTO public.pos_customers(merchant_id,name,phone,is_active)
+      VALUES (m1,'zz-985 shared a','01000000911',true) RETURNING id INTO c5;
+    INSERT INTO public.pos_customers(merchant_id,name,phone,is_active)
+      VALUES (m1,'zz-985 shared b','01000000912',true) RETURNING id INTO c6;
+    SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
+      0, 'deferred', 'zz-985 shared a', NULL, 'zz-985-key-shared-a', NULL, NULL, c5) INTO r5;
+    ASSERT (r5->>'ok')::boolean, '985 O: the first shared-key sale must be accepted';
+    SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
+      0, 'deferred', 'zz-985 shared b', NULL, 'zz-985-key-shared-b', NULL, NULL, c6) INTO r6;
+    ASSERT (r6->>'ok')::boolean, '985 O: the second shared-key sale must be accepted';
+
+    PERFORM public.pos_record_debt_payment(m1, c5, 5, 'cash', NULL, 'zz-985-one-key');
+    PERFORM public.pos_record_debt_payment(m1, c6, 5, 'cash', NULL, 'zz-985-one-key');
+
+    ASSERT (SELECT count(*) FROM public.pos_debt_ledger l
+             WHERE l.merchant_id = m1 AND l.customer_id = c5 AND l.kind = 'payment' AND l.sale_id IS NOT NULL) = 1,
+      '985 O: the first customer''s payment must be recorded';
+    ASSERT (SELECT count(*) FROM public.pos_debt_ledger l
+             WHERE l.merchant_id = m1 AND l.customer_id = c6 AND l.kind = 'payment' AND l.sale_id IS NOT NULL) = 1,
+      '985 O: the second customer''s payment with the SAME key must be recorded too, not treated as a replay of the first';
+    ASSERT (SELECT sum(l.amount) FROM public.pos_debt_ledger l
+             WHERE l.merchant_id = m1 AND l.customer_id = c6 AND l.kind = 'payment') = 5,
+      '985 O: the second customer must be credited the 5 they paid';
+  END;
+
+  -- P. a replay answers with the whole state it produced, not only the balance. The
+  -- function's own contract says so, and a caller that gets back a bare
+  -- outstanding_after cannot tell what it settled.
+  DECLARE
+    c7 uuid; r7 jsonb; r7b jsonb; v_out numeric;
+  BEGIN
+    INSERT INTO public.pos_customers(merchant_id,name,phone,is_active)
+      VALUES (m1,'zz-985 replay full','01000000913',true) RETURNING id INTO c7;
+    PERFORM public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',2)),
+      0, 'deferred', 'zz-985 replay full', NULL, 'zz-985-key-replay-full', NULL, NULL, c7);
+    SELECT public.pos_record_debt_payment(m1, c7, 20, 'instapay', NULL, 'zz-985-pay-full', 'INSTA-985001') INTO r7;
+    SELECT public.pos_record_debt_payment(m1, c7, 20, 'cash', 'a different call entirely', 'zz-985-pay-full') INTO r7b;
+    ASSERT (r7b->>'idempotent')::boolean IS TRUE, '985 P: the replay must answer idempotent';
+    ASSERT (r7b->>'paid')::numeric = 20,
+      '985 P: the replay must answer with the amount the first call recorded, got ' || coalesce(r7b->>'paid','null');
+    ASSERT (r7b->>'method') = 'instapay',
+      '985 P: the replay must answer with the method the first call recorded, not the one the retry sent, got ' || coalesce(r7b->>'method','null');
+    ASSERT (r7b->>'transfer_ref') = 'INSTA-985001',
+      '985 P: the replay must answer with the reference the first call recorded, got ' || coalesce(r7b->>'transfer_ref','null');
+    ASSERT jsonb_array_length(r7b->'sales') = 1,
+      '985 P: the replay must name the sale it settled, got ' || coalesce(r7b->'sales','null')::text;
+    ASSERT (r7b->>'commissions_made_payable')::int = 1,
+      '985 P: the replay must say the commission became payable, got ' || coalesce(r7b->>'commissions_made_payable','null');
+    SELECT COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END),0) INTO v_out
+      FROM public.pos_debt_ledger l WHERE l.merchant_id = m1 AND l.customer_id = c7;
+    ASSERT (r7b->>'outstanding_after')::numeric = v_out,
+      '985 P: the replay''s balance must be the ledger''s balance';
+  END;
+
+  -- Q. an offline payment, written the way 837 writes it, is attributed to the sale it
+  -- paid when it is written, so the commission becomes payable. Without this the money
+  -- is recorded, the sale stays open for ever and every later payment is refused
+  -- NOTHING_OWED with the commission still deferred.
+  DECLARE
+    c8 uuid; s8 uuid; v_st text; v_total numeric; v_row uuid;
+  BEGIN
+    INSERT INTO public.pos_customers(merchant_id,name,phone,is_active)
+      VALUES (m1,'zz-985 offline payer','01000000914',true) RETURNING id INTO c8;
+    SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',3)),
+      0, 'deferred', 'zz-985 offline payer', NULL, 'zz-985-key-offline', NULL, NULL, c8) INTO r;
+    s8 := (r->>'sale_id')::uuid;
+    SELECT status INTO v_st FROM public.platform_commissions WHERE reference_type='pos_sale' AND reference_id=s8;
+    ASSERT v_st = 'deferred', '985 Q: the sale must start with a deferred commission, got ' || coalesce(v_st,'none');
+    -- exactly 837's shape: a payment row with no sale_id
+    INSERT INTO public.pos_debt_ledger (merchant_id, customer_id, sale_id, client_op_id, kind, amount)
+      VALUES (m1, c8, NULL, gen_random_uuid(), 'payment', 30);
+    SELECT status INTO v_st FROM public.platform_commissions WHERE reference_type='pos_sale' AND reference_id=s8;
+    ASSERT v_st = 'computed',
+      '985 Q: an offline payment must make the commission payable, got ' || coalesce(v_st,'none');
+    SELECT sum(amount) INTO v_total FROM public.pos_debt_ledger
+      WHERE merchant_id=m1 AND customer_id=c8 AND kind='payment';
+    ASSERT v_total = 30, '985 Q: the payment must still total 30 after attribution, got ' || coalesce(v_total::text,'null');
+    SELECT l.sale_id INTO v_row FROM public.pos_debt_ledger l
+      WHERE l.merchant_id=m1 AND l.customer_id=c8 AND l.kind='payment' AND l.sale_id = s8 LIMIT 1;
+    ASSERT v_row = s8, '985 Q: the payment must be attributed to the sale it paid';
+    SELECT COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END),0) INTO v_total
+      FROM public.pos_debt_ledger l WHERE l.sale_id = s8;
+    ASSERT v_total = 0, '985 Q: the sale must be closed, got ' || coalesce(v_total::text,'null');
+  END;
+
 END
 $test$;
 

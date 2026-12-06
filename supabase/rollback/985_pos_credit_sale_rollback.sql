@@ -1,3 +1,5 @@
+DO $rollback$
+BEGIN
 -- Rollback for 985: the till goes back to refusing credit, the commission goes back
 -- to three states, and the two functions 985 widened go back to their 945 / 442 / 856
 -- bodies verbatim.
@@ -42,7 +44,6 @@
 -- No top-level BEGIN/COMMIT (tool/check_rollback_file.py refuses it, and the applier
 -- commits per statement anyway).
 --
-DO $guard$
 DECLARE
   v_src text;
   v_paid int;
@@ -57,14 +58,18 @@ BEGIN
   IF v_src IS NULL OR md5(v_src) <> 'ec0a714ee15b87ae31db088bb2a5f100' THEN
     RAISE EXCEPTION '985 rollback: pos_create_sale is not the 985 body, so this is not the state 985 leaves behind';
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'))) <> 'fae7fc75965acd3ebac5ebf7fc401ccc' THEN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'))) <> '5d9080e5148a635e2c859d9ef54b385e' THEN
     RAISE EXCEPTION '985 rollback: _pos_void_core is not the 985 body';
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'))) <> '93c20a49ce9a6107a6fa054fe3b7bd0f' THEN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'))) <> 'b3ca700fdc722fc1ed8b6bf336b0c5ad' THEN
     RAISE EXCEPTION '985 rollback: _pos_return_commission is not the 985 body';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'))) <> '19e2a98634d5280064efd7266b7523df' THEN
     RAISE EXCEPTION '985 rollback: platform_commission_summary is not the 985 body';
+  END IF;
+
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'))) <> '8f1b2f0e221f214c253a70ce48fcd10c' THEN
+    RAISE EXCEPTION '985 rollback: cashier_return_sale is not the 985 body';
   END IF;
 
   -- Nothing new can be sold on credit or paid while this runs.
@@ -132,8 +137,7 @@ BEGIN
   -- and 958's test asserts the status vocabulary is documented.
   EXECUTE 'COMMENT ON CONSTRAINT platform_commissions_status_check ON public.platform_commissions IS '
        || quote_literal('Admits computed, settled and reversed since 000_baseline:346. App readers call settled "fulfilled" and computed "pending" (488:29-31, 958): a reader filtering on either of those two strings matches nothing and reports zero.');
-END
-$guard$;
+END;
 
 -- 1b. the debt payment RPC goes away
 --
@@ -143,8 +147,8 @@ $guard$;
 -- Both signatures are dropped: the six-argument one never shipped, but a database that
 -- ran an earlier draft of 985 has it, and leaving it behind would leave a payment path
 -- that throws the method away.
-DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text, text);
-DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text);
+EXECUTE $q$DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text, text)$q$;
+EXECUTE $q$DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text)$q$;
 
 -- 1c. the payment row stops recording how it was paid
 --
@@ -155,7 +159,6 @@ DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text
 -- this rollback drops anything. Dropping the columns makes pos_debt_ledger drift
 -- on its own, so a drift check taken after the DROP cannot distinguish that from a
 -- drift somebody else caused, and the re-pin below would bless it.
-DO $unpin985pre$
 DECLARE
   v_drift text;
 BEGIN
@@ -163,18 +166,16 @@ BEGIN
   IF v_drift IS NOT NULL THEN
     RAISE EXCEPTION '985 rollback: the cashier policy pins had already drifted before this rollback ran (%), so re-pinning pos_debt_ledger here would bless a change this file did not make', v_drift;
   END IF;
-END
-$unpin985pre$;
+END;
 
-ALTER TABLE public.pos_debt_ledger
+EXECUTE $q$ALTER TABLE public.pos_debt_ledger
   DROP CONSTRAINT IF EXISTS pos_debt_ledger_method_check,
   DROP COLUMN IF EXISTS method,
-  DROP COLUMN IF EXISTS transfer_ref;
+  DROP COLUMN IF EXISTS transfer_ref$q$;
 
 -- and the 471 pin goes back to the pre-985 value. Re-taken, not remembered: dropping the
 -- columns removes their lines from the hash, so the recomputed pin IS the old pin. The
 -- guard refuses if any other table drifted, so this cannot quietly bless one.
-DO $unpin985$
 DECLARE
   v_other text;
 BEGIN
@@ -183,15 +184,15 @@ BEGIN
   IF v_other IS NOT NULL THEN
     RAISE EXCEPTION '985 rollback: the policy pins drifted for %, which this rollback does not touch', v_other;
   END IF;
-END
-$unpin985$;
-UPDATE public.cashier_policy_pins
+END;
+EXECUTE $q$UPDATE public.cashier_policy_pins
    SET pin = public._cashier_policy_set_md5('pos_debt_ledger'), pinned_at = now()
- WHERE table_name = 'pos_debt_ledger';
+ WHERE table_name = 'pos_debt_ledger'$q$;
 
 -- 2. the sale goes back to nine arguments
 -- 985: the nine-argument body goes back FIRST and the ten-argument signature is
 -- dropped after it. The other order leaves a window with no sale function at all.
+EXECUTE $fn1$
 CREATE OR REPLACE FUNCTION public.pos_create_sale(p_merchant_id uuid, p_items jsonb, p_discount numeric DEFAULT 0, p_payment_method text DEFAULT 'cash'::text, p_customer_name text DEFAULT NULL::text, p_notes text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text, p_cash_tendered numeric DEFAULT NULL, p_transfer_ref text DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -431,30 +432,30 @@ BEGIN
     RAISE;
   END;
 $body$;
+$fn1$;
 
-REVOKE ALL ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text) FROM PUBLIC;
-DO $rev$
+EXECUTE $q$REVOKE ALL ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text) FROM PUBLIC$q$;
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text) FROM anon';
   END IF;
-END
-$rev$;
-GRANT EXECUTE ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text) TO authenticated;
+END;
+EXECUTE $q$GRANT EXECUTE ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text) TO authenticated$q$;
 
 -- and only now the ten-argument signature goes. Restored first, dropped second:
 -- the sale path is never without a function, which matters because psql commits
 -- each statement and a rollback can stop between any two of them.
-DROP FUNCTION IF EXISTS public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text, uuid);
+EXECUTE $q$DROP FUNCTION IF EXISTS public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text, uuid)$q$;
 
 -- 2b. the shared transfer-reference rule goes away with its callers
 --
 -- Both callers are gone by now (the ten-argument sale above, the payment RPC in 1b) and
 -- the restored nine-argument sale carries 945's inline copy of the rule, so dropping it
 -- here leaves no function pointing at nothing.
-DROP FUNCTION IF EXISTS public._pos_transfer_ref(text, text);
+EXECUTE $q$DROP FUNCTION IF EXISTS public._pos_transfer_ref(text, text)$q$;
 
 -- 3. the void reverses only 'computed' again
+EXECUTE $fn2$
 CREATE OR REPLACE FUNCTION public._pos_void_core(p_sale_id uuid, p_reason text, p_actor uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -534,8 +535,10 @@ BEGIN
   RETURN jsonb_build_object('id', p_sale_id, 'voided', true);
 END;
 $function$;
+$fn2$;
 
 -- 4. the commission summary loses the deferred bucket and goes back to 958's body
+EXECUTE $fn3$
 CREATE OR REPLACE FUNCTION public.platform_commission_summary(p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -581,8 +584,10 @@ BEGIN
   );
 END;
 $function$;
+$fn3$;
 
 -- 5. the partial return computes 'computed' again
+EXECUTE $fn4$
 CREATE OR REPLACE FUNCTION public._pos_return_commission(p_sale_id uuid, p_total numeric, p_returned_before numeric, p_returned_after numeric)
  RETURNS text
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
@@ -609,8 +614,208 @@ BEGIN
   RETURN CASE WHEN p_returned_after >= p_total THEN 'reversed' ELSE 'computed' END;
 END;
 $function$;
+$fn4$;
 
-DO $post$
+-- 4b. the return path goes back to 856's body, which does not subtract payments when it
+-- works out what is owed. Restored verbatim, for the same reason as the others: the
+-- rollback's job is to put back the body that was there, not to leave a half-fixed one.
+EXECUTE $fn5$
+CREATE OR REPLACE FUNCTION public.cashier_return_sale(p_merchant_id uuid, p_sale_ref text, p_lines jsonb,
+                                           p_reason text DEFAULT NULL, p_client_op_id uuid DEFAULT NULL)
+ RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_merchant public.merchants%ROWTYPE;
+  v_sale public.pos_sales%ROWTYPE;
+  v_shift public.pos_shifts%ROWTYPE;
+  v_ex public.pos_returns%ROWTYPE;
+  v_id uuid := gen_random_uuid();
+  v_num bigint;
+  v_el jsonb; v_idx int; v_qty numeric; v_seen int[] := '{}';
+  v_item jsonb; v_q numeric; v_n numeric; v_cprev numeric; v_amt numeric;
+  v_applied numeric; v_restore numeric; v_prod uuid;
+  v_plan jsonb := '[]'::jsonb; v_row jsonb;
+  v_total numeric := 0;
+  v_t numeric; v_rprev numeric; v_rnew numeric;
+  v_cash_pay numeric := 0; v_def_pay numeric := 0; v_has_pay boolean;
+  v_cash numeric := 0; v_def numeric := 0; v_other numeric;
+  v_open_debt numeric := 0;
+  v_cstat text; v_flag boolean := false; v_comm numeric; v_msg text; v_pc_rate numeric;
+  v_remaining jsonb;
+BEGIN
+  -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
+  -- device-registered sale path are not shipped). This refusal is that gap, not a
+  -- permissions defect. Do NOT open it to a staff role to "fix" it: a return moves cash
+  -- out of the drawer, and it must stay owner-only until staff identities, devices and a
+  -- can_return permission exist end to end.
+  IF v_uid IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  PERFORM public.cashier_license_gate(p_merchant_id);
+  SELECT * INTO v_merchant FROM public.merchants WHERE id = p_merchant_id;
+  IF v_merchant.status IN ('suspended', 'rejected') OR EXISTS (
+       SELECT 1 FROM public.users u WHERE u.id = v_merchant.owner_user_id
+          AND u.account_status IN ('suspended', 'banned', 'deactivated')) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_SUSPENDED');
+  END IF;
+  IF p_client_op_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_OP'); END IF;
+
+  SELECT * INTO v_ex FROM public.pos_returns WHERE merchant_id = p_merchant_id AND client_op_id = p_client_op_id;
+  IF FOUND THEN
+    IF v_ex.kind <> 'return' THEN RETURN jsonb_build_object('ok', false, 'code', 'IDEMPOTENCY_CONFLICT'); END IF;
+    RETURN jsonb_build_object('ok', true, 'duplicate', true, 'return_id', v_ex.id, 'number', v_ex.number,
+      'sale_id', v_ex.sale_id, 'total_refund', v_ex.total_refund, 'refund_cash', v_ex.refund_cash,
+      'refund_debt', v_ex.refund_debt, 'refund_other', v_ex.refund_other);
+  END IF;
+
+  SELECT * INTO v_sale FROM public.pos_sales
+   WHERE merchant_id = p_merchant_id AND (id::text = p_sale_ref OR idempotency_key = p_sale_ref)
+   ORDER BY (id::text = p_sale_ref) DESC LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'SALE_NOT_FOUND'); END IF;
+  IF v_sale.status = 'voided' THEN RETURN jsonb_build_object('ok', false, 'code', 'SALE_VOIDED'); END IF;
+  IF p_lines IS NULL OR jsonb_typeof(p_lines) <> 'array' OR jsonb_array_length(p_lines) = 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTHING_TO_RETURN');
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_merchant_id::text, 856001));
+  SELECT * INTO v_shift FROM public.pos_shifts
+   WHERE merchant_id = p_merchant_id AND closed_at IS NULL ORDER BY opened_at DESC LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_OPEN_SHIFT'); END IF;
+
+  v_t := v_sale.total_amount;
+  SELECT COALESCE(sum(r.total_refund), 0) INTO v_rprev FROM public.pos_returns r WHERE r.sale_id = v_sale.id;
+
+  -- Validate and price every line first; nothing is written until all pass.
+  FOR v_el IN SELECT * FROM jsonb_array_elements(p_lines) LOOP
+    IF jsonb_typeof(v_el) <> 'object'
+       OR COALESCE(v_el->>'line_index', '') !~ '^[0-9]{1,6}$'
+       OR COALESCE(v_el->>'qty', '') !~ '^[0-9]{1,9}(\.[0-9]{1,3})?$' THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'INVALID_QTY');
+    END IF;
+    v_idx := (v_el->>'line_index')::int;
+    v_qty := (v_el->>'qty')::numeric;
+    IF v_idx = ANY (v_seen) THEN RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_LINE', 'line_index', v_idx); END IF;
+    v_seen := v_seen || v_idx;
+    IF v_idx >= jsonb_array_length(v_sale.items) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'LINE_NOT_FOUND', 'line_index', v_idx);
+    END IF;
+    v_item := v_sale.items -> v_idx;
+    v_q := COALESCE(NULLIF(v_item->>'qty', '')::numeric, 0);
+    IF v_q <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'LINE_NOT_FOUND', 'line_index', v_idx); END IF;
+    IF v_qty <= 0 OR (NOT COALESCE((v_item->>'is_weight_based')::boolean, false) AND v_qty <> trunc(v_qty)) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'INVALID_QTY', 'line_index', v_idx);
+    END IF;
+    SELECT COALESCE(sum(rl.qty), 0) INTO v_cprev FROM public.pos_return_lines rl
+     WHERE rl.sale_id = v_sale.id AND rl.line_index = v_idx;
+    IF v_qty > v_q - v_cprev THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'QTY_EXCEEDS_REFUNDABLE', 'line_index', v_idx,
+                                'refundable_qty', v_q - v_cprev);
+    END IF;
+    v_n := public._pos_line_net(v_sale.items, v_t, v_idx);
+    v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
+    v_prod := NULLIF(v_item->>'product_id', '')::uuid;
+    v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
+    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
+    v_total := v_total + v_amt;
+    v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
+                                            'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));
+  END LOOP;
+  IF v_total <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'ZERO_VALUE'); END IF;
+  v_rnew := v_rprev + v_total;
+
+  -- Split the refund by how the sale was paid, cumulatively so visits sum exactly.
+  SELECT COALESCE(sum(p.amount) FILTER (WHERE p.method = 'cash'), 0),
+         COALESCE(sum(p.amount) FILTER (WHERE p.method = 'deferred'), 0),
+         count(*) > 0
+    INTO v_cash_pay, v_def_pay, v_has_pay
+    FROM public.pos_sale_payments p WHERE p.sale_id = v_sale.id;
+  IF NOT v_has_pay THEN
+    v_cash_pay := CASE WHEN v_sale.payment_method = 'cash' THEN v_t ELSE 0 END;
+    v_def_pay := CASE WHEN v_sale.payment_method = 'deferred' THEN v_t ELSE 0 END;
+  END IF;
+  IF v_t > 0 THEN
+    v_cash := round(v_rnew * v_cash_pay / v_t, 2) - round(v_rprev * v_cash_pay / v_t, 2);
+    v_def := round(v_rnew * v_def_pay / v_t, 2) - round(v_rprev * v_def_pay / v_t, 2);
+  END IF;
+  IF v_def > 0 THEN
+    IF v_sale.pos_customer_id IS NOT NULL THEN
+      SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount WHEN 'reversal' THEN -d.amount ELSE 0 END), 0)
+        INTO v_open_debt FROM public.pos_debt_ledger d WHERE d.sale_id = v_sale.id;
+    END IF;
+    v_open_debt := GREATEST(v_open_debt, 0);
+    IF v_def > v_open_debt THEN
+      v_cash := v_cash + (v_def - v_open_debt);   -- debt already paid off: the customer is owed cash
+      v_def := v_open_debt;
+    END IF;
+  END IF;
+  v_other := v_total - v_cash - v_def;
+  IF v_other < 0 THEN v_cash := v_cash + v_other; v_other := 0; END IF;
+
+  SELECT COALESCE(max(r.number), 0) + 1 INTO v_num FROM public.pos_returns r WHERE r.merchant_id = p_merchant_id;
+  INSERT INTO public.pos_returns (id, merchant_id, number, kind, sale_id, shift_id, client_op_id, reason,
+                                  total_refund, refund_cash, refund_debt, refund_other, created_by)
+  VALUES (v_id, p_merchant_id, v_num, 'return', v_sale.id, v_shift.id, p_client_op_id,
+          NULLIF(btrim(coalesce(p_reason, '')), ''), v_total, v_cash, v_def, v_other, v_uid);
+
+  FOR v_row IN SELECT * FROM jsonb_array_elements(v_plan) LOOP
+    v_restore := 0;
+    IF NULLIF(v_row->>'product_id', '') IS NOT NULL AND (v_row->>'restore')::numeric > 0 THEN
+      UPDATE public.products SET stock_quantity = stock_quantity + (v_row->>'restore')::int, updated_at = now()
+       WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;
+      IF FOUND THEN
+        v_restore := (v_row->>'restore')::numeric;
+        INSERT INTO public.pos_stock_moves (merchant_id, product_id, kind, qty, note, created_by, sale_id)
+        VALUES (p_merchant_id, (v_row->>'product_id')::uuid, 'return', v_restore, 'مرتجع رقم ' || v_num, v_uid, v_sale.id);
+      END IF;
+    END IF;
+    INSERT INTO public.pos_return_lines (return_id, sale_id, line_index, name, qty, amount, stock_restored)
+    VALUES (v_id, v_sale.id, (v_row->>'line_index')::int, v_row->>'name', (v_row->>'qty')::numeric,
+            (v_row->>'amount')::numeric, v_restore);
+  END LOOP;
+
+  IF v_def > 0 THEN
+    INSERT INTO public.pos_debt_ledger (merchant_id, customer_id, sale_id, client_op_id, kind, amount, note, created_by)
+    VALUES (p_merchant_id, v_sale.pos_customer_id, v_sale.id, md5('return-debt:' || v_id::text)::uuid,
+            'reversal', v_def, 'مرتجع رقم ' || v_num, v_uid);
+  END IF;
+
+  v_cstat := public._pos_return_commission(v_sale.id, v_t, v_rprev, v_rnew);
+  IF v_cstat = 'settled' THEN
+    SELECT commission_rate INTO v_pc_rate FROM public.platform_commissions
+     WHERE reference_type = 'pos_sale' AND reference_id = v_sale.id;
+    v_comm := public.calculate_commission(v_total, v_pc_rate);
+    v_msg := 'مرتجع رقم ' || v_num || ' بقيمة ' || trim(trailing '.' from trim(trailing '0' from v_total::text))
+      || ' ج.م على عملية سبقت تسوية عمولتها مع المنصة. عمولة المنصة على هذا المبلغ ('
+      || trim(trailing '.' from trim(trailing '0' from v_comm::text))
+      || ' ج.م) خُصمت من قبل ولن تُرد تلقائياً. لا يترتب عليك أي مبلغ للمنصة بسبب هذا المرتجع. لاسترداد العمولة تواصل مع الدعم.';
+    INSERT INTO public.pos_return_flags (merchant_id, return_id, kind, message_ar)
+    VALUES (p_merchant_id, v_id, 'commission_settled', v_msg);
+    v_flag := true;
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('line_index', t.i - 1,
+           'refundable_qty', (t.l->>'qty')::numeric - COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
+                                WHERE rl.sale_id = v_sale.id AND rl.line_index = t.i - 1), 0)) ORDER BY t.i), '[]'::jsonb)
+    INTO v_remaining FROM jsonb_array_elements(v_sale.items) WITH ORDINALITY AS t(l, i);
+
+  RETURN jsonb_build_object('ok', true, 'return_id', v_id, 'number', v_num, 'sale_id', v_sale.id,
+    'shop_name', v_merchant.name, 'sale_created_at', v_sale.created_at, 'created_at', now(),
+    'reason', NULLIF(btrim(coalesce(p_reason, '')), ''),
+    'total_refund', v_total, 'refund_cash', v_cash, 'refund_debt', v_def, 'refund_other', v_other,
+    'lines', (SELECT jsonb_agg(jsonb_build_object('line_index', x->'line_index', 'name', x->'name',
+                'qty', x->'qty', 'amount', x->'amount')) FROM jsonb_array_elements(v_plan) x),
+    'remaining', v_remaining, 'commission_flag', v_flag,
+    'returned_total', v_rnew, 'sale_total', v_t);
+END;
+$function$;
+$fn5$;
+
+-- 5b. the adoption trigger goes away with the function behind it
+EXECUTE $q$DROP TRIGGER IF EXISTS trg_pos_debt_adopt_payment ON public.pos_debt_ledger$q$;
+EXECUTE $q$DROP FUNCTION IF EXISTS public._pos_debt_adopt_payment()$q$;
+
 DECLARE
   v_src text;
   v_comment text;
@@ -667,5 +872,11 @@ BEGIN
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'))) <> '7efdb32f2de687ac98ed37da8501f3ee' THEN
     RAISE EXCEPTION '985 rollback: the restored commission summary is not 958''s body';
   END IF;
+
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'))) <> '1730a88e5df0f21454a623acc9864d73' THEN
+    RAISE EXCEPTION '985 rollback: the restored return path is not 856''s body';
+  END IF;
+END;
+
 END
-$post$;
+$rollback$;

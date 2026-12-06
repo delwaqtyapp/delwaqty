@@ -58,6 +58,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 MIG_749="$HERE/../migrations/749_settlement_fix.sql"
 MIG_877="$HERE/../migrations/877_insurance_release_lock_order.sql"
 MIG_907="$HERE/../migrations/907_insurance_reassign_ledger_and_release.sql"
+MIG_909="$HERE/../migrations/909_direct_handoff_follows_order.sql"
 MIG_ROLLBACK="$HERE/../rollback/907_insurance_reassign_ledger_and_release_rollback.sql"
 
 A='aaaaaaaa-0000-0000-0000-000000000001'
@@ -307,6 +308,12 @@ echo "  arm 0 ok: the pre-907 body leaks - stale release returns false, the hold
 # ── the fix under test ─────────────────────────────────────────────────────
 psql_db -f "$MIG_907" >/dev/null || fail_case "the 907 migration failed on the harness schema"
 echo "-- 907 applied"
+# 909 rides on the block 907 installs. SKIP_909=1 is how arm 11 is shown red:
+# the same harness, the same fixture, one migration missing.
+if [ -f "$MIG_909" ] && [ "${SKIP_909:-0}" != "1" ]; then
+  psql_db -f "$MIG_909" >/dev/null || fail_case "the 909 migration failed on the harness schema"
+  echo "-- 909 applied"
+fi
 
 # ── ARM 1: the first captain is made whole on reassign ─────────────────────
 reset_fixture
@@ -572,6 +579,41 @@ o2_hf=$(psql_db -c "SELECT driver_id FROM direct_handoffs WHERE order_id = '$O2'
 [ "$o2_ob" = "$A" ] || fail_case "arm 10: a settled obligation moved to $o2_ob; money that has moved stays where it is"
 [ "$o2_hf" = "$A" ] || fail_case "arm 10: a settled handoff moved to $o2_hf"
 echo "  arm 10 ok: the open obligation and its handoff follow the order; the settled pair stays"
+
+echo
+echo "-- arm 11: a direct order's handoff follows the order (909)"
+reset_fixture
+# a direct order: a handoff and no goods obligation at all, which is the shape
+# 533's own fixture asserts and then confirms
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';" >/dev/null \
+  || fail_case "arm 11: the first assignment failed"
+psql_db -c "INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state)
+            VALUES ('$O1', gen_random_uuid(), '$A', 1000, 'pending');" >/dev/null \
+  || fail_case "arm 11: could not build the direct-order handoff"
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O1';" >/dev/null \
+  || fail_case "arm 11: the reassign failed"
+h11=$(psql_db -c "SELECT driver_id FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$h11" = "$B" ] \
+  || fail_case "arm 11: the handoff still names $h11, so the captain now holding the order cannot confirm his own handover"
+# a handover that already happened does not move
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O2';" >/dev/null
+psql_db -c "INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state, merchant_confirmed_at, driver_confirmed_at)
+            VALUES ('$O2', gen_random_uuid(), '$A', 1000, 'both_confirmed', now(), now());" >/dev/null
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O2';" >/dev/null \
+  || fail_case "arm 11: the second reassign failed"
+h11b=$(psql_db -c "SELECT driver_id FROM direct_handoffs WHERE order_id = '$O2'")
+[ "$h11b" = "$A" ] || fail_case "arm 11: a handover that already happened moved to $h11b"
+echo "  arm 11 ok: the direct order's handoff follows the order; the handover that already happened stays"
+# the rollback round trip: it removes its own span and leaves 907's in place
+if [ -f "$MIG_909" ] && [ "${SKIP_909:-0}" != "1" ]; then
+  psql_db -f "$HERE/../rollback/909_direct_handoff_follows_order_rollback.sql" >/dev/null \
+    || fail_case "arm 11: the 909 rollback failed"
+  src="$(psql_db -c "SELECT pg_get_functiondef('public._trg_order_driver_insurance_reserve()'::regprocedure);")"
+  case "$src" in *909:START*) fail_case "arm 11: the rollback left the 909 block in the trigger" ;; esac
+  case "$src" in *907:END*) ;; *) fail_case "arm 11: the rollback took the 907 block with it" ;; esac
+  psql_db -f "$MIG_909" >/dev/null || fail_case "arm 11: re-applying 909 after the round trip failed"
+  echo "  arm 11 ok: the rollback removes its own span and leaves 907's"
+fi
 
 echo "ALL 907 ARMS PASSED"
 exit 0

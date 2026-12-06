@@ -260,8 +260,11 @@ BEGIN
   v := public.set_platform_feature('insurance_merchant', false, 'split check: merchant off', true);
   ASSERT (v->>'ok')::boolean, 'the merchant switch must go off for the split check, got '||v::text;
   v := public.admin_settle_customer_refund_from_merchant_insurance(gen_random_uuid(), 10, 'split check');
-  ASSERT COALESCE((v->>'insurance_disabled')::boolean, false),
-    'captain on / merchant off: the merchant refund must be refused by the merchant switch, got '||v::text;
+  -- 925 changed this answer from ok=true insurance_disabled=true to a refusal:
+  -- the merchant asked for a refund and did not get one, so the answer must not
+  -- render as success. The switch that stopped it is still the merchant one.
+  ASSERT COALESCE((v->>'ok')::boolean, true) IS FALSE AND (v->>'code') = 'MERCHANT_INSURANCE_OFF',
+    'captain on / merchant off: the merchant refund must be refused by the merchant switch with MERCHANT_INSURANCE_OFF, got '||v::text;
   PERFORM set_config('role','none',true);
   INSERT INTO public.driver_insurance_topups (driver_id, amount, requested_by) VALUES (d1, 50, u1);
   ASSERT NOT public._merchant_insurance_enabled(), 'the merchant switch stays off for the next reader';

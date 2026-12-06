@@ -98,7 +98,14 @@ jobs:
     name: Analyze & Format
     runs-on: ubuntu-latest
     steps:
+      # fetch-depth: 0, because the rollback coverage step below asks git for the
+      # merge base against origin/master. On the default depth-1 checkout that ref is
+      # absent, the merge base cannot be computed, and the check fails closed - which
+      # is the right answer to "I cannot see the range" and the wrong experience for
+      # every PR. Fetch the history the check reads rather than weakening the check.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}

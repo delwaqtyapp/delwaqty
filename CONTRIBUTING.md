@@ -182,18 +182,40 @@ SELECT d.classid::regclass::text AS dependent, d.refobjsubid AS column_number
   FROM pg_depend d
  WHERE d.refobjid = 'public.is_supervisor_of(uuid,uuid)'::regprocedure;
 
--- a table: exclude only what goes with the table itself
+-- a table: exclude only what leaves with the table, and keep the row type when
+-- something is typed as it
 SELECT d.classid::regclass::text AS dependent, d.refobjsubid AS column_number
   FROM pg_depend d
  WHERE d.refobjid = 'public.admin_permission_grants'::regclass
-   AND NOT (d.classid = 'pg_type'::regclass AND d.refobjsubid = 0)
    AND NOT (d.classid = 'pg_class'::regclass
-            AND EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid = d.objid));
+            AND EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid = d.objid))
+   AND NOT (d.classid = 'pg_constraint'::regclass
+            AND EXISTS (SELECT 1 FROM pg_constraint c
+                         WHERE c.oid = d.objid AND c.conrelid = d.refobjid))
+   AND (d.deptype <> 'i'
+        OR (d.classid = 'pg_type'::regclass AND d.refobjsubid = 0
+            AND EXISTS (SELECT 1 FROM pg_depend rd
+                         WHERE rd.refobjid = d.objid AND rd.deptype <> 'i')));
+
+-- one column of it: no exclusions at all
+SELECT d.classid::regclass::text AS dependent
+  FROM pg_depend d
+ WHERE d.refobjid = 'public.admin_permission_grants'::regclass
+   AND d.refobjsubid = <attnum>;
 ```
 
-For one column of it, add `AND d.refobjsubid = <attnum>`.
+For one column, take the second query as it stands: a standalone unique index on that column is a `pg_class` row with that `refobjsubid`, so carrying the table's index exclusion into a column check hides the index and its uniqueness with it.
 
-Nothing is excluded for a function, and that matters in both directions. An index whose expression or predicate calls the function is recorded as a `pg_class` row, and a domain default that calls it is a `pg_type` row with `refobjsubid = 0`; a blanket `classid <> 'pg_class'` or a `pg_type` exclusion hides both, and the revoke then goes through against a real user. For a table, the only things excluded are the table's own row type and its own indexes, because those leave with the table; an index on some *other* table that reads this one stays in the result. A policy appears as `pg_policy`, a view as `pg_rewrite`.
+A `pg_type` row with `refobjsubid = 0` means something is typed as this table's row type - another table's column of the composite type, for instance - and the row itself is a pointer rather than the user. Follow it before the drop:
+
+```sql
+SELECT d.classid::regclass::text AS dependent, d.refobjsubid AS column_number
+  FROM pg_depend d
+ WHERE d.refobjid = (SELECT t.oid FROM pg_type t
+                      WHERE t.typrelid = 'public.admin_permission_grants'::regclass);
+```
+
+Nothing is excluded for a function, and that matters in both directions. An index whose expression or predicate calls the function is recorded as a `pg_class` row, and a domain default that calls it is a `pg_type` row with `refobjsubid = 0`; a blanket `classid <> 'pg_class'` or a `pg_type` exclusion hides both, and the revoke then goes through against a real user. For a table, the only things excluded are the table's own indexes and its own constraints, because those leave with the table; an index on some *other* table that reads this one stays in the result, and so does a foreign key pointing at it. A policy appears as `pg_policy`, a view as `pg_rewrite`.
 
 **2. What function bodies mention.** A function body is only text to Postgres, so nothing records that one function calls another or reads a table. Match `pg_proc.prosrc` instead, case-insensitively, over every name the thing goes by:
 
@@ -271,19 +293,19 @@ SELECT is(
      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.prokind = 'f'
       AND position('admin_permission_grants' in pg_get_functiondef(p.oid)) > 0
-      AND position('_admin_denied' in pg_get_functiondef(p.oid)) = 0
-      AND p.proname IN ('_has_explicit_grant', '_exec_requires_grant',
-                        '_can_grant_verified_badge', '_can_review_applications',
-                        'admin_has_row_permission', 'has_permission')),
-  ARRAY[]::text[],
-  'every grant-path authorizer consults the denial predicate');
+      AND position('_admin_denied' in pg_get_functiondef(p.oid)) = 0),
+  -- the readers you reviewed and decided do not decide access, named one by one
+  ARRAY['admin_effective_permissions', 'get_admin_permissions'],
+  'every grant-table reader either consults the denial predicate or is on this reviewed list');
 ```
+
+The array is the reviewed exemption list, not a list of the authorizers. That is the difference that matters: a list of authorizers lets a new reader that nobody classified pass the test, which is how `admin_has_row_permission` was missed. This way the only way to add a grant-table reader is to name it here and say why it does not decide access.
 
 **Assert the branch, not the mention.** A tree assertion that greps a function body for the name of the right predicate is not an assertion that the behaviour is right. `admin_has_row_permission` called `has_permission` on two of its branches and authorized straight off `admin_permission_grants` on the third, the unresolved-row branch, so a denied admin still passed row policies that use it - and the first version of the assertion above excused the function for mentioning `has_permission` somewhere in its body. Assert the branch: name each authorizing function and require the denial predicate in the body, then add a behavioural case per branch, because only a call proves which branch answered. The tree assertion catches the function that forgets; the behavioural cases catch the function that remembers on one path and forgets on another.
 
 A function that reads the table but only reports it - `admin_effective_permissions` returns what was granted and decides nothing - is named in that list as reviewed and left alone. The test is what forces the next reader to be classified instead of assumed.
 
-**A revoke can also undo itself, with nobody touching it.** A function that is dropped and recreated comes back with the default `PUBLIC` EXECUTE and no `proacl` row, so a revoke that was applied correctly earlier is silently reversed by any later drop-and-recreate of the same function. Two rules follow: a migration that drops and recreates a function owes the revoke in the same file, and an audit that asserts "this is not callable" reads the ACL after the fact instead of trusting that the revoke happened earlier. This was found the same night, from the cashier work: 424's ACL matrix caught one guard still client-callable, and every one of those guards carries a baseline `GRANT EXECUTE TO authenticated` from `000_baseline.sql` that 424a had revoked.
+**A revoke can also undo itself, with nobody touching it.** A function that is dropped and recreated comes back with the default `PUBLIC` EXECUTE and no `proacl` row, so a revoke that was applied correctly earlier is silently reversed by any later drop-and-recreate of the same function. Three rules follow: a migration that drops and recreates a function owes the revoke in the same file; it owes the grants back as well, because the drop took the old ones with it and the default is not always `PUBLIC` EXECUTE - this repository revokes the defaults from `PUBLIC`, `anon` and `authenticated` at the top of `000_baseline.sql` and grants `EXECUTE` to `postgres` and `service_role` instead, so a recreate that does not restore the grant leaves a legitimate caller unable to reach the function; and an audit that asserts "this is not callable" reads the ACL after the fact instead of trusting that the revoke happened earlier. Migration 879 is the pattern: revoke from `PUBLIC, anon`, then `GRANT EXECUTE ... TO authenticated, postgres, service_role`. This was found the same night, from the cashier work: 424's ACL matrix caught one guard still client-callable, and every one of those guards carries a baseline `GRANT EXECUTE TO authenticated` from `000_baseline.sql` that 424a had revoked.
 
 ## Migration numbers
 

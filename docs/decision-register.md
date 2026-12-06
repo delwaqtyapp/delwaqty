@@ -7,7 +7,7 @@ Rules for this file:
 - Newest first. An entry is dated when the fact became true, and once it is in the file it is never edited. A later entry that changes it says, by date, which entry it supersedes and why. A register that gets rewritten reads as settled and hides how it got there, which is the thing a register exists to prevent.
 - Every entry has a date, the decision in one line, who decided, and what it rests on.
 - An entry rebuilt from the deciding team's chat history, not written when the decision was made, is marked RECONSTRUCTED. Treat it as a summary, not an original.
-- No secrets, keys, bank figures, message ids, or quotes of the owner's private messages. This repository is public. Cite a source by PR, file or ADR.
+- No secrets, keys, message ids, or quotes of the owner's private messages. No production figures of any kind either: no row counts, balances, revenue, order volumes or aggregates over the owner's data, not even as totals. Say what a number established, or give a range, never the number. This repository is public. Cite a source by PR, file or ADR.
 
 Times are Cairo time (EET), 2026.
 
@@ -24,10 +24,10 @@ Times are Cairo time (EET), 2026.
 ## 7 Dec 00:19. Refunds settle in cash, not into the wallet
 - **Decision:** a refund goes back as cash through the existing refund request: the request is approved, the admin marks it paid in cash, and no wallet credit is written. Keeping wallet credits for refunds was considered and rejected, because it leaves a balance behind a hidden page, which is the failure the wallet entry exists to prevent.
 - **Three conditions, the first two not negotiable:**
-  1. **Existing balances stay spendable.** The credit gate refuses increases only; debits and spending keep working. A customer holding 40 EGP today can spend 40 EGP tomorrow. A close-out that freezes a balance is theft with a migration number.
+  1. **Existing balances stay spendable.** The credit gate refuses increases only; debits and spending keep working. A customer holding a balance today can spend it tomorrow. A close-out that freezes a balance is theft with a migration number.
   2. **The flag does not ship until the cash path works end to end:** request, approval, admin marks paid in cash, and the customer sees it settled.
   3. **The app shows the amount as owed, in words, wherever a refund is pending.** A block that says nothing is worse than a block that names its surface.
-- **Supersedes:** the refund gap recorded in the 6 Dec 17:00 entry, which said there was no non-wallet destination.
+- **Supersedes:** the refund paragraph of the 6 Dec 17:00 entry. That paragraph said a refund had no non-wallet destination and left the choice open; this entry closes it.
 - **Decided by:** Main, 7 Dec 00:19, on the decision team's recommendation.
 - **Rests on:** payment is cash only (the owner's rule), so what a customer is owed is cash; and every refund path today settles by crediting the wallet (`admin_review_refund`, the cancel refund in `_finalize_order_cancel`, the cashier cancel), so with the gate on a legitimate refund would error.
 
@@ -35,16 +35,16 @@ Times are Cairo time (EET), 2026.
 - **Decision:** the order is fixed and nothing reorders it.
   1. **Gate at the write, not the screen.** `public.wallets` has one guard trigger for every balance change, `wallets_ledger_guard` calling `public._wallet_ledger_guard()` (migration 410). The gate is one rule there: a balance increase is refused while a new switch, `customer_wallet_credits` in `platform_features` (migration 853), is off. One rule covers every writer that exists or is added later: `_wallet_credit`, both `wallet_topup` variants, the funding-request approvals, and `admin_direct_topup`. A gate written into each function is the wrong shape: that list is longer than it looks and it grows.
   2. The new key ships **on**, so deploying the gate changes nothing. The cutover is the flip, and `set_platform_feature` is owner-only, so the flip is the owner's action.
-  3. **Flip and count in one transaction, holding the table.** `LOCK TABLE public.wallets IN EXCLUSIVE MODE` in the same transaction that flips the switch and reads the count. EXCLUSIVE blocks every writer, so a credit that already passed the gate makes the lock wait and then lands inside the count; once the lock is held no new credit can start. That count is the cutoff. A plain read after the flip is not enough: a credit admitted under the old switch value can still be uncommitted and invisible to it.
-  4. Record that number here with the date and the time it was read.
+  3. **Flip and count in one transaction, holding the table, and read the count only after the lock.** The transaction sets `READ COMMITTED` explicitly, then `LOCK TABLE public.wallets IN EXCLUSIVE MODE`, then flips the switch, then reads the count. The order is the whole point: a count read before the lock describes a table nobody had locked, and under `REPEATABLE READ` a snapshot taken before the lock describes it too. EXCLUSIVE blocks every writer, so a credit that already passed the gate makes the lock wait and then lands inside the count; once the lock is held no new credit can start. That count is the cutoff.
+  4. Record the result here with the date and the time it was read: whether it was zero, not the figures behind it.
   5. Ship the flag only if step 4 recorded zero. If it is not zero, stop there and take it to Main before anything else moves.
-- **Supersedes:** the "re-run at cutover" line in the 6 Dec 16:38 entry, which did not order the last credit against the flag.
+- **Supersedes:** the "re-run at cutover" line of the 6 Dec 16:38 entry. That line asked for a count at cutover without ordering it against the last credit or the flag.
 - **Where this stands in code, 7 Dec 01:00:** steps 1 and 2 do not exist yet. `platform_features` holds one key, `insurance`; `_platform_feature_holdings` has one arm, for insurance; `_wallet_ledger_guard` checks only the ledger-write flag. A credit can land at any moment today, which is why the flag must not ship before the gate is live and a count has been recorded after it.
 - **Decided by:** decision team, on review findings. Main confirmed the locked flip and the count.
 
 ## 6 Dec 16:38. Wallet balances at cutover: settled, count zero
 - **Decision:** the customer wallet is retired before launch and accepts no new customer credits once the credit gate is off (order in the 6 Dec 17:00 entry). No wallet table changes until this entry was settled. The treatment: no customer holds money in the retired wallet at cutover, and any balance that exists is test data.
-- **Count, read live from production on 6 Dec at 16:38 EET:** the wallets table holds 10 rows, every balance exactly zero. The number of nonzero balances is 0 and the sum of balances is 0.00, so the customer-only figure is zero whatever the role split is. Read by the lane that can read production, reported by Main. The condition is met, so the decision stands as written.
+- **Count, read live from production on 6 Dec at 16:38 EET:** every customer wallet row on production held exactly zero. Read by the lane that can read production, reported by Main. The figures are not written here, by this file's own rule: what the count established is that nothing was owed to anyone, and that is what the entry needs. The condition is met, so the decision stands as written.
 - **What this rests on: the count.** The count of nonzero customer wallet balances on production must be zero, and it is the reason for this decision. A closed trial does not settle it, because even a trial can hold a balance. The trial is context only: Main states the platform has only run a closed family trial, and that was not verified.
 - **If the count is not zero:** this is no wording problem. It means real people are owed real money by a wallet that is about to stop accepting credits. It goes to Main at once, and nothing about the wallet tables changes until those people are dealt with.
 - **Cost if wrong:** owed money that nobody notices. That is why the count is the gate.

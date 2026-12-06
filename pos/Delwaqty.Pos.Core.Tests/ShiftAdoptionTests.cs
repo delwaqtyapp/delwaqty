@@ -127,14 +127,19 @@ namespace Delwaqty.Pos.Core.Tests
                     var serverShift = Guid.NewGuid().ToString();
                     var op = OutboxPayloads.DailyClose(serverShift, 100m);
                     store.Enqueue(op);
-                    var requestedAt = DateTimeOffset.UtcNow;
-                    store.MarkRejected(op.OpId, PushRejection.ShiftNotOpen, requestedAt.AddSeconds(2));
+                    // Explicit and ordered, never two reads of the clock: two UtcNow
+                    // calls can return the same instant, and equality has to block.
+                    var refusedAt = DateTimeOffset.UtcNow;
+                    store.MarkRejected(op.OpId, PushRejection.ShiftNotOpen, refusedAt);
 
-                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store, requestedAt));
+                    // Requested before the refusal, and requested at the same instant as
+                    // it: both are older than or equal to the refusal, so both block.
+                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store, refusedAt.AddSeconds(-1)));
+                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store, refusedAt));
 
                     // A pull issued after the refusal carries a view newer than the
                     // refusal, so the server's word about the shift wins.
-                    Assert.True(ShiftAdoption.ShouldAdopt(serverShift, null, store, requestedAt.AddSeconds(5)));
+                    Assert.True(ShiftAdoption.ShouldAdopt(serverShift, null, store, refusedAt.AddSeconds(1)));
                 }
             }
             finally { File.Delete(path); }

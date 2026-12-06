@@ -30,6 +30,13 @@ namespace Delwaqty.Pos.Core.Sync
             public int Customers;
             public string OpenShiftId;
             /// <summary>
+            /// The opening float the server holds for that shift, or null when it sent
+            /// none. A till that closed the shift locally has already cleared its own
+            /// float (the close carried it), so adopting the shift back without this
+            /// would reconcile against zero and close later with an opening_float of 0.
+            /// </summary>
+            public decimal? OpenShiftFloat;
+            /// <summary>
             /// When this pull was REQUESTED. A pull response is a snapshot, and a close
             /// this till queued can be refused by the server after the request was made
             /// and before the response is applied: the snapshot's word about the shift is

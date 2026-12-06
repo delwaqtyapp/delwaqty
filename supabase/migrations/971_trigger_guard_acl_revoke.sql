@@ -37,6 +37,29 @@
 -- Give up rather than queue behind a long query holding a lock we need.
 SET LOCAL lock_timeout = '10s';
 
+-- THE PRE-IMAGE IS RECORDED HERE, BEFORE ANYTHING IS REVOKED.
+--
+-- 971 revokes EXECUTE from PUBLIC, anon and authenticated on these eleven functions.
+-- A rollback can only restore what it can still see, and by the time one runs the
+-- pre-971 ACL is gone. The earlier draft of the rollback granted anon and
+-- authenticated on every guard unconditionally - which, on a database where the
+-- guards never carried those grants, is a new grant wearing a rollback's clothes.
+-- So the ACL each function actually has is captured here, per function, first.
+--
+-- proacl is stored exactly as found, NULL included. A NULL proacl is not "no ACL": it
+-- means the built-in default, which grants EXECUTE to PUBLIC. The rollback keeps the
+-- two apart, because restoring PUBLIC where PUBLIC held nothing would be inventing
+-- access, not restoring it.
+CREATE TABLE IF NOT EXISTS public._971_acl_snapshot (
+  fn          text        PRIMARY KEY,
+  proacl      aclitem[],
+  captured_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public._971_acl_snapshot ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public._971_acl_snapshot FROM PUBLIC, anon, authenticated;
+COMMENT ON TABLE public._971_acl_snapshot IS
+  'The pre-971 EXECUTE ACL of each function 971 touched, captured before it was revoked. Read only by the 971 rollback, which restores exactly this and then drops the table. No client role has access.';
+
 DO $do$
 DECLARE
   v_sig    text;
@@ -65,6 +88,13 @@ BEGIN
       v_skip := v_skip || v_sig;
       CONTINUE;
     END IF;
+
+    -- Captured before the revoke below, and ON CONFLICT DO NOTHING on purpose: a
+    -- second run of this file must not record the post-971 ACL as if it were the
+    -- pre-971 one, or the rollback would faithfully restore the revoke.
+    INSERT INTO public._971_acl_snapshot(fn, proacl)
+    SELECT v_sig, p.proacl FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig)
+    ON CONFLICT (fn) DO NOTHING;
 
     IF v_kind = 'ALL' THEN
       EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', v_sig);

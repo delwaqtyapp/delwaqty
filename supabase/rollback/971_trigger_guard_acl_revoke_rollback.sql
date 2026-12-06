@@ -1,53 +1,64 @@
--- Rollback for 971: undo the revokes 971 applied, and nothing else.
+-- Rollback for 971: restore the EXECUTE ACL each function had before 971, exactly.
 --
--- READ THIS BEFORE RUNNING IT. This file re-opens a security hole on purpose. After
--- it commits, the nine trigger guards are client-callable again on the databases
--- where 971 closed them - which is the state 424a was written to end.
+-- READ THIS BEFORE RUNNING IT. On any database where 971 removed a grant, this
+-- re-opens what 971 closed. That is what a rollback does, deliberately.
 --
--- WHAT IT DOES NOT TOUCH, AND WHY (this is the part that was wrong before)
--- 971's two cash-audit-helper statements are REVOKE ALL ... FROM PUBLIC, anon,
--- authenticated and GRANT EXECUTE ... TO service_role. On both databases those
--- statements changed nothing: 392_cash_handoff_collection_gate.sql:91-93 and
--- :133-135 already did exactly that -
---   REVOKE ALL ON FUNCTION public._audit_cash_collection(text, uuid, numeric) FROM PUBLIC;
---   GRANT EXECUTE ON FUNCTION public._audit_cash_collection(text, uuid, numeric) TO postgres;
---   GRANT EXECUTE ON FUNCTION public._audit_cash_collection(text, uuid, numeric) TO service_role;
--- and the same three lines for _audit_cash_pair_mismatch. So the helpers' ACL before
--- 971 is the helpers' ACL after 971: PUBLIC has nothing, service_role has EXECUTE.
--- There is nothing there for a rollback to restore, and an earlier draft of this
--- file granted PUBLIC EXECUTE and revoked service_role - which would have undone
--- 392 in the name of undoing 971. A revoked PUBLIC grant that comes back is a
--- privilege escalation wearing a rollback's clothes, and it reads as routine in
--- review because GRANT lines look like housekeeping.
+-- IT REPLAYS A RECORDED PRE-IMAGE, NOT A GUESS. 971 captured each function's
+-- pg_proc.proacl into public._971_acl_snapshot before revoking anything. This file
+-- takes the current ACL down to nothing for PUBLIC, anon, authenticated and
+-- service_role, then re-grants exactly the entries the snapshot records, with grant
+-- option where it was held. The owner's entry is left alone: ownership rights are
+-- implicit and cannot be revoked.
 --
--- The inverse of "revoke X from R" is "grant X to R" ONLY where R held X before.
--- For the helpers, nobody held it, so the rollback does nothing.
+-- PUBLIC COMES BACK ONLY WHERE PUBLIC HELD EXECUTE. A NULL snapshot is not "no
+-- access": it is the built-in default, which grants EXECUTE to PUBLIC, and that case
+-- is replayed as an explicit grant to PUBLIC - the same access, written down. Where
+-- PUBLIC held nothing, nothing is granted to it. Restoring PUBLIC there would be
+-- inventing access, not restoring it.
 --
--- WHAT IT RESTORES ON THE GUARDS
--- 971 revoked EXECUTE on nine table guards from PUBLIC, anon and authenticated. The
--- pre-971 state was not the same on both databases: on staging the guards carried
--- anon and authenticated EXECUTE from the 000_baseline GRANT lines they were
--- bootstrapped with; on prod only service_providers_guard_sensitive_fields had
--- leaked, to authenticated. This file restores anon + authenticated on every guard
--- that exists, which is exactly what 971 removed where it removed anything.
--- On a database where a guard never carried those grants, this re-grant IS an
--- escalation, and the correct undo there is the backup, not this file. The NOTICE
--- below names every function it touched so the operator can see the scope.
+-- NO SNAPSHOT ROW MEANS NO GRANT. If the table is absent, or a function has no row,
+-- this file leaves that function's ACL untouched and names it. A database where 971
+-- never ran needs nothing undone, and a rollback that grants on a guess is exactly
+-- the defect this file replaces. Skipping can only leave a revoke in place, never
+-- add a grant.
 --
--- Safe to run twice: every GRANT here is idempotent. Missing functions are skipped
--- and named, never assumed present.
+-- The two cash-audit helpers are included. 971 touched their ACL too (REVOKE ALL
+-- from PUBLIC, anon, authenticated, then GRANT to service_role). On the current
+-- databases that changed nothing, because 392 already left them at postgres plus
+-- service_role. The snapshot shows that, so the restore there is a no-op that still
+-- proves itself against the recorded ACL.
 --
+-- The verification is a comparison against the snapshot, not a re-statement of
+-- intent: after the restore, each function's effective ACL (proacl, or the default
+-- where proacl is NULL) must equal the captured one. A rollback that half-applied
+-- fails here instead of reporting success.
+--
+-- Idempotent: a second run restores the same ACL from the same snapshot. Missing
+-- functions are skipped and named, never assumed present.
 -- No top-level BEGIN/COMMIT: the applier wraps each file in one transaction.
 
 SET LOCAL lock_timeout = '10s';
 
 DO $do$
 DECLARE
-  v_sig  text;
-  v_skip text[] := '{}';
-  v_done int := 0;
+  v_sig    text;
+  v_skip   text[] := '{}';
+  v_rest   text[] := '{}';
+  v_nosnap text[] := '{}';
+  v_bad    text[] := '{}';
+  v_have   boolean;
+  v_acl    aclitem[];
+  v_cur    aclitem[];
+  v_own    oid;
+  v_now_t  text[];
+  v_want_t text[];
+  r        record;
 BEGIN
+  SELECT to_regclass('public._971_acl_snapshot') IS NOT NULL INTO v_have;
+
   FOREACH v_sig IN ARRAY ARRAY[
+    'public._audit_cash_collection(text,uuid,numeric)',
+    'public._audit_cash_pair_mismatch(text,uuid,jsonb)',
     'public.orders_guard_sensitive()',
     'public.rides_guard_client_writes()',
     'public.service_bookings_guard_client_writes()',
@@ -63,16 +74,81 @@ BEGIN
       v_skip := v_skip || v_sig;
       CONTINUE;
     END IF;
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO anon, authenticated', v_sig);
-    v_done := v_done + 1;
+
+    v_acl := NULL;
+    IF v_have THEN
+      SELECT s.proacl INTO v_acl
+        FROM public._971_acl_snapshot s WHERE s.fn = v_sig;
+      IF NOT FOUND THEN
+        v_nosnap := v_nosnap || v_sig;
+        CONTINUE;
+      END IF;
+    ELSE
+      v_nosnap := v_nosnap || v_sig;
+      CONTINUE;
+    END IF;
+
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_sig);
+
+    IF v_acl IS NULL THEN
+      -- the built-in default for a function: EXECUTE to PUBLIC
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO PUBLIC', v_sig);
+    ELSE
+      SELECT p.proowner INTO v_own FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
+      FOR r IN
+        SELECT a.grantee, a.privilege_type, a.is_grantable FROM aclexplode(v_acl) a
+      LOOP
+        -- the owner's own entry is implicit ownership, not a grant to replay
+        CONTINUE WHEN r.grantee = v_own;
+        EXECUTE format('GRANT %s ON FUNCTION %s TO %s%s',
+          r.privilege_type,
+          v_sig,
+          CASE WHEN r.grantee = 0 THEN 'PUBLIC'
+               ELSE quote_ident(r.grantee::regrole::text) END,
+          CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
+      END LOOP;
+    END IF;
+
+    v_rest := v_rest || v_sig;
   END LOOP;
 
-  -- The two cash-audit helpers are deliberately absent from this file. See the
-  -- header: 392 already revoked PUBLIC and granted service_role, so 971 changed
-  -- nothing there and there is nothing to restore.
+  -- Verification: the restored ACL must equal the captured one, entry for entry.
+  FOREACH v_sig IN ARRAY v_rest
+  LOOP
+    SELECT p.proacl, p.proowner INTO v_cur, v_own
+      FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
+    SELECT s.proacl INTO v_acl
+      FROM public._971_acl_snapshot s WHERE s.fn = v_sig;
 
-  RAISE NOTICE '971 rollback: guards re-granted on % function(s); absent here: %',
-    v_done, coalesce(array_to_string(v_skip, ', '), 'none');
-  RAISE WARNING '971 rollback: the guards are client-callable again. This is the pre-971 state, deliberately.';
+    SELECT coalesce(array_agg(x::text ORDER BY x::text), '{}') INTO v_now_t
+      FROM unnest(coalesce(v_cur, acldefault('f', v_own))) x;
+    SELECT coalesce(array_agg(x::text ORDER BY x::text), '{}') INTO v_want_t
+      FROM unnest(coalesce(v_acl, acldefault('f', v_own))) x;
+
+    IF v_now_t IS DISTINCT FROM v_want_t THEN
+      v_bad := v_bad || format('%s: restored {%s}, snapshot {%s}',
+        v_sig, array_to_string(v_now_t, ','), array_to_string(v_want_t, ','));
+    END IF;
+  END LOOP;
+
+  IF array_length(v_bad, 1) IS NOT NULL THEN
+    RAISE EXCEPTION '971 rollback: % function(s) do not match the recorded pre-971 ACL: %',
+      array_length(v_bad, 1), array_to_string(v_bad, ' | ');
+  END IF;
+
+  -- The snapshot has served its purpose once every function it covered is restored.
+  -- If any function had no row, the table stays: it is still the only record of what
+  -- the others were.
+  IF array_length(v_nosnap, 1) IS NULL AND v_have THEN
+    DROP TABLE IF EXISTS public._971_acl_snapshot;
+  END IF;
+
+  RAISE NOTICE '971 rollback: restored the recorded pre-971 ACL on % function(s); absent here: %',
+    coalesce(array_length(v_rest, 1), 0), coalesce(array_to_string(v_skip, ', '), 'none');
+  IF array_length(v_nosnap, 1) IS NOT NULL THEN
+    RAISE WARNING '971 rollback: no snapshot row for % - left untouched, nothing granted on a guess',
+      array_to_string(v_nosnap, ', ');
+  END IF;
+  RAISE WARNING '971 rollback: on any database where 971 removed a grant, those grants are back. That is the pre-971 state, deliberately.';
 END
 $do$;

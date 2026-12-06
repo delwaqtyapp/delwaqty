@@ -73,13 +73,29 @@ String _initial(Object? v) {
   return '';
 }
 
+/// The store's fulfillment type (672) as the admin merchants list already
+/// carries it, or null when the row does not say.
+///
+/// This used to be a direct select on public.merchants with an empty catch,
+/// which returned nothing (authenticated has no SELECT there) and then fell
+/// back to 'delivery' - a confident wrong answer for a store that ships.
+/// Absence now stays absent, so the dialog can say the setting is unavailable
+/// instead of showing a value nobody read.
+String? merchantFulfillmentType(Map<String, dynamic> merchant) {
+  final raw = merchant['fulfillment_type'];
+  if (raw is! String) return null;
+  final value = raw.trim();
+  if (value != 'delivery' && value != 'shipping') return null;
+  return value;
+}
+
 class _PolicyDialog extends StatefulWidget {
   const _PolicyDialog({required this.merchant, this.fulfillmentType});
   final Map<String, dynamic> merchant;
 
-  /// The store's current fulfillment type (672), or null when it could not
-  /// be read (pre-672 server): the selector stays hidden then, there is
-  /// nothing to flip.
+  /// The store's current fulfillment type (672), or null when the row does not
+  /// say. Null renders an explicit unavailable line: the selector is hidden
+  /// because there is nothing to flip, and the dialog must not imply a value.
   final String? fulfillmentType;
 
   @override
@@ -180,6 +196,26 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             l10n.reason,
             helper: l10n.merchantDeliveryPolicyReasonOptional,
           ),
+          if (_fulfillmentType == null) ...[
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.fulfillmentTypeLabel,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+                Text(
+                  l10n.unavailable,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.error,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (_fulfillmentType != null) ...[
             const SizedBox(height: 24),
             DropdownButtonFormField<String>(
@@ -260,18 +296,11 @@ Future<void> showMerchantDeliveryPolicyDialog(
 ) async {
   final l10n = AppLocalizations.of(context);
   final client = ref.read(supabaseClientProvider);
-  // 672: the store's fulfillment type feeds the dialog's selector. A
-  // server without the column answers an error; the selector stays hidden
-  // then, there is nothing to flip.
-  String? fulfillmentType;
-  try {
-    final row = await client
-        .from('merchants')
-        .select('fulfillment_type')
-        .eq('id', merchant['id'] as String)
-        .maybeSingle();
-    fulfillmentType = (row?['fulfillment_type'] as String?) ?? 'delivery';
-  } catch (_) {}
+  // 672: the store's fulfillment type feeds the dialog's selector, and the row
+  // this dialog was opened from already carries it: the admin merchants list
+  // comes from admin_list_merchants, which is admin-gated and returns SETOF
+  // public.merchants. Nothing here reads the table directly.
+  final fulfillmentType = merchantFulfillmentType(merchant);
   if (!context.mounted) return;
   final params = await showDialog<Map<String, Object>>(
     context: context,

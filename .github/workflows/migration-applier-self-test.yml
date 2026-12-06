@@ -1,0 +1,43 @@
+name: Migration applier self-test
+
+# tool/apply_migration.py is the only thing that writes production's migration
+# registry, and the registry row is written inside the migration's own
+# transaction. Its refusals are proven here rather than read: a batch that
+# commits a file without its registry row is the outcome it exists to make
+# impossible, and a guard that refuses a number at or below the high-water has
+# to be shown refusing one.
+#
+# No database and no secrets: --self-test exercises the refusals, the batch it
+# builds and the target parsing. The end-to-end proof (a real PostgreSQL, a
+# migration that raises, an already-recorded version, an edited file) is run by
+# hand when the tool changes; see the PR that added it.
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  self-test:
+    name: apply_migration.py --self-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      # pglast is not optional here. The tool refuses to run without it, on
+      # purpose: the transaction-control check is a parse of the file, not a scan
+      # of its text, so a missing parser is not a degraded mode, it is no check at
+      # all. That refusal is correct behaviour and it must not be the thing that
+      # keeps this job red - so the parser is installed, pinned, before the run.
+      # Change the pin only together with a run that proves the new parser still
+      # finds every transaction-control case the self-test plants.
+      - name: Install the SQL parser
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+          python3 -c 'import pglast; print("pglast", pglast.__version__)'
+      - name: Run the applier self-test
+        run: python3 tool/apply_migration.py --self-test

@@ -627,20 +627,30 @@ class AdminRepository implements admin.AdminRepository {
   @override
   Future<bool> upsertProduct(Map<String, dynamic> product) async {
     try {
+      // p_stock_quantity is nullable on the server: NULL means "leave the
+      // product's stock alone", which is what an editor sends when the admin
+      // did not touch the stock field. `?? 0` here used to turn an absent key
+      // into a real zero and wipe the stock of a product being renamed, and
+      // since 983 that zeroing is recorded as a count adjustment nobody made.
+      // So an absent key is left out of the call entirely rather than
+      // defaulted.
+      final params = <String, dynamic>{
+        'p_id': product['id'],
+        'p_merchant_id': product['merchant_id'],
+        'p_name': product['name'],
+        'p_description': product['description'],
+        'p_price': product['price'],
+        'p_compare_at_price': product['compare_at_price'],
+        'p_category': product['category'],
+        'p_image_url': product['image_url'],
+        'p_is_available': product['is_available'] ?? true,
+      };
+      if (product.containsKey('stock_quantity')) {
+        params['p_stock_quantity'] = product['stock_quantity'];
+      }
       final response = await _supabase.rpc(
         'admin_upsert_product',
-        params: {
-          'p_id': product['id'],
-          'p_merchant_id': product['merchant_id'],
-          'p_name': product['name'],
-          'p_description': product['description'],
-          'p_price': product['price'],
-          'p_compare_at_price': product['compare_at_price'],
-          'p_category': product['category'],
-          'p_image_url': product['image_url'],
-          'p_is_available': product['is_available'] ?? true,
-          'p_stock_quantity': product['stock_quantity'] ?? 0,
-        },
+        params: params,
       );
       return (response as Map<String, dynamic>)['success'] == true;
     } catch (e) {

@@ -17,6 +17,8 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 
 import 'dart:async';
 
+import 'package:delwaqty/features/admin/domain/product_editor_payload.dart';
+
 class AdminMerchantsPage extends ConsumerStatefulWidget {
   const AdminMerchantsPage({super.key});
 
@@ -1055,8 +1057,11 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
     _categoryController = TextEditingController(
       text: p?['category'] as String? ?? '',
     );
+    // Empty, not 0, when the product's stock is NULL: NULL means the product
+    // is not tracked, and showing 0 there invited a save that started tracking
+    // it at zero (986 turns a 0 written over NULL into an opening batch).
     _stockController = TextEditingController(
-      text: (p?['stock_quantity'] ?? 0).toString(),
+      text: p?['stock_quantity']?.toString() ?? '',
     );
     _imageController = TextEditingController(
       text: p?['image_url'] as String? ?? '',
@@ -1085,26 +1090,30 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
 
     final price = double.tryParse(_priceController.text.trim()) ?? 0;
     final compare = double.tryParse(_compareController.text.trim());
-    final stock = int.tryParse(_stockController.text.trim()) ?? 0;
 
-    Navigator.of(context).pop({
-      if (widget.product != null) 'id': widget.product!['id'],
-      'merchant_id': widget.merchantId,
-      'name': name,
-      'description': _descriptionController.text.trim().isEmpty
-          ? null
-          : _descriptionController.text.trim(),
-      'price': price,
-      'compare_at_price': compare,
-      'category': _categoryController.text.trim().isEmpty
-          ? null
-          : _categoryController.text.trim(),
-      'image_url': _imageController.text.trim().isEmpty
-          ? null
-          : _imageController.text.trim(),
-      'is_available': _isAvailable,
-      'stock_quantity': stock,
-    });
+    Navigator.of(context).pop(
+      buildAdminProductPayload(
+        id: widget.product?['id'] as String?,
+        merchantId: widget.merchantId,
+        name: name,
+        description: _descriptionController.text.trim().isEmpty
+            ? null
+            : _descriptionController.text.trim(),
+        price: price,
+        compareAtPrice: compare,
+        category: _categoryController.text.trim().isEmpty
+            ? null
+            : _categoryController.text.trim(),
+        imageUrl: _imageController.text.trim().isEmpty
+            ? null
+            : _imageController.text.trim(),
+        isAvailable: _isAvailable,
+        stockText: _stockController.text,
+        // The row's own value, so an untouched field can be told apart from a
+        // deliberate zero. See lib/features/admin/domain/product_editor_payload.dart.
+        originalStock: widget.product?['stock_quantity'],
+      ),
+    );
   }
 
   @override

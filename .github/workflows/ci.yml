@@ -435,7 +435,18 @@ jobs:
     # the regex cannot see, and any smarter regex has its own blind spot. The
     # suite takes about two minutes; two minutes on every PR is cheaper than one
     # PR that skips it for a reason nobody modelled. Do not put the condition back.
+    #
+    # The timeout is part of this change, not decoration: now that the job runs on
+    # every PR, a hung `supabase db start` would hold a runner for the six-hour
+    # default on every push to every PR. Two minutes is the real duration; fifteen
+    # is the bound.
+    #
+    # The release valve is the quarantine ceiling. A flaky file blocks every PR
+    # until someone quarantines it and raises the ceiling, which is deliberate
+    # friction: it makes the decision visible and owned rather than letting the
+    # suite quietly stop being a gate.
     if: ${{ always() }}
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

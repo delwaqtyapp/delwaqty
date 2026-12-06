@@ -259,6 +259,19 @@ DECLARE
                              WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1)
          FOR UPDATE;
     END IF;
+    -- FOUND is a session variable, and the body this block sits in answers
+    -- `IF NOT FOUND THEN ... NOT_FOUND` (533:486) immediately after it. The gated
+    -- take above is the block's last statement, so on a settling call with no
+    -- insurance account row to find it leaves FOUND false, and that check then
+    -- reports NOT_FOUND for a handoff that is locked, present and correct. That is
+    -- why the captain's confirmation passed and the merchant's failed, on every
+    -- settlement suite: 535, 749 and 896 all settle on the second confirmation.
+    -- Re-read the handoff here. The row is already locked, so this costs nothing,
+    -- and FOUND describes the handoff again, which is what that check has always
+    -- meant. The locked read above stays where it is: v_settles is recomputed
+    -- against it, and moving that read to the end would recompute from the
+    -- unlocked one the body took before this block.
+    SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
   END;
   -- 904:END$q$;
 BEGIN

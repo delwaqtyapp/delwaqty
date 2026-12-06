@@ -51,6 +51,7 @@ class MerchantWalletPage extends ConsumerStatefulWidget {
 
 class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   MerchantWallet? _wallet;
+  MerchantWalletSummary? _summary;
   List<PlatformAccount> _accounts = const [];
   List<CommissionTopup>? _commissionTopups;
   String? _topupsMerchantId;
@@ -89,6 +90,11 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       final w = await ref
           .read(directPaymentsApiProvider)
           .wallet(merchantId: _merchantId);
+      // 851's read, in the same try: a wallet screen that cannot show the
+      // available figure must say so, not fall back to the ledger balance.
+      final s = await ref
+          .read(directPaymentsApiProvider)
+          .walletSummary(merchantId: _merchantId);
       var accounts = const <PlatformAccount>[];
       try {
         accounts = await ref.read(directPaymentsApiProvider).platformAccounts();
@@ -102,6 +108,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       if (mounted) {
         setState(() {
           _wallet = w;
+          _summary = s;
           _accounts = accounts;
           _commissionTopups = topups;
           _topupsMerchantId = _merchantId;
@@ -213,6 +220,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final w = _wallet;
+    final s = _summary;
     final font = Theme.of(context).textTheme.bodyMedium?.fontFamily;
     return Scaffold(
       appBar: AppBar(
@@ -227,7 +235,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _error != null || w == null
+          : _error != null || w == null || s == null
           ? ErrorState(message: directErrorText(l, _error), onRetry: _load)
           : RefreshIndicator(
               onRefresh: _load,
@@ -244,18 +252,44 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // 851's figures, each on its own line. The headline is
+                          // المتاح (platform-held money minus commission owed);
+                          // what the shop owes and what it is owed are separate
+                          // numbers, not one ledger balance wearing the label.
                           Text(
-                            w.balance < 0
-                                ? l.walletOwed
-                                : w.balance > 0
-                                ? l.walletCredit
-                                : l.walletSettled,
+                            l.walletAvailable,
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           Text(
-                            _money(l, w.balance),
+                            s.available == null
+                                ? l.walletAvailableUnknown
+                                : _money(l, s.available!),
                             style: AppTextStyles.price,
                           ),
+                          const SizedBox(height: AppSpacing.md),
+                          _WalletFigure(
+                            label: l.earnings,
+                            value: _money(l, s.earnings),
+                          ),
+                          _WalletFigure(
+                            label: l.walletCompensations,
+                            value: _money(l, s.compensations),
+                          ),
+                          if (s.dues > 0 || !s.duesKnown)
+                            _WalletFigure(
+                              label: l.walletDues,
+                              // Not known yet is not "owes nothing": the
+                              // commission on a delivered order has not landed.
+                              value: s.duesKnown
+                                  ? _money(l, s.dues)
+                                  : l.walletDuesUnknown,
+                              isDebt: true,
+                            ),
+                          if (s.prepaidCredit > 0)
+                            _WalletFigure(
+                              label: l.walletPrepaidCredit,
+                              value: _money(l, s.prepaidCredit),
+                            ),
                           if (w.state != 'open') ...[
                             const SizedBox(height: AppSpacing.sm),
                             if (w.state != 'grace' ||
@@ -448,6 +482,46 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// One figure of the shop's wallet: the label says what the amount is, so no
+/// sign or colour is invented for it. A debt is the only one drawn in red.
+class _WalletFigure extends StatelessWidget {
+  const _WalletFigure({
+    required this.label,
+    required this.value,
+    this.isDebt = false,
+  });
+
+  final String label;
+  final String value;
+  final bool isDebt;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = isDebt ? theme.colorScheme.error : null;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: AppSpacing.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(color: color),
+            ),
+          ),
+          Text(
+            value,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

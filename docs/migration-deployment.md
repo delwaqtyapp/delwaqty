@@ -91,6 +91,28 @@ Not in the chain:
 - `434_whatsapp_otp_number.sql`: SUPERSEDED, archived at
   `supabase/superseded/`. Never apply; apply 443 instead.
 
+## Deliberately deferred (2026-12-06)
+
+`851_wallet_accounting.sql` is deferred on purpose. This is the decision, not an
+omission: it is unapplied on prod and it stays unapplied until its second half
+exists.
+
+- It is the first half of the wallet screen: bucket tags on the five ledgers, and
+  the read views and RPCs `my_wallet_summary`, `my_day_movement`,
+  `_wallet_resolve_account` and `_pay_shop_cancel_compensation`. Its own header
+  names the second half as waiting for 881 and the cancel-path seam: the
+  compensation writers, and any change to `_record_order_settlement`,
+  `_direct_commission_post`, `_749_post_remittance_commissions` and
+  `_cashier_cancel_delivery_core`.
+- Nothing live calls it. Those four objects appear only in 851 itself, its
+  rollback and its pgTAP test; no other migration and no app code in this
+  repository references them. Applying it today would add views nothing reads.
+- It is self-contained: no other migration references the objects it creates, so
+  leaving it unapplied holds nothing else back.
+
+What reopens the decision: 881 landing, or the cancel-path seam being cut, which
+is when the read side starts answering a screen a person can open.
+
 ## Staging
 
 Staging (`adcgqoccrgauqdoplsgg`) has 434 applied (verified 2026-11-25;

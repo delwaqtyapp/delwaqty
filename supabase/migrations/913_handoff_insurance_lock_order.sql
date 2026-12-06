@@ -41,6 +41,12 @@
 --     reservation and then the commission account while a whole one took the
 --     commission account and then the reservation.
 --
+-- Both paths resolve the insurance holder through _driver_insurance_payer(order)
+-- rather than through the handoff's captain, because after a reassignment those
+-- are different captains (908). The fallback to the local value keeps the
+-- unreassigned case identical. This file therefore requires 908; the drift guard
+-- refuses to run without it.
+--
 -- Nothing else moves: same arithmetic, same ledger rows, same notifications,
 -- same return values, same grants.
 
@@ -54,6 +60,9 @@ DECLARE
   v_h text := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
   v_q text := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
 BEGIN
+  IF to_regprocedure('public._driver_insurance_payer(uuid)') IS NULL THEN
+    RAISE EXCEPTION '913 requires 908: public._driver_insurance_payer(uuid) does not exist';
+  END IF;
   IF position('-- 913' in v_h) > 0 AND position('-- 913' in v_q) > 0 THEN
     RAISE NOTICE '913: already applied, replacing with the same bodies';
     RETURN;
@@ -91,6 +100,9 @@ BEGIN
   -- insurance pair is locked for it, and the handoff row is taken under its own
   -- lock below with the two checked against each other.
   SELECT driver_id INTO v_pre_drv FROM public.direct_handoffs WHERE order_id = p_order_id;
+  -- 913: on a reassigned order the hold belongs to the captain who placed it, not
+  -- to the one the handoff now names (908). Lock the pair for the holder.
+  v_pre_drv := COALESCE(public._driver_insurance_payer(p_order_id), v_pre_drv);
   PERFORM 1 FROM public.driver_obligations
    WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
   IF v_pre_drv IS NOT NULL THEN
@@ -163,6 +175,7 @@ DECLARE
   v_total numeric := 0; v_cash_left numeric; v_settled numeric := 0;
   v_short_total numeric := 0; v_consumed_total numeric := 0; v_excess_total numeric := 0;
   ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
+  v_holder uuid;                                               -- 913
   v_ins jsonb; v_ins_off boolean;
   v_comm jsonb; v_mc_total numeric := 0; v_dc_total numeric := 0;
 BEGIN
@@ -211,9 +224,13 @@ BEGIN
     -- the same two rows in the same order, which is why they can follow either
     -- branch: a short obligation and a whole one now walk the same path.
     IF ob.order_id IS NOT NULL THEN
-      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_d FOR UPDATE;
+      -- 913: the hold belongs to the captain who placed it, which after a
+      -- reassignment is not v_d (908). Resolve the holder, fall back to v_d when
+      -- the order carries no hold and no obligation captain.
+      v_holder := COALESCE(public._driver_insurance_payer(ob.order_id), v_d);
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_holder FOR UPDATE;
       PERFORM 1 FROM public.driver_insurance_reservations
-       WHERE order_id = ob.order_id AND driver_id = v_d FOR UPDATE;
+       WHERE order_id = ob.order_id AND driver_id = v_holder FOR UPDATE;
       UPDATE public.direct_handoffs SET merchant_confirmed_at = COALESCE(merchant_confirmed_at, now()),
         driver_confirmed_at = COALESCE(driver_confirmed_at, now()), state = 'both_confirmed'
        WHERE order_id = ob.order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');

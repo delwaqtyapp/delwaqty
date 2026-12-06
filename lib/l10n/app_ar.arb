@@ -5205,5 +5205,20 @@
   "ownerCheckFailed": "مش عارفين نتأكد إن ده حساب المالك.",
   "appointmentChooseRegion": "اختار منطقة",
   "appointmentRightLabel": "الحق",
-  "appointmentNoSuchRight": "الحق ده مش موجود خلاص"
+  "appointmentNoSuchRight": "الحق ده مش موجود خلاص",
+  "posCustomersTitle": "العملاء والديون",
+  "posCustomersEmpty": "لا يوجد عملاء بعد. أضف أول عميل من الزر أدناه.",
+  "posCustomersSearchHint": "ابحث بالاسم أو رقم الهاتف",
+  "posCustomerNew": "عميل جديد",
+  "posCustomerSaved": "تم حفظ العميل",
+  "posCustomerOwes": "عليه",
+  "posCustomerTotalOutstanding": "إجمالي المستحق",
+  "posDebtLedgerTitle": "حركة الحساب",
+  "posDebtEmpty": "لا توجد حركات على هذا الحساب بعد",
+  "posDebtCharge": "بيع آجل",
+  "posDebtPayment": "دفعة",
+  "posDebtReversal": "عكس قيد",
+  "posCustomerErrorGeneric": "تعذر تحميل البيانات. حاول مرة أخرى.",
+  "posCustomerErrorNoShop": "لا يوجد متجر مرتبط بحسابك.",
+  "posCustomerErrorForbidden": "شاشة العملاء والديون للمالك فقط."
 }

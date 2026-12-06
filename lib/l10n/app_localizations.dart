@@ -17689,6 +17689,21 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The amount is more than your available balance.'**
   String get payoutErrorBalance;
+  String get posCustomersTitle;
+  String get posCustomersEmpty;
+  String get posCustomersSearchHint;
+  String get posCustomerNew;
+  String get posCustomerSaved;
+  String get posCustomerOwes;
+  String get posCustomerTotalOutstanding;
+  String get posDebtLedgerTitle;
+  String get posDebtEmpty;
+  String get posDebtCharge;
+  String get posDebtPayment;
+  String get posDebtReversal;
+  String get posCustomerErrorGeneric;
+  String get posCustomerErrorNoShop;
+  String get posCustomerErrorForbidden;
 
   /// No description provided for @payoutErrorPending.
   ///

@@ -9,6 +9,12 @@
 -- comment recording what left with it. This file puts that coverage where the
 -- code lives.
 --
+-- Overlap with 749_settlement_fix_test.sql section 4f, stated so nobody reads the
+-- two files as duplicates and deletes one: 4f owns RATE-LEVEL coverage - which
+-- scope's row supplied a rate, across the whole fallback chain. This file owns
+-- ATTRIBUTION - that the rate returned belongs to a level whose rate is distinct
+-- from the other levels', so an attribution cannot pass by coincidence.
+--
 -- The resolver, public._resolve_commission_rate(text, uuid, uuid) (749:545),
 -- returns a bare numeric, so there is no field to read the level from. The level
 -- is named by which public.commission_rates row carries the rate that came back,

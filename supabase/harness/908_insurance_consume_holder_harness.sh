@@ -170,8 +170,10 @@ reconcile "arm 1"
 
 # ── ARM 2: the rollback round trip ────────────────────────────────────────
 psql_db -f "$MIG_ROLLBACK" >/dev/null || fail_case "the 908 rollback failed on the harness schema"
-[ "$(psql_db -c "SELECT (position('v_holder' in pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure)) = 0)::text;")" = "true" ] \
-  || fail_case "arm 2: the rollback left the resolving body installed"
+# The restored body is 907's: it resolves the hold too (to take both accounts in
+# one order), so the marker is who it charges, not whether it names the holder.
+[ "$(psql_db -c "SELECT (position('v_holder, ''guarantee_payout''' in pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure)) = 0)::text;")" = "true" ] \
+  || fail_case "arm 2: the rollback left the body that charges the hold's captain installed"
 psql_db -f "$MIG_908" >/dev/null || fail_case "re-applying 908 after the round trip failed"
 reconcile "arm 2 (re-applied)"
 

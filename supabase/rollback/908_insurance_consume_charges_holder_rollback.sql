@@ -1,4 +1,4 @@
--- Rollback of 908: restore _driver_insurance_consume to the body 907 left.
+-- Rollback of 908: restore _driver_insurance_consume to the body 907 leaves.
 --
 -- That body looks the hold up by (order, caller's captain) again, so a guarantee
 -- payout after a reassign charges the captain whose cover was already released
@@ -17,6 +17,7 @@ CREATE OR REPLACE FUNCTION public._driver_insurance_consume(p_driver uuid, p_ord
 AS $function$
 DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE;
         v_take numeric; v_free numeric; v_want numeric; v_uid uuid;
+        v_holder uuid;   -- 907(e)
 BEGIN
   -- 749 (round 26, LESSON-040): the insurance toggle is a kill-switch —
   -- when OFF, no guarantee payout may move frozen insurance money. Guard
@@ -25,7 +26,26 @@ BEGIN
   IF NOT public._insurance_enabled() THEN RETURN 0; END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
   INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
-  SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+  -- 907(e): the hold's captain first, then both accounts in one order by driver id.
+  -- The settlement that calls this also releases the hold (749:2299), and after a
+  -- reassign the holder is a different captain, so the transaction holds one
+  -- account and asks for the other. Two settlements on two reassigned orders, in
+  -- opposite roles, took the pair in opposite order and one died with 40P01 in
+  -- driver_insurance_accounts. Ordered by driver id, they queue instead.
+  SELECT driver_id INTO v_holder FROM public.driver_insurance_reservations WHERE order_id = p_order;
+  IF v_holder IS NOT NULL AND v_holder <> p_driver THEN
+    INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (v_holder) ON CONFLICT (driver_id) DO NOTHING;
+    IF v_holder < p_driver THEN
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_holder FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+    ELSE
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_holder FOR UPDATE;
+    END IF;
+  ELSE
+    PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+  END IF;
+  SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver;
   -- The reservation for THIS order is read before the take is computed: the
   -- money it holds is this order's own and may be spent on this order.
   SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order AND driver_id = p_driver FOR UPDATE;
@@ -108,10 +128,15 @@ DECLARE
   v_src text;
 BEGIN
   v_src := pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure);
-  IF position('v_holder' in v_src) > 0 THEN
-    RAISE EXCEPTION '908 rollback postcheck: the body still resolves the hold by order, so the 908 body was not replaced';
+  IF position('v_holder, ''guarantee_payout''' in v_src) > 0 THEN
+    RAISE EXCEPTION '908 rollback postcheck: the body still charges the hold''s captain, so the 908 body was not replaced';
   END IF;
   IF position('order_id = p_order AND driver_id = p_driver' in v_src) = 0 THEN
     RAISE EXCEPTION '908 rollback postcheck: the restored body does not look the hold up by (order, captain), so it is not the 907 body';
+  END IF;
+  -- and it is the body 907 leaves now, not the one before 907(e): both accounts
+  -- taken in one order by driver id
+  IF position('v_holder < p_driver' in v_src) = 0 THEN
+    RAISE EXCEPTION '908 rollback postcheck: the restored body does not take both accounts in one order, so it is not the 907 body';
   END IF;
 END $do$;

@@ -141,6 +141,9 @@ jobs:
           python3 tool/check_migration_filenames.py
 
       - name: Rollback SQL parse check
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         # 613, 614 and 615 shipped rollbacks ending `END $r;` instead of
         # `END $r$;`: Postgres 42601, so the safety net for three live money
         # functions could not run at all. Nothing executed those files, so
@@ -168,7 +171,15 @@ jobs:
           # ref, no merge base, a shallow clone - exits non-zero instead of reporting an
           # empty set. An empty set of changed migrations cannot be told apart from a
           # clean PR, which is why it is the one answer this step refuses to guess at.
+          if [ -z "${EVENT:-}" ]; then
+            echo "EVENT is not set, so this step cannot tell whether the scoped check applies" >&2
+            exit 1
+          fi
           if [ "$EVENT" = pull_request ]; then
+            if [ -z "${BASE_REF:-}" ]; then
+              echo "BASE_REF is empty on a pull_request, so the changed set is unknown" >&2
+              exit 1
+            fi
             python3 tool/check_rollback_coverage.py --changed --base "origin/$BASE_REF"
           fi
 

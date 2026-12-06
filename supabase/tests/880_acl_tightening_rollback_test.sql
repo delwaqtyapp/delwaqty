@@ -6,6 +6,11 @@
 -- authenticated instead. The old file granted PUBLIC and then asserted anon had
 -- it, so on this database it made the function more open and reported success.
 --
+-- The fixture is the LIVE ACL with that one difference applied, not a short list
+-- of the rows we happen to think of. A fixture that omits live grants tests a
+-- shape the rollback never sees, and a test that under-represents the state is
+-- the same defect as a test that cannot see a failure.
+--
 -- It runs the real rollback file with psql's \i rather than a copy of its logic,
 -- because a test of a copy proves the copy. Everything happens inside the test
 -- transaction, which is rolled back at the end.
@@ -14,25 +19,45 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
 SELECT plan(5);
 
--- The captured pre-state this migration wrote on a normal database, kept aside.
 CREATE TEMP TABLE saved_prestate ON COMMIT DROP AS
   SELECT * FROM public._acl_tightening_880_prestate;
 
--- Replace it with this test's deliberately different pre-state: no PUBLIC on
--- _storage_doc_admin_scope, a direct grant to authenticated.
+-- The fixture: every live EXECUTE grant on the four functions, by role name,
+-- then the deliberate difference - no PUBLIC on _storage_doc_admin_scope, a
+-- direct grant to authenticated.
 DELETE FROM public._acl_tightening_880_prestate;
-INSERT INTO public._acl_tightening_880_prestate(function_name, grantee, privilege_type)
-SELECT p.oid::regprocedure::text, r.oid::text, 'EXECUTE'
+INSERT INTO public._acl_tightening_880_prestate(apply_id, function_name, grantee, privilege_type)
+SELECT gen_random_uuid(), p.oid::regprocedure::text,
+       COALESCE(r.rolname, 'PUBLIC'), a.privilege_type
   FROM pg_proc p
-  JOIN pg_roles r ON r.rolname = 'authenticated'
+  CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+  LEFT JOIN pg_roles r ON r.oid = a.grantee
  WHERE p.oid IN (
          'public._storage_doc_admin_scope(uuid,text)'::regprocedure,
          'public.is_admin(uuid)'::regprocedure,
          'public.is_supervisor_of(uuid,uuid)'::regprocedure,
-         'public._is_global_admin_uid(uuid)'::regprocedure);
+         'public._is_global_admin_uid(uuid)'::regprocedure)
+   AND a.privilege_type = 'EXECUTE';
 
-SELECT is((SELECT count(*)::int FROM public._acl_tightening_880_prestate), 4,
-  '880 rollback: the test pre-state has four captured grants');
+-- One apply cycle, as the migration writes it.
+UPDATE public._acl_tightening_880_prestate
+   SET apply_id = (SELECT apply_id FROM public._acl_tightening_880_prestate LIMIT 1);
+
+DELETE FROM public._acl_tightening_880_prestate
+ WHERE function_name = 'public._storage_doc_admin_scope(uuid,text)'
+   AND grantee = 'PUBLIC';
+INSERT INTO public._acl_tightening_880_prestate(apply_id, function_name, grantee, privilege_type)
+SELECT apply_id, 'public._storage_doc_admin_scope(uuid,text)', 'authenticated', 'EXECUTE'
+  FROM public._acl_tightening_880_prestate LIMIT 1
+ON CONFLICT DO NOTHING;
+
+SELECT ok(EXISTS (SELECT 1 FROM public._acl_tightening_880_prestate
+                   WHERE function_name = 'public._storage_doc_admin_scope(uuid,text)'
+                     AND grantee = 'authenticated')
+          AND NOT EXISTS (SELECT 1 FROM public._acl_tightening_880_prestate
+                           WHERE function_name = 'public._storage_doc_admin_scope(uuid,text)'
+                             AND grantee = 'PUBLIC'),
+  '880 rollback: the fixture has the direct authenticated grant and no PUBLIC on _storage_doc_admin_scope');
 
 -- Put the live ACL into a state the rollback must change: PUBLIC holds EXECUTE
 -- on _storage_doc_admin_scope, and authenticated does not hold it directly.
@@ -53,9 +78,10 @@ SELECT ok(has_function_privilege('authenticated', 'public._storage_doc_admin_sco
 -- Nothing invented and nothing lost: the live ACL equals the captured rows.
 SELECT is((
   SELECT count(*)::int FROM (
-    SELECT p.oid::regprocedure::text AS f, a.grantee::text AS g, a.privilege_type AS t
+    SELECT p.oid::regprocedure::text AS f, COALESCE(r.rolname, 'PUBLIC') AS g, a.privilege_type AS t
       FROM pg_proc p
       CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+      LEFT JOIN pg_roles r ON r.oid = a.grantee
      WHERE p.oid IN (
              'public._storage_doc_admin_scope(uuid,text)'::regprocedure,
              'public.is_admin(uuid)'::regprocedure,
@@ -63,7 +89,8 @@ SELECT is((
              'public._is_global_admin_uid(uuid)'::regprocedure)
        AND a.privilege_type = 'EXECUTE'
   ) live
-  FULL JOIN public._acl_tightening_880_prestate saved
+  FULL JOIN (SELECT DISTINCT function_name, grantee, privilege_type
+               FROM public._acl_tightening_880_prestate) saved
     ON saved.function_name = live.f
    AND saved.grantee = live.g
    AND saved.privilege_type = live.t

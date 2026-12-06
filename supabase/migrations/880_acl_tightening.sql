@@ -66,26 +66,43 @@ SET lock_timeout = '5s';
 -- Pre-state capture, so the rollback restores what was here rather than what we
 -- assume was here. A rollback that assumes is correct only on the databases that
 -- match our expectation, and the one that needs it is the one that does not.
--- grantee is the ACL item's role oid as text; '0' is PUBLIC.
+--
+-- grantee is the ROLE NAME, not its oid: oids are stable inside a cluster and
+-- mean nothing across a dump and restore, so a snapshot replayed on another
+-- database would name whatever role happened to hold that number there. 'PUBLIC'
+-- is the ACL item with grantee 0.
+--
+-- The table is written by this migration only. It is the input to a script that
+-- runs with operator authority on a production database, so no service role may
+-- write it: whoever could write it could decide what the rollback grants.
 CREATE TABLE IF NOT EXISTS public._acl_tightening_880_prestate (
+  apply_id       uuid        NOT NULL,
   function_name  text        NOT NULL,
   grantee        text        NOT NULL,
   privilege_type text        NOT NULL,
   captured_at    timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (function_name, grantee, privilege_type)
+  PRIMARY KEY (apply_id, function_name, grantee, privilege_type)
 );
-REVOKE ALL ON TABLE public._acl_tightening_880_prestate FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public._acl_tightening_880_prestate
+  FROM PUBLIC, anon, authenticated, service_role;
 
-INSERT INTO public._acl_tightening_880_prestate(function_name, grantee, privilege_type)
-SELECT p.oid::regprocedure::text, a.grantee::text, a.privilege_type
-  FROM pg_proc p
-  CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+-- One apply cycle, one apply_id: a snapshot that outlived its apply cycle would
+-- restore grants from a state that no longer exists, so the rollback refuses if
+-- it finds more than one.
+WITH this_apply AS (SELECT gen_random_uuid() AS id)
+INSERT INTO public._acl_tightening_880_prestate(apply_id, function_name, grantee, privilege_type)
+SELECT a.id, p.oid::regprocedure::text,
+       COALESCE(r.rolname, 'PUBLIC'), a2.privilege_type
+  FROM this_apply a
+  CROSS JOIN pg_proc p
+  CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a2
+  LEFT JOIN pg_roles r ON r.oid = a2.grantee
  WHERE p.oid IN (
          'public._storage_doc_admin_scope(uuid,text)'::regprocedure,
          'public.is_admin(uuid)'::regprocedure,
          'public.is_supervisor_of(uuid,uuid)'::regprocedure,
          'public._is_global_admin_uid(uuid)'::regprocedure)
-   AND a.privilege_type = 'EXECUTE'
+   AND a2.privilege_type = 'EXECUTE'
 ON CONFLICT DO NOTHING;
 
 REVOKE ALL ON FUNCTION public._storage_doc_admin_scope(uuid, text) FROM PUBLIC;

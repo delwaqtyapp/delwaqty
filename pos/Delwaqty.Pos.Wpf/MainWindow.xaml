@@ -616,7 +616,12 @@
         </TabControl>
 
         <StatusBar Grid.Row="4" Background="{DynamicResource StatusBg}" Foreground="{DynamicResource StatusFg}" Padding="8,2">
-            <StatusBarItem><TextBlock x:Name="StatusText" Text="جاهز"/></StatusBarItem>
+            <!-- 14pt semibold: the status line carries refusals ("الفاتورة بلا دفعة
+                 إنستاباي أو فودافون كاش"), and at the default size on a maximised till
+                 it is the smallest thing on the screen. The colour is the theme's
+                 StatusFg and measures 6.56:1 against StatusBg in the b257 capture, so
+                 this is a size and weight fix, not a contrast one. -->
+            <StatusBarItem><TextBlock x:Name="StatusText" Text="جاهز" FontSize="14" FontWeight="SemiBold"/></StatusBarItem>
             <!-- The drawer's yellow line: visible wherever the cashier is, never a dialog. -->
             <StatusBarItem>
                 <Border x:Name="DrawerWarningBar" Visibility="Collapsed" Background="#FFF9C4"

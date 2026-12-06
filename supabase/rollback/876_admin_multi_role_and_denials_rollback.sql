@@ -314,11 +314,12 @@ BEGIN
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_deny_admin_permission(uuid, text, text)';
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_revoke_admin_role(uuid, text, text)';
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_assign_admin_role(uuid, text, text)';
-  EXECUTE 'DROP FUNCTION IF EXISTS public._admin_record_readable(uuid)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._admin_role_permissions_for(uuid)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._admin_role_level(text)';
   EXECUTE 'DROP TABLE IF EXISTS public.admin_permission_denials';
   EXECUTE 'DROP TABLE IF EXISTS public.admin_role_assignments';
+  -- after both tables, so the policies that call it are gone with them
+  EXECUTE 'DROP FUNCTION IF EXISTS public._admin_record_readable(uuid)';
   EXECUTE $q$DELETE FROM public.admin_roles
              WHERE role_key IN ('governorate_admin', 'center_admin', 'village_admin', 'general_admin')$q$;
   EXECUTE 'ALTER TABLE public.admin_permission_grants DROP COLUMN IF EXISTS role_key';

@@ -17,6 +17,7 @@ migrations under one number in filename order.
 """
 
 import argparse
+from datetime import datetime, timezone
 import re
 import subprocess
 import sys
@@ -203,7 +204,7 @@ def across_refs(refs, holders, unreadable, out=sys.stdout):
     return 0
 
 
-def next_free(holders, out=sys.stdout):
+def next_free(holders, out=sys.stdout, refs=None, fetched_at=None, fetched=True):
     """Print what holds each number in flight and the next number nobody holds."""
     numbers = {}
     for key, blobs in holders.items():
@@ -220,6 +221,16 @@ def next_free(holders, out=sys.stdout):
     while candidate in numbers:
         candidate += 1
     print("", file=out)
+    if refs is not None:
+        # Say what was seen, so "free" cannot be mistaken for "free everywhere".
+        # A stale ref list answers "free" about a repository that no longer exists,
+        # and the person acting on it has no way to tell.
+        when = fetched_at or "unknown time"
+        if fetched:
+            print("read %d ref(s), fetched just now (%s UTC)" % (len(refs), when), file=out)
+        else:
+            print("read %d ref(s) from this clone WITHOUT fetching (%s UTC): anything pushed "
+                  "since then is invisible here" % (len(refs), when), file=out)
     print("next free migration number: %d" % candidate, file=out)
     print("highest in flight: %d. Take %d, and if it is still free when you merge, the merge rule "
           "moves it up again." % (max(numbers), candidate), file=out)
@@ -291,7 +302,7 @@ def self_test():
     holders, _ = collect(list(trees), ls_tree=trees.get)
     with tempfile.TemporaryDirectory() as tmp:
         sink = open(tmp + "/out", "w")
-        next_free(holders, out=sink)
+        next_free(holders, out=sink, refs=list(trees), fetched_at="00:00:00", fetched=True)
         sink.close()
         text = open(tmp + "/out").read()
     if "next free migration number: 907" not in text:
@@ -322,19 +333,25 @@ def main():
         return self_test()
     if not (args.across_refs or args.next_free):
         return check(args.dir)
+    fetched = False
     if not args.no_fetch:
         ok, message = fetch_branches()
         print("migration number guard: " + message)
+        fetched = ok
         if not ok:
             print("migration number guard: a stale ref list is a partial answer; "
                   "the numbers below are only as complete as this clone")
+    else:
+        print("migration number guard: --no-fetch given, so this reads only the refs already in "
+              "this clone. A branch pushed a minute ago is not in it.")
     refs = list_refs()
     if not refs:
         print("migration number guard: no origin branches found; run from a clone with a remote")
         return 1
     holders, unreadable = collect(refs)
     if args.next_free:
-        status = next_free(holders)
+        status = next_free(holders, refs=refs, fetched_at=datetime.now(timezone.utc).strftime('%H:%M:%S'),
+                           fetched=fetched)
         if unreadable:
             print("migration number guard: %d ref(s) could not be read, so a number may be in "
                   "use there:" % len(unreadable))

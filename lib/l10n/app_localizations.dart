@@ -22356,6 +22356,12 @@ abstract class AppLocalizations {
   /// **'No'**
   String get rolesMatrixYouHoldNo;
 
+  /// Shown when the member drawer moved to another admin while a grant or revoke dialog was open; the write is abandoned rather than landing on the wrong member.
+  ///
+  /// In en, this message translates to:
+  /// **'The member changed while this was open, so nothing was changed. Open it again for the member you meant.'**
+  String get permissionReachMemberChanged;
+
   /// Admin web roles and permissions page / extra roles card.
   ///
   /// In en, this message translates to:

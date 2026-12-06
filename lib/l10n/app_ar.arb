@@ -4307,6 +4307,7 @@
   "rolesMatrixColYouHold": "تملكها الآن",
   "rolesMatrixYouHoldYes": "نعم",
   "rolesMatrixYouHoldNo": "لا",
+  "permissionReachMemberChanged": "تغيّر العضو أثناء فتح النافذة، فلم يتغيّر شيء. افتحها مرة أخرى للعضو الذي تقصده.",
   "rolesMatrixYes": "نعم",
   "rolesMatrixIfGranted": "عند المنح فقط",
   "rolesMatrixOwnerOnly": "المالك فقط",

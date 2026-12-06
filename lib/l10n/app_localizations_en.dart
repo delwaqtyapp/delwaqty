@@ -12067,6 +12067,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rolesMatrixYouHoldNo => 'No';
 
   @override
+  String get permissionReachMemberChanged =>
+      'The member changed while this was open, so nothing was changed. Open it again for the member you meant.';
+
+  @override
   String get rolesMatrixYes => 'Yes';
 
   @override

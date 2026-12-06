@@ -55,15 +55,18 @@ class _PermissionReachSectionState
     extends ConsumerState<PermissionReachSection> {
   String? _busyPermission;
 
+  /// Runs one write and refreshes what it changed.
+  ///
+  /// [memberId] is the member the owner was looking at when they started, not
+  /// [widget.memberId] read at commit time: the drawer can be pointed at
+  /// another member while a dialog is open, and a write must never land on the
+  /// member the owner is now looking at instead of the one they chose.
   Future<void> _write(
     Future<void> Function() call, {
     required String permission,
+    required String memberId,
   }) async {
     final l10n = AppLocalizations.of(context);
-    // Captured before the first await: the drawer can be pointed at another
-    // member while the call is in flight, and the refresh must land on the
-    // member whose rows actually changed.
-    final memberId = widget.memberId;
     setState(() => _busyPermission = permission);
     try {
       await call();
@@ -83,27 +86,50 @@ class _PermissionReachSectionState
   }
 
   Future<void> _addReach(String permission) async {
+    // Captured before the first await. The picker can be open while the drawer
+    // moves to another member, and this grant belongs to the member whose row
+    // the owner pressed Add on.
+    final memberId = widget.memberId;
     final picked = await _ReachPickerDialog.show(context);
     if (picked == null || !mounted) return;
+    if (!_stillOn(memberId)) return;
     await _write(
       () => ref
           .read(supabaseClientProvider)
           .rpc(
             'grant_admin_permission',
             params: {
-              'p_admin_id': widget.memberId,
+              'p_admin_id': memberId,
               'p_permission': permission,
               'p_region_id': picked.regionId,
             },
           ),
       permission: permission,
+      memberId: memberId,
     );
+  }
+
+  /// False when the drawer has moved to another member since [memberId] was
+  /// captured. Nothing is written in that case: the owner chose an act on one
+  /// member, and acting on whoever happens to be selected now is the one
+  /// outcome this screen must never produce.
+  bool _stillOn(String memberId) {
+    if (widget.memberId == memberId) return true;
+    if (!mounted) return false;
+    context.showAppSnackBar(
+      AppLocalizations.of(context).permissionReachMemberChanged,
+      isError: true,
+    );
+    return false;
   }
 
   Future<void> _removeReach(
     PermissionReach target,
     List<PermissionReach> codeRows,
   ) async {
+    // Same capture as _addReach: the confirmation below is built from this
+    // member's rows and must not be committed against another one.
+    final memberId = widget.memberId;
     final l10n = AppLocalizations.of(context);
     final removesMore = revokeRemovesMoreThanTarget(
       codeRows: codeRows,
@@ -130,18 +156,20 @@ class _PermissionReachSectionState
       isDestructive: true,
     );
     if (!ok || !mounted) return;
+    if (!_stillOn(memberId)) return;
     await _write(
       () => ref
           .read(supabaseClientProvider)
           .rpc(
             'revoke_admin_permission',
             params: {
-              'p_admin_id': widget.memberId,
+              'p_admin_id': memberId,
               'p_permission': target.permission,
               'p_region_id': target.regionId,
             },
           ),
       permission: target.permission,
+      memberId: memberId,
     );
   }
 

@@ -11940,6 +11940,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get rolesMatrixYouHoldNo => 'لا';
 
   @override
+  String get permissionReachMemberChanged =>
+      'تغيّر العضو أثناء فتح النافذة، فلم يتغيّر شيء. افتحها مرة أخرى للعضو الذي تقصده.';
+
+  @override
   String get rolesMatrixYes => 'نعم';
 
   @override

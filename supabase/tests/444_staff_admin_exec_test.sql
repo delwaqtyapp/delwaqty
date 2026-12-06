@@ -77,6 +77,12 @@ BEGIN
   SELECT array_agg(m[1]) INTO v_vals
     FROM regexp_matches(v_def, '''([a-zA-Z_]+)''::text', 'g') AS m;
   ASSERT v_vals IS NOT NULL AND cardinality(v_vals) >= 40, 'could not parse merchants_type_check';
+  -- 483 added 'advertising' to both the CHECK and is_cashier_type ("Goods are
+  -- sold, so it joins the cashier-type list"). Classify it from the constraint so
+  -- this file stays correct on a 445-state database, where it does not exist yet.
+  IF 'advertising' = ANY(v_vals) THEN
+    v_cashier := v_cashier || ARRAY['advertising'];
+  END IF;
   FOREACH v_val IN ARRAY v_vals LOOP
     ASSERT (v_val = ANY (v_cashier)) <> (v_val = ANY (v_simple)),
       'type in neither or both partitions: ' || v_val;

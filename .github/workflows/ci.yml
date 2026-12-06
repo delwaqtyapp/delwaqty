@@ -524,7 +524,7 @@ jobs:
           # are enforced. QUARANTINE_CEILING must equal the number of lines exactly: the
           # number only goes down, in the same commit that deletes the fixed file's line.
           # Raising it needs the owner of this repo's word in the PR body, not an edit.
-          QUARANTINE_CEILING=25
+          QUARANTINE_CEILING=24
           quarantine=(
             "supabase/tests/392_cash_handoff_test.sql|MONEY|money chain|driver_obligations unchanged: money chain to say whether test or code is wrong"
             "supabase/tests/395_platform_credit_test.sql|MONEY|money chain|goods obligation net of gift: money chain to say whether test or code is wrong"
@@ -535,7 +535,6 @@ jobs:
             "supabase/tests/445_cashier_type_gates_test.sql|STALE|cashier team|merchants.staff_settings column no longer exists"
             "supabase/tests/426_rls_wrap_merge_test.sql|SEC556|merchant team|reads merchants as authenticated, SELECT revoked by 556"
             "supabase/tests/merchant_order_contacts_regression.sql|BEHAVIOUR|merchant team|owning merchant cannot see customer contact"
-            "supabase/tests/444_staff_admin_exec_test.sql|STALE|merchant team|type advertising is in neither or both partitions"
             "supabase/tests/notification_evidence_lockdown_regression.sql|SEC556|security reviewer|reads notification_destinations as authenticated, access revoked"
             "supabase/tests/service_table_lockdown_regression.sql|SEC556|security reviewer|reads whatsapp_otp_verifications as authenticated, access revoked"
             "supabase/tests/orders_rides_lockdown_regression.sql|SEC556|security reviewer|inserts public.rides as authenticated, INSERT no longer granted"

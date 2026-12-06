@@ -98,8 +98,11 @@ DECLARE
   r record;
   n int := 0;
 BEGIN
-  -- The dead set of THIS database, measured now.
-  SELECT array_agg(d) INTO live_dead FROM (
+  -- The dead set of THIS database, measured now. One row per dead policy, and
+  -- the aggregate sits OUTSIDE the grouped select: aggregating the grouped rows
+  -- themselves yields an array of arrays, whose elements render as '{...}' and
+  -- match nothing on the list below.
+  SELECT coalesce(array_agg(d ORDER BY d), ARRAY[]::text[]) INTO live_dead FROM (
     WITH pol AS (
       SELECT ns.nspname AS sch, c.relname AS tbl, c.oid AS reloid, p.polname, p.polcmd,
              CASE p.polcmd WHEN 'r' THEN ARRAY['SELECT'] WHEN 'a' THEN ARRAY['INSERT']
@@ -128,7 +131,7 @@ BEGIN
                             OR has_any_column_privilege(ro.rolname, pol.reloid, pv)
                      END) AS held
         FROM pol CROSS JOIN LATERAL unnest(pol.roles) ro(rolname))
-    SELECT coalesce(array_agg(format('%s|%s|%s', tbl, polname, polcmd) ORDER BY 1), ARRAY[]::text[])
+    SELECT format('%s|%s|%s', tbl, polname, polcmd) AS d
       FROM x
      GROUP BY sch, tbl, polname, polcmd
     HAVING bool_and(held IS NULL)
@@ -165,8 +168,9 @@ BEGIN
   END LOOP;
   RAISE NOTICE '973: dropped % polic(ies)', n;
 
-  -- Postcheck: none of the dropped ones may still exist.
-  SELECT array_agg(d) INTO live_dead FROM (
+  -- Postcheck: none of the dropped ones may still exist. Same shape as the
+  -- measurement above, for the same reason.
+  SELECT coalesce(array_agg(d ORDER BY d), ARRAY[]::text[]) INTO live_dead FROM (
     WITH pol AS (
       SELECT ns.nspname AS sch, c.relname AS tbl, c.oid AS reloid, p.polname, p.polcmd,
              CASE p.polcmd WHEN 'r' THEN ARRAY['SELECT'] WHEN 'a' THEN ARRAY['INSERT']
@@ -195,7 +199,7 @@ BEGIN
                             OR has_any_column_privilege(ro.rolname, pol.reloid, pv)
                      END) AS held
         FROM pol CROSS JOIN LATERAL unnest(pol.roles) ro(rolname))
-    SELECT coalesce(array_agg(format('%s|%s|%s', tbl, polname, polcmd) ORDER BY 1), ARRAY[]::text[])
+    SELECT format('%s|%s|%s', tbl, polname, polcmd) AS d
       FROM x
      GROUP BY sch, tbl, polname, polcmd
     HAVING bool_and(held IS NULL)

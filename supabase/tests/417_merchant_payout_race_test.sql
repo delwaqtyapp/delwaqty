@@ -49,6 +49,14 @@ BEGIN
     (m1,u1,'417-a','grocery'),(m2a,u2,'417-b1','grocery'),(m2b,u2,'417-b2','grocery'),(m3,u3,'417-c','grocery');
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,description) VALUES
     (m1,'credit',500,'417 fixture'),(m2a,'credit',200,'417 fixture'),(m3,'credit',100,'417 fixture');
+  -- 610 M2 scopes a review to the merchant owner's region and fails closed
+  -- with REGION_UNKNOWN when that region cannot be resolved, so an owner with
+  -- no region preference can be reviewed by a platform owner only. The
+  -- fixture's owners sit in the root region that adm's 'descendants'
+  -- assignment already reaches; without these rows the approve below stops at
+  -- the region gate instead of reaching the guards this file is about.
+  INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
+    (u1,v_root,'417 fixture'),(u2,v_root,'417 fixture'),(u3,v_root,'417 fixture');
 
   -- unauthenticated
   PERFORM set_config('role','authenticated',true);

@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Refuse a pull request whose base branch is not master, or is already dead.
+
+The failure this exists for: PR 753 sat green, mergeable and unreviewed all night
+with its base set to w875-admin-default-permissions-by-level, a branch that had
+already been merged into master as #737. Merging it would have written its
+migration into a dead branch, reported success, and left master unchanged. Nothing
+on the surface of that PR distinguished it from a merge that worked - the checks
+were green because they ran against the branch it targeted, which is exactly the
+thing that was wrong.
+
+So this check reads the one fact nobody was reading: the base. It fails when
+
+  * the base is not master. The only base that lands on master is master, and a
+    stack on another branch is a merge-order decision, not a default.
+  * the base branch is dead - the PR that was its head has been merged or closed.
+    A branch merged into master at 01:04 is not a place to put new work at 05:00,
+    and a green run there proves only that the dead branch still builds.
+
+The message names the base it found, what happened to that branch, and the correct
+base, so the fix is one click rather than an investigation.
+
+Two modes:
+
+  (no arguments)  check this PR, using the variables GitHub Actions sets for a
+                  pull_request event. Exit 0 when the base is master.
+  --sweep         list every open PR whose base is not master, and exit 1 if any.
+                  For a nightly run or a queue check; the per-PR mode is the one
+                  that runs on every PR without anyone remembering.
+  --self-test     prove the classification fires on each shape, without network.
+
+Exit codes: 0 fine, 1 findings, 3 could not run.
+"""
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+MASTER = "master"
+
+
+def classify(base_prs):
+    """Return (state, detail) for the branch that is this PR's base.
+
+    base_prs is the list of pull requests whose head is that branch, as the API
+    returns them. state is one of: dead-merged, dead-closed, alive, unknown.
+    """
+    if not base_prs:
+        return "unknown", "no pull request has ever had this branch as its head"
+    merged = [pr for pr in base_prs if pr.get("merged_at")]
+    if merged:
+        pr = merged[0]
+        return "dead-merged", f"it was merged as #{pr['number']} at {pr['merged_at']}"
+    closed = [pr for pr in base_prs if pr.get("state") == "closed"]
+    if closed:
+        pr = closed[0]
+        return "dead-closed", f"it was closed unmerged as #{pr['number']}"
+    open_prs = [pr for pr in base_prs if pr.get("state") == "open"]
+    if open_prs:
+        pr = open_prs[0]
+        return "alive", f"it is still an open pull request, #{pr['number']}"
+    return "unknown", "the branch's pull request is in a state this check does not know"
+
+
+def problems(base, state, detail, pr_number=None):
+    """Return the failure lines for a base branch, or [] when it is master."""
+    if base == MASTER:
+        return []
+    where = f"#{pr_number}" if pr_number else "this pull request"
+    if state == "dead-merged" or state == "dead-closed":
+        consequence = (
+            f"{where} targets {base}, and that branch is dead: {detail}. Merging it writes the "
+            f"change into a branch master no longer follows, reports success, and leaves master "
+            f"unchanged. Nothing else on this PR's checks can tell you that, because they all ran "
+            f"against the same dead branch."
+        )
+    elif state == "alive":
+        consequence = (
+            f"{where} targets {base}, which is not master: {detail}. A stack on another branch is a "
+            f"merge-order decision - if {base} lands first, this PR's work goes into a branch nobody "
+            f"follows. Retarget it to master unless the order is deliberate and written down."
+        )
+    else:
+        consequence = (
+            f"{where} targets {base}, which is not master, and this check cannot tell what that "
+            f"branch is: {detail}. The only base that lands on master is master."
+        )
+    return [
+        consequence,
+        f"Base found: {base}",
+        f"Correct base: {MASTER}",
+        f"Fix: retarget the pull request to {MASTER} (in the UI: Edit next to the title, then the "
+        f"base branch; with the CLI: gh pr edit {pr_number or '<number>'} --base {MASTER}).",
+    ]
+
+
+def api(path):
+    """GET a path on the GitHub API and return parsed JSON, or raise."""
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token:
+        raise RuntimeError("no GITHUB_TOKEN in the environment, so the API cannot be read")
+    url = f"https://api.github.com{path}"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def prs_for_head(repo, branch):
+    """Every pull request, in any state, whose head is branch in this repo."""
+    owner = repo.split("/")[0]
+    path = f"/repos/{repo}/pulls?head={owner}:{branch}&state=all&per_page=100"
+    return api(path)
+
+
+def event_pr():
+    """Return (repo, base, number) for the pull request that triggered this run."""
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    path = os.environ.get("GITHUB_EVENT_PATH", "")
+    if not repo or not path or not os.path.isfile(path):
+        raise RuntimeError("GITHUB_REPOSITORY or GITHUB_EVENT_PATH is missing, so this is not a pull_request run")
+    with open(path) as handle:
+        event = json.load(handle)
+    pr = event.get("pull_request")
+    if not pr:
+        raise RuntimeError("the event payload has no pull_request, so there is no base to check")
+    return repo, pr["base"]["ref"], pr.get("number")
+
+
+def check_one(repo, base, number):
+    if base == MASTER:
+        print(f"OK: #{number} targets {MASTER}, the only base that lands on master.")
+        return 0
+    state, detail = classify(prs_for_head(repo, base))
+    print(f"FAIL: #{number} does not target {MASTER}.")
+    for line in problems(base, state, detail, number):
+        print(f"  {line}")
+    return 1
+
+
+def sweep(repo):
+    found = 0
+    page = 1
+    while True:
+        open_prs = api(f"/repos/{repo}/pulls?state=open&per_page=100&page={page}")
+        if not open_prs:
+            break
+        for pr in open_prs:
+            base = pr["base"]["ref"]
+            if base == MASTER:
+                continue
+            found += 1
+            state, detail = classify(prs_for_head(repo, base))
+            print(f"#{pr['number']} {pr['title']!r} targets {base} ({state}: {detail})")
+            for line in problems(base, state, detail, pr["number"]):
+                print(f"  {line}")
+        if len(open_prs) < 100:
+            break
+        page += 1
+    if not found:
+        print(f"OK: every open pull request targets {MASTER}.")
+        return 0
+    print(f"\nFAIL: {found} open pull request(s) do not target {MASTER}.")
+    return 1
+
+
+def self_test():
+    """Prove each shape classifies and fails, without a network call."""
+    failures = 0
+    merged = [{"number": 737, "state": "closed", "merged_at": "2026-12-06T01:04:00Z"}]
+    closed = [{"number": 700, "state": "closed", "merged_at": None}]
+    alive = [{"number": 760, "state": "open", "merged_at": None}]
+
+    cases = [
+        # name, base_prs, expected state
+        ("the base branch was merged", merged, "dead-merged"),
+        ("the base branch was closed unmerged", closed, "dead-closed"),
+        ("the base branch is still open", alive, "alive"),
+        ("no pull request ever had this base", [], "unknown"),
+        # a branch that has both an old merged PR and a new open one is dead: the
+        # merge is what master followed, and a later PR on the same name does not
+        # revive the history that landed.
+        ("merged once, reopened as a new PR", merged + alive, "dead-merged"),
+    ]
+    for name, base_prs, want in cases:
+        state, _ = classify(base_prs)
+        if state != want:
+            failures += 1
+            print(f"  SELF-TEST FAIL {name}: {state}, want {want}")
+        else:
+            print(f"  self-test ok: {name}")
+
+    # The gate itself: master passes, and every other base fails with a message
+    # that names the base it found and the one it wants.
+    if problems(MASTER, "alive", "irrelevant") != []:
+        failures += 1
+        print("  SELF-TEST FAIL: master was flagged, so every PR would be red")
+    else:
+        print("  self-test ok: master passes")
+
+    for name, state in [("merged", "dead-merged"), ("closed", "dead-closed"), ("alive", "alive"), ("unknown", "unknown")]:
+        lines = problems("w875-admin-default-permissions-by-level", state, "detail", 753)
+        text = "\n".join(lines)
+        wanted = ["w875-admin-default-permissions-by-level", "Base found:", f"Correct base: {MASTER}", "gh pr edit 753"]
+        missing = [w for w in wanted if w not in text]
+        if missing:
+            failures += 1
+            print(f"  SELF-TEST FAIL {name} message is missing {missing}")
+        else:
+            print(f"  self-test ok: the {name} message names the base found, the base wanted and the fix")
+
+    total = len(cases) + 1 + 4
+    if failures:
+        print(f"SELF-TEST FAILED: {failures} of {total} cases")
+        return 1
+    print(f"self-test: {total} of {total} cases behaved as intended")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--sweep", action="store_true", help="check every open pull request, not just this one")
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+
+    if args.self_test:
+        return self_test()
+    try:
+        if args.sweep:
+            repo = os.environ.get("GITHUB_REPOSITORY", "")
+            if not repo:
+                raise RuntimeError("GITHUB_REPOSITORY is missing, so there is no repository to sweep")
+            return sweep(repo)
+        repo, base, number = event_pr()
+        return check_one(repo, base, number)
+    except Exception as err:  # noqa: BLE001 - a check that cannot run must not pass
+        print(f"FAIL: the base branch could not be checked: {type(err).__name__}: {err}", file=sys.stderr)
+        return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

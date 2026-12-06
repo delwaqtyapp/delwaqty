@@ -1,0 +1,43 @@
+name: PR base branch
+
+# A pull request whose base is not master, or whose base is a branch that has
+# already been merged or closed, is flagged before anyone merges it.
+#
+# The failure this exists for: PR 753 sat green, mergeable and unreviewed all night
+# with its base set to w875-admin-default-permissions-by-level, a branch merged into
+# master at 01:04 as #737. Merging it would have written 885 into a dead branch,
+# reported success, and left master unchanged. Every other check on that PR was
+# green because they all ran against the branch it targeted - which is the thing
+# that was wrong.
+#
+# This has to run on every pull request, not on the ones someone remembers, so it
+# is a pull_request trigger with no paths filter. `edited` is in the list on
+# purpose: retargeting a PR changes its base, and the check has to re-run when it
+# does.
+#
+# To make it a required check, someone with admin on the repository adds "PR base
+# branch" to the branch protection rules for master. Until then it runs and reports
+# on every PR, which is the part that catches the dead base.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  base:
+    name: PR base branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The base must be master, and must not be a dead branch
+        # The script reads GITHUB_REPOSITORY and the event payload that GitHub
+        # already wrote, and asks the API what happened to the base branch. The
+        # message names the base it found, what happened to it, and the correct
+        # base, so the fix is one click rather than an investigation.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tool/check_pr_base.py

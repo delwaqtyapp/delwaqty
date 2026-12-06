@@ -91,7 +91,14 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   }
 
   void _set(_Open next) {
-    setState(() => _open = next);
+    setState(() {
+      _open = next;
+      // Opening search collapses the location chip: one thing open at a
+      // time, and the next chip tap expands instead of needing two.
+      // Opening the location panel keeps the chip expanded — the pill is
+      // the panel's anchor.
+      if (next == _Open.search) _chipExpanded = false;
+    });
     _armCollapse();
   }
 
@@ -111,12 +118,15 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
     });
   }
 
-  void _expandChip() {
+  void _expandChip({bool closeSearch = true}) {
     // The chip and the search panel never stay open together (D-1206-08):
-    // opening the chip closes search, mirroring _set().
+    // opening the chip closes search, mirroring _set(). Auto-detection
+    // is the exception: it must not close a search the user is typing
+    // in and discard the query, so it expands underneath and the pill
+    // appears when search closes.
     setState(() {
       _chipExpanded = true;
-      if (_open == _Open.search) _open = _Open.none;
+      if (closeSearch && _open == _Open.search) _open = _Open.none;
     });
     _armCollapse();
   }
@@ -138,7 +148,7 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(homeLocationAutoOpenedProvider.notifier).markDone();
-      _expandChip();
+      _expandChip(closeSearch: false);
     });
   }
 

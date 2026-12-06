@@ -302,6 +302,23 @@ def floor_problem(total, floor):
     )
 
 
+def pin_summary_line(root, paths=PINNED_IN, mirrored=CLI_VERSION_MIRRORED):
+    """One line saying what the pin check read, so a green run shows it ran.
+
+    The success path printed only the .sql verdict. A pin check that returned no
+    problems and one that never ran looked identical in the log, which is the
+    failure this guard exists to catch in other people's configuration.
+    """
+    read = []
+    for rel in paths:
+        version, problem = pinned_version(Path(root, rel).read_text())
+        read.append(f"{rel} {version}" if problem is None else f"{rel} unreadable")
+    return (
+        f"CLI pin: {', '.join(read)} - read from the setup-cli step of each workflow, "
+        f"equal to each other and to CLI_VERSION_MIRRORED ({mirrored})"
+    )
+
+
 def check(directory, exceptions=None, ceiling=None, granted=None, floor=None, root=None):
     """Return (problems, lines). problems is a list of (kind, text) pairs."""
     exceptions = EXCEPTIONS if exceptions is None else exceptions
@@ -389,7 +406,10 @@ def check(directory, exceptions=None, ceiling=None, granted=None, floor=None, ro
         )
 
     if root is not None:
-        problems.extend(pin_problems(root))
+        pin_issues = pin_problems(root)
+        problems.extend(pin_issues)
+        if not pin_issues:
+            lines.append(pin_summary_line(root))
 
     floor_hit = floor_problem(total, floor)
     if floor_hit is not None:
@@ -576,7 +596,36 @@ def self_test():
             else:
                 print(f"  self-test ok: pin {name}")
 
-    total_cases = len(pattern_cases) + len(forbidden_cases) + 2 + len(tree_cases) + len(pin_cases)
+    # The green line, through check(): a run with clean pins must print what it
+    # read, and a run with disagreeing pins must not print a green pin line.
+    def pin_tree(tmp, second_version):
+        Path(tmp, "749_settlement_fix.sql").write_text("-- fixture\n")
+        for filename, version in (("ci.yml", "3.2.0"), ("harness-suites.yml", second_version)):
+            rel = Path(tmp, ".github", "workflows", filename)
+            rel.parent.mkdir(parents=True, exist_ok=True)
+            rel.write_text(workflow(version))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        pin_tree(tmp, "3.2.0")
+        problems, lines = check(tmp, [], 0, "", None, root=tmp)
+        got = [line for line in lines if line.startswith("CLI pin:")]
+        if problems or len(got) != 1 or "ci.yml 3.2.0" not in got[0] or "harness-suites.yml 3.2.0" not in got[0]:
+            failures += 1
+            print(f"  SELF-TEST FAIL pin summary line: problems={problems}, lines={got}")
+        else:
+            print("  self-test ok: pin a clean run prints the pins it read")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        pin_tree(tmp, "3.3.0")
+        problems, lines = check(tmp, [], 0, "", None, root=tmp)
+        got = [line for line in lines if line.startswith("CLI pin:")]
+        if not problems or got:
+            failures += 1
+            print(f"  SELF-TEST FAIL pin no green line on drift: problems={problems}, lines={got}")
+        else:
+            print("  self-test ok: pin drift prints no green pin line")
+
+    total_cases = len(pattern_cases) + len(forbidden_cases) + 2 + len(tree_cases) + len(pin_cases) + 2
     if failures:
         print(f"SELF-TEST FAILED: {failures} of {total_cases} cases")
         return 1

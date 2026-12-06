@@ -15,8 +15,10 @@
 --      commission as 'deferred' rather than 'computed'. The commission is written
 --      at the sale, on the gross, exactly as a cash sale's is - but it is not
 --      payable until the debt it belongs to is collected, and that is a state the
---      check constraint did not have. pos_record_debt_payment (953, step 5) is the
---      one place that flips deferred to computed.
+--      check constraint did not have. pos_record_debt_payment (953, section 6) is the
+--      one place that flips deferred to computed, and it is in THIS migration: without
+--      it a credit sale books commission that can never become collectable, and every
+--      payable reader filters status = 'computed' exactly.
 --
 -- Why the fourth state rather than reusing 'computed': every payable reader in
 -- the tree filters status = 'computed' exactly (the settlement path, the pending
@@ -371,8 +373,8 @@ BEGIN
             -- debt it belongs to is collected. 'deferred' is a fourth state the
             -- check constraint gains here; every payable reader filters
             -- status = 'computed' exactly, so a deferred row is out of every one
-            -- of them by construction, and pos_record_debt_payment (953) is the
-            -- single place that flips it to 'computed' when the money arrives.
+            -- of them by construction, and pos_record_debt_payment (953 section 6) is
+            -- the single place that flips it to 'computed' when the money arrives.
             CASE WHEN p_payment_method = 'deferred' THEN 'deferred' ELSE 'computed' END)
     ON CONFLICT (reference_type, reference_id) DO NOTHING;
   END IF;
@@ -504,6 +506,16 @@ BEGIN
          AND merchant_id = v_sale.merchant_id
          AND stock_quantity IS NOT NULL;
     END LOOP;
+  END IF;
+  -- 953: money that has arrived must not be undone by a void. A credit sale whose debt
+  -- has been paid down is refunded through the return path, which knows what was
+  -- collected; voiding it would reverse commission on money the platform received and
+  -- leave the customer in credit.
+  IF v_sale.pos_customer_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.pos_debt_ledger l
+     WHERE l.sale_id = v_sale.id AND l.kind = 'payment'
+  ) THEN
+    RAISE EXCEPTION 'SALE_DEBT_PAID: this credit sale has payments against it; return it instead of voiding it';
   END IF;
   -- Reverse the still-open platform commission posting, if any.
   UPDATE public.platform_commissions
@@ -651,6 +663,166 @@ BEGIN
 END;
 $function$;
 
+-- ─── 6. a debt payment, and the commission it makes payable ──────────────────
+--
+-- 953's own header called this "step 5" and did not build it. The security review was
+-- right that leaving it out is a money hole: a credit sale books its commission as
+-- 'deferred', every payable reader filters status = 'computed' exactly, so without a
+-- way to collect the debt the commission on every credit sale is booked, counted in
+-- total_commission, and never becomes collectable. The platform under-collects on
+-- every credit sale - the opposite of what this migration is for.
+--
+-- ALLOCATION IS PER SALE, oldest first. A payment is not a lump against a customer:
+-- it is money against particular sales, and without that link a void cannot tell
+-- whether the sale it is undoing has already been paid for. Each allocation writes its
+-- own pos_debt_ledger row with sale_id set, so "what is still owed on this sale" is a
+-- question the ledger answers exactly, with no allocation guesswork later.
+--
+-- The commission flips to 'computed' when THAT SALE's debt reaches zero, and stays
+-- 'deferred' while any part of it is unpaid: commission is payable when the shop has
+-- the money, not when it has some of the money.
+CREATE OR REPLACE FUNCTION public.pos_record_debt_payment(
+  p_merchant_id uuid,
+  p_customer_id uuid,
+  p_amount numeric,
+  p_method text DEFAULT 'cash',
+  p_note text DEFAULT NULL,
+  p_idempotency_key text DEFAULT NULL
+)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $body$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_merchant public.merchants%ROWTYPE;
+  v_open numeric;
+  v_remaining numeric;
+  v_alloc numeric;
+  v_sale record;
+  v_paid uuid[] := '{}';
+  v_flipped int := 0;
+  v_existing int;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated';
+  END IF;
+  IF p_amount IS NULL OR p_amount <= 0 THEN
+    RAISE EXCEPTION 'INVALID_AMOUNT';
+  END IF;
+  IF p_method NOT IN ('cash', 'instapay', 'vodafone_cash') THEN
+    RAISE EXCEPTION 'INVALID_PAYMENT_METHOD';
+  END IF;
+
+  SELECT * INTO v_merchant FROM public.merchants WHERE id = p_merchant_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'MERCHANT_NOT_FOUND';
+  END IF;
+  IF NOT public._is_merchant_owner_only(p_merchant_id) THEN
+    RAISE EXCEPTION 'NOT_YOUR_STORE';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.pos_customers c
+                  WHERE c.id = p_customer_id AND c.merchant_id = p_merchant_id) THEN
+    RAISE EXCEPTION 'CUSTOMER_NOT_FOUND';
+  END IF;
+
+  p_amount := round(p_amount, 2);
+
+  -- replay: the same key answers with the state it produced, and writes nothing
+  IF p_idempotency_key IS NOT NULL THEN
+    -- A replay is recognised by any allocation this key already wrote. The key for each
+    -- allocation includes that allocation's sale id, so the match is computed the same
+    -- way it was written rather than guessed from a marker row.
+    SELECT count(*) INTO v_existing FROM public.pos_debt_ledger l
+     WHERE l.merchant_id = p_merchant_id
+       AND l.kind = 'payment'
+       AND l.sale_id IS NOT NULL
+       AND l.client_op_id = md5('debt-payment:' || p_merchant_id::text || ':' || p_idempotency_key || ':' || l.sale_id::text)::uuid;
+    IF v_existing > 0 THEN
+      RETURN jsonb_build_object(
+        'ok', true, 'idempotent', true,
+        'outstanding_after', COALESCE((
+          SELECT sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END)
+            FROM public.pos_debt_ledger l
+           WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id), 0));
+    END IF;
+  END IF;
+
+  -- the whole debt is locked while it is being paid, so two tills cannot both see the
+  -- same open balance and both pay it off
+  PERFORM 1 FROM public.pos_customers c WHERE c.id = p_customer_id FOR UPDATE;
+
+  SELECT COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END), 0)
+    INTO v_open
+    FROM public.pos_debt_ledger l
+   WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id;
+
+  IF v_open <= 0 THEN
+    RAISE EXCEPTION 'NOTHING_OWED';
+  END IF;
+  IF p_amount > v_open THEN
+    RAISE EXCEPTION 'PAYMENT_EXCEEDS_DEBT outstanding %', v_open;
+  END IF;
+
+  v_remaining := p_amount;
+
+  FOR v_sale IN
+    SELECT s.id,
+           COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END), 0) AS open_amt
+      FROM public.pos_sales s
+      JOIN public.pos_debt_ledger l ON l.sale_id = s.id
+     WHERE s.merchant_id = p_merchant_id AND s.pos_customer_id = p_customer_id
+     GROUP BY s.id, s.created_at
+    HAVING COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END), 0) > 0
+     ORDER BY s.created_at, s.id
+  LOOP
+    EXIT WHEN v_remaining <= 0;
+    v_alloc := LEAST(v_remaining, v_sale.open_amt);
+
+    INSERT INTO public.pos_debt_ledger
+      (merchant_id, customer_id, sale_id, client_op_id, kind, amount, note, created_by)
+    VALUES
+      (p_merchant_id, p_customer_id, v_sale.id,
+       COALESCE(md5('debt-payment:' || p_merchant_id::text || ':' || p_idempotency_key || ':' || v_sale.id::text)::uuid,
+                gen_random_uuid()),
+       'payment', v_alloc, NULLIF(btrim(COALESCE(p_note, '')), ''), v_uid)
+    ON CONFLICT (merchant_id, client_op_id) DO NOTHING;
+
+    v_remaining := v_remaining - v_alloc;
+    v_paid := v_paid || v_sale.id;
+
+    -- this sale is settled: its commission becomes payable
+    IF v_alloc >= v_sale.open_amt THEN
+      UPDATE public.platform_commissions
+         SET status = 'computed'
+       WHERE reference_type = 'pos_sale' AND reference_id = v_sale.id AND status = 'deferred';
+      IF FOUND THEN v_flipped := v_flipped + 1; END IF;
+    END IF;
+  END LOOP;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'paid', p_amount,
+    'sales', to_jsonb(v_paid),
+    'commissions_made_payable', v_flipped,
+    'outstanding_after', COALESCE((
+      SELECT sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END)
+        FROM public.pos_debt_ledger l
+       WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id), 0));
+END;
+$body$;
+
+REVOKE ALL ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text) FROM PUBLIC;
+DO $rev953pay$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text) FROM anon';
+  END IF;
+END
+$rev953pay$;
+GRANT EXECUTE ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text) TO authenticated;
+
 -- ─── postcheck ───────────────────────────────────────────────────────────────
 DO $post$
 DECLARE
@@ -709,6 +881,13 @@ BEGIN
        AND convalidated
        AND pg_get_constraintdef(oid) LIKE '%deferred%') THEN
     RAISE EXCEPTION '953 postcheck: the status check does not allow deferred, or is still NOT VALID';
+  END IF;
+
+  IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text)') IS NULL THEN
+    RAISE EXCEPTION '953 postcheck: pos_record_debt_payment is missing, so a deferred commission has no way to become payable';
+  END IF;
+  IF has_function_privilege('anon', 'public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION '953 postcheck: anon can record debt payments';
   END IF;
 
   v_src := (SELECT prosrc FROM pg_proc

@@ -56,7 +56,7 @@ BEGIN
   IF v_src IS NULL OR md5(v_src) <> '84a36716d08ee6e268cdb5ab1ee8b1d4' THEN
     RAISE EXCEPTION '953 rollback: pos_create_sale is not the 953 body, so this is not the state 953 leaves behind';
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'))) <> '319578e31f06001d2b74e3f938afc427' THEN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'))) <> 'f225a0be5c8c2cc55d4e1f411c1affad' THEN
     RAISE EXCEPTION '953 rollback: _pos_void_core is not the 953 body';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'))) <> '83dd38320133c5b20f07470e4a66787e' THEN
@@ -89,18 +89,20 @@ BEGIN
     JOIN LATERAL (
       SELECT string_agg(format('%s on %s for %s EGP', pay.id, pay.created_at::date, pay.amount), ', ') AS pay_list
         FROM public.pos_debt_ledger pay
-       WHERE pay.merchant_id = s.merchant_id
-         AND pay.customer_id = s.pos_customer_id
+       WHERE pay.sale_id = s.id
          AND pay.kind = 'payment'
     ) p ON p.pay_list IS NOT NULL
    WHERE s.pos_customer_id IS NOT NULL
-     -- ANY payment on that customer's account, not only one this rollback can match to
-     -- the sale: allocating a payment to a sale is a human judgement, and the cost of
-     -- being wrong is voiding commission on money that has already arrived.
+     -- a debt charge on the sale, so a cash sale that happens to carry a customer is
+     -- not mistaken for credit, and a zero-rate credit sale (which writes a charge and
+     -- no commission) is not missed;
+     AND EXISTS (SELECT 1 FROM public.pos_debt_ledger ch
+                  WHERE ch.sale_id = s.id AND ch.kind = 'charge')
+     -- and a payment ALLOCATED TO THIS SALE, not merely one on the customer: 953's
+     -- payment RPC allocates per sale, so this is exact, and a later payment on some
+     -- other debt no longer makes this sale look collected.
      AND EXISTS (SELECT 1 FROM public.pos_debt_ledger pay
-                  WHERE pay.merchant_id = s.merchant_id
-                    AND pay.customer_id = s.pos_customer_id
-                    AND pay.kind = 'payment');
+                  WHERE pay.sale_id = s.id AND pay.kind = 'payment');
   IF v_paid > 0 THEN
     RAISE EXCEPTION '953 rollback refused: % credit sale(s) belong to customers who have already paid something, so money has moved: %. Settle or reverse these by hand, then roll back.', v_paid, v_paid_list;
   END IF;
@@ -127,6 +129,13 @@ BEGIN
   EXECUTE 'ALTER TABLE public.platform_commissions ADD CONSTRAINT platform_commissions_status_check CHECK (status = ANY (ARRAY[''computed''::text, ''settled''::text, ''reversed''::text]))';
 END
 $guard$;
+
+-- 1b. the debt payment RPC goes away
+--
+-- Dropped before the status check narrows, and its debt rows are left alone: the money
+-- a customer paid is still paid. With the RPC gone, nothing in the app can record a new
+-- payment; the Windows cashier_sync_push path is untouched (see the header).
+DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text);
 
 -- 2. the sale goes back to nine arguments
 -- 953: the nine-argument body goes back FIRST and the ten-argument signature is
@@ -561,6 +570,9 @@ BEGIN
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'))) <> '0a7a2fc55230ff4e663e6af23d1f11d3' THEN
     RAISE EXCEPTION '953 rollback: the restored return-commission body is not 856''s';
+  END IF;
+  IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '953 rollback: pos_record_debt_payment is still installed';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_constraint
               WHERE conname = 'platform_commissions_status_check'

@@ -37,7 +37,12 @@
 --      deferred rather than computed;
 --   G. a lost-ack replay still answers after the customer has been deactivated, and a
 --      NEW credit sale to that customer is refused. Authorisation first, mutable state
---      second.
+--      second;
+--   H. a partial debt payment leaves the commission deferred;
+--   I. the payment is allocated to the sale it paid, and a replay writes nothing;
+--   J. clearing the sale's debt makes its commission 'computed', and the paid sale can
+--      no longer be voided;
+--   K. an overpayment is refused rather than banked as credit.
 --
 -- This test depends on 945 (the nine-argument sale body) and on nothing else outside
 -- the cashier core: no 929 view, no other pull request's object.
@@ -80,7 +85,7 @@ DECLARE
   o2 uuid := (SELECT o2 FROM _t953);
   c1 uuid; c2 uuid; pid uuid;
   r jsonb; v_sale uuid; v_bal numeric; v_status text; v_n int; v_err text;
-  v_sum_before jsonb; v_sum_after jsonb; v_credit_sale uuid;
+  v_sum_before jsonb; v_sum_after jsonb; v_credit_sale uuid; c3 uuid; v_paid_sale uuid;
 BEGIN
   ASSERT m1 IS NOT NULL AND m2 IS NOT NULL, '953: merchant signup triggers created stores';
   INSERT INTO public.pos_customers(merchant_id,name,phone,is_active) VALUES (m1,'zz-953 owes','01000000953',true) RETURNING id INTO c1;
@@ -115,9 +120,11 @@ BEGIN
   ASSERT (SELECT s.pos_customer_id FROM public.pos_sales s WHERE s.id = v_sale) = c1,
     '953 A: the sale must record its customer in pos_customer_id, or a return cannot find the debt';
 
-  -- B. the replay
+  -- B. the replay. The retry deliberately sends CASH and NO customer: if the function
+  -- echoed its arguments the assertions below would read cash and null, so they can
+  -- only pass by reading the recorded sale.
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',3)),
-    0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-1', NULL, NULL, c1) INTO r;
+    0, 'cash', 'zz-953 owes', NULL, 'zz-953-key-1', NULL, NULL, NULL) INTO r;
   ASSERT (r->>'idempotent')::boolean IS TRUE, '953 B: a replay must answer idempotent';
   ASSERT (r->>'sale_id')::uuid = v_sale, '953 B: a replay must return the recorded sale';
   ASSERT (r->>'payment_method') = 'deferred' AND (r->>'customer_id')::uuid = c1,
@@ -232,6 +239,61 @@ BEGIN
     '953: a credit sale must raise the deferred bucket';
   ASSERT (v_sum_after->>'pending_commission')::numeric = COALESCE((v_sum_before->>'pending_commission')::numeric, 0),
     '953: a credit sale must not land in pending_commission, which is the payable bucket';
+
+  -- H. paying the debt makes the commission payable. Without this the deferred state
+  -- books commission that never becomes collectable - the platform under-collects on
+  -- every credit sale. A fresh customer, so the allocation below is unambiguous.
+  INSERT INTO public.pos_customers(merchant_id,name,phone,is_active)
+    VALUES (m1,'zz-953 payer','01000000955',true) RETURNING id INTO c3;
+  SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',2)),
+    0, 'deferred', 'zz-953 payer', NULL, 'zz-953-key-9', NULL, NULL, c3) INTO r;
+  v_paid_sale := (r->>'sale_id')::uuid;
+  SELECT status INTO v_status FROM public.platform_commissions
+   WHERE reference_type = 'pos_sale' AND reference_id = v_paid_sale;
+  ASSERT v_status = 'deferred', '953 H: the new credit sale must start deferred';
+
+  SELECT public.pos_record_debt_payment(m1, c3, 10, 'cash', 'zz-953 part', 'zz-953-pay-1') INTO r;
+  ASSERT (r->>'ok')::boolean, '953 H: a partial payment must be accepted, got ' || coalesce(r::text,'null');
+  SELECT status INTO v_status FROM public.platform_commissions
+   WHERE reference_type = 'pos_sale' AND reference_id = v_paid_sale;
+  ASSERT v_status = 'deferred',
+    '953 H: a partly paid credit sale must stay deferred - commission is payable when the shop has the money, not some of it, got ' || coalesce(v_status,'none');
+
+  -- I. the payment is allocated to the sale it paid, and a replay writes nothing
+  ASSERT EXISTS (SELECT 1 FROM public.pos_debt_ledger l
+                  WHERE l.sale_id = v_paid_sale AND l.kind = 'payment' AND l.amount = 10),
+    '953 I: the payment must be allocated to the sale it paid';
+  SELECT public.pos_record_debt_payment(m1, c3, 10, 'cash', 'zz-953 part', 'zz-953-pay-1') INTO r;
+  ASSERT (r->>'idempotent')::boolean IS TRUE, '953 I: a replay of the same payment key must answer idempotent';
+  ASSERT (SELECT count(*) FROM public.pos_debt_ledger l
+           WHERE l.sale_id = v_paid_sale AND l.kind = 'payment') = 1,
+    '953 I: a replay must not write a second payment';
+
+  -- J. clearing the sale's debt makes its commission payable, and the paid sale can no
+  -- longer be voided: money that arrived is refunded through the return path, which
+  -- knows what was collected
+  SELECT public.pos_record_debt_payment(m1, c3, 10, 'cash', 'zz-953 rest', 'zz-953-pay-2') INTO r;
+  ASSERT (r->>'ok')::boolean, '953 J: the rest of the debt must be accepted, got ' || coalesce(r::text,'null');
+  SELECT status INTO v_status FROM public.platform_commissions
+   WHERE reference_type = 'pos_sale' AND reference_id = v_paid_sale;
+  ASSERT v_status = 'computed',
+    '953 J: a fully paid credit sale''s commission must become payable, got ' || coalesce(v_status,'none');
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_void_sale(v_paid_sale, 'zz-953 void a paid sale');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE 'SALE_DEBT_PAID%',
+    '953 J: voiding a credit sale that has been paid must be refused, got ' || coalesce(v_err,'no error');
+
+  -- K. overpaying is refused rather than banked as credit
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_record_debt_payment(m1, c3, 1000, 'cash', 'zz-953 over', 'zz-953-pay-3');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE 'PAYMENT_EXCEEDS_DEBT%' OR v_err = 'NOTHING_OWED',
+    '953 K: an overpayment must be refused, got ' || coalesce(v_err,'no error');
 END
 $test$;
 

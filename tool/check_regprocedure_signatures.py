@@ -38,11 +38,16 @@ to catch:
     defect in an early migration even though it resolves today. The migration
     timeline below answers that question; the database answers the other one.
 
-The connection string is never passed on a command line, because a process
-argument is readable by every user on the box. It is split into the libpq
-environment variables - PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE,
-PGSSLMODE - and psql reads them. If --dsn is omitted, the environment is used as
-it stands, so a runner can set PGPASSWORD from a secret and never hand it over.
+The connection string never carries a password on a command line, because a
+process argument is readable by every user on the box through ps, is kept in
+shell history, and is echoed into any log that prints the command. It is read
+from --dsn-file or from PGDSN and then split into the libpq environment
+variables - PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE - which
+psql reads. A --dsn value that carries a password is refused rather than used.
+
+What it connected to is printed, read back from the server with
+current_database() and current_user, never parsed from the string. A run that
+cannot name its database inspected nothing it can vouch for, and exits non-zero.
 
 Two spellings, two meanings, and the difference is the whole gate. A hard cast,
 '...'::regprocedure, raises 42883 when it does not resolve: that is 922, and it
@@ -52,7 +57,8 @@ lookup is listed and never fails. Conflating them made 90 probes look like
 defects.
 
 Usage:
-    PGPASSWORD=... python3 tool/check_regprocedure_signatures.py --dsn "postgresql://backup@host/db"
+    python3 tool/check_regprocedure_signatures.py --dsn-file /run/secrets/chain-dsn
+    PGDSN="postgresql://backup@host/db" PGPASSWORD=... python3 tool/check_regprocedure_signatures.py
     python3 tool/check_regprocedure_signatures.py --static
     python3 tool/check_regprocedure_signatures.py --emit-sql > /tmp/sigcheck.sql
 """
@@ -279,6 +285,27 @@ def emit_sql(casts):
     )
 
 
+def dsn_carries_password(dsn):
+    """Does this connection string hold a password? Then it does not belong on argv.
+
+    A command line is readable by every process on the box through ps, it lands in
+    shell history, and on a runner it lands in any log that echoes the command. A
+    connection string is a credential, so it is read from a file or the
+    environment and never from an argument.
+    """
+    if not dsn:
+        return False
+    if dsn.startswith('postgres://') or dsn.startswith('postgresql://'):
+        try:
+            return bool(urllib.parse.urlparse(dsn).password)
+        except ValueError:
+            return True
+    for part in dsn.split():
+        if part.lower().startswith('password='):
+            return bool(part.split('=', 1)[1])
+    return False
+
+
 def libpq_env(dsn):
     """Split a connection string into the libpq environment. Never on argv."""
     env = dict(os.environ)
@@ -309,10 +336,29 @@ def libpq_env(dsn):
 
 
 def run_dsn(dsn, casts, events, probes):
+    env = libpq_env(dsn)
+    # What this run is about, read back from the server rather than parsed from
+    # the string. A checker that connects to the wrong database and passes is
+    # worse than no checker: it produces evidence about a system nobody is
+    # deploying. If the identity cannot be read, nothing below is evidence.
+    ident = subprocess.run(
+        ['psql', '-At', '-F', '\t', '-v', 'ON_ERROR_STOP=1',
+         '-c', 'select current_database(), current_user, coalesce(inet_server_addr()::text, \'local\');'],
+        capture_output=True, text=True, env=env,
+    )
+    if ident.returncode != 0 or not ident.stdout.strip():
+        print('regprocedure: FAILED to identify the database it connected to, so it inspected '
+              'nothing it can name:', file=sys.stderr)
+        print(ident.stderr.strip(), file=sys.stderr)
+        return 2
+    db_name, db_user, db_addr = (ident.stdout.strip().split('\t') + ['', '', ''])[:3]
+    print('regprocedure: connected to database %r as %r at %r (read from the server)'
+          % (db_name, db_user, db_addr))
+
     sql = emit_sql(casts)
     proc = subprocess.run(
         ['psql', '-At', '-F', '\t', '-v', 'ON_ERROR_STOP=1', '-f', '-'],
-        input=sql, capture_output=True, text=True, env=libpq_env(dsn),
+        input=sql, capture_output=True, text=True, env=env,
     )
     if proc.returncode != 0:
         print(proc.stderr.strip(), file=sys.stderr)
@@ -341,8 +387,8 @@ def run_dsn(dsn, casts, events, probes):
         elif at is None:
             unverifiable.append(c)
 
-    print('regprocedure: %d literal(s) checked against a built database; %d absence probe(s) skipped'
-          % (len(casts), probes))
+    print('regprocedure: %d literal(s) checked against database %r; %d absence probe(s) skipped'
+          % (len(casts), db_name, probes))
     print('  %d hard cast(s) (\'...\'::regprocedure, raises 42883) and %d soft lookup(s) '
           '(to_regprocedure, returns NULL)' % (
               sum(1 for c in casts if c['hard']), sum(1 for c in casts if not c['hard'])))
@@ -361,9 +407,10 @@ def run_dsn(dsn, casts, events, probes):
         print('%d literal(s) name a function no file in the tree installs statically '
               '(created dynamically), so only the database answer applies:' % len(unverifiable))
     if not defects:
-        print('regprocedure: every literal resolves to a function at the point it runs')
+        print('regprocedure: every literal resolves to a function at the point it runs '
+              '(database %r)' % db_name)
         return 0
-    print('regprocedure: %d defect(s):' % len(defects))
+    print('regprocedure: %d defect(s) against database %r:' % (len(defects), db_name))
     for c, why in defects:
         print('  %s:%d  %s  - %s' % (c['file'], c['line'], c['literal'], why))
     return 1
@@ -443,7 +490,11 @@ def self_test():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--dsn', help='connection string; split into PG* environment, never passed on argv')
+    ap.add_argument('--dsn', help='connection string WITHOUT a password; split into the PG* '
+                                  'environment and never passed on. A password-bearing value is '
+                                  'refused: use --dsn-file or PGDSN')
+    ap.add_argument('--dsn-file', help='file holding the connection string, read by this process '
+                                       'instead of taking it on the command line')
     ap.add_argument('--static', action='store_true', help='parse the tree; a hint, always exits 0')
     ap.add_argument('--emit-sql', action='store_true', help='print the query instead of running it')
     ap.add_argument('--self-test', action='store_true', help='prove the parser without a database')
@@ -457,11 +508,22 @@ def main():
     if args.emit_sql:
         sys.stdout.write(emit_sql(casts))
         return 0
-    if args.dsn is not None or os.environ.get('PGHOST'):
-        return run_dsn(args.dsn, casts, events, probes)
+    dsn = args.dsn
+    if args.dsn_file:
+        with open(args.dsn_file, encoding='utf-8') as fh:
+            dsn = fh.read().strip()
+    elif os.environ.get('PGDSN'):
+        dsn = os.environ['PGDSN'].strip()
+    if dsn_carries_password(dsn):
+        print('::error::the connection string carries a password, and a command line is readable '
+              'through ps, kept in shell history and echoed into logs. Put it in --dsn-file or '
+              'PGDSN; the password never belongs in argv.', file=sys.stderr)
+        return 2
+    if dsn is not None or os.environ.get('PGHOST'):
+        return run_dsn(dsn, casts, events, probes)
     if args.static:
         return run_static(casts, events, unreadable, probes)
-    ap.error('one of --dsn, --static or --emit-sql is required')
+    ap.error('one of --dsn, --dsn-file, PGDSN, --static or --emit-sql is required')
 
 
 if __name__ == '__main__':

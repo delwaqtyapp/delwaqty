@@ -84,12 +84,19 @@
 -- admin_settle_from_insurance already take the merchant wallet first through
 -- _merchant_cash_credit.
 --
--- Sorting is not locking. `SELECT ... WHERE driver_id = ANY(...) ORDER BY
--- driver_id FOR UPDATE` does not take the rows in that order: PostgreSQL locks
--- in scan order, so the ORDER BY buys nothing and the deadlock it was meant to
--- prevent still happens. A multi-row lock is one statement per row, in
--- ascending key order, the way 907's Cycle B does it. Whoever writes the next
--- one writes it that way.
+-- ORDER BY does not buy the lock order here, and the reason is not the one this
+-- paragraph used to give. PostgreSQL sorts before it locks - the plan is
+-- LockRows over Sort, so the rows are locked in the sorted sequence and not in
+-- scan order - but a sort is not stable, so rows that share the ordering key
+-- come back in an order nothing pins: a different plan on the other session (an
+-- index scan on one side, a sort on the other) or a row written between the two
+-- scans can hand the two sessions opposite orders for the same keys.
+-- `WHERE driver_id = ANY(...) ORDER BY driver_id FOR UPDATE` orders by the
+-- captain, a captain holds several of these rows, and so the keys are not
+-- unique and the order is not fixed. A multi-row lock is one statement per row,
+-- in ascending key order, the way 907's Cycle B does it: that holds whatever
+-- the keys are. Ordering by a unique, immutable key inside one statement would
+-- fix the order as well; these rows are keyed by captain, so it does not.
 
 -- ── the producer ───────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public._cash_handoff_from_goods_obligation()

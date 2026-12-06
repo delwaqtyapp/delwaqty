@@ -16,6 +16,31 @@
 -- 5-argument version in place, keeping both would make a 3-argument call
 -- ambiguous. No top-level BEGIN/COMMIT.
 
+-- ─── ORDERING, ENFORCED ───────────────────────────────────────────────────
+-- 778 re-emits this function with the cash-refund line and the reversed
+-- commission, and it re-emits the paging too, so 777 before 778 leaves both.
+-- The other order is silent: 778 lands, then this file replaces its body with a
+-- paging-only version, and the merchant's statement quietly loses the refund line
+-- and the reversed commission while every test that ran before stays green.
+--
+-- So this refuses by name rather than trusting the order to be remembered. It
+-- only fires when a five-argument merchant_statement already carries 778's
+-- markers; a clean database, and a re-run of this file over its own body, both
+-- pass through.
+DO $guard_777$
+DECLARE
+  v_def text;
+BEGIN
+  IF to_regprocedure('public.merchant_statement(uuid,date,date,integer,integer)') IS NULL THEN
+    RETURN;
+  END IF;
+  v_def := pg_get_functiondef('public.merchant_statement(uuid,date,date,integer,integer)'::regprocedure);
+  IF position('cash_owed' in v_def) > 0 OR position('commission_reversed' in v_def) > 0 THEN
+    RAISE EXCEPTION '777: merchant_statement already carries the cash-refund line, which means 778 landed first. 777 must land before 778; 778 re-emits this function, so this order would silently drop the refund line and the reversed commission from the merchant statement. Nothing was changed.';
+  END IF;
+END
+$guard_777$;
+
 DROP FUNCTION IF EXISTS public.merchant_statement(uuid, date, date);
 
 CREATE OR REPLACE FUNCTION public.merchant_statement(

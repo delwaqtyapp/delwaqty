@@ -114,7 +114,7 @@ So before believing anything about a head:
 git ls-remote origin refs/heads/<branch>
 ```
 
-`git fetch --force` works too, but `ls-remote` is the honest one: it asks the remote instead of asking your cache. A check that lies in the reassuring direction is worse than a check that fails.
+`git fetch origin +refs/heads/<branch>:refs/remotes/origin/<branch>` also works, but name the ref: a plain `git fetch --force` only updates `origin/<branch>` when your clone's fetch refspec covers that branch, so in a single-branch clone it leaves the tracking ref where it was. `ls-remote` is the honest one either way: it asks the remote instead of asking your cache. A check that lies in the reassuring direction is worse than a check that fails.
 
 ### After a merge, the branch is closed
 
@@ -494,7 +494,15 @@ One agent owns migration number allocation, so that two people looking at a free
 - Everything outside that block is allocated by the allocation owner: the next free number from the guard, not from memory.
 - An allocation is recorded in two places at once: the pinned allocations issue, and the PR body in the same push that carries the file. A number that exists only in a branch is invisible to everyone who is not looking at that branch.
 
-`python3 tool/check_migration_numbers.py --next-free --include-fork-heads` is the authority, and it needs a token for the pull request listing. It reads every branch and every open pull request head, fork heads included, and refuses to answer from a list it did not refresh.
+The authority is the allocation owner running
+
+```
+python3 tool/check_migration_numbers.py --next-free --include-fork-heads
+```
+
+which needs a token for the pull request listing. It reads every branch and every open pull request head, fork heads included, and refuses to answer from a list it did not refresh.
+
+If your copy of the tool answers `unrecognized arguments: --next-free`, that copy predates the across-refs allocator: it only compares files in one directory and it cannot answer this question at all. Say so and ask the owner. A number picked by hand from a tree that cannot see the other branches is how 922 was claimed twice.
 
 ## Reporting Issues
 

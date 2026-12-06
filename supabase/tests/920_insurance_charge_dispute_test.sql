@@ -381,7 +381,7 @@ BEGIN
   -- the same charge twice through 855.
   INSERT INTO public.insurance_charge_refunds
     (ledger_id, dispute_id, driver_id, charge_amount, decided_by, decided_at, refund_ledger_id)
-  VALUES (l_charge2, 999999, d1, 30, ow, now(), 999998);
+  VALUES (l_charge2, gen_random_uuid(), d1, 30, ow, now(), 999998);
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
   v := public.captain_dispute_insurance_charge(l_charge2, 'the table came back empty');

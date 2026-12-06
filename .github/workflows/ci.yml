@@ -74,13 +74,27 @@ jobs:
           # 32 of the 47 job-minutes a PR head cost. Workflow edits cannot break Dart
           # compilation, so they no longer trigger the builds. Anything that can break it
           # still does, and a Dart change always builds all four flavors.
-          if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
-          if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
+          # grep -q and pipefail do not mix. -q exits at the first match, the
+          # producer is still writing, the producer takes SIGPIPE, and with
+          # pipefail the pipeline returns 141 - so the condition reads false on a
+          # large diff that did match. On the db detection below that is the
+          # whole failure: db=false, pgTAP skipped, job green. grep -E with the
+          # output thrown away reads the input to the end, keeps the same exit
+          # status (0 matched, 1 did not) and leaves pipefail to catch a producer
+          # that actually failed.
+          if echo "$files" | grep -E '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)' >/dev/null; then a=true; else a=false; fi
+          if echo "$files" | grep -E '^(supabase/|\.github/workflows/)' >/dev/null; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
           # touches Supabase (rpc / table queries) as well.
-          if [ "$d" = false ] && echo "$files" | grep -qE '^lib/.*\.dart$'; then
-            if git diff "origin/$BASE_REF...HEAD" | grep -qE 'supabase|Supabase|\.rpc\(|\.from\('; then d=true; fi
+          if [ "$d" = false ] && echo "$files" | grep -E '^lib/.*\.dart$' >/dev/null; then
+            # Read the diff into a variable rather than piping it into grep. A
+            # pipeline here would report a failed git diff the same way it
+            # reports "no Supabase call": the if is false, db stays false, and
+            # the job is green with pgTAP skipped. An assignment under set -e
+            # stops the step with git's own error instead.
+            diff_text=$(git diff "origin/$BASE_REF...HEAD")
+            if printf '%s\n' "$diff_text" | grep -E 'supabase|Supabase|\.rpc\(|\.from\(' >/dev/null; then d=true; fi
           fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
   analyze:

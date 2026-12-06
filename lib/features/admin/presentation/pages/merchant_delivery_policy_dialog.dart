@@ -89,6 +89,38 @@ String? merchantFulfillmentType(Map<String, dynamic> merchant) {
   return value;
 }
 
+/// The numeric policy fields this admin actually changed, as the parameters the
+/// 592 RPC takes, or an empty map when nothing numeric changed.
+///
+/// The dialog prefills all three from the row, and the 592 RPC writes every
+/// non-null field it is handed, so sending the prefilled values back would
+/// overwrite a fee, a minimum or a delivery time somebody else edited in
+/// between. A null means "leave it" to that RPC, so the safe parameter set is
+/// the changed one and only the changed one.
+Map<String, Object> changedDeliveryPolicyFields({
+  required Map<String, Object>? parsed,
+  required Map<String, dynamic> merchant,
+  required String feeText,
+  required String minOrderText,
+  required String minutesText,
+}) {
+  if (parsed == null) return const {};
+  final typed = <String, String>{
+    'p_delivery_fee': feeText.trim(),
+    'p_min_order': minOrderText.trim(),
+    'p_delivery_time_min': minutesText.trim(),
+  };
+  final before = <String, String>{
+    'p_delivery_fee': _initial(merchant['delivery_fee']),
+    'p_min_order': _initial(merchant['min_order']),
+    'p_delivery_time_min': _initial(merchant['delivery_time_min']),
+  };
+  return <String, Object>{
+    for (final entry in parsed.entries)
+      if (typed[entry.key] != before[entry.key]) entry.key: entry.value,
+  };
+}
+
 class _PolicyDialog extends StatefulWidget {
   const _PolicyDialog({required this.merchant, this.fulfillmentType});
   final Map<String, dynamic> merchant;
@@ -275,9 +307,19 @@ class _PolicyDialogState extends State<_PolicyDialog> {
               setState(() => bad = b);
               return;
             }
+            // Send only what this admin actually changed: re-sending the
+            // prefilled values would overwrite a concurrent edit, and a
+            // type-only edit then makes exactly one call, the type one.
+            final changed = changedDeliveryPolicyFields(
+              parsed: p,
+              merchant: widget.merchant,
+              feeText: fee.text,
+              minOrderText: minOrder.text,
+              minutesText: minutes.text,
+            );
             final note = reason.text.trim();
             Navigator.pop(context, <String, Object>{
-              ...?p,
+              ...changed,
               if (typeChanged) 'p_fulfillment_type': _fulfillmentType!,
               if (note.isNotEmpty) 'p_reason': note,
             });

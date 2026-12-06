@@ -95,4 +95,58 @@ void main() {
     // No selector, and above all no confident 'delivery' answer.
     expect(find.byType(DropdownButtonFormField<String>), findsNothing);
   });
+
+  group('changedDeliveryPolicyFields', () {
+    const merchant = {
+      'delivery_fee': 15,
+      'min_order': 0,
+      'delivery_time_min': 30,
+    };
+    final prefilled = parseDeliveryPolicy(
+      fee: '15',
+      minOrder: '0',
+      minutes: '30',
+    );
+
+    test('a type-only edit sends no numeric field at all', () {
+      // The whole point: tapping save with only the fulfillment type changed
+      // must not re-send the prefilled numbers over a concurrent edit, and it
+      // must leave exactly one RPC to make.
+      expect(
+        changedDeliveryPolicyFields(
+          parsed: prefilled,
+          merchant: merchant,
+          feeText: '15',
+          minOrderText: '0',
+          minutesText: '30',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('only the field that moved is sent', () {
+      final changed = changedDeliveryPolicyFields(
+        parsed: parseDeliveryPolicy(fee: '20', minOrder: '0', minutes: '30'),
+        merchant: merchant,
+        feeText: '20',
+        minOrderText: '0',
+        minutesText: '30',
+      );
+      expect(changed.keys, ['p_delivery_fee']);
+      expect(changed['p_delivery_fee'], 20);
+    });
+
+    test('nothing parsed sends nothing', () {
+      expect(
+        changedDeliveryPolicyFields(
+          parsed: null,
+          merchant: merchant,
+          feeText: '',
+          minOrderText: '',
+          minutesText: '',
+        ),
+        isEmpty,
+      );
+    });
+  });
 }

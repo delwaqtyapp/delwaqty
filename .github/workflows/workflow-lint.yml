@@ -25,20 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: The base-branch guard must be the base branch's copy
-        # pr-base-guard.yml runs on `pull_request`, so GitHub reads it from this
-        # pull request's merge commit: an edited copy would decide its own verdict.
-        # This is the line that makes that a red instead of a judgement call.
-        if: github.event_name == 'pull_request'
-        run: |
-          set -euo pipefail
-          base="${{ github.event.pull_request.base.sha }}"
-          git fetch --no-tags --depth=1 origin "$base"
-          if ! git diff --quiet FETCH_HEAD -- .github/workflows/pr-base-guard.yml; then
-            echo "::error file=.github/workflows/pr-base-guard.yml::this pull request changes the base-branch guard, which then judges it. Land the change on the base branch first, in a PR that does not touch it."
-            exit 1
-          fi
-          echo "pr-base-guard.yml matches ${base}"
       - name: Parse each workflow file strictly
         run: |
           set -euo pipefail

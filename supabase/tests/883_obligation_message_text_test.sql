@@ -190,6 +190,22 @@ BEGIN
     CREATE ROLE r883_owner NOLOGIN;
   EXCEPTION WHEN duplicate_object THEN NULL;
   END;
+  -- What the ownership move needs, set up and checked rather than assumed: CI runs these files as
+  -- postgres, not a superuser, so it has to be made a member of the role before it can hand a
+  -- function to it, and the new owner needs CREATE on the schema. Both roll back with this
+  -- transaction.
+  BEGIN
+    EXECUTE format('GRANT %I TO %I', 'r883_owner', current_user);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION '883: cannot make % a member of r883_owner, so the second-owner check cannot be set up: %', current_user, SQLERRM;
+  END;
+  BEGIN
+    EXECUTE 'GRANT CREATE ON SCHEMA public TO r883_owner';
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION '883: cannot give r883_owner CREATE on schema public: %', SQLERRM;
+  END;
+  ASSERT has_schema_privilege('r883_owner','public','CREATE'),
+    '883: r883_owner has no CREATE on schema public, so ALTER FUNCTION ... OWNER TO it would fail';
   ALTER FUNCTION public._obligation_sweeps_daily() OWNER TO r883_owner;
   ALTER FUNCTION public._settlement_escalation_sweep() OWNER TO r883_owner;
   ASSERT NOT has_function_privilege('r883_owner','public._fmt_money(numeric,text)','EXECUTE'),

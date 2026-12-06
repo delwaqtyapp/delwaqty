@@ -92,10 +92,14 @@ namespace Delwaqty.Pos.Core.Tests
             }
         }
 
+        // A close refused for a reason this till does not know is not evidence that a
+        // retry cannot work, so it stays queued. SHIFT_NOT_OPEN is the one reason that is
+        // known to be final, and it has its own test in CloseRefusalTests: it leaves the
+        // queue with the reason recorded instead of retrying forever.
         [Fact]
-        public async System.Threading.Tasks.Task DailyClose_Server_Refusal_Stays_Pending()
+        public async System.Threading.Tasks.Task DailyClose_Server_Refusal_With_Unknown_Reason_Stays_Pending()
         {
-            var stub = new StubHandler().Ok("{\"ok\":false,\"reason\":\"SHIFT_NOT_OPEN\"}");
+            var stub = new StubHandler().Ok("{\"ok\":false,\"reason\":\"SHIFT_BUSY\"}");
             var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
             using (var store = new OutboxStore(_path))
             {
@@ -105,7 +109,7 @@ namespace Delwaqty.Pos.Core.Tests
                 var res = await engine.FlushAsync();
                 Assert.Equal(0, res.Synced);
                 Assert.Equal(1, res.Failed);
-                Assert.Equal("SHIFT_NOT_OPEN", res.Failures[0].Reason);
+                Assert.Equal("SHIFT_BUSY", res.Failures[0].Reason);
                 Assert.Equal(1, store.PendingCount()); // still queued for retry
             }
         }

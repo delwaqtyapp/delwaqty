@@ -61,6 +61,49 @@ sprint N: <description>
 
 8. **Merge** after approval
 
+### After a merge, the branch is closed
+
+A merged PR's branch is closed: a push to it still succeeds and still reports the new head, and the commit lands nowhere. Ask the forge before you push, not after:
+
+```
+curl -s "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls/<number>" | jq -r '.merged'
+```
+
+`true` means stop. Branch off `master`, carry the change there, and say in the body what it is and why it is late. The push is the quiet one: it prints a new head, the PR page keeps showing the old one, and nothing warns you that the commit is stranded.
+
+`tool/refuse_push_to_merged_branch.sh` makes that check and exits 2 when the branch is merged, so a push script can call it instead of remembering. It exits 3 when it cannot read the answer, and 3 is a refusal too: a check that cannot tell "nothing to check" from "the check did not run" must never pass.
+
+It compares the head branch name across every pull request in the repository, open and closed, including ones opened from a fork, and pages through all of them; the first version asked the API for one owner's head and one page, which silently missed both a fork's PR and an older merged one. What it still cannot prove, it says by exiting 3 rather than 0: a fork PR whose branch was renamed before it merged, or a repository that has grown past 2000 pull requests.
+
+### Folding one branch into another
+
+Merge the other branch's **current tip**, never a remote-tracking ref you have not just fetched:
+
+```
+git fetch origin <branch>
+git rev-parse origin/<branch>     # compare this with the head the forge reports
+git merge origin/<branch>
+```
+
+A stale `origin/<branch>` merges an older state and still reports success. It also moves the merge base, so afterwards the two branches look integrated and the commits you missed are invisible in the log. This has already happened here: `1f3064ba` on `w896-delivery-code` says it merged `w894-handoff-settlement`, but it merged that branch at `284f7584`, two commits behind its tip. The two commits it missed, the handoff producer and the insurance release, never arrived, and the branch looked folded for hours.
+
+After every fold, check what the merge actually did:
+
+```
+git diff <first-parent> HEAD --stat                 # empty output means the merge carried no content
+git log --oneline <merged-tip>..origin/<branch>     # must be empty: nothing left behind
+```
+
+The second command is the one that matters. A merge that reports success only says the two commits now share a history. It does not say the other branch had nothing more to give. A fold is finished when that range is empty, the tree builds, and the head is reported to whoever asked for it.
+
+Several `DO` blocks are one transaction only if something wrapped them. The runner does: it applies the file with `--single-transaction`, so the blocks commit together or not at all. Without that wrapper - a file applied with psql directly - each block runs in autocommit and commits on its own, so a script that removes something and then restores it can commit the removal before the restore runs, and a failure in the second half leaves nothing to go back to.
+
+Write the file as one `DO` block and do not depend on how it is invoked. One block is atomic for the statements inside it, under the runner and under plain psql alike; `ON_ERROR_STOP` alone does not make it atomic, it only stops at the first error, with everything before it already committed. Do not wrap it in `BEGIN`/`COMMIT` instead: these files are run with psql `\i` from inside a transaction, by the tests and possibly by an operator, and a `COMMIT` in the file would end the caller's transaction and commit their work. This is not a corner case - 39 files in `supabase/rollback` are more than one `DO` block today.
+
+A rollback restores first and drops last. A file that drops a function and then patches a body has committed its drops by the time the patch fails, so a failed rollback leaves the system with less than it started with - and a rollback fails at the moment you most need the system intact.
+
+One ordering is the exception, and only when a function's return type changes. `CREATE OR REPLACE` cannot change a return type, so the only way back is `DROP FUNCTION` and then `CREATE FUNCTION`, and that pair drops first. It is allowed to, on one condition: the `DROP` and the `CREATE` go inside the same `DO` block, as two `EXECUTE`s, so the pair is one step and a `CREATE` that fails puts the old function back. A `DROP` at the top of the file with the `CREATE` below it is not that exception - under plain psql the `DROP` commits on its own, and a failed `CREATE` leaves the function gone with nothing to restore it. `supabase/rollback/659_get_merchant_deliveries_safe_columns_rollback.sql` is the worked example: 659 changed the return type from `record` to `SETOF rides`, so its rollback drops and recreates inside one block. Its postcheck proves the pre-state came back, not that some desired end state is present: those are different claims, and only the first says the rollback worked. If a rollback cannot be made safe from its own file - because a later migration's patch has to be undone before it can run - it refuses loudly and names the file that has to run first, rather than half-succeeding.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules
@@ -89,6 +132,116 @@ Fixtures, in the order that has bitten us:
 - **Alias against the variable names in scope.** Inside a `DO` block, a subquery alias that matches a declared variable is ambiguous at compile time: `column reference "c" is ambiguous`, because `c` is also the block's text variable. Name the set-returning function's output something the block does not declare.
 - **A compile error has no RAISE chain.** When the job dies with no message, read the `psql:<file>:<line>` error and the SQL error text: the file never ran, so there is nothing to find in a RAISE. A RAISE chain means the file ran and a case failed, and the chain names the function that raised.
 - **A green that stops early is not a green.** The job aborts at the first failure, so compare the last test file the log names against the last entry in the `-f` list before calling a run green.
+
+## Rollbacks
+
+A rollback is proven only through `scripts/run_rollback.sh`, because plain psql prints a guard's error, keeps going, and the DDL after the guard still runs - the file looks like it refused and the object is gone anyway.
+
+    ROLLBACK_DB_URL='postgresql://user@host:5432/dbname' \
+      scripts/run_rollback.sh supabase/rollback/449_customer_surface_hardening_rollback.sql
+
+The runner applies the file with `ON_ERROR_STOP=1` and `--single-transaction`, so a raise aborts the whole file and nothing commits, and it fails the run on an `ERROR` line even when psql exits 0.
+
+**Running a rollback by hand is unsupported.** No rollback file carries its own `BEGIN`/`COMMIT`, so a file applied by hand outside the runner has no all-or-nothing behaviour at all.
+
+Plain psql does not stop at the error either: unless `ON_ERROR_STOP` is set it runs the statements after a failed one, and it exits **0** for a script that contained an error. Checked on 14.13 - a file whose first statement raises still ran the `CREATE` and `INSERT` below it, and psql reported success. So a hand run of a rollback whose guard refuses can apply the DDL under the guard and still look like it worked. A rollback that continues after an error is worse than one that stops, because the one that stops tells you where you are.
+
+Any scripted rollback needs `ON_ERROR_STOP=1`. On its own it stops psql at the first error and makes it exit 3, but it does not make the file atomic: without `--single-transaction` the statements before the error have already committed. The runner sets both, which is why it is the only supported path, and it is the only one that refuses the files that would defeat it.
+
+Before connecting it refuses:
+- a path that resolves outside `supabase/rollback`, including `../` and a symlink pointing out, or a file that is not `.sql`;
+- a top-level `COMMIT`, `ROLLBACK`, `END` or `ABORT`, and a top-level `BEGIN` that is not a named exception in `tool/check_rollback_file.py`;
+- a psql meta-command: `\set ON_ERROR_STOP off` turns the stop off, and `\i` runs a file the check never sees;
+- an empty file, or a run with no explicit `ROLLBACK_DB_URL` naming both a host and a database.
+
+What it does not claim: a nonzero exit means the outcome is **unknown**, not that nothing committed. psql returns nonzero for a lost connection as readily as for a failed statement. When that happens, look at what is actually in the database before running the file again.
+
+## Anchor patches
+
+A patch migration does not rewrite a whole function. It reads the body it means to change, finds the text it edits, and rewrites around that match. The pattern here is 603, 649, 658, 676 and 744, and 603 is the fullest example at seven checks: `pg_get_functiondef(...)` into a text variable, a count of the anchor, then `EXECUTE replace(v_def, v_anchor, v_insert || v_anchor)`.
+
+**The anchor must occur exactly once.** Zero matches means the body is not the one you wrote against. Two matches means the patch cannot tell which one you meant. Both refuse, and the count is why the check looks odd:
+
+```sql
+IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+  RAISE EXCEPTION 'aborted: anchor not found exactly once in <function> - reconcile drift before patching';
+END IF;
+```
+
+**Anchor on something that does not move**: a full statement, a signature with its argument list, a grant line with its grantee. Not a comment, not a fragment picked because it was easy to copy, and not a line a later migration rewrites. The anchor is matched against the body as it stands when your file runs, which is not the body you were looking at when you wrote it.
+
+**When it does not match, the migration raises, and what the raise leaves behind depends on how it was run.** `supabase db start` wraps the batch (744's header says so), so a raise there takes the batch with it. Hand-run it the way CI runs it:
+
+```bash
+psql -v ON_ERROR_STOP=1 -f supabase/migrations/NNN_your_migration.sql
+```
+
+Without `ON_ERROR_STOP` psql prints the raise and then runs the rest of the file anyway, so the migration reports a failure and still applies every statement after it - a half-applied file and an error that scrolled past. With the flag the file stops at the raise. Neither one undoes what already ran, because a hand-run `psql -f` has no wrapper and every statement before the raise is already committed. Design for the worse of the two: put every anchor check in one block at the top of the file, before the first `CREATE`, `ALTER` or `INSERT`, so a mismatch cannot leave half a migration applied. A file whose checks are scattered through it is a file that can be half applied.
+
+**A second run must be a no-op.** Mark what you inserted and return early when the marker is already in the body, or the re-run either patches twice or fails on the anchor it has already consumed:
+
+```sql
+IF position('/* 744 R1 */' in v_def) > 0 THEN
+  RETURN; -- already applied
+END IF;
+```
+
+**The postcheck proves the new body is the one you meant**, not that the old text is gone. Re-read the definition after the replace and assert your marker or your new predicate is present:
+
+```sql
+v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+IF position('/* 744 R1 */' in v_def) = 0 THEN
+  RAISE EXCEPTION '744 postcheck failed for grant_admin_permission (R1)';
+END IF;
+```
+
+Absence of the old line is not proof of anything: a different change could have removed it, and a body that never had it passes that check too. The old line is the thing you changed; the new line is the thing you meant, so assert that one.
+
+## Migration numbers
+
+One allocator: the CI team. A number is claimed by a pushed migration file on an open PR, not by an intention, a branch name or a message.
+
+Before choosing a number, list what is already claimed:
+
+```bash
+# every migration file claimed by an open PR; needs GITHUB_TOKEN
+page=1
+while :; do
+  prs=$(curl -s -H "Authorization: Bearer $GITHUB_TOKEN" \
+    "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls?state=open&per_page=100&page=$page")
+  for n in $(printf '%s' "$prs" | jq -r '.[].number'); do
+    fpage=1
+    while :; do
+      files=$(curl -s -H "Authorization: Bearer $GITHUB_TOKEN" \
+        "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls/$n/files?per_page=100&page=$fpage")
+      printf '%s' "$files" | jq -r --arg n "$n" \
+        '.[] | select(.filename|test("^supabase/migrations/[0-9]")) | "\($n) \(.filename)"'
+      [ "$(printf '%s' "$files" | jq 'length')" -lt 100 ] && break
+      fpage=$((fpage+1)); [ "$fpage" -gt 10 ] && break
+    done
+  done
+  [ "$(printf '%s' "$prs" | jq 'length')" -lt 100 ] && break
+  page=$((page+1)); [ "$page" -gt 20 ] && break
+done
+```
+
+Both loops page until a short page, so the listing is complete up to 2000 open PRs and 1000 changed files per PR. Past either cap it is silently short, which is the failure that looks like good news: if you ever see either cap, the number comes from the guard's job rather than from this command.
+
+Take the highest number on live master plus one, and skip anything that list shows. Numbers are assigned at merge time, so a PR that says "this is 820" is saying what the file is called today, not what it will be called on master.
+
+If two PRs claim one number, neither keeps it: the later merge renumbers. Where there is a choice, renumber the file whose own body does not mention its number - moving a file is a rename, editing a self-reference is a change to a reviewed file. `tool/check_migration_numbers.py` refuses two files under one number in the same tree, and deliberately does not fire on a number below master's high-water mark, because that one the merge-time rule settles.
+
+### The number decides what has already run
+
+On a PR branch, that branch's migrations and master's are applied together, in numeric order. A migration's number therefore decides which files have run before it, and an anchor has to exist at that point, not merely on the author's branch.
+
+This is a correctness rule, not a preference, and it has already cost a night. A migration numbered 888 rewrote the poster's rate lines, and master's 894 anchors on the line that 749 leaves. On the branch, 888 ran before 894, the anchor was gone, and the job failed with `894: poster anchor not found exactly once`. Master's CI is green on the same 894, because nothing runs between 887 and 894 there.
+
+So write an anchor against the body as it will exist at that migration's own position in the sequence. The anchor-patch pattern (649, 658, 676, 744) aborts unless its anchor occurs exactly once, and that check runs against the tree as it stands when the file runs. Renumbering a migration can change whether it applies at all, and a green local run says nothing about it, because local has no master.
+
+### Allocated, not yet in a file
+
+An allocation is a number the CI team has promised to an open PR before that PR's file carries it. The command above cannot see one, because there is nothing in the tree yet. Allocations live in the pinned issue [Migration number allocations](https://github.com/delwaqtyapp/delwaqty/issues/792), edited in place rather than by commit; the command above stays the check, and an allocation is a promise rather than a fact about a file.
 
 ## Reporting Issues
 

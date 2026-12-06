@@ -29,9 +29,31 @@ namespace Delwaqty.Pos.Core.Sync
             public int Products;
             public int Customers;
             public string OpenShiftId;
+            /// <summary>
+            /// The opening float the server holds for that shift, or null when it sent
+            /// none. A till that closed the shift locally has already cleared its own
+            /// float (the close carried it), so adopting the shift back without this
+            /// would reconcile against zero and close later with an opening_float of 0.
+            /// </summary>
+            public decimal? OpenShiftFloat;
+            /// <summary>
+            /// This till's order value when the pull was REQUESTED (OutboxStore.NextSyncSeq).
+            /// A pull response is a snapshot, and a close this till queued can be refused by
+            /// the server after the request was made and before the response is applied: the
+            /// snapshot's word about the shift is then older than the refusal, and adoption
+            /// has to know which is newer. A counter, not the clock: the clock steps back.
+            /// </summary>
+            public long RequestedSeq;
             public string ServerTime;
             /// <summary>"id name" of each cached product a full pull removed (858).</summary>
             public readonly List<string> Removed = new List<string>();
+            /// <summary>Ids the server reported as hard-deleted and that left the cache (857).</summary>
+            public readonly List<string> Tombstoned = new List<string>();
+            /// <summary>True only when the response said ok:true. The pull cursor may be
+            /// saved ONLY then: a pull that failed must be asked for again, not skipped.</summary>
+            public bool Ok;
+            /// <summary>Where the next pull starts (857). Null when the server sent none.</summary>
+            public PullCursorStore.Cursor Cursor;
             /// <summary>Arabic warning when a full pull came back empty and nothing was removed (858).</summary>
             public string Warning;
             public readonly List<PosCustomer> CustomerList = new List<PosCustomer>();
@@ -85,6 +107,42 @@ namespace Delwaqty.Pos.Core.Sync
                     }
                 }
 
+                summary.Ok = okFlag;
+
+                // 857: a product that no longer exists cannot appear in a changed-since
+                // list, so the server reports it as a tombstone and the cache drops it.
+                if (root.TryGetProperty("products_deleted", out var gone) && gone.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var el in gone.EnumerateArray())
+                    {
+                        var goneId = Str(el, "id");
+                        if (string.IsNullOrEmpty(goneId)) continue;
+                        // A product restored under the same id arrives in BOTH lists: live
+                        // in products, and its old tombstone here. Within one response the
+                        // live row is the newer fact for that key: both lists are cut by the
+                        // same boundary, and the products list is the table's current state,
+                        // so a row that is live now cannot also be deleted now - a tombstone
+                        // for a live id is an older delete that a later insert superseded.
+                        // It also has to win here rather than by ordering the two loops: the
+                        // tombstone is behind the cursor after this response, so nothing
+                        // would ever put the product back.
+                        if (returned.Contains(goneId)) continue;
+                        cache.Delete(goneId);
+                        summary.Tombstoned.Add(goneId);
+                    }
+                }
+
+                if (root.TryGetProperty("cursor", out var curEl) && curEl.ValueKind == JsonValueKind.Object)
+                {
+                    var cur = new PullCursorStore.Cursor();
+                    cur.ProductsSince = Str(curEl, "products_since");
+                    cur.CustomersSince = Str(curEl, "customers_since");
+                    if (curEl.TryGetProperty("ledger_after", out var la) && la.ValueKind == JsonValueKind.Number &&
+                        la.TryGetInt64(out var ledgerAfter))
+                        cur.LedgerAfter = ledgerAfter;
+                    summary.Cursor = cur;
+                }
+
                 if (fullPull && okFlag && sawProducts)
                 {
                     var cached = cache.All();
@@ -110,6 +168,11 @@ namespace Delwaqty.Pos.Core.Sync
                 {
                     foreach (var el in customers.EnumerateArray())
                     {
+                        // 861: the server sends the whole list, including the customers it
+                        // has deactivated. A deactivated customer must not be selectable for
+                        // a sale or a payment, so they never reach the picker at all.
+                        if (el.TryGetProperty("is_active", out var activeEl) && activeEl.ValueKind == JsonValueKind.False)
+                            continue;
                         summary.CustomerList.Add(new PosCustomer
                         {
                             Id = Str(el, "id"),
@@ -125,6 +188,7 @@ namespace Delwaqty.Pos.Core.Sync
                     shift.ValueKind == JsonValueKind.Object)
                 {
                     summary.OpenShiftId = Str(shift, "id");
+                    summary.OpenShiftFloat = Dec(shift, "opening_float");
                 }
             }
             return summary;

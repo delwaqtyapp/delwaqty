@@ -33,6 +33,26 @@
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
+-- ─── the prerequisite, checked rather than assumed ────────────────────────
+-- An upheld dispute pays through 855's owner correction, and this file's test
+-- reads 855's ceiling. On a database without 855 the feature would take
+-- complaints it could never pay: the captain files, the owner decides, and the
+-- refund fails on a function that does not exist. The deployment order is 855
+-- then 920; this makes that order a condition of applying, not a note someone
+-- has to remember.
+DO $check_855$
+BEGIN
+  IF to_regprocedure('public.owner_adjust_insurance_balance(text,uuid,numeric,text,text)') IS NULL THEN
+    RAISE EXCEPTION '920 requires 855: public.owner_adjust_insurance_balance(text,uuid,numeric,text,text) does not exist. Apply 855 before 920.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'platform_settings'
+       AND column_name = 'insurance_adjust_ceiling') THEN
+    RAISE EXCEPTION '920 requires 855: platform_settings.insurance_adjust_ceiling does not exist. Apply 855 before 920.';
+  END IF;
+END $check_855$;
+
 -- ─── the record ───────────────────────────────────────────────────────────
 -- One row per complaint. The charge it names is copied onto the row (driver,
 -- order, amount, kind) rather than only referenced, because the ledger is 749's
@@ -75,6 +95,17 @@ CREATE TABLE IF NOT EXISTS public.insurance_charge_disputes (
 -- back instead of two rows the owner has to reconcile.
 CREATE UNIQUE INDEX IF NOT EXISTS insurance_charge_disputes_one_open_uidx
   ON public.insurance_charge_disputes (ledger_id) WHERE status = 'open';
+-- One upheld dispute per charge. The index above stops two complaints at once;
+-- this one stops one charge being refunded twice. Resolution refunds the whole
+-- charge, so two upheld rows are two full refunds, and the sequence that
+-- produces them is a filing racing a decision: the filing reads "no upheld
+-- dispute", the decision commits, the filing then reads "no open dispute" and
+-- inserts a new complaint on a charge that has just been paid back. The RPCs
+-- serialize on the charge to prevent that; this index makes it impossible even
+-- for a caller that forgets the lock.
+CREATE UNIQUE INDEX IF NOT EXISTS insurance_charge_disputes_one_upheld_uidx
+  ON public.insurance_charge_disputes (ledger_id) WHERE status = 'upheld';
+
 -- The queue reads by status and age, oldest first.
 CREATE INDEX IF NOT EXISTS insurance_charge_disputes_queue_idx
   ON public.insurance_charge_disputes (status, opened_at);
@@ -184,6 +215,14 @@ BEGIN
   IF v_l.amount >= 0 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_CHARGE');
   END IF;
+  -- Serialize against a decision on the same charge before reading its state.
+  -- The two reads below are separate statements, and under READ COMMITTED an
+  -- owner's upheld decision can commit between them: the first sees no upheld
+  -- dispute, the second sees no open one either, and this filing inserts a
+  -- complaint on a charge that has just been refunded. Holding the ledger row
+  -- makes the two reads and the insert one decision about the charge;
+  -- owner_resolve_insurance_charge_dispute takes the same row before it decides.
+  PERFORM 1 FROM public.driver_insurance_ledger WHERE id = p_ledger_id FOR UPDATE;
   -- A charge already refunded through an upheld dispute is done. Filing again
   -- would put a second FULL refund behind a second owner approval: resolution
   -- refunds the whole charge amount, so this refusal is the only thing between
@@ -245,6 +284,7 @@ AS $function$
 DECLARE
   v_uid uuid := auth.uid();
   v_d   public.insurance_charge_disputes%ROWTYPE;
+  v_status text;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
@@ -259,10 +299,18 @@ BEGIN
   IF v_d.status <> 'open' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_OPEN', 'status', v_d.status);
   END IF;
+  -- The status predicate belongs to the update, not only to the check above: an
+  -- owner's decision can commit between that check and this statement, and an
+  -- unconditional update would write 'withdrawn' over 'upheld' while the refund
+  -- stays posted. The captain's own act must not erase a decision that paid him.
   UPDATE public.insurance_charge_disputes
      SET status = 'withdrawn', decided_at = now(),
          decision_note = 'withdrawn by the captain'
-   WHERE id = p_dispute_id;
+   WHERE id = p_dispute_id AND status = 'open';
+  IF NOT FOUND THEN
+    SELECT c.status INTO v_status FROM public.insurance_charge_disputes c WHERE c.id = p_dispute_id;
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_OPEN', 'status', v_status);
+  END IF;
   PERFORM public.write_audit('INSURANCE_CHARGE_DISPUTE_WITHDRAWN', 'insurance_charge_disputes',
     p_dispute_id::text, jsonb_build_object('driver_id', v_d.driver_id, 'ledger_id', v_d.ledger_id));
   RETURN jsonb_build_object('ok', true, 'status', 'withdrawn');
@@ -288,6 +336,7 @@ DECLARE
   v_d    public.insurance_charge_disputes%ROWTYPE;
   v_res  jsonb;
   v_led  bigint;
+  v_charge bigint;
   v_st   text := CASE WHEN p_upheld THEN 'upheld' ELSE 'rejected' END;
 BEGIN
   IF v_uid IS NULL OR NOT public._is_owner_uid(v_uid) THEN
@@ -299,6 +348,13 @@ BEGIN
   IF char_length(btrim(COALESCE(p_note, ''))) < 3 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOTE_REQUIRED');
   END IF;
+  -- The charge first, then the dispute row: the same order the captain's filing
+  -- takes them, so a filing and a decision on one charge cannot pass each other.
+  SELECT c.ledger_id INTO v_charge FROM public.insurance_charge_disputes c WHERE c.id = p_dispute_id;
+  IF v_charge IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  PERFORM 1 FROM public.driver_insurance_ledger WHERE id = v_charge FOR UPDATE;
   SELECT c.* INTO v_d FROM public.insurance_charge_disputes c WHERE c.id = p_dispute_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
@@ -316,6 +372,14 @@ BEGIN
   IF p_upheld THEN
     IF char_length(btrim(COALESCE(p_idempotency_key, ''))) < 8 THEN
       RETURN jsonb_build_object('ok', false, 'code', 'KEY_REQUIRED');
+    END IF;
+    -- The charge has already been paid back by another dispute. The unique
+    -- index makes a second upheld row impossible, but this is the refusal an
+    -- owner should read: a named code with no money moved, rather than a
+    -- constraint error raised by the update at the end of this function.
+    IF EXISTS (SELECT 1 FROM public.insurance_charge_disputes c
+                WHERE c.ledger_id = v_d.ledger_id AND c.status = 'upheld' AND c.id <> v_d.id) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_REFUNDED');
     END IF;
     v_res := public.owner_adjust_insurance_balance(
       'driver', v_d.driver_id, v_d.charge_amount,

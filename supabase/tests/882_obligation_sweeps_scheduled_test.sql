@@ -430,54 +430,137 @@ BEGIN
   ASSERT strpos(body,'settlement_reactivation') < strpos(body,'settlement_suspended_until = NULL'),
     '882: the expiry re-check clears the marker before it writes the notice';
 
-  -- 11. every owner of a timer-called function can execute every callee it reaches, and the check
-  --     can actually fail. In this fixture one role owns every function, so has_function_privilege
-  --     would be trivially true and would prove nothing - a green that could not have been red. So a
-  --     second owner is created, the two timer-called functions are moved to it, the check is shown
-  --     red, and then 882's own grant function is called and the check is shown green. Deleting one
-  --     of the four grants inside _settlement_grant_timer_callers() turns this red, which is the
-  --     whole point: the test calls the migration's function, not a copy of it.
+  -- 11. whoever owns a timer-called function can execute everything that path reaches, and the check
+  --     can go red. One role owns every function in this fixture, so has_function_privilege would be
+  --     trivially true and prove nothing. The case that matters is a tree applied by a role that did
+  --     not create the older functions: then the sweeps are owned by that role, _enforce_member_status
+  --     and the three other older callees belong to somebody else, and the timer dies at 03:00 with
+  --     permission denied - a runtime failure nothing goes red for. So a second role is created, this
+  --     migration's own functions move to it, PUBLIC EXECUTE is revoked to match the real schema, and
+  --     both outcomes are shown: the grant function refuses loudly while an older callee is out of
+  --     reach, and passes once it can grant.
   BEGIN
     CREATE ROLE r882_owner NOLOGIN;
   EXCEPTION WHEN duplicate_object THEN NULL;
   END;
-  -- Two things the ownership move needs, set up and checked rather than assumed. CI runs these files
-  -- as postgres, which is not a superuser: it can create the role, but it cannot hand a function to a
-  -- role it is not a member of, and the new owner needs CREATE on the schema. Both grants are made
-  -- inside this transaction and roll back with it. A refusal says so instead of leaving a green that
-  -- proved nothing - which is exactly how this failed the first time it ran in CI.
+  -- What the ownership move needs, set up and checked rather than assumed. CI runs these files as
+  -- postgres, which is not a superuser: it can create the role, but it cannot hand a function to a
+  -- role it is not a member of, and the new owner needs CREATE and USAGE on the schema. A refusal
+  -- says so instead of leaving a green that proved nothing - which is how this failed the first time
+  -- it ran in CI.
   BEGIN
     EXECUTE format('GRANT %I TO %I', 'r882_owner', current_user);
   EXCEPTION WHEN OTHERS THEN
     RAISE EXCEPTION '882: cannot make % a member of r882_owner, so the second-owner check cannot be set up: %', current_user, SQLERRM;
   END;
   BEGIN
-    EXECUTE 'GRANT CREATE ON SCHEMA public TO r882_owner';
+    EXECUTE 'GRANT CREATE, USAGE ON SCHEMA public TO r882_owner';
   EXCEPTION WHEN OTHERS THEN
-    RAISE EXCEPTION '882: cannot give r882_owner CREATE on schema public: %', SQLERRM;
+    RAISE EXCEPTION '882: cannot give r882_owner CREATE/USAGE on schema public: %', SQLERRM;
   END;
-  ASSERT has_schema_privilege('r882_owner','public','CREATE'),
-    '882: r882_owner has no CREATE on schema public, so ALTER FUNCTION ... OWNER TO it would fail';
-  ALTER FUNCTION public._obligation_sweeps_daily() OWNER TO r882_owner;
-  ALTER FUNCTION public._settlement_escalation_sweep() OWNER TO r882_owner;
-  ASSERT NOT has_function_privilege('r882_owner','public._settlement_suspend_captain(uuid,uuid,numeric,text,numeric,integer)','EXECUTE'),
-    '882: a second owner could already execute the suspension helper, so this check cannot fail and proves nothing';
-  PERFORM public._settlement_grant_timer_callers();
+  ASSERT has_schema_privilege('r882_owner','public','CREATE')
+     AND has_schema_privilege('r882_owner','public','USAGE'),
+    '882: r882_owner has no CREATE/USAGE on schema public, so ALTER FUNCTION ... OWNER TO it would fail';
+
+  -- Revoked while this role still owns them, because after the move it cannot: the real schema
+  -- revokes PUBLIC EXECUTE on every one of these (baseline 23707, 23788, 24935, 24967 and the 8xx
+  -- grant migrations) and the stub does not, so this is what makes the check run the same in both.
   FOR r IN
-    SELECT DISTINCT pg_get_userbyid(proowner) AS o
-      FROM pg_proc
-     WHERE oid IN ('public._obligation_sweeps_daily()'::regprocedure,
-                   'public._settlement_escalation_sweep()'::regprocedure)
+    WITH RECURSIVE reach(oid) AS (
+      SELECT p.oid FROM pg_proc p
+       WHERE p.oid IN ('public._obligation_sweeps_daily()'::regprocedure,
+                       'public._settlement_escalation_sweep()'::regprocedure)
+      UNION
+      SELECT q.oid FROM reach r2
+        JOIN pg_proc p2 ON p2.oid = r2.oid
+        JOIN pg_proc q ON q.pronamespace = 'public'::regnamespace AND q.prokind = 'f'
+                      AND pg_get_functiondef(p2.oid) ~ ('public\.' || q.proname || '\(')
+    )
+    SELECT q.oid AS fn FROM reach JOIN pg_proc q ON q.oid = reach.oid
   LOOP
-    ASSERT has_function_privilege(r.o,'public._settlement_suspend_captain(uuid,uuid,numeric,text,numeric,integer)','EXECUTE'),
-      '882: '||r.o||' owns a timer-called function but cannot execute _settlement_suspend_captain';
-    ASSERT has_function_privilege(r.o,'public._settlement_expiry_recheck(boolean)','EXECUTE'),
-      '882: '||r.o||' owns a timer-called function but cannot execute _settlement_expiry_recheck';
-    ASSERT has_function_privilege(r.o,'public._obligation_reminder_sweep()','EXECUTE'),
-      '882: '||r.o||' owns a timer-called function but cannot execute _obligation_reminder_sweep';
-    ASSERT has_function_privilege(r.o,'public._settlement_escalation_sweep()','EXECUTE'),
-      '882: '||r.o||' owns a timer-called function but cannot execute _settlement_escalation_sweep';
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', r.fn::regprocedure);
   END LOOP;
+
+  -- This migration's own functions move to the second owner; the older callees stay with the role
+  -- that created them, which is the split that breaks the timer.
+  FOR r IN
+    SELECT p.oid AS fn FROM pg_proc p
+     WHERE p.oid IN ('public._obligation_sweeps_daily()'::regprocedure,
+                     'public._settlement_escalation_sweep()'::regprocedure,
+                     'public._settlement_expiry_recheck(boolean)'::regprocedure,
+                     'public._settlement_suspend_captain(uuid,uuid,numeric,text,numeric,integer)'::regprocedure,
+                     'public._obligation_reminder_sweep()'::regprocedure,
+                     'public._settlement_grant_timer_callers()'::regprocedure)
+  LOOP
+    EXECUTE format('ALTER FUNCTION %s OWNER TO r882_owner', r.fn::regprocedure);
+  END LOOP;
+
+  -- as a member of the second owner, which owns the timer functions and the grant function
+  EXECUTE 'SET LOCAL ROLE r882_owner';
+  ASSERT NOT has_function_privilege('r882_owner','public._enforce_member_status(uuid)','EXECUTE'),
+    '882: the second owner could already execute an older callee, so this check cannot fail and proves nothing';
+
+  -- The grant function cannot grant on a function it does not own, and the older callees are exactly
+  -- that. It must not go quiet about it: the timer would fail at 03:00. It names the function and
+  -- stops the migration instead.
+  DECLARE
+    blocked boolean := false;
+    msg text;
+    missing text;
+    one text;
+  BEGIN
+    BEGIN
+      PERFORM public._settlement_grant_timer_callers();
+    EXCEPTION WHEN OTHERS THEN
+      msg := SQLERRM;
+      blocked := position('cannot execute' in msg) > 0 AND position('882:' in msg) > 0;
+    END;
+    ASSERT blocked,
+      '882: the grant function passed while the timer owner could not execute an older callee - it would fail at runtime instead: '||coalesce(msg,'(no error raised)');
+    ASSERT msg ~ '_fmt_money|_enforce_member_status|_settlement_settings|_cash_warning_sweep|_direct_payment_sweep',
+      '882: the grant function stopped but did not name the callee it could not reach: '||coalesce(msg,'(none)');
+
+    -- The route the message names: whoever owns the older functions grants them. Only the ones it
+    -- named, the way a person reading the error would - granting the whole reached set here would
+    -- hide a callee the grant function's walk never found, which is the bug this test is for.
+    missing := split_part(split_part(msg, 'cannot execute ', 2), ', and this migration', 1);
+    EXECUTE 'RESET ROLE';
+    FOR one IN SELECT unnest(string_to_array(missing, ' | ')) LOOP
+      EXECUTE format('GRANT EXECUTE ON FUNCTION public.%s TO r882_owner', one);
+    END LOOP;
+    EXECUTE 'SET LOCAL ROLE r882_owner';
+    PERFORM public._settlement_grant_timer_callers();
+  END;
+
+  -- Every owner of a timer-called function against every function that path reaches. The list comes
+  -- from the bodies rather than from here: a written list is how _enforce_member_status and
+  -- _settlement_settings stayed ungranted - the test named the four callees somebody remembered, and
+  -- the timer would have died on the first one it touched. Deleting any grant this migration makes
+  -- turns this red.
+  FOR r IN
+    WITH RECURSIVE reach(oid) AS (
+      SELECT p.oid FROM pg_proc p
+       WHERE p.oid IN ('public._obligation_sweeps_daily()'::regprocedure,
+                       'public._settlement_escalation_sweep()'::regprocedure)
+      UNION
+      SELECT q.oid FROM reach r2
+        JOIN pg_proc p2 ON p2.oid = r2.oid
+        JOIN pg_proc q ON q.pronamespace = 'public'::regnamespace AND q.prokind = 'f'
+                      AND pg_get_functiondef(p2.oid) ~ ('public\.' || q.proname || '\(')
+    ),
+    owners AS (
+      SELECT DISTINCT pg_get_userbyid(p.proowner) AS o FROM pg_proc p
+       WHERE p.oid IN ('public._obligation_sweeps_daily()'::regprocedure,
+                       'public._settlement_escalation_sweep()'::regprocedure)
+    )
+    SELECT owners.o AS o, q.proname AS fnname, q.oid AS fn
+      FROM owners, reach, pg_proc q
+     WHERE q.oid = reach.oid
+  LOOP
+    ASSERT has_function_privilege(r.o, r.fn, 'EXECUTE'),
+      '882: '||r.o||' owns a timer-called function but cannot execute '||r.fnname;
+  END LOOP;
+  EXECUTE 'RESET ROLE';
 
   RAISE NOTICE '882 obligation sweeps scheduled: all assertions passed';
 END $$;

@@ -407,7 +407,9 @@ CREATE OR REPLACE FUNCTION public._settlement_grant_timer_callers()
 AS $function$
 DECLARE
   v_owner text;
+  v_callee regprocedure;
   v_count integer := 0;
+  v_missing text[] := '{}';
 BEGIN
   FOR v_owner IN
     SELECT DISTINCT pg_get_userbyid(proowner)
@@ -415,12 +417,41 @@ BEGIN
      WHERE oid IN ('public._obligation_sweeps_daily()'::regprocedure,
                    'public._settlement_escalation_sweep()'::regprocedure)
   LOOP
-    EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_expiry_recheck(boolean) TO %I', v_owner);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_suspend_captain(uuid, uuid, numeric, text, numeric, integer) TO %I', v_owner);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION public._obligation_reminder_sweep() TO %I', v_owner);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_escalation_sweep() TO %I', v_owner);
+    -- Everything the timer path reaches, found by walking the bodies instead of by memory. A written
+    -- list is how _enforce_member_status, _settlement_settings and the money formatter stayed
+    -- ungranted: the sweep owner runs each one, and a role that is neither postgres nor service_role
+    -- would die on the first it touched - at 03:00, with nothing going red. The walk finds the next
+    -- callee without anyone remembering it.
+    FOR v_callee IN
+      WITH RECURSIVE reach(oid) AS (
+        SELECT p.oid FROM pg_proc p
+         WHERE p.oid IN ('public._obligation_sweeps_daily()'::regprocedure,
+                         'public._settlement_escalation_sweep()'::regprocedure)
+        UNION
+        SELECT q.oid FROM reach r2
+          JOIN pg_proc p2 ON p2.oid = r2.oid
+          JOIN pg_proc q ON q.pronamespace = 'public'::regnamespace AND q.prokind = 'f'
+                        AND pg_get_functiondef(p2.oid) ~ ('public\.' || q.proname || '\(')
+      )
+      SELECT q.oid::regprocedure FROM reach JOIN pg_proc q ON q.oid = reach.oid
+    LOOP
+      BEGIN
+        EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', v_callee, v_owner);
+      EXCEPTION WHEN insufficient_privilege THEN
+        -- Not this migration's to grant: it belongs to an older one, applied - possibly - by another
+        -- role. The sweep owner still has to execute it, so either it already can, or this migration
+        -- stops here, at deploy time, naming the function and the role. A timer that dies at 03:00
+        -- with permission denied is worse than a deploy that refuses.
+        IF NOT has_function_privilege(v_owner, v_callee, 'EXECUTE') THEN
+          v_missing := v_missing || v_callee::text;
+        END IF;
+      END;
+    END LOOP;
     v_count := v_count + 1;
   END LOOP;
+  IF cardinality(v_missing) > 0 THEN
+    RAISE EXCEPTION '882: % owns a timer-called function but cannot execute %, and this migration does not own it to grant it. Apply the tree as the role that owns both, or grant it by hand.', v_owner, array_to_string(v_missing, ' | ');
+  END IF;
   RETURN v_count;
 END;
 $function$;

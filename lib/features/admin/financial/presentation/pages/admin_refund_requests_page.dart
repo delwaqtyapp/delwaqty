@@ -210,6 +210,11 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
           isError: true,
         );
       }
+      // A lost reply must not leave the queue showing what it showed before the
+      // action. The call may have landed on the server, and the next admin
+      // decides from what is on screen - so reload on failure too, not only on
+      // success. _load() keeps the rows it already has until the new ones arrive.
+      if (mounted) await _load();
     }
   }
 
@@ -230,6 +235,11 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
           isError: true,
         );
       }
+      // A lost reply must not leave the queue showing what it showed before the
+      // action. The call may have landed on the server, and the next admin
+      // decides from what is on screen - so reload on failure too, not only on
+      // success. _load() keeps the rows it already has until the new ones arrive.
+      if (mounted) await _load();
     }
   }
 
@@ -260,6 +270,11 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
           isError: true,
         );
       }
+      // A lost reply must not leave the queue showing what it showed before the
+      // action. The call may have landed on the server, and the next admin
+      // decides from what is on screen - so reload on failure too, not only on
+      // success. _load() keeps the rows it already has until the new ones arrive.
+      if (mounted) await _load();
     }
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/customer/commerce/data/refund_requests_api.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
@@ -7,8 +8,12 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-final refundRequestForOrderProvider =
-    FutureProvider.family<RefundRequest?, String>(
+/// Screen-scoped on purpose: the answer is cached for as long as the page that
+/// shows it lives, and no longer. A refund row can be written after the first
+/// read returns null, so the cache is bounded to the screen and invalidated at
+/// the two moments a row can appear (a cancellation completing, a refresh).
+final refundRequestForOrderProvider = FutureProvider.autoDispose
+    .family<RefundRequest?, String>(
       (ref, orderId) => RefundRequestsApi().latestForOrder(orderId),
     );
 
@@ -169,11 +174,27 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
     // The owed line is not tied to a delivered order: a cancelled paid order is
     // exactly where the platform owes the customer money. Only the request
     // button needs the delivered state.
-    final latest = ref
-        .watch(refundRequestForOrderProvider(order.id))
-        .asData
-        ?.value;
+    final request = ref.watch(refundRequestForOrderProvider(order.id));
+    final latest = request.asData?.value;
     final lines = <Widget>[];
+    // A failed read renders nothing, and nothing is what a customer who is owed
+    // nothing sees. So the failure says so, and says it where the refund line
+    // would have been - with the way to ask again.
+    if (request.hasError) {
+      lines.add(
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.error_outline_rounded),
+            title: Text(appErrorText(context, request.error)),
+            trailing: TextButton(
+              onPressed: () =>
+                  ref.invalidate(refundRequestForOrderProvider(order.id)),
+              child: Text(l10n.retry),
+            ),
+          ),
+        ),
+      );
+    }
     if (latest != null) {
       final text = refundStatusText(l10n, latest);
       lines.add(
@@ -185,7 +206,7 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
         ),
       );
     }
-    if (canRequestRefund(order, latest)) {
+    if (!request.hasError && canRequestRefund(order, latest)) {
       lines.add(
         OutlinedButton.icon(
           onPressed: _busy ? null : _submit,

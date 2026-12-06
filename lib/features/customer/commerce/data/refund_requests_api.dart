@@ -69,13 +69,40 @@ class RefundRequestsApi {
 
   final SupabaseClient _client;
 
+  /// The columns every backend has.
+  static const _baseColumns =
+      'id,order_id,status,amount,approved_amount,review_note';
+
   /// Latest request for an order, or null.
+  ///
+  /// `obligation_kind` arrives with 978, so a backend that has not run it does
+  /// not have the column - and a select that names one missing column fails for
+  /// the whole row, not just the field. That failure used to disappear into the
+  /// screen: the customer saw no refund line at all, on exactly the orders where
+  /// the platform owes money (a cancelled paid order). The column is optional at
+  /// runtime even though the schema requires it, so the read asks for it and
+  /// falls back to the row without it. `isPlatformObligation` then reads false and
+  /// a pending row says it is under review - which is what a backend that cannot
+  /// tell us the kind can honestly support.
+  ///
+  /// Every other failure is rethrown. A query that breaks must not render as a
+  /// screen with no refund line, because that is indistinguishable from a
+  /// customer who is owed nothing.
   Future<RefundRequest?> latestForOrder(String orderId) async {
+    try {
+      return await _latest(orderId, '$_baseColumns,obligation_kind');
+    } on PostgrestException catch (e) {
+      // 42703: the column does not exist. PGRST204: the API's schema cache has
+      // not picked it up yet. Both mean this backend predates 978.
+      if (e.code != '42703' && e.code != 'PGRST204') rethrow;
+      return _latest(orderId, _baseColumns);
+    }
+  }
+
+  Future<RefundRequest?> _latest(String orderId, String columns) async {
     final rows = await _client
         .from('refund_requests')
-        .select(
-          'id,order_id,status,amount,approved_amount,review_note,obligation_kind',
-        )
+        .select(columns)
         .eq('order_id', orderId)
         .order('created_at', ascending: false)
         .limit(1);

@@ -13,7 +13,18 @@
 -- them. Where the dump showed no expression for a clause, the clause is
 -- omitted rather than guessed.
 --
--- Each recreate is preceded by 
+--
+-- WHAT THIS FILE DOES, AND WHAT IT DOES NOT. 24 DROP POLICY IF EXISTS followed
+-- by 24 CREATE POLICY, and nothing else. It changes no privilege: there is no
+-- GRANT and no REVOKE in it, and it must not grow one. In particular it does
+-- not grant SELECT on public.suggestions, and it does not take one back: 973
+-- never granted or revoked anything on that table, and table-level SELECT stays
+-- absent, which is what keeps admin_notes, reviewed_at, reviewed_by and
+-- linked_url out of an owner's reach. The last statement in this file is a
+-- CREATE POLICY. If a later edit leaves a grant at the end, that edit is wrong.
+--
+-- Each recreate is preceded by DROP POLICY IF EXISTS so the file can be re-run
+-- against a database where the policy is already back.
 
 DROP POLICY IF EXISTS "admin_management owner delete" ON public.admin_management;
 CREATE POLICY "admin_management owner delete" ON public.admin_management

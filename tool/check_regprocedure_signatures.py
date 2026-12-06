@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""Find `::regprocedure` casts that do not resolve to a function.
+"""Find `::regprocedure` casts that do not resolve to a function when they run.
 
 Why this exists: 922 wrote 'public.pos_void_sale(uuid)'::regprocedure. The
 function is pos_void_sale(uuid, text) - p_reason carries a DEFAULT - and a
 DEFAULT does not change a function's identity, so the cast resolved to nothing
 and the migration failed at `supabase db start` with 42883 on the first fresh
-database it ever met. That is the state every rollback rehearsal and every new
-environment starts from, so the defect is invisible until someone builds a
-database, and then it stops the build rather than the test.
+database it ever met.
 
-A text scan cannot decide this on its own. A signature absent from the tree may
-be created by a rename inside a DO block (907 does exactly that), and a
-signature present in the tree may be a dead copy of a definition a later
-migration replaced. So there are two modes, and only one of them may fail a job:
+A text scan cannot decide this alone: a signature absent from the tree may be
+created by a rename inside a DO block (907 does exactly that), and a signature
+present in the tree may be a dead copy of a definition a later migration
+replaced. So there are two modes, and only one of them may fail a job:
 
   --dsn postgresql://...   Ask a database the chain built. Every literal goes
-                           through to_regprocedure(); a NULL is a defect. Exit 1
-                           when any literal does not resolve. This is the gate.
+                           through to_regprocedure(); the answer is combined
+                           with the migration timeline below. Exit 1 when a
+                           literal is a defect. This is the gate.
   --static                 Parse CREATE FUNCTION signatures out of the tree and
                            compare against the literals. It over-reports (an
                            overload created dynamically looks missing) and
@@ -26,13 +25,33 @@ migration replaced. So there are two modes, and only one of them may fail a job:
                            false red here would earn an exemption list and the
                            real check would be lost behind it.
 
+Three things the first version got wrong, all of them the class of bug it exists
+to catch:
+
+  * It collapsed whitespace in the literal it checked, so 'a double precision'
+    became 'adoubleprecision' and a correct cast was reported broken. A checker
+    that normalises the name it is checking approves casts that fail.
+  * It only read public. A cast may name any schema, and identity includes it.
+  * It asked today's schema about every literal. A signature is only meaningful
+    in the schema state at the moment its migration ran: a routine dropped later
+    is not a defect in an early migration, and a routine created later is a
+    defect in an early migration even though it resolves today. The migration
+    timeline below answers that question; the database answers the other one.
+
+The connection string is never passed on a command line, because a process
+argument is readable by every user on the box. It is split into the libpq
+environment variables - PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE,
+PGSSLMODE - and psql reads them. If --dsn is omitted, the environment is used as
+it stands, so a runner can set PGPASSWORD from a secret and never hand it over.
+
+A `to_regprocedure(...)` used as an absence probe - the idiom that asks whether
+a function is gone - is not a defect when it returns NULL; those are listed
+separately and never counted.
+
 Usage:
-    python3 tool/check_regprocedure_signatures.py --dsn "$DB"
+    PGPASSWORD=... python3 tool/check_regprocedure_signatures.py --dsn "postgresql://backup@host/db"
     python3 tool/check_regprocedure_signatures.py --static
     python3 tool/check_regprocedure_signatures.py --emit-sql > /tmp/sigcheck.sql
-
---emit-sql writes the query instead of running it, for a runner that has psql
-but where this script should not hold a connection string.
 """
 
 import argparse
@@ -40,14 +59,16 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN_DIRS = ['supabase/migrations', 'supabase/rollback', 'supabase/tests', 'supabase/harness', 'tool']
 SCAN_EXT = ('.sql', '.py', '.sh')
+SELF = os.path.abspath(__file__)
 
-# Identity is decided by the argument types, so every alias has to fold to the
-# one name Postgres reports. A DEFAULT on an argument changes nothing here: that
-# is the whole defect this file exists for.
+# Identity is decided by the argument types, so every alias folds to the one name
+# Postgres reports. A DEFAULT on an argument changes nothing here: that is the
+# whole defect this file exists for.
 TYPE_ALIASES = {
     'int': 'integer', 'int4': 'integer', 'integer': 'integer', 'serial': 'integer', 'serial4': 'integer',
     'int8': 'bigint', 'bigserial': 'bigint', 'bigint': 'bigint',
@@ -64,9 +85,12 @@ TYPE_ALIASES = {
     'time': 'time without time zone', 'time without time zone': 'time without time zone',
 }
 
-CAST_1 = re.compile(r"'((?:public\.)?[a-z0-9_]+)\s*\(([^']*)\)'\s*::\s*regprocedure", re.I)
-CAST_2 = re.compile(r"to_regprocedure\(\s*'((?:public\.)?[a-z0-9_]+)\s*\(([^']*)\)'\s*\)", re.I)
-CREATE = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([a-z0-9_]+)\s*\(', re.I)
+SCHEMA = r'(?:([a-z0-9_]+)\.)?'
+CAST_1 = re.compile(r"'" + SCHEMA + r"([a-z0-9_]+)\s*\(([^']*)\)'\s*::\s*regprocedure", re.I)
+CAST_2 = re.compile(r"to_regprocedure\(\s*'" + SCHEMA + r"([a-z0-9_]+)\s*\(([^']*)\)'\s*\)", re.I)
+CREATE = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+' + SCHEMA + r'([a-z0-9_]+)\s*\(', re.I)
+DROP = re.compile(r'DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?' + SCHEMA + r'([a-z0-9_]+)\s*\(([^)]*)\)', re.I)
+MIGRATION_NUMBER = re.compile(r'^(\d+)')
 
 
 def norm_type(t):
@@ -105,9 +129,22 @@ def arg_type(a):
     return norm_type(a)
 
 
-def signature(name, arglist):
+def signature(name, arglist, schema=None):
     types = [arg_type(a) for a in split_args(arglist)] if arglist.strip() else []
-    return name.split('.')[-1].lower(), tuple(types)
+    return (schema or 'public').lower(), name.split('.')[-1].lower(), tuple(types)
+
+
+def migration_number(relpath):
+    """The number this file belongs to in the chain, or None for a file that
+    runs against the final schema (tests, harness, tool)."""
+    parts = relpath.split(os.sep)
+    base = os.path.basename(relpath)
+    m = MIGRATION_NUMBER.match(base)
+    if not m:
+        return None
+    if 'migrations' in parts or 'rollback' in parts:
+        return int(m.group(1))
+    return None
 
 
 def iter_files():
@@ -116,19 +153,25 @@ def iter_files():
         for dirpath, _, names in os.walk(base):
             for n in names:
                 if n.endswith(SCAN_EXT):
-                    yield os.path.join(dirpath, n)
+                    path = os.path.join(dirpath, n)
+                    # This file's own docstring and self-test quote signatures;
+                    # scanning them would make the tool report its own prose.
+                    if os.path.abspath(path) == SELF:
+                        continue
+                    yield path
 
 
 def collect():
-    casts, defs = [], {}
-    unreadable = 0
+    casts, events, unreadable, probes = [], {}, 0, 0
     for path in iter_files():
         try:
             text = open(path, encoding='utf-8', errors='replace').read()
         except OSError:
             continue
+        rel = os.path.relpath(path, ROOT)
+        num = migration_number(rel)
         for m in CREATE.finditer(text):
-            name = m.group(1).lower()
+            schema, name = m.group(1), m.group(2)
             i, depth, j = m.end(), 1, m.end()
             while j < len(text) and depth > 0:
                 if text[j] == '(':
@@ -136,100 +179,206 @@ def collect():
                 elif text[j] == ')':
                     depth -= 1
                 j += 1
-            _, types = signature(name, text[i:j - 1])
-            defs.setdefault(name, set()).add(types)
+            _, _, types = signature(name, text[i:j - 1], schema)
+            events.setdefault((schema or 'public').lower(), {}).setdefault(name.lower(), []).append(
+                (num if num is not None else 10 ** 9, 'create', types))
+        for m in DROP.finditer(text):
+            schema, name = m.group(1), m.group(2)
+            _, _, types = signature(name, m.group(3), schema)
+            events.setdefault((schema or 'public').lower(), {}).setdefault(name.lower(), []).append(
+                (num if num is not None else 10 ** 9, 'drop', types))
         for rx in (CAST_1, CAST_2):
             for m in rx.finditer(text):
-                name, types = signature(m.group(1), m.group(2))
+                schema, name, arglist = m.group(1), m.group(2), m.group(3)
+                tail = text[m.end():m.end() + 40]
+                if re.match(r'\s+is\s+(not\s+)?null', tail, re.I):
+                    probes += 1
+                    continue
+                _, _, types = signature(name, arglist, schema)
                 casts.append({
-                    'file': os.path.relpath(path, ROOT),
+                    'file': rel,
                     'line': text[:m.start()].count('\n') + 1,
-                    'name': name,
+                    'schema': (schema or 'public').lower(),
+                    'name': name.lower(),
                     'types': types,
-                    'literal': m.group(1) + '(' + re.sub(r'\s+', '', m.group(2)) + ')',
+                    'migration': num,
+                    # Spaces are kept: 'double precision' is one type name and
+                    # 'doubleprecision' is not a type at all. Collapsing them
+                    # here normalised the name being checked.
+                    'literal': (schema + '.' if schema else '') + name + '(' + arglist.strip() + ')',
                 })
         # A signature assembled at run time cannot be read here; count it so the
         # report never implies the list is complete.
         unreadable += len(re.findall(r"to_regprocedure\(\s*(?!')", text))
-    return casts, defs, unreadable
+    return casts, events, unreadable, probes
+
+
+def defined_at(events, schema, name, types, upto):
+    """Was this exact signature installed at migration `upto`?"""
+    evs = events.get(schema, {}).get(name)
+    if not evs:
+        return None  # created dynamically, or not by a file we can read
+    present = False
+    for num, kind, t in sorted(evs, key=lambda e: e[0]):
+        if num > upto:
+            break
+        if t != types:
+            continue
+        present = (kind == 'create')
+    return present
 
 
 def emit_sql(casts):
     rows = ',\n  '.join("('%s')" % c['literal'].replace("'", "''") for c in casts)
     return (
         '-- Generated by tool/check_regprocedure_signatures.py --emit-sql.\n'
-        '-- A literal that does not resolve to a function is a defect: the cast\n'
-        '-- raises 42883 on the database that runs it.\n'
+        '-- A literal that does not resolve to a function raises 42883 on the\n'
+        '-- database that runs it.\n'
         'WITH casts(sig) AS (VALUES\n  %s\n)\n'
-        'SELECT sig FROM casts WHERE to_regprocedure(sig) IS NULL ORDER BY sig;\n' % rows
+        'SELECT sig, to_regprocedure(sig) IS NULL AS unresolved FROM casts ORDER BY sig;\n' % rows
     )
 
 
-def run_dsn(dsn, casts):
+def libpq_env(dsn):
+    """Split a connection string into the libpq environment. Never on argv."""
+    env = dict(os.environ)
+    if not dsn:
+        return env
+    if dsn.startswith('postgres://') or dsn.startswith('postgresql://'):
+        u = urllib.parse.urlparse(dsn)
+        if u.username:
+            env['PGUSER'] = urllib.parse.unquote(u.username)
+        if u.password:
+            env['PGPASSWORD'] = urllib.parse.unquote(u.password)
+        if u.hostname:
+            env['PGHOST'] = u.hostname
+        if u.port:
+            env['PGPORT'] = str(u.port)
+        if u.path.strip('/'):
+            env['PGDATABASE'] = u.path.strip('/')
+        q = urllib.parse.parse_qs(u.query)
+        if 'sslmode' in q:
+            env['PGSSLMODE'] = q['sslmode'][0]
+        return env
+    for part in dsn.split():
+        if '=' not in part:
+            continue
+        k, v = part.split('=', 1)
+        env['PG' + k.upper()] = v
+    return env
+
+
+def run_dsn(dsn, casts, events, probes):
     sql = emit_sql(casts)
     proc = subprocess.run(
-        ['psql', dsn, '-At', '-v', 'ON_ERROR_STOP=1', '-c', sql],
-        capture_output=True, text=True,
+        ['psql', '-At', '-F', '\t', '-v', 'ON_ERROR_STOP=1', '-f', '-'],
+        input=sql, capture_output=True, text=True, env=libpq_env(dsn),
     )
     if proc.returncode != 0:
         print(proc.stderr.strip(), file=sys.stderr)
         return 2
-    bad = [l for l in proc.stdout.splitlines() if l.strip()]
-    if not bad:
-        print('regprocedure: all %d cast literal(s) resolve to a function' % len(casts))
+    unresolved = set()
+    for line in proc.stdout.splitlines():
+        if not line.strip():
+            continue
+        sig, flag = (line.split('\t') + [''])[:2]
+        if flag == 't':
+            unresolved.add(sig)
+
+    defects, dropped_later, unverifiable = [], [], []
+    for c in casts:
+        at = defined_at(events, c['schema'], c['name'], c['types'],
+                        c['migration'] if c['migration'] is not None else 10 ** 9)
+        if c['literal'] in unresolved:
+            if at is True:
+                dropped_later.append(c)
+            else:
+                defects.append((c, 'does not resolve, and no migration installs it at this point'))
+        elif at is False and c['migration'] is not None:
+            defects.append((c, 'resolves today but no migration had installed it when this file ran'))
+        elif at is None:
+            unverifiable.append(c)
+
+    print('regprocedure: %d literal(s) checked against a built database; %d absence probe(s) skipped'
+          % (len(casts), probes))
+    if dropped_later:
+        print('%d literal(s) resolve in the tree at their own point and not in the final schema '
+              '(dropped later, not a defect):' % len(dropped_later))
+        for c in dropped_later:
+            print('  %s:%d  %s' % (c['file'], c['line'], c['literal']))
+    if unverifiable:
+        print('%d literal(s) name a function no file in the tree installs statically '
+              '(created dynamically), so only the database answer applies:' % len(unverifiable))
+    if not defects:
+        print('regprocedure: every literal resolves to a function at the point it runs')
         return 0
-    print('regprocedure: %d of %d cast literal(s) do not resolve to a function:' % (len(bad), len(casts)))
-    for sig in bad:
-        where = [c for c in casts if c['literal'] == sig]
-        for c in where:
-            print('  %s:%d  %s' % (c['file'], c['line'], sig))
+    print('regprocedure: %d defect(s):' % len(defects))
+    for c, why in defects:
+        print('  %s:%d  %s  - %s' % (c['file'], c['line'], c['literal'], why))
     return 1
 
 
-def run_static(casts, defs, unreadable):
-    missing = [c for c in casts if c['name'] in defs and c['types'] not in defs[c['name']]]
-    unknown = [c for c in casts if c['name'] not in defs]
-    print('regprocedure (static hint, not a gate): %d literal(s); %d name a signature the tree '
-          'does not define; %d name a function the tree never defines; %d signature(s) are built '
-          'at run time and cannot be read here' % (len(casts), len(missing), len(unknown), unreadable))
+def run_static(casts, events, unreadable, probes):
+    missing, unknown = [], []
+    for c in casts:
+        at = defined_at(events, c['schema'], c['name'], c['types'],
+                        c['migration'] if c['migration'] is not None else 10 ** 9)
+        if at is False:
+            missing.append(c)
+        elif at is None:
+            unknown.append(c)
+    print('regprocedure (static hint, not a gate): %d literal(s); %d name a signature no migration '
+          'installs by the point this file runs; %d name a function no file installs statically; '
+          '%d absence probe(s) skipped; %d signature(s) built at run time cannot be read here'
+          % (len(casts), len(missing), len(unknown), probes, unreadable))
     for c in missing:
-        print('  %s:%d  %s  (tree has %s)' % (
-            c['file'], c['line'], c['literal'],
-            ', '.join('(' + ', '.join(t) + ')' for t in sorted(defs[c['name']])) or 'nothing'))
+        print('  %s:%d  %s' % (c['file'], c['line'], c['literal']))
     for c in unknown:
-        print('  %s:%d  %s  (name not defined anywhere in the tree)' % (c['file'], c['line'], c['literal']))
-    # Never a failure: the static pass over-reports dynamically created
-    # overloads and under-reports dead copies, so it cannot decide. Only --dsn
-    # can, and only --dsn exits non-zero.
+        print('  %s:%d  %s  (name not installed by any file the scan can read)' % (
+            c['file'], c['line'], c['literal']))
+    # Never a failure: the static pass over-reports dynamically created overloads
+    # and under-reports dead copies, so it cannot decide. Only --dsn can, and only
+    # --dsn exits non-zero.
     return 0
 
 
 def self_test():
-    """Prove the two things this file exists for, without a database."""
+    """Prove the things this file exists for, without a database."""
     # A DEFAULT does not change identity: (uuid, text) stays (uuid, text), and
     # the one-argument form of a function with a defaulted second argument
     # resolves to nothing. That is 922's defect.
     assert signature('public.pos_void_sale', 'p_sale_id uuid, p_reason text DEFAULT NULL::text') == (
-        'pos_void_sale', ('uuid', 'text'))
-    assert signature('public.pos_void_sale', 'uuid') == ('pos_void_sale', ('uuid',))
-    # Type aliases fold to the identity Postgres reports.
+        'public', 'pos_void_sale', ('uuid', 'text'))
+    assert signature('public.pos_void_sale', 'uuid') == ('public', 'pos_void_sale', ('uuid',))
+    # Type aliases fold to the identity Postgres reports - for COMPARISON only.
     assert signature('public.f', 'a int, b int8, c timestamptz') == (
-        'f', ('integer', 'bigint', 'timestamp with time zone'))
-    # An untyped argument keeps its name in front of it out of the type.
-    assert signature('public.g', 'p_driver uuid, p_hour integer, p_day numeric') == (
-        'g', ('uuid', 'integer', 'numeric'))
-    # The literal extractor reads both spellings.
-    # Built by concatenation so this file's own fixture is not read as a cast
-    # when --static scans the tree.
-    text = ("'" + 'public.a(uuid)' + "'::regprocedure and to_regprocedure('" + 'public.b(uuid,text)' + "')")
-    got = sorted(m.group(1) for rx in (CAST_1, CAST_2) for m in rx.finditer(text))
-    assert got == ['public.a', 'public.b'], got
+        'public', 'f', ('integer', 'bigint', 'timestamp with time zone'))
+    # A multi-word type keeps its space, and so does the literal that is checked.
+    text = "'public.g(a double precision)'::regprocedure"
+    m = CAST_1.search(text)
+    assert signature(m.group(2), m.group(3), m.group(1))[2] == ('double precision',)
+    literal = 'public.g(' + m.group(3).strip() + ')'
+    assert literal == 'public.g(a double precision)', literal
+    # Identity includes the schema, and a non-public schema is read.
+    m = CAST_2.search("to_regprocedure('billing.charge(uuid)')")
+    assert (m.group(1), m.group(2)) == ('billing', 'charge')
+    assert signature(m.group(2), m.group(3), m.group(1)) == ('billing', 'charge', ('uuid',))
+    # An absence probe is not a defect.
+    tail = "to_regprocedure('public.gone(uuid)') IS NULL"
+    m = CAST_2.search(tail)
+    assert re.match(r'\s+is\s+(not\s+)?null', tail[m.end():], re.I)
+    # The timeline: installed at 830, dropped at 900.
+    events = {'public': {'gone': [(830, 'create', ('uuid',)), (900, 'drop', ('uuid',))]}}
+    assert defined_at(events, 'public', 'gone', ('uuid',), 850) is True
+    assert defined_at(events, 'public', 'gone', ('uuid',), 950) is False
+    # A signature no file installs is undecidable, not a defect.
+    assert defined_at(events, 'public', 'dynamic', ('uuid',), 950) is None
     print('self-test: ok')
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--dsn', help='connection string of a database the chain built; the gate')
+    ap.add_argument('--dsn', help='connection string; split into PG* environment, never passed on argv')
     ap.add_argument('--static', action='store_true', help='parse the tree; a hint, always exits 0')
     ap.add_argument('--emit-sql', action='store_true', help='print the query instead of running it')
     ap.add_argument('--self-test', action='store_true', help='prove the parser without a database')
@@ -239,16 +388,21 @@ def main():
         self_test()
         return 0
 
-    casts, defs, unreadable = collect()
+    casts, events, unreadable, probes = collect()
     if args.emit_sql:
         sys.stdout.write(emit_sql(casts))
         return 0
-    if args.dsn:
-        return run_dsn(args.dsn, casts)
+    if args.dsn is not None or os.environ.get('PGHOST'):
+        return run_dsn(args.dsn, casts, events, probes)
     if args.static:
-        return run_static(casts, defs, unreadable)
+        return run_static(casts, events, unreadable, probes)
     ap.error('one of --dsn, --static or --emit-sql is required')
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except BrokenPipeError:
+        # `| head` closes the pipe; that is not an error worth a traceback.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(0)

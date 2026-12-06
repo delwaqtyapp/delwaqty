@@ -426,16 +426,27 @@ jobs:
           mkdir -p "$work"
           # Dump with the server's own pg_dump: a client older than the server refuses,
           # and the runner's client is whatever Ubuntu happens to ship.
+          #
+          # Ownership and privileges are INCLUDED. This artifact is read, not
+          # restored, and for a SECURITY DEFINER function the owner and the ACL are
+          # the security question: the body runs with the owner's rights, so a
+          # reviewer who can see the body but not who owns it and who may execute it
+          # cannot answer what the function can actually do. --no-owner and
+          # --no-privileges are deliberately absent; the artifact's own summary says
+          # so, so the omission cannot come back silently.
           container=$(docker ps --format '{{.Names}}' | grep -m1 '^supabase_db_') || true
           if [ -n "$container" ]; then
             echo "pg_dump from container $container"
-            docker exec -i "$container" pg_dump -U postgres --schema-only --no-owner --no-privileges postgres > "$work/schema.sql"
+            docker exec -i "$container" pg_dump -U postgres --schema-only postgres > "$work/schema.sql"
           else
             echo "::warning::no supabase_db_* container found; using the runner's pg_dump"
-            pg_dump "$DB" --schema-only --no-owner --no-privileges > "$work/schema.sql"
+            pg_dump "$DB" --schema-only > "$work/schema.sql"
           fi
           psql "$DB" -X -q -At -v ON_ERROR_STOP=1 -c "
-            select '-- ' || p.oid::regprocedure::text || E'\n' || pg_get_functiondef(p.oid)
+            select '-- ' || p.oid::regprocedure::text
+                     || ' | owner ' || pg_get_userbyid(p.proowner)
+                     || ' | acl ' || coalesce(array_to_string(p.proacl, ','), 'default (owner only)')
+                     || E'\n' || pg_get_functiondef(p.oid)
             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname not in ('pg_catalog', 'information_schema')
               and p.prokind in ('f', 'p')
@@ -452,6 +463,9 @@ jobs:
               (select count(*) from pg_trigger where not tgisinternal),
               (case when to_regclass('supabase_migrations.schema_migrations') is null then 'unknown'
                     else (select count(*)::text from supabase_migrations.schema_migrations) end));" > "$work/summary.txt"
+          # Say in the summary what the dump carries, so a future edit that drops
+          # ownership or grants again is a visible change to a line people read.
+          echo 'ownership and grants included (pg_dump without --no-owner/--no-privileges; per-function owner and acl in functions.sql)' >> "$work/summary.txt"
           for f in schema.sql functions.sql summary.txt; do
             if [ ! -s "$work/$f" ]; then
               echo "::error::$f is missing or empty, so nothing will be published; the artifact's presence is its claim that it is whole."

@@ -20,7 +20,7 @@
 -- migration by its repo path. Everything below rolls back.
 
 BEGIN;
-SELECT plan(13);
+SELECT plan(19);
 
 CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
 
@@ -158,6 +158,23 @@ SELECT is((SELECT count(*)::int FROM public.products WHERE base_unit_kind = 'pie
 SELECT is((SELECT count(*)::int FROM public.product_selling_units), 15,
   'all 15 rows survive the repair on prod shape');
 
+SELECT is(
+  (SELECT count(*)::int FROM public.product_selling_units_910_backup),
+  (SELECT count(*)::int FROM public.product_selling_units),
+  'the backup row count equals the surviving source row count');
+
+-- The marker and the rollback guard: 910 must record that it ran, in both
+-- branches, or the rollback cannot tell this database from one 910 never
+-- touched.
+SELECT is((SELECT count(*)::int FROM public.migration_910_marker), 1,
+  '910 wrote exactly one marker row');
+
+SELECT is((SELECT had_label_en FROM public.migration_910_marker), true,
+  'the marker records that label_en was present when 910 ran');
+
+SELECT lives_ok('SELECT public._910_rollback_guard()',
+  'the rollback guard passes while the marker records a real apply');
+
 -- 7. A second run is a no-op: the guard sees no label_en, the backup is not
 --    doubled, and nothing raises.
 \i supabase/migrations/910_704_repair_align_prod.sql
@@ -169,6 +186,23 @@ SELECT is(
   (SELECT (SELECT count(*)::int FROM public.product_selling_units)
         + (SELECT count(*)::int FROM public.products)), 30,
   'second run changes no row counts');
+
+SELECT is((SELECT had_label_en FROM public.migration_910_marker), true,
+  'the second run leaves the marker as first written, not overwritten');
+
+-- With the marker gone, the guard must refuse rather than drop what 704 made.
+DELETE FROM public.migration_910_marker;
+SELECT lives_ok($g$
+  DO $do$
+  BEGIN
+    BEGIN
+      PERFORM public._910_rollback_guard();
+      RAISE EXCEPTION 'the guard did not refuse';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT LIKE 'ROLLBACK_910_REFUSED%' THEN RAISE; END IF;
+    END;
+  END $do$;
+$g$, 'the rollback guard refuses once the marker is gone');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -76,6 +76,78 @@
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint.sh).
 
+-- ─── 0. Run marker, and the rollback's guard ───
+-- 910 records that it ran here, in BOTH branches: on prod, where label_en
+-- exists and the backup copies rows, and on a database already at canonical
+-- 704, where every guarded block is a no-op. Without the marker the rollback
+-- cannot tell "910 never ran here" from "910 ran and had nothing to copy", and
+-- it would drop columns, a policy, an RPC and a view that on a canonical-704
+-- database are 704's work rather than 910's.
+-- Written once: a re-run keeps the first record, which is the one that says
+-- what 910 actually found.
+CREATE TABLE IF NOT EXISTS public.migration_910_marker (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  applied_at timestamptz NOT NULL DEFAULT now(),
+  had_label_en boolean NOT NULL,
+  had_products_unit_columns boolean NOT NULL,
+  product_selling_units_rows int NOT NULL,
+  products_rows int NOT NULL
+);
+ALTER TABLE public.migration_910_marker ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.migration_910_marker FROM PUBLIC, anon, authenticated;
+
+DO $$
+DECLARE
+  v_le   boolean;
+  v_pu   boolean;
+  v_psu  int;
+  v_prod int;
+  v_ins  int;
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'product_selling_units'
+                    AND column_name = 'label_en') INTO v_le;
+  SELECT (SELECT count(*) FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'products'
+             AND column_name IN ('selling_unit_default','selling_unit_allows_kg',
+                                 'selling_unit_allows_piece')) = 3 INTO v_pu;
+  SELECT count(*) INTO v_psu FROM public.product_selling_units;
+  SELECT count(*) INTO v_prod FROM public.products;
+  INSERT INTO public.migration_910_marker(id, had_label_en, had_products_unit_columns,
+                                          product_selling_units_rows, products_rows)
+  VALUES (true, v_le, v_pu, v_psu, v_prod)
+  ON CONFLICT (id) DO NOTHING;
+  GET DIAGNOSTICS v_ins = ROW_COUNT;
+  IF v_ins = 1 THEN
+    RAISE NOTICE '910: marker written (label_en present: %, products unit columns present: %, product_selling_units rows: %, products rows: %)',
+      v_le, v_pu, v_psu, v_prod;
+  ELSE
+    RAISE NOTICE '910: marker already present from an earlier run, left as written';
+  END IF;
+END $$;
+
+-- The rollback's guard, as a function so the rehearsal can prove it refuses.
+CREATE OR REPLACE FUNCTION public._910_rollback_guard()
+RETURNS void
+LANGUAGE plpgsql
+SET search_path TO 'public', 'pg_temp'
+AS $fn$
+DECLARE
+  v_le boolean;
+  v_pu boolean;
+BEGIN
+  IF to_regclass('public.migration_910_marker') IS NULL THEN
+    RAISE EXCEPTION 'ROLLBACK_910_REFUSED: public.migration_910_marker is absent, so 910 never ran on this database';
+  END IF;
+  SELECT had_label_en, had_products_unit_columns INTO v_le, v_pu
+    FROM public.migration_910_marker WHERE id;
+  IF v_le IS NOT TRUE AND v_pu IS NOT TRUE THEN
+    RAISE EXCEPTION 'ROLLBACK_910_REFUSED: the marker says 910 ran on a database already at canonical 704 (no label_en, no products unit columns), so 910 changed nothing there and this rollback would drop what 704 created';
+  END IF;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public._910_rollback_guard() FROM PUBLIC, anon, authenticated;
+
 -- ─── A. product_selling_units — add the 9 missing columns ───
 ALTER TABLE public.product_selling_units
   ADD COLUMN IF NOT EXISTS grams int CHECK (grams > 0);
@@ -97,9 +169,58 @@ ALTER TABLE public.product_selling_units
   ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 
 -- ─── B. Normalize unit_kind, backfill values, dedup ───
--- 'kg' is the wrong-704 variant of 'weight' (its substituted expressions
--- used selling_unit_default <> 'kg').
-UPDATE public.product_selling_units SET unit_kind = 'weight' WHERE unit_kind = 'kg';
+-- 1. Pre-change snapshot of every row this section rewrites or deletes (§B
+--    remap, backfill, dedup; §D label_en drop). A row count or a checksum
+--    cannot give a merchant's typed text back, so this is a per-row copy of
+--    the seven columns prod carries today, plus the time it was taken.
+--    Restoring is a plain INSERT ... SELECT from this table. The DDL is
+--    EXECUTEd behind the label_en check rather than declared unconditionally
+--    because on the repo shape (CI, a fresh DB) label_en does not exist and
+--    there is nothing to preserve.
+DO $$
+DECLARE
+  v_rows int;
+  v_bak int;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'product_selling_units'
+                   AND column_name = 'label_en') THEN
+    RAISE NOTICE '910: product_selling_units has no label_en (repo shape) - nothing to back up';
+    RETURN;
+  END IF;
+  EXECUTE $ddl$
+    CREATE TABLE IF NOT EXISTS public.product_selling_units_910_backup AS
+      SELECT id, product_id, unit_kind, label_en, label_ar, is_default, created_at,
+             now() AS backed_up_at
+        FROM public.product_selling_units
+       WHERE false
+  $ddl$;
+  EXECUTE $ddl$ALTER TABLE public.product_selling_units_910_backup ENABLE ROW LEVEL SECURITY$ddl$;
+  EXECUTE $ddl$REVOKE ALL ON public.product_selling_units_910_backup FROM anon, authenticated$ddl$;
+  SELECT count(*) INTO v_rows FROM public.product_selling_units;
+  IF NOT EXISTS (SELECT 1 FROM public.product_selling_units_910_backup) THEN
+    EXECUTE $ddl$
+      INSERT INTO public.product_selling_units_910_backup
+        (id, product_id, unit_kind, label_en, label_ar, is_default, created_at)
+      SELECT id, product_id, unit_kind, label_en, label_ar, is_default, created_at
+        FROM public.product_selling_units
+    $ddl$;
+  END IF;
+  SELECT count(*) INTO v_bak FROM public.product_selling_units_910_backup;
+  RAISE NOTICE '910: public.product_selling_units_910_backup holds % rows; source product_selling_units holds % rows', v_bak, v_rows;
+END $$;
+
+-- 2. 'kg' is the wrong-704 variant of 'weight' (its substituted expressions
+-- used selling_unit_default <> 'kg'). Counted, so the log shows whether it
+-- touched anything real.
+DO $$
+DECLARE
+  v_n int;
+BEGIN
+  UPDATE public.product_selling_units SET unit_kind = 'weight' WHERE unit_kind = 'kg';
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RAISE NOTICE '910: remapped % rows from unit_kind ''kg'' to ''weight''', v_n;
+END $$;
 
 -- Any other unit_kind outside the repo list becomes 'piece' (the most
 -- permissive kind — it requires no value). Logged so the DB holder can
@@ -181,9 +302,16 @@ DELETE FROM public.product_selling_units u USING (
 DO $$
 DECLARE
   v_rows int;
+  v_before int;
 BEGIN
   SELECT count(*) INTO v_rows FROM public.product_selling_units;
-  RAISE NOTICE '910: product_selling_units rows after backfill+dedup: %', v_rows;
+  IF to_regclass('public.product_selling_units_910_backup') IS NOT NULL THEN
+    SELECT count(*) INTO v_before FROM public.product_selling_units_910_backup;
+    RAISE NOTICE '910: product_selling_units rows after backfill+dedup: % (backup holds %; % removed by dedup)',
+      v_rows, v_before, v_before - v_rows;
+  ELSE
+    RAISE NOTICE '910: product_selling_units rows after backfill+dedup: %', v_rows;
+  END IF;
 END $$;
 
 -- ─── C. Repo constraints + indexes (704 §A, byte-for-byte where named) ───
@@ -278,6 +406,7 @@ DO $$
 DECLARE
   v_n int;
   v_vals text;
+  v_mig int;
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
              WHERE table_schema = 'public' AND table_name = 'products'
@@ -295,7 +424,8 @@ BEGIN
       WHEN 'carton' THEN 'carton' WHEN 'bundle' THEN 'bundle'
       ELSE 'piece' END
      WHERE selling_unit_default IS NOT NULL;
-    RAISE NOTICE '910: migrated selling_unit_default to base_unit_kind';
+    GET DIAGNOSTICS v_mig = ROW_COUNT;
+    RAISE NOTICE '910: migrated selling_unit_default to base_unit_kind for % products', v_mig;
   ELSE
     RAISE NOTICE '910: selling_unit_default already gone (re-run)';
   END IF;
@@ -306,6 +436,43 @@ END $$;
 -- have no repo equivalent to migrate to — the repo design expresses
 -- "allowed units" as the absence/presence of rows in
 -- product_selling_units, so nothing is lost.
+-- Snapshot of the three prod-only columns before they go, for the same
+-- reason as §B's: selling_unit_default holds the merchant's own base-unit
+-- word and no count can restore it. Guarded on all three columns so it
+-- stays a no-op on the repo shape.
+DO $$
+DECLARE
+  v_rows int;
+  v_bak int;
+BEGIN
+  IF (SELECT count(*) FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'products'
+         AND column_name IN ('selling_unit_default','selling_unit_allows_kg','selling_unit_allows_piece')) <> 3 THEN
+    RAISE NOTICE '910: products has none of the prod-only unit columns (repo shape) - nothing to back up';
+    RETURN;
+  END IF;
+  EXECUTE $ddl$
+    CREATE TABLE IF NOT EXISTS public.products_910_unit_columns_backup AS
+      SELECT id, selling_unit_default, selling_unit_allows_kg, selling_unit_allows_piece,
+             now() AS backed_up_at
+        FROM public.products
+       WHERE false
+  $ddl$;
+  EXECUTE $ddl$ALTER TABLE public.products_910_unit_columns_backup ENABLE ROW LEVEL SECURITY$ddl$;
+  EXECUTE $ddl$REVOKE ALL ON public.products_910_unit_columns_backup FROM anon, authenticated$ddl$;
+  SELECT count(*) INTO v_rows FROM public.products;
+  IF NOT EXISTS (SELECT 1 FROM public.products_910_unit_columns_backup) THEN
+    EXECUTE $ddl$
+      INSERT INTO public.products_910_unit_columns_backup
+        (id, selling_unit_default, selling_unit_allows_kg, selling_unit_allows_piece)
+      SELECT id, selling_unit_default, selling_unit_allows_kg, selling_unit_allows_piece
+        FROM public.products
+    $ddl$;
+  END IF;
+  SELECT count(*) INTO v_bak FROM public.products_910_unit_columns_backup;
+  RAISE NOTICE '910: public.products_910_unit_columns_backup holds % rows; source products holds % rows', v_bak, v_rows;
+END $$;
+
 ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_default;
 ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_allows_kg;
 ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_allows_piece;
@@ -448,15 +615,34 @@ GRANT EXECUTE ON FUNCTION public.get_my_product_units(uuid) TO authenticated;
 -- (repo 704 §F, byte-for-byte). The three new products columns add
 -- column-privilege entries to the pinned snapshot, so the pin is retaken
 -- after the columns land.
+-- What was already drifted on arrival, before the re-pin can absorb it. A
+-- re-pin that fixes a pre-existing drift silently makes the postcheck report
+-- on what this migration did rather than on the state it found.
+DO $$
+DECLARE v_before text;
+BEGIN
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_before
+    FROM public.cashier_policy_pin_drift() d;
+  IF v_before IS NULL THEN
+    RAISE NOTICE '910: no 471 pin drift before the re-pin';
+  ELSE
+    RAISE NOTICE '910: 471 pin drift BEFORE the re-pin (pre-existing, not caused here): %', v_before;
+  END IF;
+END $$;
+
 INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('products', public._cashier_policy_set_md5('products'))
 ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
 
--- Postcheck: no 471 pin drifts after this migration.
+-- Postcheck: assert the STATE (nothing drifts anywhere) and name what drifts
+-- when it fails, rather than reporting that the re-pin ran.
 DO $$
+DECLARE v_after text;
 BEGIN
-  ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
-    '910: a 471 policy pin drifted (re-pin missing or incomplete)';
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_after
+    FROM public.cashier_policy_pin_drift() d;
+  ASSERT v_after IS NULL,
+    '910: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
 END $$;
 
 -- ─── I. Repo comments (704 §A/§B, byte-for-byte) ───

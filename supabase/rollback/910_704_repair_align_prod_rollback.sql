@@ -10,14 +10,31 @@
 --     carton 30, liter 1 L) are not recoverable — the pre-repair rows
 --     carried no value at all.
 --   * Rows deduped by the repair (duplicates that would have violated
---     the unique indexes) are gone.
---   * selling_unit_default values are NOT recoverable (the repair
---     mapped them into base_unit_kind and then dropped the column;
---     the mapping is one-way for 'kg'/'kilo'/'g'/'gram' and for
---     unmapped values that fell back to 'piece').
---   * label_en text is NOT recoverable (the repair dropped the column;
---     the app reads label_ar, never label_en, so nothing functional
---     is lost).
+--     the unique indexes) are not restored by this rollback, but every
+--     one of them is in public.product_selling_units_910_backup.
+--   * selling_unit_default values and label_en text are RECOVERABLE.
+--     910 copies every row into public.product_selling_units_910_backup
+--     and public.products_910_unit_columns_backup before it changes or
+--     drops anything, and THIS ROLLBACK DOES NOT DROP THOSE TABLES. What
+--     is not recoverable is the derived base_unit_kind: the mapping from
+--     selling_unit_default is one-way for 'kg'/'kilo'/'g'/'gram' and for
+--     unmapped values that fell back to 'piece'. Hand restore, after this
+--     rollback has re-added the four columns:
+--       UPDATE product_selling_units u SET unit_kind = b.unit_kind,
+--              label_en = b.label_en, label_ar = b.label_ar,
+--              is_default = b.is_default
+--         FROM public.product_selling_units_910_backup b WHERE u.id = b.id;
+--       INSERT INTO product_selling_units (id, product_id, unit_kind, label_en,
+--              label_ar, is_default, created_at)
+--         SELECT id, product_id, unit_kind, label_en, label_ar, is_default,
+--              created_at
+--           FROM public.product_selling_units_910_backup b
+--          WHERE NOT EXISTS (SELECT 1 FROM product_selling_units u
+--                             WHERE u.id = b.id);
+--       UPDATE products p SET selling_unit_default = b.selling_unit_default,
+--              selling_unit_allows_kg = b.selling_unit_allows_kg,
+--              selling_unit_allows_piece = b.selling_unit_allows_piece
+--         FROM public.products_910_unit_columns_backup b WHERE p.id = b.id;
 --   * The wrong 704's exact view/RLS (if it created any) is NOT
 --     restored — it was never in the repo and its shape is unknown.
 --     The rollback restores the 449 view, which is the last KNOWN
@@ -30,6 +47,13 @@
 -- VIEW after the drop.
 
 -- 1. Drop the RPC.
+-- 0. Refuse unless 910 actually ran here.
+-- 910 writes public.migration_910_marker in both branches. Without it, this
+-- rollback drops columns, a policy, an RPC and a view on a database where 910
+-- did nothing - and on a database already at canonical 704 everything it drops
+-- is 704's work. The guard raises with the reason instead of guessing.
+SELECT public._910_rollback_guard();
+
 DROP FUNCTION IF EXISTS public.get_my_product_units(uuid);
 
 -- 2. Drop the view FIRST — it depends on product_selling_units.
@@ -139,3 +163,9 @@ ALTER TABLE public.products
 INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('products', public._cashier_policy_set_md5('products'))
 ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
+-- 11. Remove the marker and its guard: after this rollback 910 has not run
+--     here, and a second rollback must refuse rather than repeat. The two
+--     backup tables are deliberately NOT dropped; see the header.
+DROP FUNCTION IF EXISTS public._910_rollback_guard();
+DROP TABLE IF EXISTS public.migration_910_marker;

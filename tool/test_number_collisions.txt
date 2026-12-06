@@ -1,0 +1,18 @@
+# Test file numbers that already collide on master, recorded so the guard can
+# tell a new collision from the ones we inherited.
+#
+# This list only shrinks. A new collision fails the guard. A number listed here
+# that no longer collides also fails it, until the line is deleted - otherwise
+# the list quietly turns into permission for a collision nobody looks at again.
+#
+# Fixing one is a rename of the file that was added later, and the migration
+# number it should carry is the one in the migration it tests.
+392
+395
+400
+428
+449
+590
+749
+896
+910

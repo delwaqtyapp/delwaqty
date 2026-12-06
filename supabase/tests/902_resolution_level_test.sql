@@ -52,9 +52,15 @@ BEGIN
   SELECT resolution_level INTO lvl FROM public.driver_obligations WHERE id = ob_old;
   ASSERT lvl IS NULL, '902: a row settled before this column must keep NULL, got ' || COALESCE(lvl,'null');
 
-  -- a settled row with no recorded level is not reported as a fallback
-  SELECT count(*) INTO n FROM public._settlements_without_a_configured_rule() q WHERE q.obligation_id = ob_old;
-  ASSERT n = 0, '902: the reconciliation query reported a row with no level: ' || n;
+  -- a settled row with no recorded level is reported as exactly that, and never
+  -- as a fallback: the level is unknown, not default. Both kinds of row land in
+  -- this bucket - a settlement older than the column, and a settlement the
+  -- delivery trigger charged for an order that had no obligation row yet.
+  SELECT rule_state INTO st FROM public._settlements_without_a_configured_rule() q WHERE q.obligation_id = ob_old;
+  ASSERT st = 'no_level_recorded', '902: a row with no level must be reported as no_level_recorded, got ' || COALESCE(st,'null');
+  SELECT count(*) INTO n FROM public._settlements_without_a_configured_rule() q
+   WHERE q.obligation_id = ob_old AND q.rule_state <> 'no_level_recorded';
+  ASSERT n = 0, '902: the reconciliation query reported a row with no level as a fallback: ' || n;
 
   -- ── A: a rule recorded for this merchant settles at that level ──────────
   INSERT INTO public.driver_obligations(id, driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at, status)

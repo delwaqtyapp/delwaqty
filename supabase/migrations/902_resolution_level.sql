@@ -9,8 +9,9 @@
 --
 -- Existing rows keep NULL. They were settled before anything recorded a level,
 -- and inventing one for them would be a guess wearing a number's clothes. The
--- reconciliation query reports them separately as "no level recorded" rather
--- than pretending they resolved at default.
+-- reconciliation query returns them with rule_state 'no_level_recorded' rather
+-- than pretending they resolved at default, so a reader can tell a settlement
+-- that recorded a fallback from one that recorded nothing.
 --
 -- Provenance is the point of the column, so the level is taken from the
 -- resolution that priced the money, not looked up again afterwards. A second
@@ -250,10 +251,22 @@ BEGIN
   END IF;
 END $check902$;
 
--- The reconciliation query. A settlement that resolved at default, platform_rule
--- or platform_rate for a merchant who does have a commission_rules row that was
--- inactive or expired AT THE MOMENT IT SETTLED: the row existed then, it just
--- never applied. That is the silent disappearance this query exists to surface.
+-- The reconciliation query. It answers two different questions with the same
+-- rows, and rule_state says which one a row is answering.
+--
+--   'inactive' / 'expired' / 'unusable' - a settlement that resolved at default,
+--   platform_rule or platform_rate for a merchant who does have a commission_rules
+--   row that was inactive or expired AT THE MOMENT IT SETTLED: the row existed
+--   then, it just never applied. That is the silent disappearance this query
+--   exists to surface.
+--
+--   'no_level_recorded' - a settled goods obligation with a NULL level, which
+--   means nothing recorded how its commission was priced. Two kinds of row land
+--   here, and they are not distinguishable from the row itself: every settlement
+--   that predates this column, and a settlement charged by the delivery trigger
+--   for an order whose driver_obligations row did not exist yet, where the
+--   charging path had no row to write the level onto. Counted separately rather
+--   than reported as a fallback, because the level is unknown, not default.
 --
 -- Every judgement here is made at ob.settled_at, never at today's date (review on
 -- #760). A settlement that fell back before any merchant row existed fell back
@@ -269,11 +282,12 @@ CREATE OR REPLACE FUNCTION public._settlements_without_a_configured_rule()
  SET search_path TO 'public', 'pg_temp'
 AS $function$
   SELECT ob.id, ob.order_id, ob.merchant_id, ob.settled_at, ob.resolution_level,
-         CASE WHEN r.is_active IS FALSE THEN 'inactive'
+         CASE WHEN ob.resolution_level IS NULL THEN 'no_level_recorded'
+              WHEN r.is_active IS FALSE THEN 'inactive'
               WHEN r.effective_to IS NOT NULL AND r.effective_to < ob.settled_at::date THEN 'expired'
               ELSE 'unusable' END
     FROM public.driver_obligations ob
-    JOIN LATERAL (
+    LEFT JOIN LATERAL (
       SELECT c.is_active, c.effective_from, c.effective_to
         FROM public.commission_rules c
        WHERE c.entity_type = 'account_type' AND c.entity_key = 'merchant'
@@ -283,8 +297,9 @@ AS $function$
        LIMIT 1) r ON true
    WHERE ob.kind = 'goods'
      AND ob.status = 'settled'
-     AND ob.resolution_level IN ('platform_rule', 'platform_rate')
-     AND (r.is_active IS FALSE
-          OR (r.effective_to IS NOT NULL AND r.effective_to < ob.settled_at::date));
+     AND (ob.resolution_level IS NULL
+          OR (ob.resolution_level IN ('platform_rule', 'platform_rate')
+              AND (r.is_active IS FALSE
+                   OR (r.effective_to IS NOT NULL AND r.effective_to < ob.settled_at::date))));
 $function$;
 REVOKE ALL ON FUNCTION public._settlements_without_a_configured_rule() FROM PUBLIC, anon, authenticated;

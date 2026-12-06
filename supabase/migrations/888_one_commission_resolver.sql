@@ -271,8 +271,13 @@ DECLARE
   v_rd_b constant text := $q$  v_dr := public._require_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
   v_rm_a constant text := $q$  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
   v_rm_b constant text := $q$  v_mr := public._require_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
-  v_dp_a constant text := $q$  v_m_rate := public.get_commission_rate('merchant', 'direct_payment', v_merchant_owner);$q$;
-  v_dp_b constant text := $q$  v_m_rate := public._require_commission_rate('merchant', NULL, NULL, v_merchant_owner, 'direct_payment');$q$;
+  -- the installed line is the one 749 left behind (P-DIRECT), which replaced
+  -- 616's get_commission_rate call with the resolved rate; the 616 form is kept
+  -- as a fallback so the patch does not depend on 749 having run first
+  v_dp_a constant text := $q$  v_m_rate := public._resolve_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
+  v_dp_b constant text := $q$  v_m_rate := public._require_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
+  v_dp_c constant text := $q$  v_m_rate := public.get_commission_rate('merchant', 'direct_payment', v_merchant_owner);$q$;
+  v_dp_d constant text := $q$  v_m_rate := public._require_commission_rate('merchant', NULL, NULL, v_merchant_owner, 'direct_payment');$q$;
 BEGIN
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
   IF position('public._require_commission_rate' in v_def) > 0 THEN
@@ -293,11 +298,13 @@ BEGIN
   IF position('public._require_commission_rate' in v_def) > 0 THEN
     RAISE NOTICE '888: the direct post already refuses a missing rate';
   ELSE
-    v_n := (length(v_def) - length(replace(v_def, v_dp_a, ''))) / length(v_dp_a);
-    IF v_n <> 1 THEN
-      RAISE EXCEPTION '888: direct post rate anchor found % times, expected 1', v_n;
+    IF (length(v_def) - length(replace(v_def, v_dp_a, ''))) / length(v_dp_a) = 1 THEN
+      EXECUTE replace(v_def, v_dp_a, v_dp_b);
+    ELSIF (length(v_def) - length(replace(v_def, v_dp_c, ''))) / length(v_dp_c) = 1 THEN
+      EXECUTE replace(v_def, v_dp_c, v_dp_d);
+    ELSE
+      RAISE EXCEPTION '888: the direct post rate line is neither the resolved form 749 leaves nor the 616 form';
     END IF;
-    EXECUTE replace(v_def, v_dp_a, v_dp_b);
   END IF;
 END $require$;
 

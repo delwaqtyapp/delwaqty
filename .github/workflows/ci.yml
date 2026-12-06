@@ -3,7 +3,12 @@ on:
   push:
     branches: [master, 'release/**']
   pull_request:
-    branches: [master]
+    # Any base branch, not just master. A pull request into a stacked branch
+    # matched nothing here, so a stack could land with no CI on it at all and
+    # master's push run was the only gate - after the merge, which is not a
+    # gate. This repository is public, so the full matrix on a stacked PR costs
+    # runner time and no money. If the repository is ever made private, Actions
+    # minutes become a bill and this decision has to be revisited.
   # The four APK builds are the heaviest thing in this workflow and a pull
   # request does not need a shippable binary - tests and analyze are what a
   # PR has to prove. They run on master, on release branches, and on demand:

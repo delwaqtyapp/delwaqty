@@ -12,6 +12,14 @@
 -- snapshot spanning more than one apply cycle is a loud refusal. With no capture
 -- table at all it refuses too, rather than guessing.
 --
+-- It leaves its pre-state table behind, on purpose. public._acl_tightening_880_prestate
+-- is what this rollback reads to know which grants to put back, and it is the only
+-- record of that: dropping it at the end would delete the record and make a second
+-- run impossible, because this file refuses to run when the table is absent. So a
+-- rollback here does not return the database to its exact pre-migration state - one
+-- table remains, empty of consequences and holding the snapshot. A later apply
+-- replaces the snapshot; the table is the apply cycle's, not the rollback's.
+
 -- Everything below is ONE DO block, deliberately. A DO block is a single
 -- transaction, so a failure after the revoke loop rolls the revokes back. Split
 -- across several blocks each one commits on its own, and a failure in the grants

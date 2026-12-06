@@ -116,6 +116,12 @@ jobs:
           # from it once. The self-test is the only thing that proves the
           # scanner still reads SQL the way PostgreSQL does.
           python3 tool/check_rollback_file.py --self-test
+          # The self-test proves the scanner and reads no file in this
+          # repository, so a rollback with a top-level BEGIN went green here and
+          # was refused by the runner at apply time instead. Run it over the
+          # tree: 178 files at e0eeb1b7, none refused, so this cannot turn
+          # master red today.
+          python3 tool/check_rollback_file.py
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py

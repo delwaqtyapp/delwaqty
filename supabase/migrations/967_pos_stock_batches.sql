@@ -181,18 +181,20 @@ CREATE POLICY pos_stock_receipts_owner ON public.pos_stock_receipts FOR ALL TO a
 
 -- levels carry no merchant column; the batch owns it.
 DROP POLICY IF EXISTS pos_stock_levels_owner ON public.pos_stock_levels;
-CREATE POLICY pos_stock_levels_owner ON public.pos_stock_levels FOR ALL TO authenticated
+-- SELECT only. Quantity is written by the definer functions and by nothing else, so
+-- there is no client policy that could PATCH a level row and skip the ledger.
+CREATE POLICY pos_stock_levels_owner ON public.pos_stock_levels FOR SELECT TO authenticated
   USING (EXISTS (SELECT 1 FROM public.pos_stock_batches b
                   WHERE b.id = pos_stock_levels.batch_id
                     AND (public.is_merchant_owner(b.merchant_id) OR public.is_admin())))
-  WITH CHECK (EXISTS (SELECT 1 FROM public.pos_stock_batches b
-                  WHERE b.id = pos_stock_levels.batch_id
-                    AND (public.is_merchant_owner(b.merchant_id) OR public.is_admin())));
+  );
 
+-- Read-only for the same reason: deleting an op row would let an offline operation
+-- replay, which is the guarantee client_op_id exists for.
 DROP POLICY IF EXISTS pos_stock_ops_owner ON public.pos_stock_ops;
-CREATE POLICY pos_stock_ops_owner ON public.pos_stock_ops FOR ALL TO authenticated
+CREATE POLICY pos_stock_ops_owner ON public.pos_stock_ops FOR SELECT TO authenticated
   USING (public.is_merchant_owner(merchant_id) OR public.is_admin())
-  WITH CHECK (public.is_merchant_owner(merchant_id) OR public.is_admin());
+  );
 
 DROP POLICY IF EXISTS pos_alert_dismissals_owner ON public.pos_alert_dismissals;
 CREATE POLICY pos_alert_dismissals_owner ON public.pos_alert_dismissals FOR ALL TO authenticated
@@ -244,7 +246,8 @@ CREATE OR REPLACE FUNCTION public._pos_stock_consume(
   p_qty numeric,
   p_kind text,
   p_reason text DEFAULT NULL,
-  p_note text DEFAULT NULL
+  p_note text DEFAULT NULL,
+  p_write_ledger boolean DEFAULT true
 ) RETURNS numeric
 LANGUAGE plpgsql
 AS $function$
@@ -254,7 +257,6 @@ DECLARE
   v_left numeric;
   v_row record;
   v_merchant uuid;
-  v_shortfall numeric := 0;
 BEGIN
   IF p_qty IS NULL OR p_qty <= 0 THEN
     RETURN 0;
@@ -279,26 +281,24 @@ BEGIN
     UPDATE public.pos_stock_levels
        SET qty = qty - v_take, updated_at = now()
      WHERE batch_id = v_row.batch_id AND place = v_row.place;
-    INSERT INTO public.pos_stock_moves
-      (merchant_id, product_id, batch_id, place, kind, qty, reason, note, created_by)
-    VALUES (v_merchant, p_product_id, v_row.batch_id, v_row.place, p_kind,
-            -v_take, p_reason, p_note, auth.uid());
+    IF p_write_ledger THEN
+      INSERT INTO public.pos_stock_moves
+        (merchant_id, product_id, batch_id, place, kind, qty, reason, note, created_by)
+      VALUES (v_merchant, p_product_id, v_row.batch_id, v_row.place, p_kind,
+              -v_take, p_reason, p_note, auth.uid());
+    END IF;
     v_need := v_need - v_take;
   END LOOP;
 
   IF v_need > 0 THEN
-    -- The guarded UPDATE that called us already proved stock_quantity >= qty, so
-    -- this only happens if the levels drifted from the total. Never block a sale
-    -- that the till has already taken money for; record the gap instead.
-    v_shortfall := v_need;
-    INSERT INTO public.pos_stock_moves
-      (merchant_id, product_id, kind, qty, reason, note, created_by)
-    VALUES (v_merchant, p_product_id, p_kind, 0, p_reason,
-            format('shortfall %s: levels had %s of %s', v_shortfall, p_qty - v_shortfall, p_qty),
-            auth.uid());
+    -- The levels did not hold what the caller asked to remove. Say so and take
+    -- nothing: a partial consumption that reports success is a stock number that
+    -- silently disagrees with the shop.
+    RAISE EXCEPTION 'INSUFFICIENT_STOCK: asked %, found %', p_qty, p_qty - v_need
+      USING ERRCODE = '22023';
   END IF;
 
-  RETURN p_qty - v_need;
+  RETURN p_qty;
 END;
 $function$;
 
@@ -310,7 +310,8 @@ CREATE OR REPLACE FUNCTION public._pos_stock_raise(
   p_kind text,
   p_batch_id bigint DEFAULT NULL,
   p_reason text DEFAULT NULL,
-  p_note text DEFAULT NULL
+  p_note text DEFAULT NULL,
+  p_write_ledger boolean DEFAULT true
 ) RETURNS bigint
 LANGUAGE plpgsql
 AS $function$
@@ -340,9 +341,11 @@ BEGIN
   ON CONFLICT (batch_id, place) DO UPDATE
     SET qty = public.pos_stock_levels.qty + EXCLUDED.qty, updated_at = now();
 
-  INSERT INTO public.pos_stock_moves
-    (merchant_id, product_id, batch_id, place, kind, qty, reason, note, created_by)
-  VALUES (v_merchant, p_product_id, v_batch_id, v_place, p_kind, p_qty, p_reason, p_note, auth.uid());
+  IF p_write_ledger THEN
+    INSERT INTO public.pos_stock_moves
+      (merchant_id, product_id, batch_id, place, kind, qty, reason, note, created_by)
+    VALUES (v_merchant, p_product_id, v_batch_id, v_place, p_kind, p_qty, p_reason, p_note, auth.uid());
+  END IF;
 
   RETURN v_batch_id;
 END;
@@ -445,7 +448,20 @@ DECLARE
   v_delta numeric;
   v_shelf numeric;
   v_store numeric;
+  v_ledger boolean;
 BEGIN
+  -- 6a0. shelf_qty and store_qty are derived. A client that writes them directly
+  -- would be writing the number the count RPC then commits against, so they are
+  -- refused outside the bookkeeping contexts, and reset otherwise.
+  IF NEW.shelf_qty IS DISTINCT FROM OLD.shelf_qty
+     OR NEW.store_qty IS DISTINCT FROM OLD.store_qty THEN
+    IF COALESCE(current_setting('pos.stock_ctx', true), '') NOT IN ('apply', 'totals') THEN
+      RAISE EXCEPTION
+        'STOCK_WRITE_REFUSED: shelf_qty and store_qty are derived from the batches and cannot be written'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
   -- 6a. The guard, on UPDATE only. A real client request runs as 'authenticated'
   -- (or 'anon'); inside a SECURITY DEFINER function current_user is the function
   -- owner, so this binds the definer writers and the till's RPCs while refusing
@@ -459,9 +475,32 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  -- 6b. Untracked products (stock_quantity NULL) keep their meaning and are left
-  -- alone; the app is free to leave them NULL forever.
+  -- 6b. Tracking transitions, defined rather than left to arithmetic.
+  --   NULL -> a number: the number is absolute, so the levels are rebuilt to it
+  --   rather than added to whatever was left over from before tracking stopped.
+  --   a number -> NULL: tracking stops, and the levels go with it, because an
+  --   untracked product has no shelf to hold anything.
   IF NEW.stock_quantity IS NULL THEN
+    IF OLD.stock_quantity IS NOT NULL THEN
+      UPDATE public.pos_stock_levels SET qty = 0, updated_at = now()
+       WHERE product_id = NEW.id AND qty <> 0;
+      NEW.shelf_qty := 0;
+      NEW.store_qty := 0;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF OLD.stock_quantity IS NULL THEN
+    -- starting to track: the caller's number is the truth, levels are rebuilt to it
+    UPDATE public.pos_stock_levels SET qty = 0, updated_at = now()
+     WHERE product_id = NEW.id AND qty <> 0;
+    PERFORM public._pos_stock_raise(NEW.id, NEW.stock_quantity, 'shelf', 'opening', NULL,
+                                    'tracking started', NULL, true);
+    SELECT t.shelf, t.store INTO v_shelf, v_store
+      FROM public._pos_stock_totals(NEW.id) t;
+    NEW.shelf_qty := v_shelf;
+    NEW.store_qty := v_store;
+    NEW.stock_quantity := round(v_shelf + v_store)::int;
     RETURN NEW;
   END IF;
 
@@ -476,11 +515,24 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  -- Several legacy writers record their own pos_stock_moves row and then update the
+  -- total (the offline sale path is one). Writing a second row here would double the
+  -- movement in the ledger the merchant reads, so the levels move but the ledger does
+  -- not when the transaction already recorded it.
+  v_ledger := NOT EXISTS (
+    SELECT 1 FROM public.pos_stock_moves m
+     WHERE m.product_id = NEW.id AND m.created_at = now());
+
   IF v_delta < 0 THEN
-    PERFORM public._pos_stock_consume(NEW.id, -v_delta, 'sale', NULL, 'legacy writer');
+    PERFORM public._pos_stock_consume(NEW.id, -v_delta,
+              COALESCE(NULLIF(current_setting('pos.stock_kind', true), ''), 'sale'),
+              NULL, 'legacy writer', v_ledger);
   ELSE
-    PERFORM public._pos_stock_raise(NEW.id, v_delta, 'shelf', 'restock', NULL, NULL, 'legacy writer');
+    PERFORM public._pos_stock_raise(NEW.id, v_delta, 'shelf',
+              COALESCE(NULLIF(current_setting('pos.stock_kind', true), ''), 'restock'),
+              NULL, NULL, 'legacy writer', v_ledger);
   END IF;
+  PERFORM set_config('pos.stock_kind', '', true);
 
   -- The levels are the truth. If the caller's number and the batches cannot agree
   -- (only possible when the levels had drifted), the batches win and the difference
@@ -501,6 +553,8 @@ $function$;
 CREATE OR REPLACE FUNCTION public.products_stock_opening_balance()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   v_batch bigint;
@@ -541,7 +595,10 @@ CREATE TRIGGER trg_products_stock_opening
 
 -- ===================== 7. pos_stock_apply: the app's door =====================
 
-CREATE OR REPLACE FUNCTION public.pos_stock_apply(
+-- Trusted entry point. NOT granted to a client: the definer functions that call it
+-- have already authorised their own caller. It validates that the product belongs to
+-- the merchant it was given, and nothing else.
+CREATE OR REPLACE FUNCTION public._pos_stock_apply_internal(
   p_merchant_id uuid,
   p_product_id uuid,
   p_op text,                      -- 'sale','receive','move','count','write_off','return','return_supplier','restock'
@@ -570,10 +627,6 @@ DECLARE
   v_prev_ctx text := COALESCE(current_setting('pos.stock_ctx', true), '');
   v_result jsonb;
 BEGIN
-  IF v_uid IS NULL AND current_user IN ('authenticated','anon') THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
-  END IF;
-
   SELECT * INTO v_product FROM public.products WHERE id = p_product_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'PRODUCT_NOT_FOUND');
@@ -581,22 +634,22 @@ BEGIN
   IF v_product.merchant_id IS DISTINCT FROM p_merchant_id THEN
     RETURN jsonb_build_object('ok', false, 'code', 'WRONG_MERCHANT');
   END IF;
-  -- A client call is authorised here; a call from inside a definer function was
-  -- already authorised by that function, and current_user proves which one it is.
-  IF current_user IN ('authenticated','anon')
-     AND NOT (public.is_merchant_owner(p_merchant_id) OR public.is_admin()) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
-  END IF;
   IF v_product.stock_quantity IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'STOCK_NOT_TRACKED');
   END IF;
 
   -- Idempotency for the offline queue: the same client op twice must not move
   -- stock twice. pos_stock_moves already carries the unique key.
-  IF p_client_op_id IS NOT NULL AND EXISTS (
-       SELECT 1 FROM public.pos_stock_ops o
-        WHERE o.merchant_id = p_merchant_id AND o.client_op_id = p_client_op_id) THEN
-    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_APPLIED');
+  -- The key is claimed BEFORE any stock moves, so a replay cannot slip between the
+  -- check and the write. The whole call is one transaction: if it fails, the claim
+  -- goes with it.
+  IF p_client_op_id IS NOT NULL THEN
+    INSERT INTO public.pos_stock_ops (merchant_id, client_op_id, product_id, op, applied_by)
+    VALUES (p_merchant_id, p_client_op_id, p_product_id, p_op, v_uid)
+    ON CONFLICT (merchant_id, client_op_id) DO NOTHING;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_APPLIED');
+    END IF;
   END IF;
 
   PERFORM set_config('pos.stock_ctx', 'apply', true);
@@ -649,12 +702,6 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'BAD_OP');
   END IF;
 
-  IF p_client_op_id IS NOT NULL THEN
-    INSERT INTO public.pos_stock_ops (merchant_id, client_op_id, product_id, op, applied_by)
-    VALUES (p_merchant_id, p_client_op_id, p_product_id, p_op, v_uid)
-    ON CONFLICT (merchant_id, client_op_id) DO NOTHING;
-  END IF;
-
   PERFORM public._pos_stock_write_totals(p_product_id);
   PERFORM set_config('pos.stock_ctx', v_prev_ctx, true);
 
@@ -670,11 +717,59 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.pos_stock_apply(uuid, uuid, text, numeric, text, bigint, text, text, text, date, date, numeric, text, bigint, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public._pos_stock_apply_internal(uuid, uuid, text, numeric, text, bigint, text, text, text, date, date, numeric, text, bigint, uuid) FROM PUBLIC, anon, authenticated;
+
+-- The client door. It authorises on auth.uid() - the actual caller - and not on
+-- current_user, which inside a SECURITY DEFINER function is the owner and would make
+-- every check pass by construction. This is the hole the reviewers found.
+CREATE OR REPLACE FUNCTION public.pos_stock_apply(
+  p_merchant_id uuid,
+  p_product_id uuid,
+  p_op text,
+  p_qty numeric,
+  p_place text DEFAULT NULL,
+  p_batch_id bigint DEFAULT NULL,
+  p_from_place text DEFAULT NULL,
+  p_reason text DEFAULT NULL,
+  p_note text DEFAULT NULL,
+  p_production_date date DEFAULT NULL,
+  p_expiry_date date DEFAULT NULL,
+  p_unit_cost numeric DEFAULT NULL,
+  p_batch_no text DEFAULT NULL,
+  p_receipt_id bigint DEFAULT NULL,
+  p_client_op_id uuid DEFAULT NULL
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
+  END IF;
+  -- Membership, checked against the caller's identity. A merchant reaching another
+  -- merchant's product fails here, before any row is locked.
+  IF NOT (public.is_merchant_owner(p_merchant_id) OR public.is_admin()) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.products p
+                  WHERE p.id = p_product_id AND p.merchant_id = p_merchant_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'WRONG_MERCHANT');
+  END IF;
+
+  RETURN public._pos_stock_apply_internal(
+    p_merchant_id, p_product_id, p_op, p_qty, p_place, p_batch_id, p_from_place,
+    p_reason, p_note, p_production_date, p_expiry_date, p_unit_cost, p_batch_no,
+    p_receipt_id, p_client_op_id);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.pos_stock_apply(uuid, uuid, text, numeric, text, bigint, text, text, text, date, date, numeric, text, bigint, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.pos_stock_apply(uuid, uuid, text, numeric, text, bigint, text, text, text, date, date, numeric, text, bigint, uuid) TO authenticated;
 
-REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public._pos_stock_raise(uuid, numeric, text, text, bigint, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text, boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public._pos_stock_raise(uuid, numeric, text, text, bigint, text, text, boolean) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public._pos_stock_move_place(bigint, numeric, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public._pos_stock_batch_for_increment(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public._pos_stock_totals(uuid) FROM PUBLIC;
@@ -742,7 +837,7 @@ BEGIN
   INSERT INTO public.pos_stock_backfill_log
     (products_with_stock, opening_batches, inventory_mismatches, inventory_qty_delta, note)
   VALUES (v_with_stock, v_batches, v_mismatch, v_delta,
-          'opening batches from products.stock_quantity, placed on the shelf; product_inventory left untouched for migration 969');
+          'opening batches from products.stock_quantity, placed on the shelf; product_inventory left untouched for migration 987');
 
   RAISE NOTICE '967 backfill: % products with stock, % opening batches, % inventory mismatches (delta %)',
     v_with_stock, v_batches, v_mismatch, v_delta;

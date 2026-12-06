@@ -96,7 +96,7 @@ BEGIN
   SET LOCAL ROLE authenticated;
   SELECT public.create_order(t.merchant_id,
     jsonb_build_array(jsonb_build_object('product_id', t.product_id, 'quantity', 1)),
-    'Test address', 30.0, 31.0, 'cash', null, null, 'zz979-waived', null,
+    'Test address', 30.045, 31.236, 'cash', null, null, 'zz979-waived', null,
     'Test Recipient', '+201012345678') INTO v_res;
   RESET ROLE;
   ASSERT (v_res->>'ok')::boolean, '979: the waived checkout must succeed: ' || v_res::text;
@@ -110,7 +110,7 @@ BEGIN
   SET LOCAL ROLE authenticated;
   SELECT public.create_order(t.merchant_id,
     jsonb_build_array(jsonb_build_object('product_id', t.product_id, 'quantity', 1)),
-    'Test address', 30.0, 31.0, 'cash', null, null, 'zz979-plain', null,
+    'Test address', 30.045, 31.236, 'cash', null, null, 'zz979-plain', null,
     'Test Recipient', '+201012345678') INTO v_res;
   RESET ROLE;
   ASSERT (v_res->>'ok')::boolean, '979: the plain checkout must succeed: ' || v_res::text;

@@ -1,3 +1,5 @@
+> **Snapshot taken 2026-12-06. This is a point-in-time copy, and no generator in this repository regenerates it, so treat it as history rather than current state.**
+
 > **GENERATED FILE — DO NOT EDIT.**
 >
 > This is the daily snapshot of the Review Guard gate log, generated 2026-12-06 from the Guard's workspace log.

@@ -43,14 +43,17 @@ void main() {
       });
     }
 
-    test('${l10n.localeName} an unknown refusal keeps the code for support', () {
-      final text = appErrorMessage(
-        l10n,
-        _Pg('P0001', 'RECEIPT_ALREADY_USED'),
-      );
-      expect(text.contains('كود المشكلة: RECEIPT_ALREADY_USED'), isTrue);
-      expect(text, isNot(l10n.somethingWentWrong));
-    });
+    test(
+      '${l10n.localeName} an unknown refusal keeps the code for support',
+      () {
+        final text = appErrorMessage(
+          l10n,
+          _Pg('P0001', 'RECEIPT_ALREADY_USED'),
+        );
+        expect(text.contains('كود المشكلة: RECEIPT_ALREADY_USED'), isTrue);
+        expect(text, isNot(l10n.somethingWentWrong));
+      },
+    );
 
     test('${l10n.localeName} transport codes never become a refusal code', () {
       // No underscore, so the shape does not match and the classifier keeps its

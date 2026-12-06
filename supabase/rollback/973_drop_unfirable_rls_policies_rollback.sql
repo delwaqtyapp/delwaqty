@@ -15,13 +15,19 @@
 --
 --
 -- WHAT THIS FILE DOES, AND WHAT IT DOES NOT. 24 DROP POLICY IF EXISTS followed
--- by 24 CREATE POLICY, and nothing else. It changes no privilege: there is no
--- GRANT and no REVOKE in it, and it must not grow one. In particular it does
--- not grant SELECT on public.suggestions, and it does not take one back: 973
--- never granted or revoked anything on that table, and table-level SELECT stays
--- absent, which is what keeps admin_notes, reviewed_at, reviewed_by and
--- linked_url out of an owner's reach. The last statement in this file is a
--- CREATE POLICY. If a later edit leaves a grant at the end, that edit is wrong.
+-- by 24 CREATE POLICY, then one block that puts 471's policy pin for
+-- public.reservations back to the value 973 captured before it dropped two of
+-- that table's insert policies, then a DROP of 973's marker table. It changes
+-- no privilege: there is no GRANT and no REVOKE in it, and it must not grow one.
+-- In particular it does not grant SELECT on public.suggestions, and it does not
+-- take one back: 973 never granted or revoked anything on that table, and
+-- table-level SELECT stays absent, which is what keeps admin_notes, reviewed_at,
+-- reviewed_by and linked_url out of an owner's reach. If a later edit leaves a
+-- grant at the end, that edit is wrong.
+--
+-- The pin is restored from 973's capture, not recomputed: the value 973 found is
+-- the value this puts back, and the postcheck below fails if the table still
+-- drifts after it.
 --
 -- Each recreate is preceded by DROP POLICY IF EXISTS so the file can be re-run
 -- against a database where the policy is already back.
@@ -141,3 +147,52 @@ CREATE POLICY settlement_requests_read_own ON public.settlement_requests
 DROP POLICY IF EXISTS "admins insert suggestions" ON public.suggestions;
 CREATE POLICY "admins insert suggestions" ON public.suggestions
   FOR INSERT TO public WITH CHECK (is_admin());
+
+-- ── put 471's pin for public.reservations back ──────────────────────────────
+-- 973 moved that pin because it dropped res_user_create and
+-- reservations_insert_own. They are back above, so the access surface is the
+-- pre-973 one again and the pin has to be the pre-973 value. That value is read
+-- from the capture 973 wrote, never typed here: a literal md5 would be a number
+-- nobody can check, and if it were wrong the drift guard would go quiet while
+-- describing a table nobody has.
+DO $$
+DECLARE
+  v_before text[];
+  v_tbl text;
+  v_pin text;
+  v_drift text;
+BEGIN
+  IF to_regclass('public.migration_973_pin_before') IS NULL THEN
+    RAISE NOTICE '973 rollback: no captured pin in this database; nothing to restore';
+    RETURN;
+  END IF;
+
+  SELECT pins_before INTO v_before FROM public.migration_973_pin_before WHERE id;
+  IF v_before IS NULL OR cardinality(v_before) = 0 THEN
+    RAISE NOTICE '973 rollback: the capture holds no pins; nothing to restore';
+    RETURN;
+  END IF;
+
+  IF to_regclass('public.cashier_policy_pins') IS NULL THEN
+    RAISE EXCEPTION '973 rollback: the policies are back but 471''s pin table is gone, so the pin cannot be restored';
+  END IF;
+
+  FOR v_tbl, v_pin IN
+    SELECT split_part(b, '|', 1), split_part(b, '|', 2) FROM unnest(v_before) b
+  LOOP
+    UPDATE public.cashier_policy_pins SET pin = v_pin, pinned_at = now() WHERE table_name = v_tbl;
+    IF NOT FOUND THEN
+      INSERT INTO public.cashier_policy_pins(table_name, pin) VALUES (v_tbl, v_pin);
+    END IF;
+    RAISE NOTICE '973 rollback: restored 471''s pin for public.%', v_tbl;
+  END LOOP;
+
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
+    FROM public.cashier_policy_pin_drift() d
+   WHERE d IN (SELECT split_part(b, '|', 1) FROM unnest(v_before) b);
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION '973 rollback: the pin still drifts after the restore: %', v_drift;
+  END IF;
+END $$;
+
+DROP TABLE IF EXISTS public.migration_973_pin_before;

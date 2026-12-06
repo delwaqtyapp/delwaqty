@@ -25,6 +25,14 @@
 -- anything it did not expect, and it cannot refuse merely because an
 -- environment has fewer dead policies than the probe found.
 --
+-- IT ALSO MOVES ONE PIN, deliberately. Two of the policies on the list sit on
+-- public.reservations, and 471 pins that table's whole access surface as an md5
+-- over every policy on it. Dropping them moves the pin, so this file re-pins
+-- reservations in the same reviewed change, which is what 471's own comment asks
+-- for ("a pin update is a deliberate, reviewed act"). It types no md5: the new
+-- pin comes from public._cashier_policy_set_md5 at apply time, and the old one
+-- is captured before the drop so the rollback can restore the exact value.
+--
 -- THE MEASUREMENT, for the record. A catalog query over pg_policy, expanding
 -- each policy's roles (PUBLIC means anon and authenticated) and keeping the
 -- rows where has_table_privilege(role, table, <the policy's own command>) is
@@ -56,6 +64,19 @@
 -- products" and service_providers "Admins can manage providers". They are
 -- multi-command policies whose role holds some of those commands, so they do
 -- fire for those writes. They are not on the list and must not be added to it.
+
+-- ── the pin this file moves, captured before it moves ───────────────────────
+-- 973 drops two dead insert policies on public.reservations, which 471 pins:
+-- that table's pin hashes its whole access surface, so the drop moves it. The
+-- pre-drop value is kept here so the rollback restores the exact pin instead of
+-- recomputing one and hoping it matches. It is read, never typed.
+CREATE TABLE IF NOT EXISTS public.migration_973_pin_before (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  applied_at timestamptz NOT NULL DEFAULT now(),
+  pins_before text[] NOT NULL
+);
+ALTER TABLE public.migration_973_pin_before ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.migration_973_pin_before FROM PUBLIC, anon, authenticated;
 
 DO $apply$
 DECLARE
@@ -97,6 +118,9 @@ DECLARE
   kept text[];
   r record;
   n int := 0;
+  pins_before text[];
+  repinned text[];
+  drift text;
 BEGIN
   -- The dead set of THIS database, measured now. One row per dead policy, and
   -- the aggregate sits OUTSIDE the grouped select: aggregating the grouped rows
@@ -157,6 +181,18 @@ BEGIN
       cardinality(kept), kept;
   END IF;
 
+  -- The pins this migration is about to move: the pinned tables that carry a
+  -- policy on the drop list. Captured before the drop, because afterwards the
+  -- old value is gone and a rollback would have nothing to restore.
+  IF to_regclass('public.cashier_policy_pins') IS NOT NULL THEN
+    SELECT coalesce(array_agg(format('%s|%s', p.table_name, p.pin) ORDER BY p.table_name), ARRAY[]::text[])
+      INTO pins_before
+      FROM public.cashier_policy_pins p
+     WHERE p.table_name IN (SELECT split_part(e, '|', 1)
+                              FROM unnest(live_dead) e
+                             WHERE e = ANY (expected));
+  END IF;
+
   -- Drop exactly the intersection: on the list AND dead here.
   FOR r IN
     SELECT split_part(e, '|', 1) AS tbl, split_part(e, '|', 2) AS pol
@@ -167,6 +203,35 @@ BEGIN
     n := n + 1;
   END LOOP;
   RAISE NOTICE '973: dropped % polic(ies)', n;
+
+  -- Re-pin what the drops moved. 471's pin is an md5 over a table's whole access
+  -- surface, so a dropped policy is a deliberate change to it and the pin has to
+  -- say so. This is the reviewed act 471 asks for, taken in the file that made
+  -- the change.
+  IF cardinality(pins_before) > 0 THEN
+    INSERT INTO public.migration_973_pin_before(id, pins_before)
+    VALUES (true, pins_before)
+    ON CONFLICT (id) DO NOTHING;
+
+    FOR r IN SELECT DISTINCT split_part(b, '|', 1) AS tbl FROM unnest(pins_before) b LOOP
+      UPDATE public.cashier_policy_pins
+         SET pin = public._cashier_policy_set_md5(r.tbl), pinned_at = now()
+       WHERE table_name = r.tbl;
+      repinned := repinned || r.tbl;
+      RAISE NOTICE '973: re-pinned 471''s policy pin for public.% (a dropped policy moves it)', r.tbl;
+    END LOOP;
+
+    -- Postcheck: the tables this file re-pinned must not drift any more. It
+    -- asserts only the tables it touched, so a drift elsewhere in the database
+    -- is not this migration's to refuse, and it still fails if the re-pin did
+    -- not take.
+    SELECT string_agg(d, ', ' ORDER BY d) INTO drift
+      FROM public.cashier_policy_pin_drift() d
+     WHERE d = ANY (repinned);
+    IF drift IS NOT NULL THEN
+      RAISE EXCEPTION '973: 471 pin drift after the re-pin: %', drift;
+    END IF;
+  END IF;
 
   -- Postcheck: none of the dropped ones may still exist. Same shape as the
   -- measurement above, for the same reason.

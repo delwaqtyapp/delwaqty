@@ -150,16 +150,28 @@ LANGUAGE plpgsql
 SET search_path TO 'public', 'pg_temp'
 AS $fn$
 DECLARE
-  v_le boolean;
-  v_pu boolean;
+  v_le    boolean;
+  v_sud   boolean;
+  v_kg    boolean;
+  v_piece boolean;
 BEGIN
   IF to_regclass('public.migration_910_marker') IS NULL THEN
     RAISE EXCEPTION 'ROLLBACK_910_REFUSED: public.migration_910_marker is absent, so 910 never ran on this database';
   END IF;
-  SELECT had_label_en, had_products_unit_columns INTO v_le, v_pu
+  -- The refusal condition has to be the same one the apply works under, or the
+  -- guard refuses a database the apply actually repaired. The apply backs up
+  -- and rewrites when label_en exists OR any one of the three products unit
+  -- columns exists, so the marker records all four and this reads all four.
+  -- Reading only "all three products columns" refused a partial-shape database
+  -- (selling_unit_default without its companion flags) that 910 had just
+  -- repaired. A genuine canonical-704 database has all four false and is still
+  -- refused.
+  SELECT had_label_en, had_selling_unit_default, had_allows_kg, had_allows_piece
+    INTO v_le, v_sud, v_kg, v_piece
     FROM public.migration_910_marker WHERE id;
-  IF v_le IS NOT TRUE AND v_pu IS NOT TRUE THEN
-    RAISE EXCEPTION 'ROLLBACK_910_REFUSED: the marker says 910 ran on a database already at canonical 704 (no label_en, no products unit columns), so 910 changed nothing there and this rollback would drop what 704 created';
+  IF NOT (coalesce(v_le, false) OR coalesce(v_sud, false)
+          OR coalesce(v_kg, false) OR coalesce(v_piece, false)) THEN
+    RAISE EXCEPTION 'ROLLBACK_910_REFUSED: the marker says 910 ran on a database already at canonical 704 (no label_en, none of the three products unit columns), so 910 changed nothing there and this rollback would drop what 704 created';
   END IF;
 END;
 $fn$;

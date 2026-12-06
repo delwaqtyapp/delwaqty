@@ -92,8 +92,12 @@ BEGIN
     '892 rollback: these relations are no longer the ones 892 acted on, so they must not be given its '
     'grants: ' || coalesce(v_replaced, '');
 
+  -- The relation check is in the SELECT, not only in the ASSERT above, so that a
+  -- hand-run that carries on past that raise still cannot hand a replacement the
+  -- grants recorded against the original.
   v_pairs := 0;
-  FOR r IN SELECT grantee, privilege, column_name FROM public._892_revoked
+  FOR r IN SELECT grantee, privilege, column_name FROM public._892_revoked x
+            WHERE to_regclass(format('%I.%I', x.schema_name, x.relname)) = x.rel_oid
             ORDER BY grantee, privilege, column_name LOOP
     IF r.column_name = '' THEN
       EXECUTE format('GRANT %s ON TABLE public.service_reviews_public TO %I', r.privilege, r.grantee);
@@ -115,9 +119,10 @@ $rb$;
 -- from the live state would be a re-pin wearing a rollback's clothes.
 DO $rb$
 DECLARE
-  v_other text;
-  v_moved int := 0;
-  r       record;
+  v_other  text;
+  v_unheld text;
+  v_moved  int := 0;
+  r        record;
 BEGIN
   IF to_regclass('public.cashier_policy_pins') IS NULL THEN
     RETURN;
@@ -133,6 +138,24 @@ BEGIN
   ASSERT v_other IS NULL,
     '892 rollback: these pins moved while restoring the grant, and this rollback did not cause it: '
     || coalesce(v_other, '');
+
+  -- The pins describe the surface. Restoring them while any recorded grant is
+  -- still missing would make the pin say "restored" about a surface that was not
+  -- restored, so this half checks its own precondition before it writes anything.
+  SELECT string_agg(x.schema_name || '.' || x.relname || ':'
+                    || CASE WHEN x.column_name = '' THEN '' ELSE x.column_name || ':' END
+                    || x.grantee || ':' || x.privilege, ', ' ORDER BY 1)
+    INTO v_unheld
+    FROM public._892_revoked x
+   WHERE NOT (CASE WHEN x.column_name = ''
+                   THEN has_table_privilege(x.grantee, format('%I.%I', x.schema_name, x.relname), x.privilege)
+                   ELSE has_column_privilege(x.grantee, format('%I.%I', x.schema_name, x.relname),
+                                             x.column_name, x.privilege)
+              END);
+  IF v_unheld IS NOT NULL THEN
+    RAISE EXCEPTION '892 rollback: these recorded grants are still not held (%), so the pins are not '
+      'restored: they would then describe a surface this rollback did not restore.', v_unheld;
+  END IF;
 
   IF to_regclass('public._892_pin_before') IS NULL THEN
     RAISE EXCEPTION '892 rollback: public._892_pin_before is missing, so the pin 892 re-took is not '

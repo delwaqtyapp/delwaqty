@@ -44,10 +44,21 @@
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
 -- ─── replay guard ─────────────────────────────────────────────────────────
--- _892_pin_before is the baseline the rollback restores. A second run of this file
--- would replace it with a snapshot of the already-revoked state, and the rollback
--- would then restore a state this file invented. The baseline is written once.
-DO $guard$
+-- _892_pin_before is the baseline the rollback restores. A second run would
+-- replace it with a snapshot of the already-revoked state, so the rollback would
+-- restore a state this file invented. The baseline is written once.
+--
+-- The guard says so out loud, and the writes below enforce it on their own: the
+-- record tables are created IF NOT EXISTS, every record insert is ON CONFLICT DO
+-- NOTHING, and the revoke refuses unless its record is already written. A raise
+-- only stops the rest of the file when the applier runs it in one transaction, so
+-- nothing here relies on that: a hand-run with plain psql that carries on past the
+-- raise finds each write already satisfied and changes nothing.
+CREATE OR REPLACE FUNCTION public._892_replay_guard()
+RETURNS void
+LANGUAGE plpgsql
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $guard$
 DECLARE
   v_rows int;
 BEGIN
@@ -64,6 +75,11 @@ BEGIN
   END IF;
 END
 $guard$;
+
+-- the guard tells nobody anything, so no client role runs it
+REVOKE ALL ON FUNCTION public._892_replay_guard() FROM PUBLIC, anon, authenticated, service_role;
+
+SELECT public._892_replay_guard();
 
 -- ─── precheck: nothing has drifted, so any pin that moves below is ours ────
 -- Without this, a pin that had already drifted for someone else's reason would
@@ -85,8 +101,7 @@ END
 $mig$;
 
 -- ─── record exactly what this file is about to take ───────────────────────
-DROP TABLE IF EXISTS public._892_revoked;
-CREATE TABLE public._892_revoked (
+CREATE TABLE IF NOT EXISTS public._892_revoked (
   schema_name text NOT NULL,
   relname     text NOT NULL,
   grantee     text NOT NULL,
@@ -102,8 +117,7 @@ CREATE TABLE public._892_revoked (
 );
 REVOKE ALL ON public._892_revoked FROM PUBLIC, anon, authenticated, service_role;
 
-DROP TABLE IF EXISTS public._892_pin_before;
-CREATE TABLE public._892_pin_before (
+CREATE TABLE IF NOT EXISTS public._892_pin_before (
   table_name text PRIMARY KEY,
   pin        text NOT NULL,
   pinned_at  timestamptz NOT NULL
@@ -119,6 +133,7 @@ ALTER TABLE public._892_pin_before ENABLE ROW LEVEL SECURITY;
 DO $mig$
 DECLARE
   v_pairs int;
+  v_pins  int;
 BEGIN
   IF to_regclass('public.service_reviews_public') IS NULL THEN
     RAISE NOTICE '892: service_reviews_public is absent, nothing to record or revoke';
@@ -129,7 +144,8 @@ BEGIN
   SELECT 'public', 'service_reviews_public', r, p, to_regclass('public.service_reviews_public')
     FROM unnest(ARRAY['anon', 'authenticated']) AS r,
          unnest(ARRAY['REFERENCES', 'TRIGGER']) AS p
-   WHERE has_table_privilege(r, 'public.service_reviews_public', p);
+   WHERE has_table_privilege(r, 'public.service_reviews_public', p)
+  ON CONFLICT (schema_name, relname, grantee, privilege, column_name) DO NOTHING;
   GET DIAGNOSTICS v_pairs = ROW_COUNT;
 
   -- Column-level REFERENCES: recorded so the rollback can put them back, because
@@ -141,7 +157,8 @@ BEGIN
    WHERE a.attrelid = to_regclass('public.service_reviews_public')
      AND a.attnum > 0 AND NOT a.attisdropped
      AND EXISTS (SELECT 1 FROM aclexplode(a.attacl) x JOIN pg_roles gg ON gg.oid = x.grantee
-                  WHERE gg.rolname = r AND x.privilege_type = 'REFERENCES');
+                  WHERE gg.rolname = r AND x.privilege_type = 'REFERENCES')
+  ON CONFLICT (schema_name, relname, grantee, privilege, column_name) DO NOTHING;
   RAISE NOTICE '892: recorded % table-wide pair(s) and % column-level REFERENCES grant(s) on public.service_reviews_public',
     v_pairs,
     (SELECT count(*) FROM public._892_revoked WHERE column_name <> '');
@@ -151,9 +168,11 @@ BEGIN
   IF to_regclass('public.cashier_policy_pins') IS NOT NULL THEN
     INSERT INTO public._892_pin_before (table_name, pin, pinned_at)
     SELECT table_name, pin, pinned_at FROM public.cashier_policy_pins
-     WHERE table_name = 'service_reviews_public';
-    RAISE NOTICE '892: recorded % pin row(s) for service_reviews_public',
-      (SELECT count(*) FROM public._892_pin_before);
+     WHERE table_name = 'service_reviews_public'
+    ON CONFLICT (table_name) DO NOTHING;
+    GET DIAGNOSTICS v_pins = ROW_COUNT;
+    RAISE NOTICE '892: recorded % new pin row(s) for service_reviews_public, % in the record',
+      v_pins, (SELECT count(*) FROM public._892_pin_before);
   END IF;
 END
 $mig$;
@@ -205,6 +224,7 @@ DECLARE
   v_moved      text[] := '{}';
   v_other      text[] := '{}';
   v_has_pins   boolean := to_regclass('public.cashier_policy_pins') IS NOT NULL;
+  v_unrecorded text;
   r            record;
 BEGIN
   IF v_oid IS NULL THEN
@@ -212,6 +232,35 @@ BEGIN
   END IF;
 
   EXECUTE v_sql INTO v_expected USING v_oid, true;
+
+  -- The revoke runs only when the record covers every grant it is about to take.
+  -- That is checked here rather than assumed from the order of the file, so a
+  -- hand-run that carried on past the replay guard cannot revoke something the
+  -- rollback has no row for. Nothing held means nothing to check: the revoke is
+  -- then a no-op and the empty record is the truth.
+  SELECT string_agg(t.role || '.' || p.priv, ', ' ORDER BY t.role, p.priv) INTO v_unrecorded
+    FROM unnest(ARRAY['anon', 'authenticated']) AS t(role),
+         unnest(ARRAY['REFERENCES', 'TRIGGER']) AS p(priv)
+   WHERE has_table_privilege(t.role, v_oid, p.priv)
+     AND NOT EXISTS (SELECT 1 FROM public._892_revoked x
+                      WHERE x.schema_name = 'public' AND x.relname = 'service_reviews_public'
+                        AND x.grantee = t.role AND x.privilege = p.priv AND x.column_name = '');
+  ASSERT v_unrecorded IS NULL,
+    '892: these grants are held but not recorded, so the revoke is not run: ' || coalesce(v_unrecorded, '');
+
+  SELECT string_agg(DISTINCT t.role || '.' || a.attname, ', ' ORDER BY t.role || '.' || a.attname)
+    INTO v_unrecorded
+    FROM unnest(ARRAY['anon', 'authenticated']) AS t(role), pg_attribute a
+   WHERE a.attrelid = v_oid AND a.attnum > 0 AND NOT a.attisdropped
+     AND EXISTS (SELECT 1 FROM aclexplode(a.attacl) x JOIN pg_roles gg ON gg.oid = x.grantee
+                  WHERE gg.rolname = t.role AND x.privilege_type = 'REFERENCES')
+     AND NOT EXISTS (SELECT 1 FROM public._892_revoked x
+                      WHERE x.schema_name = 'public' AND x.relname = 'service_reviews_public'
+                        AND x.grantee = t.role AND x.privilege = 'REFERENCES'
+                        AND x.column_name = a.attname);
+  ASSERT v_unrecorded IS NULL,
+    '892: these column-level REFERENCES grants are held but not recorded, so the revoke is not run: '
+    || coalesce(v_unrecorded, '');
 
   REVOKE REFERENCES, TRIGGER ON TABLE public.service_reviews_public FROM anon, authenticated;
   RAISE NOTICE '892: revoked REFERENCES/TRIGGER on public.service_reviews_public from anon and authenticated';

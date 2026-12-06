@@ -1176,11 +1176,15 @@ namespace Delwaqty.Pos.Wpf
                 var cursor = _localDb.PullCursor.Read(_state.MerchantId);
                 var ledgerAfter = _ledgerFromStart ? (long?)null : cursor.LedgerAfter;
                 var productsSince = _productsFromStart ? null : cursor.ProductsSince;
+                // The moment the request goes out: the server's answer describes the
+                // shop as of this moment or later, never earlier.
+                var requestedAt = DateTimeOffset.UtcNow;
                 var pull = await _sync.Pull(_state.MerchantId, productsSince, cursor.CustomersSince, ledgerAfter);
                 // A full pull only when this request carried no product cursor. With a
                 // cursor the product list is a change set, so absence from it removes
                 // nothing; a deletion arrives as a tombstone instead (857).
                 var summary = PullApplier.Apply(pull, _products, _productsFromStart || cursor.IsEmpty);
+                summary.RequestedAt = requestedAt;
                 // The cursor moves ONLY on ok:true. A pull that failed, or that came back
                 // without an ok, leaves the old cursor in place, so the next poll asks for
                 // the same window again instead of skipping what it never applied.
@@ -1212,11 +1216,12 @@ namespace Delwaqty.Pos.Wpf
         /// A store that cannot be read refuses the adoption rather than allowing it: a
         /// shift wrongly reopened costs money, a shift not adopted costs one tap.
         /// </summary>
-        private bool ShouldAdoptServerShift(string serverOpenShiftId)
+        private bool ShouldAdoptServerShift(string serverOpenShiftId, DateTimeOffset pullRequestedAt)
         {
             try
             {
-                return ShiftAdoption.ShouldAdopt(serverOpenShiftId, _currentShiftId, _localDb.Outbox);
+                return ShiftAdoption.ShouldAdopt(serverOpenShiftId, _currentShiftId,
+                    _localDb.Outbox, pullRequestedAt);
             }
             catch (Exception)
             {
@@ -1239,7 +1244,7 @@ namespace Delwaqty.Pos.Wpf
                 SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
             _customers = summary.CustomerList;
             CustomersGrid.ItemsSource = _customers;
-            if (ShouldAdoptServerShift(summary.OpenShiftId))
+            if (ShouldAdoptServerShift(summary.OpenShiftId, summary.RequestedAt))
             {
                 // A shift opened on another device: adopt it locally.
                 _currentShiftId = summary.OpenShiftId;

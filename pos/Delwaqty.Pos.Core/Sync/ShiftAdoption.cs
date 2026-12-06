@@ -38,7 +38,8 @@ namespace Delwaqty.Pos.Core.Sync
         /// While an opening is unacknowledged this till's own identity is unknown, so no
         /// server shift can be judged safe to take.
         /// </summary>
-        public static bool ShouldAdopt(string serverOpenShiftId, string currentShiftId, OutboxStore outbox)
+        public static bool ShouldAdopt(string serverOpenShiftId, string currentShiftId,
+            OutboxStore outbox, DateTimeOffset pullRequestedAt)
         {
             if (string.IsNullOrEmpty(serverOpenShiftId)) return false;
             if (!string.IsNullOrEmpty(currentShiftId)) return false;

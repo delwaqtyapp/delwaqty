@@ -29,6 +29,13 @@ namespace Delwaqty.Pos.Core.Sync
             public int Products;
             public int Customers;
             public string OpenShiftId;
+            /// <summary>
+            /// When this pull was REQUESTED. A pull response is a snapshot, and a close
+            /// this till queued can be refused by the server after the request was made
+            /// and before the response is applied: the snapshot's word about the shift is
+            /// then older than the refusal, and adoption has to know which is newer.
+            /// </summary>
+            public DateTimeOffset RequestedAt;
             public string ServerTime;
             /// <summary>"id name" of each cached product a full pull removed (858).</summary>
             public readonly List<string> Removed = new List<string>();

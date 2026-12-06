@@ -112,7 +112,12 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   }
 
   void _expandChip() {
-    setState(() => _chipExpanded = true);
+    // The chip and the search panel never stay open together (D-1206-08):
+    // opening the chip closes search, mirroring _set().
+    setState(() {
+      _chipExpanded = true;
+      if (_open == _Open.search) _open = _Open.none;
+    });
     _armCollapse();
   }
 

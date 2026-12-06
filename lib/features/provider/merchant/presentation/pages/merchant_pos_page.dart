@@ -619,6 +619,13 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
                   child: products.isEmpty
                       ? Center(child: Text(l10n.posNoProducts))
                       : GridView.builder(
+                          // The grid's own 16 is the whole bottom padding on
+                          // purpose: this grid ends where the cart panel begins
+                          // (an Expanded above the panel in the same Column), so
+                          // nothing overlays its last row and it needs none of
+                          // the kFloatingNavClearance the other lists on this
+                          // page add. Put a floating nav over this grid and the
+                          // last row sits under it until that clearance is added.
                           padding: const EdgeInsets.all(16),
                           gridDelegate:
                               const SliverGridDelegateWithMaxCrossAxisExtent(

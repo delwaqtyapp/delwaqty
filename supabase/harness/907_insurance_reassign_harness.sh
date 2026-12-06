@@ -131,6 +131,17 @@ DSN="$BASE_URL/$NEWDB"
 psql_db() { psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
 
 # Wait for a lock that was observed, not for a second to pass.
+wait_for_advisory_shared() { # $1 = key; 0 once a session holds it
+  local i
+  for i in $(seq 1 400); do
+    if [ "$(psql_db -c "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = $1 AND granted")" != "0" ]; then
+      return 0
+    fi
+    sleep 0.05
+  done
+  return 1
+}
+
 wait_for_account_lock() { # $1 = label
   local i
   for i in $(seq 1 400); do
@@ -707,6 +718,90 @@ h13=$(psql_db -c "SELECT driver_id FROM direct_handoffs WHERE order_id = '$O1'")
 [ "$h13" = "$B" ] \
   || fail_case "arm 13: the handoff still names $h13, so 904 would refuse the new captain's confirmation"
 echo "  arm 13 ok: an unassign followed by a reassign moves the obligation and its handoff together"
+
+echo
+echo "-- arm 14: two reassignments in opposite directions between the same two captains"
+# Cycle B. reserve released the previous holder's hold first and took the new
+# holder's account after it, so the pair of driver_insurance_accounts rows went
+# in call order, while _driver_insurance_consume takes the same pair ordered by
+# driver id. Two reassignments in opposite directions between the same two
+# captains are then ABBA on that pair. The window between the two locks is
+# inside the call, where no second session can open it, so the release is
+# wrapped: it announces itself on a shared advisory key and waits for the other
+# session to arrive, or two seconds. Two things are asserted, both observed:
+# at the release point the session already holds BOTH account rows (the order is
+# one, and it is not call order), and the two sessions in opposite directions
+# both complete with no deadlock.
+# the body 907 installed, kept under its own name before the wrapper replaces it:
+# 877's version still writes the ledger with an ON CONFLICT target that 907(a)
+# removed, so a copy taken from the 877 file fails on the first release
+psql_db -c "SELECT pg_get_functiondef('public._driver_insurance_release(uuid,uuid)'::regprocedure);" \
+  | sed 's/public\._driver_insurance_release/public.harness_release_original/' | psql_db -f - >/dev/null \
+  || fail_case "arm 14: could not keep a copy of the release body 907 installed"
+psql_db >/dev/null <<'SQL' || fail_case "arm 14: could not install the release probe"
+CREATE TABLE IF NOT EXISTS harness_probe (armed boolean NOT NULL DEFAULT false);
+INSERT INTO harness_probe SELECT false WHERE NOT EXISTS (SELECT 1 FROM harness_probe);
+CREATE OR REPLACE FUNCTION public._driver_insurance_release(p_driver uuid, p_order uuid)
+RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE i int; holders int;
+BEGIN
+  IF (SELECT armed FROM harness_probe LIMIT 1) THEN
+    PERFORM pg_advisory_lock_shared(907011);
+    FOR i IN 1..40 LOOP
+      SELECT count(*) INTO holders FROM pg_locks
+       WHERE locktype = 'advisory' AND objid = 907011 AND granted;
+      EXIT WHEN holders >= 2;
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted
+                         AND relation = 'public.driver_insurance_accounts'::regclass);
+      PERFORM pg_sleep(0.05);
+    END LOOP;
+  END IF;
+  RETURN public.harness_release_original(p_driver, p_order);
+END $$;
+SQL
+psql_db -c "UPDATE harness_probe SET armed = true;" >/dev/null
+reset_fixture
+psql_db -c "
+  INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES
+    ('$B','$O1',1000,'held'), ('$A','$O2',1000,'held');
+  INSERT INTO driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason) VALUES
+    ('$B','reserve','$O1',1000,5000,1000,'fixture'), ('$A','reserve','$O2',1000,5000,1000,'fixture');
+  UPDATE driver_insurance_accounts SET reserved = 1000 WHERE driver_id IN ('$A','$B');" >/dev/null \
+  || fail_case "arm 14: could not set up the two holds, one for each captain on the other's order"
+PGAPPNAME=arm14_a psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 \
+  -c "SELECT public._driver_insurance_reserve('$A','$O1',1000);" >"$TMP/a14_a.out" 2>&1 &
+a14=$!
+if ! wait_for_advisory_shared 907011; then
+  kill "$a14" 2>/dev/null; wait "$a14" 2>/dev/null
+  fail_case "arm 14: the first reassignment never reached the release point"
+fi
+# what the first session holds at that moment: it should be both rows already
+held_a=0; held_b=0
+psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN; SELECT 1 FROM driver_insurance_accounts WHERE driver_id = '$A' FOR UPDATE NOWAIT; COMMIT;" >/dev/null 2>&1 \
+  || held_a=1
+psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN; SELECT 1 FROM driver_insurance_accounts WHERE driver_id = '$B' FOR UPDATE NOWAIT; COMMIT;" >/dev/null 2>&1 \
+  || held_b=1
+PGAPPNAME=arm14_b psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 \
+  -c "SELECT public._driver_insurance_reserve('$B','$O2',1000);" >"$TMP/a14_b.out" 2>&1 &
+b14=$!
+wait "$a14"; rca=$?
+wait "$b14"; rcb=$?
+psql_db -c "UPDATE harness_probe SET armed = false;" >/dev/null
+if grep -qi "deadlock detected" "$TMP/a14_a.out" "$TMP/a14_b.out"; then
+  sed 's/^/      /' "$TMP/a14_a.out" | head -8
+  sed 's/^/      /' "$TMP/a14_b.out" | head -8
+  fail_case "arm 14: the two reassignments deadlocked - the account pair is still taken in call order"
+fi
+[ "$rca" = "0" ] || fail_case "arm 14: the first reassignment failed: $(head -4 "$TMP/a14_a.out")"
+[ "$rcb" = "0" ] || fail_case "arm 14: the second reassignment failed: $(head -4 "$TMP/a14_b.out")"
+[ "$held_a" = "1" ] && [ "$held_b" = "1" ] \
+  || fail_case "arm 14: at the release point the first session held the rows (A=$held_a B=$held_b); the pair is not taken as one ordered step"
+o1_holder=$(psql_db -c "SELECT driver_id FROM driver_insurance_reservations WHERE order_id = '$O1'")
+o2_holder=$(psql_db -c "SELECT driver_id FROM driver_insurance_reservations WHERE order_id = '$O2'")
+[ "$o1_holder" = "$A" ] || fail_case "arm 14: order 1's hold ended with $o1_holder, expected the captain who took it over"
+[ "$o2_holder" = "$B" ] || fail_case "arm 14: order 2's hold ended with $o2_holder, expected the captain who took it over"
+reconcile "arm 14"
+echo "  arm 14 ok: both account rows are held before the release, and two reassignments in opposite directions both completed"
 
 echo "ALL 907 ARMS PASSED"
 exit 0

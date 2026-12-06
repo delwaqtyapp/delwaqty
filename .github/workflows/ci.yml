@@ -445,10 +445,19 @@ jobs:
             echo "::warning::no supabase_db_* container found; using the runner's pg_dump"
             pg_dump "$DB" --schema-only > "$work/schema.sql"
           fi
+          # The privilege column is the effective answer, not the ACL text. A NULL
+          # proacl means the built-in default, which for a function is EXECUTE to
+          # PUBLIC - so the old label "default (owner only)" stated the opposite of
+          # the privilege exactly where it mattered, on every function nobody had
+          # granted or revoked. has_function_privilege cannot be wrong that way: it
+          # is the same question the database answers at call time.
           psql "$DB" -X -q -At -v ON_ERROR_STOP=1 -c "
             select '-- ' || p.oid::regprocedure::text
                      || ' | owner ' || pg_get_userbyid(p.proowner)
-                     || ' | acl ' || coalesce(array_to_string(p.proacl, ','), 'default (owner only)')
+                     || ' | anon ' || case when to_regrole('anon') is null
+                          then 'unknown (no anon role)' else has_function_privilege('anon', p.oid, 'EXECUTE')::text end
+                     || ' | authenticated ' || case when to_regrole('authenticated') is null
+                          then 'unknown (no authenticated role)' else has_function_privilege('authenticated', p.oid, 'EXECUTE')::text end
                      || E'\n' || pg_get_functiondef(p.oid)
             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname not in ('pg_catalog', 'information_schema')
@@ -468,7 +477,7 @@ jobs:
                     else (select count(*)::text from supabase_migrations.schema_migrations) end));" > "$work/summary.txt"
           # Say in the summary what the dump carries, so a future edit that drops
           # ownership or grants again is a visible change to a line people read.
-          echo 'ownership and grants included (pg_dump without --no-owner/--no-privileges; per-function owner and acl in functions.sql)' >> "$work/summary.txt"
+          echo 'ownership and grants included (pg_dump without --no-owner/--no-privileges; per-function owner and effective EXECUTE for anon and authenticated in functions.sql)' >> "$work/summary.txt"
           for f in schema.sql functions.sql summary.txt; do
             if [ ! -s "$work/$f" ]; then
               echo "::error::$f is missing or empty, so nothing will be published; the artifact's presence is its claim that it is whole."

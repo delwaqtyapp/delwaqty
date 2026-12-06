@@ -260,11 +260,14 @@ BEGIN
   RAISE NOTICE '892 rollback: restore complete, recovery records dropped';
 
   -- The migration ledger is the apply tool's, not this file's: no rollback in this
-  -- repo writes schema_migrations (179 of them, checked), and docs/migration-deployment.md
-  -- says the apply tool records versions. But the next pending-only deployment will
-  -- not re-apply 892 while its row is there, so the revocation would never come
-  -- back. That step is the operator's, and it is printed rather than taken.
-  RAISE NOTICE '892 rollback: if this environment records applied versions, remove the 892 row from '
-    'supabase_migrations.schema_migrations before the next deployment, or 892 will not be re-applied.';
+  -- repo writes schema_migrations (179 of them, checked), and
+  -- docs/migration-deployment.md, "Rolling back a migration", says why. But the next
+  -- pending-only deployment will not re-apply 892 while its row is there, so the
+  -- revocation would never come back. That step is the operator's, and it is printed
+  -- loudly rather than taken.
+  RAISE NOTICE 'ACTION REQUIRED: this rollback restored the grants and did NOT touch '
+    'supabase_migrations.schema_migrations. The 892 row is still there, so the next pending-only '
+    'deployment WILL NOT re-apply 892 and these grants will stay restored. Remove the 892 row before '
+    'the next deployment if you want the revocation back.';
 END
 $drop$;

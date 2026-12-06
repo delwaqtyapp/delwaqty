@@ -46,12 +46,12 @@
 --   'refund' is 'refunded', 'pending' or 'none', and 'refunded' is recomputed
 --   after the finalizer instead of before it.
 --
--- COPY NEEDING THE OWNER'S SIGN-OFF: merchant_reject_order told the customer
---   "رجّعنا فلوسك كاملة في محفظتك" whenever the order had been paid. It now says
---   "رجّعنا فلوسك كاملة." when the money actually went back, and
---   "والمبلغ مستحق ليك ومراجعة الاسترداد شغالة عليه." when it did not. The
---   wallet phrase is dropped because 911 removes the customer wallet screen, so
---   pointing a customer at it is wrong whether or not the credit landed.
+-- COPY: merchant_reject_order's customer wording is NOT changed here. It still
+--   says "رجّعنا فلوسك كاملة في محفظتك" whenever the order had been paid, which is
+--   wrong once the wallet is retired, but the words are the Owner's to approve and
+--   they are parked in their own change until he has seen them. This file keeps
+--   613's sentence exactly as 613 writes it, so nothing customer-facing moves with
+--   a money fix.
 --
 -- REVIEW ROUND (the owner's questions, answered in code):
 --   * IDEMPOTENCY_CONFLICT is not "nothing was credited". It means a credit for
@@ -92,7 +92,8 @@
 --   care which refusal code 968 ends up returning.
 -- ROLLBACK: supabase/rollback/978_cancel_refund_obligation_rollback.sql restores
 --   the six bodies this file replaces, exactly as the migrations that own them
---   write them (840 _finalize_order_cancel, 503 cancel_order, 613
+--   write them (601 _finalize_order_cancel - 840 only ALTERs its search_path and
+--   carries no body - 503 cancel_order, 613
 --   merchant_reject_order, 601 admin_review_refund, 457
 --   admin_list_refund_requests, 849 captain_report_customer_refused), and drops
 --   what this file added. All six source migrations are at or below 877, so that
@@ -162,6 +163,8 @@ declare
   v_owed numeric;
   v_rows integer := 0;
   v_recorded boolean := false;
+  v_live_status text;
+  v_live_id uuid;
   v_error text;
 begin
   if p_order_id is null or p_user_id is null then
@@ -218,20 +221,34 @@ begin
     end;
   end if;
 
-  -- The obligation is on the queue when this call wrote a row, or when a live
-  -- request for the order already existed: the unique live index makes the
-  -- insert a no-op then, and that existing row is the one the reviewer acts on.
-  v_recorded := v_rows > 0 or exists (
-    select 1 from public.refund_requests r
-     where r.order_id = p_order_id and r.status in ('pending', 'approved'));
+  -- 978 review: what makes the obligation "on the queue" is a PENDING row, not
+  -- any live row. An APPROVED row means the customer was already paid, so
+  -- counting it as queued would report work that is not there - and an audit line
+  -- saying REFUND_OBLIGATION_RECORDED when nothing was written is the exact
+  -- failure this migration exists to end. When an approved row is what is in the
+  -- way, the shortfall that could not be filed is named in its own audit action so
+  -- the gap stays visible instead of disappearing into a conflict clause.
+  select r.status, r.id into v_live_status, v_live_id
+    from public.refund_requests r
+   where r.order_id = p_order_id and r.status in ('pending', 'approved')
+   order by (r.status = 'pending') desc, r.created_at
+   limit 1;
+
+  v_recorded := v_rows > 0 or v_live_status = 'pending';
 
   perform public.write_audit(
     case when v_recorded then 'REFUND_OBLIGATION_RECORDED'
+         when v_live_status = 'approved' and v_owed > 0
+              then 'REFUND_OBLIGATION_UNRECORDED_SHORTFALL'
          else 'REFUND_OBLIGATION_AUDIT_ONLY' end,
     'orders', p_order_id::text,
     jsonb_build_object('amount', round(p_amount, 2), 'already_credited', v_already,
                        'owed', v_owed, 'user_id', p_user_id, 'credit_code', v_code,
                        'recorded', v_recorded, 'insert_error', v_error,
+                       'live_request_id', v_live_id, 'live_request_status', v_live_status,
+                       'unrecorded_owed',
+                       case when v_live_status = 'approved' and v_owed > 0
+                            then v_owed else 0 end,
                        'context', p_context));
 
   return jsonb_build_object('refunded', false, 'recorded', v_recorded, 'code', v_code,
@@ -493,11 +510,8 @@ begin
   values (v_order.user_id,
           'المتجر اعتذر عن طلبك',
           'المتجر اعتذر عن تنفيذ الطلب رقم ' || v_short || '.' ||
-            case when v_refunded
-                 then ' رجّعنا فلوسك كاملة.'
-                 when v_order.payment_status = 'paid'
-                 then ' والمبلغ مستحق ليك ومراجعة الاسترداد شغالة عليه.'
-                 else '' end ||
+            case when v_order.payment_status = 'paid'
+                 then ' رجّعنا فلوسك كاملة في محفظتك.' else '' end ||
             case when v_order.coupon_id is not null
                  then ' والكوبون اللي استخدمته رجعلك تاني.' else '' end,
           'order',
@@ -571,6 +585,13 @@ BEGIN
     JOIN public.wallets w ON w.id = t.wallet_id
    WHERE w.user_id = v_req.user_id AND t.type = 'credit'
      AND t.reference_type = 'refund' AND t.reference_id = v_req.order_id;
+  -- 978 review, the cross-door invariant, written down because nothing enforces
+  -- it with a guard: a customer-initiated request needs a DELIVERED order
+  -- (request_refund, 457), and _finalize_order_cancel returns early on a delivered
+  -- order, so a cancel obligation and a customer request can never both exist for
+  -- one order. That invariant - not this check - is what stops the two doors from
+  -- paying the same order twice. The check below catches the case the invariant
+  -- cannot: one order, one obligation, two attempts to pay it.
   IF v_already > 0 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'SETTLE_IN_CASH',
       'already_credited', v_already, 'amount', v_amount,
@@ -790,16 +811,19 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   SELECT count(*) INTO v_count FROM public.activity_logs a
-   WHERE a.action = 'REFUND_OBLIGATION_AUDIT_ONLY';
+   WHERE a.action IN ('REFUND_OBLIGATION_AUDIT_ONLY','REFUND_OBLIGATION_UNRECORDED_SHORTFALL');
   RETURN jsonb_build_object('ok', true, 'code', 'OK', 'count', v_count, 'rows', coalesce((
     SELECT jsonb_agg(to_jsonb(x) ORDER BY x.at DESC) FROM (
       SELECT a.id, a.resource_id AS order_id, a."timestamp" AS at, a.details,
              a.details ->> 'credit_code' AS credit_code,
              a.details ->> 'owed' AS owed,
              a.details ->> 'user_id' AS user_id,
-             a.details ->> 'insert_error' AS insert_error
+             a.details ->> 'insert_error' AS insert_error,
+             a.action,
+             a.details ->> 'live_request_id' AS live_request_id,
+             a.details ->> 'unrecorded_owed' AS unrecorded_owed
         FROM public.activity_logs a
-       WHERE a.action = 'REFUND_OBLIGATION_AUDIT_ONLY'
+       WHERE a.action IN ('REFUND_OBLIGATION_AUDIT_ONLY','REFUND_OBLIGATION_UNRECORDED_SHORTFALL')
        ORDER BY a."timestamp" DESC
        LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
 END $$;
@@ -818,7 +842,7 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'code', 'OK',
     'obligation_audit_count', (
       SELECT count(*) FROM public.activity_logs a
-       WHERE a.action = 'REFUND_OBLIGATION_AUDIT_ONLY'),
+       WHERE a.action IN ('REFUND_OBLIGATION_AUDIT_ONLY','REFUND_OBLIGATION_UNRECORDED_SHORTFALL')),
     'requests', coalesce((
     SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at) FROM (
       SELECT r.id, r.order_id, r.user_id, r.amount, r.reason_code, r.details, r.status,

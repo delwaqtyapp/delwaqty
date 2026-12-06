@@ -35,6 +35,14 @@ Three checks, all of them cheap and all of them about provenance:
                  a migration, and the migration makes the row disappear next run.
 
   money
+    -- esc(x): every free-text value below is written through this. A customer
+    -- types the top-up reference and uploads the proof file, and either can
+    -- contain the field separator (tab) or the row separator (newline). Unescaped,
+    -- a value can add a row to this report or split a real one: a forged section,
+    -- not a formatting problem. The pipe is escaped too, because these rows are
+    -- written into tool/db_parity_baseline.txt, where '|' separates the fields
+    -- that carry owner and reason.
+    --   pg_catalog.translate(coalesce(x,''), chr(9)||chr(10)||chr(13)||'|'||chr(92), '   //')
     select string_agg(kind || chr(9) || subject || chr(9) || detail, chr(10) order by kind, subject) as blob,
            count(*) as n
       from (
@@ -52,11 +60,12 @@ Three checks, all of them cheap and all of them about provenance:
         union all
         select 'topup-pending-unproven',
                r.id::text,
-               'amount=' || r.amount || ' ' || coalesce(r.currency,'')
-                 || ' ' || coalesce(r.payment_method,'')
+               'amount=' || r.amount
+                 || ' ' || pg_catalog.translate(coalesce(r.currency,''), chr(9)||chr(10)||chr(13)||'|'||chr(92), '   //')
+                 || ' ' || pg_catalog.translate(coalesce(r.payment_method,''), chr(9)||chr(10)||chr(13)||'|'||chr(92), '   //')
                  || ' created=' || to_char(r.created_at at time zone 'UTC','YYYY-MM-DD HH24:MI:SS')
-                 || ' proof=' || coalesce(nullif(r.proof_path,''),'-')
-                 || ' reference=' || coalesce(nullif(r.transfer_reference,''),'-')
+                 || ' proof=' || pg_catalog.translate(coalesce(nullif(r.proof_path,''),'-'), chr(9)||chr(10)||chr(13)||'|'||chr(92), '   //')
+                 || ' reference=' || pg_catalog.translate(coalesce(nullif(r.transfer_reference,''),'-'), chr(9)||chr(10)||chr(13)||'|'||chr(92), '   //')
                  || ' reviewed=' || coalesce(r.reviewed_by::text,'-')
           from public.topup_requests r
          where r.status = 'pending'
@@ -120,6 +129,16 @@ def read_inventory(path: str, key: str) -> dict[str, str]:
         blob = raw
     else:
         row = doc[0] if isinstance(doc, list) else doc
+        if not isinstance(row, dict) or "blob" not in row:
+            # An error body, a permission denial or a truncated export has no
+            # blob. Reading it as empty made a failed query look exactly like a
+            # database with no functions - and two failed exports then compared
+            # clean against each other, which is the one answer this must never
+            # guess. Same rule as read_money_blob, for the same reason.
+            raise SystemExit(
+                f"{path}: the {key} document has no 'blob' field, so this is not a query "
+                f"result. An empty inventory and a failed export are different answers "
+                f"and this refuses to report the wrong one.")
         blob = row.get("blob") or ""
     out: dict[str, str] = {}
     for line in blob.split("\n"):
@@ -160,9 +179,19 @@ def read_money(path: str | None) -> list[str]:
         return []
     out: list[str] = []
     for line in read_money_blob(path).split("\n"):
-        parts = line.split("\t")
-        if len(parts) < 3 or not parts[0].strip():
+        if not line.strip():
             continue
+        parts = line.split("\t")
+        if len(parts) != 3:
+            # Three fields per row is the shape the money query writes. More or
+            # fewer means a value carried a delimiter through, so this export was
+            # not produced by the escaping query in the docstring: a tab can shift
+            # a field, and a newline can add a row that no finding produced. Drop
+            # the row and the report quietly loses a finding; refuse instead.
+            raise SystemExit(
+                f"{path}: a MONEY row has {len(parts)} tab-separated fields, not 3. "
+                f"Free text in the export must be escaped at the writer (see the money "
+                f"query in this file's docstring); an unescaped delimiter can forge a row.")
         out.append(f"{parts[0].strip():26s} {parts[1].strip()}  {parts[2].strip()}")
     return out
 
@@ -303,6 +332,20 @@ def preflight_sql(path: str, chain: set[str]) -> int:
     return 0
 
 
+def baseline_text(text: str) -> str:
+    """A finding subject, made safe to sit in one baseline field.
+
+    A baseline line is `<check> <subject> | owner=... | reason=...`, so a pipe in
+    a subject splits the line into fields that carry owner and reason - a value
+    that can add `| owner=agent-x | reason=reconciled` can make a finding look
+    acknowledged. Newlines would add lines. The subject is escaped once, on the
+    way in, and the same function is applied to live subjects before they are
+    matched, so an escaped entry and its finding are still the same string.
+    """
+    return (text.replace("\\", "\\\\").replace("\t", "\\t")
+            .replace("\n", "\\n").replace("\r", "\\r").replace("|", "\\p"))
+
+
 def load_baseline() -> dict[tuple[str, str], tuple[str, str]]:
     """Return {(check, subject): (owner, reason)}.
 
@@ -351,7 +394,7 @@ def write_baseline(rows: list[tuple[str, str]]) -> None:
         "",
     ]
     for check, subject in rows:
-        lines.append(f"{check} {subject} | owner=nobody | reason=")
+        lines.append(f"{check} {baseline_text(subject)} | owner=nobody | reason=")
     BASELINE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

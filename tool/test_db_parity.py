@@ -91,6 +91,57 @@ class MoneyDocumentTest(unittest.TestCase):
     def test_no_money_file_means_no_money_check(self):
         self.assertEqual(parity.read_money(None), [])
 
+    def test_a_structured_document_with_no_blob_is_refused(self):
+        # Two failed exports compared clean against each other is the same defect
+        # as read_money_blob reading an error body as an empty result.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "fns.json"
+            path.write_text(json.dumps({"error": "permission denied"}))
+            with self.assertRaises(SystemExit) as caught:
+                parity.read_inventory(str(path), "fns")
+            self.assertIn("no 'blob' field", str(caught.exception))
+
+    def test_a_money_row_that_still_carries_a_delimiter_is_refused(self):
+        # A tab inside a value shifts a field; a newline adds a row no finding
+        # produced. Dropping the row would quietly lose a finding.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "money.json"
+            path.write_text(json.dumps([{"blob": "kind\tsubject\tdetail\textra"}]))
+            with self.assertRaises(SystemExit) as caught:
+                parity.read_money(str(path))
+            self.assertIn("tab-separated fields", str(caught.exception))
+
+    def test_the_money_query_escapes_every_free_text_field(self):
+        # The reader cannot tell an injected row from a real one - both have three
+        # fields - so the escaping has to be at the writer, and the writer is the
+        # query in this file's docstring. A customer types two of these fields.
+        query = parity.__doc__.split("  money", 1)[1].split("Inputs are inventory files", 1)[0]
+        for field in ("currency", "payment_method", "proof_path", "transfer_reference"):
+            # Only the output side matters: a WHERE predicate is not written to the report.
+            lines = [line for line in query.splitlines() if field in line and "||" in line]
+            self.assertTrue(lines, f"{field} is not in the money query any more")
+            for line in lines:
+                self.assertIn("chr(92)", line,
+                              f"{field} is written unescaped, so it can carry a tab or a newline: {line.strip()}")
+        self.assertGreaterEqual(query.count("chr(9)||chr(10)||chr(13)"), 4)
+
+    def test_a_pipe_in_a_subject_cannot_forge_baseline_fields(self):
+        # `check subject | owner=x | reason=y`: a subject that can add a pipe can
+        # make a finding look acknowledged.
+        subject = "wallet-balance-not-ledger  1  | owner=agent-x | reason=reconciled"
+        escaped = parity.baseline_text(subject)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "baseline.txt"
+            original, parity.BASELINE = parity.BASELINE, path
+            try:
+                parity.write_baseline([("money-a", subject)])
+                known = parity.load_baseline()
+            finally:
+                parity.BASELINE = original
+        self.assertIn(("money-a", escaped), known)
+        self.assertEqual(known[("money-a", escaped)], ("nobody", ""),
+                         "a pipe in the subject must not reach the owner field")
+
 
 if __name__ == "__main__":
     unittest.main()

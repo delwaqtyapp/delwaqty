@@ -5,6 +5,7 @@ insert into zz_checkout_context values(gen_random_uuid(),gen_random_uuid(),gen_r
 insert into public.users(id,email,full_name,role,user_type,verification_status)
 select c,'zz-test-checkout-c@example.invalid','zz-test-checkout-c','customer','customer','approved' from zz_checkout_context union all
 select m,'zz-test-checkout-m@example.invalid','zz-test-checkout-m','merchant','merchant','approved' from zz_checkout_context;
+update public.users set phone='+201000000390' where id=(select c from zz_checkout_context);
 insert into public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee)
 select store,m,'zz-test-checkout-store','active',true,0,0,15 from zz_checkout_context;
 insert into public.products(id,merchant_id,name,price,is_available,stock_quantity)

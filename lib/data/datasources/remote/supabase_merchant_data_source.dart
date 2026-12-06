@@ -5,6 +5,7 @@ import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/data/datasources/remote/postgrest_escape.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/nearby_merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/search_filter.dart';
 
 final supabaseMerchantDataSourceProvider = Provider<SupabaseMerchantDataSource>(
@@ -90,6 +91,34 @@ class SupabaseMerchantDataSource {
           .toList();
     } catch (e, stack) {
       _logger.e('Failed to get merchants', e, stack);
+      rethrow;
+    }
+  }
+
+  /// Shops near a position (789). The server does the placing - open shops
+  /// first, then nearest - and returns the distance it computed, so the client
+  /// neither recomputes it nor re-sorts. Granted to anon: a guest needs no
+  /// session, and no auth-only provider may sit on this path.
+  Future<List<NearbyMerchant>> getNearbyMerchants({
+    required double latitude,
+    required double longitude,
+    int limit = 20,
+  }) async {
+    try {
+      final data = await _client.rpc<dynamic>(
+        'nearby_merchants',
+        params: {
+          'p_latitude': latitude,
+          'p_longitude': longitude,
+          'p_limit': limit,
+        },
+      );
+      return [
+        for (final row in (data as List<dynamic>? ?? const []))
+          NearbyMerchant.fromJson(Map<String, dynamic>.from(row as Map)),
+      ];
+    } catch (e, stack) {
+      _logger.e('Failed to get nearby merchants', e, stack);
       rethrow;
     }
   }

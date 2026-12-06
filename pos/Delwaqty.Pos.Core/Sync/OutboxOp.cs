@@ -127,10 +127,15 @@ namespace Delwaqty.Pos.Core.Sync
         /// executes it as cashier_daily_close when online; it is never sent to
         /// sync_push (that function has no daily-close op).
         /// </summary>
-        public static OutboxOp DailyClose(string shiftId, decimal closingCash)
+        public static OutboxOp DailyClose(string shiftId, decimal closingCash, decimal? openingFloat = null)
         {
-            return new OutboxOp("rpc:daily_close", Json(new Dictionary<string, object>
-            { ["shift_id"] = shiftId, ["closing_cash"] = closingCash }));
+            var d = new Dictionary<string, object>
+            { ["shift_id"] = shiftId, ["closing_cash"] = closingCash };
+            // The drawer's starting cash as the till holds it at close. It is the
+            // only path that reaches the server for a correction made after the
+            // opening had already synced.
+            if (openingFloat.HasValue) d["opening_float"] = openingFloat.Value;
+            return new OutboxOp("rpc:daily_close", Json(d));
         }
 
         public static OutboxOp DebtPayment(string customerId, decimal amount, string note)

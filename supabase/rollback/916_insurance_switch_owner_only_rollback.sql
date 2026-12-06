@@ -1,4 +1,4 @@
--- Rollback for 914: put the two switches back to the bare FORBIDDEN, take
+-- Rollback for 916: put the two switches back to the bare FORBIDDEN, take
 -- PLATFORM_FEATURE_TOGGLE out of the permission vocabulary, stop recording the
 -- previous state, and drop the column.
 --
@@ -7,12 +7,12 @@
 -- the block that checks it, because a runner without ON_ERROR_STOP continues after a
 -- raise and would otherwise drop a column something still writes to.
 --
--- Nothing here touches the switch state: rolling back 914 does not turn insurance on
+-- Nothing here touches the switch state: rolling back 916 does not turn insurance on
 -- or off, and the log rows written while it was applied keep their prev_enabled
 -- until the column goes.
 
 -- 1. the refusal goes back to the bare FORBIDDEN
-DO $r914_names$
+DO $r916_names$
 DECLARE
   v_new constant text := $q$IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RAISE EXCEPTION 'PLATFORM_FEATURE_OWNER_ONLY' USING ERRCODE = '42501';
@@ -34,20 +34,20 @@ BEGIN
     END IF;
     n := (length(v_def) - length(replace(v_def, v_new, ''))) / length(v_new);
     IF n <> 1 THEN
-      RAISE EXCEPTION 'r914: the named refusal appears % times in % (expected 1)', n, r.sig;
+      RAISE EXCEPTION 'r916: the named refusal appears % times in % (expected 1)', n, r.sig;
     END IF;
     EXECUTE replace(v_def, v_new, v_old);
     v_def := pg_get_functiondef(r.sig::regprocedure);
     IF position('PLATFORM_FEATURE_OWNER_ONLY' in v_def) > 0
        OR position('RAISE EXCEPTION ''FORBIDDEN''' in v_def) = 0 THEN
-      RAISE EXCEPTION 'r914 postcheck: % did not go back to the bare FORBIDDEN', r.sig;
+      RAISE EXCEPTION 'r916 postcheck: % did not go back to the bare FORBIDDEN', r.sig;
     END IF;
   END LOOP;
 END
-$r914_names$;
+$r916_names$;
 
 -- 2. the code leaves the vocabulary
-DO $r914_code$
+DO $r916_code$
 DECLARE
   v_repl constant text := $q$    'ADMIN_SUPERVISOR_ASSIGN', 'ADMIN_SUSPEND',$q$;
   v_anchor constant text := $q$    'ADMIN_SUPERVISOR_ASSIGN', 'ADMIN_SUSPEND',
@@ -57,27 +57,27 @@ DECLARE
 BEGIN
   v_def := pg_get_functiondef('public._valid_permission(text)'::regprocedure);
   IF position('PLATFORM_FEATURE_TOGGLE' in v_def) = 0 THEN
-    RAISE EXCEPTION 'r914: _valid_permission does not carry PLATFORM_FEATURE_TOGGLE, nothing to undo';
+    RAISE EXCEPTION 'r916: _valid_permission does not carry PLATFORM_FEATURE_TOGGLE, nothing to undo';
   END IF;
   n := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
   IF n <> 1 THEN
-    RAISE EXCEPTION 'r914: the inserted code appears % times in _valid_permission (expected 1)', n;
+    RAISE EXCEPTION 'r916: the inserted code appears % times in _valid_permission (expected 1)', n;
   END IF;
   EXECUTE replace(v_def, v_anchor, v_repl);
   IF public._valid_permission('PLATFORM_FEATURE_TOGGLE') THEN
-    RAISE EXCEPTION 'r914 postcheck: PLATFORM_FEATURE_TOGGLE is still a valid permission';
+    RAISE EXCEPTION 'r916 postcheck: PLATFORM_FEATURE_TOGGLE is still a valid permission';
   END IF;
 END
-$r914_code$;
+$r916_code$;
 
 -- 3. the audit trigger stops recording the previous state
-DO $r914_trigger$
+DO $r916_trigger$
 DECLARE
   v_def text;
 BEGIN
   v_def := pg_get_functiondef('public._trg_platform_feature_audit()'::regprocedure);
   IF position('prev_enabled' in v_def) = 0 THEN
-    RAISE EXCEPTION 'r914: the audit trigger does not record the previous state, nothing to undo';
+    RAISE EXCEPTION 'r916: the audit trigger does not record the previous state, nothing to undo';
   END IF;
   EXECUTE $ddl$CREATE OR REPLACE FUNCTION public._trg_platform_feature_audit()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
@@ -97,13 +97,13 @@ END;
 $function$;$ddl$;
   v_def := pg_get_functiondef('public._trg_platform_feature_audit()'::regprocedure);
   IF position('prev_enabled' in v_def) > 0 THEN
-    RAISE EXCEPTION 'r914 postcheck: the audit trigger still records the previous state';
+    RAISE EXCEPTION 'r916 postcheck: the audit trigger still records the previous state';
   END IF;
 END
-$r914_trigger$;
+$r916_trigger$;
 
 -- 4. the column goes last, and only when nothing writes to it any more
-DO $r914_column$
+DO $r916_column$
 DECLARE
   v_left text;
 BEGIN
@@ -115,7 +115,7 @@ BEGIN
      AND p.prokind = 'f'
      AND pg_get_functiondef(p.oid) ~ 'prev_enabled';
   IF v_left IS NOT NULL THEN
-    RAISE EXCEPTION 'r914 refused: these functions still name prev_enabled, so the column was not dropped: %', v_left;
+    RAISE EXCEPTION 'r916 refused: these functions still name prev_enabled, so the column was not dropped: %', v_left;
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'platform_feature_log'
@@ -125,7 +125,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'platform_feature_log'
                 AND column_name = 'prev_enabled') THEN
-    RAISE EXCEPTION 'r914 postcheck: platform_feature_log still has prev_enabled';
+    RAISE EXCEPTION 'r916 postcheck: platform_feature_log still has prev_enabled';
   END IF;
 END
-$r914_column$;
+$r916_column$;

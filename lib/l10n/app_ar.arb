@@ -4308,6 +4308,7 @@
   "rolesMatrixYouHoldYes": "نعم",
   "rolesMatrixYouHoldNo": "لا",
   "permissionReachMemberChanged": "تغيّر العضو أثناء فتح النافذة، فلم يتغيّر شيء. افتحها مرة أخرى للعضو الذي تقصده.",
+  "permissionReachChanged": "تغيّر منح هذا المشرف أثناء التأكيد، فلم يُحذف شيء. راجع القائمة وأكّد من جديد.",
   "rolesMatrixYes": "نعم",
   "rolesMatrixIfGranted": "عند المنح فقط",
   "rolesMatrixOwnerOnly": "المالك فقط",

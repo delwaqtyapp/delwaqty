@@ -4548,6 +4548,8 @@
   "rolesMatrixYouHoldYes": "Yes",
   "rolesMatrixYouHoldNo": "No",
   "permissionReachMemberChanged": "The member changed while this was open, so nothing was changed. Open it again for the member you meant.",
+  "permissionReachChanged": "These grants changed while you were confirming, so nothing was removed. Check the list and confirm again.",
+  "@permissionReachChanged": {"description": "Shown when the grant rows moved between the confirmation being built and the revoke being committed; the write is refused rather than deleting rows the owner never saw."},
   "@permissionReachMemberChanged": {"description": "Shown when the member drawer moved to another admin while a grant or revoke dialog was open; the write is abandoned rather than landing on the wrong member."},
   "@rolesMatrixColGrant": {"description": "Admin web roles and permissions page / extra roles card."},
   "rolesMatrixYes": "Yes",

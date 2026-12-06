@@ -22362,6 +22362,12 @@ abstract class AppLocalizations {
   /// **'The member changed while this was open, so nothing was changed. Open it again for the member you meant.'**
   String get permissionReachMemberChanged;
 
+  /// Shown when the grant rows moved between the confirmation being built and the revoke being committed; the write is refused rather than deleting rows the owner never saw.
+  ///
+  /// In en, this message translates to:
+  /// **'These grants changed while you were confirming, so nothing was removed. Check the list and confirm again.'**
+  String get permissionReachChanged;
+
   /// Admin web roles and permissions page / extra roles card.
   ///
   /// In en, this message translates to:

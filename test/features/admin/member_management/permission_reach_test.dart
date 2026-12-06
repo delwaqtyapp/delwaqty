@@ -125,4 +125,44 @@ void main() {
       expect(deleted, isEmpty);
     });
   });
+
+  group('reachSetChanged', () {
+    const everywhere = PermissionReach(permission: 'ORDER_VIEW');
+    const village = PermissionReach(permission: 'ORDER_VIEW', regionId: 'r1');
+    const city = PermissionReach(permission: 'ORDER_VIEW', regionId: 'r2');
+
+    test('is false when nothing moved', () {
+      expect(
+        reachSetChanged(
+          snapshot: [everywhere, village],
+          fresh: [village, everywhere],
+        ),
+        isFalse,
+      );
+    });
+
+    test('is true when a grant was added after the confirmation', () {
+      // The case the review found: an all-Egypt revoke confirmed against one
+      // row must not delete a second row that appeared afterwards.
+      expect(
+        reachSetChanged(snapshot: [everywhere], fresh: [everywhere, city]),
+        isTrue,
+      );
+    });
+
+    test('is true when a grant was removed after the confirmation', () {
+      expect(
+        reachSetChanged(snapshot: [everywhere, village], fresh: [everywhere]),
+        isTrue,
+      );
+    });
+
+    test('is true when the same code moved to another region', () {
+      expect(reachSetChanged(snapshot: [village], fresh: [city]), isTrue);
+    });
+
+    test('is false when both sides are empty', () {
+      expect(reachSetChanged(snapshot: const [], fresh: const []), isFalse);
+    });
+  });
 }

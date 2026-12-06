@@ -125,8 +125,9 @@ class _PermissionReachSectionState
 
   Future<void> _removeReach(
     PermissionReach target,
-    List<PermissionReach> codeRows,
-  ) async {
+    List<PermissionReach> codeRows, {
+    bool retried = false,
+  }) async {
     // Same capture as _addReach: the confirmation below is built from this
     // member's rows and must not be committed against another one.
     final memberId = widget.memberId;
@@ -157,6 +158,25 @@ class _PermissionReachSectionState
     );
     if (!ok || !mounted) return;
     if (!_stillOn(memberId)) return;
+    // The confirmation is a snapshot of intent, not a lock. Re-read the rows the
+    // server holds for this code and refuse if they moved while the dialog was
+    // open: an all-Egypt revoke deletes every row of the code (610 L9), so
+    // committing against a stale list would remove a grant the owner never saw
+    // listed. A refusal re-opens the confirmation against what is actually
+    // there, once, so the owner sees the new list before deciding.
+    final fresh = await _freshRowsFor(memberId, target.permission);
+    if (fresh == null || !mounted) return;
+    if (reachSetChanged(
+      snapshot: codeRows.where((r) => r.permission == target.permission),
+      fresh: fresh,
+    )) {
+      ref.invalidate(memberPermissionReachesProvider(memberId));
+      context.showAppSnackBar(l10n.permissionReachChanged, isError: true);
+      if (!retried && fresh.isNotEmpty) {
+        await _removeReach(target, fresh, retried: true);
+      }
+      return;
+    }
     await _write(
       () => ref
           .read(supabaseClientProvider)
@@ -171,6 +191,33 @@ class _PermissionReachSectionState
       permission: target.permission,
       memberId: memberId,
     );
+  }
+
+  /// The grant rows the server holds right now for one code on one admin.
+  /// Read from the table, not from the provider cache: the point is to find out
+  /// whether the cached list the confirmation was built from is still true.
+  /// Returns null when the read itself fails, which refuses the write rather
+  /// than proceeding blind.
+  Future<List<PermissionReach>?> _freshRowsFor(
+    String memberId,
+    String permission,
+  ) async {
+    try {
+      final rows = await ref
+          .read(supabaseClientProvider)
+          .from('admin_permission_grants')
+          .select('permission, region_id')
+          .eq('admin_id', memberId)
+          .eq('permission', permission);
+      return parseGrantRows(rows as List);
+    } catch (e) {
+      if (!mounted) return null;
+      context.showAppSnackBar(
+        adminActionErrorMessage(AppLocalizations.of(context), e),
+        isError: true,
+      );
+      return null;
+    }
   }
 
   /// The name the same screen already shows on the chip, so the confirmation

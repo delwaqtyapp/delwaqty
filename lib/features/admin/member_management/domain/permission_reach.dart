@@ -110,3 +110,20 @@ bool revokeRemovesMoreThanTarget({
   final rows = codeRows.toList();
   return revokedBy(codeRows: rows, target: target).length > 1;
 }
+
+/// True when the rows a confirmation was built from are no longer the rows the
+/// server holds for that code.
+///
+/// A confirmation is a snapshot of intent, not a lock. The grants can move
+/// while the dialog is open - another admin, another tab, or the picker above
+/// the card - and an all-Egypt revoke deletes every row of the code (610 L9).
+/// Committing against a stale snapshot would delete a grant the owner never saw
+/// listed, so the write path re-reads the rows and refuses when they differ.
+bool reachSetChanged({
+  required Iterable<PermissionReach> snapshot,
+  required Iterable<PermissionReach> fresh,
+}) {
+  final before = snapshot.toSet();
+  final now = fresh.toSet();
+  return before.length != now.length || !before.containsAll(now);
+}

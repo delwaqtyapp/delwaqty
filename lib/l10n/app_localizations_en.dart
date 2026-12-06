@@ -12071,6 +12071,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The member changed while this was open, so nothing was changed. Open it again for the member you meant.';
 
   @override
+  String get permissionReachChanged =>
+      'These grants changed while you were confirming, so nothing was removed. Check the list and confirm again.';
+
+  @override
   String get rolesMatrixYes => 'Yes';
 
   @override

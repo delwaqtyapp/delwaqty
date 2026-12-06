@@ -11944,6 +11944,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'تغيّر العضو أثناء فتح النافذة، فلم يتغيّر شيء. افتحها مرة أخرى للعضو الذي تقصده.';
 
   @override
+  String get permissionReachChanged =>
+      'تغيّر منح هذا المشرف أثناء التأكيد، فلم يُحذف شيء. راجع القائمة وأكّد من جديد.';
+
+  @override
   String get rolesMatrixYes => 'نعم';
 
   @override

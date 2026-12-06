@@ -59,7 +59,15 @@ class AdminRoleMatrixPage extends ConsumerWidget {
     final theme = Theme.of(context);
     final async = ref.watch(permissionMatrixProvider);
     final held = ref.watch(viewerEffectivePermissionsProvider);
-    final padding = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 32.0;
+    final size = MediaQuery.sizeOf(context);
+    final padding = size.width < 600 ? 16.0 : 32.0;
+    // Below a phone's width, or at a large text scale, a four-column table has
+    // no room left for words: at 320dp and 2x text the narrow columns broke
+    // "Permission" and "Who can grant it" into one and two letters per line and
+    // every row grew to ten lines. The same facts stacked read fine there, so
+    // the table is for wide screens and the stack is for this one.
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final stacked = size.width < 360 || textScale > 1.3;
 
     Widget cell(String text, {bool strong = false}) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -103,7 +111,10 @@ class AdminRoleMatrixPage extends ConsumerWidget {
             children: [
               Text(l10n.rolesMatrixTitle, style: theme.textTheme.headlineSmall),
               const SizedBox(height: 8),
-              Text(l10n.rolesMatrixIntro),
+              // At the stacked size the explanation is a screenful of text that
+              // pushes the permissions off the first screen, so it goes after
+              // them: whoever opened this page came for the list.
+              if (!stacked) Text(l10n.rolesMatrixIntro),
               for (final entry in kAdminPermissionGroups.entries) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
@@ -112,65 +123,159 @@ class AdminRoleMatrixPage extends ConsumerWidget {
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
-                Table(
-                  // The owner holds every code, so an Owner column was a
-                  // column of "yes" that cost a fifth of the width the other
-                  // columns need; the intro sentence still says it.
-                  columnWidths: heldSet == null
-                      ? const {
-                          0: FlexColumnWidth(3),
-                          1: FlexColumnWidth(1.4),
-                          2: FlexColumnWidth(1.8),
-                        }
-                      : const {
-                          0: FlexColumnWidth(3),
-                          1: FlexColumnWidth(1.4),
-                          2: FlexColumnWidth(1),
-                          3: FlexColumnWidth(1.8),
-                        },
-                  border: TableBorder.all(color: theme.dividerColor),
-                  children: [
-                    TableRow(
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                      ),
-                      children: [
-                        cell(l10n.rolesMatrixColPermission, strong: true),
-                        cell(l10n.rolesMatrixColAdmin, strong: true),
-                        if (heldSet != null)
-                          cell(l10n.rolesMatrixColYouHold, strong: true),
-                        cell(l10n.rolesMatrixColGrant, strong: true),
-                      ],
-                    ),
-                    for (final row in rows)
-                      if (entry.value.contains(row.permission))
-                        TableRow(
-                          children: [
-                            cell(adminPermissionLabel(l10n, row.permission)),
-                            cell(
-                              row.defaultForViewerLevel
-                                  ? l10n.rolesMatrixYes
-                                  : l10n.rolesMatrixIfGranted,
-                            ),
-                            if (heldSet != null)
-                              cell(
-                                row.heldByViewer
-                                    ? l10n.rolesMatrixYouHoldYes
-                                    : l10n.rolesMatrixYouHoldNo,
-                              ),
-                            cell(
-                              row.ownerOnly
-                                  ? l10n.rolesMatrixOwnerOnly
-                                  : l10n.rolesMatrixOwnerOrSupervisor,
-                            ),
-                          ],
+                if (stacked)
+                  Column(
+                    children: [
+                      for (final row in rows)
+                        if (entry.value.contains(row.permission))
+                          _StackedPermission(
+                            row: row,
+                            heldSet: heldSet,
+                            l10n: l10n,
+                            theme: theme,
+                          ),
+                    ],
+                  )
+                else
+                  Table(
+                    // The owner holds every code, so an Owner column was a
+                    // column of "yes" that cost a fifth of the width the other
+                    // columns need; the intro sentence still says it.
+                    columnWidths: heldSet == null
+                        ? const {
+                            0: FlexColumnWidth(3),
+                            1: FlexColumnWidth(1.4),
+                            2: FlexColumnWidth(1.8),
+                          }
+                        : const {
+                            0: FlexColumnWidth(3),
+                            1: FlexColumnWidth(1.4),
+                            2: FlexColumnWidth(1),
+                            3: FlexColumnWidth(1.8),
+                          },
+                    border: TableBorder.all(color: theme.dividerColor),
+                    children: [
+                      TableRow(
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHighest,
                         ),
-                  ],
-                ),
+                        children: [
+                          cell(l10n.rolesMatrixColPermission, strong: true),
+                          cell(l10n.rolesMatrixColAdmin, strong: true),
+                          if (heldSet != null)
+                            cell(l10n.rolesMatrixColYouHold, strong: true),
+                          cell(l10n.rolesMatrixColGrant, strong: true),
+                        ],
+                      ),
+                      for (final row in rows)
+                        if (entry.value.contains(row.permission))
+                          TableRow(
+                            children: [
+                              cell(adminPermissionLabel(l10n, row.permission)),
+                              cell(
+                                row.defaultForViewerLevel
+                                    ? l10n.rolesMatrixYes
+                                    : l10n.rolesMatrixIfGranted,
+                              ),
+                              if (heldSet != null)
+                                cell(
+                                  row.heldByViewer
+                                      ? l10n.rolesMatrixYouHoldYes
+                                      : l10n.rolesMatrixYouHoldNo,
+                                ),
+                              cell(
+                                row.ownerOnly
+                                    ? l10n.rolesMatrixOwnerOnly
+                                    : l10n.rolesMatrixOwnerOrSupervisor,
+                              ),
+                            ],
+                          ),
+                    ],
+                  ),
+              ],
+              if (stacked) ...[
+                const SizedBox(height: 24),
+                Text(l10n.rolesMatrixIntro),
               ],
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// One permission as a block: the name, then each fact with the table's own
+/// column heading as its label. Used where a four-column table has no room for
+/// words, which is a narrow phone or a large text scale.
+class _StackedPermission extends StatelessWidget {
+  const _StackedPermission({
+    required this.row,
+    required this.heldSet,
+    required this.l10n,
+    required this.theme,
+  });
+
+  final PermissionMatrixRow row;
+  final Set<String>? heldSet;
+  final AppLocalizations l10n;
+  final ThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget fact(String label, String value) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(value, style: theme.textTheme.bodyMedium),
+        ],
+      ),
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.dividerColor),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            adminPermissionLabel(l10n, row.permission),
+            style: theme.textTheme.bodyLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          fact(
+            l10n.rolesMatrixColAdmin,
+            row.defaultForViewerLevel
+                ? l10n.rolesMatrixYes
+                : l10n.rolesMatrixIfGranted,
+          ),
+          if (heldSet != null)
+            fact(
+              l10n.rolesMatrixColYouHold,
+              row.heldByViewer
+                  ? l10n.rolesMatrixYouHoldYes
+                  : l10n.rolesMatrixYouHoldNo,
+            ),
+          fact(
+            l10n.rolesMatrixColGrant,
+            row.ownerOnly
+                ? l10n.rolesMatrixOwnerOnly
+                : l10n.rolesMatrixOwnerOrSupervisor,
+          ),
+        ],
       ),
     );
   }

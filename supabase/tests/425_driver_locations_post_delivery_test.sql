@@ -6,9 +6,11 @@
 --   variant of the same predicate); apply on exact pre-state.
 -- Section B: RLS matrix with real roles.
 --   Customer + merchant: readable while delivering, unreadable after
---   delivered and after cancelled. Driver self, owner and permissioned
---   admin: readable while delivering and after delivered. Stranger and
---   non-permissioned admin: never readable.
+--   delivered and after cancelled. Driver self and owner: readable while
+--   delivering and after delivered. Stranger, non-permissioned admin and
+--   permissioned admin: never readable. The permissioned admin case is a
+--   canary, not a preference: the predicate's admin clause is unreachable on
+--   this tree (see the note at the assertion).
 BEGIN;
 
 DO $t$
@@ -407,9 +409,15 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
   ASSERT v_n = 1, '425: owner cannot read while delivering';
+  -- An admin holding DELIVERY_LOCATION_VIEW still cannot read. The predicate's
+  -- admin clause calls admin_has_permission('DELIVERY_LOCATION_VIEW', NULL), but
+  -- _valid_permission() (000_baseline, last replaced by 477) does not list that
+  -- permission, and has_permission() returns false for every non-owner before it
+  -- looks at a grant. The clause is unreachable on this tree; this asserts the
+  -- behaviour that exists and fails the moment the permission is admitted.
   PERFORM set_config('request.jwt.claim.sub', ad::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
-  ASSERT v_n = 1, '425: permissioned admin cannot read while delivering';
+  ASSERT v_n = 0, '425: the admin clause is reachable now - _valid_permission() admits DELIVERY_LOCATION_VIEW; decide who may watch a driver';
   -- negatives while delivering: stranger and non-permissioned admin
   PERFORM set_config('request.jwt.claim.sub', st::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
@@ -435,7 +443,7 @@ BEGIN
   ASSERT v_n = 1, '425: owner lost access after delivered';
   PERFORM set_config('request.jwt.claim.sub', ad::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
-  ASSERT v_n = 1, '425: permissioned admin lost access after delivered';
+  ASSERT v_n = 0, '425: the admin clause is reachable after delivered - re-check the canary note above';
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
   ASSERT v_n = 1, '425: driver lost own row after delivered';

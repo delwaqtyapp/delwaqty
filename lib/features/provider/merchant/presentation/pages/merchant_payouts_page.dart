@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
-import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
-import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
-import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/merchant_region_prompt.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 String payoutErrorText(AppLocalizations l10n, Object e) =>
@@ -140,7 +137,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
     } catch (e) {
       if (mounted) {
         if (payoutErrorKey(e) == 'REGION_UNRESOLVED') {
-          await _setLocationFirst(l10n);
+          await _setLocationFirst();
         } else {
           context.showAppSnackBar(payoutErrorText(l10n, e), isError: true);
         }
@@ -151,40 +148,9 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
   }
 
   /// 961: the server refuses a payout request while the merchant has no
-  /// region. Send them into the existing region picker instead of a generic
-  /// error, then ask them to request again.
-  Future<void> _setLocationFirst(AppLocalizations l10n) async {
-    final go = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        content: Text(l10n.payoutRegionNeeded),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.payoutSetLocation),
-          ),
-        ],
-      ),
-    );
-    if (go != true || !mounted) return;
-    final picked = await RegionPickerSheet.show(context);
-    if (picked == null || !mounted) return;
-    try {
-      await ProviderScope.containerOf(context).read(selectRegionProvider)(
-        region: picked,
-        source: RegionPreferenceSource.manual,
-      );
-      if (mounted) context.showAppSnackBar(l10n.payoutRegionSaved);
-    } catch (e) {
-      if (mounted) {
-        context.showAppSnackBar(payoutErrorText(l10n, e), isError: true);
-      }
-    }
-  }
+  /// region. Send them into the shared set-location prompt (dialog, then the
+  /// existing region picker) instead of a generic error.
+  Future<void> _setLocationFirst() => askMerchantToSetRegion(context);
 
   @override
   Widget build(BuildContext context) {

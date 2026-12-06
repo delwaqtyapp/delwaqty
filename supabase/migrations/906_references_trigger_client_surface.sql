@@ -46,19 +46,90 @@
 --
 -- Nothing in the app reads or writes these two privileges: REFERENCES is only
 -- needed to create a foreign key and TRIGGER only to create a trigger, and
--- neither client role creates relations. The pins in cashier_policy_pins hash
--- REFERENCES and TRIGGER as part of the policy set (471), so every pin whose
--- relation moved is re-taken here, in the same migration.
+-- neither client role creates relations.
+--
+-- The pins in cashier_policy_pins hash REFERENCES and TRIGGER as part of the
+-- policy set (471), so the revoke drifts them. This file records what it is
+-- about to change before it changes it - the (relation, grantee) pairs it
+-- revokes, the pin rows it will move, and the default ACL rows it will drop -
+-- and writes only the pins its own revoke moved. A pin that moved for any other
+-- reason is refused rather than absorbed: writing it would make someone else's
+-- change the new baseline and cashier_policy_pin_drift() would stop reporting
+-- it. The recorded rows are what the rollback restores, exactly.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
--- ─── precheck: the pins must be clean before we move them ──────────────────
+-- ─── precheck: nothing has drifted, so any pin that moves below is ours ────
 DO $pre$
+DECLARE
+  v_drift text;
 BEGIN
-  ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
-    '906: a cashier policy pin already drifted before this migration; re-pin is a separate reviewed act';
+  SELECT string_agg(table_name, ', ' ORDER BY table_name) INTO v_drift
+    FROM public.cashier_policy_pin_drift();
+  ASSERT v_drift IS NULL,
+    '906: a cashier policy pin had already drifted before this migration (' || v_drift
+    || '); re-pinning it here would make someone else''s change the new baseline';
 END
 $pre$;
+
+-- ─── 0. record exactly what this migration is about to change ──────────────
+-- Three small tables, readable by nobody but the applier. They are what makes
+-- the rollback an exact restore instead of a re-grant of everything that looks
+-- plausible, and what lets the re-pin below prove that every pin it writes is
+-- one its own revoke moved.
+DROP TABLE IF EXISTS public._906_revoked;
+DROP TABLE IF EXISTS public._906_pin_before;
+DROP TABLE IF EXISTS public._906_default_before;
+
+CREATE TABLE public._906_revoked (
+  schema_name text NOT NULL,
+  relname     text NOT NULL,
+  grantee     text NOT NULL,
+  PRIMARY KEY (schema_name, relname, grantee)
+);
+
+CREATE TABLE public._906_pin_before (
+  table_name text PRIMARY KEY,
+  pin        text NOT NULL,
+  pinned_at  timestamptz
+);
+
+CREATE TABLE public._906_default_before (
+  grantee    text PRIMARY KEY,
+  privileges text[] NOT NULL
+);
+
+INSERT INTO public._906_revoked (schema_name, relname, grantee)
+SELECT n.nspname, c.relname, g.rolname
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN LATERAL aclexplode(c.relacl) p
+  JOIN pg_roles g ON g.oid = p.grantee
+ WHERE n.nspname IN ('public', 'supabase_functions')
+   AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
+   AND pg_has_role(c.relowner, 'MEMBER')
+   AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
+   AND g.rolname IN ('anon', 'authenticated')
+ GROUP BY 1, 2, 3;
+
+INSERT INTO public._906_pin_before (table_name, pin, pinned_at)
+SELECT table_name, pin, pinned_at FROM public.cashier_policy_pins;
+
+INSERT INTO public._906_default_before (grantee, privileges)
+SELECT g.rolname, array_agg(DISTINCT p.privilege_type ORDER BY p.privilege_type)
+  FROM pg_default_acl d
+  LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+  CROSS JOIN LATERAL aclexplode(d.defaclacl) p
+  JOIN pg_roles g ON g.oid = p.grantee
+ WHERE pg_get_userbyid(d.defaclrole) = current_user
+   AND n.nspname = 'public'
+   AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
+   AND g.rolname IN ('anon', 'authenticated')
+ GROUP BY 1;
+
+REVOKE ALL ON public._906_revoked FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON public._906_pin_before FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON public._906_default_before FROM PUBLIC, anon, authenticated, service_role;
 
 -- ─── 1. the relations a migration can reach ────────────────────────────────
 -- public (owned by the applier) and supabase_functions (owned by
@@ -93,7 +164,7 @@ BEGIN
 END
 $revoke$;
 
--- ─── 2. the default privileges that hand them out again ────────────────────
+-- ─── 2. the default privilege that hands them out again ────────────────────
 -- Only the applier's own default ACL is reachable. supabase_admin's is not, and
 -- is asserted as residue below.
 DO $defaults$
@@ -129,32 +200,46 @@ BEGIN
 END
 $defaults$;
 
--- ─── 3. re-take every pin that moved, and name it ──────────────────────────
+-- ─── 3. re-take only the pins this migration moved, and prove it ───────────
 DO $pin$
 DECLARE
   r       record;
   v_live  text;
   v_moved text[] := '{}';
+  v_other text[] := '{}';
 BEGIN
   FOR r IN SELECT table_name, pin FROM public.cashier_policy_pins ORDER BY table_name LOOP
     v_live := public._cashier_policy_set_md5(r.table_name);
     IF v_live IS DISTINCT FROM r.pin THEN
-      UPDATE public.cashier_policy_pins SET pin = v_live, pinned_at = now()
-       WHERE table_name = r.table_name;
-      v_moved := v_moved || r.table_name;
+      IF NOT EXISTS (SELECT 1 FROM public._906_revoked
+                      WHERE schema_name = 'public' AND relname = r.table_name) THEN
+        v_other := v_other || r.table_name;
+      ELSE
+        UPDATE public.cashier_policy_pins SET pin = v_live, pinned_at = now()
+         WHERE table_name = r.table_name;
+        v_moved := v_moved || r.table_name;
+        RAISE NOTICE '906: re-pinned % from % to %', r.table_name, r.pin, v_live;
+      END IF;
     END IF;
   END LOOP;
-  RAISE NOTICE '906: re-pinned %', coalesce(array_to_string(v_moved, ', '), '(none)');
+
+  ASSERT v_other = '{}',
+    '906: these pins moved for a reason this migration did not cause, and writing them '
+    || 'would hide it: ' || array_to_string(v_other, ', ');
+  RAISE NOTICE '906: re-pinned % of % pinned tables',
+    cardinality(v_moved), (SELECT count(*) FROM public.cashier_policy_pins);
 END
 $pin$;
 
 -- ─── postcheck ─────────────────────────────────────────────────────────────
 DO $post$
 DECLARE
-  v_left  text;
-  v_res   text[];
-  v_want  text[];
-  v_def   int;
+  v_left   text;
+  v_res    text[];
+  v_want   text[];
+  v_def    int;
+  v_moved  text[];
+  v_should text[];
 BEGIN
   -- nothing a migration can reach still carries the two privileges
   SELECT string_agg(n.nspname || '.' || c.relname, ', ' ORDER BY n.nspname, c.relname)
@@ -207,5 +292,18 @@ BEGIN
 
   ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
     '906: a cashier policy pin drifted after the re-pin';
+
+  -- the pins that moved are exactly the pinned tables this migration revoked on
+  SELECT array_agg(table_name ORDER BY table_name) INTO v_moved
+    FROM public._906_pin_before b
+   WHERE EXISTS (SELECT 1 FROM public.cashier_policy_pins p
+                  WHERE p.table_name = b.table_name AND p.pin <> b.pin);
+  SELECT array_agg(DISTINCT r.relname ORDER BY r.relname) INTO v_should
+    FROM public._906_revoked r
+    JOIN public._906_pin_before b ON b.table_name = r.relname
+   WHERE r.schema_name = 'public';
+  ASSERT v_moved IS NOT DISTINCT FROM v_should,
+    '906: the pins that moved are not the pinned tables this migration revoked on: moved '
+    || coalesce(v_moved::text, '{}') || ', revoked ' || coalesce(v_should::text, '{}');
 END
 $post$;

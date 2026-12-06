@@ -29,6 +29,8 @@ DECLARE
   v_bad    text;
   v_pins   text[];
   v_wantp  text[];
+  v_moved  text[];
+  v_should text[];
   v_def    text;
   v_defapp int;
   v_new    text;
@@ -145,6 +147,42 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
     '906: a cashier policy pin drifted after the re-pin: '
     || coalesce((SELECT string_agg(table_name, ', ') FROM public.cashier_policy_pin_drift()), '');
+
+  -- ─── the recorded state, which is what makes the re-pin honest ──────────
+  -- A pin may only have moved here if this migration moved the policy it
+  -- hashes. The set of pins that moved must equal the pinned tables 906
+  -- recorded as revoked, in both directions: a pin moving for any other reason
+  -- is exactly the laundering the record exists to prevent, and a recorded
+  -- table whose pin did not move means the record and the revoke disagree.
+  SELECT array_agg(table_name ORDER BY table_name) INTO v_moved
+    FROM public._906_pin_before b
+   WHERE EXISTS (SELECT 1 FROM public.cashier_policy_pins p
+                  WHERE p.table_name = b.table_name AND p.pin <> b.pin);
+  SELECT array_agg(DISTINCT r.relname ORDER BY r.relname) INTO v_should
+    FROM public._906_revoked r
+    JOIN public._906_pin_before b ON b.table_name = r.relname
+   WHERE r.schema_name = 'public';
+  ASSERT v_moved IS NOT DISTINCT FROM v_should,
+    '906: the pins that moved are not the pinned tables it recorded as revoked: moved '
+    || coalesce(v_moved::text, '{}') || ', recorded ' || coalesce(v_should::text, '{}');
+
+  -- the record is the applier's alone: it names every relation whose grants were
+  -- taken and every grantee that held them, so a client role reading it would
+  -- learn the pre-change surface.
+  ASSERT to_regclass('public._906_revoked') IS NOT NULL
+     AND to_regclass('public._906_pin_before') IS NOT NULL
+     AND to_regclass('public._906_default_before') IS NOT NULL,
+    '906: the record tables are missing; the rollback has nothing to restore from';
+  ASSERT NOT has_table_privilege('anon', 'public._906_revoked', 'SELECT')
+     AND NOT has_table_privilege('authenticated', 'public._906_revoked', 'SELECT')
+     AND NOT has_table_privilege('service_role', 'public._906_revoked', 'SELECT')
+     AND NOT has_table_privilege('anon', 'public._906_pin_before', 'SELECT')
+     AND NOT has_table_privilege('authenticated', 'public._906_pin_before', 'SELECT')
+     AND NOT has_table_privilege('service_role', 'public._906_pin_before', 'SELECT')
+     AND NOT has_table_privilege('anon', 'public._906_default_before', 'SELECT')
+     AND NOT has_table_privilege('authenticated', 'public._906_default_before', 'SELECT')
+     AND NOT has_table_privilege('service_role', 'public._906_default_before', 'SELECT'),
+    '906: the record tables are readable by a client role';
 END $$;
 
 ROLLBACK;

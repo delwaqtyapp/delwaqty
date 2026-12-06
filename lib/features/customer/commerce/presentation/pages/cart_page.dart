@@ -128,6 +128,21 @@ class CartPage extends ConsumerWidget {
             }
           }
 
+          // The merchant's real delivery time (merchants.delivery_time_min),
+          // from the first store's merchant; 30-40 stays the fallback when
+          // the merchant sets none (null or zero). One row for the whole
+          // summary, not one per store.
+          final deliveryMinutes = ref
+              .watch(
+                cartMerchantDeliveryMinutesProvider(active.first.merchantId),
+              )
+              .asData
+              ?.value;
+          final deliveryTimeValue =
+              deliveryMinutes != null && deliveryMinutes > 0
+              ? '$deliveryMinutes ${l10n.minutesShort}'
+              : '30-40 ${l10n.minutesShort}';
+
           final subtotal = active.fold<double>(0, (sum, c) => sum + c.subtotal);
           final deliveryFee = active.fold<double>(
             0,
@@ -204,10 +219,11 @@ class CartPage extends ConsumerWidget {
                           value:
                               '${deliveryFee.toStringAsFixed(0)} ${l10n.egp}',
                         ),
-                      // One delivery time everywhere: 30-40 minutes.
+                      // One delivery time everywhere: the merchant's real
+                      // time, 30-40 only when the merchant sets none.
                       _SummaryRow(
                         label: l10n.deliveryTime,
-                        value: '30-40 ${l10n.minutesShort}',
+                        value: deliveryTimeValue,
                       ),
                       if (discount > 0)
                         _SummaryRow(

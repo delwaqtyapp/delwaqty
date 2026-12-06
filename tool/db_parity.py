@@ -96,6 +96,7 @@ stale ones.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -142,6 +143,14 @@ def read_money_blob(path: str) -> str:
     if doc is None:
         return raw
     row = doc[0] if isinstance(doc, list) else doc
+    if not isinstance(row, dict) or "blob" not in row:
+        # An error body, a failed export or a truncated file has no blob. Reading
+        # it as empty made a failed query look exactly like a database with no
+        # MONEY findings, which is the one answer that must never be guessed.
+        raise SystemExit(
+            f"{path}: the MONEY document has no 'blob' field, so this is not a query "
+            f"result. An empty result and a failed export are different answers and "
+            f"this refuses to report the wrong one.")
     return row.get("blob") or ""
 
 
@@ -205,6 +214,19 @@ def chain_names(repo: str) -> set[str]:
     return names
 
 
+def fingerprint(body: str) -> str:
+    """A short, stable digest of one function body.
+
+    The baseline used to acknowledge "these two databases disagree about
+    <signature>", and that is not the same statement as "about these two bodies".
+    Once the disagreement was acknowledged, either database could change its body
+    and the entry still matched: the check reported nothing, and the thing it
+    failed to report was a changed function. Every migration in this chain
+    replaces bodies, so that was the common case, not the rare one.
+    """
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
+
+
 def fname(sig: str) -> str:
     return re.match(r"([a-z_][a-z0-9_]*)", sig).group(1)
 
@@ -219,7 +241,10 @@ def findings(a: dict[str, str], b: dict[str, str], an: str, bn: str,
         out.append((f"only-on-{bn}", sig))
     for sig in sorted(set(a) & set(b)):
         if a[sig] != b[sig]:
-            out.append(("body-diff", sig))
+            # The subject names both bodies, not just the signature, so a later
+            # change to either one is a new finding instead of a match.
+            out.append(("body-diff",
+                        f"{sig}  {an}={fingerprint(a[sig])} {bn}={fingerprint(b[sig])}"))
     for label, db in ((an, a), (bn, b)):
         for sig in sorted(db):
             if fname(sig) in ext or fname(sig) in chain:
@@ -314,6 +339,11 @@ def write_baseline(rows: list[tuple[str, str]]) -> None:
         "#",
         "# Line shape: <check> <signature-or-version> | owner=<agent or PR> | reason=<one line>",
         "#",
+        "# A body-diff entry pins the two bodies it acknowledged:",
+        "#   body-diff <signature>  <a>=<fingerprint> <b>=<fingerprint>",
+        "# Regenerate with --write-baseline against both dumps. An entry naming only the",
+        "# signature cannot match, because that would let a changed body through.",
+        "#",
         "# A line here is a REMINDER, not a pass: the check fails only on a finding",
         "# that is not listed. Delete lines as the drift closes; the run prints the",
         "# ones that are now stale. An entry with no owner, or owner=nobody, is",
@@ -380,6 +410,16 @@ def main() -> int:
         return 0
 
     known = load_baseline()
+    unpinned = sorted(f"{check} {subject}" for (check, subject) in known
+                      if check == "body-diff" and "=" not in subject)
+    if unpinned:
+        print("\nbaseline entries that name a function but not the bodies they acknowledged: "
+              f"{len(unpinned)}")
+        for line in unpinned[:20]:
+            print(f"  {line}")
+        print("  These cannot match a body difference any more, by design: an entry that "
+              "pins only the signature is an entry that lets a changed body through. "
+              "Re-run with --write-baseline against both dumps to pin them.")
     unowned = [f"{check} {subject}" for (check, subject), (owner, _r) in known.items()
                if owner.strip().lower() in UNOWNED]
     rows += [("baseline-unowned", subject) for subject in unowned]

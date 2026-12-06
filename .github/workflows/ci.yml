@@ -556,8 +556,13 @@ jobs:
           now_passing=()
           passed=0
           handed=0
+          # One log per file. A single shared $RUNNER_TEMP/one_test.log was
+          # overwritten by every iteration, so by the time the job ended it held
+          # the last file's output and nothing else - including when the last
+          # file passed and the interesting failure was 20 files earlier.
+          mkdir -p "$RUNNER_TEMP/tests"
           for f in "${run[@]}"; do
-            out="$RUNNER_TEMP/one_test.log"
+            out="$RUNNER_TEMP/tests/$(basename "$f" .sql).log"
             handed=$((handed + 1))
             if [ -n "${prefix[$f]:-}" ]; then
               pre="${prefix[$f]}"
@@ -590,6 +595,12 @@ jobs:
               if [ "$bad" -eq 1 ]; then
                 still_failing+=("$f")
                 echo "QUARANTINED $f (${quarantined[$f]}) still failing, as recorded"
+                # The line above names a class and an owner, not what broke. Print
+                # psql's own words for the failure first: a raise or a missing
+                # object starts with ERROR:, and everything after it in the log is
+                # fallout from that one statement. Then the tail for the rest.
+                grep -m1 -E 'ERROR:' "$out" | sed 's/^/    /' || true
+                tail -6 "$out" | sed 's/^/    /' 
               else
                 now_passing+=("$f")
                 echo "QUARANTINE-PASSES $f now passes: delete its line and lower QUARANTINE_CEILING in .github/workflows/ci.yml"
@@ -642,6 +653,24 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
+      - name: Upload the per-file SQL test logs
+        # The job prints one line per quarantined file and a tail for the rest.
+        # Without the per-file logs, a line like "QUARANTINED x (STALE, owner y)
+        # still failing" is the whole record of why, and the next person has to
+        # re-run the job by hand to read what psql actually said. This uploads
+        # the logs the step above wrote, on the only run where they matter.
+        #
+        # The repository is public, so an artifact is downloadable by any signed
+        # in GitHub user until it expires. These logs are psql output against the
+        # throwaway database this job builds from the migrations in the tree: no
+        # production data, no secrets, nothing that is not already in the repo.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgtap-sql-test-logs
+          path: ${{ runner.temp }}/tests/*.log
+          if-no-files-found: ignore
+          retention-days: 7
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

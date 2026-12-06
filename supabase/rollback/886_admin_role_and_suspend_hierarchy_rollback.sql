@@ -45,7 +45,9 @@ BEGIN
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
     'ADMIN_SUPERVISOR_ASSIGN');
-  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);
+  PERFORM pg_advisory_xact_lock(hashtext('886_supervisor_graph'));
+  PERFORM public._assert_no_supervisor_cycle(p_admin_id, p_new_supervisor_id);$q$),
       ('public.deactivate_admin(uuid,text)', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;

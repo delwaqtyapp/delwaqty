@@ -1058,12 +1058,21 @@ def migration_files():
 
 
 def load_dependencies(path=None):
-    """{version: [dependency versions]} from DEPENDENCIES.txt, validated.
+    """({version: [deps]}, {version: [(dependency, why)]}) from DEPENDENCIES.txt.
 
-    A manifest that is missing, names a version with no file, or points a
-    migration at a version that is not below it is a refusal. A gate whose
-    manifest was not checked is a gate that reports clean over nothing, which is
-    the failure this repository keeps finding in other shapes.
+    The manifest itself has to be sound: a missing file, a line that is not
+    `V requires D ...`, a self dependency, or the same version declared twice is
+    a refusal, because then the manifest is broken and no run should trust it.
+
+    Two kinds of wrong line are not refused here. A dependency can name a version
+    with no file in this directory - 519:4 says it applies after 517 and 518, and
+    518 is gone from the tree, added and later removed, while 519 is applied on
+    prod - and it can name a version that is not below it. Both are kept as
+    problems against the migration that declared them and refused only when that
+    migration is the one being applied. A declaration can be wrong in the
+    direction of naming something that does not exist, and a gate that refuses
+    on it would refuse a migration that already ran, or stop a run about a
+    different file entirely.
     """
     path = Path(path or DEPENDENCIES_FILE)
     if not path.exists():
@@ -1073,6 +1082,7 @@ def load_dependencies(path=None):
             "the same. Restore the file" % path.name)
     files = migration_files()
     declared = {}
+    problems = {}
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         text = line.split("#", 1)[0].strip()
         if not text:
@@ -1084,32 +1094,35 @@ def load_dependencies(path=None):
                 "`851 requires 849 881` for more than one"
                 % (path.name, number, line.strip()))
         version, requires = parts[0], parts[2:]
-        if version not in files:
-            raise Refused(
-                "%s:%d declares dependencies for %s, which is not a migration "
-                "file in this directory" % (path.name, number, version))
         if version in declared:
             raise Refused(
                 "%s:%d declares %s a second time; put all of its dependencies on "
                 "one line" % (path.name, number, version))
+        declared[version] = requires
         for dependency in requires:
             if dependency == version:
                 raise Refused("%s:%d makes %s depend on itself"
                               % (path.name, number, version))
             if dependency not in files:
-                raise Refused(
-                    "%s:%d names %s, which is not a migration file in this "
-                    "directory. A dependency that is not here cannot be applied "
-                    "first, and a name that is not here is a typo"
-                    % (path.name, number, dependency))
-            if (int(re.match(r"[0-9]+", dependency).group(0))
+                problems.setdefault(version, []).append(
+                    (dependency, "%s:%d names %s, which is not a migration file in "
+                                 "this directory. A dependency that is not here "
+                                 "cannot be applied first, and a name that is not "
+                                 "here is a typo"
+                                 % (path.name, number, dependency)))
+            elif (int(re.match(r"[0-9]+", dependency).group(0))
                     >= int(re.match(r"[0-9]+", version).group(0))):
-                raise Refused(
-                    "%s:%d puts %s before %s. A dependency has to be a lower "
-                    "number, or the chain cannot be applied in order at all"
-                    % (path.name, number, version, dependency))
-        declared[version] = requires
-    return declared
+                problems.setdefault(version, []).append(
+                    (dependency, "%s:%d puts %s before %s. A dependency has to be a "
+                                 "lower number, or the chain cannot be applied in "
+                                 "order at all"
+                                 % (path.name, number, dependency, version)))
+        if version not in files:
+            problems.setdefault(version, []).append(
+                (None, "%s:%d declares dependencies for %s, which is not a "
+                       "migration file in this directory, so the line is inert"
+                       % (path.name, number, version)))
+    return declared, problems
 
 
 def dependency_state(dependency, recorded_versions, earlier, objects, present):
@@ -1129,15 +1142,50 @@ def dependency_state(dependency, recorded_versions, earlier, objects, present):
     return "missing"
 
 
-def check_dependencies(transport, migrations, declared, probe=True):
+def declared_cycle(declared, start, goal, nodes):
+    """Whether `start` reaches `goal` through declarations, staying inside nodes.
+
+    A cycle is a real thing in this manifest: 528:7 puts itself after 529 and
+    529:2 says it needs 528, and only one of those directions is a build
+    dependency while the other is an operational note about when the owner may
+    flip a switch. Applying both in one run is fine; refusing the pair would
+    deadlock on a declaration nobody can satisfy first.
+    """
+    seen = set()
+    stack = [start]
+    while stack:
+        current = stack.pop()
+        if current == goal:
+            return True
+        if current in seen:
+            continue
+        seen.add(current)
+        for nxt in declared.get(current, []):
+            if nxt in nodes and nxt not in seen:
+                stack.append(nxt)
+    return False
+
+
+def check_dependencies(transport, migrations, declared, problems=None, probe=True):
     """Refuse a migration whose declared dependencies this target does not satisfy.
+
+    Only the files about to be applied are gated. A declaration about a
+    migration nobody is applying is reported and otherwise ignored, because a
+    refusal there would block runs that have nothing to do with it - and a
+    migration that is already recorded has already run, whatever its
+    declarations say.
 
     Read-only: one registry read for the declared versions, and one object probe
     only for the dependencies that are not recorded. Nothing here can write.
     """
-    wanted_versions = sorted({dependency for version in declared
-                              for dependency in declared[version]})
+    problems = problems or {}
+    run = [m.version for m in migrations]
+    wanted_versions = sorted({dependency for version in run
+                              for dependency in declared.get(version, [])
+                              if dependency is not None})
     if not wanted_versions:
+        print("dependency gate: 0 declaration(s) apply to this run; nothing to "
+              "check")
         return 0
     recorded_versions = recorded(transport, wanted_versions, read_only=True)
 
@@ -1153,28 +1201,53 @@ def check_dependencies(transport, migrations, declared, probe=True):
     wanted = [key for keys in objects.values() for key in keys]
     present = probe_objects(transport, wanted) if wanted else {}
 
+    known = set(run) | set(recorded_versions)
     earlier = set()
-    problems = []
+    unmet = []
     pairs = 0
     satisfied = 0
+    cycles = 0
     for migration in migrations:
         for dependency in declared.get(migration.version, []):
+            if dependency is None:
+                continue
             pairs += 1
+            why = None
+            for bad, reason in problems.get(migration.version, []):
+                if bad == dependency:
+                    why = reason
+            if why:
+                unmet.append((migration, dependency, "declared", why))
+                continue
             state = dependency_state(dependency, recorded_versions, earlier,
                                      objects.get(dependency), present)
             if state in ("recorded", "in this run"):
                 satisfied += 1
+            elif dependency in run and declared_cycle(declared, dependency,
+                                                      migration.version, known):
+                satisfied += 1
+                cycles += 1
             else:
-                problems.append((migration, dependency, state))
+                unmet.append((migration, dependency, state, None))
         earlier.add(migration.version)
 
-    print("dependency gate: %d declaration(s) cover %d dependenc%s; %d satisfied "
-          "on this target%s"
-          % (len(declared), pairs, "y" if pairs == 1 else "ies", satisfied,
+    print("dependency gate: %d declaration(s) cover %d dependenc%s for the %d "
+          "file(s) in this run; %d satisfied on this target%s"
+          % (len(declared), pairs, "y" if pairs == 1 else "ies", len(migrations),
+             satisfied,
              "" if probe else
              " (object probe off: an unrecorded dependency reads as missing)"))
-    for migration, dependency, state in problems:
-        if state == "unrecorded":
+    if cycles:
+        print("  %d declared cycle(s) satisfied: every member is applied or in this "
+              "run, so neither direction has to go first" % cycles)
+    for version, bad in sorted(problems.items()):
+        if version not in run:
+            for dependency, reason in bad:
+                print("  not gated: %s" % reason)
+    for migration, dependency, state, why in unmet:
+        if state == "declared":
+            print("  %s requires %s. %s" % (migration.name, dependency, why))
+        elif state == "unrecorded":
             print("  %s requires %s. %s has no registry row on this target, but "
                   "the objects it creates are already there, so this target was "
                   "built outside the registry and its registry cannot say what "
@@ -1185,7 +1258,7 @@ def check_dependencies(transport, migrations, declared, probe=True):
             print("  %s requires %s. %s has no registry row on this target and "
                   "the objects it creates are not there either. Apply %s first."
                   % (migration.name, dependency, dependency, dependency))
-    return len(problems)
+    return len(unmet)
 
 
 def verdict_for(version, text_md5, existing, objects, present):
@@ -1599,28 +1672,30 @@ def self_test():
         man = d / "DEPENDENCIES.txt"
         man.write_text("# a comment\n\n851 requires 849\n", encoding="utf-8")
         case("the manifest reads one dependency",
-             load_dependencies(man) == {"851": ["849"]})
+             load_dependencies(man)[0] == {"851": ["849"]})
         man.write_text("851 requires 849, 849\n", encoding="utf-8")
         case("the manifest reads a comma-separated list",
-             load_dependencies(man) == {"851": ["849", "849"]})
+             load_dependencies(man)[0] == {"851": ["849", "849"]})
         man.write_text("# nothing but a comment\n", encoding="utf-8")
         case("an empty manifest parses to nothing, which main refuses",
-             load_dependencies(man) == {})
+             load_dependencies(man)[0] == {})
         man.write_text("851 depends on 849\n", encoding="utf-8")
         case("the manifest refuses an unknown keyword",
              refused(lambda: load_dependencies(man)))
         man.write_text("851 requires 999\n", encoding="utf-8")
-        case("the manifest refuses a dependency with no file",
-             refused(lambda: load_dependencies(man)))
+        case("a dependency with no file is a problem on its migration, not a "
+             "refusal of the whole manifest",
+             load_dependencies(man)[1].get("851", [(None, "")])[0][0] == "999")
         man.write_text("999 requires 849\n", encoding="utf-8")
-        case("the manifest refuses a declaration for a file that is not here",
-             refused(lambda: load_dependencies(man)))
+        case("a declaration for a file that is not here is inert, not a refusal",
+             load_dependencies(man)[1].get("999", [(None, "")])[0][0] is None)
         man.write_text("851 requires 851\n", encoding="utf-8")
         case("the manifest refuses a self dependency",
              refused(lambda: load_dependencies(man)))
         man.write_text("849 requires 851\n", encoding="utf-8")
-        case("the manifest refuses a forward dependency",
-             refused(lambda: load_dependencies(man)))
+        case("a forward dependency is a problem on its migration, not a refusal "
+             "of the whole manifest",
+             load_dependencies(man)[1].get("849", [(None, "")])[0][0] == "851")
         man.write_text("851 requires 849\n851 requires 849\n", encoding="utf-8")
         case("the manifest refuses a version declared twice",
              refused(lambda: load_dependencies(man)))
@@ -1643,6 +1718,16 @@ def self_test():
          == "missing")
     case("an unrecorded dependency with nothing to probe is missing",
          dependency_state("849", {}, set(), [], {}) == "missing")
+
+    # A cycle is satisfied when every member is applied or in the run, and only
+    # then: 528:7 says it follows 529, 529:2 says it needs 528.
+    two_way = {"528": ["529"], "529": ["528"]}
+    case("a declared cycle closed inside this run is satisfied",
+         declared_cycle(two_way, "529", "528", {"528", "529"}))
+    case("a cycle whose far member is outside the run is not satisfied",
+         not declared_cycle(two_way, "529", "528", {"529"}))
+    case("a one-way declaration is not a cycle",
+         not declared_cycle({"528": ["529"]}, "529", "528", {"528", "529"}))
 
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
@@ -1723,14 +1808,14 @@ def main(argv):
         # Declared dependencies, checked against this target before anything
         # writes. A file that patches an object another file creates is a refusal
         # here rather than a runtime error on somebody's money path.
-        declared = load_dependencies()
+        declared, problems = load_dependencies()
         if not declared:
             raise Refused(
                 "%s declares no dependencies at all, so this gate would check "
                 "nothing and report clean. That is a check that cannot fail, so "
                 "the run stops instead. Put the declarations back, or say in the "
                 "same change why the file is empty" % DEPENDENCIES_FILE.name)
-        unmet = check_dependencies(transport, migrations, declared,
+        unmet = check_dependencies(transport, migrations, declared, problems,
                                    probe=not args.no_probe)
         if unmet:
             print("\nrefused: %d declared dependenc%s not satisfied on this "

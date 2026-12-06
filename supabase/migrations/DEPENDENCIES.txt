@@ -39,6 +39,14 @@
 # actually ran there, so requiring a row for 704 would refuse the one target 910
 # is for.
 #
+# The gate only ever looks at the files in this run. A declaration that names a
+# version with no file here, or that points at a higher number, is kept against
+# the migration that declared it and refused only when that migration is the one
+# being applied: 519:4 says it follows 517 and 518, and 518 is no longer in this
+# tree while 519 is applied on prod. A declared cycle is satisfied when every
+# member is applied or in the run, because 528:7 and 529:2 point at each other
+# and only one of those directions is a build dependency.
+#
 # Still to declare, and deliberately not guessed at here: the keeper's money set
 # after 978. `975 requires 968` is the first of those and is not written yet
 # because neither 968 nor 975 is a file in this directory - both are on branches

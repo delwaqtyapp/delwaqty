@@ -163,6 +163,14 @@ jobs:
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py
+          # Scoped to the PR: every changed migration is either checked or printed as
+          # UNCHECKED with its reason, and a range the script cannot determine - no base
+          # ref, no merge base, a shallow clone - exits non-zero instead of reporting an
+          # empty set. An empty set of changed migrations cannot be told apart from a
+          # clean PR, which is why it is the one answer this step refuses to guess at.
+          if [ "$EVENT" = pull_request ]; then
+            python3 tool/check_rollback_coverage.py --changed --base "origin/$BASE_REF"
+          fi
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with

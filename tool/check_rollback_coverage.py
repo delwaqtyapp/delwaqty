@@ -44,6 +44,7 @@ Exit 1 on the first migration with a gap.
 """
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -174,7 +175,102 @@ def unchecked(stem: str) -> str:
     return 'no rollback file in supabase/rollback, so there is nothing to prove complete'
 
 
+def changed_stems(base: str):
+    """Migrations changed between the merge base and HEAD, or a refusal to answer.
+
+    The range comes from the merge base against `base`, not from a two-dot diff: a
+    two-dot diff against a moving branch reports every commit landed since the branch
+    was cut as if the PR had made it, and a three-dot one without the merge base is
+    the same guess in a nicer shape.
+
+    A renamed file counts as both of its names. `--name-only` reports a rename once,
+    under the new name, so a migration renamed out of the tree would look untouched
+    and a migration renamed into it would look new with no history behind it.
+
+    Every way this can fail to determine the range exits non-zero instead of
+    returning an empty list. An empty set of changed migrations is indistinguishable
+    from a clean PR, and it is the most dangerous thing this function could say.
+    """
+    def git(*args):
+        return subprocess.run(('git', '-c', 'core.quotePath=false', *args),
+                              cwd=ROOT, capture_output=True)
+
+    base_ref = git('rev-parse', '--verify', '--quiet', f'{base}^{{commit}}')
+    if base_ref.returncode != 0:
+        print(f'FAIL-CLOSED: cannot resolve {base} to a commit, so the changed set is unknown. '
+              f'Fetch the base branch (a shallow clone usually lacks it) and run again.',
+              file=sys.stderr)
+        return None, None
+    mb = git('merge-base', base_ref.stdout.decode().strip(), 'HEAD')
+    if mb.returncode != 0 or not mb.stdout.strip():
+        print(f'FAIL-CLOSED: no merge base between {base} and HEAD. The changed set is unknown, '
+              f'not empty.', file=sys.stderr)
+        return None, None
+    merge_base = mb.stdout.decode().strip()
+    diff = git('diff', '--name-status', '-z', '--diff-filter=ACMR', merge_base, 'HEAD',
+               '--', 'supabase/migrations', 'supabase/rollback')
+    if diff.returncode != 0:
+        print('FAIL-CLOSED: git diff failed, so the changed set is unknown, not empty.', file=sys.stderr)
+        return None, None
+
+    fields = [f for f in diff.stdout.decode('utf-8', 'surrogateescape').split('\0') if f]
+    paths, i = [], 0
+    while i < len(fields):
+        status = fields[i]
+        if status[:1] in ('R', 'C'):
+            paths.extend([fields[i + 1], fields[i + 2]])
+            i += 3
+        else:
+            paths.append(fields[i + 1])
+            i += 2
+
+    stems = []
+    for path in paths:
+        name = Path(path).name
+        if path.startswith('supabase/migrations/') and name.endswith('.sql'):
+            stems.append(name[:-4])
+        elif path.startswith('supabase/rollback/') and name.endswith('_rollback.sql'):
+            # A changed rollback puts its migration back in scope even when the
+            # migration itself did not move: the pair is what has to stay honest.
+            stem = name[:-len('_rollback.sql')]
+            stems.append(stem)
+            for m in sorted(MIG.glob('*.sql')):
+                if shared_rollback(m.stem) == name:
+                    stems.append(m.stem)
+    return merge_base, sorted(dict.fromkeys(stems))
+
+
 def main(argv):
+    if '--changed' in argv[1:]:
+        rest = [a for a in argv[1:] if a != '--changed']
+        base = 'origin/master'
+        if '--base' in rest:
+            i = rest.index('--base')
+            base = rest[i + 1]
+            del rest[i:i + 2]
+        merge_base, stems = changed_stems(base)
+        if stems is None:
+            return 2
+        print(f'changed set from merge base {merge_base[:8]} against {base}: '
+              f'{len(stems)} migration(s) in scope')
+        if not stems:
+            print('nothing to check: no migration or rollback changed in that range')
+            return 0
+        # Scoped mode reports what it could not check instead of failing on it: most of
+        # the applied history has no rollback, and a PR that touches one of those is not
+        # the moment to invent the rule. What it does not do is stay quiet - every
+        # changed migration it did not check is printed with its reason, and a range it
+        # could not determine has already exited above.
+        for stem in stems:
+            if (RB / f'{stem}_rollback.sql').exists():
+                continue
+            print(f'UNCHECKED {stem}: {unchecked(stem)}')
+        stems = [st for st in stems if (RB / f'{st}_rollback.sql').exists()]
+        if not stems:
+            print('nothing further to check in that range')
+            return 0
+        argv = [argv[0]] + stems
+
     targets = argv[1:] or ENFORCED
     failures = []
     for stem in targets:

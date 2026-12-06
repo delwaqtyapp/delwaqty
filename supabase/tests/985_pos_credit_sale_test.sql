@@ -38,6 +38,9 @@
 --   G. a lost-ack replay still answers after the customer has been deactivated, and a
 --      NEW credit sale to that customer is refused. Authorisation first, mutable state
 --      second;
+--   R. an app user can reach cashier_return_sale: the privilege is asserted for
+--      authenticated and against anon, and the function is then called as authenticated,
+--      because 985 creates it on a database where 856 never ran;
 --   H. a partial debt payment leaves the commission deferred;
 --   I. the payment is allocated to the sale it paid, and a replay writes nothing;
 --   J. clearing the sale's debt makes its commission 'computed', and the paid sale can
@@ -484,6 +487,34 @@ BEGIN
       FROM public.pos_debt_ledger l WHERE l.sale_id = s8;
     ASSERT v_total = 0, '985 Q: the sale must be closed, got ' || coalesce(v_total::text,'null');
   END;
+
+
+-- R. the ACL, and a call that has to reach the function as an app user. 985 restates 856's
+-- cashier_return_sale body, so on a database where 856 never ran the function is NEW and the
+-- default privileges here grant EXECUTE to postgres and service_role only. Without the explicit
+-- GRANT the till's return path answers 42501 for every app user - fail-closed, but the feature is
+-- dead and the error reads like a client bug. This suite runs as a privileged role and would pass
+-- either way, which is why the privilege is asserted directly and then exercised as authenticated.
+SELECT ok(has_function_privilege('authenticated','public.cashier_return_sale(uuid,text,jsonb,text,uuid)','EXECUTE'),
+  '985 R: authenticated must hold EXECUTE on cashier_return_sale');
+SELECT ok(NOT has_function_privilege('anon','public.cashier_return_sale(uuid,text,jsonb,text,uuid)','EXECUTE'),
+  '985 R: anon must not hold EXECUTE on cashier_return_sale');
+DO $$
+DECLARE v_state text;
+BEGIN
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    -- no fixture needed: the claim is that an app user REACHES the function. A sale that does
+    -- not exist must fail on the function's own terms, never on the privilege.
+    PERFORM public.cashier_return_sale('00000000-0000-4000-8000-000000000000'::uuid,
+      'zz-985-acl-probe', '[]'::jsonb, '985 acl probe', gen_random_uuid());
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE;
+  END;
+  RESET ROLE;
+  ASSERT v_state IS DISTINCT FROM '42501',
+    '985 R: an authenticated call was refused with insufficient_privilege, so the grant is missing';
+END $$;
 
 END
 $test$;

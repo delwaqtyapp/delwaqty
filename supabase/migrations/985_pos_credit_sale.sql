@@ -900,6 +900,26 @@ BEGIN
 END;
 $function$;
 
+-- 856 grants this function and revokes it from PUBLIC and anon (856_cashier_returns.sql:707-708).
+-- The body above is a CREATE OR REPLACE, so on a database where 856 never ran the function is
+-- NEW, and this database's default privileges for functions grant EXECUTE to postgres and
+-- service_role only - authenticated gets nothing. That fails closed but kills the feature: every
+-- app return answers 42501 permission denied, which reads as a client bug. The GRANT is therefore
+-- load-bearing, and the REVOKE is kept because a later change to the default privileges would
+-- otherwise take the belt away.
+DO $acl$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.cashier_return_sale(uuid, text, jsonb, text, uuid) FROM PUBLIC, anon';
+  ELSE
+    EXECUTE 'REVOKE ALL ON FUNCTION public.cashier_return_sale(uuid, text, jsonb, text, uuid) FROM PUBLIC';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.cashier_return_sale(uuid, text, jsonb, text, uuid) TO authenticated';
+  END IF;
+END $acl$;
+
+
 -- ─── 5. the commission summary shows the deferred bucket ─────────────────────
 --
 -- THIS FUNCTION IS 958's BODY PLUS ONE KEY, and that is why this file is 985 and not

@@ -25,12 +25,14 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/rollback/**'
       - 'supabase/harness/rollback_prestate_harness.sh'
+      - 'supabase/harness/rollback_prestate_selftest.sh'
       - '.github/workflows/rollback-pre-state.yml'
   pull_request:
     paths:
       - 'supabase/migrations/**'
       - 'supabase/rollback/**'
       - 'supabase/harness/rollback_prestate_harness.sh'
+      - 'supabase/harness/rollback_prestate_selftest.sh'
       - '.github/workflows/rollback-pre-state.yml'
   workflow_dispatch:
 

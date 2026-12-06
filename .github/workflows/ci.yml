@@ -594,6 +594,7 @@ jobs:
           # run, excluded with a reason, quarantine, or vendor. Enumerated from git
           # and not from the find above, because a check that starts from the buckets
           # cannot fail: it would only re-examine files the buckets already produced.
+          accounted=("${run[@]}" "${excluded[@]}")
           unaccounted=()
           while IFS= read -r bucketf; do
             case "$bucketf" in

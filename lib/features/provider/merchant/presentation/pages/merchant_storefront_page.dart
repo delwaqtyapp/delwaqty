@@ -6,10 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
-    show FileOptions, PostgrestException;
+    show PostgrestException;
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/storage/r2_asset_storage.dart';
 import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
@@ -316,20 +317,15 @@ class _MerchantStorefrontPageState
             .showTrackedSnackBar(SnackBar(content: Text(l10n.imageTooLarge)));
         return;
       }
-      final client = ref.read(supabaseClientProvider);
-      final uid = client.auth.currentUser?.id ?? 'anon';
-      final path =
-          '$uid/storefront/${DateTime.now().millisecondsSinceEpoch}_$name';
-      await client.storage
-          .from('profile-photos')
-          .uploadBinary(
-            path,
-            bytes,
-            fileOptions: FileOptions(contentType: contentType),
+      // Straight to R2: the shop logo and cover are public images and must not
+      // cost Supabase egress every time a customer opens the shop.
+      final publicUrl = await ref
+          .read(r2AssetStorageProvider)
+          .uploadImage(
+            folder: R2AssetStorage.folderStorefront,
+            bytes: bytes,
+            contentType: contentType,
           );
-      final publicUrl = client.storage
-          .from('profile-photos')
-          .getPublicUrl(path);
       if (!mounted) return;
       setState(() {
         if (isLogo) {

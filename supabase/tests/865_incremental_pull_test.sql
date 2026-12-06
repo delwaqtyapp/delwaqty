@@ -122,6 +122,11 @@ BEGIN
     v_err := NULL;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   ASSERT v_err = 'Not authorized', '865 G: a non-owner must be refused, got ' || coalesce(v_err, 'no error');
+  -- exact-identity lookup: 865 dropped the two-argument form (this file's migration,
+  -- 865_incremental_pull.sql:114) and installed the four-argument one. Presence is
+  -- asserted first so the absence cannot pass on a chain where nothing was installed.
+  ASSERT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NOT NULL,
+    '865 G: the four-argument pull is missing';
   ASSERT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)') IS NULL,
     '865 G: the old two-argument pull still exists';
   ASSERT NOT has_function_privilege('anon', 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)', 'EXECUTE'),

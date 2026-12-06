@@ -77,6 +77,12 @@ BEGIN
     '858 G: the pull running here is not the 865 body - its response carries no '
     'incremental cursor. Apply 865 after 858; if 865 was reverted, this test belongs '
     'with it.';
+  -- exact-identity lookup, and paired with the presence assertion below: the old
+  -- two-argument pull is gone because 865 dropped it (865_incremental_pull.sql:114),
+  -- and the four-argument one is what runs now. Without the presence half this would
+  -- pass on a chain where the pull never existed at all.
+  ASSERT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NOT NULL,
+    '858 G: the four-argument pull is missing';
   ASSERT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)') IS NULL,
     '858 G: the old two-argument pull is still there after 865';
 END

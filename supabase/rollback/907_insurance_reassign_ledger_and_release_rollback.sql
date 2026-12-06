@@ -27,7 +27,12 @@
 --
 -- Postcheck at the end asserts the pre-907 shape is back: the unique index
 -- exists, the plain one does not, the four bodies carry the ON CONFLICT target
--- again, and the two guards 907 added to them are gone.
+-- again, the two guards 907 added to them are gone, driver_file_handoff_complaint
+-- is 533's body again, and direct_handoffs.complaint_filed_by is gone. That
+-- column is the one piece of 907 this file discards rather than reverses: it
+-- records who filed each complaint and 533's body cannot rebuild it, so the drop
+-- refuses while any row still carries a filer instead of deleting that record on
+-- its own. See the guard at the handoff block.
 -- ── also first: refuse while 908's consume body is installed ───────────────
 -- 908 ships after this migration and re-emits _driver_insurance_consume so that
 -- a guarantee payout charges the captain holding the cover. Restoring the 749
@@ -380,6 +385,101 @@ BEGIN
 END;
 $function$;
 
+-- ── the handoff complaint: 533's filer back, and 907's column gone ────────
+-- 907 re-emitted driver_file_handoff_complaint to record who filed a complaint
+-- (direct_handoffs.complaint_filed_by) and to rate-limit by the filer instead of
+-- by the captain holding the row now. Nothing else in the tree writes that
+-- column. Undone nowhere else, rolling 907 back would leave a body reading a
+-- column nothing maintains, and a column nothing owns.
+--
+-- The data first, then the body. Dropping the column deletes who filed each
+-- complaint and nothing can rebuild it, so the drop is refused while any row
+-- still carries a filer - a rollback should not quietly erase the record of who
+-- complained. This guard runs before anything in this block writes, so a refusal
+-- here leaves the database exactly as it was.
+DO $hfcdrop$
+DECLARE
+  v_rows bigint;
+  v_oldest timestamptz;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'direct_handoffs'
+       AND column_name = 'complaint_filed_by'
+  ) THEN
+    RETURN;  -- 907 was never applied here, or this file already ran
+  END IF;
+  EXECUTE 'SELECT count(*), min(complaint_at) FROM public.direct_handoffs WHERE complaint_filed_by IS NOT NULL'
+     INTO v_rows, v_oldest;
+  IF v_rows > 0 THEN
+    RAISE EXCEPTION
+      '907 rollback refused: % direct_handoffs row(s), the oldest from %, record who filed the complaint in complaint_filed_by, and this rollback drops that column. 533''s body cannot rebuild the filer, so the loss would be permanent. Nothing has been changed by this attempt. Save the history first, then run this file again: SELECT order_id, complaint_filed_by, complaint_at FROM public.direct_handoffs WHERE complaint_filed_by IS NOT NULL ORDER BY complaint_at;  If the filer history is being abandoned deliberately, say so by clearing it - UPDATE public.direct_handoffs SET complaint_filed_by = NULL WHERE complaint_filed_by IS NOT NULL; - and run this file again.',
+      v_rows, COALESCE(v_oldest::text, 'a time not recorded');
+  END IF;
+END
+$hfcdrop$;
+
+-- Then the body. This file restores 533's body, so it refuses unless the body
+-- installed now is 907's: applied where 907 was never applied, or after somebody
+-- changed the body, it says so instead of overwriting their change.
+DO $hfc907rb$
+DECLARE
+  v_def text;
+  v_need text[] := ARRAY[
+    'complaint_filed_by = h.driver_id',
+    'WHERE x.complaint_filed_by = h.driver_id'
+  ];
+  f text;
+BEGIN
+  IF to_regprocedure('public.driver_file_handoff_complaint(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '907 rollback: driver_file_handoff_complaint is missing. 533 shipped it and 907 only replaced it; this file will not create a body 907 may never have installed.';
+  END IF;
+  v_def := pg_get_functiondef('public.driver_file_handoff_complaint(uuid,text)'::regprocedure);
+  FOREACH f IN ARRAY v_need LOOP
+    IF position(f IN v_def) = 0 THEN
+      RAISE EXCEPTION '907 rollback: the installed driver_file_handoff_complaint is not 907''s (no [%]). Either 907 was never applied or somebody changed the body since; nothing has been changed by this attempt.', f;
+    END IF;
+  END LOOP;
+END
+$hfc907rb$;
+
+-- 533's body, byte for byte: the rate limit counts by the captain holding the
+-- row again, and nothing writes complaint_filed_by.
+CREATE OR REPLACE FUNCTION public.driver_file_handoff_complaint(p_order_id uuid, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE h public.direct_handoffs%ROWTYPE; v_uid uuid := auth.uid(); v_reason text := btrim(COALESCE(p_reason, ''));
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  IF char_length(v_reason) < 3 OR char_length(v_reason) > 300 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = h.driver_id AND d.user_id = v_uid) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  IF h.state IN ('both_confirmed', 'resolved') OR h.driver_confirmed_at IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
+  END IF;
+  IF h.state = 'complaint' THEN RETURN jsonb_build_object('ok', true, 'already', true); END IF;
+  IF (SELECT count(*) FROM public.direct_handoffs x JOIN public.drivers d ON d.id = x.driver_id
+       WHERE d.user_id = v_uid AND x.complaint_at > now() - interval '24 hours') >= 5 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'RATE_LIMITED');
+  END IF;
+  UPDATE public.direct_handoffs SET state = 'complaint', complaint_reason = v_reason, complaint_at = now() WHERE order_id = p_order_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT u.id, 'شكوى سائق: لم يستلم أجرة التوصيل', 'الطلب ' || left(p_order_id::text, 8) || ' عليه شكوى من السائق.',
+         'handoff_complaint', jsonb_build_object('order_id', p_order_id), 'normal', true
+    FROM public.users u WHERE u.role = 'owner';
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- The column goes with the body that read it, and only once it is empty - the
+-- guard above has already refused if it is not. Keeping it would leave a field
+-- nothing writes and nothing reads; dropping it with rows in it would delete the
+-- record of who complained. Neither happens silently.
+ALTER TABLE public.direct_handoffs DROP COLUMN IF EXISTS complaint_filed_by;
+
 -- ── postcheck: the pre-907 shape is back ──────────────────────────────────
 DO $rpc907rb$
 DECLARE v_rpc text;
@@ -434,34 +534,135 @@ BEGIN
   IF to_regprocedure('public._direct_handoff_captain_change()') IS NOT NULL THEN
     RAISE EXCEPTION '907 rollback postcheck: the captain-change function is still present';
   END IF;
+  -- and the complaint filer is back to 533's, with 907's column gone
+  IF position('complaint_filed_by' in pg_get_functiondef('public.driver_file_handoff_complaint(uuid,text)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: driver_file_handoff_complaint still reads complaint_filed_by';
+  END IF;
+  IF position('JOIN public.drivers d ON d.id = x.driver_id' in pg_get_functiondef('public.driver_file_handoff_complaint(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: the rate limit does not count by the captain holding the row again';
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'direct_handoffs'
+                AND column_name = 'complaint_filed_by') THEN
+    RAISE EXCEPTION '907 rollback postcheck: direct_handoffs still has complaint_filed_by';
+  END IF;
 
 END $do$;
 
-DO $msr907rb$
+-- ── merchant_stop_remittance back to the four-argument body 749 shipped ───
+-- Written out, not patched in place. The block this replaces read the live
+-- five-argument body, cut the guard out of its text and EXECUTEd the result: a
+-- reader could not see what the restored function was, and the rollback-coverage
+-- checker could not tell whether this file restored the name at all, so it
+-- reported a gap on this migration. The body below is 749:2242 verbatim.
+--
+-- 907 made the real function take five arguments and left the four-argument name
+-- as a delegate to it. Replacing that delegate with 749's body and then dropping
+-- the five-argument form puts the shipped function back and leaves nothing
+-- delegating, with no text surgery on a live definition.
+CREATE OR REPLACE FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 DECLARE
-  v_def text; v_from int; v_to int;
+  ob public.driver_obligations%ROWTYPE; v_m uuid; v_short numeric;
+  v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid;
 BEGIN
--- ── merchant_stop_remittance back to the four-argument body it had ───────
--- The five-argument form is the real function; the four-argument one delegates
--- to it. Rolling back takes the guard out of the real body, renames it back and
--- drops the five-argument form, so the four-argument function is the body 749
--- shipped again and nothing delegates.
-IF to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL THEN
-  v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'::regprocedure);
-  v_from := position('  -- 907:EXPECT:START' in v_def);
-  v_to   := position('  -- 907:EXPECT:END' in v_def);
-  IF v_from = 0 OR v_to = 0 OR v_to < v_from THEN
-    RAISE EXCEPTION '907 rollback: merchant_stop_remittance takes the captain but the guard this file removes is not in the body; nothing has been changed by this attempt';
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  IF p_mode NOT IN ('insurance', 'cash') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_MODE'); END IF;
+  IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  IF p_actual_amount IS NULL OR p_actual_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
+  IF NOT FOUND OR ob.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF ob.kind <> 'goods' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_KIND'); END IF;
+  IF round(p_actual_amount, 2) > ob.amount THEN RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_HIGH'); END IF;
+  IF round(p_actual_amount, 2) = ob.amount THEN
+    RETURN jsonb_build_object('ok', true, 'already', true, 'code', 'NO_SHORTFALL');
   END IF;
-  v_def := substr(v_def, 1, v_from - 1)
-        || substr(v_def, v_to + length('  -- 907:EXPECT:END') + 1);
-  v_def := replace(v_def, ', p_expected_driver_id uuid)', ')');
-  IF position('p_expected_driver_id' in v_def) > 0 THEN
-    RAISE EXCEPTION '907 rollback: the five-argument body still names p_expected_driver_id after the guard was cut; nothing has been changed by this attempt';
+  v_short := ob.amount - round(p_actual_amount, 2);
+
+  IF p_mode = 'insurance' THEN
+    -- 749 (round 26, LESSON-040): the toggle is a kill-switch — the
+    -- insurance path is a guarantee payout (§4v), unavailable while OFF.
+    -- The merchant picks 'cash' instead. Cash mode is NEVER blocked.
+    IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
+    v_consumed := public._driver_insurance_consume(ob.driver_id, ob.order_id, v_short);
+    v_excess := v_short - v_consumed;
+    PERFORM public._merchant_cash_credit(v_m, v_consumed, ob.order_id, 'stop_remittance_shortfall',
+      'stop remittance — ' || public._749_clean_text(p_reason), auth.uid());
+    IF v_excess > 0 THEN
+      -- RESOLVED 01:21 EET: the merchant's credit is CAPPED at the captain's
+      -- available insurance; the excess is the MERCHANT's loss (he accepted
+      -- the under-insured captain after BOTH notifications — warning +
+      -- floating, §4q). The platform bears NOTHING. The excess is recorded
+      -- as an informational ledger row (balance unchanged) + admin notified.
+      INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+      SELECT v_m, 'merchant_borne_excess', ob.order_id, v_excess,
+             COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = v_m), 0),
+             'merchant bore the excess: accepted the under-insured captain for this batch', auth.uid()
+       WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+                          WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+      SELECT u.id, 'نقص تأمين — حالة نزاع', 'وقف توريد: التأمين مش مغطي النقص (' || v_excess::text || ' جنيه). النقص ده على التاجر — هو وافق على الكابتن بعد التنبيهين.',
+             'insurance_shortfall_dispute', jsonb_build_object('driver_id', ob.driver_id, 'merchant_id', v_m, 'order_id', ob.order_id, 'excess', v_excess), 'high', true
+        FROM public.users u WHERE u.role = 'owner';
+    END IF;
+    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', round(p_actual_amount, 2), round(p_actual_amount, 2), v_short, 0);
+  ELSE
+    -- Path (b): settled in full in cash — no insurance deduction, no credit.
+    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance_cash', round(p_actual_amount, 2), ob.amount, v_short, v_short);
   END IF;
-  EXECUTE v_def;
-  DROP FUNCTION public.merchant_stop_remittance(uuid,numeric,text,text,uuid);
-  RAISE NOTICE '907 rollback: merchant_stop_remittance is the four-argument body again';
-END IF;
-END
-$msr907rb$;
+
+  IF ob.order_id IS NOT NULL THEN
+    PERFORM public._driver_insurance_release(ob.driver_id, ob.order_id);
+    UPDATE public.direct_handoffs SET merchant_confirmed_at = COALESCE(merchant_confirmed_at, now()),
+      driver_confirmed_at = COALESCE(driver_confirmed_at, now()), state = 'both_confirmed'
+     WHERE order_id = ob.order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');
+    PERFORM public._749_post_remittance_commissions(ob.driver_id, v_m, ob.order_id, ob.amount);
+  END IF;
+  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;
+  IF p_mode = 'insurance' THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_m_user, 'تم تسوية النقص', 'تم تسوية النقص — ' || v_consumed::text || ' جنيه اتخصمت من تأمين الكابتن واتضافت لمحفظتك.' ||
+            CASE WHEN v_excess > 0 THEN ' النقص اللي فوق تأمين الكابتن (' || v_excess::text || ' جنيه) عليك — انت وافقت على الكابتن بعد التنبيهين.' ELSE '' END,
+            'stop_remittance', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short, 'merchant_borne_excess', v_excess), true);
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_d_user, 'تم خصم من فلوس التأمين', 'تم خصم ' || v_consumed::text || ' جنيه من فلوس التأمين — وردت أقل من المطلوب.',
+            'stop_remittance', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short), true);
+  ELSE
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_m_user, 'تم الاستلام كاش بالكامل', 'الكابتن دفع النقص كاش — استلمت فلوسك بالكامل.',
+            'stop_remittance_cash', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short), true);
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_d_user, 'تمت التسوية كاش', 'دفعت النقص كاش للتاجر — مفيش خصم من التأمين.',
+            'stop_remittance_cash', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short), true);
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'settled_via',
+    CASE WHEN p_mode = 'insurance' THEN 'stop_remittance' ELSE 'stop_remittance_cash' END,
+    'shortfall', v_short,
+    'credited_from_insurance', CASE WHEN p_mode = 'insurance' THEN v_consumed ELSE 0 END,
+    'merchant_borne_excess', CASE WHEN p_mode = 'insurance' THEN v_excess ELSE 0 END);
+END;
+$function$;
+
+DROP FUNCTION IF EXISTS public.merchant_stop_remittance(uuid, numeric, text, text, uuid);
+
+DO $msr907post$
+DECLARE
+  v_src text;
+BEGIN
+  IF to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '907 rollback postcheck: the five-argument merchant_stop_remittance is still there';
+  END IF;
+  v_src := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure);
+  IF position('p_expected_driver_id' IN v_src) > 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: the restored merchant_stop_remittance still names p_expected_driver_id';
+  END IF;
+  IF position('907:' IN v_src) > 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: the restored merchant_stop_remittance still carries a 907 marker';
+  END IF;
+END $msr907post$;

@@ -48,14 +48,20 @@
 -- Lock order (review on #759). Two pairs of functions took the same two rows in
 -- opposite order, which is a deadlock, and a deadlock in settlement holds a
 -- wallet lock while it hangs. One global order, highest first:
---   driver_obligations, direct_handoffs, driver_insurance_accounts,
---   driver_insurance_reservations, merchant_commission_accounts,
---   driver_commission_accounts, platform_commissions.
--- The insurance pair is account first, reservation second. That is 749's rule
--- for every helper in it and 877's for the release, and no function in the tree
--- takes the pair the other way round; this list had the two the wrong way round
--- until it was corrected here. supabase/harness/877_lock_order_harness.sh
--- probes the order from a third session while the release is blocked.
+--   driver_obligations, driver_insurance_accounts,
+--   driver_insurance_reservations, direct_handoffs,
+--   merchant_commission_accounts, driver_commission_accounts,
+--   platform_commissions.
+-- The settlement paths take it in that order: captain_confirm_remittance_qr,
+-- merchant_stop_remittance, admin_settle_from_insurance and
+-- captain_confirm_delivery_code each take the obligations row, then the
+-- insurance pair, then the handoff row. A path that takes the handoff row
+-- before the insurance pair is the reversal this order exists to prevent.
+-- Inside the insurance pair the account row comes before the reservation row:
+-- 749's rule for every helper in it, and 877's for the release. This list had
+-- those two the wrong way round until it was corrected here.
+-- supabase/harness/877_lock_order_harness.sh proves the pair by probing it from
+-- a third session while the release is blocked.
 -- confirm_handoff used to take the handoff row first and the obligation second;
 -- the QR scan, stop_remittance and admin_settle_from_insurance take the
 -- obligation first and touch the handoff last. confirm_handoff now takes the

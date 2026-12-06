@@ -28,6 +28,21 @@
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
+-- ─── the run's own markers ─────────────────────────────────────────────────
+-- pg_temp survives across statements and across a second psql -f in the same session, so
+-- a run that set a flag and then refused would leave it set, and the next run's preflight
+-- refusal would find it and restore anyway. Both flags describe one run, so every run
+-- starts by clearing them. This is its own statement on purpose: inside the preflight
+-- block a refusal would roll the reset back together with itself.
+DO $reset$
+BEGIN
+  IF pg_catalog.pg_my_temp_schema() <> 0 THEN
+    EXECUTE 'DROP TABLE IF EXISTS pg_temp._906_rb_pre';
+    EXECUTE 'DROP TABLE IF EXISTS pg_temp._906_rb_complete';
+  END IF;
+END
+$reset$;
+
 DO $pre$
 DECLARE
   v_drift    text;
@@ -110,9 +125,32 @@ BEGIN
     RETURN;
   END IF;
 
-  FOR r IN SELECT schema_name, relname, grantee, privilege, column_name, attnum, is_grantable
+  FOR r IN SELECT schema_name, relname, grantee, privilege, column_name, attnum, is_grantable, rel_oid
              FROM public._906_revoked ORDER BY 1, 2, 3, 4, 5
   LOOP
+    -- The relation has to be the one 906 acted on at the moment the grant is made, not at
+    -- the moment this file checked. A DROP and a CREATE under the same name between the
+    -- two would hand the privilege to a relation 906 never touched, and the preflight
+    -- above cannot see that. So: read the oid, take ACCESS SHARE on the name, read it
+    -- again under that lock, and grant only if it is still the recorded relation. ACCESS
+    -- SHARE is what a SELECT takes and it conflicts with the ACCESS EXCLUSIVE that a DROP
+    -- or an ALTER needs, so the name cannot be swapped between the second read and the
+    -- GRANT. A zero-row SELECT is used rather than LOCK TABLE because the recorded set
+    -- includes a view.
+    v_oid := to_regclass(format('%I.%I', r.schema_name, r.relname));
+    IF v_oid IS DISTINCT FROM r.rel_oid THEN
+      RAISE EXCEPTION '906 rollback: %.% is no longer the relation 906 acted on (recorded oid %, now %), so '
+        'the recovery records are kept and this rollback has not completed.',
+        r.schema_name, r.relname, r.rel_oid, coalesce(v_oid::text, '(absent)');
+    END IF;
+    EXECUTE format('SELECT 1 FROM %I.%I LIMIT 0', r.schema_name, r.relname);
+    v_oid := to_regclass(format('%I.%I', r.schema_name, r.relname));
+    IF v_oid IS DISTINCT FROM r.rel_oid THEN
+      RAISE EXCEPTION '906 rollback: %.% was replaced while this rollback was granting on it (recorded oid '
+        '%, now %), so the recovery records are kept and this rollback has not completed.',
+        r.schema_name, r.relname, r.rel_oid, coalesce(v_oid::text, '(absent)');
+    END IF;
+
     IF r.column_name = '' THEN
       EXECUTE format('GRANT %s ON TABLE %I.%I TO %I%s',
                      r.privilege, r.schema_name, r.relname, r.grantee,
@@ -122,8 +160,7 @@ BEGIN
       -- the one 906 acted on, not a column that carries the same name now: a table can be
       -- rebuilt with the columns in another order, or the recorded column dropped and a
       -- new one given its name, and granting on that one would give a privilege to
-      -- something 906 never touched.
-      v_oid := to_regclass(format('%I.%I', r.schema_name, r.relname));
+      -- something 906 never touched. Checked under the same lock as the grant.
       SELECT a.attnum INTO v_attnum
         FROM pg_attribute a
        WHERE a.attrelid = v_oid AND a.attname = r.column_name

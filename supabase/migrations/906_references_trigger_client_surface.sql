@@ -430,6 +430,20 @@ BEGIN
 END
 $defaults$;
 
+-- What this cannot close, and what a later run has to do about it. A default ACL is
+-- applied at creation time, so a table whose CREATE committed in another session between
+-- the revoke above and this ALTER keeps the old defaults, and it was not in the set this
+-- file measured. No lock available to this applier covers that window: the default ACL is
+-- not a lockable object, and the in-flight CREATE holds its own relation lock until it
+-- commits. So the file does not claim to have closed it. It measures the live surface
+-- after the change instead and refuses if any relation still carries the two privileges
+-- (the postcheck below), which means a run in that window fails with the relation named
+-- rather than reporting success over it. Recovery is deliberate, not automatic: the guard
+-- refuses both a replay of a finished run and a retry of one that stopped part-way, so the
+-- operator revokes the named relation by hand and reconciles, or drops public._906_*
+-- deliberately and runs this file again, which measures the surface as it then is and
+-- records what it revokes.
+
 -- ─── 3. re-take only the pins this migration moved, and prove it ───────────
 -- Being in _906_revoked is not evidence that what the database says now is what
 -- this file meant to leave: it only proves the relation was touched. So a pin

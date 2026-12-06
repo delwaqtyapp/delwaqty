@@ -12,21 +12,26 @@
 -- order, the unique index cannot be rebuilt, and the guard below says so and
 -- names the orders instead of failing on a bare unique violation.
 --
--- Restore first, drop last: the bodies are restored before the index changes, so
--- a failure in the index step leaves the schema consistent with the bodies it
--- can still run.
+-- Index first, bodies second: the unique index is rebuilt before the bodies that
+-- name it are restored, so an interruption can never leave a writer that needs
+-- the conflict target without the index behind it.
 --
 -- Postcheck at the end asserts the pre-907 shape is back: the unique index
--- exists, the plain one does not, and the four bodies carry the ON CONFLICT
--- target again.
+-- exists, the plain one does not, the four bodies carry the ON CONFLICT target
+-- again, and the two guards 907 added to them are gone.
 -- ── also first: refuse while 908's consume body is installed ───────────────
 -- 908 ships after this migration and re-emits _driver_insurance_consume so that
 -- a guarantee payout charges the captain holding the cover. Restoring the 749
 -- body below would silently revert that, so this file refuses and names 908.
 DO $do$
 BEGIN
-  IF position('v_holder' in pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure)) > 0 THEN
-    RAISE EXCEPTION '907 rollback refused: 908 has re-emitted _driver_insurance_consume (it resolves the hold by order, which is 908''s fix). Roll 908 back first, then run this file. Nothing was changed.';
+  -- The marker is 908's behaviour, not its variable name: 908 charges the captain
+  -- whose cover is held, so its ledger insert names v_holder. 907 resolves the
+  -- hold as well - to take both accounts in one order - and still charges the
+  -- captain it was called with (its insert names p_driver), so a variable name
+  -- would have this file refuse on its own migration.
+  IF position('v_holder, ''guarantee_payout''' in pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '907 rollback refused: 908 has re-emitted _driver_insurance_consume (it charges the hold''s captain, which is 908''s fix). Roll 908 back first, then run this file. Nothing was changed.';
   END IF;
 END $do$;
 
@@ -48,6 +53,19 @@ BEGIN
     RAISE EXCEPTION '907 rollback refused: % order(s) carry more than one ledger event of the same kind (%), which the unique (order_id, kind) index cannot represent. This is what 907 exists to record - a hold taken, released and taken again - so rolling it back would have to discard ledger rows. Nothing was changed.', v_n, v_rows;
   END IF;
 END $do$;
+
+-- ── then: rebuild the unique index, before the bodies that name it ─────────
+-- Belt and braces, and the order is the point. The four bodies restored below
+-- write the ledger with ON CONFLICT (order_id, kind), and Postgres infers that
+-- conflict target from the unique index: if they are installed while the index
+-- is missing, every reserve, release and consume call fails until the index
+-- arrives. Doing the index first means the only window an interruption can
+-- leave is one where the old bodies (which name no conflict target) run beside
+-- an index nothing uses yet - harmless, and undone by re-running this file. The
+-- reverse window is a money path that 500s.
+DROP INDEX IF EXISTS public.driver_insurance_ledger_order_kind_driver_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS driver_insurance_ledger_order_kind_uidx
+  ON public.driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION public._driver_insurance_reserve(p_driver uuid, p_order uuid, p_amount numeric)
  RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
@@ -267,9 +285,33 @@ BEGIN
   EXECUTE replace(v_def, v_new, v_old);
 END $handoff907$;
 
-DROP INDEX IF EXISTS public.driver_insurance_ledger_order_kind_driver_idx;
-CREATE UNIQUE INDEX IF NOT EXISTS driver_insurance_ledger_order_kind_uidx
-  ON public.driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+-- ── (d) put the batch accept loop back ─────────────────────────────────────
+-- 907 taught driver_accept_batch to skip a cancelled order, because the reserve
+-- bodies now refuse one and a re-accepted batch that still holds a cancelled
+-- order would come back as INSURANCE_INSUFFICIENT. Restoring the refusing bodies
+-- makes the filter unnecessary, so it goes with them: leave it in place and the
+-- rollback would silently change which orders a batch re-accept pays cover for.
+DO $batch907$
+DECLARE
+  v_def text;
+  v_new constant text := $q$  FOR o IN SELECT id FROM public.orders WHERE batch_id = p_batch_id
+            AND lower(COALESCE(payment_method, '')) = 'cash'
+            AND COALESCE(status, '') <> 'cancelled' ORDER BY created_at LOOP$q$;
+  v_old constant text := $q$  FOR o IN SELECT id FROM public.orders WHERE batch_id = p_batch_id
+            AND lower(COALESCE(payment_method, '')) = 'cash' ORDER BY created_at LOOP$q$;
+  v_n int;
+BEGIN
+  v_def := pg_get_functiondef('public.driver_accept_batch(uuid)'::regprocedure);
+  IF position('<> ''cancelled''' in v_def) = 0 THEN
+    RAISE NOTICE '907 rollback: driver_accept_batch does not skip cancelled orders';
+    RETURN;
+  END IF;
+  v_n := (length(v_def) - length(replace(v_def, v_new, ''))) / length(v_new);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '907 rollback: the filtered batch loop in driver_accept_batch was found % times, expected exactly once', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_new, v_old);
+END $batch907$;
 
 -- ── postcheck: the pre-907 shape is back ──────────────────────────────────
 DO $do$
@@ -295,5 +337,13 @@ BEGIN
        'public._driver_insurance_consume(uuid,uuid,numeric)');
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '907 rollback postcheck: these restored bodies still write the ledger without the ON CONFLICT target: %', v_bad;
+  END IF;
+  -- and the guards 907 added left with the bodies that carried them
+  IF position('no reservation taken' in pg_get_functiondef('public._driver_insurance_reserve(uuid,uuid,numeric)'::regprocedure)) > 0
+     OR position('no available cover for order' in pg_get_functiondef('public._driver_insurance_reserve_capped(uuid,uuid,numeric)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: a reserve body still carries 907''s eligibility guard';
+  END IF;
+  IF position('<> ''cancelled''' in pg_get_functiondef('public.driver_accept_batch(uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: driver_accept_batch still skips cancelled orders';
   END IF;
 END $do$;

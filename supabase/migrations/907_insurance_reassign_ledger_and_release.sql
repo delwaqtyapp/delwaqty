@@ -94,9 +94,26 @@ CREATE OR REPLACE FUNCTION public._driver_insurance_reserve(p_driver uuid, p_ord
 AS $function$
 DECLARE a public.driver_insurance_accounts%ROWTYPE; v_id uuid; r public.driver_insurance_reservations%ROWTYPE;
         v_prev uuid; v_prev_status text;   -- 907
+        v_order_status text;               -- 907(d)
 BEGIN
   IF p_amount IS NULL OR p_amount < 0 THEN RETURN false; END IF;
   IF p_amount = 0 THEN RETURN true; END IF;
+  -- 907(d): an order that cannot hold a reservation does not get one, whatever
+  -- the caller is. Cancellation sets status = 'cancelled' and driver_id = NULL and
+  -- leaves batch_id in place (601:582), and driver_accept_batch walks every cash
+  -- order in a batch with no status filter (749:3141): a re-accepted batch used to
+  -- reserve cover again for an order that can never be delivered, and nothing
+  -- would ever release it, because the only release a cancelled order had already
+  -- ran at cancellation. The guard is here rather than only in that loop so the
+  -- next caller cannot reintroduce it. The allowed set is the pre-delivery half of
+  -- orders_status_check - a reservation is cover for a delivery still to come. A
+  -- null status is not evidence of cancellation, so it is not refused here.
+  SELECT o.status INTO v_order_status FROM public.orders o WHERE o.id = p_order;
+  IF v_order_status IS NOT NULL
+     AND v_order_status NOT IN ('pending','confirmed','preparing','ready','delivering') THEN
+    RAISE WARNING '907: order % is %; no reservation taken', p_order, v_order_status;
+    RETURN false;
+  END IF;
   -- 907(a): the take-over below moves the reservation to the new captain. The
   -- orders trigger releases the previous holder first (749:4347-4349), so on
   -- that path this call finds nothing and returns false. It is here so that
@@ -152,8 +169,17 @@ AS $function$
 DECLARE a public.driver_insurance_accounts%ROWTYPE; v_cap numeric; v_id uuid;
         r public.driver_insurance_reservations%ROWTYPE;
         v_prev uuid; v_prev_status text;   -- 907
+        v_order_status text;               -- 907(d)
+        v_h_driver uuid; v_h_status text; v_h_amount numeric;   -- 907(d)
 BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
+  -- 907(d): the same eligibility guard as the uncapped body, for the same reason.
+  SELECT o.status INTO v_order_status FROM public.orders o WHERE o.id = p_order;
+  IF v_order_status IS NOT NULL
+     AND v_order_status NOT IN ('pending','confirmed','preparing','ready','delivering') THEN
+    RAISE WARNING '907: order % is %; no reservation taken', p_order, v_order_status;
+    RETURN 0;
+  END IF;
   -- 907(a): the same release-before-take-over as _driver_insurance_reserve. The
   -- orders trigger does this first on the assignment path, so here it finds
   -- nothing; it is here so the capped path is correct for any caller.
@@ -165,6 +191,19 @@ BEGIN
   INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
   SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
   v_cap := LEAST(round(p_amount, 2), GREATEST(a.balance - a.reserved, 0));
+  -- 907(d): a hold of zero is not a hold. It reads as covered to the replay branch
+  -- below, and the release that follows inserts -0 into driver_insurance_ledger,
+  -- whose amount carries CHECK (amount <> 0) at 749:1248: the failure then lands
+  -- days later in whichever flow runs the release, as a 23514 that names a
+  -- constraint and nothing else. With nothing available, nothing is reserved and
+  -- the caller is told by the returned 0.
+  IF v_cap <= 0 THEN
+    SELECT driver_id, status, amount INTO v_h_driver, v_h_status, v_h_amount
+      FROM public.driver_insurance_reservations WHERE order_id = p_order;
+    IF v_h_driver = p_driver AND v_h_status = 'held' THEN RETURN v_h_amount; END IF;
+    RAISE WARNING '907: no available cover for order %; nothing reserved', p_order;
+    RETURN 0;
+  END IF;
   INSERT INTO public.driver_insurance_reservations (driver_id, order_id, amount, status)
   VALUES (p_driver, p_order, v_cap, 'held')
   ON CONFLICT (order_id) DO NOTHING RETURNING id INTO v_id;
@@ -241,6 +280,7 @@ CREATE OR REPLACE FUNCTION public._driver_insurance_consume(p_driver uuid, p_ord
 AS $function$
 DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE;
         v_take numeric; v_free numeric; v_want numeric; v_uid uuid;
+        v_holder uuid;   -- 907(e)
 BEGIN
   -- 749 (round 26, LESSON-040): the insurance toggle is a kill-switch —
   -- when OFF, no guarantee payout may move frozen insurance money. Guard
@@ -249,7 +289,26 @@ BEGIN
   IF NOT public._insurance_enabled() THEN RETURN 0; END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
   INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
-  SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+  -- 907(e): the hold's captain first, then both accounts in one order by driver id.
+  -- The settlement that calls this also releases the hold (749:2299), and after a
+  -- reassign the holder is a different captain, so the transaction holds one
+  -- account and asks for the other. Two settlements on two reassigned orders, in
+  -- opposite roles, took the pair in opposite order and one died with 40P01 in
+  -- driver_insurance_accounts. Ordered by driver id, they queue instead.
+  SELECT driver_id INTO v_holder FROM public.driver_insurance_reservations WHERE order_id = p_order;
+  IF v_holder IS NOT NULL AND v_holder <> p_driver THEN
+    INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (v_holder) ON CONFLICT (driver_id) DO NOTHING;
+    IF v_holder < p_driver THEN
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_holder FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+    ELSE
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_holder FOR UPDATE;
+    END IF;
+  ELSE
+    PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+  END IF;
+  SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver;
   -- The reservation for THIS order is read before the take is computed: the
   -- money it holds is this order's own and may be spent on this order.
   SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order AND driver_id = p_driver FOR UPDATE;
@@ -352,6 +411,35 @@ BEGIN
   EXECUTE replace(v_def, v_old, v_new);
 END $handoff907$;
 
+-- ── (d) the batch accept loop skips an order that cannot hold a reservation ─
+-- The reserve bodies refuse an ineligible order (see 907(d) at the top of each),
+-- and this is the caller that used to walk straight into them:
+-- driver_accept_batch selects every cash order in the batch with no status filter
+-- (749:3141). Without this line the refusal would turn a re-accept of a batch
+-- that holds a cancelled order into INSURANCE_INSUFFICIENT, which is a worse
+-- answer than leaving that order alone.
+DO $batch907$
+DECLARE
+  v_def text;
+  v_old constant text := $q$  FOR o IN SELECT id FROM public.orders WHERE batch_id = p_batch_id
+            AND lower(COALESCE(payment_method, '')) = 'cash' ORDER BY created_at LOOP$q$;
+  v_new constant text := $q$  FOR o IN SELECT id FROM public.orders WHERE batch_id = p_batch_id
+            AND lower(COALESCE(payment_method, '')) = 'cash'
+            AND COALESCE(status, '') <> 'cancelled' ORDER BY created_at LOOP$q$;
+  v_n int;
+BEGIN
+  v_def := pg_get_functiondef('public.driver_accept_batch(uuid)'::regprocedure);
+  IF position('<> ''cancelled''' in v_def) > 0 THEN
+    RAISE NOTICE '907: driver_accept_batch already skips cancelled orders';
+    RETURN;
+  END IF;
+  v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '907: the batch loop in driver_accept_batch was found % times, expected exactly once. Nothing has been changed by this part', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+END $batch907$;
+
 -- ── postcheck: what this file claims is what the database now has ───────────
 DO $do$
 DECLARE
@@ -388,5 +476,28 @@ BEGIN
   v_src := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
   IF position('driver_insurance_reservations' in v_src) = 0 THEN
     RAISE EXCEPTION '907 postcheck: confirm_handoff still passes the handoff captain to the release';
+  END IF;
+  -- both reserve bodies refuse an order that cannot hold a reservation
+  v_src := pg_get_functiondef('public._driver_insurance_reserve(uuid,uuid,numeric)'::regprocedure);
+  IF position('no reservation taken' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: _driver_insurance_reserve does not check the order''s state';
+  END IF;
+  v_src := pg_get_functiondef('public._driver_insurance_reserve_capped(uuid,uuid,numeric)'::regprocedure);
+  IF position('no reservation taken' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: _driver_insurance_reserve_capped does not check the order''s state';
+  END IF;
+  -- the capped body does not create a hold of zero
+  IF position('no available cover for order' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: _driver_insurance_reserve_capped can still create a zero-value hold';
+  END IF;
+  -- consume resolves the holder and takes both accounts in one order
+  v_src := pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure);
+  IF position('v_holder' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: _driver_insurance_consume still takes the accounts in call order';
+  END IF;
+  -- the batch loop skips a cancelled order
+  v_src := pg_get_functiondef('public.driver_accept_batch(uuid)'::regprocedure);
+  IF position('<> ''cancelled''' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: driver_accept_batch still walks cancelled orders';
   END IF;
 END $do$;

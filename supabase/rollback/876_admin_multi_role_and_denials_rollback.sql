@@ -14,6 +14,14 @@
 -- no helper call in sight, and the table drop would then break the live
 -- permission check.
 --
+-- What this does NOT undo, in the sense an operator has to weigh before running
+-- it: a successful rollback drops the denial records themselves, so any access an
+-- owner denied while 876 was live comes back with the grants and defaults that
+-- were always there. That is what removing the feature means - there is no table
+-- left to hold a denial - but it is a decision, not a side effect: if a denial has
+-- to outlive 876, record it where the pre-876 tree can express it (a revoked
+-- grant) before the cutover.
+--
 -- What this does NOT undo: any row already written to admin_permission_grants
 -- by a future functional role stays as a plain grant once role_key is dropped.
 -- Level roles write no grants, so nothing of 876's own doing is left behind.

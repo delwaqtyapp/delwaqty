@@ -49,8 +49,11 @@ void main() {
     // code in this map that gains a guard fails the pin next to the migration
     // that grants it - the entry gets deleted in the same change.
     for (final e in kAdminPermissionGatesNothing.entries) {
-      expect(kAdminPermissionCodes, contains(e.key),
-          reason: '${e.key} is not in the catalogue any more - delete the entry');
+      expect(
+        kAdminPermissionCodes,
+        contains(e.key),
+        reason: '${e.key} is not in the catalogue any more - delete the entry',
+      );
       expect(e.key, isNot(e.value));
       expect(e.value.length, greaterThan(20), reason: 'a why, not a label');
     }

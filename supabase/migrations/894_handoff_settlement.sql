@@ -57,8 +57,10 @@
 -- use them until the end. A path that takes the handoff row before the insurance
 -- pair is the reversal this order exists to prevent.
 -- What each path takes, as it stands in this deploy set:
---   merchant_stop_remittance and admin_settle_from_insurance (749, as amended)
---   take the orders row, then the obligation, then the insurance pair.
+--   merchant_stop_remittance and admin_settle_from_insurance take the orders
+--   row, then the obligation, then the insurance pair. Both are 749's bodies on
+--   master: 907 renames merchant_stop_remittance to five arguments and inserts
+--   its expected-captain guard, but the lock order it runs is still 749's.
 --   captain_confirm_remittance_qr and captain_confirm_delivery_code take the
 --   obligation, then the insurance pair, then the handoff row; the QR scan does
 --   not take the orders row yet, and that gap is named in 913's header.

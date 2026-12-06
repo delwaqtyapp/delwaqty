@@ -8,27 +8,34 @@ that rollback the cron errored every ten minutes and every assignment of a
 captain to a non-batch cash order failed: the emergency path broke the exact
 flow it exists for.
 
-The check is opt-in per migration through ENFORCED, because most of the applied
-history predates the rule and a gate over all of it would block every DB
-change. Add a migration here when its rollback is written, and this keeps it
-honest from then on.
+Every migration numbered 613 or above is gated. There is no opt-in list, and that
+is the whole point: this check used to enforce three names somebody had remembered,
+while 894 and 896 - two migrations in the settlement chain - reached master with no
+rollback file at all. Nothing went red, because neither had ever joined the list. A
+gate that can only catch what someone thought about is not a gate. PRE_RULE is one
+named line covering the history that predates the convention; everything above it
+needs its own reason to be excused.
 
-That opt-in is the weakness, and it is worth naming: three names were enforced
-while twenty-two of the twenty-four migrations numbered 860 or above carried a
-rollback that nothing checked. A migration merged after this gate existed could
-still ship with no rollback at all, and #854 nearly did - it holds
-923_otp_requester_keyed, which is not in ENFORCED, so its CI had nothing to say
-about a rollback that does not exist.
+A migration leaves the gate only through an EXEMPT entry, which carries a reason and
+the exact objects it covers, one entry per object. Two kinds, because they mean
+different things: `retained` says the rollback leaves the object on purpose and
+dropping it would be the defect; `debt` says the gap is real and names the lane that
+owns it. Both are printed on every run. Both go stale: an entry naming an object
+that no longer has a gap fails the run, and so does an entry for a migration that is
+not in this tree or is below PRE_RULE. A record of decisions that cannot notice a
+decision being reversed is a list of lies that keeps the gate quiet.
 
-ENFORCED_FROM is how that stops being a matter of memory. Every migration numbered
-910 or above is enforced whether or not anyone adds it here, so a new migration
-cannot opt out by omission. Names below the line are enforced when they are
-listed and pass today. KNOWN_DEBT names the ones that are not enforced, with the
-lane that owns each, so the gap is stated on every run rather than implied by a
-short list. It is a ledger, not a hole: when an entry stops being debt - its
-rollback lands and the check passes - the run fails and says to take the name
-off. A list that cannot notice repayment stops describing reality, which is the
-same rot as an allowlist, only slower and better dressed.
+An EXECUTE this file cannot read is classified by what it could still reach, not
+excused by a shape somebody anticipated. 910 runs
+`EXECUTE format('ALTER TABLE public.%I DROP COLUMN IF EXISTS %I', ...)` in a loop;
+the table name is a placeholder, so the statement cannot be read as text - and it
+cannot drop a table, create a function or touch a trigger, because that is not what
+ALTER TABLE ... DROP COLUMN does. So it is named on the output as column-only and
+counted against nothing. A closed list of unreadable kinds would have needed a code
+change before an honest exemption could be written for it, which is the same defect
+as the opt-in list one level down. When a statement genuinely could hide a removal,
+the gap carries it, and an exemption for that statement has to carry its text and a
+reason rather than a classification.
 
 What is compared, per migration:
   - every function it creates (CREATE [OR REPLACE] FUNCTION public.x)
@@ -94,47 +101,157 @@ ROOT = Path(__file__).resolve().parent.parent
 MIG = ROOT / 'supabase' / 'migrations'
 RB = ROOT / 'supabase' / 'rollback'
 
-# Every migration numbered ENFORCED_FROM or above is enforced automatically, so a
-# migration merged from now on cannot opt out by not being added here. That is
-# the fix for the real weakness: an opt-in list only enforces what someone
-# remembered, and three names were enforced while twenty-two of the twenty-one
-# recent migrations that create something were not.
-ENFORCED_FROM = 910
+# ---- the policy -----------------------------------------------------------
+#
+# Everything at or above PRE_RULE is gated. There is no opt-in list, because an
+# opt-in list only ever checks the migrations somebody remembered to add: three
+# names were enforced while 894 and 896 - two migrations in the settlement chain -
+# reached master with no rollback file at all, and nothing went red, because
+# neither had ever joined the list. A gate that can only catch what someone
+# thought about is not a gate.
+#
+# So the default is closed, and the exceptions are named. A migration leaves the
+# gate only through an EXEMPT entry, which carries a reason and the exact objects
+# it covers. Nothing is excused by silence, and nothing is excused by being old.
+PRE_RULE = 613
+PRE_RULE_REASON = ('written before the rollback convention existed: there is no '
+                   'supabase/rollback file for it to check. One named line covers the '
+                   'history; every migration from here up needs its own reason.')
 
-# Migrations below that line whose rollback must be complete. These already pass;
-# enforcing them costs nothing and stops a later edit from quietly breaking one.
-ENFORCED = [
-    '749_settlement_fix',
-    '854_captain_open_obligations',
-    '887_admin_review_withdrawal_region',
-    '861_driver_block_reason',
-    '864_postgis_view_grants',
-    '865_incremental_pull',
-    '872_id_card_approval_grants_badge',
-    '873_id_verification_customer_only',
-    '874_work_request_region_fail_closed',
-    '875_admin_default_permissions_by_level',
-    '876_admin_multi_role_and_denials',
-    '877_insurance_release_lock_order',
-    '879_driver_obligations_code_hidden',
-    '880_acl_tightening',
-    '885_admin_appointment_hierarchy',
-    '892_service_reviews_public_grants',
-    '898_products_updated_at_trigger',
-    '900_incremental_pull_cursor_cap',
-    '903_incremental_pull_one_snapshot',
-]
-
-# Named, known, and not enforced, each with the reason and the lane that owns it.
-# They are printed on every run so the debt is visible instead of merely absent.
-# Nothing is excused by silence here: a migration that is neither enforced nor
-# listed below fails.
-KNOWN_DEBT = {
-    '894_handoff_settlement': 'no rollback file; money lane owns it',
-    '896_delivery_code_settlement': 'no rollback file; money lane owns it',
-    '907_insurance_reassign_ledger_and_release':
-        'rollback never restores driver_file_handoff_complaint; insurance lane owns it',
+# One entry per migration that must not fail the gate, and the exact objects whose
+# gap that entry covers. Two kinds, because they mean different things and a reader
+# has to be able to tell them apart at a glance:
+#
+#   retained - the rollback leaves the object on purpose, and the reason is the
+#              decision. The object is not a defect; dropping it would be.
+#   debt     - a real gap that nobody has closed yet, with the lane that owns it.
+#
+# Both are printed on every run, and both go stale: an entry naming an object that
+# no longer has a gap fails the run, and so does an entry naming a migration that
+# is not in this tree. A record of decisions that cannot notice a decision being
+# reversed is a list of lies that keeps the gate quiet - the same rot as an
+# allowlist, only slower and better dressed.
+EXEMPT = {
+    '616_commission_silent_rates': {
+        'kind': 'debt', 'owner': 'unowned',
+        'reason': 'no rollback file at all: the gap stands, and the entry is here so the '
+                  'gap is named on every run instead of being invisible',
+        'objects': ['rollback file'],
+    },
+    '617_platform_discovery_8_25': {
+        'kind': 'retained',
+        'reason': 'the rollback keeps commission_rate_missing_events on purpose: its own '
+                  'comment says dropping it would lose the alert history it exists to keep',
+        'objects': ['table commission_rate_missing_events'],
+    },
+    '640_number_sharing_opt_in': {
+        'kind': 'debt', 'owner': 'unowned',
+        'reason': 'no rollback file at all: the gap stands',
+        'objects': ['rollback file'],
+    },
+    '641_product_images': {
+        'kind': 'debt', 'owner': 'merchant team',
+        'reason': 'the rollback drops the bucket policies and leaves '
+                  '_product_image_storage_prefix() behind: a real gap, not a retention',
+        'objects': ['function _product_image_storage_prefix()'],
+    },
+    '788_delivery_recipient_contact': {
+        'kind': 'retained',
+        'reason': 'the rollback keeps order_recipient_phones on purpose: it holds real '
+                  'recipient details written while 788 was live, and dropping it would '
+                  'destroy the only record of them',
+        'objects': ['table order_recipient_phones'],
+    },
+    '894_handoff_settlement': {
+        'kind': 'debt', 'owner': 'money chain',
+        'reason': 'no rollback file at all. This is one of the two settlement-chain '
+                  'migrations that reached master while the gate was opt-in, which is the '
+                  'case for the default being closed',
+        'objects': ['rollback file'],
+    },
+    '896_delivery_code_settlement': {
+        'kind': 'debt', 'owner': 'money chain',
+        'reason': 'no rollback file at all: the second of the two',
+        'objects': ['rollback file'],
+    },
+    '910_704_repair_align_prod': {
+        'kind': 'retained',
+        'reason': "the rollback's own header says it does not drop "
+                  'product_selling_units_910_backup or products_910_unit_columns_backup: '
+                  'they are the only recovery copy of the values the repair destroyed, so '
+                  'dropping them to satisfy this check would delete the thing the rollback '
+                  'exists to protect',
+        'objects': ['table product_selling_units_910_backup',
+                    'table products_910_unit_columns_backup'],
+    },
 }
+
+
+def stem_number(stem: str):
+    m = re.match(r'^(\d+)', stem)
+    return int(m.group(1)) if m else None
+
+
+def gated(stem: str) -> bool:
+    n = stem_number(stem)
+    return n is not None and n >= PRE_RULE
+
+
+def gap_object(gap: str):
+    """The object a gap line is about, in the form an EXEMPT entry names it.
+
+    Derived from the gap rather than re-parsed from the migration, so an entry and
+    the verdict it answers cannot describe different things.
+    """
+    text = gap.split(': ', 1)[1] if ': ' in gap else gap
+    m = re.match(r'^table (\S+) (?:is created and never dropped|is renamed to)', text)
+    if m:
+        return f'table {m.group(1)}'
+    m = re.match(r'^function (\S+) is (?:created and never removed or restored|restored only under)', text)
+    if m:
+        return f'function {m.group(1)}'
+    m = re.match(r'^trigger (\S+) on (\S+) ', text)
+    if m:
+        return f'trigger {m.group(1)} on {m.group(2)}'
+    m = re.match(r'^cron job (\S+) is scheduled', text)
+    if m:
+        return f'cron job {m.group(1)}'
+    if 'no rollback file' in text:
+        return 'rollback file'
+    if 'migration file is missing' in text:
+        return 'migration file'
+    return None
+
+
+def exempt_problems(stem: str, entry, gaps) -> list:
+    """What is wrong with an EXEMPT entry; empty when it holds.
+
+    An entry answers exactly the objects it names. An object it names that no
+    longer has a gap is a decision that has been reversed, and the entry has to go
+    with it - that is what stops this table from becoming a place where a fixed
+    gap stays excused forever.
+    """
+    problems = []
+    if not isinstance(entry, dict):
+        return [f'{stem}: EXEMPT entry must be a dict, got {type(entry).__name__}']
+    if entry.get('kind') not in ('retained', 'debt'):
+        problems.append(f"{stem}: EXEMPT kind must be 'retained' or 'debt', got "
+                        f"{entry.get('kind')!r}")
+    if not str(entry.get('reason') or '').strip():
+        problems.append(f'{stem}: EXEMPT entry has no reason')
+    if entry.get('kind') == 'debt' and not str(entry.get('owner') or '').strip():
+        problems.append(f'{stem}: a debt entry has to name the lane that owns it')
+    named = entry.get('objects') or []
+    if not isinstance(named, list) or not all(isinstance(x, str) for x in named):
+        return problems + [f'{stem}: EXEMPT objects must be a list of strings']
+    actual = {gap_object(g) for g in gaps}
+    for obj in named:
+        if obj not in actual:
+            problems.append(
+                f'{stem}: EXEMPT names `{obj}`, which is not a gap in this tree any more. '
+                f'A decision that has been reversed has to leave this table, or the table '
+                f'stops describing reality')
+    return problems
 
 
 # A name is not a signature: a rollback that drops another overload of the same
@@ -279,8 +396,12 @@ def strip_comments(sql: str) -> str:
 # single-literal EXECUTE arrives here without its terminator. CASCADE and RESTRICT
 # are drop behavior, not relations, so they come off before the list is split;
 # reading them as names is how DROP TABLE public.a CASCADE reported CASCADE.
+# VIEW as well as TABLE: 653 puts an INSTEAD OF UPDATE trigger on the deliveries
+# view, and its rollback removes that trigger by dropping the view. A DROP TABLE
+# reader does not see it, so the trigger read as left behind when it was gone.
 DROP_TABLE = re.compile(
-    r'DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([^;]+?)(?:\s+(?:CASCADE|RESTRICT))?\s*(?:;|$)', re.I)
+    r'DROP\s+(?:TABLE|VIEW|MATERIALIZED\s+VIEW)\s+(?:IF\s+EXISTS\s+)?([^;]+?)'
+    r'(?:\s+(?:CASCADE|RESTRICT))?\s*(?:;|$)', re.I)
 RELATION = re.compile(r'(?:([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*$')
 
 
@@ -905,10 +1026,69 @@ def capture_read(name: str, rb: str):
     return None
 
 
+COLUMN_LEVEL = re.compile(r'\b(?:ADD|DROP|ALTER)\s+COLUMN\b', re.I)
+
+
+def unreadable_reach(statement: str) -> set:
+    """What kinds of object an EXECUTE this file cannot read could still affect.
+
+    Unreadable is not the same as unknowable. 910 runs
+
+        EXECUTE format('ALTER TABLE public.%I DROP COLUMN IF EXISTS %I', ...)
+
+    inside a loop over a catalogue query. The table name is a placeholder, so the
+    statement cannot be read as text - and it still cannot drop a table, create a
+    function or touch a trigger, because that is not what ALTER TABLE ... DROP
+    COLUMN does. Treating it as unreadable made every question this file asks about
+    that rollback unanswerable, which forced an exemption for a statement that
+    answers all of them.
+
+    That is the structural answer, and it is the one that lasts: a closed list of
+    shapes the author anticipated needs a code change for every shape nobody
+    anticipated. The skeleton of the statement is enough to say what it can reach.
+    """
+    m = re.search(r"'((?:[^']|'')*)'", statement)
+    skeleton = m.group(1).replace("''", "'").upper() if m else ''
+    if not skeleton.strip():
+        return {'unknown'}
+    if (re.match(r'\s*ALTER\s+(?:TABLE|VIEW)\b', skeleton) and COLUMN_LEVEL.search(skeleton)
+            and not re.search(r'\bRENAME\b|\bDROP\s+TABLE\b', skeleton)):
+        return {'columns'}
+    reach = set()
+    if re.search(r'\b(?:DROP|CREATE|ALTER)\s+(?:TABLE|VIEW|MATERIALIZED\s+VIEW)\b', skeleton):
+        reach.add('relations')
+    if re.search(r'\bFUNCTION\b|\bPROCEDURE\b', skeleton):
+        reach.add('functions')
+    if re.search(r'\bTRIGGER\b', skeleton):
+        reach.add('triggers')
+    if re.search(r'\bCRON\.', skeleton):
+        reach.add('cron')
+    return reach or {'unknown'}
+
+
+def _unreadable_for(unreadable, kind):
+    """The unreadable EXECUTEs that could still affect a gap of this kind."""
+    out = []
+    for entry in unreadable:
+        reach = unreadable_reach(entry[1])
+        if 'unknown' in reach or kind in reach:
+            out.append(entry)
+    return out
+
+
 def unreadable_executes(rb: str):
     """EXECUTE statements whose effect this file cannot follow, with their line."""
     _readable, unreadable = dynamic_ddl(rb)
     return unreadable
+
+
+def _unreadable_note(entries):
+    """The tail a gap carries when an EXECUTE could still be hiding the removal."""
+    if not entries:
+        return ''
+    return (' - and the rollback runs %d EXECUTE statement(s) this file cannot follow '
+            '(%s), so whether it removes this is not established'
+            % (len(entries), '; '.join(f'line {l}: {_short(s)}' for l, s, _d in entries)))
 
 
 def coverage(stem: str):
@@ -932,6 +1112,16 @@ def coverage(stem: str):
     dropped = dropped_tables(rb) | dropped_tables(readable)
     renames = table_renames(rb)
     gaps, notes = [], []
+    # Statements that were unreadable and cannot reach anything this file asks
+    # about. Said out loud on every run rather than dropped in silence: a
+    # classification that hides a statement is an exemption with a nicer name.
+    column_only = [u for u in unreadable if unreadable_reach(u[1]) == {'columns'}]
+    if column_only:
+        notes.append('CLASSIFIED %d EXECUTE statement(s) are unreadable as text and can '
+                     'only touch columns, so they cannot remove a table, a function, a '
+                     'trigger or a cron job: %s'
+                     % (len(column_only),
+                        '; '.join(f'line {l}: {_short(s)}' for l, s, _d in column_only)))
     tables = set(CREATE_TBL.findall(mig))
 
     for name, args in sorted(set(function_decls(mig, ("create",)))):
@@ -955,12 +1145,7 @@ def coverage(stem: str):
             else:
                 notes.append(f'{label} restored by `{statement}` at line {line}')
             continue
-        detail = ''
-        if unreadable:
-            detail = (' - and the rollback runs %d EXECUTE statement(s) this file cannot '
-                      'follow (%s), so whether it removes this is not established'
-                      % (len(unreadable),
-                         '; '.join(f'line {l}: {_short(s)}' for l, s, _d in unreadable)))
+        detail = _unreadable_note(_unreadable_for(unreadable, 'functions'))
         gaps.append(f'{stem}: function {label} is created and never removed or restored{detail}')
 
     for name, table in sorted(set(CREATE_TRG.findall(mig))):
@@ -969,8 +1154,13 @@ def coverage(stem: str):
         if re.search(r'\bDROP\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?' + re.escape(name) + r'\b', rb, re.I):
             notes.append(f'trigger {name} on {table} dropped by the rollback')
             continue
-        if table in tables and table_removed(table, rb, dropped):
-            notes.append(f'trigger {name} goes with table {table}, which the rollback drops')
+        # The trigger goes with its relation, and it does not matter who created
+        # that relation: 653 puts a trigger on the deliveries view, which 577
+        # created, and its rollback removes the trigger by dropping the view.
+        # Requiring the migration to have created the relation reported a removed
+        # trigger as left behind.
+        if table_removed(table, rb, dropped):
+            notes.append(f'trigger {name} goes with {table}, which the rollback drops')
             continue
         # The verdict has to be bound to the relation the trigger lives on. A
         # rollback that renames the table does not remove the trigger: PostgreSQL
@@ -982,7 +1172,8 @@ def coverage(stem: str):
                         f'new relation')
             continue
         gaps.append(f'{stem}: trigger {name} on {table} is created and never dropped, '
-                    f'and its table survives')
+                    f'and its table survives'
+                    + _unreadable_note(_unreadable_for(unreadable, 'triggers')))
     for name in sorted(tables):
         if table_removed(name, rb, dropped):
             notes.append(f'table {name} dropped by the rollback')
@@ -1016,13 +1207,15 @@ def coverage(stem: str):
                          f'(`{_short(statement)}`), so it is left for the migration to manage')
             continue
         gaps.append(f'{stem}: table {name} is created and never dropped, and the rollback '
-                    f'does not read it as a restore source')
+                    f'does not read it as a restore source'
+                    + _unreadable_note(_unreadable_for(unreadable, 'relations')))
     unscheduled = set(UNSCHEDULE.findall(rb)) | set(UNSCHEDULE_BY_ID.findall(rb))
     for job in sorted(set(CREATE_CRON.findall(mig))):
         if job in unscheduled:
             notes.append(f'cron job {job} unscheduled')
         else:
-            gaps.append(f'{stem}: cron job {job} is scheduled and never unscheduled')
+            gaps.append(f'{stem}: cron job {job} is scheduled and never unscheduled'
+                        + _unreadable_note(_unreadable_for(unreadable, 'cron')))
     return gaps, notes
 
 
@@ -1063,25 +1256,12 @@ def new_against(ref: str):
         return None
 
 
-def automatic():
-    """Every migration at or above ENFORCED_FROM that is in this tree."""
-    out = []
-    for path in sorted(MIG.glob('*.sql')):
-        m = re.match(r'^(\d+)', path.stem)
-        if m and int(m.group(1)) >= ENFORCED_FROM:
-            out.append(path.stem)
-    return out
-
-
-def unenforced_with_objects():
-    """Migrations below the line that create something and are not enforced."""
+def not_gated_with_objects():
+    """Migrations below PRE_RULE that create something, so the exclusion has a size."""
     out = []
     for path in sorted(MIG.glob('*.sql')):
         stem = path.stem
-        if stem in ENFORCED or stem in KNOWN_DEBT:
-            continue
-        m = re.match(r'^(\d+)', stem)
-        if m and int(m.group(1)) >= ENFORCED_FROM:
+        if gated(stem):
             continue
         sql = strip_comments(path.read_text())
         if (function_decls(sql, ("create",)) or CREATE_TRG.search(sql)
@@ -1110,43 +1290,64 @@ def main(argv):
         else:
             fresh = found
             if fresh:
-                print(f"{len(fresh)} migration(s) are new against {base}'s merge base and are "
-                      f"enforced whatever their number "
+                print(f"{len(fresh)} migration(s) are new against {base}'s merge base "
                       f"(oldest {sorted(fresh)[0]}, newest {sorted(fresh)[-1]})")
-    targets = explicit or (ENFORCED + automatic() + sorted(fresh) + sorted(KNOWN_DEBT))
+    # Everything gated, plus anything new whatever its number: a file that is new
+    # is new, and a migration renumbered below the line on merge is still a
+    # migration somebody wrote today.
+    targets = explicit or sorted({p.stem for p in MIG.glob('*.sql') if gated(p.stem)} | fresh)
     failures = []
     for stem in targets:
-        if not explicit and stem in KNOWN_DEBT:
-            # Debt is only debt while it is still owed. When the rollback lands
-            # and the check passes, this entry has become a lie that keeps the
-            # gate quiet, so the run fails until someone takes the name off.
-            if not (MIG / f'{stem}.sql').exists():
-                failures.append(f'{stem}: named in KNOWN_DEBT but not in this tree; '
-                                f'the entry names nothing')
-                continue
-            if not check(stem):
-                failures.append(f'{stem}: debt paid - its rollback now covers every '
-                                f'created object, so remove it from KNOWN_DEBT and '
-                                f'enforce it (ENFORCED, or it is already at or above '
-                                f'{ENFORCED_FROM})')
-                continue
-            print(f'{stem}: known debt, not enforced - {KNOWN_DEBT[stem]}')
+        if not (MIG / f'{stem}.sql').exists():
+            failures.append(f'{stem}: named but not in this tree; the entry names nothing')
             continue
         gaps, notes = coverage(stem)
+        entry = EXEMPT.get(stem)
+        # A classification decision is printed whether or not the stem has a gap: it
+        # is the record of why an unreadable statement did not count, and a decision
+        # nobody can see on the output is an exemption with a nicer name.
+        for note in notes:
+            if note.startswith('CLASSIFIED'):
+                print(f'{stem}: {note}')
+        if entry:
+            problems = exempt_problems(stem, entry, gaps)
+            failures.extend(problems)
+            if not problems:
+                excused = set(entry.get('objects') or [])
+                remaining = [g for g in gaps if gap_object(g) not in excused]
+                label = 'retained' if entry['kind'] == 'retained' else 'DEBT'
+                who = f", owner {entry['owner']}" if entry.get('owner') else ''
+                print(f'{stem}: {label}{who} - {len(excused)} object(s) not covered by its '
+                      f'rollback, on purpose or by debt, each named: '
+                      f'{", ".join(sorted(excused))}')
+                print(f'  reason: {entry["reason"]}')
+                if remaining:
+                    failures.extend(remaining)
+                continue
+            if gaps:
+                failures.extend(gaps)
+            continue
         if gaps:
             failures.extend(gaps)
         else:
             print(f'{stem}: rollback covers every created object')
             for note in notes:
                 print(f'  {note}')
+    # An entry for a migration that is not gated is an entry that does nothing.
+    for stem in EXEMPT:
+        if not (MIG / f'{stem}.sql').exists():
+            failures.append(f'{stem}: EXEMPT names a migration that is not in this tree')
+        elif not gated(stem):
+            failures.append(f'{stem}: EXEMPT names a migration below PRE_RULE ({PRE_RULE}), '
+                            f'so it is not gated and the entry excuses nothing')
     if not explicit:
-        debt = unenforced_with_objects()
-        if debt:
-            # Not a failure, and not silence either: the number is printed every
-            # run so the debt cannot be mistaken for coverage.
-            print(f'not enforced, below {ENFORCED_FROM}, no rollback to check: '
-                  f'{len(debt)} migration(s) that create something '
-                  f'(oldest {debt[0]}, newest {debt[-1]})')
+        below = not_gated_with_objects()
+        if below:
+            # Not a failure and not silence: the size of the exclusion is printed on
+            # every run, with the one line that explains it.
+            print(f'not gated, below {PRE_RULE}, so no rollback to check: {len(below)} '
+                  f'migration(s) that create something (oldest {below[0]}, newest '
+                  f'{below[-1]}) - {PRE_RULE_REASON}')
     for line in failures:
         print('GAP ' + line, file=sys.stderr)
     return 1 if failures else 0

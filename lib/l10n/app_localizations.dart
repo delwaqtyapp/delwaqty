@@ -17696,6 +17696,24 @@ abstract class AppLocalizations {
   /// **'The amount is more than your available balance.'**
   String get payoutErrorBalance;
 
+  /// No description provided for @payoutErrorNothingAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'There is nothing available to withdraw. Available is the net after the commission you owe.'**
+  String get payoutErrorNothingAvailable;
+
+  /// No description provided for @payoutTransferReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Bank transfer reference'**
+  String get payoutTransferReference;
+
+  /// No description provided for @payoutTransferReferenceRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the bank transfer reference before recording the payment.'**
+  String get payoutTransferReferenceRequired;
+
   /// No description provided for @payoutErrorPending.
   ///
   /// In en, this message translates to:

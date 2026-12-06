@@ -285,11 +285,13 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                                   : l.walletDuesUnknown,
                               isDebt: true,
                             ),
-                          if (s.prepaidCredit > 0)
-                            _WalletFigure(
-                              label: l.walletPrepaidCredit,
-                              value: _money(l, s.prepaidCredit),
-                            ),
+                          // 1013: prepaid credit is not rendered. 851 keeps it
+                          // out of المتاح, and the state that produces it - a
+                          // positive commission balance - cannot arise from a
+                          // top-up, which pays dues down. A figure a merchant
+                          // cannot spend, drawn as a balance, reads as a pot. It
+                          // comes back when the owner adjustment path gives it a
+                          // label that says what it is.
                           if (w.state != 'open') ...[
                             const SizedBox(height: AppSpacing.sm),
                             if (w.state != 'grace' ||

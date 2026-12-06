@@ -153,18 +153,35 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
     }
   }
 
-  /// 601 (M3): records that the bank transfer was sent. No ledger change.
+  /// 601 (M3), 1013: records that the bank transfer was sent, with the reference
+  /// that identifies it. The debit lands on this call now, so the reference is
+  /// required here and refused server-side when it is blank.
   Future<void> _markPaid(Map<String, dynamic> row) async {
     final l10n = AppLocalizations.of(context);
     final amount = l10n.amountWithCurrency(
       (row['amount'] as num).toStringAsFixed(2),
       l10n.currencySymbol,
     );
+    final controller = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.adminPayoutMarkPaid),
-        content: Text('${l10n.adminPayoutMarkPaidBody} $amount'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${l10n.adminPayoutMarkPaidBody} $amount'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: l10n.payoutTransferReference,
+              ),
+            ),
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -184,8 +201,19 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
       ),
     );
     if (ok != true || !mounted) return;
+    final reference = controller.text.trim();
+    if (reference.isEmpty) {
+      context.showAppSnackBar(
+        l10n.payoutTransferReferenceRequired,
+        isError: true,
+      );
+      return;
+    }
     try {
-      await _api.adminMarkPayoutPaid(requestId: row['id'] as String);
+      await _api.adminMarkPayoutPaid(
+        requestId: row['id'] as String,
+        reference: reference,
+      );
       if (!mounted) return;
       context.showAppSnackBar(l10n.adminPayoutMarkedPaid);
       await _load();

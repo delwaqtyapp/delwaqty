@@ -62,6 +62,7 @@ COLUMNS = """
 SELECT c.relname, a.attname,
        format_type(a.atttypid, a.atttypmod),
        a.attnotnull,
+       a.attgenerated,
        pg_get_expr(d.adbin, d.adrelid)
   FROM pg_attribute a
   JOIN pg_class c ON c.oid = a.attrelid
@@ -232,8 +233,8 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
 
     columns = transport.read_only_rows(COLUMNS % (quote(schema), sql_array(tables)))
     by_table = {}
-    for table, column, type_name, not_null, default in columns:
-        by_table.setdefault(table, []).append((column, type_name, not_null, default))
+    for table, column, type_name, not_null, generated, default in columns:
+        by_table.setdefault(table, []).append((column, type_name, not_null, generated, default))
     for table in tables:
         if table not in by_table:
             add("-- %s.%s: NOT FOUND on this target" % (schema, table))
@@ -242,9 +243,14 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
         add("DROP TABLE IF EXISTS %s.%s CASCADE;" % (quote_ident(schema), quote_ident(table)))
         add("CREATE TABLE %s.%s (" % (quote_ident(schema), quote_ident(table)))
         parts = []
-        for column, type_name, not_null, default in by_table[table]:
+        for column, type_name, not_null, generated, default in by_table[table]:
             piece = "  %s %s" % (quote_ident(column), type_name)
-            if default:
+            if generated == "s":
+                # A generated column's expression lives in pg_attrdef too, and
+                # writing it as DEFAULT produces a column reference Postgres
+                # refuses. The table is then missing entirely.
+                piece += " GENERATED ALWAYS AS (%s) STORED" % default
+            elif default:
                 piece += " DEFAULT %s" % default
             if not_null:
                 piece += " NOT NULL"
@@ -338,7 +344,9 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     for table in tables:
         if table not in by_table:
             continue
-        names = [column for column, _, _, _ in by_table[table]]
+        # Generated columns cannot be written to; Postgres computes them.
+        names = [column for column, _, _, generated, _ in by_table[table]
+                 if generated != "s"]
         count = 0
         for row in rows_of(transport, schema, table):
             values = ", ".join(literal(row.get(name)) for name in names)

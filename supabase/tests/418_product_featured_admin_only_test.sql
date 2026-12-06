@@ -1,38 +1,98 @@
 -- 418 regression: products.is_featured admin-only gate (trigger + scoped RPC)
 -- plus the 413 red team round 1 function/field guard assertions.
--- Actual-role fixtures: the staging QA accounts (qa.* / pilot.* villages).
--- Transactional: every write rolls back; no staging state is mutated.
---
--- Roles exercised (real staging rows):
---   owner    qa.lab-owner-1          04f4163a-d06f-4e93-98ec-9f0b980d0492
---   admin    qa.admin-plain-1        b02d03fb-c0d6-4b3d-9e5a-076eaebba0b5
---   customer qa.customer-001         5c242e8a-8bdf-444e-a7d4-fa72f3ad6f2a
---   driver   qa.driver-1             user dd17c3a7-36a1-4a96-8cf5-333f9055b7bc
---                                    driver row 77777777-7777-4777-8777-000000000701
---   merchant qa.merchant-grocery-1   user 39e7c174-3361-4b67-a711-0a9011e44bb7
---                                    merchant 22222222-2222-4222-8222-000000000202
---                                    product  66666666-6666-4666-8666-000000020201
+-- Synthetic fixtures, created below in the DECLARE block and rolled back.
+-- This file used to run against the staging QA accounts by hard-coded UUID; those
+-- rows exist nowhere in the repository - no migration, seed or CI step creates
+-- them - so the suite could not run on a database built by the chain. The roles
+-- exercised are the same shapes, now built from gen_random_uuid():
+--   owner              role 'owner'
+--   admin (plain)      role 'admin' + active admin_management, no region assignment
+--   admin (village)    role 'admin' + active admin_management, region assignment
+--                      scope 'self' on the region the fixture merchant resolves to,
+--                      plus a MERCHANT_EDIT grant
+--   admin (suspended)  role 'admin' + admin_management row with is_active false
+--   admin (Cairo)      role 'admin' + active admin_management, region assignment on
+--                      the seeded Cairo governorate (00000000-...-107) scope
+--                      'descendants', plus a MERCHANT_EDIT grant: out of region
+--   customer, driver, merchant owner (promoted to admin inside the transaction)
+-- The merchant's region is not hard-coded: the fixture places the merchant at a
+-- real point and resolves the region with the same function the RPC uses
+-- (_point_region_id -> _ops_scope_region), then assigns the scoped admins there.
 BEGIN;
 DO $$
 DECLARE
-  v_owner    uuid := '04f4163a-d06f-4e93-98ec-9f0b980d0492';
-  v_admin    uuid := 'b02d03fb-c0d6-4b3d-9e5a-076eaebba0b5';
-  v_customer uuid := '5c242e8a-8bdf-444e-a7d4-fa72f3ad6f2a';
-  v_driver_u uuid := 'dd17c3a7-36a1-4a96-8cf5-333f9055b7bc';
-  v_driver   uuid := '77777777-7777-4777-8777-000000000701';
-  v_merch_u  uuid := '39e7c174-3361-4b67-a711-0a9011e44bb7';
-  v_merchant uuid := '22222222-2222-4222-8222-000000000202';
-  v_product  uuid := '66666666-6666-4666-8666-000000020201';
-  v_region   uuid := '905b0ccc-f2ed-5306-b661-233b49edd400'; -- from user_region_preferences
-  v_admin_village uuid := 'c3b38bed-3010-4bd5-9fb1-0ffddfe87a81'; -- qa.admin-village-1 (region self + MERCHANT_EDIT)
-  v_admin_plain   uuid := 'b02d03fb-c0d6-4b3d-9e5a-076eaebba0b5'; -- qa.admin-plain-1 (no region assignment)
-  v_admin_susp    uuid := '60fac5b0-bc70-47f9-84d2-dbf302841a6d'; -- qa.admin-suspended-1 (admin_management inactive)
-  v_admin_cairo   uuid := 'bceec1f3-ba83-40f3-bf2e-862540a69915'; -- qa.lab-member-outside, promoted in-tx
-  v_cairo    uuid := '00000000-0000-0000-0000-000000000107';
+  v_owner    uuid := gen_random_uuid();
+  v_admin    uuid := gen_random_uuid();
+  v_customer uuid := gen_random_uuid();
+  v_driver_u uuid := gen_random_uuid();
+  v_driver   uuid := gen_random_uuid();
+  v_merch_u  uuid := gen_random_uuid();
+  v_merchant uuid := gen_random_uuid();
+  v_product  uuid := gen_random_uuid();
+  v_admin_village uuid := gen_random_uuid();
+  v_admin_plain   uuid;   -- the same admin as v_admin: active, no region assignment
+  v_admin_susp    uuid := gen_random_uuid();
+  v_admin_cairo   uuid := gen_random_uuid();
+  v_cairo    uuid := '00000000-0000-0000-0000-000000000107'; -- seeded Cairo governorate (301_geo_seed_01)
+  v_lat double precision := 31.2000;  -- Alexandria: outside the Cairo governorate subtree
+  v_lon double precision := 29.9187;
+  v_region   uuid;        -- resolved from (v_lat, v_lon) below, never hard-coded
   v_err  text;
   v_j    jsonb;
   v_new  uuid;
 BEGIN
+  v_admin_plain := v_admin;
+  -- The merchant's region, resolved exactly as admin_set_product_featured resolves
+  -- it: _point_region_id over the merchant's coordinates, then _ops_scope_region.
+  -- The scoped admins are assigned on the result, so the fixture does not depend on
+  -- a hard-coded region id and does not drift if the geo seed changes.
+  v_region := public._ops_scope_region(public._point_region_id(v_lat, v_lon));
+  IF v_region IS NULL OR NOT EXISTS (
+       SELECT 1 FROM public.regions r
+        WHERE r.id = v_region AND r.parent_region_id IS NOT NULL) THEN
+    RAISE EXCEPTION '418 fixture: merchant point (%, %) resolved to % , which is not a sub-national region; the scoped-admin assertions would pass or fail for the wrong reason', v_lat, v_lon, v_region;
+  END IF;
+  IF v_region = v_cairo THEN
+    RAISE EXCEPTION '418 fixture: merchant point resolved to the Cairo governorate itself';
+  END IF;
+
+  INSERT INTO auth.users(id, email)
+    SELECT g, g::text||'@m418.invalid'
+    FROM unnest(ARRAY[v_owner,v_admin,v_customer,v_driver_u,v_merch_u,
+                      v_admin_village,v_admin_susp,v_admin_cairo]) g;
+  INSERT INTO public.users(id, email, role)
+    SELECT g, g::text||'@m418.invalid', r
+    FROM (VALUES (v_owner,'owner'), (v_admin,'admin'), (v_customer,'customer'),
+                 (v_driver_u,'driver'), (v_merch_u,'merchant'),
+                 (v_admin_village,'admin'), (v_admin_susp,'admin'),
+                 (v_admin_cairo,'admin')) AS x(g,r)
+    ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  -- v_admin and v_admin_plain: active, no region assignment.
+  -- v_admin_village: active. v_admin_susp: the admin_management row exists but is
+  -- inactive, which is what _is_active_admin_uid tests. v_admin_cairo: active.
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
+    VALUES (v_admin, v_owner, true),
+           (v_admin_village, v_owner, true),
+           (v_admin_susp, v_owner, false),
+           (v_admin_cairo, v_owner, true);
+  INSERT INTO public.merchants(id, owner_user_id, name, type, status, is_open,
+                               latitude, longitude)
+    VALUES (v_merchant, v_merch_u, 'm418 store', 'grocery', 'active', true,
+            v_lat, v_lon);
+  INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active,
+                             accepts_deliveries, service_types, max_delivery_distance_km, max_weight_kg)
+    VALUES (v_driver, v_driver_u, 'm418 driver', 'approved', true, true, true,
+            ARRAY['parcel']::text[], 15, 20);
+  INSERT INTO public.products(id, merchant_id, name, price, is_available, is_featured)
+    VALUES (v_product, v_merchant, 'm418 product', 10, true, false);
+  INSERT INTO public.service_providers(id, user_id, name, category_type,
+                                       is_verified, is_available)
+    VALUES (gen_random_uuid(), v_driver_u, 'm418 provider', 'plumbing', true, true);
+  -- The village-scoped admin: assignment and grant, as the staging row carried them.
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
+    VALUES (v_admin_village, v_region, 'self', v_owner);
+  INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by)
+    VALUES (v_admin_village, 'MERCHANT_EDIT', v_owner);
   -- ── (1) admin_effective_permissions authorization ─────────────────────────
   -- customer reading another admin's permissions: blocked
   PERFORM set_config('request.jwt.claim.sub', v_customer::text, true);
@@ -68,8 +128,15 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub','',true);
   ASSERT NOT coalesce(public.is_admin(),false),'anon admin predicate must be false';
   PERFORM 1 FROM public.categories LIMIT 1;
-  PERFORM 1 FROM public.products LIMIT 1;
-  PERFORM 1 FROM public.service_providers LIMIT 1;
+  -- 556 closed anon's direct SELECT on products and service_providers and names
+  -- products_public and service_providers_with_effective_pricing as the guest path
+  -- (556:4-6). Repointed here, and the check now requires a visible row rather than
+  -- the absence of an error: a bare PERFORM 1 ... LIMIT 1 would have passed on a
+  -- view that returned nothing. categories is untouched by 556 and stays direct.
+  ASSERT (SELECT count(*) FROM public.products_public) >= 1,
+    'm413 t2: anon must see at least one product through products_public';
+  ASSERT (SELECT count(*) FROM public.service_providers_with_effective_pricing) >= 1,
+    'm413 t2: anon must see at least one provider through the effective-pricing view';
   PERFORM set_config('role','authenticated',true);
   -- ── 418 part 1: direct client feature writes denied (featured=false state) ─
   PERFORM set_config('role','none',true);

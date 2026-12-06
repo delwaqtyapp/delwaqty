@@ -18,7 +18,14 @@ DELETE FROM public.whatsapp_otp_verifications WHERE phone LIKE '+2015554141%' OR
 
 DO $test$
 BEGIN
-  ASSERT md5(pg_get_functiondef('public.request_whatsapp_otp(text,text)'::regprocedure)) = '2e2f0086c65bac716c937af718debf86', '414 function live';
+  -- Pin convention: md5(prosrc) between the dollar tags, named with the migration
+  -- that defines the body it hashes. md5(pg_get_functiondef()) is text Postgres
+  -- rebuilds, so no file holds it and nobody can recompute it from the tree; that
+  -- is why this pin went stale when 443 and then 473 re-created the function.
+  --   cbb6d95a... = 473_whatsapp_otp_request_limits.sql:45, the chain's last body
+  --   (550 only ALTERs its search_path, which does not change prosrc)
+  ASSERT md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.request_whatsapp_otp(text,text)'::regprocedure))
+         = 'cbb6d95abcf9a2baed79c560f57e334b', '414 function live';
   ASSERT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='coupons' AND policyname='coupons authenticated read' AND cmd='SELECT' AND roles='{authenticated}' AND qual='(is_active = true)'), 'coupons read policy authenticated-only';
   ASSERT NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='coupons' AND policyname='Coupons are viewable by everyone'), 'anon coupons read policy removed';
   ASSERT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='promo_codes' AND policyname='promo authenticated read' AND cmd='SELECT' AND roles='{authenticated}' AND qual='(is_active = true)'), 'promo read policy authenticated-only';

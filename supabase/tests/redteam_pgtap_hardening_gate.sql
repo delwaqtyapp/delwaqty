@@ -13,10 +13,16 @@
 --     helpers; revocation is a recorded LOW follow-up)
 --   * RLS flags on individual tables (the redteam suite's generic
 --     RLS-on-every-table test owns that gate)
+--   * scalar policy helpers that read a revoked table on purpose
+--     (_owns_merchant_row, _merchant_is_active, _merchant_region_id,
+--     _provider_region_id). 556's sweep cannot see through an indirection and
+--     neither could this gate until section 9: what section 9 pins is the leak
+--     shape, a policy that reaches ROWS of a revoked table through a definer
+--     function or a definer view, not a predicate that returns one value.
 
 begin;
 
-select plan(35);
+select plan(39);
 
 select tests.create_supabase_user('gate_customer', 'gate-customer@example.invalid');
 
@@ -213,6 +219,140 @@ select throws_like(
   $$ select public.get_my_products_count(gen_random_uuid()) $$,
   '%permission denied%',
   'anon: get_my_products_count(uuid) EXECUTE denied');
+
+-- ------------------------------------------------------------------
+-- 9. indirection: a policy that reaches ROWS of a revoked table through
+--    a SECURITY DEFINER function or a definer view (2 tests).
+--
+-- 556 revoked SELECT on merchants, products and service_providers from
+-- authenticated, and its postcheck refuses a policy expression that names one
+-- of those tables. That sweep reads the expression, so it cannot see an
+-- indirection: the policy names a function or a view and the table is one hop
+-- away. Neither could this gate, until now.
+--
+-- What is pinned is the leak shape, not the existence of a helper. A scalar
+-- predicate that reads a revoked table on purpose - _owns_merchant_row,
+-- _merchant_is_active, _merchant_region_id - is the sanctioned replacement for
+-- the subquery 449 removed, and it is not a finding. A function that returns
+-- ROWS of the revoked table, called from a policy, hands the caller rows the
+-- policy was supposed to filter. Same for a view that is not security_invoker:
+-- it runs as its owner, so a policy reading it reads the table with the
+-- owner's rights.
+--
+-- Each test reports the offenders as its value, so a failure names the policy,
+-- the function or view, and the table in the diagnostic line.
+-- ------------------------------------------------------------------
+select is(
+  coalesce((
+    select string_agg(distinct format('policy %s on %s calls SECURITY DEFINER %s, which returns rows of %s',
+                                      pol.polname, pol.pol_table, f.proname, r.tbl), '; ')
+    from (
+      select p.polname, pc.relname as pol_table,
+             coalesce(pg_get_expr(p.polqual, p.polrelid), '') as q,
+             coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as wc
+      from pg_policy p
+      join pg_class pc on pc.oid = p.polrelid
+      join pg_namespace n on n.oid = pc.relnamespace
+      where n.nspname = 'public'
+    ) pol
+    cross join (values ('merchants', 'public.merchants'::regclass),
+                       ('products', 'public.products'::regclass),
+                       ('service_providers', 'public.service_providers'::regclass)) as r(tbl, rel)
+    join pg_proc f on f.pronamespace = 'public'::regnamespace
+         and f.prosecdef
+         and (f.proretset or f.prorettype = (select t.typrelid::regtype::oid from pg_type t where t.typrelid = r.rel))
+         and f.prosrc ~* ('(from|join)[[:space:]]+(public\.)?' || r.tbl || '([^_a-z]|$)')
+    where pol.q ~* ('(^|[^_a-z_])' || f.proname || '([^_a-z]|$)')
+       or pol.wc ~* ('(^|[^_a-z_])' || f.proname || '([^_a-z]|$)')
+  ), ''),
+  '',
+  'no policy reaches rows of a revoked table through a SECURITY DEFINER function');
+
+select is(
+  coalesce((
+    select string_agg(distinct format('policy %s on %s reads revoked table %s through view %s, which is not security_invoker',
+                                      pol.polname, pol.pol_table, r.tbl, v.relname), '; ')
+    from (
+      select p.polname, pc.relname as pol_table,
+             coalesce(pg_get_expr(p.polqual, p.polrelid), '') as q,
+             coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as wc
+      from pg_policy p
+      join pg_class pc on pc.oid = p.polrelid
+      join pg_namespace n on n.oid = pc.relnamespace
+      where n.nspname = 'public'
+    ) pol
+    cross join (values ('merchants'), ('products'), ('service_providers')) as r(tbl)
+    join pg_class v on v.relnamespace = 'public'::regnamespace
+         and v.relkind = 'v'
+         and coalesce(v.reloptions::text, '') NOT LIKE '%security_invoker%'
+    join pg_rewrite rw on rw.ev_class = v.oid
+    join pg_depend d on d.classid = 'pg_rewrite'::regclass
+         and d.objid = rw.oid
+         and d.refclassid = 'pg_class'::regclass
+    join pg_class rt on rt.oid = d.refobjid and rt.relname = r.tbl
+    where pol.q ~* ('(^|[^_a-z_])' || v.relname || '([^_a-z]|$)')
+       or pol.wc ~* ('(^|[^_a-z_])' || v.relname || '([^_a-z]|$)')
+  ), ''),
+  '',
+  'no policy reads a revoked table through a view that is not security_invoker');
+
+-- ------------------------------------------------------------------
+-- 10. the uid-taking helpers are called with the caller, not with a row
+--     (2 tests).
+--
+-- Four helpers take a user id as an argument instead of reading auth.uid():
+-- _is_owner_uid, _is_active_admin_uid, _is_country_admin_uid and the
+-- one-argument is_admin. That shape is fine where the argument IS the subject,
+-- and it is a hole in a policy: is_admin(some_row.user_id) answers "is that
+-- other user an admin", which is not a statement about the caller at all. The
+-- hazard is latent today - no policy does it - and a policy written next week
+-- could make it live without anyone touching these functions. That is exactly
+-- the kind of change a gate is for.
+--
+-- Deliberately NOT constrained here: the scope helpers (_merchant_region_id,
+-- _provider_region_id, _point_region_id, _product_merchant_id and the rest),
+-- whose argument is a row they scope rather than a caller they authenticate.
+-- A test over those would fire on the sanctioned pattern.
+-- ------------------------------------------------------------------
+select is(
+  coalesce((
+    select string_agg(distinct format('policy %s on %s calls is_admin with an argument', pol.polname, pol.t), '; ')
+    from (
+      select p.polname, pc.relname as t,
+             coalesce(pg_get_expr(p.polqual, p.polrelid), '') as q,
+             coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as wc
+      from pg_policy p
+      join pg_class pc on pc.oid = p.polrelid
+      join pg_namespace n on n.oid = pc.relnamespace
+      where n.nspname = 'public'
+    ) pol
+    where pol.q ~* '(?<![_a-z])is_admin[[:space:]]*\([[:space:]]*[^[:space:])]'
+       or pol.wc ~* '(?<![_a-z])is_admin[[:space:]]*\([[:space:]]*[^[:space:])]'
+  ), ''),
+  '',
+  'no policy calls is_admin with an argument, which would ask about another user');
+
+select is(
+  coalesce((
+    select string_agg(distinct format('policy %s on %s calls %s(%s)', c.polname, c.t, c.fn, c.arg), '; ')
+    from (
+      select pol.polname, pol.t, m[1] as fn, btrim(m[2]) as arg
+      from (
+        select p.polname, pc.relname as t,
+               coalesce(pg_get_expr(p.polqual, p.polrelid), '') as q,
+               coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as wc
+        from pg_policy p
+        join pg_class pc on pc.oid = p.polrelid
+        join pg_namespace n on n.oid = pc.relnamespace
+        where n.nspname = 'public'
+      ) pol,
+      lateral regexp_matches(pol.q || ' ' || pol.wc,
+        '(?<![_a-z])(_is_owner_uid|_is_active_admin_uid|_is_country_admin_uid)[[:space:]]*\(([^()]*(?:\([^()]*\))?[^()]*)\)', 'g') m
+    ) c
+    where lower(replace(replace(c.arg, ' ', ''), '(select', '(')) not in ('auth.uid()', '(auth.uid())')
+  ), ''),
+  '',
+  'every policy call to a uid-taking helper passes auth.uid(), not a row column');
 
 -- finish(true) raises on any failure or plan mismatch: without it a
 -- "not ok" line still lets psql exit 0 and the CI gate would be hollow

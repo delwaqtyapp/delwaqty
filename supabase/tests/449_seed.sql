@@ -12,6 +12,15 @@
 
 BEGIN;
 
+-- Re-runnable: the personas are inserted into auth.users with fresh
+-- gen_random_uuid() ids on every run and fixed emails, and auth.users has a
+-- unique constraint on email. The harness's pre-sql drops public.zz449, which
+-- does not touch those rows, and public.users' ON CONFLICT (id) never fires
+-- because the ids are new each time. So the second consumer in a database
+-- failed to re-seed. Deleting by the persona email domain first makes the seed
+-- idempotent for every consumer; the cascade takes the public.users rows.
+DELETE FROM auth.users WHERE email LIKE 'zz449.%@example.invalid';
+
 -- Permanent (not TEMP) so the seed, the battery and the suite can run in
 -- separate psql sessions on the same disposable DB. Harness drops the DB.
 create table public.zz449(

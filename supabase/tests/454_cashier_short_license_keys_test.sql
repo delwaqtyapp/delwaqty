@@ -50,15 +50,17 @@ BEGIN
   v_r := public.cashier_device_link(v_key, 'dev-1');
   ASSERT (v_r->>'ok')::boolean AND v_r->'merchant'->>'name' = '454 shop', '454 C1: ' || v_r::text;
 
-  -- D. legacy long key still validates (and so does its short code)
+  -- D. 455 retired the long DLWQ1 keys (owner order 2026-11-26 15:54). The insert
+  -- below stores the short code in both columns through 455's trigger, a long token
+  -- matches nothing any more, and its 12 digit short code still validates.
   PERFORM set_config('role','none',true);
   INSERT INTO public.cashier_licenses(merchant_id,license_key,short_code,plan,status,pro)
     VALUES (m, v_legacy, v_legacy_code, 'core_monthly', 'issued', false) RETURNING id INTO v_lid;
   PERFORM set_config('role','authenticated',true);
   v_r := public.cashier_license_validate(v_legacy, 'dev-L');
-  ASSERT (v_r->>'ok')::boolean AND v_r->>'plan' = 'core_monthly', '454 D1: legacy: ' || v_r::text;
+  ASSERT v_r->>'reason' = 'UNKNOWN_KEY', '454 D1: retired long key accepted: ' || v_r::text;
   v_r := public.cashier_license_validate(v_legacy_code, 'dev-L');
-  ASSERT (v_r->>'ok')::boolean, '454 D2: legacy via short code: ' || v_r::text;
+  ASSERT (v_r->>'ok')::boolean, '454 D2: short code: ' || v_r::text;
   -- a 12 digit run inside a legacy-looking string is NOT treated as a short code
   v_r := public.cashier_license_validate('DLWQ1.x' || v_legacy_code || 'y.z', 'dev-L');
   ASSERT v_r->>'reason' = 'UNKNOWN_KEY', '454 D3: embedded digits matched: ' || v_r::text;
@@ -101,8 +103,10 @@ BEGIN
   ASSERT (v_r->>'ok')::boolean, '454 F4: throttled owner locked out: ' || v_r::text;
   v_r := public.cashier_device_link(v_key, 'dev-1');
   ASSERT (v_r->>'ok')::boolean AND v_r->'merchant'->>'name' = '454 shop', '454 F4b: throttled owner device_link: ' || v_r::text;
-  v_r := public.cashier_license_validate(v_legacy, 'dev-L');
-  ASSERT (v_r->>'ok')::boolean, '454 F4c: throttled owner legacy key: ' || v_r::text;
+  -- #297: since 455 the owner's real key is the 12 digit code, so that is the key
+  -- a throttled owner has to still be able to use.
+  v_r := public.cashier_license_validate(v_legacy_code, 'dev-L');
+  ASSERT (v_r->>'ok')::boolean, '454 F4c: throttled owner short key: ' || v_r::text;
   -- but the same throttled owner still cannot guess
   v_r := public.cashier_license_validate('000000000098', 'dev-1');
   ASSERT v_r->>'reason' = 'TOO_MANY_ATTEMPTS', '454 F4d: throttled owner can guess: ' || v_r::text;

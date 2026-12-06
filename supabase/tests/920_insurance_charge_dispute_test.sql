@@ -252,6 +252,58 @@ BEGIN
   SELECT count(*) INTO n FROM public.insurance_charge_disputes WHERE ledger_id = l_charge;
   ASSERT n = 1, 'the refused filing must not leave a row, found '||n;
 
+  -- ── 16. a charge cannot carry two upheld disputes ─────────────────────────
+  -- The RPCs serialize filing against deciding, but the invariant is the index:
+  -- a later caller that forgets the lock must still be unable to produce a
+  -- second full refund for one charge.
+  ASSERT EXISTS (SELECT 1 FROM pg_indexes
+                  WHERE schemaname = 'public'
+                    AND indexname = 'insurance_charge_disputes_one_upheld_uidx'),
+    'the one-upheld-dispute index must exist';
+  PERFORM set_config('role','none',true);
+  v_caught := false;
+  BEGIN
+    INSERT INTO public.insurance_charge_disputes
+      (ledger_id, driver_id, order_id, charge_amount, ledger_kind, reason, status,
+       opened_by, decided_by, decided_at, decision_note, refund_ledger_id)
+    VALUES (l_charge, d1, o1, 120, 'guarantee_payout', 'second refund attempt', 'upheld',
+            ow, ow, now(), 'forced',
+            (SELECT refund_ledger_id FROM public.insurance_charge_disputes
+              WHERE ledger_id = l_charge AND status = 'upheld'));
+  EXCEPTION WHEN unique_violation THEN v_caught := true;
+  END;
+  ASSERT v_caught, 'the table must refuse a second upheld dispute for one charge';
+
+  -- ── 17. resolution refuses a charge that is already refunded ──────────────
+  -- Built the way the race would have left it: an open dispute on a charge whose
+  -- other dispute is upheld. The owner must get a named refusal and no money may
+  -- move; the dispute stays open so it can be rejected on its merits.
+  INSERT INTO public.insurance_charge_disputes
+    (ledger_id, driver_id, order_id, charge_amount, ledger_kind, reason, opened_by)
+  VALUES (l_charge, d1, o1, 120, 'guarantee_payout', 'raced filing', u1)
+  RETURNING id INTO v_id;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.owner_resolve_insurance_charge_dispute(v_id, true, 'pay it again', 'key-920-race-1');
+  ASSERT (v->>'code') = 'ALREADY_REFUNDED',
+    'a charge already refunded must refuse a second refund, got '||v::text;
+  SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id = d1;
+  ASSERT v_bal = 500, 'no money may move on that refusal, balance '||v_bal;
+  SELECT status INTO v_status FROM public.insurance_charge_disputes WHERE id = v_id;
+  ASSERT v_status = 'open', 'the refused decision must leave the dispute open, got '||v_status;
+
+  -- ── 18. withdrawing cannot erase a decision that already paid ─────────────
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v2 := public.captain_withdraw_insurance_charge_dispute(
+          (SELECT id FROM public.insurance_charge_disputes
+            WHERE ledger_id = l_charge AND status = 'upheld'));
+  ASSERT (v2->>'code') = 'NOT_OPEN', 'a decided dispute must not be withdrawable, got '||v2::text;
+  SELECT status INTO v_status FROM public.insurance_charge_disputes
+   WHERE ledger_id = l_charge AND status = 'upheld';
+  ASSERT v_status = 'upheld', 'a refused withdraw must leave the decision alone, got '||COALESCE(v_status,'none');
+  PERFORM set_config('role','none',true);
+
   RAISE NOTICE '920 test: all assertions passed';
 END $$;
 

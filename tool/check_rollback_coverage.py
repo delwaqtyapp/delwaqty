@@ -142,11 +142,36 @@ def check(stem: str) -> list:
     return gaps
 
 
+SHARED = re.compile(r'^(\d+)_(\d+)_.*_rollback\.sql$')
+
+
+def shared_rollback(stem: str):
+    """The rollback that covers this migration by a numeric range, if one does.
+
+    505_geo_boundaries_villages_01 is covered by 505_512_geo_boundaries_villages_rollback.sql.
+    A lookup that only tries the exact stem calls that file missing, and "no rollback
+    exists" is a different fact from "a shared rollback exists". Try both before
+    concluding absence: an empty lookup is a claim, not a finding.
+    """
+    m = re.match(r'^(\d+)_', stem)
+    if not m:
+        return None
+    number = int(m.group(1))
+    for path in sorted(RB.glob('*_rollback.sql')):
+        sm = SHARED.match(path.name)
+        if sm and int(sm.group(1)) <= number <= int(sm.group(2)):
+            return path.name
+    return None
+
+
 def unchecked(stem: str) -> str:
     """Why this migration is not enforced, in words rather than by omission."""
-    if not (RB / f'{stem}_rollback.sql').exists():
-        return 'no rollback file in supabase/rollback, so there is nothing to prove complete'
-    return 'a rollback ships, but this migration is not on ENFORCED'
+    if (RB / f'{stem}_rollback.sql').exists():
+        return 'a rollback ships, but this migration is not on ENFORCED'
+    shared = shared_rollback(stem)
+    if shared:
+        return f'its rollback is the shared file {shared}, and this migration is not on ENFORCED'
+    return 'no rollback file in supabase/rollback, so there is nothing to prove complete'
 
 
 def main(argv):

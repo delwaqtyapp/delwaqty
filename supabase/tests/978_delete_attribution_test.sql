@@ -43,12 +43,30 @@ SELECT throws_ok($$ DELETE FROM public.delete_attribution $$,
                  '42501', NULL, '978K the attribution table refuses DELETE');
 
 -- 978L-N: the triggers are on the money tables and the registry, and not on a non-money table.
+-- Counted against the tables that EXIST, not a hard 38: 435_pharmacy_purge.sql
+-- drops pharmacy_transfer_ledger, so a chain-built target has 37 and a target
+-- that still carries the purged table has 38. Either way, every one is armed.
 SELECT is((SELECT count(*)::int FROM pg_trigger t
             JOIN pg_class c ON c.oid = t.tgrelid
             JOIN pg_namespace n ON n.oid = c.relnamespace
            WHERE t.tgname = 'trg_delete_attribution' AND NOT t.tgisinternal
              AND n.nspname = 'public'),
-          38, '978L armed on all 38 money tables');
+          (SELECT count(*)::int FROM pg_class c
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relkind = 'r'
+              AND c.relname = ANY (ARRAY[
+                'orders','order_items','order_payments','order_direct_payments','order_deposit_terms',
+                'order_delivery_quotes','payment_transactions','wallets','wallet_transactions',
+                'wallet_funding_requests','platform_commissions','platform_settlements','settlement_requests',
+                'merchant_ledger','merchant_cash_ledger','merchant_cash_balances',
+                'merchant_commission_accounts','merchant_commission_ledger','merchant_commission_topups',
+                'merchant_payout_requests','merchant_cash_payout_requests','driver_earnings',
+                'driver_commission_accounts','driver_commission_ledger','driver_commission_topups',
+                'driver_tips_ledger','refund_requests','topup_requests','pos_sale_payments','pos_debt_ledger',
+                'merchant_insurance_ledger','driver_insurance_ledger','insurance_adjustments','pos_sales',
+                'regional_collections','pharmacy_transfer_ledger','merchant_insurance_withdrawals',
+                'driver_insurance_withdrawals'])),
+          '978L armed on every money table that exists');
 SELECT is((SELECT count(*)::int FROM pg_trigger t
             JOIN pg_class c ON c.oid = t.tgrelid
             JOIN pg_namespace n ON n.oid = c.relnamespace

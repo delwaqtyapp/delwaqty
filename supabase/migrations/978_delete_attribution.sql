@@ -33,6 +33,10 @@
 --   * config and catalogue tables (commission_rates, cashier_plans, insurance_settings,
 --     cashier_* settings) and event tables that already record their own history
 --     (cashier_audit_log, direct_payment_events, order_edit_events).
+--   * tables this repository deliberately removed. 435_pharmacy_purge.sql:641 drops
+--     pharmacy_transfer_ledger, so it is EXPECTED to be absent and the preflight skips
+--     it with a NOTICE. An absent table that is not on that list is a named error, so
+--     "gone because we removed it" and "gone and nobody knows why" do not look alike.
 --
 -- THE RECORDED ACTOR, SAID PRECISELY
 --   The writer is SECURITY DEFINER so a client delete is still recorded even though clients
@@ -61,15 +65,26 @@ DECLARE
     'regional_collections','pharmacy_transfer_ledger','merchant_insurance_withdrawals',
     'driver_insurance_withdrawals'
   ];
-  v_t text; v_missing text[] := '{}';
+  -- Tables this repository removed on purpose. Absent-and-expected is a NOTICE;
+  -- absent-and-unexplained is an exception. 435_pharmacy_purge.sql:641 drops
+  -- pharmacy_transfer_ledger, and a target rebuilt from the chain does not have it.
+  v_purged text[] := ARRAY['pharmacy_transfer_ledger'];
+  v_t text; v_missing text[] := '{}'; v_skipped text[] := '{}';
 BEGIN
   FOREACH v_t IN ARRAY v_tables LOOP
     IF to_regclass('public.' || v_t) IS NULL THEN
-      v_missing := v_missing || v_t;
+      IF v_t = ANY (v_purged) THEN
+        v_skipped := v_skipped || v_t;
+      ELSE
+        v_missing := v_missing || v_t;
+      END IF;
     END IF;
   END LOOP;
+  IF array_length(v_skipped, 1) > 0 THEN
+    RAISE NOTICE '978: skipping % - removed from this repository on purpose (435_pharmacy_purge.sql), so there is nothing left to audit', array_to_string(v_skipped, ', ');
+  END IF;
   IF array_length(v_missing, 1) > 0 THEN
-    RAISE EXCEPTION '978_preflight_absent: %', array_to_string(v_missing, ', ');
+    RAISE EXCEPTION '978_preflight_absent: % (absent and not on the deliberately-removed list)', array_to_string(v_missing, ', ');
   END IF;
 
   IF to_regclass('supabase_migrations.schema_migrations') IS NULL THEN
@@ -180,10 +195,14 @@ DECLARE
   v_t text;
 BEGIN
   FOREACH v_t IN ARRAY v_tables LOOP
+    -- The preflight already refused any absence that was not deliberate, so a
+    -- missing table here is the purged one and skipping it is the whole point.
+    CONTINUE WHEN to_regclass('public.' || v_t) IS NULL;
     EXECUTE format('DROP TRIGGER IF EXISTS trg_delete_attribution ON public.%I', v_t);
     EXECUTE format('CREATE TRIGGER trg_delete_attribution AFTER DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public._delete_attribution_writer()', v_t);
   END LOOP;
-  RAISE NOTICE '978: delete attribution armed on % money table(s)', array_length(v_tables, 1);
+  RAISE NOTICE '978: delete attribution armed on % money table(s)', (
+    SELECT count(*) FROM unnest(v_tables) t WHERE to_regclass('public.' || t) IS NOT NULL);
 END $$;
 
 -- ---------- Part 5: the registry ------------------------------------------

@@ -230,6 +230,43 @@ A clean grep is not a proof, and the section says so rather than implying safety
 
 Tested against a real Postgres 14 and this tree, in the states that matter: a policy present (raises, naming `pg_policy`), only a view left (raises, naming `pg_rewrite`), only a calling function left (raises, naming the caller), a caller that spells the name in upper case (raises only with `ILIKE`; the `LIKE` version returned nothing), a body that reads only the table, a body that reads only a column, everything removed (no error, and the revoke goes through), and a name assembled at runtime (no error, the miss described above).
 
+## Enforcement in one function is not enforcement while another predicate authorizes beside it
+
+A denial, a revoke or a scope check that lives in one function protects only the callers that ask that function. Anything that can answer the same question another way - a second predicate, a helper that reads the table directly, an RPC that checks the grant row instead of the permission - keeps working. The rule looks enforced because the path you tested is closed.
+
+**A denial or a revoke must live in every predicate that can authorize, or in the one predicate every authorizer consults.** When you add one, find the others by reading bodies, not comments, and either wire them to the same predicate or name them in the test with the reason they are exempt.
+
+This happened. 876 added `admin_permission_denials` and enforced it inside `has_permission`, so every RPC that asked `has_permission` honoured the owner's denial. `start_live_share` in 803 authorizes on `public._has_explicit_grant(auth.uid(), 'MEMBER_VIEW_LOCATION', ...)` alone, and that predicate reads `admin_permission_grants` and knew nothing about denials: an admin the owner had denied `MEMBER_VIEW_LOCATION` still minted a live-share token. Nothing in the diff was wrong. The enforcement was placed where one of the two authorizers could not see it.
+
+It is the same defect as the revoke above, from the other side: there the revoke was right and a caller moved; here the caller was right and the enforcement sat in the wrong predicate. Both are answered the same way - ask the tree which paths can decide this, then make each of them consult one answer:
+
+```sql
+CREATE OR REPLACE FUNCTION public._admin_denied(p_admin_id uuid, p_permission text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+  SELECT EXISTS (SELECT 1 FROM public.admin_permission_denials d
+                  WHERE d.admin_id = p_admin_id AND d.permission = p_permission);
+$f$;
+```
+
+And a test that fails when a new authorizer forgets it:
+
+```sql
+SELECT is(
+  (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), ARRAY[]::text[])
+     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.prokind = 'f'
+      AND position('admin_permission_grants' in pg_get_functiondef(p.oid)) > 0
+      AND position('_admin_denied' in pg_get_functiondef(p.oid)) = 0
+      AND position('has_permission' in pg_get_functiondef(p.oid)) = 0
+      AND p.proname IN ('_has_explicit_grant', '_exec_requires_grant',
+                        '_can_grant_verified_badge', '_can_review_applications')),
+  ARRAY[]::text[],
+  'every grant-path authorizer consults the denial predicate');
+```
+
+A function that reads the table but only reports it - `admin_effective_permissions` returns what was granted and decides nothing - is named in that list as reviewed and left alone. The test is what forces the next reader to be classified instead of assumed.
+
 ## Migration numbers
 
 One allocator: the CI team. A number is claimed by a pushed migration file on an open PR, not by an intention, a branch name or a message.

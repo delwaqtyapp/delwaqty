@@ -283,20 +283,11 @@ ON CONFLICT (role_name) DO NOTHING;
 INSERT INTO public._906_pin_before (table_name, pin, pinned_at)
 SELECT table_name, pin, pinned_at FROM public.cashier_policy_pins;
 
-INSERT INTO public._906_default_before (grantee, privileges, grantable)
-SELECT g.rolname,
-       array_agg(DISTINCT p.privilege_type ORDER BY p.privilege_type),
-       coalesce(array_agg(DISTINCT p.privilege_type ORDER BY p.privilege_type)
-                  FILTER (WHERE p.is_grantable), '{}')
-  FROM pg_default_acl d
-  LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
-  CROSS JOIN LATERAL aclexplode(d.defaclacl) p
-  JOIN pg_roles g ON g.oid = p.grantee
- WHERE pg_get_userbyid(d.defaclrole) = current_user
-   AND n.nspname = 'public'
-   AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
-   AND g.rolname IN ('anon', 'authenticated')
- GROUP BY 1;
+-- _906_default_before is filled by the defaults block, immediately before the ALTER
+-- DEFAULT PRIVILEGES it describes, and trimmed afterwards to the rows that ALTER actually
+-- removed. A snapshot taken here would be a picture of an earlier instant: a privilege an
+-- administrator withdrew in between would be gone from the live ACL by the time the
+-- rollback looked, recorded as this file's removal, and handed back by the rollback.
 
 -- RLS as well as the revokes: "nobody can reach it" should not rest on a single
 -- GRANT statement being right in every environment, and the repo's own public-table
@@ -347,6 +338,7 @@ DECLARE
   v_new    int := 0;
   v_ins    int;
   v_oid    oid;
+  v_again  oid;
 BEGIN
   -- One relation at a time: read its client grants, revoke, read again, and record
   -- the difference between the two reads. The record is the delta of the statement
@@ -360,6 +352,26 @@ BEGIN
     SELECT c.oid INTO v_oid
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = r.schema_name AND c.relname = r.relname;
+    CONTINUE WHEN v_oid IS NULL;
+
+    -- And it has to still be that relation when the REVOKE is made. A DROP and a CREATE
+    -- under the same name between the read below and the revoke would take the privileges
+    -- off a relation no snapshot ever saw, and nothing would record what was taken from
+    -- it, so the rollback could not put it back. So: take ACCESS SHARE on the name,
+    -- resolve it again under that lock, and act only if it is unchanged. ACCESS SHARE is
+    -- what a SELECT takes and it conflicts with the ACCESS EXCLUSIVE that a DROP or an
+    -- ALTER needs, so the name cannot be swapped between the second resolve and the
+    -- REVOKE. A relation that changed is skipped here and left to the postcheck, which
+    -- refuses if it carries the grants this file exists to remove.
+    EXECUTE format('SELECT 1 FROM %I.%I LIMIT 0', r.schema_name, r.relname);
+    SELECT c.oid INTO v_again
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = r.schema_name AND c.relname = r.relname;
+    IF v_again IS DISTINCT FROM v_oid THEN
+      RAISE NOTICE '906: %.% was replaced while this revoke was running, so nothing is revoked or recorded for it here; the postcheck refuses if it still carries REFERENCES/TRIGGER for a client role',
+        r.schema_name, r.relname;
+      CONTINUE;
+    END IF;
 
     DROP TABLE IF EXISTS pg_temp._906_b;
     CREATE TEMP TABLE _906_b AS SELECT * FROM public._906_live_grants(v_oid);
@@ -402,18 +414,49 @@ DECLARE
   v_before int;
   v_after  int;
 BEGIN
-  SELECT count(*) INTO v_before
+  -- the snapshot, immediately before the statement it describes
+  DELETE FROM public._906_default_before;
+  INSERT INTO public._906_default_before (grantee, privileges, grantable)
+  SELECT g.rolname,
+         array_agg(DISTINCT p.privilege_type ORDER BY p.privilege_type),
+         coalesce(array_agg(DISTINCT p.privilege_type ORDER BY p.privilege_type)
+                    FILTER (WHERE p.is_grantable), '{}')
     FROM pg_default_acl d
     LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
     CROSS JOIN LATERAL aclexplode(d.defaclacl) p
-    LEFT JOIN pg_roles g ON g.oid = p.grantee
+    JOIN pg_roles g ON g.oid = p.grantee
    WHERE pg_get_userbyid(d.defaclrole) = current_user
      AND n.nspname = 'public'
      AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
-     AND g.rolname IN ('anon', 'authenticated');
+     AND g.rolname IN ('anon', 'authenticated')
+   GROUP BY 1;
+  SELECT coalesce(sum(cardinality(privileges)), 0) INTO v_before FROM public._906_default_before;
 
   EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public '
                  'REVOKE REFERENCES, TRIGGER ON TABLES FROM anon, authenticated', current_user);
+
+  -- Only what that statement removed stays recorded. Anything else that left the ACL in
+  -- the meantime was somebody else's withdrawal, and a rollback that put it back would
+  -- undo an administrator's action months after the fact.
+  WITH live AS (
+    SELECT g.rolname AS grantee, p.privilege_type AS privilege, p.is_grantable AS grantable
+      FROM pg_default_acl d
+      LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+      CROSS JOIN LATERAL aclexplode(d.defaclacl) p
+      JOIN pg_roles g ON g.oid = p.grantee
+     WHERE pg_get_userbyid(d.defaclrole) = current_user
+       AND n.nspname = 'public'
+       AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
+       AND g.rolname IN ('anon', 'authenticated'))
+  UPDATE public._906_default_before b
+     SET privileges = coalesce((SELECT array_agg(x ORDER BY x) FROM unnest(b.privileges) x
+                                 WHERE NOT EXISTS (SELECT 1 FROM live l
+                                                    WHERE l.grantee = b.grantee AND l.privilege = x)), '{}'),
+         grantable  = coalesce((SELECT array_agg(x ORDER BY x) FROM unnest(b.grantable) x
+                                 WHERE NOT EXISTS (SELECT 1 FROM live l
+                                                    WHERE l.grantee = b.grantee AND l.privilege = x
+                                                      AND l.grantable)), '{}');
+  DELETE FROM public._906_default_before WHERE cardinality(privileges) = 0 AND cardinality(grantable) = 0;
 
   SELECT count(*) INTO v_after
     FROM pg_default_acl d

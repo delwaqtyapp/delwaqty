@@ -30,7 +30,7 @@ BEGIN
   -- file exists to prove, so the fixture gives the three merchant owners a
   -- region inside the country admin's scope.
   INSERT INTO public.user_region_preferences(user_id,region_id,source)
-    SELECT g, v_root, '417 fixture' FROM unnest(ARRAY[u1,u2,u3]) g;
+    SELECT g, v_root, 'detected' FROM unnest(ARRAY[u1,u2,u3]) g;
   -- 557/651: approving a payout moves merchant money and needs an explicit
   -- grant; the default admin set deliberately excludes it (651:33-44).
   INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (adm,'FINANCIAL_SETTLEMENT_APPROVE');

@@ -111,10 +111,23 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   a := public.confirm_cash_collection('order', o);
   PERFORM set_config('role','none',true);
-  IF a->>'ok' <> 'true' OR a->>'code' <> 'COLLECTED' THEN
+  IF a->>'ok' IS DISTINCT FROM 'true' OR a->>'code' IS DISTINCT FROM 'COLLECTED' THEN
     RAISE EXCEPTION 'cash collection failed: %', a; END IF;
   PERFORM 1 FROM public.orders WHERE id=o AND payment_status='paid' AND cash_collected_at IS NOT NULL;
   IF NOT FOUND THEN RAISE EXCEPTION '708: the collection did not stamp the order paid'; END IF;
+
+  -- The check above is null-safe on purpose: with `<>` an absent key makes the
+  -- comparison NULL, the IF never fires, and a response that lost 'code' would
+  -- pass. Prove the form can fail, in every run, on a response with the key
+  -- removed - a test that has never been seen failing is a guess.
+  BEGIN
+    IF ('{"ok":"true"}'::jsonb->>'code') IS DISTINCT FROM 'COLLECTED' THEN
+      RAISE EXCEPTION '708 self-check: an absent code is caught';
+    END IF;
+    RAISE EXCEPTION '708 self-check: the assertion form did not catch an absent code';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM IS DISTINCT FROM '708 self-check: an absent code is caught' THEN RAISE; END IF;
+  END;
 
   -- Goods obligation: subtotal 100 (§4b), owed to the merchant (§4n), due at
   -- collection + 2h — 749 §4a replaced the old settings-driven window with the
@@ -460,7 +473,7 @@ BEGIN
     PERFORM set_config('role','authenticated',true);
     a := public.confirm_cash_collection('order', o4);
     PERFORM set_config('role','none',true);
-    IF a->>'ok' <> 'true' OR a->>'code' <> 'COLLECTED' THEN
+    IF a->>'ok' IS DISTINCT FROM 'true' OR a->>'code' IS DISTINCT FROM 'COLLECTED' THEN
       RAISE EXCEPTION 'model B cash collection failed: %', a; END IF;
     PERFORM 1 FROM public.orders WHERE id=o4 AND payment_status='paid' AND cash_collected_at IS NOT NULL;
     IF NOT FOUND THEN RAISE EXCEPTION '708 model B: the collection did not stamp the order paid'; END IF;

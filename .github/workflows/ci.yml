@@ -102,6 +102,20 @@ jobs:
       - name: Migration transaction lint
         run: bash tool/migration_txn_lint.sh
 
+      - name: Migration filenames the CLI will apply
+        # `supabase db start` applies a migration only when its filename matches
+        # <digits>_<name>.sql. Anything else it skips with one log line and the
+        # job still concludes success: master run 47603017949, job "pgTAP RLS
+        # negative tests", passed with two such lines in its log, so 424a and
+        # 424b have never run in a database this chain built. This run is the PR
+        # verdict and it names the file and the pattern rather than only saying
+        # something is wrong; the two jobs that start a database run the same
+        # script as their own first step, so neither builds one from a tree that
+        # would skip a file.
+        run: |
+          python3 tool/check_migration_filenames.py --self-test
+          python3 tool/check_migration_filenames.py
+
       - name: Rollback SQL parse check
         # 613, 614 and 615 shipped rollbacks ending `END $r;` instead of
         # `END $r$;`: Postgres 42601, so the safety net for three live money
@@ -361,41 +375,30 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.2.0
+      - name: Migration filenames the CLI will apply
+        # Before this job builds a database. `supabase db start` skips a migration
+        # whose filename does not match <digits>_<name>.sql, prints one line about
+        # it and exits 0, so the database this job tests could be missing a
+        # migration without the job saying so. The same script runs in analyze for
+        # the PR verdict; this copy is what keeps this job from building the
+        # database in the first place.
+        run: python3 tool/check_migration_filenames.py
+
       - name: Start local database
         # --debug is not decoration: without it a migration that RAISEs a notice
         # about what it changed writes into silence, and the log says nothing.
         #
+        # The probe, the reclaim and the retry live in the script, because the old
+        # loop retried a start that had left its own port reservation behind: on
+        # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
+        # listening on 54322, and each attempt was colliding with the one before it.
+        #
         # This step applies the whole migration chain, 000_baseline onward, to an
-        # empty database - 406 files as of a2d95c24; the only two skipped are 424a
-        # and 424b, whose names the CLI's pattern does not match. It is therefore
-        # also where a migration whose patch anchors do not survive the migration
-        # before it fails, which is the class of collision that shipped twice.
-        run: |
-          set -uo pipefail
-          echo "listeners on 54320-54323 before start:"
-          ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo none
-          # The retry exists for one failure only: the runner occasionally hands us a
-          # host with 54322 already bound. Retrying anything else turns a real
-          # migration error into something that looks like a flaky start, and a
-          # failure everybody learns to re-run is worse than no retry at all.
-          port_busy='port is already allocated|Bind for .*:5432[0-3] failed|address already in use|ports are not available'
-          started=0
-          for attempt in 1 2 3; do
-            rc=0
-            out=$(supabase db start --debug 2>&1) || rc=$?
-            printf '%s\n' "$out"
-            if [ "$rc" -eq 0 ]; then started=1; break; fi
-            if ! printf '%s\n' "$out" | grep -qiE "$port_busy"; then
-              echo "::error::supabase db start failed with exit $rc, and not because a port was busy. Not retrying: this is the migration chain failing, not a flaky host."
-              exit 1
-            fi
-            echo "port collision on attempt $attempt of 3"
-            ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo 'no listener on 54320-54323'
-            supabase stop --no-backup || true
-            sleep 5
-          done
-          [ "$started" = 1 ]
-
+        # empty database, so it is also where a migration whose patch anchors do not
+        # survive the migration before it fails - the class of collision that shipped
+        # twice. The retry inside the script covers a busy port only; any other start
+        # failure is the chain failing and is not retried.
+        run: tool/start_local_db.sh --debug
       - name: Dump the applied schema and every function body
         id: applied-schema
         # Why this exists: a reviewer of a migration PR needs the body the chain

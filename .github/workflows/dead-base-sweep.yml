@@ -1,0 +1,83 @@
+name: Dead base sweep
+
+# The per-PR check cannot fire retroactively: a pull request already sitting on a
+# merged base never emits another pull_request event, so it can sit there green
+# forever. PR 753 sat like that for four hours with its base merged at 01:04.
+#
+# So once a night, list every open pull request whose base is not master, and keep
+# one tracking issue in step with that list. The issue is the report: this run is
+# red only when the sweep itself could not do its job, because a job that is red
+# every night for finding something is a job people learn to ignore.
+#
+# Two kinds of pull request land here, and neither is judged by the per-PR check:
+#
+#   dead base   - the base is already merged or closed. No further event will ever
+#                 fire for the PR, so the guard cannot run on it at all.
+#   live stack  - the base is still open, but GitHub reads a pull_request_target
+#                 workflow from the PR's *base* branch. Where that branch predates
+#                 .github/workflows/pr-base-guard.yml, the guard does not run, and a
+#                 check that never ran is indistinguishable from one that passed.
+#
+# The second kind is why --mark-unjudged exists. For every pull request whose base
+# cannot start the guard, this run posts a failing check run under the guard's own
+# name ("PR base branch") on the PR's head. Same name, same meaning, and the message
+# says the pull request could not be judged. Nothing from the pull request is read
+# or run to decide it: the only question asked is whether the base branch carries a
+# copy of the guard that starts, and that is asked of the base branch, because that
+# is where GitHub reads the workflow from.
+#
+# The rule this whole file is held to: it must never report success for work it did
+# not do. So a tracker it could not write, a guard lookup that errored, and a verdict
+# GitHub rejected all turn this run red, even though finding wrong-base pull requests
+# does not. Finding work is not failing. Failing to publish what it found is.
+#
+# The verdicts themselves are bookkeeping with three rules:
+#   * a verdict is keyed by pull request, base and head, never by the head alone,
+#     because two pull requests can share a commit and one can be retargeted
+#     without a new one;
+#   * the replacement is published before the old verdict is withdrawn, so a pull
+#     request never sits with no verdict at all;
+#   * a verdict is withdrawn only when it no longer describes that pull request, or
+#     when the guard has itself reported on that head. A base becoming eligible is
+#     not enough - until something judges the head, "nobody checked this" is still
+#     the truth.
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+  # --mark-unjudged posts a check run under the guard's name. Without this the
+  # sweep fails loudly instead of quietly covering fewer pull requests.
+  checks: write
+
+# One sweep at a time. The window between "no tracker found" and "create one" is
+# short, but a scheduled run and a hand-run can both stand in it, and then there are
+# two trackers, one of which nobody updates. cancel-in-progress is false on purpose:
+# a cancelled sweep can stop between writing an issue and printing why, and the next
+# run reads the issue rather than the log.
+concurrency:
+  group: dead-base-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Open pull requests that are not based on master
+    # Master's copy only. A manual dispatch from a branch would run that branch's
+    # version of this script with issues: write and checks: write against the
+    # repository-wide tracker and against every open pull request - a dispatch
+    # would then be a way to make a branch's policy write the records master's
+    # policy is judged by. Scheduled runs are on the default branch and pass this
+    # too.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep one issue in step with the list
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tool/check_pr_base.py --tracking-issue --mark-unjudged

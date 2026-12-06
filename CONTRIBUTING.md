@@ -267,6 +267,8 @@ SELECT is(
 
 A function that reads the table but only reports it - `admin_effective_permissions` returns what was granted and decides nothing - is named in that list as reviewed and left alone. The test is what forces the next reader to be classified instead of assumed.
 
+**A revoke can also undo itself, with nobody touching it.** A function that is dropped and recreated comes back with the default `PUBLIC` EXECUTE and no `proacl` row, so a revoke that was applied correctly earlier is silently reversed by any later drop-and-recreate of the same function. Two rules follow: a migration that drops and recreates a function owes the revoke in the same file, and an audit that asserts "this is not callable" reads the ACL after the fact instead of trusting that the revoke happened earlier. This was found the same night, from the cashier work: 424's ACL matrix caught one guard still client-callable, and every one of those guards carries a baseline `GRANT EXECUTE TO authenticated` from `000_baseline.sql` that 424a had revoked.
+
 ## Migration numbers
 
 One allocator: the CI team. A number is claimed by a pushed migration file on an open PR, not by an intention, a branch name or a message.

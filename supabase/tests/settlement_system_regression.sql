@@ -50,6 +50,10 @@ BEGIN
   UPDATE public.drivers SET active_vehicle_id=v1, location_updated_at=now() WHERE id=d1;
   INSERT INTO public.merchants(id,name,owner_user_id,latitude,longitude,type)
     VALUES (m,'Synthetic settlement merchant',m_user,30,31,'restaurant');
+  -- 961: a payout request needs a resolvable merchant region.
+  INSERT INTO public.user_region_preferences(user_id,region_id,source)
+    SELECT m_user,(SELECT id FROM public.regions WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1),'manual'
+    ON CONFLICT (user_id) DO NOTHING;
 
   -- ── helpers: run the full cash order -> delivered flow ──────────────
   -- (inlined twice below with different merchants)

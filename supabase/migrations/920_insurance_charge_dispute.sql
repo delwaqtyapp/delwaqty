@@ -220,6 +220,7 @@ DECLARE
   v_open  bigint;
   v_upheld bigint;
   v_id    bigint;
+  v_notify_prev text;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
@@ -284,6 +285,20 @@ BEGIN
   -- The owner is the one who decides, so the owner is the one told. One row per
   -- CHARGE, not per dispute: withdrawing and refiling is the captain's own act,
   -- and it must not page the owner again for a complaint he has already seen.
+  -- The notification guard rejects any content change from a signed-in
+  -- non-admin, and this function runs as the captain. Without the marker the
+  -- refile below raises, the whole filing rolls back, and the captain is left
+  -- with his earlier complaint closed and nothing in its place. app.notify_dispatch
+  -- is the escape the guard already trusts for SECURITY DEFINER writes; it is set
+  -- for these statements and cleared straight after, so nothing else in this
+  -- transaction inherits it.
+  v_notify_prev := current_setting('app.notify_dispatch', true);
+  PERFORM set_config('app.notify_dispatch', 'true', true);
+  -- One row per OWNER, and the key carries the owner: a platform with two owners
+  -- inserted two rows under one key in a single statement, which Postgres refuses
+  -- outright, so filing failed for any merchant whose platform had more than one
+  -- owner. Every active owner hears about it once per charge, and a refile
+  -- refreshes the row each of them already has.
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push, idempotency_key)
   SELECT u.id, 'اعتراض كابتن على خصم تأمين',
          'الكابتن اعترض على خصم ' || trim(to_char(-v_l.amount, 'FM999990.##')) || ' جنيه من تأمينه'
@@ -291,13 +306,19 @@ BEGIN
          'insurance_dispute',
          jsonb_build_object('dispute_id', v_id, 'ledger_id', v_l.id, 'driver_id', v_l.driver_id,
                             'order_id', v_l.order_id, 'amount', -v_l.amount),
-         'high', true, 'insurance-dispute-charge-' || v_l.id::text
-    FROM public.users u WHERE u.role = 'owner'
-  -- Still one row per CHARGE, but it follows the live complaint. DO NOTHING left
-  -- the only notification pointing at the first dispute id after a withdrawal and
-  -- refile, so an owner reading it would act on a dispute that no longer exists.
+         'high', true, 'insurance-dispute-charge-' || v_l.id::text || '-' || u.id::text
+    FROM public.users u
+   WHERE u.role = 'owner' AND u.account_status = 'active'
+  -- Still one row per owner per CHARGE, but it follows the live complaint.
+  -- DO NOTHING left the only notification pointing at the first dispute id after
+  -- a withdrawal and refile, so an owner reading it would act on a dispute that
+  -- no longer exists.
   ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL
   DO UPDATE SET data = excluded.data, is_read = false, read_at = NULL;
+  -- Put the setting back the way it was found rather than to 'false': this
+  -- function can be reached from a dispatcher that already set the marker, and
+  -- clearing it there would silently refuse that caller's own notification.
+  PERFORM set_config('app.notify_dispatch', COALESCE(v_notify_prev, 'false'), true);
   PERFORM public.write_audit('INSURANCE_CHARGE_DISPUTE', 'insurance_charge_disputes', v_id::text,
     jsonb_build_object('ledger_id', v_l.id, 'driver_id', v_l.driver_id, 'order_id', v_l.order_id,
                        'amount', -v_l.amount, 'kind', v_l.kind, 'reason', left(btrim(p_reason), 500)));

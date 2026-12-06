@@ -19,6 +19,7 @@ BEGIN;
 DO $$
 DECLARE
   ow uuid := gen_random_uuid();   -- owner
+  ow2 uuid := gen_random_uuid();  -- second owner, added late on purpose
   au uuid := gen_random_uuid();   -- country admin, not owner
   rg uuid := gen_random_uuid();   -- root region the country admin is assigned to
   u1 uuid := gen_random_uuid();   -- captain 1's user
@@ -221,14 +222,44 @@ BEGIN
     'the charge must carry its latest dispute';
   PERFORM set_config('role','none',true);
   SELECT count(*) INTO n FROM public.notifications
-   WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text;
+   WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_charge2::text || '-%';
   ASSERT n = 1, 'one owner notification per charge, found '||n;
+  -- The refile above ran as the captain, so it went through the notification
+  -- guard's update path. If that path is refused the whole filing rolls back and
+  -- the captain is left with the earlier complaint closed and nothing in its
+  -- place - the assertion below is what proves the update landed rather than
+  -- merely that the call returned.
+  SELECT count(*) INTO n FROM public.notifications
+   WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_charge2::text || '-%'
+     AND (data->>'dispute_id')::bigint = (v->>'dispute_id')::bigint;
+  ASSERT n >= 1,
+    'the owner notification must point at the live dispute after a refile, got '||
+    (SELECT string_agg(data->>'dispute_id', ',') FROM public.notifications
+      WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_charge2::text || '-%');
   -- leave nothing open for the next section
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
   v2 := public.captain_withdraw_insurance_charge_dispute((v->>'dispute_id')::bigint);
   ASSERT (v2->>'status') = 'withdrawn', 'the refiled dispute must be withdrawable, got '||v2::text;
   PERFORM set_config('role','none',true);
+
+  -- ── 13c. a platform with two owners still files ───────────────────────────
+  -- The notification was one row per charge under one idempotency key, and the
+  -- owner list is a SELECT: two owners meant two rows under the same key in one
+  -- statement, which Postgres refuses, so every filing failed on a platform with
+  -- more than one owner. The key now carries the owner, and each active owner is
+  -- told once per charge.
+  INSERT INTO auth.users(id,email) VALUES (ow2, ow2::text||'@example.invalid');
+  INSERT INTO public.users(id,email,role,full_name,phone)
+    VALUES (ow2, ow2::text||'@example.invalid', 'owner', '920 second owner', '+201092000099');
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.captain_dispute_insurance_charge(l_charge2, 'filed again, two owners on the platform now');
+  ASSERT (v->>'ok')::boolean, 'filing must work with more than one owner, got '||v->>'code';
+  PERFORM set_config('role','none',true);
+  SELECT count(*) INTO n FROM public.notifications
+   WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_charge2::text || '-%';
+  ASSERT n = 2, 'each active owner must be told once per charge, found '||n;
 
   -- ── 14. the queue is empty once nothing is open ───────────────────────────
   PERFORM set_config('request.jwt.claim.sub', au::text, true);

@@ -1,14 +1,37 @@
--- 908: a guarantee payout charges the captain who holds the order's cover.
+-- 908: a guarantee payout charges the captain whose cover is frozen for the order.
 --
 -- 749 and 894 settle a handoff's goods obligation and then release the hold.
 -- Two other paths, merchant_stop_remittance (749:2271) and
 -- admin_settle_from_insurance (749:2360), pass ob.driver_id into
 -- _driver_insurance_consume. The obligation keeps the captain it was created
--- for, and a reassign does not update it, while the reservation row is moved to
--- the new captain by 749's take-over. So after a reassign the lookup by
--- (order, captain) found nothing, the no-reservation branch took the payout out
--- of the previous captain's balance, and the current captain's hold was never
--- consumed: his cover stayed frozen for ever.
+-- for, while the reservation row follows the order: 749's take-over moves it to
+-- the new captain. So after a reassign the lookup by (order, captain) found
+-- nothing, the no-reservation branch took the payout out of the previous
+-- captain's balance, and the current captain's hold was never consumed: his
+-- cover stayed frozen for ever.
+--
+-- The payer is the captain whose cover is frozen for this order. That is a fact
+-- about the reservation, and it is read where the money is taken, not assumed
+-- from a stored row:
+--
+--   * a HELD reservation for the order names the payer, and that hold is what
+--     the payout consumes;
+--   * a released (or consumed) reservation is not a destination. The cover was
+--     given back, so the payout follows the obligation's captain out of his
+--     balance, exactly as it did before this migration. Reading the row anyway
+--     charged a captain whose cover had been released, and left the cover that
+--     was still frozen on someone else;
+--   * if the cover moves to another captain while the payout is being taken,
+--     the call refuses and charges nobody. Deriving the payer once, before the
+--     reservation is locked, and then charging that name is how a reassignment
+--     during settlement charged the previous captain. The refusal says what
+--     happened and that nothing was charged; the caller tries again and the
+--     next read sees the cover where it now is.
+--
+-- The rule lives in one function, _driver_insurance_payer, because the two
+-- callers also have to name the payer: the debit confirmation went to the
+-- obligation's original captain, who was told his insurance was debited while
+-- the captain who paid got no notice at all.
 --
 -- Measured on a local PostgreSQL 16 with the bodies as shipped at master
 -- 343304f5b, insurance on, captain A released at balance 5000, captain B
@@ -20,21 +43,37 @@
 --     warns, charges B (balance 4700.00), consumes the hold and frees the full
 --     1000.00 of B's reserved.
 --
--- The caller's captain stays in the signature and is advisory. This is the same
--- shape as 907's release, and it is a defect rather than a decision because the
--- money that pays a guarantee is the cover frozen for that order: the
--- alternative takes it from a captain whose cover was already released and
--- leaves the frozen cover stranded on someone else, so both harms land on the
--- wrong person at once.
---
 -- Ordering: 908 applies after 907, and its body carries no ON CONFLICT
 -- (order_id, kind) target, because 907 removed the index that clause infers. The
 -- body is valid whether or not 907's index is present, so a 907 rollback alone
 -- does not break it - but 907's rollback refuses while this body is installed,
 -- because restoring the 749 body would silently revert this fix.
 --
--- The rollback restores the body 907 left behind and asserts it came back.
+-- The rollback restores the bodies 907 leaves behind, drops the helper and
+-- asserts all of it came back.
 
+-- ── (a) the rule, in one place ─────────────────────────────────────────────
+-- Held cover first, then the obligation's captain. A held reservation is the
+-- order's own frozen money and it follows the order, so it wins; with no cover
+-- held there is no reservation destination and the obligation's captain pays.
+-- The handoff is the last resort, for an order that carries a handoff and no
+-- goods obligation at all (a direct order, 533).
+CREATE OR REPLACE FUNCTION public._driver_insurance_payer(p_order uuid)
+ RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(
+    (SELECT r.driver_id FROM public.driver_insurance_reservations r
+      WHERE r.order_id = p_order AND r.status = 'held'),
+    (SELECT o.driver_id FROM public.driver_obligations o
+      WHERE o.order_id = p_order AND o.kind = 'goods' AND o.driver_id IS NOT NULL
+      LIMIT 1),
+    (SELECT h.driver_id FROM public.direct_handoffs h
+      WHERE h.order_id = p_order AND h.driver_id IS NOT NULL));
+$function$;
+REVOKE ALL ON FUNCTION public._driver_insurance_payer(uuid) FROM PUBLIC, anon, authenticated;
+
+-- ── (b) the payout ─────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public._driver_insurance_consume(p_driver uuid, p_order uuid, p_amount numeric)
  RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -42,6 +81,7 @@ AS $function$
 DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE;
         v_take numeric; v_free numeric; v_want numeric; v_uid uuid;
         v_holder uuid;   -- 908
+        v_now uuid;      -- 908: the payer re-derived under the lock
 BEGIN
   -- 749 (round 26, LESSON-040): the insurance toggle is a kill-switch —
   -- when OFF, no guarantee payout may move frozen insurance money. Guard
@@ -49,16 +89,11 @@ BEGIN
   -- future; the entry RPCs reject explicitly as well (§4v).
   IF NOT public._insurance_enabled() THEN RETURN 0; END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
-  -- 908: the hold names the captain whose cover pays this guarantee. A reassign
-  -- moves the reservation row (749:1437-1445) and does not move the caller's
-  -- name: two settlement paths pass ob.driver_id, which keeps the captain the
-  -- obligation was created for. Looking the hold up by (order, captain) found
-  -- nothing after a reassign, so the payout came out of a captain whose cover
-  -- had already been released, while the current captain's hold stayed held for
-  -- ever. The order is the identity of the hold; the captain is an attribute.
-  -- With no reservation row at all there is nothing to resolve and the named
-  -- captain pays from balance, exactly as before.
-  SELECT driver_id INTO v_holder FROM public.driver_insurance_reservations WHERE order_id = p_order;
+  -- 908: the payer is the captain whose cover is frozen for this order, read
+  -- from the reservation and not from the caller's argument, which is the
+  -- captain the obligation was created for. With no held cover the named
+  -- captain pays from balance, exactly as before this migration.
+  v_holder := public._driver_insurance_payer(p_order);
   IF v_holder IS NULL THEN v_holder := p_driver; END IF;
   IF p_driver IS NOT NULL AND p_driver <> v_holder THEN
     RAISE WARNING '908: guarantee payout on order % was called for captain %, whose hold belongs to captain % - charging the holder', p_order, p_driver, v_holder;
@@ -81,8 +116,25 @@ BEGIN
   END IF;
   SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = v_holder FOR UPDATE;
   -- The reservation for THIS order is read before the take is computed: the
-  -- money it holds is this order's own and may be spent on this order.
-  SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order AND driver_id = v_holder FOR UPDATE;
+  -- money it holds is this order's own and may be spent on this order. It has to
+  -- be HELD and it has to be the payer's: a released row is not cover, and a row
+  -- under another captain is cover for whoever holds it now.
+  SELECT * INTO r FROM public.driver_insurance_reservations
+   WHERE order_id = p_order AND driver_id = v_holder AND status = 'held' FOR UPDATE;
+  IF NOT FOUND THEN
+    -- Nothing held for this payer. That is a real state when the cover was
+    -- released before this call, and it is a race when the cover moved while
+    -- this call was waiting for the lock. Telling the two apart is the whole
+    -- point: re-derive the payer under the lock we now hold, and if it is
+    -- someone else, refuse rather than charge the name that has gone stale.
+    v_now := public._driver_insurance_payer(p_order);
+    -- NULL is the state with nothing to resolve at all (no hold, no obligation,
+    -- no handoff), and then the caller's captain is the payer, exactly as when
+    -- the function started. Only a real, different captain is a move.
+    IF v_now IS NOT NULL AND v_now IS DISTINCT FROM v_holder THEN
+      RAISE EXCEPTION '908: the cover for order % changed captain while this payout was being taken, so nothing has been charged. Try again.', left(p_order::text, 8);
+    END IF;
+  END IF;
   -- FREE COVER, and the reason this guard exists: the balance is not all
   -- spendable. Everything reserved for OTHER open orders is promised to those
   -- orders, and driver_insurance_accounts enforces CHECK (reserved <= balance).
@@ -156,31 +208,88 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._driver_insurance_consume(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
 
--- ── postcheck: the payout path resolves the hold by order ──────────────────
+-- ── (c) the debit confirmation goes to the captain who was debited ─────────
+-- Both callers told ob.driver_id's user "your insurance was debited". With the
+-- payer resolved above, that captain can be someone else: the payer heard
+-- nothing from these RPCs, and the captain who was told had nothing taken.
+--
+-- The recipient is read from the payout row the consume just wrote, not from the
+-- rule: the notice says "you were debited", so the person it belongs to is the
+-- one the ledger says was charged. Reading the rule again here would be a second
+-- derivation of the same fact, and it would be read after the consume has
+-- already consumed the hold - which answers a different captain than the one who
+-- paid. merchant_stop_remittance's cash mode debits nobody and writes no payout
+-- row, so it falls back to the obligation's captain, which is who paid cash.
+DO $do$
+DECLARE
+  v_def text;
+  v_old text := '  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;';
+  v_new text := '  SELECT user_id INTO v_d_user FROM public.drivers
+   WHERE id = COALESCE((SELECT l.driver_id FROM public.driver_insurance_ledger l
+                         WHERE l.order_id = ob.order_id AND l.kind = ''guarantee_payout''
+                         ORDER BY l.id DESC LIMIT 1), ob.driver_id);';
+  v_n int;
+BEGIN
+  v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure);
+  v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '908: the debit-notice anchor in merchant_stop_remittance appears % times, expected exactly once. Nothing has been changed by this attempt', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+  RAISE NOTICE '908: merchant_stop_remittance notifies the captain the ledger charged';
+
+  v_def := pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure);
+  v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '908: the debit-notice anchor in admin_settle_from_insurance appears % times, expected exactly once. Nothing has been changed by this attempt', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+  RAISE NOTICE '908: admin_settle_from_insurance notifies the captain the ledger charged';
+END $do$;
+
+-- ── postcheck: the payout resolves the payer where the money is taken ──────
 DO $do$
 DECLARE
   v_src text;
   v_body text;
+  v_payer text;
 BEGIN
+  v_payer := pg_get_functiondef('public._driver_insurance_payer(uuid)'::regprocedure);
+  IF position('status = ''held''' in v_payer) = 0 THEN
+    RAISE EXCEPTION '908 postcheck: the payer rule does not require a held reservation';
+  END IF;
+  IF position('kind = ''goods''' in v_payer) = 0 THEN
+    RAISE EXCEPTION '908 postcheck: the payer rule has no obligation to fall back on';
+  END IF;
+
   v_src := pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure);
-  IF position('v_holder' in v_src) = 0 THEN
-    RAISE EXCEPTION '908 postcheck: _driver_insurance_consume does not resolve the hold by order';
+  IF position('_driver_insurance_payer(p_order)' in v_src) = 0 THEN
+    RAISE EXCEPTION '908 postcheck: _driver_insurance_consume does not resolve the payer through the rule';
   END IF;
   IF position('ON CONFLICT (order_id, kind)' in v_src) > 0 THEN
     RAISE EXCEPTION '908 postcheck: _driver_insurance_consume still carries the ledger conflict target 907 removed';
   END IF;
-  -- the reservation lookup must not filter on the caller's captain any more
   v_body := substr(v_src, position('BEGIN' in v_src));
   IF position('order_id = p_order AND driver_id = p_driver' in v_body) > 0 THEN
     RAISE EXCEPTION '908 postcheck: the reservation lookup still filters on the caller''s captain';
   END IF;
-  IF position('driver_id = v_holder FOR UPDATE' in v_body) = 0 THEN
-    RAISE EXCEPTION '908 postcheck: the reservation is not re-read under lock against the resolved holder';
+  -- a released row is not a destination, and a row under another captain is not
+  -- this payer's cover: both are refused by the filter, not by a later branch
+  IF position('status = ''held'' FOR UPDATE' in v_body) = 0 THEN
+    RAISE EXCEPTION '908 postcheck: the reservation is not read as held cover under lock';
   END IF;
-  -- 907(e) carried into this body: both accounts are taken in one order by
-  -- driver id before either is read, so a payout and the release that follows it
-  -- cannot take the pair in opposite order
+  -- and the cover moving under the lock is refused, not charged to a stale name
+  IF position('changed captain while this payout was being taken' in v_body) = 0 THEN
+    RAISE EXCEPTION '908 postcheck: the payout can still charge a payer that moved while it waited';
+  END IF;
   IF position('v_holder < p_driver' in v_body) = 0 THEN
     RAISE EXCEPTION '908 postcheck: the payout body does not take both accounts in one order by driver id';
+  END IF;
+
+  IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '908 postcheck: merchant_stop_remittance still notifies the obligation''s captain of a debit';
+  END IF;
+  IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '908 postcheck: admin_settle_from_insurance still notifies the obligation''s captain of a debit';
   END IF;
 END $do$;

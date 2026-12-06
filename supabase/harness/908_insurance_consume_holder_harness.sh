@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 908 harness: a guarantee payout charges the captain who holds the cover.
+# 908 harness: a guarantee payout charges the captain whose cover is frozen.
 #
 # Arm 0 asserts the defect on the pre-908 body before anything is fixed: the
 # caller names the captain the obligation was created for, the hold belongs to
@@ -11,11 +11,25 @@
 # holder, the warning names both captains, the holder's balance pays, the hold is
 # consumed and his full reservation is freed.
 #
-# Arm 2 is the rollback round trip, and it asserts the restored body really is
-# the pre-908 one.
+# Arm 2 is the rollback round trip: the 907 body comes back, the payer rule is
+# dropped, and the callers stop naming it.
 #
 # Arm 3 is the no-reservation case: with no hold at all, the named captain pays
 # from balance exactly as before, so the fix does not change that path.
+#
+# Arm 4 is the released reservation: a row that is no longer held is not a
+# destination. The obligation's captain pays from balance, the captain the
+# released row names is untouched, and the released row stays released.
+#
+# Arm 5 is the rule itself, called directly: held cover wins, a released row
+# falls back to the obligation's captain, and an order with nothing at all
+# answers NULL so the caller's captain pays.
+#
+# Arm 6 is the debit notice: the captain who pays is the captain who is told.
+#
+# Arm 7 is the race the fix is for: the cover moves to another captain while the
+# payout waits for its row lock, and the call refuses instead of charging the
+# name it read before the lock.
 #
 # The standing reconciliation after every arm: per captain, reserved equals the
 # sum of that captain's held reservations, the ledger's net equals the amount
@@ -23,11 +37,13 @@
 # obligations are all settled.
 #
 # Nothing is re-typed: the pre-908 body is extracted from 907's migration as
-# shipped, and the body under test is the 908 migration file itself.
+# shipped, and the body under test is the 908 migration file itself. The two
+# callers are stand-ins with the shipped anchor line, so the migration's patch
+# lands on the same text it patches in production.
 #
-# SAFETY: localhost only, the prod and staging project refs are refused,
-# HARNESS_CONFIRM_DISPOSABLE=yes is required, and only the database this run
-# created is dropped.
+# SAFETY: localhost only, checked before the first connection; the prod and
+# staging project refs are refused; HARNESS_CONFIRM_DISPOSABLE=yes is required;
+# and only a database this run created is dropped.
 #
 # Usage:
 #   HARNESS_CONFIRM_DISPOSABLE=yes ./908_insurance_consume_holder_harness.sh \
@@ -44,6 +60,9 @@ MIG_ROLLBACK="$HERE/../rollback/908_insurance_consume_charges_holder_rollback.sq
 
 A='aaaaaaaa-0000-0000-0000-000000000001'
 B='bbbbbbbb-0000-0000-0000-000000000002'
+C='cccccccc-0000-0000-0000-000000000003'
+A_USER='aaaaaaaa-1111-0000-0000-000000000001'
+B_USER='bbbbbbbb-1111-0000-0000-000000000002'
 O1='11111111-0000-0000-0000-000000000001'
 O2='22222222-0000-0000-0000-000000000002'
 
@@ -60,15 +79,37 @@ esac
 case "$ADMIN_URL" in
   *\?*|*'&'*|*'#'*) fail_safety "URI query parameters and fragments are not allowed";;
 esac
+# The host is checked before the first connection: a remote URL must not reach
+# CREATE DATABASE, because the cleanup below would then be dropping a database on
+# a server this run has no business touching.
+for V in PGHOST PGHOSTADDR PGPORT PGUSER PGDATABASE PGSERVICE PGSERVICEFILE PGPASSFILE PGOPTIONS PGCONNECT_TIMEOUT PGSSLMODE PGTARGETSESSIONATTRS; do
+  unset "$V" || true
+done
+HOSTPORT="$(printf '%s' "$ADMIN_URL" | sed -E 's#^[a-zA-Z][a-zA-Z0-9+.-]*://([^/@]*@)?([^/]*)/.*$#\2#')"
+HOST="$(printf '%s' "$HOSTPORT" | sed -E 's/^(\[[0-9a-fA-F:]+\]|[^:]+)(:[0-9]+)?$/\1/')"
+case "$HOST" in
+  localhost|127.0.0.1|"[::1]") ;;
+  *) fail_safety "host must be exactly localhost, 127.0.0.1 or [::1]; refusing to run against this URL";;
+esac
 for f in "$MIG_907" "$MIG_908" "$MIG_ROLLBACK"; do
   [ -f "$f" ] || fail_safety "missing file: $f"
 done
 
 TMP="$(mktemp -d)"
-NEWDB="harness908_$RANDOM$RANDOM"
-cleanup() { psql "$ADMIN_URL" -X -q -c "DROP DATABASE IF EXISTS \"$NEWDB\"" >/dev/null 2>&1 || true; rm -rf "$TMP"; }
+# Set only once this run's CREATE DATABASE has succeeded. The trap is installed
+# before that call, so a cleanup that dropped $NEWDB unconditionally could drop a
+# database this run did not create - a name collision, or an interrupted run.
+NEWDB=""
+cleanup() {
+  if [ -n "$NEWDB" ]; then
+    psql "$ADMIN_URL" -X -q -c "DROP DATABASE IF EXISTS \"$NEWDB\" WITH (FORCE)" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$TMP"
+}
 trap cleanup EXIT
-psql "$ADMIN_URL" -X -q -c "CREATE DATABASE \"$NEWDB\"" >/dev/null 2>&1 || fail_safety "could not create a throwaway database"
+CANDIDATE="harness908_$RANDOM$RANDOM"
+psql "$ADMIN_URL" -X -q -c "CREATE DATABASE \"$CANDIDATE\"" >/dev/null 2>&1 || fail_safety "could not create a throwaway database"
+NEWDB="$CANDIDATE"
 DSN="$(printf '%s' "$ADMIN_URL" | sed -E 's#/[^/]*$##')/$NEWDB"
 psql_db() { psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
 
@@ -79,11 +120,13 @@ INSERT INTO insurance_settings VALUES (1, true);
 CREATE FUNCTION public._insurance_enabled() RETURNS boolean LANGUAGE sql STABLE AS
   $$ SELECT COALESCE(insurance_enabled, false) FROM insurance_settings WHERE id = 1 $$;
 CREATE TABLE drivers (id uuid PRIMARY KEY, user_id uuid);
+CREATE TABLE harness_barrier (name text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE notifications (user_id uuid, title text, body text, type text, data jsonb, priority text,
   send_push boolean, idempotency_key text);
 CREATE UNIQUE INDEX ON notifications (idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE TABLE driver_obligations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id uuid NOT NULL,
   driver_id uuid NOT NULL, merchant_id uuid, kind text NOT NULL, status text NOT NULL, amount numeric NOT NULL);
+CREATE TABLE direct_handoffs (order_id uuid PRIMARY KEY, merchant_id uuid, driver_id uuid);
 CREATE TABLE driver_insurance_accounts (driver_id uuid PRIMARY KEY, balance numeric NOT NULL DEFAULT 0,
   reserved numeric NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now(), CHECK (reserved <= balance));
 CREATE TABLE driver_insurance_reservations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid NOT NULL,
@@ -93,6 +136,37 @@ CREATE TABLE driver_insurance_ledger (id bigint GENERATED ALWAYS AS IDENTITY PRI
   balance_after numeric(12,2) NOT NULL, reserved_after numeric(12,2) NOT NULL, reason text, actor_id uuid,
   created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX driver_insurance_ledger_order_kind_driver_idx ON public.driver_insurance_ledger (order_id, kind, driver_id);
+
+-- The two callers, reduced to the anchor the migration patches and the notice it
+-- is about. The anchor line is the shipped one, so the patch lands here exactly
+-- as it lands on the real body.
+CREATE FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)
+RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE ob public.driver_obligations%ROWTYPE; v_d_user uuid; v_consumed numeric := 0;
+BEGIN
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id;
+  IF p_mode = 'insurance' THEN
+    v_consumed := public._driver_insurance_consume(ob.driver_id, ob.order_id, p_actual_amount);
+  END IF;
+  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_d_user, 'debit', 'deducted ' || v_consumed::text || ' EGP', 'stop_remittance',
+          jsonb_build_object('obligation_id', ob.id, 'consumed', v_consumed), true);
+  RETURN jsonb_build_object('ok', true, 'consumed', v_consumed, 'notified', v_d_user);
+END $f$;
+
+CREATE FUNCTION public.admin_settle_from_insurance(p_obligation_id uuid, p_reason text)
+RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE ob public.driver_obligations%ROWTYPE; v_d_user uuid; v_consumed numeric;
+BEGIN
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id;
+  v_consumed := public._driver_insurance_consume(ob.driver_id, ob.order_id, ob.amount);
+  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_d_user, 'debit', 'deducted ' || v_consumed::text || ' EGP', 'insurance_guarantee',
+          jsonb_build_object('obligation_id', ob.id, 'consumed', v_consumed), true);
+  RETURN jsonb_build_object('ok', true, 'consumed', v_consumed, 'notified', v_d_user);
+END $f$;
 SQL
 }
 
@@ -105,7 +179,9 @@ install_pre_908() {
 
 reset_fixture() {
   psql_db >/dev/null <<SQL || fail_case "fixture reset failed"
-TRUNCATE driver_insurance_ledger, driver_insurance_reservations, driver_insurance_accounts, notifications, driver_obligations;
+TRUNCATE driver_insurance_ledger, driver_insurance_reservations, driver_insurance_accounts, notifications, driver_obligations, direct_handoffs, harness_barrier;
+DELETE FROM drivers;
+INSERT INTO drivers (id, user_id) VALUES ('$A','$A_USER'), ('$B','$B_USER');
 INSERT INTO driver_insurance_accounts (driver_id, balance, reserved) VALUES
   ('$A', 5000, 0), ('$B', 5000, 1000);
 INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES ('$B','$O1',1000,'held');
@@ -117,6 +193,7 @@ balance_of() { psql_db -c "SELECT COALESCE((SELECT balance FROM driver_insurance
 reserved_of() { psql_db -c "SELECT COALESCE((SELECT reserved FROM driver_insurance_accounts WHERE driver_id='$1'),-1)::numeric(12,2)::text"; }
 status_of() { psql_db -c "SELECT COALESCE((SELECT status FROM driver_insurance_reservations WHERE order_id='$1'),'none')"; }
 payout_payer() { psql_db -c "SELECT COALESCE((SELECT driver_id::text FROM driver_insurance_ledger WHERE order_id='$1' AND kind='guarantee_payout'),'none')"; }
+notice_to() { psql_db -c "SELECT COALESCE((SELECT user_id::text FROM notifications WHERE type='$1' ORDER BY user_id LIMIT 1),'none')"; }
 
 reconcile() { # label
   local label="$1" bad
@@ -174,6 +251,8 @@ psql_db -f "$MIG_ROLLBACK" >/dev/null || fail_case "the 908 rollback failed on t
 # one order), so the marker is who it charges, not whether it names the holder.
 [ "$(psql_db -c "SELECT (position('v_holder, ''guarantee_payout''' in pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure)) = 0)::text;")" = "true" ] \
   || fail_case "arm 2: the rollback left the body that charges the hold's captain installed"
+[ "$(psql_db -c "SELECT (to_regprocedure('public._driver_insurance_payer(uuid)') IS NULL)::text;")" = "true" ] \
+  || fail_case "arm 2: the rollback left the payer rule installed"
 psql_db -f "$MIG_908" >/dev/null || fail_case "re-applying 908 after the round trip failed"
 reconcile "arm 2 (re-applied)"
 
@@ -184,6 +263,86 @@ out="$(psql_db -c "SELECT public._driver_insurance_consume('$A','$O2',300)::text
 case "$out" in *"908: guarantee payout"*) fail_case "arm 3: warned about a mismatch when there is no hold at all: $out";; esac
 [ "$(balance_of "$A")" = "4700.00" ] || fail_case "arm 3: the named captain did not pay when there is no hold, balance $(balance_of "$A")"
 reconcile "arm 3"
+
+# ── ARM 4: a released reservation is not a destination ────────────────────
+# The assignment trigger releases the old hold first and lets a reassignment go
+# through even when the new captain cannot reserve cover. A released row is not
+# cover: the payout must not follow it to the captain it names.
+reset_fixture
+psql_db -c "UPDATE driver_insurance_reservations SET status = 'released', released_at = now() WHERE order_id = '$O1';
+            UPDATE driver_insurance_accounts SET reserved = 0 WHERE driver_id = '$B';" >/dev/null \
+  || fail_case "arm 4: could not build the released-reservation fixture"
+out="$(psql_db -c "SELECT public._driver_insurance_consume('$A','$O1',300)::text;" 2>&1)"
+[ "$(balance_of "$B")" = "5000.00" ] || fail_case "arm 4: the released captain was charged, balance $(balance_of "$B")"
+[ "$(balance_of "$A")" = "4700.00" ] || fail_case "arm 4: the obligation's captain did not pay from balance, balance $(balance_of "$A")"
+[ "$(status_of "$O1")" = "released" ] || fail_case "arm 4: the released row is now $(status_of "$O1")"
+[ "$(payout_payer "$O1")" = "$A" ] || fail_case "arm 4: the payout row names $(payout_payer "$O1"), expected the obligation's captain"
+case "$out" in *"908: guarantee payout on order"*) fail_case "arm 4: warned about a mismatch when there is no held cover: $out";; esac
+echo "  arm 4 ok: a released row is not cover; the obligation's captain pays from balance and the released captain is untouched"
+reconcile "arm 4"
+
+# ── ARM 5: the rule itself ────────────────────────────────────────────────
+reset_fixture
+[ "$(psql_db -c "SELECT public._driver_insurance_payer('$O1')::text;")" = "$B" ] \
+  || fail_case "arm 5: held cover did not name its holder"
+psql_db -c "UPDATE driver_insurance_reservations SET status = 'released' WHERE order_id = '$O1';" >/dev/null
+[ "$(psql_db -c "SELECT public._driver_insurance_payer('$O1')::text;")" = "$A" ] \
+  || fail_case "arm 5: a released row did not fall back to the obligation's captain"
+[ "$(psql_db -c "SELECT COALESCE(public._driver_insurance_payer('$O2')::text,'none');")" = "none" ] \
+  || fail_case "arm 5: an order with nothing at all answered a captain"
+echo "  arm 5 ok: held cover wins, a released row falls back to the obligation's captain, and nothing at all answers NULL"
+
+# ── ARM 6: the debit notice goes to the captain who paid ──────────────────
+reset_fixture
+out="$(psql_db -c "SELECT public.merchant_stop_remittance((SELECT id FROM driver_obligations WHERE order_id='$O1'), 700, 'short payment', 'insurance')::text;" 2>&1)"
+case "$out" in *"$B_USER"*) ;; *) fail_case "arm 6: the debit notice did not go to the captain who paid: $out";; esac
+[ "$(notice_to stop_remittance)" = "$B_USER" ] || fail_case "arm 6: the notice row names $(notice_to stop_remittance), expected the payer"
+[ "$(balance_of "$B")" = "4300.00" ] || fail_case "arm 6: the payer was not charged the 700 the call settled, balance $(balance_of "$B")"
+echo "  arm 6 ok: merchant_stop_remittance tells the captain who paid, not the captain the obligation was created for"
+reconcile "arm 6"
+
+reset_fixture
+out="$(psql_db -c "SELECT public.admin_settle_from_insurance((SELECT id FROM driver_obligations WHERE order_id='$O1'), 'guarantee')::text;" 2>&1)"
+case "$out" in *"$B_USER"*) ;; *) fail_case "arm 6b: the guarantee notice did not go to the captain who paid: $out";; esac
+[ "$(notice_to insurance_guarantee)" = "$B_USER" ] || fail_case "arm 6b: the notice row names $(notice_to insurance_guarantee), expected the payer"
+echo "  arm 6b ok: admin_settle_from_insurance tells the captain who paid"
+reconcile "arm 6b"
+
+# ── ARM 7: the cover moves between the read and the lock ──────────────────
+# The payer is read before the reservation is locked, so a cover that moves in
+# between leaves the call holding a name that is no longer the holder. The device
+# is that moment made deterministic: B holds the cover but has no account row, so
+# the payout's own INSERT of that row is where the move happens - a trigger moves
+# the reservation to a third captain as the account row is created. Without the
+# refusal the call charges B, whose cover is gone, and leaves the cover C now
+# holds frozen.
+reset_fixture
+psql_db -c "DELETE FROM driver_insurance_accounts WHERE driver_id = '$B';" >/dev/null \
+  || fail_case "arm 7: could not remove the holder's account row"
+psql_db >/dev/null <<SQL || fail_case "arm 7: could not install the move device"
+CREATE FUNCTION harness_move_cover() RETURNS trigger LANGUAGE plpgsql AS \$f\$
+BEGIN
+  IF NEW.driver_id = '$B' THEN
+    UPDATE driver_insurance_reservations SET driver_id = '$C' WHERE order_id = '$O1';
+  END IF;
+  RETURN NEW;
+END \$f\$;
+CREATE TRIGGER harness_move_cover_trg BEFORE INSERT ON driver_insurance_accounts
+  FOR EACH ROW EXECUTE FUNCTION harness_move_cover();
+SQL
+out="$(psql_db -c "SELECT public._driver_insurance_consume('$A','$O1',300)::text;" 2>&1)"
+case "$out" in
+  *"changed captain while this payout was being taken"*) ;;
+  *) fail_case "arm 7: the payout did not refuse after the cover moved: $out";;
+esac
+[ "$(psql_db -c "SELECT count(*) FROM driver_insurance_ledger;")" = "0" ] \
+  || fail_case "arm 7: the refused payout still wrote a ledger row"
+[ "$(balance_of "$A")" = "5000.00" ] || fail_case "arm 7: the refused payout charged the obligation's captain, balance $(balance_of "$A")"
+[ "$(status_of "$O1")" = "held" ] || fail_case "arm 7: the refused payout did not roll the move back, the hold is $(status_of "$O1")"
+[ "$(reserved_of "$A")" = "0.00" ] || fail_case "arm 7: the refused payout left the obligation's captain's cover at $(reserved_of "$A")"
+psql_db -c "DROP TRIGGER harness_move_cover_trg ON driver_insurance_accounts; DROP FUNCTION harness_move_cover();" >/dev/null \
+  || fail_case "arm 7: could not remove the move device"
+echo "  arm 7 ok: the cover moved under the lock, the payout refused, nothing was charged and the move rolled back"
 
 echo "ALL 908 ARMS PASSED"
 exit 0

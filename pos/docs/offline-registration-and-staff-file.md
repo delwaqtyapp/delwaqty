@@ -37,13 +37,28 @@ DPAPI for this Windows user on this PC. Sign-in offline checks the verifier; onl
 still asks the server.
 
 - **Buys:** no plaintext and no reversible form on disk; a copied folder is useless on
-  another PC and under another Windows user; tampering shows up as a decrypt failure, not
-  as a wrong password; reuses `LocalProtector`, so there is one protection story.
+  another PC and under another Windows user; reuses `LocalProtector`, so there is one
+  protection story.
 - **Costs:** it is not portable. Move the till to a new PC, or run it under a second
   Windows user, and every staff password has to be set again. A forgotten owner password
   is recovered through the server, not through the file.
-- **Honest limit:** a process running as that Windows user can read the verifiers and
-  attack them offline. A slow hash makes that expensive, not impossible.
+- **Honest limit, and it is worse than "they can read it":** DPAPI in CurrentUser scope
+  lets anything running as that Windows user **protect as well as unprotect**. A process
+  that can read the verifier set can also seal a blob of its own and write it in place, and
+  a substituted set decrypts perfectly. So the seal gives **no integrity** - only
+  confidentiality against other Windows users and other machines. A slow hash makes
+  attacking the real set expensive; it does nothing at all against a replacement.
+- **What that costs if it is left alone:** replace the owner's verifier and the till opens
+  an owner session with the password the attacker chose, locally, with no server involved -
+  and the outbox that session fills syncs to the platform as that owner. That is not a
+  local nuisance, it is money attributed to the wrong person.
+- **The fix, and it is the one this design uses:** the verifier set carries an **HMAC keyed
+  from `DeviceCredential`** - a secret already sealed on this PC and already known to the
+  server - and a set whose MAC does not check is refused rather than used. A replacement
+  sealed by another process cannot produce the MAC, so the substitution fails even though
+  the decryption succeeds. Server-signing the set is the fallback if `DeviceCredential` is
+  not available at the moment the verifiers are read; it costs a round trip on a path that
+  exists to work without one, which is why it is second.
 
 ### Option B - one portable file protected by a shop password (what he described)
 
@@ -83,11 +98,20 @@ Creating a shop with no network means the shop exists only on that PC until it i
 - **The shop gets a local id** (`local-...`, the same shape `ProductCreator` already uses
   for a local-only item) and a flag saying it is unclaimed.
 - **Sales queue in the outbox as they do now**, and they sync only after the shop is
-  claimed by an account on the platform. Nothing is lost; everything is late.
+  claimed by an account on the platform. While the shop is inside its claim window,
+  everything is late rather than lost. Once the window closes, that stops being true: sales
+  stop queueing, they stay on the device and only on the device, and the till says so.
+  "Nothing is lost" is only honest for as long as the queue is still taking sales.
 - **A claim window.** An unclaimed shop that never reaches the platform is a shop whose
-  money is invisible to its owner. I would put a visible banner and a deadline (say 14
-  days) after which the till keeps selling but says, on every receipt and on the close
-  screen, that the shop is not linked yet.
+  money is invisible to its owner. There is a visible banner and a deadline of 14 days,
+  after which the till keeps selling but says, on every receipt and on the close screen,
+  that the shop is not linked and its sales are no longer queuing for sync.
+- **Claiming is the moment an unowned outbox becomes real money**, so it is the moment that
+  needs binding: the claim carries the **device credential**, the server checks that the
+  credential belongs to the merchant being claimed, and it **remaps the local ids to the
+  platform's ids server-side** - the shop's local id, and every product, customer and sale
+  that references it. A claim that accepted a device credential from somewhere else would
+  attach one shop's outbox to another shop's wallet.
 - **The type question he asked about** belongs here: a shop created at the till picks its
   type from the platform's own list (`grocery, supermarket, vegetables, meat, butcher,
   home, pharmacy, ...`), and a shop that came from the platform never picks - its type is
@@ -107,9 +131,21 @@ Creating a shop with no network means the shop exists only on that PC until it i
 3. **The owner may reset an employee's password offline.** Every offline reset is written
    to a device log with who did it and when, and that log goes up with the next sync.
    Reset, and leave a trail.
+4. **The server's hash wins, and the session says it was reset.** After an offline reset,
+   the next online sign-in takes the server's password as the truth and re-seals the local
+   verifier from it. Every op queued from a session that followed an offline reset is
+   **marked**, so the server can see which sales came from one. An owner who can reset an
+   employee's password offline can sign in as that employee offline, which ends per-person
+   attribution for that session - and a visible mark on those ops is better than a clean
+   log that is not true.
 
 ## What that means for the build
 
 The offline verifier and the offline sign-in path come **first**, before the product model
 extension and before the import runner. A cashier that cannot sign in after a router
 reboot is worth less than a cashier with no import.
+
+**That ordering is a recommendation, not a decision.** Which of the two the owner wants
+first - a till that signs in with no signal, or a till that can take his product list - is
+his call, and neither of us has made it. What is decided is that both happen and that the
+verifier cannot be described as safe until the MAC above is in it.

@@ -304,6 +304,49 @@ BEGIN
   ASSERT v_status = 'upheld', 'a refused withdraw must leave the decision alone, got '||COALESCE(v_status,'none');
   PERFORM set_config('role','none',true);
 
+  -- ── 19. an upheld dispute leaves the payment record ──────────────────────
+  SELECT count(*) INTO n FROM public.insurance_charge_refunds WHERE ledger_id = l_charge;
+  ASSERT n = 1, '920: an upheld dispute must leave exactly one refund record, found '||n;
+  ASSERT (SELECT refund_ledger_id FROM public.insurance_charge_refunds WHERE ledger_id = l_charge) IS NOT NULL,
+    '920: the refund record must name the ledger row that paid it';
+  ASSERT (SELECT charge_amount FROM public.insurance_charge_refunds WHERE ledger_id = l_charge) = 120,
+    '920: the refund record must carry the charge amount';
+
+  -- ── 20. the payment record alone is enough to refuse a refile ────────────
+  -- This is the state a rollback and reinstall leaves: the complaint rows gone,
+  -- the payment record kept. Filing must still refuse, or the captain collects
+  -- the same charge twice through 855.
+  INSERT INTO public.insurance_charge_refunds
+    (ledger_id, dispute_id, driver_id, charge_amount, decided_by, decided_at, refund_ledger_id)
+  VALUES (l_charge2, 999999, d1, 30, ow, now(), 999998);
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.captain_dispute_insurance_charge(l_charge2, 'the table came back empty');
+  ASSERT (v->>'code') = 'ALREADY_REFUNDED',
+    '920: a refunded charge must stay refunded with no dispute rows behind it, got '||v::text;
+  PERFORM set_config('role','none',true);
+  DELETE FROM public.insurance_charge_refunds WHERE ledger_id = l_charge2;
+
+  -- ── 21. the owner's notification follows the live dispute ────────────────
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.captain_dispute_insurance_charge(l_charge2, 'first try, wrong photo');
+  v_id := (v->>'dispute_id')::bigint;
+  v2 := public.captain_withdraw_insurance_charge_dispute(v_id);
+  ASSERT (v2->>'status') = 'withdrawn', '920: the first filing must be withdrawable, got '||v2::text;
+  v := public.captain_dispute_insurance_charge(l_charge2, 'refiled with the photo');
+  ASSERT (v->>'ok')::boolean, '920: the refile must be accepted, got '||v::text;
+  PERFORM set_config('role','none',true);
+  ASSERT (SELECT count(*) FROM public.notifications
+           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = 1,
+    '920: one notification per charge, not one per dispute';
+  ASSERT (SELECT (data->>'dispute_id')::bigint FROM public.notifications
+           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = (v->>'dispute_id')::bigint,
+    '920: the owner notification must point at the live dispute, not the withdrawn one';
+  ASSERT (SELECT is_read FROM public.notifications
+           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = false,
+    '920: a refiled dispute must come back as unread';
+
   RAISE NOTICE '920 test: all assertions passed';
 END $$;
 

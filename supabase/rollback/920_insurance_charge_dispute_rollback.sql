@@ -4,7 +4,8 @@
 -- policy and the table. What it restores: 853's admin_insurance_queue, byte for
 -- byte, because 920 replaced it to add the disputes section.
 --
--- What it deliberately leaves: the money. A disputed charge is a
+-- What it deliberately leaves: the money, and the record that says which charges
+-- that money already paid back (public.insurance_charge_refunds). A disputed charge is a
 -- driver_insurance_ledger row from 749 that this feature only read; a refund an
 -- owner already posted is an insurance_adjustments row and an 'adjust' ledger row
 -- from 855. Uninstalling the dispute does not un-post a refund the owner decided
@@ -22,7 +23,14 @@ DROP FUNCTION IF EXISTS public.captain_withdraw_insurance_charge_dispute(bigint)
 DROP FUNCTION IF EXISTS public.owner_resolve_insurance_charge_dispute(bigint, boolean, text, text);
 DROP FUNCTION IF EXISTS public.captain_dispute_insurance_charge(bigint, text);
 
--- The table's own triggers and policy go with it.
+-- The table's own triggers and policy go with it. What does NOT go is
+-- insurance_charge_refunds: one row per charge a dispute has refunded. Dropping
+-- it would forget which charges were already paid back, and after a reinstall
+-- the captain could file the same charge again and collect a second full refund
+-- through 855's owner correction. The complaints are the argument and they go
+-- with the feature; the payment record stays, because a rollback has to restore
+-- the state that stops the next bad thing, not only the state that looks like
+-- the original. It carries no foreign key into this table for that reason.
 DROP TABLE IF EXISTS public.insurance_charge_disputes;
 
 -- The notifications this feature created go too. Their idempotency keys carry

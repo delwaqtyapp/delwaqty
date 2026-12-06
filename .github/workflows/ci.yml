@@ -397,14 +397,21 @@ jobs:
           [ "$started" = 1 ]
 
       - name: Dump the applied schema and every function body
+        id: applied-schema
         # Why this exists: a reviewer of a migration PR needs the body the chain
         # actually leaves in the database, not the body the PR's file starts from.
         # Until this step, no database anywhere had the chain applied in a form
         # anyone could read, so reviewers reasoned about patch order by hand and
         # read bodies a later migration had already rewritten.
         #
-        # Additive on purpose: nothing gates on it, it is not a required check, and
-        # it runs before the tests so the artifact exists even when a test fails.
+        # This is a reading artifact, not a gate, and it is NOT part of the test
+        # verdict: a pg_dump failure or a timed-out upload says something about
+        # the thing that observes, not about the database the tests ran against.
+        # A red here would teach the next person to ignore red. It stays loud
+        # instead - the step is marked failed-and-continued, and the reporting
+        # step below writes to the job summary either way, so a missing artifact
+        # is visible rather than merely absent.
+        continue-on-error: true
         run: |
           set -euo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
@@ -442,11 +449,50 @@ jobs:
           wc -c "$out"/*
 
       - name: Upload the applied schema and function bodies
+        id: applied-schema-upload
+        # Same reasoning as the dump above: the artifact is for readers, so a
+        # failed upload must not turn the SQL tests' verdict into a failure. It
+        # is reported below instead of swallowed.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: applied-schema
           path: ${{ runner.temp }}/applied-schema
           retention-days: 14
+          if-no-files-found: error
+
+      - name: Report whether the schema artifact was captured
+        # Runs whether or not the steps above failed, and writes the outcome to
+        # the job summary. Without this, a dump that never ran and a dump that
+        # produced nothing both look like a quiet, empty artifact list.
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/applied-schema"
+          missing=()
+          for f in schema.sql functions.sql summary.txt; do
+            if [ ! -s "$out/$f" ]; then missing+=("$f"); fi
+          done
+          dump='${{ steps.applied-schema.outcome }}'
+          upload='${{ steps.applied-schema-upload.outcome }}'
+          {
+            echo "### Applied-schema artifact"
+            echo ""
+            echo "- dump step: ${dump:-not reached}"
+            echo "- upload step: ${upload:-not reached}"
+            if [ ${#missing[@]} -eq 0 ]; then
+              echo "- files: schema.sql, functions.sql, summary.txt"
+              echo "- $(cat "$out/summary.txt")"
+            else
+              echo "- **missing or empty: ${missing[*]}**"
+              echo "- The SQL test verdict in this job is unaffected: this artifact is what a reviewer reads, not what the tests check."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ ${#missing[@]} -ne 0 ]; then
+            echo "::warning::applied-schema artifact incomplete: ${missing[*]} (dump step: ${dump:-not reached})"
+          fi
+          if [ "$upload" != "success" ]; then
+            echo "::warning::applied-schema upload did not succeed (upload step: ${upload:-not reached}); the artifact will not be attached to this run"
+          fi
 
       - name: Install pgTAP and test helpers
         run: >-

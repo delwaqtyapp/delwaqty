@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 import 'package:delwaqty/core/auth/admin_permission_labels.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -107,6 +108,27 @@ class _PermissionReachSectionState
       permission: permission,
       memberId: memberId,
     );
+  }
+
+  /// Add a reach for any permission, not only one that already has a grant.
+  Future<void> _pickPermissionToGrant() async {
+    final memberId = widget.memberId;
+    final granted = {
+      for (final row
+          in ref
+                  .read(memberPermissionReachesProvider(memberId))
+                  .asData
+                  ?.value ??
+              const <PermissionReach>[])
+        row.permission,
+    };
+    final permission = await _PermissionChooserDialog.show(
+      context,
+      granted: granted,
+    );
+    if (permission == null || !mounted) return;
+    if (!_stillOn(memberId)) return;
+    await _addReach(permission);
   }
 
   /// False when the drawer has moved to another member since [memberId] was
@@ -264,6 +286,15 @@ class _PermissionReachSectionState
                     l10n.adminRegionScopeTitle,
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
+                ),
+                // The card used to list only the codes that already had a grant
+                // row, so a permission the admin did not hold at all had no row
+                // and no way to add one: the owner could not give a delegate a
+                // regional grant for something he had never been given.
+                TextButton.icon(
+                  onPressed: _pickPermissionToGrant,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(l10n.add),
                 ),
               ],
             ),
@@ -484,6 +515,70 @@ class _ReachPickerDialogState extends ConsumerState<_ReachPickerDialog> {
                       ),
                     ),
             ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+      ],
+    );
+  }
+}
+
+/// Pick a permission code to give a reach. Every code in the catalogue is
+/// offered, including ones the admin already holds: adding a region to a code
+/// that is currently everywhere is a normal thing to want, and the reach card
+/// has no other way to do it.
+class _PermissionChooserDialog extends StatelessWidget {
+  const _PermissionChooserDialog({required this.granted});
+
+  final Set<String> granted;
+
+  static Future<String?> show(
+    BuildContext context, {
+    required Set<String> granted,
+  }) => showDialog<String>(
+    context: context,
+    builder: (_) => _PermissionChooserDialog(granted: granted),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text(l10n.rolesMatrixColPermission),
+      content: SizedBox(
+        width: 420,
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final entry in kAdminPermissionGroups.entries) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 12, 0, 4),
+                child: Text(
+                  adminPermissionGroupLabel(l10n, entry.key),
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              for (final code in entry.value)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(adminPermissionLabel(l10n, code)),
+                  trailing: granted.contains(code)
+                      ? Icon(
+                          Icons.check,
+                          size: 18,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        )
+                      : null,
+                  onTap: () => Navigator.of(context).pop(code),
+                ),
+            ],
           ],
         ),
       ),

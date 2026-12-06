@@ -28,10 +28,11 @@
 -- Postcheck at the end asserts the pre-907 shape is back: the unique index
 -- exists, the plain one does not, the four bodies carry the ON CONFLICT target
 -- again, the two guards 907 added to them are gone, driver_file_handoff_complaint
--- is 533's body again, and direct_handoffs.complaint_filed_by is dropped. That
+-- is 533's body again, and direct_handoffs.complaint_filed_by is gone. That
 -- column is the one piece of 907 this file discards rather than reverses: it
--- records who filed each complaint, 533's body cannot rebuild it, and leaving it
--- behind would leave a field nothing writes.
+-- records who filed each complaint and 533's body cannot rebuild it, so the drop
+-- refuses while any row still carries a filer instead of deleting that record on
+-- its own. See the guard at the handoff block.
 -- ── also first: refuse while 908's consume body is installed ───────────────
 -- 908 ships after this migration and re-emits _driver_insurance_consume so that
 -- a guarantee payout charges the captain holding the cover. Restoring the 749
@@ -391,7 +392,34 @@ $function$;
 -- column. Undone nowhere else, rolling 907 back would leave a body reading a
 -- column nothing maintains, and a column nothing owns.
 --
--- The guard first. This file restores 533's body, so it refuses unless the body
+-- The data first, then the body. Dropping the column deletes who filed each
+-- complaint and nothing can rebuild it, so the drop is refused while any row
+-- still carries a filer - a rollback should not quietly erase the record of who
+-- complained. This guard runs before anything in this block writes, so a refusal
+-- here leaves the database exactly as it was.
+DO $hfcdrop$
+DECLARE
+  v_rows bigint;
+  v_oldest timestamptz;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'direct_handoffs'
+       AND column_name = 'complaint_filed_by'
+  ) THEN
+    RETURN;  -- 907 was never applied here, or this file already ran
+  END IF;
+  EXECUTE 'SELECT count(*), min(complaint_at) FROM public.direct_handoffs WHERE complaint_filed_by IS NOT NULL'
+     INTO v_rows, v_oldest;
+  IF v_rows > 0 THEN
+    RAISE EXCEPTION
+      '907 rollback refused: % direct_handoffs row(s), the oldest from %, record who filed the complaint in complaint_filed_by, and this rollback drops that column. 533''s body cannot rebuild the filer, so the loss would be permanent. Nothing has been changed by this attempt. Save the history first, then run this file again: SELECT order_id, complaint_filed_by, complaint_at FROM public.direct_handoffs WHERE complaint_filed_by IS NOT NULL ORDER BY complaint_at;  If the filer history is being abandoned deliberately, say so by clearing it - UPDATE public.direct_handoffs SET complaint_filed_by = NULL WHERE complaint_filed_by IS NOT NULL; - and run this file again.',
+      v_rows, COALESCE(v_oldest::text, 'a time not recorded');
+  END IF;
+END
+$hfcdrop$;
+
+-- Then the body. This file restores 533's body, so it refuses unless the body
 -- installed now is 907's: applied where 907 was never applied, or after somebody
 -- changed the body, it says so instead of overwriting their change.
 DO $hfc907rb$
@@ -446,12 +474,10 @@ BEGIN
 END;
 $function$;
 
--- The column goes with the body that read it. The cost, said plainly: it
--- records who filed each complaint, and dropping it loses that for every handoff
--- that moved captain after its complaint was filed. 533's body cannot rebuild it
--- (it counts by the row's current captain), and keeping the column would leave a
--- field nothing writes and nothing reads. So it is dropped here, deliberately,
--- rather than left behind as an orphan.
+-- The column goes with the body that read it, and only once it is empty - the
+-- guard above has already refused if it is not. Keeping it would leave a field
+-- nothing writes and nothing reads; dropping it with rows in it would delete the
+-- record of who complained. Neither happens silently.
 ALTER TABLE public.direct_handoffs DROP COLUMN IF EXISTS complaint_filed_by;
 
 -- ── postcheck: the pre-907 shape is back ──────────────────────────────────

@@ -10,18 +10,37 @@ name: PR base branch
 # green because they all ran against the branch it targeted - which is the thing
 # that was wrong.
 #
-# This has to run on every pull request, not on the ones someone remembers, so it
-# is a pull_request trigger with no paths filter. `edited` is in the list on
-# purpose: retargeting a PR changes its base, and the check has to re-run when it
-# does.
+# This has to run on every pull request, not on the ones someone remembers, so
+# there is no paths filter. `edited` is in the list on purpose: retargeting a PR
+# changes its base, and the check has to re-run when it does.
 #
-# To make it a required check, someone with admin on the repository adds "PR base
-# branch" to the branch protection rules for master. Until then it runs and reports
-# on every PR, which is the part that catches the dead base.
+# Why pull_request_target and not pull_request: with pull_request, GitHub runs the
+# workflow file from the pull request's own merge commit, so a PR that edits this
+# file, or tool/check_pr_base.py, decides its own verdict. That is the same defect
+# as a gate that runs beside the thing it gates. With pull_request_target the
+# workflow and the script are read from the default branch, and the step below
+# checks out the default branch too, so nothing a PR contains is executed and
+# nothing it contains can change the answer. It also means a PR that predates this
+# file is still checked, which pull_request cannot do.
+#
+# The price is that it starts working only once this file is on master. So there is
+# a workflow_dispatch input as well: after it lands, run it by hand against a
+# known-good PR and a known-bad one, and see the same verdicts before anybody makes
+# the status required.
+#
+# Scope, stated plainly: a required status check configured on master gates pull
+# requests that target master. It does not gate a merge into any other branch, and
+# this check cannot fix that from inside a workflow - that is a repository ruleset
+# with the check required for all branches, which is an admin change.
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to check
+        required: true
 
 permissions:
   contents: read
@@ -33,11 +52,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The default branch, never the pull request: this job must run the
+          # script that master has, not the one the PR is carrying.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
       - name: The base must be master, and must not be a dead branch
-        # The script reads GITHUB_REPOSITORY and the event payload that GitHub
-        # already wrote, and asks the API what happened to the base branch. The
-        # message names the base it found, what happened to it, and the correct
-        # base, so the fix is one click rather than an investigation.
+        # The number comes from the event, or from the dispatch input. The script
+        # reads the base from the API and asks what happened to that branch, so
+        # both routes run the same code and print the same message: the base it
+        # found, what happened to it, and the correct base.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 tool/check_pr_base.py
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: python3 tool/check_pr_base.py --pr "$PR_NUMBER"

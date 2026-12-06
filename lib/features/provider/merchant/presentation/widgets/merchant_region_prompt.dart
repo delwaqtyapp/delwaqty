@@ -11,12 +11,15 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 const merchantRegionPromptDayKey = 'merchant_region_prompt_last_day';
 
-// Day the prompt was last started in this process, and a guard that is set
-// synchronously so two overlapping dashboard launches cannot both open it.
-// Keyed to the calendar day, not the process, so a long-running app asks
-// again on a later day.
+// Day the prompt was last started in this process. Keyed to the calendar day,
+// not the process, so a long-running app asks again on a later day.
 String? _promptDayInMemory;
-bool _promptBusy = false;
+
+// One lock for the whole set-location flow, taken synchronously (no await
+// before the check-and-set). Both entry points, the dashboard prompt and the
+// payout recovery, go through it, so two dialogs can never be open or pending
+// at once.
+bool _flowBusy = false;
 
 String _today() {
   final n = DateTime.now();
@@ -26,59 +29,76 @@ String _today() {
 
 /// Asks a merchant with no region to set one: at most once per calendar day
 /// (one stored local date, plus an in-memory copy for the current process),
-/// never twice at the same time, dismissible. The payout gate (961) is the
-/// backstop for anyone who keeps dismissing it.
-///
-/// [merchantId] is read lazily; an empty id means no merchant, no prompt.
+/// dismissible. The payout gate (961) is the backstop for anyone who keeps
+/// dismissing it. [merchantId] is read lazily; empty means no merchant.
 Future<void> maybeAskMerchantRegion(
   BuildContext context, {
   required Future<String> Function() merchantId,
 }) async {
-  if (_promptBusy) return; // sync check-and-set: no await before this line
-  _promptBusy = true;
+  if (_flowBusy) return;
+  _flowBusy = true;
   try {
-    final today = _today();
-    if (_promptDayInMemory == today) return;
+    if (_promptDayInMemory == _today()) return;
     final container = ProviderScope.containerOf(context);
     final id = await merchantId();
     if (!context.mounted || id.isEmpty) return;
     final region = await container.read(currentUserRegionProvider.future);
     if (!context.mounted || region != null) return;
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getString(merchantRegionPromptDayKey) == today) {
-      _promptDayInMemory = today;
+    if (prefs.getString(merchantRegionPromptDayKey) == _today()) {
+      _promptDayInMemory = _today();
       return;
     }
-    // Written before the dialog opens: dismissing, or backgrounding mid
-    // dialog, still counts for the day.
-    _promptDayInMemory = today;
-    await prefs.setString(merchantRegionPromptDayKey, today);
+    // The day is read at the moment of the write, not at the start of the
+    // flow, so a midnight rollover during the awaits above records the day
+    // the prompt is actually shown. Written before the dialog opens:
+    // dismissing, or backgrounding mid dialog, still counts for the day.
+    final writeDay = _today();
+    _promptDayInMemory = writeDay;
+    await prefs.setString(merchantRegionPromptDayKey, writeDay);
     if (!context.mounted) return;
-    await askMerchantToSetRegion(context);
+    await _runAsk(context);
   } catch (_) {
     // A failed read must not block the dashboard; the payout gate still holds.
   } finally {
-    _promptBusy = false;
+    _flowBusy = false;
   }
 }
 
-/// Asks the merchant to set their location: a dismissible dialog, then the
-/// existing region picker. No default and no pre-selected region; the picker
-/// starts empty. Returns true when a region was saved.
-///
-/// The write is guarded on the region the picker was opened with: the
-/// merchant's saved region is read fresh before the picker opens and again
-/// right before the write, and if it changed underneath (saved elsewhere
-/// while the picker was open) nothing is overwritten. The region decides who
-/// can review the merchant's payouts, so a stale picker must not move it.
-/// This is a client-side compare-then-write: a change landing between the
-/// re-read and the upsert is not excluded (that would need a conditional
-/// write on the server).
+/// Payout recovery entry: asks the merchant to set their location. Returns
+/// true only when the server confirms the region for the merchant who started
+/// the flow. Returns false at once if another set-location flow is running.
 Future<bool> askMerchantToSetRegion(BuildContext context) async {
+  if (_flowBusy) return false;
+  _flowBusy = true;
+  try {
+    return await _runAsk(context);
+  } finally {
+    _flowBusy = false;
+  }
+}
+
+/// A dismissible dialog, then the existing region picker. No default and no
+/// pre-selected region; the picker starts empty.
+///
+/// The write targets the merchant who started the flow (their user id is
+/// captured first, and the write goes through the repository for that id, not
+/// through the selection provider, which would save to a guest device
+/// preference if the session had gone). Before writing, the signed-in user
+/// must still be that merchant and their saved region must still be what the
+/// picker opened with. After writing, the value is read back from the server
+/// for that merchant; success is shown only if it equals the pick.
+/// Compare-then-write is still client-side: a change landing between the
+/// re-read and the upsert is not excluded without a conditional server write.
+Future<bool> _runAsk(BuildContext context) async {
   final l10n = AppLocalizations.of(context);
   final container = ProviderScope.containerOf(context);
-  final auth = container.read(authStateProvider);
-  final userId = auth is AuthAuthenticated ? auth.user.id : null;
+  String? currentUserId() {
+    final a = container.read(authStateProvider);
+    return a is AuthAuthenticated ? a.user.id : null;
+  }
+
+  final userId = currentUserId();
   if (userId == null) return false;
   final repository = container.read(regionRepositoryProvider);
 
@@ -100,6 +120,12 @@ Future<bool> askMerchantToSetRegion(BuildContext context) async {
   );
   if (go != true || !context.mounted) return false;
 
+  void failed() {
+    if (context.mounted) {
+      context.showAppSnackBar(l10n.payoutErrorGeneric, isError: true);
+    }
+  }
+
   try {
     final openedWith = (await repository.getUserRegion(userId))?.regionId;
     if (!context.mounted) return false;
@@ -108,23 +134,31 @@ Future<bool> askMerchantToSetRegion(BuildContext context) async {
       selectedRegionId: openedWith,
     );
     if (picked == null || !context.mounted) return false;
-    final now = (await repository.getUserRegion(userId))?.regionId;
-    if (now != openedWith) {
+    if (currentUserId() != userId) {
+      failed();
+      return false;
+    }
+    final before = (await repository.getUserRegion(userId))?.regionId;
+    if (before != openedWith) {
       container.invalidate(currentUserRegionProvider);
       if (context.mounted) context.showAppSnackBar(l10n.payoutRegionChanged);
       return false;
     }
-    await container.read(selectRegionProvider)(
-      region: picked,
+    await repository.setUserRegion(
+      userId: userId,
+      regionId: picked.id,
       source: RegionPreferenceSource.manual,
     );
+    final saved = (await repository.getUserRegion(userId))?.regionId;
     container.invalidate(currentUserRegionProvider);
+    if (saved != picked.id) {
+      failed();
+      return false;
+    }
     if (context.mounted) context.showAppSnackBar(l10n.payoutRegionSaved);
     return true;
   } catch (_) {
-    if (context.mounted) {
-      context.showAppSnackBar(l10n.payoutErrorGeneric, isError: true);
-    }
+    failed();
     return false;
   }
 }

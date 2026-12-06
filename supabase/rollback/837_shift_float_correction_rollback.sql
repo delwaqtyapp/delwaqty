@@ -13,7 +13,6 @@
 -- One file, one call. The restores are top-level CREATE OR REPLACE statements and
 -- the guard and postcheck are DO blocks without DDL, inside one transaction.
 
-BEGIN;
 
 DO $guard$
 DECLARE
@@ -739,4 +738,3 @@ BEGIN
 END
 $post$;
 
-COMMIT;

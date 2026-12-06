@@ -86,7 +86,7 @@ jobs:
           # the test job, unconditionally, with its own self-test). A tool script on
           # neither list is unclassified on purpose: that is how the next generator gets
           # noticed instead of silently skipped.
-          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule|check_function_grants)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
           unclassified=$(echo "$files" | grep -vE "$known" || true)
           if [ -n "$unclassified" ]; then
             echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
@@ -163,6 +163,15 @@ jobs:
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py
+          # Completeness of a rollback is not the only thing that can be missing.
+          # 985 restated 856's cashier_return_sale whole and carried no GRANT; CI
+          # could not see it because 856 ran first there and its ACL survived the
+          # replace. On production 856 never ran, so the function was new and only
+          # postgres and service_role held EXECUTE - every app return would have
+          # answered 42501. This gate fails on a function a migration creates with
+          # no GRANT in the same file. Legacy gaps live in
+          # tool/function_grant_baseline.txt, so only new ones fail the build.
+          python3 tool/check_function_grants.py
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with

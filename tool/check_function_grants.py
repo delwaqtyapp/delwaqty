@@ -10,10 +10,19 @@ have answered 42501. Green CI could not see it, because a suite that runs as a
 privileged role passes either way.
 
 So this is a gate, not a report. For every function a migration creates, the
-same file must contain a GRANT EXECUTE naming a role. A function that is meant
-to be internal says so in INTERNAL below, with a reason - the same shape as the
-ENFORCED list in check_rollback_coverage.py, because most of the applied history
-predates the rule and a gate over all of it would block every DB change.
+same file must contain a GRANT EXECUTE naming a role.
+
+It is automatic over every migration, not opt-in per migration: 867 is replacing
+the opt-in list in check_rollback_coverage.py with automatic enforcement, and a
+second opt-in list here would be the duplicate source of truth that file warns
+about. The history that predates this rule is recorded in BASELINE, one
+`migration:function` per line, so the gate fails on anything NEW and a legacy gap
+cannot hide a fresh one. Regenerate with --update-baseline only when a gap is
+deliberately accepted, and say why in the commit.
+
+Two escape hatches, both visible:
+  - BASELINE: a gap that existed before this gate. It does not fail the build.
+  - INTERNAL: a function that must NOT be granted, with the reason written out.
 
 What is compared: each `CREATE [OR REPLACE] FUNCTION public.<name>(...)` in the
 file against `GRANT EXECUTE ON FUNCTION public.<name>(...)` in the same file,
@@ -23,7 +32,8 @@ exists for.
 Usage:
     python3 tool/check_function_grants.py [migration...]
     python3 tool/check_function_grants.py --self-test
-Exit 1 on the first function with no grant.
+    python3 tool/check_function_grants.py --update-baseline
+Exit 1 on the first new function with no grant.
 """
 
 import re
@@ -33,14 +43,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MIG = ROOT / 'supabase' / 'migrations'
 
-# Migrations whose functions must all carry a grant. Extend as migrations land.
-ENFORCED = [
-    '985_pos_credit_sale',
-]
-
-# Functions that must NOT be granted to an app role, with the reason.
+# Functions that must NOT be granted to an app role, with the reason. Each entry is a
+# claim a reviewer can check against the migration, not a way to quiet the gate.
 INTERNAL = {
-    # 'name': 'why no app role may call it',
+    '_pos_transfer_ref': 'definer helper; 985 revokes it from authenticated on purpose and '
+                         'only pos_create_sale / pos_record_debt_payment call it',
+    '_pos_void_core': 'definer helper; reached through pos_void_sale and the staff entry points, '
+                      'never called directly by a role',
+    '_pos_return_commission': 'definer helper; reached through cashier_return_sale and '
+                              'pos_void_sale',
+    '_pos_debt_adopt_payment': 'trigger function; invoked by trg_pos_debt_adopt_payment, '
+                               'never called by a role',
+    'platform_commission_summary': 'ASSUMPTION: a replace of a function that exists in every '
+                                   'database, so CREATE OR REPLACE preserves its ACL. This is '
+                                   'the same assumption that was false for cashier_return_sale '
+                                   'on production - if this function is ever created on a '
+                                   'database that never had it, it needs a GRANT like any other',
 }
 
 CREATE = re.compile(
@@ -85,24 +103,56 @@ def self_test() -> int:
     return 0 if ok else 1
 
 
+def baseline_path() -> Path:
+    return ROOT / 'tool' / 'function_grant_baseline.txt'
+
+
+def load_baseline():
+    path = baseline_path()
+    if not path.exists():
+        return set()
+    out = set()
+    for line in path.read_text(encoding='utf-8').splitlines():
+        line = line.split('#', 1)[0].strip()
+        if line:
+            out.add(line)
+    return out
+
+
+def scan(targets):
+    """Return {(migration, function): path} for every created function with no grant."""
+    gaps = {}
+    for path in targets:
+        created, granted, missing = check(path)
+        for name in missing:
+            gaps[(path.stem, name)] = path
+    return gaps
+
+
 def main(argv):
     if '--self-test' in argv:
         return self_test()
     targets = [Path(a) for a in argv if not a.startswith('-')]
     if not targets:
-        targets = [MIG / f'{n}.sql' for n in ENFORCED]
-    rc = 0
-    for path in targets:
-        if not path.exists():
-            print(f'MISSING {path}')
-            rc = 1
-            continue
-        created, granted, gaps = check(path)
-        print(f'{path.name}: {len(created)} functions created, {len(granted)} granted')
-        for g in gaps:
-            print(f'  GAP {g}: created here, no GRANT EXECUTE in this file')
-            rc = 1
-    return rc
+        targets = sorted(MIG.glob('*.sql'))
+    gaps = scan(targets)
+
+    if '--update-baseline' in argv:
+        lines = ['# Legacy gaps recorded when the gate was introduced, one migration:function',
+                 '# per line. A line here does not fail the build; a gap not here does.',
+                 '# Regenerate with --update-baseline only for a deliberately accepted gap.']
+        lines += [f'{mig}:{fn}' for (mig, fn) in sorted(gaps)]
+        baseline_path().write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        print(f'baseline written: {len(gaps)} legacy gaps')
+        return 0
+
+    base = load_baseline()
+    new = {k: v for k, v in gaps.items() if f'{k[0]}:{k[1]}' not in base}
+    print(f'{len(targets)} migrations, {len(gaps)} functions with no grant '
+          f'({len(gaps) - len(new)} in the baseline)')
+    for (mig, fn), path in sorted(new.items()):
+        print(f'  GAP {mig}: {fn} created here, no GRANT EXECUTE in this file')
+    return 1 if new else 0
 
 
 if __name__ == '__main__':

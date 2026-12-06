@@ -85,6 +85,11 @@
 -- database are 704's work rather than 910's.
 -- Written once: a re-run keeps the first record, which is the one that says
 -- what 910 actually found.
+-- `changed_something` is the one field the rollback guard reads: the apply
+-- decides here whether it had anything to repair, so widening the apply's
+-- condition cannot leave the guard asking a different question. The four
+-- per-column flags and the two row counts are the operator's record of the
+-- shape 910 found.
 CREATE TABLE IF NOT EXISTS public.migration_910_marker (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
   applied_at timestamptz NOT NULL DEFAULT now(),
@@ -93,6 +98,7 @@ CREATE TABLE IF NOT EXISTS public.migration_910_marker (
   had_selling_unit_default boolean NOT NULL,
   had_allows_kg boolean NOT NULL,
   had_allows_piece boolean NOT NULL,
+  changed_something boolean NOT NULL,
   product_selling_units_rows int NOT NULL,
   products_rows int NOT NULL
 );
@@ -109,6 +115,7 @@ DECLARE
   v_sud  boolean;
   v_kg   boolean;
   v_piece boolean;
+  v_changed boolean;
 BEGIN
   SELECT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'product_selling_units'
@@ -128,11 +135,16 @@ BEGIN
                     AND column_name = 'selling_unit_allows_piece') INTO v_piece;
   SELECT count(*) INTO v_psu FROM public.product_selling_units;
   SELECT count(*) INTO v_prod FROM public.products;
+  -- The single decision the guard reads. It is the OR of the same conditions
+  -- the two backup branches below work under; if one of those widens, this
+  -- widens with it in the same place.
+  v_changed := coalesce(v_le, false) OR coalesce(v_sud, false)
+            OR coalesce(v_kg, false) OR coalesce(v_piece, false);
   INSERT INTO public.migration_910_marker(id, had_label_en, had_products_unit_columns,
                                           had_selling_unit_default, had_allows_kg,
-                                          had_allows_piece,
+                                          had_allows_piece, changed_something,
                                           product_selling_units_rows, products_rows)
-  VALUES (true, v_le, v_pu, v_sud, v_kg, v_piece, v_psu, v_prod)
+  VALUES (true, v_le, v_pu, v_sud, v_kg, v_piece, v_changed, v_psu, v_prod)
   ON CONFLICT (id) DO NOTHING;
   GET DIAGNOSTICS v_ins = ROW_COUNT;
   IF v_ins = 1 THEN
@@ -150,28 +162,20 @@ LANGUAGE plpgsql
 SET search_path TO 'public', 'pg_temp'
 AS $fn$
 DECLARE
-  v_le    boolean;
-  v_sud   boolean;
-  v_kg    boolean;
-  v_piece boolean;
+  v_changed boolean;
 BEGIN
   IF to_regclass('public.migration_910_marker') IS NULL THEN
     RAISE EXCEPTION 'ROLLBACK_910_REFUSED: public.migration_910_marker is absent, so 910 never ran on this database';
   END IF;
-  -- The refusal condition has to be the same one the apply works under, or the
-  -- guard refuses a database the apply actually repaired. The apply backs up
-  -- and rewrites when label_en exists OR any one of the three products unit
-  -- columns exists, so the marker records all four and this reads all four.
-  -- Reading only "all three products columns" refused a partial-shape database
-  -- (selling_unit_default without its companion flags) that 910 had just
-  -- repaired. A genuine canonical-704 database has all four false and is still
-  -- refused.
-  SELECT had_label_en, had_selling_unit_default, had_allows_kg, had_allows_piece
-    INTO v_le, v_sud, v_kg, v_piece
+  -- One source for the decision. The apply computed changed_something from the
+  -- shape it found and wrote it in the marker; this reads that and nothing
+  -- else, so widening the apply's condition cannot leave the guard refusing a
+  -- database the apply repaired. The four per-column flags are the operator's
+  -- record, not an input here.
+  SELECT changed_something INTO v_changed
     FROM public.migration_910_marker WHERE id;
-  IF NOT (coalesce(v_le, false) OR coalesce(v_sud, false)
-          OR coalesce(v_kg, false) OR coalesce(v_piece, false)) THEN
-    RAISE EXCEPTION 'ROLLBACK_910_REFUSED: the marker says 910 ran on a database already at canonical 704 (no label_en, none of the three products unit columns), so 910 changed nothing there and this rollback would drop what 704 created';
+  IF v_changed IS NOT TRUE THEN
+    RAISE EXCEPTION 'ROLLBACK_910_REFUSED: the marker says 910 found nothing to repair here (no label_en, none of the three products unit columns), so it changed nothing and this rollback would drop what 704 created';
   END IF;
 END;
 $fn$;

@@ -40,9 +40,16 @@
 --     the predicate names columns, so a column added to the snapshot later
 --     needs the predicate extended.
 --
+--     Step 7 re-adds `label_en` and each products column only when the marker
+--     recorded it, so a hand restore names only the columns that came back:
+--     leave `label_en = ...` out when `had_label_en` is false, and leave each
+--     `selling_unit_allows_* = ...` out when its own flag is false. Naming a
+--     column the rollback did not re-add is an error, not a no-op.
+--
 --       UPDATE product_selling_units u SET unit_kind = b.unit_kind,
---              label_en = b.label_en, label_ar = b.label_ar,
+--              label_ar = b.label_ar,
 --              is_default = b.is_default
+--              -- , label_en = b.label_en   only when had_label_en
 --         FROM public.product_selling_units_910_backup b
 --        WHERE u.id = b.id
 --          AND b.snapshot_id = (SELECT snapshot_id
@@ -50,6 +57,7 @@
 --                                WHERE label_en IS NOT NULL OR label_ar IS NOT NULL
 --                                ORDER BY snapshot_at DESC, snapshot_id DESC
 --                                LIMIT 1);
+--       -- the label_en column here only when had_label_en
 --       INSERT INTO product_selling_units (id, product_id, unit_kind, label_en,
 --              label_ar, is_default, created_at)
 --         SELECT id, product_id, unit_kind, label_en, label_ar, is_default,
@@ -62,9 +70,10 @@
 --                                  LIMIT 1)
 --            AND NOT EXISTS (SELECT 1 FROM product_selling_units u
 --                             WHERE u.id = b.id);
---       UPDATE products p SET selling_unit_default = b.selling_unit_default,
---              selling_unit_allows_kg = b.selling_unit_allows_kg,
---              selling_unit_allows_piece = b.selling_unit_allows_piece
+--       UPDATE products p SET selling_unit_default = b.selling_unit_default
+--              -- , selling_unit_allows_kg = b.selling_unit_allows_kg
+--              -- , selling_unit_allows_piece = b.selling_unit_allows_piece
+--              --   each only when the marker's own flag for it is true
 --         FROM public.products_910_unit_columns_backup b
 --        WHERE p.id = b.id
 --          AND b.snapshot_id = (SELECT snapshot_id
@@ -104,6 +113,14 @@ DROP VIEW IF EXISTS public.products_public;
 -- 3. Drop the RLS policy.
 DROP POLICY IF EXISTS product_selling_units_owner_manage
   ON public.product_selling_units;
+
+-- 3b. Revoke the DML grant 910 added. A rollback that leaves a privilege
+--     behind has not rolled back. The table itself stays (wrong-704 created
+--     it), so RLS is left ENABLED: with the policy gone no client role has
+--     access, which is the safe direction. Privileges wrong-704 may have
+--     granted are not restored, same as its view and RLS (see the header).
+REVOKE SELECT, INSERT, UPDATE, DELETE
+  ON public.product_selling_units FROM authenticated;
 
 -- 4. Drop the 8 repair indexes.
 DROP INDEX IF EXISTS public.uq_product_selling_units_default;
@@ -215,11 +232,26 @@ ALTER TABLE public.products
 ALTER TABLE public.products
   DROP COLUMN IF EXISTS base_unit_kind;
 
+-- 9b. Drop the table comment 910 set: it describes the 704 shape this
+--     rollback has just removed. Column comments went with their columns.
+COMMENT ON TABLE public.product_selling_units IS NULL;
+
 -- 10. Re-pin products to the restored (pre-repair) column set so the
 --     471 pin check passes again (563 rollback pattern).
 INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('products', public._cashier_policy_set_md5('products'))
 ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
+-- 10b. Assert the state, not that the re-pin ran: the same postcheck the
+--      apply does, so a rollback that leaves drift cannot pass silently.
+DO $$
+DECLARE v_after text;
+BEGIN
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_after
+    FROM public.cashier_policy_pin_drift() d;
+  ASSERT v_after IS NULL,
+    '910 rollback: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
+END $$;
 
 -- 11. Remove the marker and its guard: after this rollback 910 has not run
 --     here, and a second rollback must refuse rather than repeat. The two

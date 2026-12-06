@@ -20,7 +20,7 @@
 -- migration by its repo path. Everything below rolls back.
 
 BEGIN;
-SELECT plan(32);
+SELECT plan(35);
 
 CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
 
@@ -294,6 +294,13 @@ SELECT is(
       AND column_name = 'label_en'), 0,
   'nor label_en, which this database had already lost');
 
+SELECT is(has_table_privilege('authenticated', 'public.product_selling_units', 'INSERT'),
+  false,
+  'the rollback revokes the DML grant 910 added');
+
+SELECT is((SELECT obj_description('public.product_selling_units'::regclass)), NULL,
+  'the rollback drops the table comment 910 set, because the shape it described is gone');
+
 ROLLBACK TO SAVEPOINT r910;
 
 -- The guard has to agree with the apply about what 910 changed. This database
@@ -307,7 +314,7 @@ SELECT lives_ok('SELECT public._910_rollback_guard()',
 UPDATE public.migration_910_marker
    SET had_label_en = false, had_products_unit_columns = false,
        had_selling_unit_default = false, had_allows_kg = false,
-       had_allows_piece = false
+       had_allows_piece = false, changed_something = false
  WHERE id;
 
 SELECT lives_ok($g$
@@ -321,6 +328,27 @@ SELECT lives_ok($g$
     END;
   END $do$;
 $g$, 'the guard refuses a marker that says canonical 704, so it cannot fire on a real one');
+
+-- And the flags are the record, not the input: put them all back to true and
+-- leave changed_something false, and the guard must still refuse. This is the
+-- arm that would have caught the widening disagreement.
+UPDATE public.migration_910_marker
+   SET had_label_en = true, had_selling_unit_default = true,
+       had_allows_kg = true, had_allows_piece = true,
+       changed_something = false
+ WHERE id;
+
+SELECT lives_ok($g$
+  DO $do$
+  BEGIN
+    BEGIN
+      PERFORM public._910_rollback_guard();
+      RAISE EXCEPTION 'the guard did not refuse';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT LIKE 'ROLLBACK_910_REFUSED%' THEN RAISE; END IF;
+    END;
+  END $do$;
+$g$, 'the guard reads changed_something and nothing else, so a widening cannot disagree with it');
 
 -- With the marker gone, the guard must refuse rather than drop what 704 made.
 DELETE FROM public.migration_910_marker;

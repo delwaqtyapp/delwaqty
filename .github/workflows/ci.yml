@@ -51,11 +51,24 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: |
+          set -euo pipefail
           if [ "$EVENT" != "pull_request" ]; then
             echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
+          # An empty diff on a pull request is not "nothing to test". It is either
+          # a base ref this clone could not compare - a shallow fetch, a base
+          # branch that was not fetched - or a branch with no commits the base
+          # lacks. Both set android=false and db=false below, which switches the
+          # APK builds and the SQL security tests off and still reports success:
+          # the job goes green and says nothing. With set -e a failed git diff now
+          # stops the job instead, and this catches the case where the command
+          # succeeded and printed nothing.
+          if [ -z "$files" ]; then
+            echo "::error::the diff against origin/$BASE_REF is empty on a pull request. Either this branch carries no commits the base does not already have, or origin/$BASE_REF could not be compared. Refusing to report android=false and db=false: that switches the APK builds and the SQL security tests off and still shows a green job."
+            exit 1
+          fi
           # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
           # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
           # 32 of the 47 job-minutes a PR head cost. Workflow edits cannot break Dart
@@ -84,6 +97,13 @@ jobs:
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Check formatting
+        id: format
+        # Marked failed-and-continued so the next step still runs. Before this,
+        # one reflowed map literal ended the job as "Analyze & Format failed" and
+        # nobody could tell whether the code analyses - the merchant lane lost a
+        # whole run to exactly that on #850. The failure is not swallowed: the
+        # last step of this job turns it back into a red with its own name.
+        continue-on-error: true
         run: dart format --set-exit-if-changed .
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
@@ -139,6 +159,15 @@ jobs:
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py
+
+      - name: Formatting
+        # The red for the formatting step, after analysis has had its say. Two
+        # names in the log instead of one: "formatting changed files" and
+        # "analyze failed" are different facts and used to look identical.
+        if: always() && steps.format.outcome == 'failure'
+        run: |
+          echo "::error::dart format changed files. The Analyze step above still ran, so its result is real - this failure is about formatting only."
+          exit 1
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with
@@ -597,6 +626,13 @@ jobs:
             elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
               errored+=("$f")
               echo "ERROR $f (exit $rc)"
+              # A pgTAP file that fails an assertion exits non-zero too, so it
+              # lands here rather than in the FAIL branch above - and this branch
+              # used to print the last six lines only. That is how
+              # redteam_pgtap_negative_rls.sql reported "1 test failed of 29"
+              # with the name of the failing test nowhere in the log: technically
+              # true, useless to a reader. Name the assertions as well.
+              grep -E '^[[:space:]]*not ok [0-9]+' "$out" | head -6 | sed 's/^/    /' || true
               tail -6 "$out" | sed 's/^/    /'
             elif [ "$bad" -eq 1 ]; then
               failed+=("$f")

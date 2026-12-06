@@ -31,27 +31,35 @@ DEFAULT_DIRS = ('supabase/migrations', 'supabase/rollback')
 # not findings. They are only excused for the files listed in KNOWN_LIMITS: a
 # new occurrence anywhere else is a failure, because the same message is also
 # what a typo'd variable looks like.
-LIMIT_MESSAGES = (
-    'is not a known variable',
-    'Not implemented (LookupExplicitNamespace',
-)
-
+# relpath -> the exact parser message excused there.
+#
+# The message is stored whole, not matched by substring. The first version
+# excused a file when its message merely contained "is not a known variable",
+# so any other unknown variable in that same file - a typo, a renamed column, a
+# body that lost its DECLARE - was excused too, silently, because the file was
+# on the list. An excuse is for one message, not for a file.
 KNOWN_LIMITS = {
-    # relpath: why the parser cannot handle it
-    'supabase/migrations/444_staff_admin_exec.sql':
-        'record field access on a %ROWTYPE it cannot see (v_staff.sync_state)',
-    'supabase/migrations/652_thread_region_into_permission_checks.sql':
-        'auth.* namespace',
-    'supabase/migrations/655_row_permission_requires_unscoped_grant.sql':
-        'auth.* namespace',
-    'supabase/migrations/665_delivery_status_scopes_ride_region.sql':
-        'auth.* namespace',
-    'supabase/rollback/652_thread_region_into_permission_checks_rollback.sql':
-        'auth.* namespace',
-    'supabase/rollback/655_row_permission_requires_unscoped_grant_rollback.sql':
-        'auth.* namespace',
-    'supabase/rollback/665_delivery_status_scopes_ride_region_rollback.sql':
-        'auth.* namespace',
+    'supabase/migrations/444_staff_admin_exec.sql': (
+        '"v_staff.sync_state" is not a known variable',
+    ),
+    'supabase/migrations/652_thread_region_into_permission_checks.sql': (
+        'Not implemented (LookupExplicitNamespace only supports pg_catalog and public)',
+    ),
+    'supabase/migrations/655_row_permission_requires_unscoped_grant.sql': (
+        'Not implemented (LookupExplicitNamespace only supports pg_catalog and public)',
+    ),
+    'supabase/migrations/665_delivery_status_scopes_ride_region.sql': (
+        'Not implemented (LookupExplicitNamespace only supports pg_catalog and public)',
+    ),
+    'supabase/rollback/652_thread_region_into_permission_checks_rollback.sql': (
+        'Not implemented (LookupExplicitNamespace only supports pg_catalog and public)',
+    ),
+    'supabase/rollback/655_row_permission_requires_unscoped_grant_rollback.sql': (
+        'Not implemented (LookupExplicitNamespace only supports pg_catalog and public)',
+    ),
+    'supabase/rollback/665_delivery_status_scopes_ride_region_rollback.sql': (
+        'Not implemented (LookupExplicitNamespace only supports pg_catalog and public)',
+    ),
 }
 
 
@@ -97,9 +105,12 @@ def main(argv):
         try:
             parse_plpgsql(sql)
         except Exception as exc:  # noqa: BLE001
-            msg = str(exc)
-            if rel in KNOWN_LIMITS and any(m in msg for m in LIMIT_MESSAGES):
+            msg = str(exc).strip()
+            if msg in KNOWN_LIMITS.get(rel, ()):
                 excused += 1
+                # Named, not counted: the log says which limitation was excused
+                # so a reader can tell it from the one that was not.
+                sys.stderr.write('%s: excused parser limitation: %s\n' % (rel, msg))
                 continue
             sys.stderr.write('%s: PL/pgSQL parse failed: %s\n' % (rel, msg))
             failures += 1

@@ -126,13 +126,15 @@ BEGIN
   -- answer it. This block used to call
   -- public._commission_rate_resolution('merchant', m1, NULL, mo, 'restaurant')
   -- inside an `IF to_regprocedure(...) IS NOT NULL` guard and assert that the
-  -- level it returned was neither null nor 'none'. That function is defined in
-  -- 888_one_commission_resolver.sql, which never merged: master's highest
-  -- migration is 945 and there is no 888_ or 901_ file. What master has is
-  -- _resolve_commission_rate(text, uuid, uuid) (749:545), returning a bare
-  -- numeric rate, and 895 removed the level concept on purpose - "drop the
-  -- level that no longer exists". The guard was never true, so the block never
-  -- ran, and it could not have run against this schema.
+  -- level it returned was neither null nor 'none'. No migration on master
+  -- defines that function. The only file that ever did is
+  -- 901_one_commission_resolver.sql, carried by the unmerged branches
+  -- w888-one-commission-resolver and w895-resolution-level, so it never landed
+  -- and no file numbered 888 or 895 exists anywhere in the tree. What master
+  -- has is _resolve_commission_rate(text, uuid, uuid) at 749:545, returning a
+  -- bare numeric rate, so there is no level label on this tree to assert. The
+  -- guard was never true, so the block never ran, and it could not have run
+  -- against this schema.
   --
   -- The scope selection is covered, and not here: 749_settlement_fix_test section
   -- 4f (line 3598) asserts the three levels on master's resolver - platform

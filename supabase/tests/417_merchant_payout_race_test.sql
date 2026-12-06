@@ -23,6 +23,22 @@ BEGIN
     ON CONFLICT(id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (adm,u4,true);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (adm,v_root,'descendants');
+  -- 610 M2: admin_review_payout resolves the merchant's region through
+  -- _member_region_id, which reads user_region_preferences and nothing else.
+  -- With no row there for a merchant owner the approve path answers
+  -- REGION_UNKNOWN (or REGION_FORBIDDEN) and never reaches the happy path this
+  -- file exists to prove, so the fixture gives the three merchant owners a
+  -- region inside the country admin's scope.
+  -- 'detected' because user_region_preferences.source is CHECKed to
+  -- detected/manual/verified (baseline:439). No product RPC was found that
+  -- creates this row for a merchant owner, so this fixture writes the row the
+  -- product would normally create. That absence is recorded as a money-list
+  -- finding rather than hidden inside a fixture.
+  INSERT INTO public.user_region_preferences(user_id,region_id,source)
+    SELECT g, v_root, 'detected' FROM unnest(ARRAY[u1,u2,u3]) g;
+  -- 557/651: approving a payout moves merchant money and needs an explicit
+  -- grant; the default admin set deliberately excludes it (651:33-44).
+  INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (adm,'FINANCIAL_SETTLEMENT_APPROVE');
   INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES
     (m1,u1,'417-a','grocery'),(m2a,u2,'417-b1','grocery'),(m2b,u2,'417-b2','grocery'),(m3,u3,'417-c','grocery');
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,description) VALUES

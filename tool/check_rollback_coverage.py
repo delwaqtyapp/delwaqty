@@ -39,6 +39,7 @@ RB = ROOT / 'supabase' / 'rollback'
 # Migrations whose rollback must be complete. Extend as rollbacks are written.
 ENFORCED = [
     '749_settlement_fix',
+    '854_captain_open_obligations',
 ]
 
 CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)

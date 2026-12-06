@@ -109,6 +109,28 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Live_Product_In_The_Same_Response_Outranks_Its_Old_Tombstone()
+        {
+            // A hard-deleted product restored under the same id arrives twice in one
+            // response: live in products, and its old row in products_deleted. The
+            // applier upserted first and deleted second, so the restored product was
+            // removed again - and it stayed gone, because the tombstone was already
+            // behind the cursor. A full pull after a restart carried the same pair.
+            var path = Path.Combine(Path.GetTempPath(), "retail-restore-" + System.Guid.NewGuid() + ".db");
+            var cache = new RetailCatalogCache(path);
+            try
+            {
+                var s = PullApplier.Apply(
+                    "{\"ok\":true,\"products\":[" + Prod("a", "Tea") + "]," +
+                    "\"products_deleted\":[{\"id\":\"a\",\"deleted_at\":\"2026-11-20T10:00:00Z\"}]}",
+                    cache, true);
+                Assert.NotNull(cache.ById("a"));
+                Assert.Empty(s.Tombstoned);
+            }
+            finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
+        }
+
+        [Fact]
         public void Pull_Applier_Tolerates_Empty_Payload()
         {
             var path = Path.Combine(Path.GetTempPath(), "retail-empty-" + System.Guid.NewGuid() + ".db");
@@ -121,6 +143,105 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Equal(0, s.Products);
                 Assert.Equal(0, s.Customers);
                 Assert.Null(s.OpenShiftId);
+            }
+            finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
+        }
+
+        // 858: a product the server stops returning must stop being sellable at the till,
+        // and a bad pull must never empty the catalogue.
+        private static string Prod(string id, string name)
+        {
+            return "{\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"name_ar\":null,\"price\":10,\"stock\":5,\"barcode\":null,\"updated_at\":\"2026-12-05T00:00:00Z\"}";
+        }
+
+        private static RetailCatalogCache Seeded(string path)
+        {
+            var cache = new RetailCatalogCache(path);
+            cache.Upsert(new RetailProduct { Id = "a", Name = "Tea", Price = 10m });
+            cache.Upsert(new RetailProduct { Id = "b", Name = "Hidden", Price = 10m });
+            cache.Upsert(new RetailProduct { Id = "local-item-9", Name = "Offline item", Price = 7m });
+            return cache;
+        }
+
+        [Fact]
+        public void Full_Pull_Removes_Server_Products_It_No_Longer_Returns_And_Keeps_Local_Ids()
+        {
+            var path = Path.Combine(Path.GetTempPath(), "retail-858a-" + System.Guid.NewGuid() + ".db");
+            var cache = Seeded(path);
+            try
+            {
+                var s = PullApplier.Apply("{\"ok\":true,\"products\":[" + Prod("a", "Tea") + "]}", cache, true);
+                Assert.Null(cache.ById("b"));
+                Assert.NotNull(cache.ById("a"));
+                Assert.NotNull(cache.ById("local-item-9"));
+                Assert.Single(s.Removed);
+                Assert.Contains("Hidden", s.Removed[0]);
+                Assert.Null(s.Warning);
+            }
+            finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
+        }
+
+        [Fact]
+        public void Empty_Full_Pull_Removes_Nothing_And_Warns()
+        {
+            var path = Path.Combine(Path.GetTempPath(), "retail-858b-" + System.Guid.NewGuid() + ".db");
+            var cache = Seeded(path);
+            try
+            {
+                var s = PullApplier.Apply("{\"ok\":true,\"products\":[]}", cache, true);
+                Assert.Equal(3, cache.Count());
+                Assert.Empty(s.Removed);
+                Assert.NotNull(s.Warning);
+            }
+            finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
+        }
+
+        [Fact]
+        public void A_Tombstone_Drops_The_Product_And_The_Cursor_Is_Only_Trusted_On_Ok()
+        {
+            var path = Path.Combine(Path.GetTempPath(), "retail-857-" + System.Guid.NewGuid() + ".db");
+            var cache = Seeded(path);
+            try
+            {
+                var s = PullApplier.Apply(
+                    "{\"ok\":true,\"products\":[],\"products_deleted\":[{\"id\":\"b\",\"deleted_at\":\"2026-12-05T19:00:00Z\"}]," +
+                    "\"cursor\":{\"products_since\":\"2026-12-05T19:00:00Z\",\"customers_since\":\"2026-12-05T18:00:00Z\",\"ledger_after\":7}}",
+                    cache, false);
+                // The tombstone is the only way a hard-deleted product reaches the till.
+                Assert.Null(cache.ById("b"));
+                Assert.Single(s.Tombstoned);
+                // A changed-since pull removes nothing by absence, tombstone or not.
+                Assert.Empty(s.Removed);
+                Assert.True(s.Ok);
+                Assert.Equal("2026-12-05T19:00:00Z", s.Cursor.ProductsSince);
+                Assert.Equal("2026-12-05T18:00:00Z", s.Cursor.CustomersSince);
+                Assert.Equal(7L, s.Cursor.LedgerAfter.Value);
+
+                // ok:false still carries a cursor in this payload on purpose: a till that
+                // saved it would skip a window it never applied.
+                var bad = PullApplier.Apply(
+                    "{\"ok\":false,\"products\":[],\"cursor\":{\"products_since\":\"2030-01-01T00:00:00Z\"}}", cache, false);
+                Assert.False(bad.Ok);
+            }
+            finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
+        }
+
+        [Fact]
+        public void Partial_Or_Failed_Or_Cursor_Pulls_Never_Reconcile()
+        {
+            var path = Path.Combine(Path.GetTempPath(), "retail-858c-" + System.Guid.NewGuid() + ".db");
+            var cache = Seeded(path);
+            try
+            {
+                var one = "\"products\":[" + Prod("a", "Tea") + "]";
+                // Not a full pull (a cursor was sent): a missing id means "unchanged", not "deleted".
+                PullApplier.Apply("{\"ok\":true," + one + "}", cache, false);
+                // ok missing, ok false, and no products array: all treated as not trustworthy.
+                PullApplier.Apply("{" + one + "}", cache, true);
+                PullApplier.Apply("{\"ok\":false," + one + "}", cache, true);
+                PullApplier.Apply("{\"ok\":true}", cache, true);
+                Assert.Equal(3, cache.Count());
+                Assert.NotNull(cache.ById("b"));
             }
             finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
         }

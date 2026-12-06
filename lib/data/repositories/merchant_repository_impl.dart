@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/merchant_repository.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/nearby_merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/search_filter.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_merchant_data_source.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
@@ -39,6 +40,24 @@ class MerchantRepositoryImpl implements MerchantRepository {
       );
     } catch (e) {
       _logger.e('Failed to get merchants', e);
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
+  Future<List<NearbyMerchant>> getNearbyMerchants({
+    required double latitude,
+    required double longitude,
+    int limit = 20,
+  }) async {
+    try {
+      return await _dataSource.getNearbyMerchants(
+        latitude: latitude,
+        longitude: longitude,
+        limit: limit,
+      );
+    } catch (e) {
+      _logger.e('Failed to get nearby merchants', e);
       throw ServerException(message: e.toString());
     }
   }

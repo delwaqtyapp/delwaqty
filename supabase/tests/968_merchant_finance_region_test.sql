@@ -142,8 +142,12 @@ CREATE TEMP TABLE t968_owner AS
 SELECT gen_random_uuid() AS uid;
 INSERT INTO auth.users (id, email, raw_user_meta_data)
   SELECT uid, 'zz968-owner@example.invalid', '{"user_type":"merchant"}'::jsonb FROM t968_owner;
-INSERT INTO public.users (id, email, full_name, role)
-  SELECT uid, 'zz968-owner@example.invalid', 'zz968 owner', 'merchant' FROM t968_owner;
+-- handle_new_user has already created the public.users row from the auth.users
+-- insert above (and the storefront it makes for a merchant), so this updates that
+-- row instead of inserting a second one.
+UPDATE public.users
+   SET email = 'zz968-owner@example.invalid', full_name = 'zz968 owner', role = 'merchant'
+ WHERE id = (SELECT uid FROM t968_owner);
 UPDATE public.users SET region_id = (SELECT region_a FROM t968_regions)
  WHERE id = (SELECT uid FROM t968_owner);
 INSERT INTO public.user_region_preferences (user_id, region_id, source)

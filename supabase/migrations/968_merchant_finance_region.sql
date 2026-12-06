@@ -172,6 +172,12 @@
 --      non-owner operator; it shows them to any admin holding the approve
 --      permission and marks the row region_unassigned, because a hidden money
 --      request is worse than one that needs a region before it can be paid.
+--   6. AN UNPLACED SHOP'S REFUSAL IS NAMED. A payout surface that finds no region
+--      for the shop refuses with MERCHANT_NO_FINANCE_REGION and a message saying
+--      the shop needs a pin, distinct from REGION_FORBIDDEN, so an operator can
+--      tell a data defect from a permission. The review gate does not fall back to
+--      the owner's member region: that would authorize a payout against a person's
+--      placement rather than against the shop's own.
 --
 -- NUMBER
 --   968. 954-957 main's, 958 the deliveries revoke (now 966), 959/960 the
@@ -491,22 +497,28 @@ BEGIN
   IF v_req.merchant_id IS DISTINCT FROM v_merchant_id THEN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
   END IF;
-  -- 610 M2: region scope. Owner bypasses; everyone else must be in scope
-  -- for the merchant's region, and an unresolvable region fails closed.
-  v_region := public._merchant_finance_region(v_merchant.id);
-  IF NOT public._is_owner_uid(auth.uid()) THEN
-    IF v_region IS NULL THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
-    END IF;
-    IF NOT public._region_in_scope(auth.uid(), v_region) THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
-    END IF;
-  END IF;
   -- 601 (M1): a merchant owner (or the requester) must never approve their
   -- own payout, even when they also hold FINANCIAL_SETTLEMENT_APPROVE.
   -- Refunds, top-ups and commission top-ups already block exactly this.
   IF v_merchant.owner_user_id = auth.uid() OR v_req.requested_by = auth.uid() THEN
     RETURN jsonb_build_object('ok', false, 'code', 'SELF_REVIEW_NOT_ALLOWED');
+  END IF;
+
+  -- 610 M2: region scope. Owner bypasses; everyone else must be in scope
+  -- for the merchant's region, and an unresolvable region fails closed.
+  v_region := public._merchant_finance_region(v_merchant.id);
+  IF NOT public._is_owner_uid(auth.uid()) THEN
+    IF v_region IS NULL THEN
+      -- Its own code, not REGION_FORBIDDEN: an operator must be able to tell "you
+      -- are out of scope" from "this shop has no region because it has no pin".
+      -- A fallback to the owner's member region was rejected: it would authorize a
+      -- payout against a person's placement rather than the shop's own.
+      RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_NO_FINANCE_REGION',
+        'message', 'This shop has no finance region because it has no pin. Set the shop''s coordinates before its payouts can be reviewed.');
+    END IF;
+    IF NOT public._region_in_scope(auth.uid(), v_region) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
+    END IF;
   END IF;
 
   IF p_approve THEN
@@ -597,7 +609,10 @@ BEGIN
   v_region_auth := COALESCE(v_req.finance_region_id, v_region_now);
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region_auth IS NULL THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
+      -- Neither the request's recorded region nor the shop's current one exists:
+      -- the shop is unplaced. Named so it cannot be read as a permission refusal.
+      RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_NO_FINANCE_REGION',
+        'message', 'This shop has no finance region because it has no pin, and this request records none. Set the shop''s coordinates before this payout can be paid or reversed.');
     END IF;
     IF NOT public._region_in_scope(auth.uid(), v_region_auth) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
@@ -676,7 +691,10 @@ BEGIN
   v_region_auth := COALESCE(v_req.finance_region_id, v_region_now);
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region_auth IS NULL THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
+      -- Neither the request's recorded region nor the shop's current one exists:
+      -- the shop is unplaced. Named so it cannot be read as a permission refusal.
+      RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_NO_FINANCE_REGION',
+        'message', 'This shop has no finance region because it has no pin, and this request records none. Set the shop''s coordinates before this payout can be paid or reversed.');
     END IF;
     IF NOT public._region_in_scope(auth.uid(), v_region_auth) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');

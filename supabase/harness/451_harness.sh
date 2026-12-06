@@ -115,11 +115,11 @@ psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$MIG/451_owner_surface_followups.sq
 echo "451 OK"
 
 echo "== seed + additive proof (449 battery identical pre vs post 451)"
-psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_seed.sql" >/dev/null   || fail_case "seed failed on pre DB"
-psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_seed.sql" >/dev/null   || fail_case "seed failed on post DB"
-psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_battery.sql" >/tmp/zz451_bat_pre.out 2>/tmp/zz451_bat_pre.err \
+psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$HERE/449_seed.sql" >/dev/null   || fail_case "seed failed on pre DB"
+psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$HERE/449_seed.sql" >/dev/null   || fail_case "seed failed on post DB"
+psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$HERE/449_battery.sql" >/tmp/zz451_bat_pre.out 2>/tmp/zz451_bat_pre.err \
   || { cat /tmp/zz451_bat_pre.err;  fail_case "449 battery failed on pre DB"; }
-psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_battery.sql" >/tmp/zz451_bat_post.out 2>/tmp/zz451_bat_post.err \
+psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$HERE/449_battery.sql" >/tmp/zz451_bat_post.out 2>/tmp/zz451_bat_post.err \
   || { cat /tmp/zz451_bat_post.err; fail_case "449 battery failed on post DB"; }
 diff /tmp/zz451_bat_pre.out /tmp/zz451_bat_post.out >/dev/null \
   || { diff /tmp/zz451_bat_pre.out /tmp/zz451_bat_post.out | head -30; fail_case "449 battery differs after 451 (not additive)"; }
@@ -147,7 +147,7 @@ psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$RB/451_owner_surface_followups_rol
 echo "rollback pins OK"
 
 echo "== 449 battery still matches after the rollback"
-psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_battery.sql" >/tmp/zz451_bat_rb.out 2>/tmp/zz451_bat_rb.err \
+psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$HERE/449_battery.sql" >/tmp/zz451_bat_rb.out 2>/tmp/zz451_bat_rb.err \
   || { cat /tmp/zz451_bat_rb.err; fail_case "449 battery failed after rollback"; }
 diff /tmp/zz451_bat_pre.out /tmp/zz451_bat_rb.out >/dev/null \
   || { diff /tmp/zz451_bat_pre.out /tmp/zz451_bat_rb.out | head -30; fail_case "449 battery differs after rollback"; }

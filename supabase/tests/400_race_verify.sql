@@ -1,4 +1,11 @@
--- Verify + cleanup for the two-session race test (#96).
+-- Verify half of the two-session race test (#96). Asserts only.
+--
+-- This file used to delete the fixtures too, after its assertions - and that made
+-- it useless as cleanup: a failed assertion aborted the block before the first
+-- delete, the EXIT trap ran the same file and failed the same way, and the
+-- fixed-ID fixture user stayed behind to block the next run's setup. Cleanup now
+-- lives in the race script (400_pos_sale_race.sh), where it cannot fail on a
+-- verdict, and this file is only allowed to have an opinion.
 do $$
 declare v_m uuid; v_sale uuid; v_stock int; v_sales int; v_comm int;
 begin
@@ -15,10 +22,5 @@ begin
   select count(*) into v_comm from platform_commissions
    where reference_type='pos_sale' and reference_id=v_sale;
   assert v_comm <= 1, 'commission posted at most once, got ' || v_comm;
-  delete from platform_commissions where reference_type='pos_sale' and reference_id=v_sale;
-  delete from pos_sales where id=v_sale;
-  delete from products where merchant_id=v_m;
-  delete from merchants where id=v_m;
-  delete from auth.users where id='40000000-0000-0000-0000-0000000000a1';
 end $$;
-select 'PASS400RACE: one sale, stock -2 once, commission at most once, fixtures cleaned' result;
+select 'PASS400RACE: one sale, stock -2 once, commission at most once' result;

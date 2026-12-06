@@ -497,7 +497,7 @@ SELECT NULL, 'system', 'GLOBAL', 'CASH_COLLECTED', 'order', b.id::text,
                     WHERE a.action = 'CASH_COLLECTED' AND a.resource = 'order' AND a.resource_id = b.id::text);
 
 -- A staging-only repair for audit rows written by earlier 392 review
--- revisions lives in supabase/tests/392_staging_audit_repair.sql. It is
+-- revisions lives in supabase/scripts/392_staging_audit_repair.sql. It is
 -- deliberately NOT part of this migration: prod has no such rows (verified
 -- zero on 2026-11-23), and a blind rewrite could destroy legitimate
 -- historical evidence (e.g. amounts captured before a refund).

@@ -3,7 +3,8 @@
 --   B   an active shop cannot be INSERTed without both coordinates (23514)
 --   C   a pending shop with no coordinates is allowed, and still editable
 --   D   that pending shop cannot be pushed live without coordinates
---   E   with coordinates it can go live, and the finance region is then set
+--   E   with coordinates it can go live, and the finance region is then set:
+--       the GOVERNORATE of the polygon the pin falls in, not the polygon itself
 --   F   once live it cannot lose either coordinate
 --   G   the whole table satisfies the invariant
 --   H   a region-A owner with a region-B shop: the shop's finance region decides,
@@ -19,8 +20,10 @@
 --   P   a scoped admin cannot claim an unassigned shop
 --   Q   the owner can claim it, and R the claim writes an audit row (finding 3)
 --
--- PRECONDITION: at least two rows in public.regions. The test refuses to run
--- rather than passing vacuously on a one-region database.
+-- PRECONDITION: at least two GOVERNORATE regions. The stored finance region is a
+-- governorate, so a fixture built from two arbitrary regions could put both inside
+-- the same governorate and prove nothing. The test refuses to run rather than
+-- passing vacuously.
 --
 -- ROLE AND TRANSACTION: a `SET LOCAL ROLE` lasts to the end of the transaction,
 -- not to the end of the block that set it. After any assertion that runs as a
@@ -28,18 +31,22 @@
 -- wrong role and can pass for the wrong reason.
 BEGIN;
 
-SELECT plan(26);
+SELECT plan(27);
 
--- Two distinct regions, taken from the table rather than invented.
+-- Two distinct GOVERNORATES, taken from the table rather than invented: the stored
+-- finance region is the governorate ancestor of the polygon the pin falls in, so
+-- two arbitrary regions could share one governorate and make the split below
+-- meaningless.
 CREATE TEMP TABLE t968_regions AS
-SELECT (SELECT id FROM public.regions ORDER BY id LIMIT 1)          AS region_a,
-       (SELECT id FROM public.regions WHERE id <> (SELECT id FROM public.regions ORDER BY id LIMIT 1)
-         ORDER BY id LIMIT 1)                                       AS region_b;
+SELECT (SELECT id FROM public.regions WHERE type = 'governorate' ORDER BY id LIMIT 1) AS region_a,
+       (SELECT id FROM public.regions WHERE type = 'governorate'
+         AND id <> (SELECT id FROM public.regions WHERE type = 'governorate' ORDER BY id LIMIT 1)
+         ORDER BY id LIMIT 1) AS region_b;
 
 DO $pre$
 BEGIN
   IF (SELECT region_b FROM t968_regions) IS NULL THEN
-    RAISE EXCEPTION '968 test: needs at least two rows in public.regions to prove the region split';
+    RAISE EXCEPTION '968 test: needs at least two governorate rows in public.regions to prove the region split';
   END IF;
 END $pre$;
 
@@ -84,6 +91,20 @@ SELECT lives_ok(
   '968E: with coordinates the same shop can go live');
 SELECT ok((SELECT finance_region_id FROM public.merchants WHERE id = (SELECT id FROM t968_m)) IS NOT NULL,
   '968E2: going live set finance_region_id - the platform computed it, nobody typed it');
+-- The same expression the trigger uses, written out here: the governorate of the
+-- polygon, or the country region when no polygon covers the pin. Writing it out is
+-- the point - if the trigger stops normalising, this goes red, and it does not go
+-- red just because a database's polygon set differs from production's.
+SELECT ok(
+  (SELECT finance_region_id FROM public.merchants WHERE id = (SELECT id FROM t968_m))
+  IS NOT DISTINCT FROM
+  coalesce(
+    public._region_governorate_id(public._point_region_id(
+      (SELECT latitude  FROM public.merchants WHERE id = (SELECT id FROM t968_m)),
+      (SELECT longitude FROM public.merchants WHERE id = (SELECT id FROM t968_m)))),
+    (SELECT r.id FROM public.regions r WHERE r.parent_region_id IS NULL
+      ORDER BY r.created_at LIMIT 1)),
+  '968E3: the stored region is the governorate of the pin''s polygon, or the country region when no polygon covers it');
 
 -- ---------------------------------------------------------------- F ---------
 SELECT throws_ok(

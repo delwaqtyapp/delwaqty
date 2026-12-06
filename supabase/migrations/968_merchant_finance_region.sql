@@ -13,10 +13,11 @@
 --
 --   THE BACKFILL IS THE VERIFICATION MOMENT. This migration computes
 --   finance_region_id once, from the coordinates the platform already holds
---   (_point_region_id), for every shop that has them. From then on only an admin
---   moves it (admin_set_merchant_finance_region). That sentence is the whole
---   justification for the column: the value is derived from data the platform
---   holds, at a moment it controls, and after that it is not merchant-editable.
+--   (_point_region_id, then _region_governorate_id), for every shop that has
+--   them. From then on only an admin moves it (admin_set_merchant_finance_region).
+--   That sentence is the whole justification for the column: the value is derived
+--   from data the platform holds, at a moment it controls, and after that it is
+--   not merchant-editable.
 --
 --   When the pin later moves outside the finance region, the disagreement is
 --   surfaced in merchant_region_discrepancies for an admin to resolve. It is
@@ -44,6 +45,21 @@
 --   never invisible. THAT FALLBACK IS A DELIBERATE TEMPORARY ANSWER, NOT THE
 --   DESIGN: the design is that a live shop has a finance region, and the
 --   discrepancy view is how the exceptions get closed.
+--
+-- WHAT ELSE MOVES, SAID OUT LOUD
+--   WHICH REGION IS STORED: THE GOVERNORATE. _point_region_id answers the polygon
+--   the pin falls in, which on production is an EG-ADM3 'area' or 'village', and
+--   the column stores that polygon's GOVERNORATE ancestor
+--   (_region_governorate_id, 749). Three reasons, in order of weight: money
+--   authority is already scoped by governorate, because admin_region_assignments
+--   are; the commission resolver already treats the governorate as the money unit
+--   through the same helper, so storing an area would give the schema two answers
+--   to one question; and a governorate can always be walked down later, while an
+--   area cannot be walked up without a join nobody remembers to write. The
+--   alternative - teaching _admin_scope_allows to walk ancestors - was rejected
+--   because it changes what scope='self' means across the whole admin surface to
+--   serve one column. RUN BOOK: a 'self'-scoped admin assignment below a shop's
+--   governorate does not cover that shop.
 --
 -- WHAT ELSE MOVES, SAID OUT LOUD
 --   _merchant_region now delegates to _merchant_finance_region. Every existing
@@ -96,22 +112,37 @@
 --      from the pin on every UPDATE, so a merchant correcting their own latitude
 --      or longitude on an unassigned active shop promoted themselves into a
 --      finance region - no admin, no approval - and finance_region_set_by came
---      out NULL, which this header says means "the platform computed it". The
---      computation now runs on INSERT, and on an UPDATE only when the actor is
---      not a client role. An unassigned row stays unassigned until
---      admin_set_merchant_finance_region moves it or a non-client actor
---      backfills it.
+--      out NULL, which this header says means "the platform computed it". It now
+--      computes on INSERT, and on an UPDATE that makes the row live. NOT on an
+--      actor test: the merchant's pin write is update_my_storefront (479:14),
+--      SECURITY DEFINER, so inside it the actor is the function owner and an
+--      actor test cannot see the merchant - the same problem 479:28-30 already
+--      solved by re-implementing the guard rule inside that RPC. The transition
+--      rule needs no actor and no trust in the caller.
 --   3. THE SETTER CHECKS THE SHOP, NOT ONLY THE DESTINATION. It refused a
 --      destination outside the caller's scope and said nothing about the shop's
 --      current region, so a scoped admin could take a shop from another region
 --      by moving it into their own, and could claim an unassigned shop outright.
 --      Both are refused now, and every successful set or claim writes an
 --      audit_log row.
---   OPEN IN THIS PR, TRACKED, NOT CLOSED HERE: 2 (a cutover or reassignment must
---   not strand an approval that already exists - the request has to carry the
---   region that authorized it) and 4 (an unassigned shop's requests must not
---   disappear from a non-owner queue), and 5 (the discrepancy RPC is not scoped
---   by coverage). Do not read this file as closed until those land.
+--   OPEN IN THIS PR, TRACKED, NOT CLOSED HERE: 5 (the discrepancy RPC is not
+--   scoped by coverage: it returns owner ids, exact coordinates and both regions
+--   for every discrepant or unassigned shop to any active admin, including one
+--   outside coverage).
+--   2. AN APPROVAL IS NOT STRANDED BY A REASSIGNMENT. The request carries
+--      merchant_payout_requests.finance_region_id, written at review, and
+--      mark-paid and reverse authorize against it rather than against the shop's
+--      current region. New approvals still use the current region. Where the two
+--      disagree, both ids are on the request and in the audit row, so the
+--      disagreement is a line somebody reads instead of a refusal nobody
+--      explains. The column records who was authorized; it does not cover the
+--      external transfer, and the bank statement remains the reconciliation for
+--      that. A request reviewed before this migration has no snapshot, and for
+--      those the current region is used, exactly as before.
+--   4. AN UNASSIGNED SHOP'S REQUESTS ARE NOT HIDDEN. The list dropped them for a
+--      non-owner operator; it shows them to any admin holding the approve
+--      permission and marks the row region_unassigned, because a hidden money
+--      request is worse than one that needs a region before it can be paid.
 --
 -- NUMBER
 --   968. 954-957 main's, 958 the deliveries revoke (now 966), 959/960 the
@@ -203,22 +234,36 @@ ALTER TABLE public.merchants
   ADD COLUMN IF NOT EXISTS finance_region_set_by uuid REFERENCES public.users(id);
 
 COMMENT ON COLUMN public.merchants.finance_region_id IS
-  'The region that governs this shop''s money. Set from the shop''s coordinates at the moment it goes live (or by admin_set_merchant_finance_region), and never writable by a merchant: the sensitive-fields guard refuses a client change.';
+  'The region that governs this shop''s money: the GOVERNORATE of the polygon the pin falls in, set when the shop goes live (or by admin_set_merchant_finance_region), and never writable by a merchant: the sensitive-fields guard refuses a client change.';
+
+-- The request carries the region that authorized its review. Written at review,
+-- and used by mark-paid and reverse instead of the shop's current region, so a
+-- cutover or a reassignment cannot strand an approval that already exists. It is
+-- a record of who was authorized, not a lock on the transfer: the bank statement
+-- is the reconciliation for the money itself.
+ALTER TABLE public.merchant_payout_requests
+  ADD COLUMN IF NOT EXISTS finance_region_id uuid REFERENCES public.regions(id);
+
+COMMENT ON COLUMN public.merchant_payout_requests.finance_region_id IS
+  'The merchant finance region that authorized this request''s review. mark-paid and reverse authorize against it, so a later region change cannot strand an approval. NULL on requests reviewed before 968.';
 
 -- ---------- Part 2: backfill (the verification moment) -------------------
 -- Every shop with coordinates gets its finance region computed once, from data
--- the platform holds. Only shops that have none are touched, so a re-run is a
--- no-op and an admin-set region is never overwritten.
+-- the platform holds: the governorate of the polygon its pin falls in. Only shops
+-- that have none are touched, so a re-run is a no-op and an admin-set region is
+-- never overwritten.
 DO $$
 DECLARE v_n int;
 BEGIN
   UPDATE public.merchants m
-     SET finance_region_id     = public._point_region_id(m.latitude, m.longitude),
+     SET finance_region_id     = public._region_governorate_id(
+                                   public._point_region_id(m.latitude, m.longitude)),
          finance_region_set_at = now(),
          finance_region_set_by = NULL
    WHERE m.finance_region_id IS NULL
      AND m.latitude IS NOT NULL AND m.longitude IS NOT NULL
-     AND public._point_region_id(m.latitude, m.longitude) IS NOT NULL;
+     AND public._region_governorate_id(
+           public._point_region_id(m.latitude, m.longitude)) IS NOT NULL;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   RAISE NOTICE '968: backfilled finance_region_id on % shop(s) from their coordinates', v_n;
 END $$;
@@ -439,7 +484,12 @@ BEGIN
 
   UPDATE public.merchant_payout_requests
      SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
-         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason
+         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason,
+         -- The region that authorized this decision, recorded so the later steps
+         -- can still act on it after a reassignment. NULL only when the reviewer
+         -- was the owner and the shop had no region at all at review time, which
+         -- is the one case with nothing to record.
+         finance_region_id = v_region
    WHERE id = p_request_id;
   IF p_approve THEN
     INSERT INTO public.merchant_ledger
@@ -457,7 +507,7 @@ BEGIN
 END;
 $function$;
 
--- admin_mark_payout_paid: public._member_region_id(v_merchant.owner_user_id)  ->  public._merchant_finance_region(v_merchant.id)   (1 occurrence)
+-- admin_mark_payout_paid: public._member_region_id(v_merchant.owner_user_id)  ->  public._merchant_finance_region(v_merchant.id)   (1 occurrence), and the region gate now authorizes against the request's recorded region
 
 CREATE OR REPLACE FUNCTION public.admin_mark_payout_paid(p_request_id uuid, p_note text DEFAULT NULL::text)
  RETURNS jsonb
@@ -469,7 +519,8 @@ DECLARE
   v_req public.merchant_payout_requests%ROWTYPE;
   v_merchant_id uuid;
   v_merchant public.merchants%ROWTYPE;
-  v_region uuid; -- 610 M2
+  v_region_now  uuid;
+  v_region_auth uuid;
 BEGIN
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
@@ -496,13 +547,19 @@ BEGIN
   IF v_req.merchant_id IS DISTINCT FROM v_merchant_id THEN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
   END IF;
-  -- 610 M2: same region gate as the review (marking paid is the same money).
-  v_region := public._merchant_finance_region(v_merchant.id);
+  -- 610 M2, and finding 2: the gate authorizes against the region that approved
+  -- this request (the snapshot written at review), not the shop's current one. A
+  -- cutover or a reassignment between approval and payment must not refuse the
+  -- admin who approved it, and must not hand the request to a region that never
+  -- saw it. The owner passes either way. Where the two disagree both ids go into
+  -- the audit row, so the disagreement is visible rather than silent.
+  v_region_now  := public._merchant_finance_region(v_merchant.id);
+  v_region_auth := COALESCE(v_req.finance_region_id, v_region_now);
   IF NOT public._is_owner_uid(auth.uid()) THEN
-    IF v_region IS NULL THEN
+    IF v_region_auth IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
     END IF;
-    IF NOT public._region_in_scope(auth.uid(), v_region) THEN
+    IF NOT public._region_in_scope(auth.uid(), v_region_auth) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
     END IF;
   END IF;
@@ -514,8 +571,11 @@ BEGIN
    WHERE id = p_request_id;
   PERFORM public.log_admin_action(
     'PAYOUT_MARKED_PAID', 'merchant_payout_request', p_request_id::text, NULL,
-    jsonb_build_object('amount', v_req.amount, 'merchant_id', v_req.merchant_id, 'note', p_note),
-    p_note, COALESCE(v_region::text, 'NONE'));
+    jsonb_build_object('amount', v_req.amount, 'merchant_id', v_req.merchant_id, 'note', p_note,
+      'region_authorized', v_region_auth, 'region_now', v_region_now,
+      'region_reassigned', v_req.finance_region_id IS NOT NULL
+                           AND v_req.finance_region_id IS DISTINCT FROM v_region_now),
+    p_note, COALESCE(v_region_auth::text, 'NONE'));
   INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
   VALUES (v_merchant.owner_user_id, 'Payout paid',
     'Your payout was paid.', 'payout',
@@ -524,7 +584,7 @@ BEGIN
 END;
 $function$;
 
--- admin_reverse_payout: public._member_region_id(v_merchant.owner_user_id)  ->  public._merchant_finance_region(v_merchant.id)   (1 occurrence)
+-- admin_reverse_payout: public._member_region_id(v_merchant.owner_user_id)  ->  public._merchant_finance_region(v_merchant.id)   (1 occurrence), and the region gate now authorizes against the request's recorded region
 
 CREATE OR REPLACE FUNCTION public.admin_reverse_payout(p_request_id uuid, p_reason text)
  RETURNS jsonb
@@ -536,7 +596,8 @@ DECLARE
   v_req public.merchant_payout_requests%ROWTYPE;
   v_merchant_id uuid;
   v_merchant public.merchants%ROWTYPE;
-  v_region uuid; -- 610 M2
+  v_region_now  uuid;
+  v_region_auth uuid;
 BEGIN
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
@@ -567,13 +628,17 @@ BEGIN
   IF v_req.merchant_id IS DISTINCT FROM v_merchant_id THEN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
   END IF;
-  -- 610 M2: same region gate as the review (a reversal moves money back).
-  v_region := public._merchant_finance_region(v_merchant.id);
+  -- 610 M2, and finding 2: a reversal moves money back, so it authorizes against
+  -- the same recorded region the approval did - a request approved by a region
+  -- that has since lost the shop stays reversible by that region and by the
+  -- owner, and both ids are in the audit row.
+  v_region_now  := public._merchant_finance_region(v_merchant.id);
+  v_region_auth := COALESCE(v_req.finance_region_id, v_region_now);
   IF NOT public._is_owner_uid(auth.uid()) THEN
-    IF v_region IS NULL THEN
+    IF v_region_auth IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
     END IF;
-    IF NOT public._region_in_scope(auth.uid(), v_region) THEN
+    IF NOT public._region_in_scope(auth.uid(), v_region_auth) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
     END IF;
   END IF;
@@ -596,8 +661,9 @@ BEGIN
   PERFORM public.log_admin_action(
     'PAYOUT_REVERSED', 'merchant_payout_request', p_request_id::text, NULL,
     jsonb_build_object('amount', v_req.amount, 'merchant_id', v_req.merchant_id,
-      'previous_status', v_req.status),
-    p_reason, COALESCE(v_region::text, 'NONE'));
+      'previous_status', v_req.status,
+      'region_authorized', v_region_auth, 'region_now', v_region_now),
+    p_reason, COALESCE(v_region_auth::text, 'NONE'));
   INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
   VALUES (v_merchant.owner_user_id, 'Payout reversed',
     btrim(p_reason), 'payout',
@@ -626,18 +692,29 @@ BEGIN
     SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at) FROM (
       SELECT r.id, r.merchant_id, m.name AS merchant_name, r.amount, r.currency, r.status,
              r.created_at, r.reviewed_at, r.rejection_reason,
+             -- The region that authorized the review, and the shop's region now.
+             -- They differ after a reassignment; both are shown so the reader can
+             -- see it rather than infer it from a missing row.
+             r.finance_region_id AS finance_region_id,
+             public._merchant_finance_region(m.id) AS merchant_finance_region_id,
+             (coalesce(r.finance_region_id, public._merchant_finance_region(m.id)) IS NULL)
+               AS region_unassigned,
              (SELECT COALESCE(sum(CASE WHEN l.entry_type = 'credit' THEN l.amount ELSE -l.amount END), 0)
                 FROM public.merchant_ledger l WHERE l.merchant_id = r.merchant_id) AS merchant_balance
         FROM public.merchant_payout_requests r
         JOIN public.merchants m ON m.id = r.merchant_id
        WHERE (p_status IS NULL OR p_status = 'all' OR r.status = p_status)
-         -- 610 M2: the list shows only requests the caller can review.
-         -- The owner sees everything; anyone else sees only merchants in
-         -- their region scope (an unresolvable merchant region is hidden
-         -- from non-owners, matching the REGION_UNKNOWN review gate).
+         -- 610 M2, and finding 4: the list shows the requests the caller can act
+         -- on. The owner sees everything. Anyone else sees a request when the
+         -- region that governs it is in their scope, and sees an UNASSIGNED shop's
+         -- requests too, marked region_unassigned - hiding a money request is worse
+         -- than showing one that needs a region before it can be paid. The region
+         -- that governs a request is its recorded one when it has it, so an
+         -- approved request stays with the region that approved it.
          AND (public._is_owner_uid(auth.uid())
-              OR (public._merchant_finance_region(m.id) IS NOT NULL
-                  AND public._region_in_scope(auth.uid(), public._merchant_finance_region(m.id))))
+              OR coalesce(r.finance_region_id, public._merchant_finance_region(m.id)) IS NULL
+              OR public._region_in_scope(auth.uid(),
+                   coalesce(r.finance_region_id, public._merchant_finance_region(m.id))))
        ORDER BY r.created_at
        LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
 END $$;
@@ -678,22 +755,33 @@ BEGIN
     -- The finance region is fixed once, at the moment the shop goes live, from
     -- the coordinates the platform holds. After that only an admin moves it.
     --
-    -- WHO IS ALLOWED TO BE THAT MOMENT. The pin is merchant-editable: the guard
-    -- lets a merchant correct latitude and longitude, because that is where they
-    -- deliver from. Deriving the finance region from the pin on a client write
-    -- therefore hands the merchant the region that governs their own money, with
-    -- no admin and no approval, and with finance_region_set_by = NULL reading as
-    -- "the platform computed it". So the computation runs on INSERT, and on an
-    -- UPDATE only when the actor is not a client role: `authenticated` and `anon`
-    -- are the two client roles (a direct PostgREST write runs as
-    -- `authenticated`), while an RPC that is SECURITY DEFINER runs as its owner,
-    -- so an admin activation still computes the region. An existing row that is
-    -- unassigned stays unassigned until admin_set_merchant_finance_region moves
-    -- it, or a non-client actor (this migration's backfill, or a service-role
-    -- repair) fills it in.
+    -- WHEN THIS RUNS, AND WHY IT IS NOT A TEST OF WHO WROTE IT. The pin is
+    -- merchant-editable, and the merchant's write path is update_my_storefront
+    -- (479:14), which is SECURITY DEFINER: inside it current_user is the function
+    -- owner, never 'authenticated'. So an actor test cannot see the merchant in
+    -- the write at all - the same problem 479:28-30 ran into, and solved by
+    -- re-implementing the sensitive-fields rule inside that RPC. This trigger
+    -- needs no actor and no trust in the caller: the rule the header already
+    -- states is that the region is fixed at the moment the shop goes live. So it
+    -- is computed on INSERT, and on an UPDATE only when the row becomes live. A
+    -- merchant editing their pin is not a status transition - the guard refuses a
+    -- client status change outright - so their edit cannot move their money
+    -- authority, while an activation by any path still gets its region. An
+    -- existing row that is unassigned stays unassigned until
+    -- admin_set_merchant_finance_region moves it, or a non-client actor backfills
+    -- it.
     IF NEW.finance_region_id IS NULL
-       AND (TG_OP = 'INSERT' OR current_user NOT IN ('authenticated', 'anon')) THEN
-      v_pin_region := public._point_region_id(NEW.latitude, NEW.longitude);
+       AND (TG_OP = 'INSERT'
+            OR (OLD.status IS DISTINCT FROM 'active' AND NEW.status = 'active')) THEN
+      -- The stored value is the GOVERNORATE, not the polygon's own region. Money
+      -- authority is scoped by governorate (admin_region_assignments are), the
+      -- commission resolver already normalises to the governorate
+      -- (_region_governorate_id, 749), and storing an area would give this schema
+      -- two answers to "which region governs this shop". Consequence, for the
+      -- run book: a 'self'-scoped admin assignment below the shop's governorate
+      -- does not cover that shop.
+      v_pin_region := public._region_governorate_id(
+                        public._point_region_id(NEW.latitude, NEW.longitude));
       IF v_pin_region IS NOT NULL THEN
         NEW.finance_region_id     := v_pin_region;
       ELSE
@@ -734,7 +822,12 @@ SELECT m.id                       AS merchant_id,
        m.owner_user_id,
        m.latitude,
        m.longitude,
-       public._point_region_id(m.latitude, m.longitude) AS region_from_pin_id,
+       -- Both levels, because they answer different questions: the polygon is
+       -- where the shop actually is, the governorate is what governs its money
+       -- and what is compared against finance_region_id.
+       public._point_region_id(m.latitude, m.longitude) AS pin_polygon_region_id,
+       public._region_governorate_id(
+         public._point_region_id(m.latitude, m.longitude)) AS region_from_pin_id,
        m.finance_region_id,
        rp.name_ar                 AS region_from_pin_name,
        rf.name_ar                 AS finance_region_name,
@@ -743,17 +836,19 @@ SELECT m.id                       AS merchant_id,
        CASE WHEN m.finance_region_id IS NULL THEN 'no_finance_region'
             WHEN m.latitude IS NULL OR m.longitude IS NULL THEN 'no_pin'
             WHEN public._point_region_id(m.latitude, m.longitude) IS NULL THEN 'pin_outside_known_regions'
-            WHEN public._point_region_id(m.latitude, m.longitude) = (
+            WHEN m.finance_region_id = (
                    SELECT r.id FROM public.regions r WHERE r.parent_region_id IS NULL
                    ORDER BY r.created_at LIMIT 1) THEN 'country_level_only'
             ELSE 'pin_moved' END  AS kind,
        (m.updated_at > coalesce(m.finance_region_set_at, '-infinity'::timestamptz)) AS pin_newer_than_finance_region
   FROM public.merchants m
-  LEFT JOIN public.regions rp ON rp.id = public._point_region_id(m.latitude, m.longitude)
+  LEFT JOIN public.regions rp ON rp.id = public._region_governorate_id(
+                                   public._point_region_id(m.latitude, m.longitude))
   LEFT JOIN public.regions rf ON rf.id = m.finance_region_id
  WHERE m.finance_region_id IS NULL
     OR m.latitude IS NULL OR m.longitude IS NULL
-    OR public._point_region_id(m.latitude, m.longitude) IS DISTINCT FROM m.finance_region_id;
+    OR public._region_governorate_id(
+         public._point_region_id(m.latitude, m.longitude)) IS DISTINCT FROM m.finance_region_id;
 
 REVOKE ALL ON public.merchant_region_discrepancies FROM PUBLIC, anon, authenticated;
 
@@ -777,7 +872,7 @@ CREATE OR REPLACE FUNCTION public.admin_set_merchant_finance_region(
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v_old uuid;
+DECLARE v_old uuid; v_old_gov uuid; v_new uuid;
 BEGIN
   IF NOT public.is_admin() THEN RAISE EXCEPTION 'insufficient_privilege'; END IF;
   IF p_region_id IS NULL THEN
@@ -786,7 +881,15 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.regions WHERE id = p_region_id) THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'region_not_found');
   END IF;
-  IF NOT public._admin_scope_allows(p_region_id) THEN
+  -- What gets stored is the governorate, so that is what is validated and
+  -- scope-checked: accepting an area and then storing its governorate would let a
+  -- caller pass a scope check for a region that is not the one written.
+  v_new := public._region_governorate_id(p_region_id);
+  IF v_new IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'region_has_no_governorate',
+                              'region_id', p_region_id);
+  END IF;
+  IF NOT public._admin_scope_allows(v_new) THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'outside_region_scope');
   END IF;
   SELECT m.finance_region_id INTO v_old FROM public.merchants m
@@ -802,7 +905,8 @@ BEGIN
   -- hand-off: the admin who currently covers it, or the owner, performs it.
   -- Claiming an unassigned shop is owner-only, because "claim" is exactly what
   -- that escalation looks like from the outside.
-  IF v_old IS NOT NULL AND NOT public._admin_scope_allows(v_old) THEN
+  v_old_gov := public._region_governorate_id(v_old);
+  IF v_old IS NOT NULL AND NOT public._admin_scope_allows(v_old_gov) THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'outside_current_region_scope',
                               'current_region_id', v_old);
   END IF;
@@ -810,21 +914,25 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'unassigned_claim_owner_only');
   END IF;
   UPDATE public.merchants m
-     SET finance_region_id     = p_region_id,
+     SET finance_region_id     = v_new,
          finance_region_set_at = now(),
          finance_region_set_by = auth.uid()
    WHERE m.id = p_merchant_id;
   -- Every move of a shop's money authority is audited, and a claim is named as a
-  -- claim so the next reader can tell the two apart without a join.
+  -- claim so the next reader can tell the two apart without a join. The region the
+  -- caller asked for is recorded alongside the governorate that was stored, so a
+  -- finer-grained request is visible rather than silently widened.
   PERFORM public.log_admin_action(
     CASE WHEN v_old IS NULL THEN 'MERCHANT_FINANCE_REGION_CLAIMED'
          ELSE 'MERCHANT_FINANCE_REGION_SET' END,
     'merchant', p_merchant_id::text,
     jsonb_build_object('finance_region_id', v_old),
-    jsonb_build_object('finance_region_id', p_region_id, 'reason', p_reason),
-    p_reason, p_region_id::text);
+    jsonb_build_object('finance_region_id', v_new, 'region_requested', p_region_id,
+                       'reason', p_reason),
+    p_reason, v_new::text);
   RETURN jsonb_build_object('ok', true, 'merchant_id', p_merchant_id,
-                            'old_region_id', v_old, 'new_region_id', p_region_id,
+                            'old_region_id', v_old, 'new_region_id', v_new,
+                            'region_requested', p_region_id,
                             'reason', p_reason);
 END;
 $function$;

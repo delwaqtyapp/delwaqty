@@ -90,16 +90,18 @@ SELECT ok(NOT public.has_permission('ADMIN_SUSPEND', NULL, NULL),
 SELECT ok(NOT public.has_permission('MEMBER_SUSPEND', NULL, NULL),
           '875 governorate: cannot suspend a member');
 
--- No level holds an appointing code, because every RPC that would act on one
--- refuses anyone but the owner (534's lockdown wrappers, and
--- admin_assign_region_by_id's country-admin gate). The two refusals are pinned
--- below: the day one of those paths opens, this test fails and the level set
--- gets reviewed, which is exactly when it should.
+-- No level holds an appointing code. 885 re-gated the five appointing wrappers
+-- (region-assign and role-assign) on the action's own code plus the hierarchy,
+-- so a codeless admin is now refused with APPOINT_NO_PERMISSION instead of
+-- "forbidden: owner only" - the refusal stands, only its code moved, and this
+-- review is the one the pin below was written to force. Creation stays
+-- owner-only: 885's first draft gated it on ADMIN_CREATE, and this test's
+-- refusal to move is what narrowed it back.
 SELECT throws_ok(
   $q$SELECT public.admin_assign_region_by_id('nobody@example.invalid',
         '00000000-0000-4000-8000-0000000000e2'::uuid, 'self')$q$,
-  '42501', 'forbidden: owner only',
-  '875 governorate: a Giza admin does not hold the region-assign code, so the call stops at owner-only');
+  '42501', 'APPOINT_NO_PERMISSION',
+  '875 governorate: a Giza admin does not hold the region-assign code, so the 885 gate refuses the call');
 SELECT throws_ok(
   $q$SELECT public.create_admin_account('00000000-0000-4000-8000-0000000000b1'::uuid,
         NULL, NULL, 'self')$q$,

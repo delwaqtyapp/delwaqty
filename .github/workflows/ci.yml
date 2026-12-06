@@ -116,9 +116,32 @@ jobs:
           # from it once. The self-test is the only thing that proves the
           # scanner still reads SQL the way PostgreSQL does.
           python3 tool/check_rollback_file.py --self-test
+          # The self-test proves the scanner and reads no file in this
+          # repository, so a rollback with a top-level BEGIN went green here and
+          # was refused by the runner at apply time instead. Run it over the
+          # tree: 178 files at e0eeb1b7, none refused, so this cannot turn
+          # master red today.
+          python3 tool/check_rollback_file.py
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py
+
+      - name: SQL parse check
+        # tool/check_sql_parse.py parses every migration and every rollback with
+        # PostgreSQL's own grammar. It is the only gate that reads a rollback
+        # with a real parser: check_rollback_sql.py lexes for quoting and dollar
+        # tags, and no job ever applies a rollback, so a rollback containing
+        # `SELEC 1;` passed everything else and failed here.
+        #
+        # Pinned: the parser's behaviour is what the check is, so an unpinned
+        # upgrade would be a silent change to what passes.
+        #
+        # No `|| true` and no condition: if the install fails, this step fails.
+        # A parse check that silently does not run is the defect it prevents.
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet 'pglast==8.9'
+          python3 tool/check_sql_parse.py
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -430,7 +453,7 @@ jobs:
           # are enforced. QUARANTINE_CEILING must equal the number of lines exactly: the
           # number only goes down, in the same commit that deletes the fixed file's line.
           # Raising it needs the owner of this repo's word in the PR body, not an edit.
-          QUARANTINE_CEILING=33
+          QUARANTINE_CEILING=30
           quarantine=(
             "supabase/tests/392_cash_handoff_test.sql|MONEY|money chain|driver_obligations unchanged: money chain to say whether test or code is wrong"
             "supabase/tests/395_platform_credit_test.sql|MONEY|money chain|goods obligation net of gift: money chain to say whether test or code is wrong"
@@ -439,13 +462,10 @@ jobs:
             "supabase/tests/417_merchant_payout_race_test.sql|MONEY|money chain|NULL decision acted on at line 150"
             "supabase/tests/400_pos_barcode_uniqueness_test.sql|STALE|cashier team|pos_create_sale raises at line 57 for the fixture sale"
             "supabase/tests/424_hardening_test.sql|STALE-PIN|cashier team|pos body md5 pin is older than the current body"
-            "supabase/tests/442_shop_staff_core_test.sql|SEC556|cashier team|reads products as authenticated, SELECT revoked by 556"
-            "supabase/tests/446_product_presets_test.sql|SEC556|cashier team|reads products as authenticated, SELECT revoked by 556"
             "supabase/tests/445_cashier_type_gates_test.sql|STALE|cashier team|merchants.staff_settings column no longer exists"
             "supabase/tests/454_cashier_short_license_keys_test.sql|STALE|cashier team|legacy key path returns UNKNOWN_KEY"
             "supabase/tests/426_rls_wrap_merge_test.sql|SEC556|merchant team|reads merchants as authenticated, SELECT revoked by 556"
             "supabase/tests/merchant_order_contacts_regression.sql|BEHAVIOUR|merchant team|owning merchant cannot see customer contact"
-            "supabase/tests/449_customer_surface_hardening_test.sql|STALE|merchant team|asserts 449 leaves base-table SELECT alone, 556 changed it"
             "supabase/tests/451_owner_surface_followups_test.sql|HARNESS|ci team|449_seed users survive the fixture drop, so a second consumer cannot re-seed"
             "supabase/tests/444_staff_admin_exec_test.sql|STALE|merchant team|type advertising is in neither or both partitions"
             "supabase/tests/notification_evidence_lockdown_regression.sql|SEC556|security reviewer|reads notification_destinations as authenticated, access revoked"

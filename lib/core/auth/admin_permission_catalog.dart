@@ -97,6 +97,29 @@ final List<String> kAdminPermissionCodes = [
   for (final codes in kAdminPermissionGroups.values) ...codes,
 ];
 
+/// Catalogue codes that gate nothing on the server, with the reason. The
+/// grant UI must not offer these: an admin can grant one, the grant saves,
+/// and nothing in the system changes. The codes stay in the catalogue because
+/// `_valid_permission` still accepts them (removing a code is a server
+/// decision, not a UI one); they are hidden from the offering surfaces.
+///
+/// When a migration gives one of these a real guard, delete its entry here.
+const Map<String, String> kAdminPermissionGatesNothing = {
+  // 651 lists ADMIN_ASSIGN for appointing, but no guard reads it: every
+  // occurrence is inside a list, never in a check. 885 gates appointing on the
+  // action's own code (ADMIN_REGION_ASSIGN, ADMIN_ROLE_ASSIGN) instead.
+  'ADMIN_ASSIGN': 'listed for appointing, but no guard reads it; 885 gates appointing on the action\'s own code',
+  // 885's first draft gated the creation wrappers on ADMIN_CREATE; creation
+  // stays owner-only (a granted admin minting admins is privilege escalation),
+  // so no guard reads the code.
+  'ADMIN_CREATE': 'creation stays owner-only (885); no guard reads this code',
+};
+
+/// True when [code] is in the catalogue but gates nothing on the server.
+/// Granting it is a no-op the admin cannot see; never offer it.
+bool adminPermissionGatesNothing(String code) =>
+    kAdminPermissionGatesNothing.containsKey(code);
+
 /// Client copy of the server's `_owner_only_permission` (554, allowlisted in
 /// 603 via `_delegable_permission`): only the owner may grant or revoke
 /// these. Used to disable the chips for delegates; the server decides.

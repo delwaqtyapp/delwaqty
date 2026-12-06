@@ -5,7 +5,7 @@ import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Limits enforced by admin_update_merchant_delivery_policy (592). Checked here
+/// Limits enforced by admin_save_merchant_delivery_policy (969, same bounds as 592). Checked here
 /// too so the admin sees the problem inside the dialog.
 const double kMaxDeliveryFee = 500;
 const double kMaxMinOrder = 10000;
@@ -280,28 +280,14 @@ Future<void> showMerchantDeliveryPolicyDialog(
   );
   if (params == null || !context.mounted) return;
   try {
-    // The type flips through its own gated RPC (672); the numeric policy
-    // fields keep the 592 one.
-    final newType = params.remove('p_fulfillment_type');
-    if (newType != null) {
-      await client.rpc(
-        'admin_set_merchant_fulfillment_type',
-        params: {
-          'p_merchant_id': merchant['id'],
-          'p_fulfillment_type': newType,
-          if (params['p_reason'] != null) 'p_reason': params['p_reason'],
-        },
-      );
-    }
-    // A lone p_reason is not a policy change (the 592 RPC refuses it).
-    final policyParams = {...params};
-    final hasPolicyField = policyParams.keys.any((k) => k != 'p_reason');
-    if (hasPolicyField) {
-      await client.rpc(
-        'admin_update_merchant_delivery_policy',
-        params: {'p_merchant_id': merchant['id'], ...policyParams},
-      );
-    }
+    // 969: one RPC applies the type and the numeric fields in a single
+    // transaction, so a failure leaves nothing applied and the failure
+    // message below is true. (A lone p_reason is not a change; the server
+    // refuses it as 'Nothing to change'.)
+    await client.rpc(
+      'admin_save_merchant_delivery_policy',
+      params: {'p_merchant_id': merchant['id'], ...params},
+    );
     if (context.mounted) {
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(content: Text(l10n.merchantDeliveryPolicySaved)),

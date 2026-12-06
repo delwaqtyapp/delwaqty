@@ -1,4 +1,4 @@
-// WeeklyMarketPage — the dedicated weekly-market screen (migration 754).
+// WeeklyMarketPage — the dedicated weekly-market screen (migration 756).
 // Route: /weekly-market (registered in home_module.dart standaloneRoutes).
 // Modelled on RestaurantOffersPage (same loading/error/empty patterns,
 // same staggered list, same OfferBannerCard discount text).

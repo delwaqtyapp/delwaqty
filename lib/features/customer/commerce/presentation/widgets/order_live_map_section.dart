@@ -40,8 +40,7 @@ class OrderLiveMapSection extends ConsumerWidget {
     final linkedDriverId = linked?.driverId;
     final tripDriverId = ride?.driverId;
     final hasDriver = linkedDriverId != null && linkedDriverId == tripDriverId;
-    if (ride == null ||
-        !shouldShowLiveMap(ride.status, hasDriver: hasDriver)) {
+    if (ride == null || !shouldShowLiveMap(ride.status, hasDriver: hasDriver)) {
       return const SizedBox.shrink();
     }
     final l10n = AppLocalizations.of(context);

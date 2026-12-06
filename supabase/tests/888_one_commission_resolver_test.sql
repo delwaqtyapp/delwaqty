@@ -139,8 +139,14 @@ BEGIN
 
   -- the explanation names the scope that answered, so a disputed charge can be
   -- read off the level instead of from the resolver's code
-  ASSERT public._commission_rate_resolution('merchant', m1, rg)->>'level' IN ('account_rule','individual_rate','governorate','platform_rule','platform_rate','default'),
-    '888: the resolution must name a known level, got '||coalesce(public._commission_rate_resolution('merchant', m1, rg)->>'level','NULL');
+  -- G left m1 with nothing at all: its account rule and the merchant platform
+  -- rules are inactive, and the platform, governorate and m1's own rate rows
+  -- were deleted above. The assertion names that one answer rather than a set of
+  -- acceptable ones, because 'default' used to be in this list and is exactly
+  -- what the compiled 3 and 7 used to answer; a level set wide enough to hold
+  -- both would not have caught their removal.
+  ASSERT public._commission_rate_resolution('merchant', m1, rg)->>'level' = 'none',
+    '888: m1 has no rule and no rate row left, so the level must be none, got '||coalesce(public._commission_rate_resolution('merchant', m1, rg)->>'level','NULL');
   ASSERT public._commission_rate_resolution('driver', d1, rg)->>'level' = 'none',
     '888: the captain after the deletes must report no rate, got '
       ||coalesce(public._commission_rate_resolution('driver', d1, rg)->>'level','NULL');

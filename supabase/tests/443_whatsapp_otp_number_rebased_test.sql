@@ -6,9 +6,14 @@ DO $$ BEGIN
     WHERE table_schema = 'public' AND table_name = 'platform_settings'
       AND column_name = 'whatsapp_otp_number'),
     '443: platform_settings.whatsapp_otp_number must exist';
+  -- 473 re-created the function and kept a comment recording the rule ("no fallback
+  -- to support_phone: that line is the customer support contact and must never
+  -- receive OTP codes"). A raw prosrc check counts that comment as a reference, so
+  -- strip line comments first: what matters is that no executable line reads it.
   ASSERT position('support_phone' in
-    (SELECT prosrc FROM pg_proc WHERE oid = 'public.request_whatsapp_otp(text,text)'::regprocedure)) = 0,
-    '443: request_whatsapp_otp must not reference support_phone';
+    regexp_replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.request_whatsapp_otp(text,text)'::regprocedure),
+                   '--[^' || chr(10) || ']*', '', 'g')) = 0,
+    '443: request_whatsapp_otp must not reference support_phone in code';
   ASSERT position('whatsapp_otp_number' in
     (SELECT prosrc FROM pg_proc WHERE oid = 'public.request_whatsapp_otp(text,text)'::regprocedure)) > 0,
     '443: request_whatsapp_otp must use the dedicated number';

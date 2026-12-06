@@ -776,3 +776,5 @@ COMMENT ON COLUMN public.products.min_money_amount IS
   '704: minimum money-amount purchase for this product (EGP); NULL = study default 10 EGP. Enforced server-side in 705.';
 COMMENT ON COLUMN public.products.stock_grams IS
   '704: stock in grams for weight/money lines; NULL = unlimited (same rule as stock_quantity).';
+
+-- test: close-on-absence round 4 (DO NOT MERGE) — touches supabase/migrations only to test whether pgTAP skips or runs.

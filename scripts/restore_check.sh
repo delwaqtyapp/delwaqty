@@ -39,6 +39,7 @@ PGBIN() { if [ -n "$PG_BIN" ]; then echo "$PG_BIN/$1"; else command -v "$1" || e
 PSQL=$(PGBIN psql); PGRESTORE=$(PGBIN pg_restore)
 
 DUMP=""; SHA=""; PGURL=""; COMPARE=""; EXPECT=""; RUNBOOK=""; KEEP=0
+REQUIRE_CMP=0; DIAG=""
 DBNAME=""; ROLES="anon authenticated service_role authenticator supabase_admin dashboard_user"
 MONEY="orders driver_earnings direct_handoffs delivery_handoff_challenges delivery_incidents \
 wallets wallet_transactions merchant_commission_ledger merchant_commission_topups \
@@ -59,6 +60,8 @@ while [ $# -gt 0 ]; do
     --money-tables) MONEY="$2"; shift 2;;
     --auth-stub) AUTH_STUB="$2"; shift 2;;
     --auth-stub-rows) AUTH_STUB_ROWS="$2"; shift 2;;
+    --require-comparison) REQUIRE_CMP=1; shift;;
+    --diag-dir) DIAG="$2"; shift 2;;
     --keep) KEEP=1; shift;;
     -h|--help) sed -n '2,40p' "$0"; exit 0;;
     *) die "unknown argument: $1";;
@@ -74,7 +77,22 @@ STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/restorecheck.XXXXXX")
 chmod 700 "$WORK"
 PLAIN="$WORK/restored.dump"
-trap 'rm -rf "$WORK"' EXIT
+DIAG="${DIAG:-${TMPDIR:-/tmp}/restorecheck-diag-$STAMP}"
+# The logs are the only record of why a restore failed, and they sit next to the
+# plaintext dump. Copy the text out before the directory goes; never the dump.
+cleanup() {
+  rc=$?
+  if [ "$rc" != 0 ] || [ "$KEEP" = 1 ]; then
+    mkdir -p "$DIAG" 2>/dev/null && chmod 700 "$DIAG" 2>/dev/null
+    for f in "$WORK"/*.log "$WORK"/*.txt; do
+      [ -f "$f" ] && cp -f "$f" "$DIAG"/ 2>/dev/null
+    done
+    echo "restore_check: diagnostics kept in $DIAG" >&2
+  fi
+  rm -rf "$WORK"
+  exit $rc
+}
+trap cleanup EXIT
 
 # ---- 1. integrity of the artifact -------------------------------------------
 SUMSTATE="not checked"
@@ -108,13 +126,20 @@ $PGRESTORE --list "$PLAIN" > "$WORK/toc.txt" 2>"$WORK/toc.err" \
 TOC_ENTRIES=$(grep -c ';' "$WORK/toc.txt")
 
 # ---- 3. throwaway database ---------------------------------------------------
-DBNAME="${DBNAME:-restorecheck_$STAMP}"
+if [ -n "${DBNAME:-}" ]; then DBNAME_SET=1; else DBNAME="restorecheck_$STAMP"; fi
 admin() { $PSQL "$PGURL" -Atq -v ON_ERROR_STOP=1 -c "$1"; }
+if [ -n "${DBNAME_SET:-}" ] && [ "$(admin "SELECT count(*) FROM pg_database WHERE datname='$DBNAME'")" != "0" ]; then
+  die "database $DBNAME already exists on the target cluster and was named by the caller; refusing to drop a database this run did not create"
+fi
 admin "DROP DATABASE IF EXISTS \"$DBNAME\"" >/dev/null 2>&1
 admin "CREATE DATABASE \"$DBNAME\"" >/dev/null || die "could not create $DBNAME on the target cluster"
 
-base=${PGURL%/*}
-TARGET="$base/$DBNAME"
+# ?sslmode=require and friends are part of how the target is reached; dropping
+# them silently turns a TLS connection into a plaintext one.
+URL_QS=""
+case "$PGURL" in *\?*) URL_QS="?${PGURL#*\?}";; esac
+base="${PGURL%%\?*}"; base="${base%/*}"
+TARGET="$base/$DBNAME$URL_QS"
 q() { $PSQL "$TARGET" -Atq -c "$1" 2>/dev/null; }
 
 # Roles the dump's ACLs name. Missing roles make pg_restore fail on privileges
@@ -156,6 +181,13 @@ restore_fail() { # $1 = what failed, $2 = log file
   exit 1
 }
 
+# The nightly dump carries --schema=auth. Preloading the stub on top of an
+# archive that already creates the auth schema makes the pre-data phase fail on
+# its own scaffolding, and the failure looks like a broken dump.
+if [ -n "$AUTH_STUB" ] && $PGRESTORE --list "$PLAIN" 2>/dev/null | grep -qE ' SCHEMA - auth( |$)'; then
+  echo "restore_check: the archive carries the auth schema; not preloading the stub" >&2
+  AUTH_STUB=""; AUTH_STUB_ROWS=""
+fi
 if [ -n "$AUTH_STUB" ]; then
   [ -f "$AUTH_STUB" ] || die "no such auth stub: $AUTH_STUB"
   [ -f "$AUTH_STUB_ROWS" ] || die "no such auth stub rows file: $AUTH_STUB_ROWS"
@@ -188,7 +220,10 @@ measure() { # $1 = psql base url for that database
       (SELECT count(*) FROM supabase_migrations.schema_migrations),
       (SELECT coalesce(max(version),'-') FROM supabase_migrations.schema_migrations WHERE version ~ '^[0-9]+\$'),
       (SELECT coalesce(md5(string_agg(h, '' ORDER BY h)), '-') FROM (
-         SELECT p.oid::text || ':' || md5(p.prosrc) AS h
+         -- Identity by schema, name and argument types. An oid is assigned at
+         -- restore time, so an oid in the fingerprint makes a perfect restore
+         -- look like a changed database.
+         SELECT n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || '):' || md5(p.prosrc) AS h
            FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
           WHERE n.nspname='public') s),
       (SELECT count(*) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid
@@ -197,10 +232,10 @@ measure() { # $1 = psql base url for that database
       (SELECT count(*) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid
          JOIN pg_namespace n ON n.oid=c.relnamespace
         WHERE k.contype='f' AND n.nspname='public')
-  " 2>/dev/null
+  "
 }
 
-r_line=$(measure "$TARGET")
+r_line=$(measure "$TARGET") || die "the measurement query failed on the restored database, so nothing below would have been asserted"
 [ -n "$r_line" ] || die "could not measure the restored database (did supabase_migrations restore?)"
 IFS='|' read -r r_funcs r_rels r_reg r_regmax r_fbody r_fkunval r_fktotal <<< "$r_line"
 
@@ -208,7 +243,7 @@ money_counts() { # $1 = url; prints "table=count" per line
   local U="$1"
   for t in $MONEY; do
     local c
-    c=$($PSQL "$U" -Atq -c "SELECT count(*) FROM public.\"$t\"" 2>/dev/null)
+    if ! c=$($PSQL "$U" -Atq -c "SELECT count(*) FROM public.\"$t\""); then c=ERROR; fi
     [ -n "$c" ] && echo "$t=$c"
   done
 }
@@ -225,7 +260,7 @@ all_counts() { # $1 = url; prints "table=count" per line
            (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text::int
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
      WHERE c.relkind='r' AND n.nspname IN ('public','supabase_migrations')
-     ORDER BY 1" 2>/dev/null
+     ORDER BY 1"
 }
 
 # Sequences: a restore whose sequences sit behind their data is a database that fails on
@@ -243,14 +278,14 @@ seq_state() { # $1 = url; prints "seq=last_value|owner_max" per line
        AND dep.deptype IN ('a','i')
       JOIN pg_class d ON d.oid=dep.refobjid
       JOIN pg_attribute a ON a.attrelid=d.oid AND a.attnum=dep.refobjsubid
-     WHERE s.schemaname='public'" 2>/dev/null
+     WHERE s.schemaname='public'"
 }
 
 # ---- 6. compare --------------------------------------------------------------
 VERDICT="PASS"; NOTES=""
 
 if [ -n "$COMPARE" ]; then
-  s_line=$(measure "$COMPARE")
+  s_line=$(measure "$COMPARE") || die "the measurement query failed on the comparison source, so a mismatch would have read as a stale dump"
   [ -n "$s_line" ] || die "could not read the comparison source; is --compare-url a read-only URL that can read supabase_migrations?"
   IFS='|' read -r s_funcs s_rels s_reg s_regmax s_fbody s_fkunval s_fktotal <<< "$s_line"
   money_counts "$COMPARE" > "$WORK/money_source.txt"
@@ -270,6 +305,11 @@ if [ -n "$COMPARE" ]; then
   registry max: restored $r_regmax, source $s_regmax"; }
 
   while IFS='=' read -r t rc; do
+    if [ "$rc" = "ERROR" ]; then
+      VERDICT="FAIL"; NOTES="$NOTES
+  $t: could not be counted in the restore (the query failed)"
+      continue
+    fi
     sc=$(awk -F= -v k="$t" '$1==k{print $2}' "$WORK/money_source.txt")
     [ -n "$sc" ] || { VERDICT="FAIL"; NOTES="$NOTES
   $t: present in the restore, absent from the source"; continue; }
@@ -292,8 +332,10 @@ if [ -n "$COMPARE" ]; then
   fi
 
   # Every base table, exact counts, both sides, generated from each catalog.
-  all_counts "$TARGET"  > "$WORK/all_restored.txt"
-  all_counts "$COMPARE" > "$WORK/all_source.txt"
+  all_counts "$TARGET"  > "$WORK/all_restored.txt" \
+    || die "the table-count query failed on the restored database; an empty file here would read as a clean comparison"
+  all_counts "$COMPARE" > "$WORK/all_source.txt" \
+    || die "the table-count query failed on the comparison source"
   awk -F= 'NR==FNR{s[$1]=$2;next}{r[$1]=$2}
     END{
       for(t in s){ if(!(t in r)) print "FAIL missing_in_restore " t " source=" s[t];
@@ -311,7 +353,8 @@ $(head -10 "$WORK/table_diffs.txt" | sed 's/^/    /')"
 
   # Sequences: a restore whose sequences sit behind their data fails on the first insert
   # after cutover, and nothing else here would notice.
-  seq_state "$TARGET" > "$WORK/seq_restored.txt"
+  seq_state "$TARGET" > "$WORK/seq_restored.txt" \
+    || die "the sequence query failed on the restored database"
   if [ -s "$WORK/seq_restored.txt" ]; then
     seq_bad=$(awk -F'[=|]' '$2+0 < $3+0 {print $1 " last_value=" $2 " max=" $3}' "$WORK/seq_restored.txt")
     if [ -n "$seq_bad" ]; then
@@ -323,6 +366,10 @@ $(echo "$seq_bad" | head -10 | sed 's/^/    /')"
   fi
 elif [ -n "$EXPECT" ]; then
   [ -f "$EXPECT" ] || die "expectation file not found: $EXPECT"
+  # A malformed file made every lookup below return empty, and an empty lookup
+  # reads as "no expectation", which is a pass.
+  python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$EXPECT" 2>/dev/null \
+    || die "the expectation file is not valid JSON, so nothing in it would have been asserted: $EXPECT"
   j() { python3 -c "import json,sys;print(json.load(open('$EXPECT')).get('$1',''))" 2>/dev/null; }
   for pair in "functions:$r_funcs" "relations:$r_rels" "registry_rows:$r_reg"; do
     k=${pair%%:*}; v=${pair#*:}; e=$(j "$k")
@@ -337,6 +384,7 @@ elif [ -n "$EXPECT" ]; then
     NOTES="$NOTES
   registry max: restored $r_regmax, expected $e"; }
 else
+  [ "$REQUIRE_CMP" = 1 ] && die "--require-comparison was given but neither --compare-url nor --expect was, so the run would have asserted nothing and still exited 0"
   VERDICT="MEASURED"
   NOTES="$NOTES
   no --compare-url or --expect given, so nothing was asserted; these are the numbers to record"

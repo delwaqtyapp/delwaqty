@@ -60,6 +60,20 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void The_Close_Message_Does_Not_Tell_The_Owner_The_Close_Failed()
+        {
+            // SHIFT_NOT_OPEN is what a close the server already applied looks like once its
+            // reply is lost. The old text told the owner the shift had not changed on the
+            // server, which would have him write off a close that went through.
+            var text = PushRejection.Arabic("rpc:daily_close", PushRejection.ShiftNotOpen);
+            Assert.True(PushRejection.IsUnconfirmed("rpc:daily_close", PushRejection.ShiftNotOpen));
+            Assert.Contains("سجل الورديات", text);
+            Assert.DoesNotContain("لم تتغير على الخادم", text);
+            // A sale void is still a plain refusal: nothing ambiguous about it.
+            Assert.False(PushRejection.IsUnconfirmed("sale_void", PushRejection.SaleHasReturns));
+        }
+
+        [Fact]
         public void The_Void_Payload_Yields_The_Sale_It_Targets()
         {
             var op = OutboxPayloads.SaleVoid("sale-op-9", "سبب");

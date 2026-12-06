@@ -47,7 +47,7 @@ DECLARE
   v_earn_w numeric; v_earn_p numeric;
   v_comm_w numeric; v_comm_p numeric;
   v_cost_w numeric; v_cost_p numeric;
-  v_expected numeric;
+  v_expected numeric; v_total numeric;
 BEGIN
   SELECT * INTO t FROM t979;
   SELECT id INTO v_driver FROM public.drivers WHERE user_id = t.driver_user_id;
@@ -186,5 +186,32 @@ BEGIN
   PERFORM public._record_order_settlement(v_waived_oid);
   SELECT count(*) INTO v_n FROM public.platform_promotion_costs WHERE order_id = v_waived_oid;
   ASSERT v_n = 1, '979: settling twice must not book the cost twice, got ' || v_n;
+
+  -- ── delivery_price_accept on a waived order: stored row, audit row and response agree ──
+  -- The order is put back to a pending state with a proposed price of 30 (the shop's
+  -- fee is 20, so there is no surcharge and the agreed fee is 30). The assigned captain
+  -- is orders.driver_id, which delivery_price_accept falls back to when no ride exists.
+  UPDATE public.orders
+     SET status = 'pending', delivery_price_status = 'proposed', delivery_price_proposed = 30
+   WHERE id = v_waived_oid;
+  PERFORM set_config('request.jwt.claim.sub', t.driver_user_id::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', t.driver_user_id, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  SELECT public.delivery_price_accept(v_waived_oid) INTO v_res;
+  RESET ROLE;
+  ASSERT (v_res->>'ok')::boolean, '979 accept: the agreement must succeed: ' || v_res::text;
+  SELECT delivery_fee, delivery_fee_waived, total_amount INTO v_fee, v_waived_amt, v_total
+    FROM public.orders WHERE id = v_waived_oid;
+  ASSERT v_fee = 0 AND v_waived_amt = 30 AND v_total = 100,
+    '979 accept: stored row must be fee 0, waived 30, total 100, got '
+    || v_fee || ', ' || v_waived_amt || ', ' || v_total;
+  ASSERT (v_res->>'delivery_fee')::numeric = v_fee AND (v_res->>'total_amount')::numeric = v_total,
+    '979 accept: the response must say what the row stores, got ' || v_res::text;
+  ASSERT EXISTS (SELECT 1 FROM public.activity_logs
+                  WHERE action = 'DELIVERY_PRICE_AGREED' AND resource_id = v_waived_oid::text
+                    AND (details->>'delivery_fee')::numeric = v_fee
+                    AND (details->>'total_amount')::numeric = v_total),
+    '979 accept: the audit row must say what the row stores';
 END $$;
 ROLLBACK;

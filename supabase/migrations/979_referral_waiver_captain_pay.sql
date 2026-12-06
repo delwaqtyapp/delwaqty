@@ -76,6 +76,8 @@ DECLARE
   v_cashbr text := E'  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN\n';
   v_wd    text := E'                           THEN de.amount ELSE 0 END), 0)\n';
   v_ap    text := E'         delivery_fee = v_fee,\n         total_amount = v_total,\n';
+  v_ap_au text := E'                                                ''delivery_fee'', v_fee,\n                                                ''total_amount'', v_total));\n';
+  v_ap_rt text := E'                            ''delivery_fee'', v_fee, ''total_amount'', v_total);\n';
   v_n int;
   v_a record;
 BEGIN
@@ -93,7 +95,9 @@ BEGIN
       ('settlement commission',   v_st_def, v_comm),
       ('settlement cash branch',  v_st_def, v_cashbr),
       ('withdrawable exclusion',  v_wd_def, v_wd),
-      ('accept price',            v_ap_def, v_ap)
+      ('accept price',            v_ap_def, v_ap),
+      ('accept audit',            v_ap_def, v_ap_au),
+      ('accept response',         v_ap_def, v_ap_rt)
     ) AS t(label, def, anchor)
   LOOP
     v_n := (length(v_a.def) - length(replace(v_a.def, v_a.anchor, ''))) / length(v_a.anchor);
@@ -207,6 +211,7 @@ DECLARE
   v_gross_new text := E'  -- 979: a waived delivery is settled as if the fee had been collected, so the\n  -- captain''s earning and the commission on it match a normal order of the same fee.\n  v_gross := COALESCE(o.delivery_fee, 0) + COALESCE(o.delivery_fee_waived, 0);\n';
   v_comm text := E'  INSERT INTO public.platform_commissions\n    (member_id, reference_type, reference_id, gross_amount, commission_rate,\n     commission_amount, net_amount, currency, status)\n  VALUES (v_driver_uid, ''order_driver'', p_order_id, v_gross, v_rate, v_commission,\n          v_gross - v_commission, v_currency, ''computed'')\n  ON CONFLICT (reference_type, reference_id) DO NOTHING;\n';
   v_comm_new text := E'  INSERT INTO public.platform_commissions\n    (member_id, reference_type, reference_id, gross_amount, commission_rate,\n     commission_amount, net_amount, currency, status)\n  VALUES (v_driver_uid, ''order_driver'', p_order_id, v_gross, v_rate, v_commission,\n          v_gross - v_commission, v_currency, ''computed'')\n  ON CONFLICT (reference_type, reference_id) DO NOTHING;\n\n  -- 979: the platform''s cost of the promotion, in one line that can be summed. The\n  -- captain was paid as if the fee had been collected; nobody collected it, so the\n  -- whole fee is the platform''s cost and it is not revenue.\n  IF COALESCE(o.delivery_fee_waived, 0) > 0 THEN\n    INSERT INTO public.platform_promotion_costs (order_id, kind, amount, currency)\n    VALUES (p_order_id, ''referral_free_delivery'', o.delivery_fee_waived, v_currency)\n    ON CONFLICT (order_id, kind) DO NOTHING;\n  END IF;\n';
+  v_cashbr text := E'  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN\n';
   v_cashbr_new text := E'  -- 979: a waived delivery is not a collected-cash delivery. The captain took no\n  -- fee from the customer, so the commission cannot be deferred to a remittance\n  -- scan whose debit is computed from delivery_fee, which is 0 on this order. It\n  -- is taken in the earnings row instead, exactly as the non-cash branch does,\n  -- and the captain''s net is identical to a normal order of the same fee.\n  IF v_is_cash AND COALESCE(o.delivery_fee_waived, 0) = 0\n     AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN\n';
   v_new text;
 BEGIN
@@ -275,6 +280,10 @@ DECLARE
   v_def text := pg_get_functiondef(v_oid);
   v_a text := E'         delivery_fee = v_fee,\n         total_amount = v_total,\n';
   v_r text := E'         -- 979: on a referral-waived delivery the customer was promised no\n         -- delivery charge, so the agreed price does not go back onto the bill.\n         -- It replaces the waived amount instead, and the total is recomputed\n         -- without it.\n         delivery_fee = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0 THEN 0 ELSE v_fee END,\n         delivery_fee_waived = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                                    THEN v_fee ELSE COALESCE(o.delivery_fee_waived, 0) END,\n         total_amount = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                             THEN round(o.subtotal - COALESCE(o.discount, 0), 2)\n                             ELSE v_total END,\n';
+  v_au text := E'                                                ''delivery_fee'', v_fee,\n                                                ''total_amount'', v_total));\n';
+  v_au_new text := E'                                                -- 979: what the order row now stores, not the unwaived figures\n                                                ''delivery_fee'', CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0 THEN 0 ELSE v_fee END,\n                                                ''total_amount'', CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                                                                     THEN round(o.subtotal - COALESCE(o.discount, 0), 2)\n                                                                     ELSE v_total END));\n';
+  v_rt text := E'                            ''delivery_fee'', v_fee, ''total_amount'', v_total);\n';
+  v_rt_new text := E'                            ''delivery_fee'', CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0 THEN 0 ELSE v_fee END,\n                            ''total_amount'', CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                                                 THEN round(o.subtotal - COALESCE(o.discount, 0), 2)\n                                                 ELSE v_total END);\n';
   v_new text;
 BEGIN
   IF position('979' in v_def) > 0 THEN
@@ -282,6 +291,8 @@ BEGIN
     RETURN;
   END IF;
   v_new := replace(v_def, v_a, v_r);
+  v_new := replace(v_new, v_au, v_au_new);
+  v_new := replace(v_new, v_rt, v_rt_new);
   IF v_new = v_def THEN
     RAISE EXCEPTION '979: delivery_price_accept patch changed nothing';
   END IF;

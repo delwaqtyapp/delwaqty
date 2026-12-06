@@ -9,10 +9,6 @@ void main() {
         isTrue,
       );
       expect(
-        NotificationChannels.isAllowed('/wallet', context: AppContext.customer),
-        isTrue,
-      );
-      expect(
         NotificationChannels.isAllowed(
           '/notifications',
           context: AppContext.customer,
@@ -24,6 +20,20 @@ void main() {
           '/campaign/c0f2e6a1-9f8d-4c2b-9a1e-1f2a3b4c5d6e',
           context: AppContext.customer,
         ),
+        isTrue,
+      );
+    });
+
+    test('the wallet channel is provider only (911)', () {
+      // The customer app has no /wallet route any more, so a customer deep
+      // link there must be dropped instead of pushing an unmatched route.
+      // The provider context keeps it for the merchant wallet.
+      expect(
+        NotificationChannels.isAllowed('/wallet', context: AppContext.customer),
+        isFalse,
+      );
+      expect(
+        NotificationChannels.isAllowed('/wallet', context: AppContext.provider),
         isTrue,
       );
     });

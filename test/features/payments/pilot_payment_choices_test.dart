@@ -354,13 +354,17 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  test('wallet top-up does not advertise card or wallet payment', () {
+  test('wallet top-up offers only the methods that move real money', () {
     final source = File(
       'lib/features/customer/wallet/presentation/pages/wallet_topup_page.dart',
     ).readAsStringSync();
+    // 911: a cash top-up is a credit with no money behind it, and the server
+    // now refuses it on both RPCs. The tile is gone, so nothing in the page
+    // may select cash again - this assertion is what keeps it gone.
+    expect(source, isNot(contains("_selectedMethod = 'cash'")));
     expect(source, isNot(contains("_selectedMethod = 'card'")));
     expect(source, isNot(contains("_selectedMethod = 'wallet'")));
-    for (final method in ['cash', 'instapay', 'vodafone_cash']) {
+    for (final method in ['instapay', 'vodafone_cash']) {
       expect(source, contains("_selectedMethod = '$method'"));
     }
   });

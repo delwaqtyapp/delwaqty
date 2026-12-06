@@ -50,16 +50,23 @@ void main() {
     expect(find.textContaining('have not been added yet'), findsOneWidget);
   });
 
-  testWidgets('cash hides receiver, reference and proof', (t) async {
+  testWidgets('cash is not offered, and a real method asks for proof', (
+    t,
+  ) async {
     t.view.physicalSize = const Size(800, 2000);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
     await t.pumpWidget(_app([_insta]));
     await t.pumpAndSettle();
-    await t.tap(find.text('Cash on Delivery'));
-    await t.pumpAndSettle();
-    expect(find.text('delwaqty@instapay'), findsNothing);
-    expect(find.byType(TextField), findsOneWidget);
+    // 911: a cash top-up credits a wallet with no money behind it and the
+    // server refuses it on both RPCs, so the method is gone from the page.
+    expect(find.text('Cash on Delivery'), findsNothing);
+    expect(find.text('InstaPay'), findsOneWidget);
+    expect(find.text('Vodafone Cash'), findsOneWidget);
+    // A real method still asks for the receiver, the reference and the proof:
+    // that is what makes the credit provable.
+    expect(find.text('delwaqty@instapay'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(2));
   });
 }

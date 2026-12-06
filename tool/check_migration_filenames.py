@@ -34,8 +34,13 @@ in the workflows; bumping it means re-reading the upstream pattern and updating
 this constant, and the self-test's first case fails the moment the string
 changes.
 
-The guard fails on four things, because they have four different fixes:
+The guard fails on five things, because they have five different fixes:
 
+  * a .sql file whose name contains a control character or a Unicode line or
+    paragraph separator. Rejected as a class, not as a list of characters: every
+    C0 control, DEL, every C1 control, U+2028 and U+2029. The line terminators
+    are exactly where the CLI's `.` stops, so a file named with one is skipped
+    silently; the rest can forge a line in this log.
   * a .sql file whose name does not match the CLI pattern. The fix is not a
     rename (a rename reorders the chain); it is to carry the contents in a
     numbered migration and retire the file.
@@ -61,6 +66,7 @@ import argparse
 import re
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 # Verbatim from supabase/cli (MIGRATE_FILE_PATTERN), CLI 3.2.0 as pinned in
@@ -106,18 +112,37 @@ MIN_EXPECTED_SQL_FILES = 300
 # mirror goes quiet: one workflow upgrades, the pattern here does not, and the
 # first sign is a skipped migration.
 PINNED_IN = (".github/workflows/ci.yml", ".github/workflows/harness-suites.yml")
-SETUP_CLI_MARKER = "supabase/setup-cli@v1"
+
+# The action, not the tag. A pin that moves to @v2, to a commit SHA, or to a
+# different spelling of the same action is still the same pin, and a guard that
+# reds on it teaches the next person to switch the guard off. What is read is the
+# version value inside that step's block, wherever the block puts it.
+SETUP_CLI_ACTION = "supabase/setup-cli@"
 
 
 def pinned_version(text):
-    """Return the version installed after the setup-cli marker, or None."""
+    """Return the version value inside the setup-cli step's block, or None.
+
+    The block is found by indentation, not by a fixed number of lines after the
+    action line, so reordering the step (with: before the other keys, a comment
+    inside it, a quoted value) does not change the answer. Only the value does.
+    """
     lines = text.splitlines()
     for i, line in enumerate(lines):
-        if SETUP_CLI_MARKER in line:
-            for follow in lines[i + 1:i + 6]:
-                stripped = follow.strip()
-                if stripped.startswith("version:"):
-                    return stripped.split(":", 1)[1].strip().strip('"\'')
+        stripped = line.strip()
+        if stripped.startswith("#") or SETUP_CLI_ACTION not in stripped:
+            continue
+        base = len(line) - len(line.lstrip())
+        for follow in lines[i + 1:]:
+            inner = follow.strip()
+            if not inner or inner.startswith("#"):
+                continue
+            indent = len(follow) - len(follow.lstrip())
+            # a new list item at or above the action's indent ends this step
+            if indent <= base and inner.startswith("-"):
+                break
+            if inner.startswith("version:"):
+                return inner.split(":", 1)[1].strip().strip("\"'")
     return None
 
 
@@ -131,7 +156,11 @@ def pin_problems(root, paths=PINNED_IN, mirrored=CLI_VERSION_MIRRORED):
             continue
         version = pinned_version(path.read_text())
         if version is None:
-            problems.append(("pin", f"{rel} installs the Supabase CLI but names no version, so the mirror cannot be checked"))
+            problems.append(
+                ("pin", f"{rel} has no supabase/setup-cli step naming a version, so the CLI version this "
+                        f"pattern mirrors cannot be checked. If the CLI is now installed another way, say so "
+                        f"here and update PINNED_IN in the same change")
+            )
             continue
         found[rel] = version
     distinct = sorted(set(found.values()))
@@ -154,25 +183,47 @@ def display(name):
     return "".join(c if 32 <= ord(c) < 127 else f"\\x{ord(c):02x}" for c in name)
 
 
+def forbidden_char(name):
+    """Return (char, label) for the first character no filename may contain, else None.
+
+    One predicate over the class, not a list of characters: every C0 control
+    (including CR), DEL, every C1 control, and the two Unicode separators. A list
+    of characters grows by one finding per round and each round finds a new
+    separator; the class does not.
+    """
+    for c in name:
+        category = unicodedata.category(c)
+        if category == "Cc":
+            cp = ord(c)
+            label = "a C0 control character" if cp < 0x20 else ("DEL" if cp == 0x7F else "a C1 control character")
+            return c, label
+        if category in ("Zl", "Zp"):
+            return c, ("the line separator" if category == "Zl" else "the paragraph separator")
+    return None
+
+
 def matches_cli(name):
     """True when the CLI would apply this filename."""
     return PATTERN.fullmatch(name) is not None
 
 
 def scan(directory):
-    """Return (conforming, nonconforming, ignored) for *.sql under directory."""
-    conforming, nonconforming, ignored = [], [], []
+    """Return (conforming, nonconforming, illegitimate, ignored) for *.sql under directory."""
+    conforming, nonconforming, illegitimate, ignored = [], [], [], []
     for path in sorted(Path(directory).iterdir()):
         if not path.is_file():
             continue
         if not path.name.endswith(".sql"):
             ignored.append(path.name)
             continue
+        if forbidden_char(path.name) is not None:
+            illegitimate.append(path.name)
+            continue
         if matches_cli(path.name):
             conforming.append(path.name)
         else:
             nonconforming.append(path.name)
-    return conforming, nonconforming, ignored
+    return conforming, nonconforming, illegitimate, ignored
 
 
 def floor_problem(total, floor):
@@ -197,11 +248,11 @@ def check(directory, exceptions=None, ceiling=None, granted=None, floor=None, ro
     if not directory.is_dir():
         return [("unreadable", f"{directory} is not a directory")], []
 
-    conforming, nonconforming, ignored = scan(directory)
+    conforming, nonconforming, illegitimate, ignored = scan(directory)
     excused_by_name = {e["file"]: e for e in exceptions}
     problems, lines = [], []
 
-    total = len(conforming) + len(nonconforming)
+    total = len(conforming) + len(nonconforming) + len(illegitimate)
     lines.append(f"migration filenames: read {total} .sql files under {directory}")
     for name in ignored:
         lines.append(f"  ignored (not .sql): {display(name)}")
@@ -219,6 +270,20 @@ def check(directory, exceptions=None, ceiling=None, granted=None, floor=None, ro
                 f'"Skipping migration {display(name)}... (file name must match pattern "<timestamp>_name.sql")" '
                 f"and the job still concludes success. Carry its contents in a numbered migration; "
                 f"do not rename it, a rename reorders the chain.",
+            )
+        )
+
+    for name in illegitimate:
+        char, label = forbidden_char(name)
+        problems.append(
+            (
+                "illegitimate-name",
+                f"{display(name)}: contains {label} U+{ord(char):04X}, and no migration filename "
+                f"legitimately does. A line terminator (CR, U+2028, U+2029) is where the CLI's `.` "
+                f"stops, so `supabase db start` skips the file and the job stays green; any other "
+                f"control character lets a filename forge a line in this log. Name it with printable "
+                f"characters only, and carry its contents in a numbered migration if the name cannot "
+                f"change without reordering the chain.",
             )
         )
 
@@ -268,9 +333,11 @@ def check(directory, exceptions=None, ceiling=None, granted=None, floor=None, ro
         problems.append(floor_hit)
 
     unexcused = sum(1 for name in nonconforming if name not in excused_by_name)
+    # The parts add up to the total read above, illegitimate files included, so
+    # nobody has to wonder where the missing file went.
     lines.append(
         f"{len(conforming)} conform, {len(exceptions)} excused of a ceiling of {ceiling}, "
-        f"{unexcused} unexcused"
+        f"{len(illegitimate)} illegitimate, {unexcused} unexcused"
     )
     return problems, lines
 
@@ -286,6 +353,7 @@ def report(problems, lines):
         return 0
     print("")
     groups = [
+        ("illegitimate-name", "FAIL: {n} .sql file(s) whose name is not a legitimate filename:"),
         ("nonconforming", "FAIL: {n} .sql file(s) the CLI will skip and CI would call green:"),
         ("stale-exception", "FAIL: {n} exception(s) that name a file no longer in the tree:"),
         ("ceiling-mismatch", "FAIL: the exception ceiling does not match the list:"),
@@ -323,7 +391,28 @@ def self_test():
         ("749_fix.sql\n", False),                 # trailing newline: fullmatch, not $
         ("749_fix.sql", True),
     ]
+    # One case per family, not one per character: a list of characters is what
+    # made this finding come back in a new costume every round.
+    forbidden_cases = [
+        ("749_fix\x07name.sql", "a C0 control character"),   # C0, the BEL that started this
+        ("749_fix\rname.sql", "a C0 control character"),     # CR: where the CLI's '.' stops
+        ("749_fix\x7fname.sql", "DEL"),
+        ("749_fix\x85name.sql", "a C1 control character"),
+        ("749_fix\u2028name.sql", "the line separator"),
+        ("749_fix\u2029name.sql", "the paragraph separator"),
+        ("749_caf\u00e9_fix.sql", None),                     # printable non-ASCII stays legal
+        ("749_settlement_fix.sql", None),
+    ]
     failures = 0
+    for name, want in forbidden_cases:
+        hit = forbidden_char(name)
+        got = None if hit is None else hit[1]
+        if got != want:
+            failures += 1
+            print(f"  SELF-TEST FAIL forbidden {display(name)}: {got}, want {want}")
+    if failures == 0:
+        print(f"  self-test ok: the forbidden character class, {len(forbidden_cases)} cases")
+
     for name, want in pattern_cases:
         got = matches_cli(name)
         if got != want:
@@ -350,6 +439,11 @@ def self_test():
         ("exception swapped, count unchanged", ["749_settlement_fix.sql", exc_b["file"]], [exc_b], 1, exc_a["file"], None, ["exception-set"]),
         ("empty tree under a floor", [], [], 0, "", 300, ["floor"]),
         ("one file under a floor", ["749_settlement_fix.sql"], [], 0, "", 300, ["floor"]),
+        # the class, through the whole check: a CR name the CLI would skip, and a
+        # BEL name the CLI would apply but no filename should carry
+        ("a name with CR", ["749_settlement_fix.sql", "749_fix\rname.sql"], [], 0, "", None, ["illegitimate-name"]),
+        ("a name with a BEL", ["749_fix\x07name.sql"], [], 0, "", None, ["illegitimate-name"]),
+        ("a printable non-ASCII name", ["749_caf\u00e9_fix.sql"], [], 0, "", None, []),
     ]
     for name, files, exceptions, ceiling, granted, floor, want_kinds in tree_cases:
         with tempfile.TemporaryDirectory() as tmp:
@@ -365,24 +459,37 @@ def self_test():
 
     # The pin: both workflows name the CLI version, and the pattern above mirrors
     # one of them. These cases prove the guard refuses a tree where they drift.
+    def workflow(version=None, ref="v1", extra=""):
+        body = f"      - uses: supabase/setup-cli@{ref}\n"
+        if version is not None:
+            body += f"        with:\n{extra}          version: {version}\n"
+        return body
+
     pin_cases = [
-        # name, files, expected problems, check against the repo's own path list
-        ("pins agree", {"a.yml": "3.2.0", "b.yml": "3.2.0"}, 0, False),
-        ("pins disagree", {"a.yml": "3.3.0", "b.yml": "3.2.0"}, 1, False),
-        ("mirror is stale", {"a.yml": "3.3.0", "b.yml": "3.3.0"}, 1, False),
-        ("a pin names no version", {"a.yml": None, "b.yml": "3.2.0"}, 1, False),
+        # name, {filename: workflow body}, expected problems, use the repo's own path list
+        ("pins agree", {"a.yml": workflow("3.2.0"), "b.yml": workflow("3.2.0")}, 0, False),
+        ("pins disagree", {"a.yml": workflow("3.3.0"), "b.yml": workflow("3.2.0")}, 1, False),
+        ("mirror is stale", {"a.yml": workflow("3.3.0"), "b.yml": workflow("3.3.0")}, 1, False),
+        ("a pin names no version", {"a.yml": workflow(None), "b.yml": workflow("3.2.0")}, 1, False),
+        # the ref moves, the version does not: not a finding. A red here would be a
+        # red on an edit that changed nothing this guard is about.
+        ("the pin reference moves, version unchanged",
+         {"a.yml": workflow("3.2.0", ref="v2"), "b.yml": workflow("3.2.0", ref="0123abc")}, 0, False),
+        # the value moves inside the block: still read
+        ("the version moves inside the step",
+         {"a.yml": workflow('"3.2.0"', extra="          # keep in step with harness-suites\n"),
+          "b.yml": workflow("3.2.0")}, 0, False),
+        # the step is gone entirely: cannot check, so it fails
+        ("the setup-cli step is gone", {"a.yml": "      - uses: actions/checkout@v4\n", "b.yml": workflow("3.2.0")}, 1, False),
         # the repo's own path list, with one of the two workflow files absent
-        ("one pin file missing", {"ci.yml": "3.2.0"}, 1, True),
+        ("one pin file missing", {"ci.yml": workflow("3.2.0")}, 1, True),
     ]
     for name, files, want, use_default in pin_cases:
         with tempfile.TemporaryDirectory() as tmp:
             rels = []
-            for filename, version in files.items():
+            for filename, body in files.items():
                 rel = f".github/workflows/{filename}"
                 Path(tmp, rel).parent.mkdir(parents=True, exist_ok=True)
-                body = "      - uses: supabase/setup-cli@v1\n"
-                if version is not None:
-                    body += f"        with:\n          version: {version}\n"
                 Path(tmp, rel).write_text(body)
                 rels.append(rel)
             got = len(pin_problems(tmp) if use_default else pin_problems(tmp, tuple(rels)))
@@ -392,7 +499,7 @@ def self_test():
             else:
                 print(f"  self-test ok: pin {name}")
 
-    total_cases = len(pattern_cases) + 2 + len(tree_cases) + len(pin_cases)
+    total_cases = len(pattern_cases) + len(forbidden_cases) + 2 + len(tree_cases) + len(pin_cases)
     if failures:
         print(f"SELF-TEST FAILED: {failures} of {total_cases} cases")
         return 1

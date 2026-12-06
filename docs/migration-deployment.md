@@ -10,6 +10,17 @@ Run read-only:
 
     SELECT version FROM supabase_migrations.schema_migrations ORDER BY version;
 
+
+How migrations reach an environment, and how to keep the history honest.
+All state claims below were verified read-only against the live
+management API on 2026-11-25.
+
+## Before applying anything: identify the environment
+
+Run read-only:
+
+    SELECT version FROM supabase_migrations.schema_migrations ORDER BY version;
+
 and classify:
 
 - **No `434` row** (prod: `bttnlkmwhorjamzemwda`): the standard pending
@@ -22,6 +33,98 @@ and classify:
   SUPERSEDED versions), since a 434-applied environment has diverged
   from the canonical history anyway. See "Staging" below.
 
+## The applier: `tool/apply_migration.py`
+
+Production was advanced by `apply_one.py`, a file that was never in this
+repository. What it did was reconstructed from the database on 2026-12-06;
+`tool/apply_migration.py` is that behaviour with the guarantees the
+reconstruction could not show.
+
+### What the registry actually is
+
+    supabase_migrations.schema_migrations
+      version     text NOT NULL, PRIMARY KEY
+      statements  text[]
+      name        text
+
+Read from production on 2026-12-06: 557 rows, no duplicate versions, the
+primary key on `version`, and no column recording when or by whom a row was
+written. Two conventions sit in it:
+
+- the 295 rows backfilled by 212 use `version` = the whole file stem
+  (`001_initial_schema`) and `name` = the stem without its number;
+- the 262 rows from 357 upward use the CLI's shape: `version` = the number
+  alone (`877`), `name` = the whole stem (`877_insurance_release_lock_order`).
+
+240 rows carry the applied file text in `statements`, as a single element,
+byte for byte minus the file's trailing newline: 675 is stored as 9746 bytes
+with md5 `3934eac7e0e27642d9d6d57edc316225`, which is the repository file with
+its final newline removed. The 22 rows from 676 upward carry no `statements`,
+so for those there is nothing left to compare a file against.
+
+`max(version)` is not the high-water. As text, `877` sorts above `675` and
+below `945_x`, so the high-water has to be computed from the digits.
+
+### What it guarantees
+
+- One file, one transaction, with the registry row written inside it. The
+  INSERT is the last statement before COMMIT, so a schema change and its row
+  cannot disagree: a failure anywhere rolls both back, and a commit leaves
+  both. A half-applied migration is not a state this tool can produce.
+- The high-water and the already-recorded check are repeated inside the
+  transaction, not only before it, so two operators running at once cannot
+  both apply one version.
+- After any failure the tool asks the database whether the row landed instead
+  of inferring it from an exit code, and names one of three states: nothing
+  applied, applied and recorded, or outcome unknown because the database could
+  not be asked.
+
+### Usage
+
+    # Plan only. Reads the registry, prints what would happen, writes nothing.
+    tool/apply_migration.py --target postgresql://... supabase/migrations/878_x.sql
+
+    # Apply, restating the versions on purpose.
+    tool/apply_migration.py --target postgresql://... --apply --confirm 878 \
+      supabase/migrations/878_x.sql
+
+    # Same, through the management API, on a machine with no psql.
+    SUPABASE_ACCESS_TOKEN=... tool/apply_migration.py --target project:bttnlkmwhorjamzemwda \
+      --apply --confirm 878 supabase/migrations/878_x.sql
+
+    # Do the files still match the text recorded for them? Read-only, and the
+    # check that would have caught the substituted apply of 704.
+    tool/apply_migration.py --target ... --verify supabase/migrations/*.sql
+
+    tool/apply_migration.py --self-test
+
+There is no default target, no fallback to `DATABASE_URL` or
+`SUPABASE_DB_URL`, and no write without `--apply --confirm`. A run that ends
+without `--apply` is a plan. `--print-sql` shows the exact transaction.
+
+### What it refuses
+
+- a number at or below the recorded high-water. Production is at 877 while
+  master is at 945, so this is not a formality: it means a skipped migration
+  cannot be slipped in under the current history. A repair for a skipped
+  number is a new migration at the top, the way 910 is a renumbered 752;
+- a version already in the registry;
+- a file whose text differs from what is recorded for its version (`--verify`);
+- a file that is not the one on `origin/master`, or that differs from it in the
+  working tree, because applying an unmerged or edited file is how 704 reached
+  production with two expressions substituted;
+- a file with its own top-level BEGIN, COMMIT, ROLLBACK, END or ABORT, or with
+  a psql meta-command;
+- a target that does not name both a host and a database.
+
+### Before the first real use
+
+There is no restore point: the organisation is on the Free plan, the backups
+page is empty and no dump exists, so anything applied to production today
+cannot be undone. Take a dump first (`.github/workflows/nightly-pg-dump.yml` is
+written and disabled until its secrets exist) and restore it into a scratch
+database before applying anything.
+
 ## Applying
 
 1. Apply pending files from `supabase/migrations/` in version order,
@@ -32,9 +135,9 @@ and classify:
    live functions it replaces, column-absence checks) abort BEFORE any
    mutation when the live state drifted. An abort means stop and
    reconcile, never force.
-3. After each apply, record the version in `schema_migrations` (the
-   apply tool does this) and run that migration's harness locally
-   against a fresh clone when one exists.
+3. The apply tool records the version in `schema_migrations` in the same
+   transaction as the file (see "The applier" above); run that migration's
+   harness locally against a fresh clone when one exists.
 
 ## Rolling back a migration
 

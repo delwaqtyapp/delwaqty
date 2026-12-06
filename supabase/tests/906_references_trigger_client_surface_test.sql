@@ -224,13 +224,43 @@ BEGIN
                     AND column_name = 'rel_oid')
      AND EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = '_906_revoked'
-                    AND column_name = 'column_name'),
-    '906: _906_revoked lost its privilege, rel_oid or column_name column, so the rollback cannot restore exactly';
+                    AND column_name = 'column_name')
+     AND EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = '_906_revoked'
+                    AND column_name = 'attnum'),
+    '906: _906_revoked lost its privilege, rel_oid, column_name or attnum column, so the rollback cannot restore exactly';
+
+  -- A column grant is identified by the column it was on, not by its name: a drop and
+  -- re-add under the same name leaves a column that is a different column, and a
+  -- rollback keyed on the name would grant REFERENCES on it. The rollback compares
+  -- attnum, so the number recorded here has to be the one the revoke hit.
+  SELECT string_agg(format('%s.%s', r.relname, r.column_name), ', ' ORDER BY r.relname, r.column_name)
+    INTO v_bad
+    FROM public._906_revoked r
+   WHERE r.column_name <> ''
+     AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+                      WHERE a.attrelid = r.rel_oid AND a.attname = r.column_name
+                        AND a.attnum = r.attnum AND NOT a.attisdropped);
+  ASSERT v_bad IS NULL,
+    '906: these recorded column grants do not match the column that is live at the recorded attnum: '
+    || coalesce(v_bad, '');
+
+  -- The default ACL record carries the grant option as well as the privilege: an
+  -- applier that could pass REFERENCES on to another role loses that ability if the
+  -- rollback restores the privilege without it.
+  ASSERT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = '_906_default_before'
+                    AND column_name = 'grantable'),
+    '906: _906_default_before lost its grantable column, so the rollback would restore the privilege without the option to pass it on';
 
   -- The applier is recorded, so the rollback restores that role's default ACL and
-  -- refuses to run as anybody else.
+  -- refuses to run as anybody else. Its row is also the completion marker: a run that
+  -- stopped part-way leaves the row without a completed_at, and the guard refuses the
+  -- retry on that rather than treating it as applied.
   ASSERT (SELECT count(*) FROM public._906_applier) = 1,
     '906: _906_applier does not hold exactly one row';
+  ASSERT (SELECT count(*) FROM public._906_applier WHERE completed_at IS NOT NULL) = 1,
+    '906: _906_applier holds no completion marker, so this run would look like a partial one to its own replay guard';
 
   -- The record is the difference between two calls to this function, so it is part
   -- of the record's machinery and no client role runs it.

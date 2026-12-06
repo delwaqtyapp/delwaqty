@@ -70,30 +70,41 @@
 -- record destroyed by a harmless-looking re-run. So a replay stops here.
 DO $guard$
 DECLARE
-  v_rows int;
+  v_rec int := 0;
+  v_open int := 0;
+  v_done int := 0;
 BEGIN
   IF to_regclass('public._906_revoked') IS NULL AND to_regclass('public._906_applier') IS NULL THEN
     RETURN;
   END IF;
-  -- The applier row is written by every successful apply, even one that revoked
-  -- nothing, so it is the marker for "this file has run here". The record rows are
-  -- checked too, because a record from an older version of this file has no marker.
-  -- Dynamic, because a plain reference in this block would be parsed even on the
-  -- first run, when the tables do not exist yet.
   -- Each count only over a table that is actually there: a half-dropped record is a
-  -- state an operator can leave behind, and it should get this message rather than a
-  -- raw "relation does not exist" from inside the guard.
-  v_rows := 0;
+  -- state an operator can leave behind, and it should get a message about the state
+  -- rather than a raw "relation does not exist" from inside the guard.
+  IF to_regclass('public._906_applier') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FILTER (WHERE completed_at IS NOT NULL),
+                    count(*) FILTER (WHERE completed_at IS NULL)
+               FROM public._906_applier' INTO v_done, v_open;
+  END IF;
   IF to_regclass('public._906_revoked') IS NOT NULL THEN
-    EXECUTE 'SELECT count(*) FROM public._906_revoked' INTO v_rows;
+    EXECUTE 'SELECT count(*) FROM public._906_revoked' INTO v_rec;
   END IF;
-  IF v_rows = 0 AND to_regclass('public._906_applier') IS NOT NULL THEN
-    EXECUTE 'SELECT count(*) FROM public._906_applier' INTO v_rows;
-  END IF;
-  IF v_rows > 0 THEN
+
+  -- Finished: the applier marker and the completion marker are the same row.
+  IF v_done > 0 THEN
     RAISE EXCEPTION '906: this migration has already been applied here - its record of what it '
-      'changed is present. Refusing to replay, because a replay would overwrite the record the '
-      'rollback restores from. Drop public._906_* deliberately if you mean to run it again.';
+      'changed and the completion marker it writes at the end are both present. Refusing to replay, '
+      'because a replay would overwrite the record the rollback restores from.';
+  END IF;
+
+  -- Started and did not finish. This is not "already applied", and saying so would send
+  -- an operator looking for a migration that never completed: it is a live ACL that may
+  -- or may not carry the revoke, plus a record of what the file intended to change.
+  IF v_rec > 0 OR v_open > 0 THEN
+    RAISE EXCEPTION '906: a previous attempt stopped part-way here - % applier marker row(s) without a '
+      'completion marker and % recorded grant row(s) are present, but the completion marker this file writes '
+      'at the end is not, so the change did not finish. Nothing is re-recorded, revoked or re-pinned by this '
+      'run. Reconcile the live grants, the cashier pins and public._906_* by hand; dropping public._906_* '
+      'deliberately is the way to start over.', v_open, v_rec;
   END IF;
 END
 $guard$;
@@ -115,12 +126,12 @@ $guard$;
 -- change the record does not explain.
 CREATE OR REPLACE FUNCTION public._906_live_grants(p_rel oid DEFAULT NULL)
 RETURNS TABLE (schema_name text, relname text, grantee text, privilege text,
-               column_name text, is_grantable boolean, rel_oid oid)
+               column_name text, attnum int, is_grantable boolean, rel_oid oid)
 LANGUAGE sql
 STABLE
 SET search_path TO 'pg_catalog', 'pg_temp'
 AS $live$
-  SELECT DISTINCT n.nspname, c.relname, g.rolname, p.privilege_type, ''::text, p.is_grantable, c.oid
+  SELECT DISTINCT n.nspname, c.relname, g.rolname, p.privilege_type, ''::text, 0, p.is_grantable, c.oid
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     CROSS JOIN LATERAL aclexplode(c.relacl) p
@@ -132,7 +143,7 @@ AS $live$
      AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
      AND g.rolname IN ('anon', 'authenticated')
   UNION
-  SELECT DISTINCT n.nspname, c.relname, g.rolname, p.privilege_type, a.attname, p.is_grantable, c.oid
+  SELECT DISTINCT n.nspname, c.relname, g.rolname, p.privilege_type, a.attname, a.attnum, p.is_grantable, c.oid
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
@@ -220,6 +231,9 @@ CREATE TABLE IF NOT EXISTS public._906_revoked (
   -- own rows; without them the rollback re-grants the table and silently leaves
   -- the column grant gone.
   column_name text  NOT NULL DEFAULT '',
+  -- The column's number, not just its name: a rollback that granted REFERENCES on a
+  -- column that happens to carry the recorded name now would grant the wrong thing.
+  attnum      int   NOT NULL DEFAULT 0,
   -- Whether the grant carried WITH GRANT OPTION. Part of the record because the
   -- rollback has to put back the grant that was there, not a weaker one.
   is_grantable boolean NOT NULL DEFAULT false,
@@ -234,7 +248,11 @@ CREATE TABLE IF NOT EXISTS public._906_pin_before (
 
 CREATE TABLE IF NOT EXISTS public._906_default_before (
   grantee    text PRIMARY KEY,
-  privileges text[] NOT NULL
+  privileges text[] NOT NULL,
+  -- The privileges that were granted WITH GRANT OPTION. A default ACL can hand out the
+  -- authority to delegate as well as the privilege, and a rollback that restored only
+  -- the privilege would leave the applier's defaults weaker than 906 found them.
+  grantable  text[] NOT NULL DEFAULT '{}'
 );
 
 -- What each pinned table's access surface must read like once this file's revoke
@@ -251,16 +269,25 @@ CREATE TABLE IF NOT EXISTS public._906_surface_before (
 -- and only the revoke can say that.
 
 CREATE TABLE IF NOT EXISTS public._906_applier (
-  role_name text PRIMARY KEY
+  role_name    text PRIMARY KEY,
+  -- Written by the last block of the file, which is the postcheck: a run that refused
+  -- anywhere above leaves it NULL, and that is how the guard below tells an applied
+  -- migration from one that stopped part-way. A separate marker table would be one
+  -- more thing a half-dropped record could leave behind.
+  completed_at timestamptz
 );
 
-INSERT INTO public._906_applier (role_name) VALUES (current_user);
+INSERT INTO public._906_applier (role_name) VALUES (current_user)
+ON CONFLICT (role_name) DO NOTHING;
 
 INSERT INTO public._906_pin_before (table_name, pin, pinned_at)
 SELECT table_name, pin, pinned_at FROM public.cashier_policy_pins;
 
-INSERT INTO public._906_default_before (grantee, privileges)
-SELECT g.rolname, array_agg(DISTINCT p.privilege_type ORDER BY p.privilege_type)
+INSERT INTO public._906_default_before (grantee, privileges, grantable)
+SELECT g.rolname,
+       array_agg(DISTINCT p.privilege_type ORDER BY p.privilege_type),
+       coalesce(array_agg(DISTINCT p.privilege_type ORDER BY p.privilege_type)
+                  FILTER (WHERE p.is_grantable), '{}')
   FROM pg_default_acl d
   LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
   CROSS JOIN LATERAL aclexplode(d.defaclacl) p
@@ -348,8 +375,8 @@ BEGIN
     DROP TABLE IF EXISTS pg_temp._906_a;
     CREATE TEMP TABLE _906_a AS SELECT * FROM public._906_live_grants(v_oid);
 
-    INSERT INTO public._906_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable)
-    SELECT schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable
+    INSERT INTO public._906_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name, attnum, is_grantable)
+    SELECT schema_name, relname, grantee, privilege, rel_oid, column_name, attnum, is_grantable
       FROM (SELECT * FROM pg_temp._906_b EXCEPT SELECT * FROM pg_temp._906_a) d
     ON CONFLICT (schema_name, relname, grantee, privilege, column_name) DO NOTHING;
     GET DIAGNOSTICS v_ins = ROW_COUNT;
@@ -585,5 +612,11 @@ BEGIN
   ASSERT v_moved IS NOT DISTINCT FROM v_should,
     '906: the pins that moved are not the pinned tables this migration revoked on: moved '
     || coalesce(v_moved::text, '{}') || ', revoked ' || coalesce(v_should::text, '{}');
+
+  -- The completion marker, written by this block rather than by a statement of its own:
+  -- every assertion above has to pass first, and a refusal anywhere in the file leaves
+  -- this block unrun. As a separate statement at the end it survived a refusal in a
+  -- hand-run, and the next attempt read a half-finished migration as finished.
+  UPDATE public._906_applier SET completed_at = now();
 END
 $post$;

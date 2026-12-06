@@ -64,6 +64,12 @@ BEGIN
   ASSERT v_replaced IS NULL,
     '906 rollback: these relations are no longer the ones 906 acted on, so they must not be given its '
     'grants: ' || coalesce(v_replaced, '');
+
+  -- Every block below restores something. Under ON_ERROR_STOP a failed assertion above stops the
+  -- file; a hand-run carries on to the next statement, so each block checks this flag instead of
+  -- trusting that the prechecks passed. After a refusal nothing is restored, and the records stay.
+  EXECUTE 'CREATE TEMP TABLE IF NOT EXISTS _906_rb_pre (ok boolean)';
+  INSERT INTO _906_rb_pre VALUES (true);
 END
 $pre$;
 
@@ -93,10 +99,18 @@ SELECT DISTINCT format('%I.%I', r.schema_name, r.relname) || '.' || a.attname AS
 -- ─── 1. the privileges 906 removed, one recorded privilege at a time ───────
 DO $grant$
 DECLARE
-  r       record;
-  v_count int := 0;
+  r        record;
+  v_count  int := 0;
+  v_oid    oid;
+  v_attnum int;
 BEGIN
-  FOR r IN SELECT schema_name, relname, grantee, privilege, column_name, is_grantable
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+                  WHERE relnamespace = pg_catalog.pg_my_temp_schema()
+                    AND relname = '_906_rb_pre' AND relpersistence = 't') THEN
+    RETURN;
+  END IF;
+
+  FOR r IN SELECT schema_name, relname, grantee, privilege, column_name, attnum, is_grantable
              FROM public._906_revoked ORDER BY 1, 2, 3, 4, 5
   LOOP
     IF r.column_name = '' THEN
@@ -104,7 +118,21 @@ BEGIN
                      r.privilege, r.schema_name, r.relname, r.grantee,
                      CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
     ELSE
-      -- a column-level grant the table-level revoke took with it
+      -- a column-level grant the table-level revoke took with it. The column has to be
+      -- the one 906 acted on, not a column that carries the same name now: a table can be
+      -- rebuilt with the columns in another order, or the recorded column dropped and a
+      -- new one given its name, and granting on that one would give a privilege to
+      -- something 906 never touched.
+      v_oid := to_regclass(format('%I.%I', r.schema_name, r.relname));
+      SELECT a.attnum INTO v_attnum
+        FROM pg_attribute a
+       WHERE a.attrelid = v_oid AND a.attname = r.column_name
+         AND a.attnum > 0 AND NOT a.attisdropped;
+      IF v_attnum IS DISTINCT FROM r.attnum THEN
+        RAISE EXCEPTION '906 rollback: the recorded column %.% is no longer the one 906 acted on (recorded '
+          'attnum %, live %), so the recovery records are kept and this rollback has not completed.',
+          r.relname, r.column_name, r.attnum, coalesce(v_attnum::text, '(absent)');
+      END IF;
       EXECUTE format('GRANT %s (%I) ON TABLE %I.%I TO %I%s',
                      r.privilege, r.column_name, r.schema_name, r.relname, r.grantee,
                      CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
@@ -148,14 +176,49 @@ DECLARE
   r         record;
   v_applier text;
   v_count   int := 0;
+  v_missing text;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+                  WHERE relnamespace = pg_catalog.pg_my_temp_schema()
+                    AND relname = '_906_rb_pre' AND relpersistence = 't') THEN
+    RETURN;
+  END IF;
+
   SELECT role_name INTO v_applier FROM public._906_applier;
-  FOR r IN SELECT grantee, privileges FROM public._906_default_before ORDER BY grantee LOOP
-    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT %s ON TABLES TO %I',
-                   v_applier, array_to_string(r.privileges, ', '), r.grantee);
+  FOR r IN SELECT grantee, privileges, grantable FROM public._906_default_before ORDER BY grantee LOOP
+    IF array_length(r.privileges, 1) > 0 THEN
+      EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT %s ON TABLES TO %I',
+                     v_applier, array_to_string(r.privileges, ', '), r.grantee);
+    END IF;
+    -- The grant option is part of what 906 dropped. Without this the defaults come back
+    -- one authority short, and nothing in the rest of the rollback would notice.
+    IF array_length(r.grantable, 1) > 0 THEN
+      EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT %s ON TABLES TO %I WITH GRANT OPTION',
+                     v_applier, array_to_string(r.grantable, ', '), r.grantee);
+    END IF;
     v_count := v_count + 1;
   END LOOP;
   RAISE NOTICE '906 rollback: restored % default ACL rows in public for %', v_count, v_applier;
+
+  -- Proven, not assumed: every recorded privilege is back for that grantee, and every
+  -- one that carried the grant option carries it again.
+  SELECT string_agg(d.grantee || ':' || gp, ', ' ORDER BY 1) INTO v_missing
+    FROM public._906_default_before d
+    CROSS JOIN LATERAL unnest(d.grantable) AS gp
+   WHERE NOT EXISTS (
+           SELECT 1
+             FROM pg_default_acl a
+             LEFT JOIN pg_namespace n ON n.oid = a.defaclnamespace
+             CROSS JOIN LATERAL aclexplode(a.defaclacl) p
+             JOIN pg_roles g ON g.oid = p.grantee
+            WHERE pg_get_userbyid(a.defaclrole) = v_applier
+              AND n.nspname = 'public'
+              AND g.rolname = d.grantee
+              AND p.privilege_type = gp
+              AND p.is_grantable);
+  ASSERT v_missing IS NULL,
+    '906 rollback: these default ACL grants did not come back with the grant option 906 dropped: '
+    || coalesce(v_missing, '');
 END
 $defaults$;
 
@@ -165,6 +228,12 @@ DECLARE
   v_rows int;
   v_bad  text;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+                  WHERE relnamespace = pg_catalog.pg_my_temp_schema()
+                    AND relname = '_906_rb_pre' AND relpersistence = 't') THEN
+    RETURN;
+  END IF;
+
   UPDATE public.cashier_policy_pins p
      SET pin = b.pin, pinned_at = b.pinned_at
     FROM public._906_pin_before b
@@ -194,6 +263,12 @@ DECLARE
   v_recorded text[];
   v_drift    text;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+                  WHERE relnamespace = pg_catalog.pg_my_temp_schema()
+                    AND relname = '_906_rb_pre' AND relpersistence = 't') THEN
+    RETURN;
+  END IF;
+
   -- every recorded privilege is held again
   SELECT string_agg(r.schema_name || '.' || r.relname
                     || CASE WHEN r.column_name = '' THEN '' ELSE '.' || r.column_name END
@@ -259,16 +334,37 @@ BEGIN
     FROM public.cashier_policy_pin_drift() AS d;
   ASSERT v_drift IS NULL,
     '906 rollback: a pin still drifts after the restore: ' || coalesce(v_drift, '');
+
+  -- Reached only when every assertion above held. The cleanup below removes the
+  -- records, and a hand-run without ON_ERROR_STOP carries on past a failed assertion,
+  -- so the cleanup needs a fact of its own to check rather than the absence of an error.
+  EXECUTE 'CREATE TEMP TABLE IF NOT EXISTS _906_rb_complete (done boolean)';
+  INSERT INTO _906_rb_complete VALUES (true);
 END
 $chk$;
 
 -- The reader the record is built from is 906's, not the schema's: pre-906 there was
 -- no such function, so the rollback takes it back out. Its EXECUTE is already
 -- revoked from every client role, so nothing can have started depending on it.
-DROP FUNCTION IF EXISTS public._906_live_grants(oid);
+-- The records are the only way back for a rollback that stopped short, so they go only
+-- after a restore that actually finished. Under ON_ERROR_STOP a refusal never reaches
+-- this point; a hand-run does, and dropping the records there would leave the operator
+-- with a half-restored schema and nothing recording what 906 had revoked.
+DO $cleanup$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+                  WHERE relnamespace = pg_catalog.pg_my_temp_schema()
+                    AND relname = '_906_rb_complete' AND relpersistence = 't') THEN
+    RAISE EXCEPTION '906 rollback: the restore above did not complete, so public._906_* and '
+      'public._906_live_grants() are kept: fix what it refused on and run it again. Dropping them by hand '
+      'loses the record of what 906 revoked.';
+  END IF;
 
-DROP TABLE public._906_revoked;
-DROP TABLE public._906_pin_before;
-DROP TABLE public._906_default_before;
-DROP TABLE public._906_surface_before;
-DROP TABLE public._906_applier;
+  DROP FUNCTION IF EXISTS public._906_live_grants(oid);
+  DROP TABLE public._906_revoked;
+  DROP TABLE public._906_pin_before;
+  DROP TABLE public._906_default_before;
+  DROP TABLE public._906_surface_before;
+  DROP TABLE public._906_applier;
+END
+$cleanup$;

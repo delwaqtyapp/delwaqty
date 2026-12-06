@@ -286,7 +286,8 @@ BEGIN
   -- and it must not page the owner again for a complaint he has already seen.
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push, idempotency_key)
   SELECT u.id, 'اعتراض كابتن على خصم تأمين',
-         'الكابتن اعترض على خصم ' || trim(to_char(-v_l.amount, 'FM999990.##')) || ' جنيه من تأمينه'
+         'الكابتن اعترض على خصم ' || trim(to_char(-v_l.amount,
+             'FM999999999.' || repeat('0', GREATEST(2, scale(-v_l.amount))))) || ' جنيه من تأمينه'
          || CASE WHEN v_l.order_id IS NOT NULL THEN ' على الطلب ' || left(v_l.order_id::text, 8) ELSE '' END || '.',
          'insurance_dispute',
          jsonb_build_object('dispute_id', v_id, 'ledger_id', v_l.id, 'driver_id', v_l.driver_id,
@@ -451,7 +452,8 @@ BEGIN
   SELECT d.user_id,
          CASE WHEN p_upheld THEN 'تم قبول اعتراضك على خصم التأمين' ELSE 'تم رفض اعتراضك على خصم التأمين' END,
          CASE WHEN p_upheld
-              THEN 'اترد لك ' || trim(to_char(v_d.charge_amount, 'FM999990.##')) || ' جنيه على تأمينك.'
+              THEN 'اترد لك ' || trim(to_char(v_d.charge_amount,
+                   'FM999999999.' || repeat('0', GREATEST(2, scale(v_d.charge_amount))))) || ' جنيه على تأمينك.'
               ELSE 'الخصم اتأكد. ' || left(btrim(p_note), 200) END,
          'insurance_dispute',
          jsonb_build_object('dispute_id', v_d.id, 'status', v_st, 'amount', v_d.charge_amount,
@@ -585,3 +587,27 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.admin_insurance_queue() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_insurance_queue() TO authenticated;
+
+-- ── postcheck: the captain's money is printed as money ────────────────────
+-- Both notices format a debt. The old template's hash characters are not
+-- numeric placeholders - they print literally - and the format had no decimal
+-- positions, so a debt of 12.50 reached a captain as a hash and a rounded 13.
+-- The scale now comes from the amount itself, never below the currency's two
+-- decimals.
+DO $check_amount_format$
+DECLARE
+  v_fn text;
+  v_src text;
+BEGIN
+  FOREACH v_fn IN ARRAY ARRAY[
+      'public.captain_dispute_insurance_charge(bigint,text)',
+      'public.owner_resolve_insurance_charge_dispute(bigint,boolean,text,text)'] LOOP
+    v_src := pg_get_functiondef(v_fn::regprocedure);
+    IF position('FM999990.##' IN v_src) > 0 THEN
+      RAISE EXCEPTION '920 postcheck: % still carries the old amount template, which prints a literal hash and rounds the debt away', v_fn;
+    END IF;
+    IF position('repeat(''0'', GREATEST(2, scale(' IN v_src) = 0 THEN
+      RAISE EXCEPTION '920 postcheck: % does not format the amount at the currency''s scale', v_fn;
+    END IF;
+  END LOOP;
+END $check_amount_format$;

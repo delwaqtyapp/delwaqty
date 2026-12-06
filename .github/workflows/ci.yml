@@ -383,6 +383,33 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  owner-citations:
+    name: Owner decision citations
+    runs-on: ubuntu-latest
+    # Cheap (seconds, no dependencies) and never skipped: a comment that claims
+    # an owner decision without a citation is unreadable to the next person
+    # either way, because a dropped citation and an invented instruction look
+    # identical. Reads comments only, so it cannot fail on DDL.
+    #
+    # The baseline only shrinks. OWNER_CITATIONS_BASELINE_CEILING is the one
+    # pinned number: the job fails if scripts/owner-citations-baseline.txt holds
+    # more entries than this, and fails if it holds more than the target branch
+    # holds. Counting the candidate against itself is how a baseline turns into a
+    # check that can be satisfied by editing its own expectation. Raising this
+    # number is a deliberate edit to this line with the reason beside it, in the
+    # same commit, never something a pull request does by growing the file.
+    # 144 is the count on master 2a2e1703, the base this was rebased onto.
+    env:
+      OWNER_CITATIONS_BASELINE_CEILING: "144"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The target branch is read from git, so the whole history has to be
+          # here. Without it the comparison fails closed, which is a red job on
+          # every pull request.
+          fetch-depth: 0
+      - name: Every owner-decision comment carries a citation
+        run: python3 scripts/check_owner_citations.py --ceiling "$OWNER_CITATIONS_BASELINE_CEILING" --base-ref "origin/${GITHUB_BASE_REF:-master}"
   pgtap-rls:
     # The job name is historical and kept on purpose: it is a required check on
     # master, and renaming it here would leave branch protection waiting for a

@@ -182,7 +182,18 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
-    // Top row (8 + 36), gap 8, search circle 44, gap 8, location chip 44,
+    // The chip grows with the text scale: at 2x its labelLarge line
+    // alone needs 39.2dp, plus 16dp of vertical padding = 55.2dp, so a
+    // fixed 44dp clips the address (a customer seeing half an address).
+    // The hero sizes around the grown chip.
+    final labelLine =
+        (AppTextStyles.labelLarge.fontSize ?? 14) *
+        (AppTextStyles.labelLarge.height ?? 1.0);
+    final controlHeight = math.max(
+      _controlHeight,
+      AppSpacing.d16 + MediaQuery.textScalerOf(context).scale(labelLine),
+    );
+    // Top row (8 + 36), gap 8, search circle 44, gap 8, location chip,
     // bottom gap 12. The end column (bell 36 + gap 8 + search 44) is taller
     // than the top row, so it drives the height.
     final heroH = math.max(
@@ -193,7 +204,7 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
           AppSpacing.d8 +
           _iconButtonSize +
           AppSpacing.d8 +
-          _controlHeight +
+          controlHeight +
           AppSpacing.d12,
     );
     final areaAsync = ref.watch(homeAreaProvider);
@@ -230,7 +241,7 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
                 start: _heroEdge,
                 end: _heroEdge,
                 bottom: AppSpacing.d12,
-                height: _controlHeight,
+                height: controlHeight,
                 child: _LocationChip(
                   area: area,
                   loading: areaAsync.isLoading,

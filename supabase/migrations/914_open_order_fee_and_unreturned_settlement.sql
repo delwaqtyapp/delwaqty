@@ -26,6 +26,20 @@
 --     remittance path is a change to 749, not to this file, and is not made
 --     here.
 --
+-- Two rules from the review on #835, both stated once:
+--   * No fallback, ever. Settlement resolves the order's goods obligation or it
+--     does nothing. An obligation in any state that is not open is a refusal
+--     with the state named, never a fall back to the order subtotal: a subtotal
+--     price on a non-open obligation is a second payment for an order that is
+--     already settled.
+--   * The remainder is debt, not a sale. The merchant is made whole in full at
+--     settlement, so the uncovered part is the captain's debt to the platform's
+--     guarantee pool, not to the merchant: the pool is what paid the merchant,
+--     and refilling it is what keeps it able to cover the next order. The debt
+--     is a driver_obligations row of its own kind, 'unreturned_debt', so the
+--     paths that collect and settle a sale skip it by their own filters rather
+--     than by a flag they would each have to learn.
+--
 -- The gate is the one this tree already puts on captain-side settlement money
 -- (749 §4o): FINANCIAL_SETTLEMENT_APPROVE, checked against the captain's OWN
 -- region, refused when that region cannot be resolved. Not a bare is_admin():
@@ -103,13 +117,111 @@ ALTER TABLE public.driver_commission_ledger
   ADD CONSTRAINT driver_commission_ledger_kind_check
   CHECK (kind = ANY (ARRAY['topup'::text, 'commission'::text, 'commission_reversal'::text,
                            'adjust'::text, 'trip_start_no_scan_penalty'::text,
-                           'open_order_fee'::text, 'open_order_fee_reversal'::text]));
+                           'open_order_fee'::text, 'open_order_fee_reversal'::text,
+                           'unreturned_debt_paid'::text]));
+
+-- ── the debt's own kind ────────────────────────────────────────────────────
+-- The remainder is not a sale. Keeping it as 'goods' would leave it in front of
+-- every path that selects goods rows: the QR scan, admin_settle_from_insurance
+-- and _749_settle_obligation, which posts commissions on any goods row with an
+-- order. Each of those would have to learn a flag, which means three whole-body
+-- replacements of applied functions. A kind of its own is one constraint
+-- restated here, and those three paths skip the row by the filter they already
+-- have.
+DO $mk_ob914$
+DECLARE
+  v_con text;
+BEGIN
+  SELECT conname INTO v_con
+    FROM pg_constraint
+   WHERE conrelid = 'public.driver_obligations'::regclass
+     AND contype = 'c'
+     AND pg_get_constraintdef(oid) LIKE '%''goods''%'
+     AND pg_get_constraintdef(oid) LIKE '%''reversal''%';
+  IF v_con IS NULL THEN
+    RAISE EXCEPTION '914: the obligation kind constraint is not where this file expects it. Nothing has been changed by this attempt';
+  END IF;
+  EXECUTE format('ALTER TABLE public.driver_obligations DROP CONSTRAINT %I', v_con);
+END
+$mk_ob914$;
+
+-- 749's three values, restated whole, with the debt this file adds.
+ALTER TABLE public.driver_obligations
+  ADD CONSTRAINT driver_obligations_kind_check
+  CHECK (kind = ANY (ARRAY['goods'::text, 'commission'::text, 'reversal'::text,
+                           'unreturned_debt'::text]));
+
+-- ── the pool the remainder is owed to ──────────────────────────────────────
+-- Nothing in this tree held a balance, so the money the platform puts in to make
+-- the merchant whole had no place to come from and the repayment had no place
+-- to land. A debt that closes against nothing is not a ledger, it is a hole
+-- with a row in front of it. One row, and a ledger with the same once-per-order
+-- discipline the captain and merchant ledgers use.
+CREATE TABLE IF NOT EXISTS public.platform_guarantee_pool (
+  id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  balance numeric(14,2) NOT NULL DEFAULT 0,
+  updated_at timestamp with time zone NOT NULL DEFAULT now()
+);
+INSERT INTO public.platform_guarantee_pool (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.platform_guarantee_pool_ledger (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kind text NOT NULL CHECK (kind IN ('advance', 'repayment')),
+  order_id uuid,
+  amount numeric(14,2) NOT NULL CHECK (amount <> 0),
+  balance_after numeric(14,2) NOT NULL,
+  reason text,
+  actor_id uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS platform_guarantee_pool_ledger_order_kind_uidx
+  ON public.platform_guarantee_pool_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+
+-- p_amount is signed: negative for an advance the pool made, positive for a
+-- repayment into it. The ledger row is written BEFORE the balance moves, and a
+-- conflict returns NULL without touching the balance - the order
+-- _dwallet_post uses and _driver_insurance_consume does not, which is how a
+-- second consume on one order could take money and leave no row.
+CREATE OR REPLACE FUNCTION public._platform_guarantee_pool_post(
+  p_kind text,
+  p_order uuid,
+  p_amount numeric,
+  p_reason text,
+  p_actor uuid)
+ RETURNS numeric
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_new numeric;
+  v_id bigint;
+BEGIN
+  IF p_kind IS NULL OR p_kind NOT IN ('advance', 'repayment') THEN
+    RAISE EXCEPTION '914: unknown pool posting kind %', p_kind;
+  END IF;
+  IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;
+  PERFORM 1 FROM public.platform_guarantee_pool WHERE id = 1 FOR UPDATE;
+  SELECT balance INTO v_new FROM public.platform_guarantee_pool WHERE id = 1;
+  v_new := COALESCE(v_new, 0) + p_amount;
+  INSERT INTO public.platform_guarantee_pool_ledger
+    (kind, order_id, amount, balance_after, reason, actor_id)
+  VALUES (p_kind, p_order, p_amount, v_new, public._749_clean_text(p_reason), p_actor)
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN RETURN NULL; END IF;
+  UPDATE public.platform_guarantee_pool SET balance = v_new, updated_at = now() WHERE id = 1;
+  RETURN v_new;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._platform_guarantee_pool_post(text, uuid, numeric, text, uuid) FROM PUBLIC, anon, authenticated;
 
 -- ── rule 1: the captain carries the delivery fee of an open order ──────────
 -- Internal: the caller has already decided the claim is upheld. Idempotent by
 -- the unique (order_id, kind): _dwallet_post returns NULL when the row exists.
 CREATE OR REPLACE FUNCTION public._captain_open_order_fee(
   p_order_id uuid,
+  p_driver uuid,
   p_actor uuid,
   p_reason text DEFAULT NULL)
  RETURNS jsonb
@@ -118,26 +230,27 @@ CREATE OR REPLACE FUNCTION public._captain_open_order_fee(
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_order public.orders%ROWTYPE;
   v_fee numeric;
   v_balance numeric;
 BEGIN
-  IF p_order_id IS NULL THEN
+  IF p_order_id IS NULL OR p_driver IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REQUEST');
   END IF;
-  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id;
+  SELECT greatest(coalesce(o.delivery_fee, 0), 0) INTO v_fee
+    FROM public.orders o WHERE o.id = p_order_id;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
-  IF v_order.driver_id IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NO_CAPTAIN');
-  END IF;
-  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
   IF v_fee <= 0 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NO_FEE');
   END IF;
+  -- 914 (review): the captain is a parameter, never a second read of the order.
+  -- The admin door locks the order row, captures driver_id and authorizes that
+  -- captain's region; this posting debits that captain even if dispatch
+  -- reassigns the order between the two calls. Reading driver_id here again is
+  -- how a charge approved for one captain lands on another.
   v_balance := public._dwallet_post(
-    v_order.driver_id, 'open_order_fee', -v_fee, p_order_id,
+    p_driver, 'open_order_fee', -v_fee, p_order_id,
     coalesce(nullif(btrim(p_reason), ''),
              'delivery fee: the order arrived open and the captain carried it'),
     p_actor);
@@ -149,7 +262,7 @@ BEGIN
                             'charged', v_fee, 'balance', v_balance);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public._captain_open_order_fee(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._captain_open_order_fee(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 
 -- The admin door. Rule 1 is a decision, so the decision carries its reason and
 -- the posting above is what it calls.
@@ -173,7 +286,9 @@ BEGIN
   IF NOT (public._is_owner_uid(v_uid) OR public._is_active_admin_uid(v_uid)) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  SELECT o.driver_id INTO v_driver FROM public.orders o WHERE o.id = p_order_id;
+  -- 914 (review): the order row is locked and the captain captured once, so the
+  -- region this door authorizes is the region of the captain the posting debits.
+  SELECT o.driver_id INTO v_driver FROM public.orders o WHERE o.id = p_order_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
@@ -187,7 +302,7 @@ BEGIN
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', v_region) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  RETURN public._captain_open_order_fee(p_order_id, v_uid, p_reason);
+  RETURN public._captain_open_order_fee(p_order_id, v_driver, v_uid, p_reason);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.admin_charge_open_order_fee(uuid, text) FROM PUBLIC, anon;
@@ -205,7 +320,7 @@ CREATE OR REPLACE FUNCTION public.admin_reverse_open_order_fee(
 AS $function$
 DECLARE
   v_uid uuid := auth.uid();
-  v_order public.orders%ROWTYPE;
+  v_charged_driver uuid;
   v_charged numeric;
   v_balance numeric;
   v_region uuid;
@@ -216,27 +331,31 @@ BEGIN
   IF NOT (public._is_owner_uid(v_uid) OR public._is_active_admin_uid(v_uid)) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id;
+  -- 914 (review): the captain of record is the one on the charge row, not the
+  -- order's current driver_id. A reassignment between the charge and its
+  -- reversal used to credit the new captain and leave the original charged, and
+  -- to authorize the wrong region while doing it. The order row is locked only
+  -- to keep charge and reversal in one serialized order; nothing here reads its
+  -- driver_id.
+  PERFORM 1 FROM public.orders o WHERE o.id = p_order_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
-  IF v_order.driver_id IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NO_CAPTAIN');
+  SELECT l.driver_id, l.amount INTO v_charged_driver, v_charged
+    FROM public.driver_commission_ledger l
+   WHERE l.order_id = p_order_id AND l.kind = 'open_order_fee';
+  IF v_charged IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_CHARGED');
   END IF;
-  v_region := public._driver_region(v_order.driver_id);
+  v_region := public._driver_region(v_charged_driver);
   IF v_region IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNRESOLVED');
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', v_region) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  SELECT l.amount INTO v_charged FROM public.driver_commission_ledger l
-   WHERE l.order_id = p_order_id AND l.kind = 'open_order_fee';
-  IF v_charged IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOT_CHARGED');
-  END IF;
   v_balance := public._dwallet_post(
-    v_order.driver_id, 'open_order_fee_reversal', -v_charged, p_order_id,
+    v_charged_driver, 'open_order_fee_reversal', -v_charged, p_order_id,
     coalesce(nullif(btrim(p_reason), ''),
              'open-order fee reversed: the claim did not hold'),
     v_uid);
@@ -244,7 +363,8 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REVERSED');
   END IF;
   RETURN jsonb_build_object('ok', true, 'code', 'REVERSED',
-                            'returned', -v_charged, 'balance', v_balance);
+                            'returned', -v_charged, 'captain', v_charged_driver,
+                            'balance', v_balance);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.admin_reverse_open_order_fee(uuid, text) FROM PUBLIC, anon;
@@ -288,6 +408,7 @@ DECLARE
   v_consumed numeric := 0;
   v_remainder numeric;
   v_merchant_balance numeric;
+  v_pool_balance numeric;
   v_region uuid;
 BEGIN
   IF v_uid IS NULL THEN
@@ -317,22 +438,43 @@ BEGIN
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', v_region) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
+  -- 914 (review): orders, then the obligation, both locked, before the payout
+  -- check and before any money moves. The order lock alone does not serialize
+  -- this against admin_settle_from_insurance, which locks the obligation and not
+  -- the order: with only the order held, both settlements passed their checks
+  -- and both consumed the same cover.
+  SELECT * INTO v_ob FROM public.driver_obligations o
+   WHERE o.order_id = p_order_id AND o.kind = 'goods' AND o.ride_id IS NULL
+   ORDER BY o.created_at DESC
+   LIMIT 1
+   FOR UPDATE;
+  -- 914 (review): no fallback, ever. Settlement resolves the obligation or it
+  -- does nothing. The subtotal fallback this replaces priced a second
+  -- settlement for an order whose obligation was already settled, and its insert
+  -- collided with the (order_id, kind) unique index when the row existed in a
+  -- non-open state.
+  IF v_ob.id IS NULL THEN
+    -- Nothing left to settle. If the merchant was already credited for this
+    -- order, that is the answer the operator needs, not "no obligation": the
+    -- row they are looking for became the debt this file converts it to.
+    IF EXISTS (SELECT 1 FROM public.merchant_cash_ledger l
+                WHERE l.order_id = p_order_id AND l.kind = 'guarantee_payout') THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_SETTLED');
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_OBLIGATION');
+  END IF;
+  IF v_ob.status <> 'open' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OBLIGATION_NOT_OPEN',
+                              'status', v_ob.status);
+  END IF;
   -- once per order: the merchant cash ledger is unique on (order_id, kind)
   IF EXISTS (SELECT 1 FROM public.merchant_cash_ledger l
               WHERE l.order_id = p_order_id AND l.kind = 'guarantee_payout') THEN
     RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_SETTLED');
   END IF;
-  SELECT * INTO v_ob FROM public.driver_obligations o
-   WHERE o.order_id = p_order_id AND o.kind = 'goods' AND o.ride_id IS NULL
-   ORDER BY o.created_at DESC
-   LIMIT 1;
-  IF v_ob.id IS NOT NULL AND v_ob.status = 'open' THEN
-    v_price := greatest(coalesce(v_ob.amount, 0), 0);
-  ELSE
-    -- the goods value, not the total: the delivery fee is not part of what the
-    -- merchant lost on goods he no longer has
-    v_price := greatest(coalesce(v_order.subtotal, 0), 0);
-  END IF;
+  -- the goods value, not the total: the delivery fee is not part of what the
+  -- merchant lost on goods he no longer has
+  v_price := greatest(coalesce(v_ob.amount, 0), 0);
   IF v_price <= 0 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NO_PRICE');
   END IF;
@@ -344,30 +486,32 @@ BEGIN
              'the order was not returned and the merchant refused it'),
     v_uid);
   v_remainder := v_price - v_consumed;
-  IF v_ob.id IS NOT NULL AND v_ob.status = 'open' THEN
-    IF v_remainder > 0 THEN
-      UPDATE public.driver_obligations
-         SET amount = v_remainder, updated_at = now()
-       WHERE id = v_ob.id;
-    ELSE
-      UPDATE public.driver_obligations
-         SET status = 'settled', settled_at = now(),
-             settled_via = 'insurance_unreturned',
-             actual_amount = v_price, settled_amount = v_consumed,
-             shortfall = 0, updated_at = now()
-       WHERE id = v_ob.id;
-    END IF;
-  ELSIF v_remainder > 0 THEN
-    -- The goods leg's window is 749's, not one this file picks: the owner set a
-    -- fixed 2h remittance window for goods obligations (749:3755-3758, his 2h of
-    -- 2026-12-03 00:48:51 recorded there), and a 'goods' row with a different
-    -- window would be treated differently by the reminder and escalation state
-    -- machine (854's _open_obligation_state) for no stated reason.
-    INSERT INTO public.driver_obligations
-      (driver_id, order_id, merchant_id, kind, amount, owed_to, status, due_at)
-    VALUES
-      (v_order.driver_id, p_order_id, v_order.merchant_id, 'goods', v_remainder,
-       'merchant', 'open', now() + interval '2 hours');
+  IF v_remainder > 0 THEN
+    -- The pool paid this part of the merchant's credit, so the pool carries the
+    -- debt. The row stops being the order's sale obligation and becomes the
+    -- captain's debt: its own kind, owed to the pool, no merchant on it, and the
+    -- same 2h goods window 749 sets on every other goods obligation - a second
+    -- clock is what the reminder and escalation state machine cannot survive.
+    v_pool_balance := public._platform_guarantee_pool_post(
+      'advance', p_order_id, -v_remainder,
+      coalesce(nullif(btrim(p_reason), ''),
+               'guarantee advance: the captain''s cover did not reach the price'),
+      v_uid);
+    UPDATE public.driver_obligations
+       SET kind = 'unreturned_debt',
+           amount = v_remainder,
+           owed_to = 'platform',
+           merchant_id = NULL,
+           due_at = now() + interval '2 hours',
+           updated_at = now()
+     WHERE id = v_ob.id;
+  ELSE
+    UPDATE public.driver_obligations
+       SET status = 'settled', settled_at = now(),
+           settled_via = 'insurance_unreturned',
+           actual_amount = v_price, settled_amount = v_consumed,
+           shortfall = 0, updated_at = now()
+     WHERE id = v_ob.id;
   END IF;
   RETURN jsonb_build_object(
     'ok', true, 'code', 'SETTLED',
@@ -375,11 +519,81 @@ BEGIN
     'from_insurance', v_consumed,
     'captain_owes', greatest(v_remainder, 0),
     'merchant_credited', v_price,
-    'merchant_balance', v_merchant_balance);
+    'merchant_balance', v_merchant_balance,
+    'pool_balance', v_pool_balance);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.admin_settle_unreturned_order(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_settle_unreturned_order(uuid, text) TO authenticated;
+
+-- ── the captain pays the debt back ─────────────────────────────────────────
+-- One repayment per order, in full: the captain's commission ledger is unique
+-- on (order_id, kind), so a partial payment could not be recorded twice and a
+-- half-paid debt would be a row that says settled with money still owed.
+-- The debit may take his wallet negative; that is what the grace machinery is
+-- for, and it is his debt.
+CREATE OR REPLACE FUNCTION public.captain_repay_unreturned_debt(
+  p_order_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_d uuid;
+  v_ob public.driver_obligations%ROWTYPE;
+  v_balance numeric;
+  v_pool_balance numeric;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
+  END IF;
+  SELECT d.id INTO v_d FROM public.drivers d WHERE d.user_id = v_uid;
+  IF v_d IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER');
+  END IF;
+  PERFORM 1 FROM public.orders o WHERE o.id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  SELECT * INTO v_ob FROM public.driver_obligations o
+   WHERE o.order_id = p_order_id
+     AND o.kind = 'unreturned_debt'
+     AND o.driver_id = v_d
+     AND o.ride_id IS NULL
+   FOR UPDATE;
+  IF v_ob.id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  IF v_ob.status <> 'open' THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_PAID', 'status', v_ob.status);
+  END IF;
+  IF coalesce(v_ob.amount, 0) <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_AMOUNT');
+  END IF;
+  v_balance := public._dwallet_post(
+    v_d, 'unreturned_debt_paid', -v_ob.amount, p_order_id,
+    'unreturned order: the captain repaid the guarantee advance', v_uid);
+  IF v_balance IS NULL THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_PAID');
+  END IF;
+  v_pool_balance := public._platform_guarantee_pool_post(
+    'repayment', p_order_id, v_ob.amount,
+    'unreturned order: the captain repaid the guarantee advance', v_uid);
+  UPDATE public.driver_obligations
+     SET status = 'settled', settled_at = now(),
+         settled_via = 'unreturned_debt_paid',
+         actual_amount = v_ob.amount, settled_amount = v_ob.amount,
+         shortfall = 0, updated_at = now()
+   WHERE id = v_ob.id;
+  RETURN jsonb_build_object('ok', true, 'code', 'REPAID',
+                            'paid', v_ob.amount, 'balance', v_balance,
+                            'pool_balance', v_pool_balance);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.captain_repay_unreturned_debt(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.captain_repay_unreturned_debt(uuid) TO authenticated;
 
 -- ── postcheck: read the result back from the catalogue ─────────────────────
 DO $check914$
@@ -398,18 +612,45 @@ BEGIN
   IF position('adjust' in v_def) = 0 THEN
     RAISE EXCEPTION '914 postcheck: restating the list dropped adjust';
   END IF;
-  IF to_regprocedure('public._captain_open_order_fee(uuid,uuid,text)') IS NULL
+  IF position('unreturned_debt_paid' in v_def) = 0 THEN
+    RAISE EXCEPTION '914 postcheck: the captain ledger does not carry the repayment kind';
+  END IF;
+  SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint
+   WHERE conrelid = 'public.driver_obligations'::regclass
+     AND conname = 'driver_obligations_kind_check';
+  IF v_def IS NULL OR position('unreturned_debt' in v_def) = 0 THEN
+    RAISE EXCEPTION '914 postcheck: the obligation kind constraint does not carry unreturned_debt';
+  END IF;
+  IF position('''goods''' in v_def) = 0 OR position('''reversal''' in v_def) = 0 THEN
+    RAISE EXCEPTION '914 postcheck: restating the obligation list dropped one of 749''s kinds: %', v_def;
+  END IF;
+  IF to_regclass('public.platform_guarantee_pool') IS NULL
+     OR to_regclass('public.platform_guarantee_pool_ledger') IS NULL THEN
+    RAISE EXCEPTION '914 postcheck: the guarantee pool is missing';
+  END IF;
+  IF (SELECT count(*) FROM public.platform_guarantee_pool) <> 1 THEN
+    RAISE EXCEPTION '914 postcheck: the guarantee pool does not hold exactly one row';
+  END IF;
+  IF to_regprocedure('public._platform_guarantee_pool_post(text,uuid,numeric,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '914 postcheck: the pool posting is missing';
+  END IF;
+  IF has_function_privilege('authenticated', 'public._platform_guarantee_pool_post(text,uuid,numeric,text,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '914 postcheck: the pool posting is callable by authenticated';
+  END IF;
+  IF to_regprocedure('public._captain_open_order_fee(uuid,uuid,uuid,text)') IS NULL
      OR to_regprocedure('public.admin_charge_open_order_fee(uuid,text)') IS NULL
      OR to_regprocedure('public.admin_reverse_open_order_fee(uuid,text)') IS NULL
-     OR to_regprocedure('public.admin_settle_unreturned_order(uuid,text)') IS NULL THEN
+     OR to_regprocedure('public.admin_settle_unreturned_order(uuid,text)') IS NULL
+     OR to_regprocedure('public.captain_repay_unreturned_debt(uuid)') IS NULL THEN
     RAISE EXCEPTION '914 postcheck: a function is missing';
   END IF;
   IF has_function_privilege('anon', 'public.admin_charge_open_order_fee(uuid,text)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.admin_reverse_open_order_fee(uuid,text)', 'EXECUTE')
-     OR has_function_privilege('anon', 'public.admin_settle_unreturned_order(uuid,text)', 'EXECUTE') THEN
+     OR has_function_privilege('anon', 'public.admin_settle_unreturned_order(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.captain_repay_unreturned_debt(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION '914 postcheck: anon can execute an admin door';
   END IF;
-  IF has_function_privilege('authenticated', 'public._captain_open_order_fee(uuid,uuid,text)', 'EXECUTE') THEN
+  IF has_function_privilege('authenticated', 'public._captain_open_order_fee(uuid,uuid,uuid,text)', 'EXECUTE') THEN
     RAISE EXCEPTION '914 postcheck: the internal posting is callable by authenticated';
   END IF;
   IF NOT has_function_privilege('authenticated', 'public.admin_charge_open_order_fee(uuid,text)', 'EXECUTE') THEN

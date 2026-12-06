@@ -14,7 +14,7 @@ DECLARE
   c uuid := gen_random_uuid(); mo uuid := gen_random_uuid(); du uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); dr uuid := gen_random_uuid();
   o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid();
-  r1 jsonb; r2 jsonb; r3 jsonb; st text; n integer; rr numeric; lvl text; amt numeric;
+  r1 jsonb; r2 jsonb; r3 jsonb; st text; n integer; rr numeric; amt numeric;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du]) x;
   INSERT INTO public.users(id,email,role,full_name,phone)
@@ -122,10 +122,23 @@ BEGIN
   ASSERT EXISTS (SELECT 1 FROM public.driver_insurance_ledger WHERE order_id = o1 AND kind = 'release'),
     '894: no release row in the insurance ledger';
 
-  IF to_regprocedure('public._commission_rate_resolution(text,uuid,uuid,uuid,text)') IS NOT NULL THEN
-    SELECT public._commission_rate_resolution('merchant', m1, NULL, mo, 'restaurant')->>'level' INTO lvl;
-    ASSERT lvl IS NOT NULL AND lvl <> 'none', '894: the merchant rate has no level: ' || COALESCE(lvl,'null');
-  END IF;
+  -- The level question is not asserted here, because nothing on this tree can
+  -- answer it. This block used to call
+  -- public._commission_rate_resolution('merchant', m1, NULL, mo, 'restaurant')
+  -- inside an `IF to_regprocedure(...) IS NOT NULL` guard and assert that the
+  -- level it returned was neither null nor 'none'. That function is defined in
+  -- 888_one_commission_resolver.sql, which never merged: master's highest
+  -- migration is 945 and there is no 888_ or 901_ file. What master has is
+  -- _resolve_commission_rate(text, uuid, uuid) (749:545), returning a bare
+  -- numeric rate, and 895 removed the level concept on purpose - "drop the
+  -- level that no longer exists". The guard was never true, so the block never
+  -- ran, and it could not have run against this schema.
+  --
+  -- The coverage moved with the unmerged resolver. Which scope answered a rate -
+  -- platform, governorate or individual - is now uncovered anywhere on master.
+  -- That is a known gap, written down here rather than left as an absence
+  -- nobody remembers. The rate itself is covered above: commission_rate 3 on the
+  -- merchant row and 7 on the captain row.
 
   -- ── a repeat confirm posts nothing, from either side ──
   r3 := public.confirm_handoff(o1);

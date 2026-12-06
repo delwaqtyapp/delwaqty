@@ -541,6 +541,11 @@ jobs:
               if [ "$bad" -eq 1 ]; then
                 still_failing+=("$f")
                 echo "QUARANTINED $f (${quarantined[$f]}) still failing, as recorded"
+                # DIAGNOSTIC (scratch branch only): a quarantined file's output is thrown
+                # away, so a file that has been failing for months cannot be repaired
+                # without re-reading it and guessing. Print why, so the six cashier-team
+                # entries can be fixed or escalated. Remove before proposing this.
+                tail -n 12 "$out" | sed 's/^/    /' || true
               else
                 now_passing+=("$f")
                 echo "QUARANTINE-PASSES $f now passes: delete its line and lower QUARANTINE_CEILING in .github/workflows/ci.yml"

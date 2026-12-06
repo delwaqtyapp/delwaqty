@@ -88,10 +88,10 @@ BEGIN
     FROM public.platform_feature_log l
    WHERE l.feature_key = 'insurance'
    ORDER BY l.created_at DESC, l.id DESC LIMIT 1;
-  IF v_now IS NOT (NOT v_start) THEN
+  IF (v_now IS DISTINCT FROM (NOT v_start)) THEN
     RAISE EXCEPTION '916 B: the log row does not carry the new state';
   END IF;
-  IF v_before IS NOT v_start THEN
+  IF (v_before IS DISTINCT FROM v_start) THEN
     RAISE EXCEPTION '916 B: the log row does not carry the state before the flip';
   END IF;
   IF v_actor IS DISTINCT FROM o THEN
@@ -104,7 +104,8 @@ BEGIN
     FROM public.platform_feature_log l
    WHERE l.feature_key = 'insurance'
    ORDER BY l.created_at DESC, l.id DESC LIMIT 1;
-  IF v_now IS NOT v_start OR v_before IS NOT (NOT v_start) THEN
+  IF (v_now IS DISTINCT FROM v_start)
+     OR (v_before IS DISTINCT FROM (NOT v_start)) THEN
     RAISE EXCEPTION '916 B: the second flip did not record its transition';
   END IF;
 
@@ -115,7 +116,8 @@ BEGIN
     FROM public.platform_feature_log l
    WHERE l.feature_key = 'insurance'
    ORDER BY l.created_at DESC, l.id DESC LIMIT 1;
-  IF v_now IS NOT (NOT v_settings) OR v_before IS NOT v_settings THEN
+  IF (v_now IS DISTINCT FROM (NOT v_settings))
+     OR (v_before IS DISTINCT FROM v_settings) THEN
     RAISE EXCEPTION '916 C: the 749 path did not record the transition (% -> %)', v_before, v_now;
   END IF;
 
@@ -150,6 +152,20 @@ BEGIN
   PERFORM pg_temp.as_user(o);
   IF NOT public.has_permission('PLATFORM_FEATURE_TOGGLE', NULL) THEN
     RAISE EXCEPTION '916 D: the owner does not hold PLATFORM_FEATURE_TOGGLE';
+  END IF;
+
+  -- and the owner cannot hand it to an admin: the switch is ownership, not a grant
+  BEGIN
+    PERFORM public.grant_admin_permission(ga, 'PLATFORM_FEATURE_TOGGLE', rg);
+    RAISE EXCEPTION '916 D: the owner granted PLATFORM_FEATURE_TOGGLE to an admin';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'PLATFORM_FEATURE_TOGGLE_IS_OWNERSHIP' THEN
+      RAISE EXCEPTION '916 D: the owner grant was refused with %, expected PLATFORM_FEATURE_TOGGLE_IS_OWNERSHIP', SQLERRM;
+    END IF;
+  END;
+  IF EXISTS (SELECT 1 FROM public.admin_permission_grants
+              WHERE admin_id = ga AND permission = 'PLATFORM_FEATURE_TOGGLE') THEN
+    RAISE EXCEPTION '916 D: a refused grant left a row behind';
   END IF;
 
   -- the column is nullable on purpose: rows written before 916 keep the truth, which

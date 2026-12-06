@@ -154,6 +154,40 @@ BEGIN
 END
 $c916$;
 
+-- -------------------------- 4. the switch is ownership, not a grantable code --
+-- 603's owner-only rule lives inside 610's "the actor is not the owner" branch, so
+-- the owner can hand an owner-only code to an admin. That is right for a money code
+-- he chooses to delegate; it is wrong here. A switch that can be granted stops being
+-- a property of the owner account and becomes a row somebody holds, and a grant
+-- outlives the reason it was made for. Refused for every actor, the owner included.
+DO $e916$
+DECLARE
+  v_anchor constant text := $q$  IF NOT public._valid_permission(p_permission) THEN
+    RAISE EXCEPTION 'Unknown permission';
+  END IF;$q$;
+  v_repl constant text := $q$  IF NOT public._valid_permission(p_permission) THEN
+    RAISE EXCEPTION 'Unknown permission';
+  END IF;
+  IF p_permission = 'PLATFORM_FEATURE_TOGGLE' THEN
+    RAISE EXCEPTION 'PLATFORM_FEATURE_TOGGLE_IS_OWNERSHIP' USING ERRCODE = '42501',
+      HINT = 'the switch belongs to the owner account and cannot be granted to an admin';
+  END IF;$q$;
+  v_def text;
+  n int;
+BEGIN
+  v_def := pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure);
+  n := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
+  IF n <> 1 THEN
+    RAISE EXCEPTION '916 aborted: the permission-check anchor appears % times in grant_admin_permission (expected 1)', n;
+  END IF;
+  EXECUTE replace(v_def, v_anchor, v_repl);
+  v_def := pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure);
+  IF position('PLATFORM_FEATURE_TOGGLE_IS_OWNERSHIP' in v_def) = 0 THEN
+    RAISE EXCEPTION '916 postcheck: grant_admin_permission still accepts PLATFORM_FEATURE_TOGGLE';
+  END IF;
+END
+$e916$;
+
 -- -------------------------------------------------------------- postchecks --
 DO $d916$
 DECLARE

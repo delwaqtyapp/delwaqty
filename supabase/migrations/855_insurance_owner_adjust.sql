@@ -83,7 +83,12 @@ CREATE TABLE IF NOT EXISTS public.insurance_adjustments (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.insurance_adjustments ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.insurance_adjustments FROM PUBLIC, anon, authenticated;
+-- ALL includes TRUNCATE, and service_role holds it through the repository's default
+-- grants. This table is the only record that binds a posted correction to its
+-- request key, so a table-wide erase is not a write this table allows: it would
+-- clear the keys while the balances and the 749 ledger rows stayed, and a later
+-- retry of an old key would post the same correction again.
+REVOKE ALL ON public.insurance_adjustments FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public._trg_insurance_adjustments_append_only()
  RETURNS trigger LANGUAGE plpgsql
@@ -95,6 +100,22 @@ DROP TRIGGER IF EXISTS ia_append_only ON public.insurance_adjustments;
 CREATE TRIGGER ia_append_only BEFORE UPDATE OR DELETE ON public.insurance_adjustments
   FOR EACH ROW EXECUTE FUNCTION public._trg_insurance_adjustments_append_only();
 REVOKE ALL ON FUNCTION public._trg_insurance_adjustments_append_only() FROM PUBLIC, anon, authenticated;
+
+-- UPDATE and DELETE are refused row by row above. TRUNCATE is not a row event, so
+-- it needs its own statement trigger: without it a privileged session, including
+-- service_role under the default grants, erases the whole history in one command
+-- and the row trigger never fires. A superuser can still disable the trigger
+-- deliberately; that is an act someone has to choose, not a path a retry takes.
+CREATE OR REPLACE FUNCTION public._trg_insurance_adjustments_no_truncate()
+ RETURNS trigger LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN RAISE EXCEPTION 'insurance_adjustments is append-only: TRUNCATE refused'; END;
+$function$;
+DROP TRIGGER IF EXISTS ia_no_truncate ON public.insurance_adjustments;
+CREATE TRIGGER ia_no_truncate BEFORE TRUNCATE ON public.insurance_adjustments
+  FOR EACH STATEMENT EXECUTE FUNCTION public._trg_insurance_adjustments_no_truncate();
+REVOKE ALL ON FUNCTION public._trg_insurance_adjustments_no_truncate() FROM PUBLIC, anon, authenticated, service_role;
 
 -- Owner sets or clears the ceiling. NULL clears it.
 CREATE OR REPLACE FUNCTION public.set_insurance_adjust_ceiling(p_value numeric, p_reason text)

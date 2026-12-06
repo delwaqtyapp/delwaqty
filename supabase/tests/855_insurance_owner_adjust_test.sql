@@ -5,7 +5,8 @@
 -- captain reserved amount; a non-finite amount never goes in; a colliding insert
 -- is undone rather than half-applied; the ceiling is empty by default, refuses a
 -- non-finite value and binds once set; the audit and adjustment rows say whether
--- the switch was on. Fixtures rolled back.
+-- the switch was on; and the retained history cannot be erased, by UPDATE, DELETE
+-- or TRUNCATE, and no client role holds TRUNCATE on it. Fixtures rolled back.
 BEGIN;
 
 -- A stand-in for the other session in step 4c: when armed, the adjustment insert
@@ -27,7 +28,7 @@ DECLARE
   ow uuid := gen_random_uuid(); mu uuid := gen_random_uuid(); du uuid := gen_random_uuid();
   cu uuid := gen_random_uuid(); zu uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); d1 uuid := gen_random_uuid(); o uuid := gen_random_uuid();
-  v jsonb; v2 jsonb; n integer; bal numeric; v_caught boolean;
+  v jsonb; v2 jsonb; n integer; bal numeric; v_caught boolean; v_rows integer;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[ow,mu,du,cu,zu]) x;
   INSERT INTO public.users(id,email,role,full_name,phone)
@@ -219,7 +220,38 @@ BEGIN
   PERFORM set_config('role','none',true);
   IF NOT v_caught THEN RAISE EXCEPTION '855: a non-owner set the ceiling'; END IF;
 
-  RAISE NOTICE '855 ok: owner-only adjust writes one adjust ledger row, retries post once, guards hold, ceiling empty then binding, switch state recorded';
+  -- The history has to outlive every writer, not only UPDATE and DELETE: a
+  -- table-wide TRUNCATE would clear the request keys while the balances and the
+  -- 749 ledger rows stayed, and a retry of an old key would post again.
+  SELECT count(*) INTO v_rows FROM public.insurance_adjustments;
+  v_caught := false;
+  BEGIN
+    UPDATE public.insurance_adjustments SET reason = 'edited';
+  EXCEPTION WHEN OTHERS THEN v_caught := true;
+  END;
+  IF NOT v_caught THEN RAISE EXCEPTION '855: an adjustment row was updated'; END IF;
+  v_caught := false;
+  BEGIN
+    DELETE FROM public.insurance_adjustments;
+  EXCEPTION WHEN OTHERS THEN v_caught := true;
+  END;
+  IF NOT v_caught THEN RAISE EXCEPTION '855: an adjustment row was deleted'; END IF;
+  v_caught := false;
+  BEGIN
+    TRUNCATE public.insurance_adjustments;
+  EXCEPTION WHEN OTHERS THEN v_caught := true;
+  END;
+  IF NOT v_caught THEN RAISE EXCEPTION '855: insurance_adjustments was truncated'; END IF;
+  IF (SELECT count(*) FROM public.insurance_adjustments) <> v_rows THEN
+    RAISE EXCEPTION '855: the history changed while it was refusing to be erased';
+  END IF;
+  IF has_table_privilege('service_role', 'public.insurance_adjustments', 'TRUNCATE')
+     OR has_table_privilege('authenticated', 'public.insurance_adjustments', 'TRUNCATE')
+     OR has_table_privilege('anon', 'public.insurance_adjustments', 'TRUNCATE') THEN
+    RAISE EXCEPTION '855: a client role still holds TRUNCATE on insurance_adjustments';
+  END IF;
+
+  RAISE NOTICE '855 ok: owner-only adjust writes one adjust ledger row, retries post once, guards hold, ceiling empty then binding, switch state recorded, history cannot be erased';
 END $$;
 
 ROLLBACK;

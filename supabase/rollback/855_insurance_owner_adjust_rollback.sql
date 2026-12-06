@@ -13,8 +13,9 @@
 --     function, so copying the rows and dropping the table would reopen the
 --     double posting the table exists to prevent. A reinstall of 855 finds the
 --     table already there and keeps it.
---   * the append-only trigger on it, so a retained row cannot be edited or
---     deleted between the rollback and a reinstall.
+--   * the append-only triggers on it, so a retained row cannot be edited,
+--     deleted or truncated away between the rollback and a reinstall: the row
+--     trigger covers UPDATE and DELETE, the statement trigger covers TRUNCATE.
 --   * platform_settings.insurance_adjust_ceiling and its CHECK, with the owner-set
 --     value in it, and the owner-only guard trigger on it. Dropping the column
 --     would come back on reinstall as NULL, i.e. no ceiling at all, and a new

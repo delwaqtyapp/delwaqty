@@ -176,8 +176,10 @@ EXEMPT = {
         'reason': 'rollback removes the three RPCs and keeps the request-key table, its append-only trigger and the ceiling column with the owner-set value, because each one protects money records that must outlive an uninstall',
         'gaps': [
             'function _trg_insurance_adjustments_append_only is created and never removed or restored',
+            'function _trg_insurance_adjustments_no_truncate is created and never removed or restored',
             'function _trg_insurance_ceiling_owner_only is created and never removed or restored',
             'trigger ia_append_only on insurance_adjustments is created and never dropped, and its table survives',
+            'trigger ia_no_truncate on insurance_adjustments is created and never dropped, and its table survives',
             'trigger ps_insurance_ceiling_owner_only on platform_settings is created and never dropped, and its table survives',
             'table insurance_adjustments is created and never dropped',
         ],
@@ -214,7 +216,10 @@ CREATE_CRON = re.compile(r"cron\.schedule\(\s*'([a-z0-9_-]+)'", re.I)
 # Two shapes in this tree: cron.unschedule('name') and
 # cron.unschedule(jobid) FROM cron.job WHERE jobname = 'name'.
 UNSCHEDULE = re.compile(r"cron\.unschedule\(\s*'([a-z0-9_-]+)'", re.I)
-UNSCHEDULE_BY_ID = re.compile(r"cron\.unschedule\(\s*jobid\s*\)[\s\S]{0,300}?jobname\s*=\s*'([a-z0-9_-]+)'", re.I)
+# [^;] and not [\s\S]: the jobname predicate has to belong to the statement that
+# unschedules by id. Crossing a semicolon read another statement's predicate as
+# this one's and marked a job unscheduled that nothing removed.
+UNSCHEDULE_BY_ID = re.compile(r"cron\.unschedule\(\s*jobid\s*\)[^;]{0,300}?jobname\s*=\s*'([a-z0-9_-]+)'", re.I)
 
 
 def strip_comments(sql: str) -> str:
@@ -264,8 +269,12 @@ def strip_comments(sql: str) -> str:
 
 
 # A DROP TABLE ends at the next ';' or at the end of the text: the body of a
-# single-literal EXECUTE arrives here without its terminator.
-DROP_TABLE = re.compile(r'DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([^;]+)(?:;|$)', re.I)
+# single-literal EXECUTE arrives here without its terminator. CASCADE and RESTRICT
+# are drop behavior, not relations, so they come off before the list is split;
+# reading them as names is how DROP TABLE public.a CASCADE reported CASCADE.
+DROP_TABLE = re.compile(
+    r'DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([^;]+?)(?:\s+(?:CASCADE|RESTRICT))?\s*(?:;|$)', re.I)
+RELATION = re.compile(r'(?:([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*$')
 
 
 UNREADABLE_MARK = 'EXECUTE statement(s) this file cannot read'
@@ -406,27 +415,62 @@ def dynamic_ddl(rb: str):
 
 
 def dropped_tables(rb: str) -> set:
-    """Every relation named in a DROP TABLE statement, including a list.
+    """Every relation a DROP TABLE statement removes, as (schema, name).
 
     DROP TABLE public.a, public.b; drops both, and reading only the first one
-    reported the second as never dropped. The same holds for a DROP TABLE
-    inside a single-literal EXECUTE, whose text the caller appends here.
+    reported the second as never dropped. The schema is kept because a rollback
+    that drops archive.a does not remove a table created as public.a, and reading
+    the bare name accepted it. An unqualified name is public: that is where this
+    tree's migrations create their tables and what search_path resolves to. The
+    same holds for a DROP TABLE inside a single-literal EXECUTE, whose text the
+    caller appends here.
     """
-    names = set()
+    found = set()
     for statement in DROP_TABLE.findall(rb):
         for part in statement.split(','):
-            part = part.strip()
-            m = re.search(r'(?:public\.)?([a-z0-9_]+)\s*$', part, re.I)
+            m = RELATION.search(part.strip())
             if m:
-                names.add(m.group(1))
-    return names
+                found.add(((m.group(1) or 'public').lower(), m.group(2).lower()))
+    return found
+
+
+REMOVAL_STATEMENT = re.compile(
+    r'(?:DROP\s+FUNCTION|ALTER\s+FUNCTION\b[\s\S]*?\bRENAME\b|CREATE\s+OR\s+REPLACE\s+FUNCTION)',
+    re.I)
+
+
+def statements(text: str):
+    """Every statement in the text, split at top-level semicolons."""
+    start = 0
+    while start < len(text):
+        end = _statement_end(text, start)
+        chunk = text[start:end].strip()
+        if chunk:
+            yield chunk
+        start = end + 1
+
+
+def removal_view(rb: str) -> str:
+    """Only the statements that remove or restore a function.
+
+    A function used to count as covered when its name appeared anywhere in the
+    rollback. That counted a precondition - IF to_regprocedure('public.f(...)') IS
+    NULL THEN RAISE - as the cleanup, so a rollback that checked for the function
+    and never dropped it passed. Coverage is now a statement that drops, renames
+    or re-creates the function, which is the only thing that changes it.
+    """
+    return ';\n'.join(st for st in statements(rb) if REMOVAL_STATEMENT.search(st))
 
 
 def table_removed(name: str, rb: str, dropped=None) -> bool:
-    """A table is gone only when the rollback drops or renames it."""
+    """A table is gone only when the rollback drops or renames that table.
+
+    The comparison is on (schema, name): a drop of another schema's table with the
+    same name leaves this one in place.
+    """
     if dropped is None:
         dropped = dropped_tables(rb)
-    if name in dropped:
+    if ('public', name.lower()) in dropped:
         return True
     return bool(re.search(r'ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?public\.' + re.escape(name) + r'\s+RENAME', rb, re.I))
 
@@ -454,8 +498,9 @@ def check(stem: str) -> list:
     gaps = []
     tables = set(CREATE_TBL.findall(mig))
     dropped = dropped_tables(rb_view)
+    removals = removal_view(rb_view)
     for name in sorted(set(CREATE_FN.findall(mig))):
-        if not re.search(r'\b' + re.escape(name) + r'\b', rb_view):
+        if not re.search(r'\b' + re.escape(name) + r'\b', removals):
             gaps.append(f'{stem}: function {name} is created and never removed or restored{note}')
     for name, table in sorted(set(CREATE_TRG.findall(mig))):
         # A trigger on a table the rollback drops disappears with the table.

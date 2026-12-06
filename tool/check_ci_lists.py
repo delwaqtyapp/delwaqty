@@ -21,11 +21,14 @@ by hand, with nothing checking the result:
 It also closes the other direction of the rollback gate: a migration that was
 gated on the base branch and is not gated any more. That is the 749 failure in
 its cheapest form - the rollback is there, it parses, it is no longer checked,
-and it leaves a cron job pointing at a dropped function. The guard compares the
-migrations gated on this branch against the ENFORCED list on the base branch and
-fails on a dropped one. Once the base has no ENFORCED list either there is no
-line to drop, because every migration is gated by default, and the guard says so
-instead of failing.
+and it leaves a cron job pointing at a dropped function. The comparison is
+between the two effective gated sets, not between an old list and a new policy:
+the base ref is checked out into a detached worktree and its own
+tool/check_rollback_coverage.py is asked which migrations it gates. Reading an
+ENFORCED list off the base only answers that while the base is on the opt-in
+policy; once the base gates by default and carries EXEMPT entries, a new
+exemption on this branch removes a migration from the gate and an empty
+comparison set says nothing about it.
 
 The guard reports:
   * a name assigned as an array more than once in one workflow file, and
@@ -41,6 +44,7 @@ import argparse
 import ast
 import importlib.util
 import shlex
+import shutil
 import subprocess
 import re
 import sys
@@ -469,6 +473,45 @@ def rollback_reverse_issues(on_disk, enforced, base_enforced):
     return problems, stats
 
 
+def base_gate_stems(base_ref, path, out=sys.stdout):
+    """The base branch's effective gated set, asked of the base's own checker.
+
+    A detached worktree of base_ref, and its tool/check_rollback_coverage.py run
+    against its own tree. Returns None when that cannot be done; the caller fails
+    on None, because a comparison that could not run must not report that it
+    passed. An old base whose checker has no gated_stems() returns None too, and
+    the ENFORCED comparison answers it instead.
+    """
+    tmp = tempfile.mkdtemp(prefix="base-gate-")
+    try:
+        added = subprocess.run(
+            ["git", "worktree", "add", "--detach", tmp, base_ref],
+            capture_output=True, text=True,
+        )
+        if added.returncode != 0:
+            print("%s: could not check out %s to read its gate (%s)"
+                  % (path, base_ref, (added.stderr or "").strip()), file=out)
+            return None
+        module_path = Path(tmp) / path
+        if not module_path.exists():
+            return None
+        spec = importlib.util.spec_from_file_location("_base_rollback_coverage", module_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        if not hasattr(module, "gated_stems"):
+            return None
+        module.MIG = Path(tmp) / "supabase" / "migrations"
+        module.RB = Path(tmp) / "supabase" / "rollback"
+        return set(module.gated_stems())
+    except Exception as exc:  # a gate that cannot be read is not a pass
+        print("%s: %s's gate could not be read (%s)" % (path, base_ref, exc), file=out)
+        return None
+    finally:
+        subprocess.run(["git", "worktree", "remove", "--force", tmp],
+                       capture_output=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def check_rollback_reverse(rollback_dir, enforced_path, base_ref, out=sys.stdout):
     enforced = gate_stems(enforced_path, out=out)
     if enforced is None:
@@ -479,30 +522,42 @@ def check_rollback_reverse(rollback_dir, enforced_path, base_ref, out=sys.stdout
     }
     base_enforced = enforced_stems_from_git(base_ref, enforced_path, out=out)
     problems = []
-    if base_enforced is None:
+    if base_enforced is not None:
+        # The base still carries the opt-in list, so its own gate is that list.
+        reverse_problems, stats = rollback_reverse_issues(on_disk, enforced, base_enforced)
+        problems.extend(reverse_problems)
+    else:
         if base_has_enforced(base_ref, enforced_path) is False:
-            # The base has no opt-in list either, so every migration is gated
-            # there by default and no line can be dropped. Say that instead of
-            # failing a comparison that no longer exists.
-            print(
-                "rollback gate: %s has no ENFORCED list, so there is no dropped "
-                "line to compare; every migration is gated by default"
-                % base_ref, file=out,
-            )
-            base_enforced = set()
+            # The base gates under the default policy, so its gate has to be read
+            # from its own checker rather than from a list that no longer exists.
+            base_gated = base_gate_stems(base_ref, enforced_path, out=out)
+            if base_gated is None:
+                problems.append(
+                    "could not read the gate %s runs on %s, so the dropped-line "
+                    "check could not run - fetch the base branch "
+                    "(actions/checkout with fetch-depth: 0) or pass the PR's own "
+                    "--base-ref" % (enforced_path, base_ref)
+                )
+                base_gated = set()
         else:
-            # Skipping the dropped-line check and printing ok is the shape this
-            # guard exists to end: a check that could not run must not report
-            # that it passed.
             problems.append(
                 "could not read %s from %s, so the dropped-line check could not "
                 "run - fetch the base branch (actions/checkout with "
                 "fetch-depth: 0) or pass the PR's own --base-ref"
                 % (enforced_path, base_ref)
             )
-            base_enforced = set()
-    reverse_problems, stats = rollback_reverse_issues(on_disk, enforced, base_enforced)
-    problems.extend(reverse_problems)
+            base_gated = set()
+        for stem in sorted(base_gated - enforced):
+            problems.append(
+                "%s was gated on %s and is not gated here - an exemption added on "
+                "this branch removed a rollback from the gate" % (stem, base_ref)
+            )
+        stats = {
+            "on_disk": len(on_disk),
+            "enforced": len(on_disk & enforced),
+            "unenforced": len(on_disk - enforced),
+            "base_enforced": len(base_gated),
+        }
     for problem in problems:
         print("rollback list: %s" % problem, file=out)
     print(

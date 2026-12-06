@@ -22,6 +22,21 @@ namespace Delwaqty.Pos.Core.Staff
     /// makes that expensive, not impossible. The device license remains the real defence
     /// against cloning a till.
     /// </summary>
+    /// <summary>
+    /// The one set of serializer options the staff files are written and read with.
+    ///
+    /// IncludeFields is not optional. Both records here are public FIELDS, and the default
+    /// System.Text.Json options ignore fields: without this every credential is written as
+    /// {} and every audit row as {}, which reads back as "no verifier for anybody" - a
+    /// store that looks healthy and signs nobody in. The same options must be used on both
+    /// sides, or a file written one way is unreadable the other.
+    /// </summary>
+    internal static class OfflineStaffJson
+    {
+        public static readonly JsonSerializerOptions Options =
+            new JsonSerializerOptions { IncludeFields = true };
+    }
+
     public sealed class OfflineStaffCredential
     {
         public string StaffId;
@@ -86,6 +101,14 @@ namespace Delwaqty.Pos.Core.Staff
         private const int SaltBytes = 16;
         private const int HashBytes = 32;
 
+        /// <summary>
+        /// One writer at a time. SetPassword and Remove are both read-modify-write, and two
+        /// of them overlapping lose one of the two results: a reset that never lands, or -
+        /// worse - a verifier for a removed person coming back. Only this process writes the
+        /// file, so an in-process lock is enough.
+        /// </summary>
+        private static readonly object Gate = new object();
+
         private readonly string _path;
         private readonly ILocalProtector _protector;
 
@@ -109,21 +132,77 @@ namespace Delwaqty.Pos.Core.Staff
             if (!raw.StartsWith(Prefix, StringComparison.Ordinal))
                 throw new InvalidDataException("staff verifier file is not sealed");
             var plain = _protector.Unprotect(Convert.FromBase64String(raw.Substring(Prefix.Length)));
-            var parsed = JsonSerializer.Deserialize<List<OfflineStaffCredential>>(Encoding.UTF8.GetString(plain));
+            var parsed = JsonSerializer.Deserialize<List<OfflineStaffCredential>>(
+                Encoding.UTF8.GetString(plain), OfflineStaffJson.Options);
             return parsed ?? list;
         }
 
+        /// <summary>
+        /// Write the store: replacement first, then swap. Never delete-then-write.
+        ///
+        /// The live file is the only copy of every verifier on this PC. Removing it before
+        /// the replacement is in place means a crash, a full disk or a locked handle in
+        /// between leaves no store at all, and every staff member loses offline sign-in
+        /// until someone signs them in online again - in the morning, with no signal, which
+        /// is the one moment this file exists for. So the order is fixed: write the
+        /// replacement, open it and check it holds what was just written, and only then
+        /// replace the live file. File.Replace also keeps the previous file as a backup. If
+        /// the replacement cannot be verified it is thrown away and the live file is
+        /// untouched, and the save fails loudly rather than quietly emptying the store.
+        /// </summary>
         public void Save(List<OfflineStaffCredential> credentials)
         {
             if (_path == null) throw new InvalidOperationException("no data folder");
-            var json = JsonSerializer.Serialize(credentials ?? new List<OfflineStaffCredential>());
-            var blob = _protector.Protect(Encoding.UTF8.GetBytes(json));
-            var dir = Path.GetDirectoryName(_path);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            var tmp = _path + ".tmp";
-            File.WriteAllText(tmp, Prefix + Convert.ToBase64String(blob), Encoding.UTF8);
-            if (File.Exists(_path)) File.Delete(_path);
-            File.Move(tmp, _path);
+            var wanted = credentials ?? new List<OfflineStaffCredential>();
+            lock (Gate)
+            {
+                var json = JsonSerializer.Serialize(wanted, OfflineStaffJson.Options);
+                var blob = _protector.Protect(Encoding.UTF8.GetBytes(json));
+                var dir = Path.GetDirectoryName(_path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                var tmp = _path + ".tmp";
+                var backup = _path + ".bak";
+                File.WriteAllText(tmp, Prefix + Convert.ToBase64String(blob), Encoding.UTF8);
+                try
+                {
+                    VerifyReplacement(tmp, wanted);
+                    if (File.Exists(_path)) File.Replace(tmp, _path, backup, true);
+                    else File.Move(tmp, _path);
+                }
+                catch
+                {
+                    TryDelete(tmp);
+                    throw;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The replacement must open, unseal and hold every record it was given before the
+        /// live file is touched. A file that cannot be read back is not a store, it is a
+        /// file that looks like one.
+        /// </summary>
+        private void VerifyReplacement(string path, List<OfflineStaffCredential> expected)
+        {
+            var raw = File.ReadAllText(path, Encoding.UTF8);
+            if (!raw.StartsWith(Prefix, StringComparison.Ordinal))
+                throw new InvalidDataException("staff verifier replacement is not sealed");
+            var plain = _protector.Unprotect(Convert.FromBase64String(raw.Substring(Prefix.Length)));
+            var back = JsonSerializer.Deserialize<List<OfflineStaffCredential>>(
+                Encoding.UTF8.GetString(plain), OfflineStaffJson.Options);
+            if (back == null || back.Count != expected.Count)
+                throw new InvalidDataException("staff verifier replacement did not read back");
+            foreach (var want in expected)
+            {
+                var got = back.Find(c => c != null && string.Equals(c.StaffId, want.StaffId, StringComparison.Ordinal));
+                if (got == null || !string.Equals(got.Hash, want.Hash, StringComparison.Ordinal))
+                    throw new InvalidDataException("staff verifier replacement lost a record");
+            }
+        }
+
+        private static void TryDelete(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { /* the old file is what matters */ }
         }
 
         /// <summary>Set or replace one person's password. Called on first successful online
@@ -132,18 +211,24 @@ namespace Delwaqty.Pos.Core.Staff
         {
             if (string.IsNullOrWhiteSpace(staffId)) throw new ArgumentException("staffId required");
             if (string.IsNullOrEmpty(password)) throw new ArgumentException("password required");
-            var list = Load();
-            list.RemoveAll(c => string.Equals(c.StaffId, staffId, StringComparison.Ordinal));
-            list.Add(Make(staffId, username, password, nowUtc));
-            Save(list);
+            lock (Gate)
+            {
+                var list = Load();
+                list.RemoveAll(c => string.Equals(c.StaffId, staffId, StringComparison.Ordinal));
+                list.Add(Make(staffId, username, password, nowUtc));
+                Save(list);
+            }
         }
 
         public bool Remove(string staffId)
         {
-            var list = Load();
-            var removed = list.RemoveAll(c => string.Equals(c.StaffId, staffId, StringComparison.Ordinal)) > 0;
-            if (removed) Save(list);
-            return removed;
+            lock (Gate)
+            {
+                var list = Load();
+                var removed = list.RemoveAll(c => string.Equals(c.StaffId, staffId, StringComparison.Ordinal)) > 0;
+                if (removed) Save(list);
+                return removed;
+            }
         }
 
         public bool Has(string staffId)
@@ -166,11 +251,50 @@ namespace Delwaqty.Pos.Core.Staff
             };
         }
 
-        private static byte[] Derive(string password, byte[] salt, int iterations)
+        /// <summary>
+        /// PBKDF2-HMAC-SHA256, written out because this project targets netstandard2.0 and
+        /// that target has no Rfc2898DeriveBytes constructor that takes a hash algorithm
+        /// (CS1729: the four-argument form arrived after it). Doing it by hand keeps SHA-256
+        /// rather than falling back to the SHA-1 the old constructors give, which is the
+        /// whole point of the slow hash.
+        ///
+        /// This is RFC 8018 section 5.2 with hLen = 32. Proved against the published
+        /// PBKDF2-HMAC-SHA256 vectors in OfflineStaffAuthTests, not against itself.
+        /// </summary>
+        internal static byte[] Derive(string password, byte[] salt, int iterations, int length = HashBytes)
         {
-            using (var kdf = new Rfc2898DeriveBytes(password, salt, iterations, HashAlgorithmName.SHA256))
+            if (password == null) throw new ArgumentNullException("password");
+            if (salt == null) throw new ArgumentNullException("salt");
+            if (iterations < 1) throw new ArgumentOutOfRangeException("iterations");
+            if (length < 1) throw new ArgumentOutOfRangeException("length");
+
+            using (var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(password)))
             {
-                return kdf.GetBytes(HashBytes);
+                var hLen = hmac.HashSize / 8;
+                var blocks = (length + hLen - 1) / hLen;
+                var output = new byte[length];
+                var first = new byte[salt.Length + 4];
+                Buffer.BlockCopy(salt, 0, first, 0, salt.Length);
+                var offset = 0;
+                for (var block = 1; block <= blocks; block++)
+                {
+                    first[salt.Length] = (byte)(block >> 24);
+                    first[salt.Length + 1] = (byte)(block >> 16);
+                    first[salt.Length + 2] = (byte)(block >> 8);
+                    first[salt.Length + 3] = (byte)block;
+
+                    var u = hmac.ComputeHash(first);
+                    var t = (byte[])u.Clone();
+                    for (var round = 1; round < iterations; round++)
+                    {
+                        u = hmac.ComputeHash(u);
+                        for (var i = 0; i < hLen; i++) t[i] ^= u[i];
+                    }
+                    var take = Math.Min(hLen, length - offset);
+                    Buffer.BlockCopy(t, 0, output, offset, take);
+                    offset += take;
+                }
+                return output;
             }
         }
 
@@ -280,24 +404,45 @@ namespace Delwaqty.Pos.Core.Staff
             return string.IsNullOrWhiteSpace(dataDir) ? null : Path.Combine(dataDir, FileName);
         }
 
+        /// <summary>Rows that could not be read at all, from the last Unsynced() call. A torn
+        /// row is lost, but it must not be lost silently: the sync reports this count.</summary>
+        public int UnreadableLines { get; private set; }
+
         public void Append(Entry entry)
         {
             if (_path == null || entry == null) return;
             var dir = Path.GetDirectoryName(_path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.AppendAllText(_path, JsonSerializer.Serialize(entry) + "\n", Encoding.UTF8);
+            // An append interrupted mid-row leaves a fragment with no newline. Appending to
+            // it would join a whole record onto that fragment, and Unsynced would then throw
+            // away the good record too. Terminating the fragment first keeps it on its own
+            // line, so the damage stays one row wide.
+            if (File.Exists(_path) && !EndsWithNewline(_path))
+                File.AppendAllText(_path, "\n", Encoding.UTF8);
+            File.AppendAllText(_path, JsonSerializer.Serialize(entry, OfflineStaffJson.Options) + "\n", Encoding.UTF8);
+        }
+
+        private static bool EndsWithNewline(string path)
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                if (fs.Length == 0) return true;
+                fs.Seek(-1, SeekOrigin.End);
+                return fs.ReadByte() == '\n';
+            }
         }
 
         public List<Entry> Unsynced()
         {
             var list = new List<Entry>();
+            UnreadableLines = 0;
             if (_path == null || !File.Exists(_path)) return list;
             foreach (var line in File.ReadAllLines(_path, Encoding.UTF8))
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 Entry e;
-                try { e = JsonSerializer.Deserialize<Entry>(line); }
-                catch (JsonException) { continue; }   // a torn last line must not hide the rest
+                try { e = JsonSerializer.Deserialize<Entry>(line, OfflineStaffJson.Options); }
+                catch (JsonException) { UnreadableLines++; continue; }   // a torn last line must not hide the rest
                 if (e != null && !e.Synced) list.Add(e);
             }
             return list;

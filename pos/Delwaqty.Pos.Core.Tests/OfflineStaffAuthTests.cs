@@ -175,6 +175,77 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal("s1", pending[0].SubjectStaffId);
         }
 
+        [Theory]
+        [InlineData(1, "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b")]
+        [InlineData(2, "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43")]
+        [InlineData(4096, "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a")]
+        public void The_derivation_matches_the_published_pbkdf2_sha256_vectors(int iterations, string expectedHex)
+        {
+            // P = "password", S = "salt", dkLen = 32, the PBKDF2-HMAC-SHA256 vectors everyone
+            // publishes. A hand-written KDF proved only by round-tripping through itself is
+            // how a wrong KDF ships: it would agree with itself forever.
+            var got = OfflineStaffStore.Derive("password", Encoding.UTF8.GetBytes("salt"), iterations, 32);
+            var hex = BitConverter.ToString(got).Replace("-", "").ToLowerInvariant();
+            Assert.Equal(expectedHex, hex);
+        }
+
+        [Fact]
+        public void Every_saved_credential_reads_back_with_its_fields()
+        {
+            // The default serializer options ignore public fields, so every record used to be
+            // written as {} and read back with a null StaffId: offline sign-in answered
+            // NoVerifier for everybody, silently. This asserts the record survived the file.
+            var store = Store();
+            store.SetPassword("s1", "ahmed", "pw-123456", Now);
+
+            var all = store.Load();
+
+            Assert.Single(all);
+            Assert.Equal("s1", all[0].StaffId);
+            Assert.Equal("ahmed", all[0].Username);
+            Assert.False(string.IsNullOrEmpty(all[0].Salt));
+            Assert.False(string.IsNullOrEmpty(all[0].Hash));
+            Assert.True(all[0].Iterations >= 210000);
+        }
+
+        [Fact]
+        public void A_second_save_keeps_the_previous_store_as_a_backup()
+        {
+            // The live file is replaced, not deleted and rewritten: the previous version is
+            // kept beside it, so a replacement that turns out to be wrong is recoverable.
+            var path = Path.Combine(_dir, OfflineStaffStore.FileName);
+            var store = Store();
+            store.SetPassword("s1", "ahmed", "pw-123456", Now);
+            store.SetPassword("s2", "mona", "pw-654321", Now);
+
+            Assert.True(File.Exists(path + ".bak"));
+            Assert.Equal(2, store.Load().Count);
+            Assert.True(new OfflineStaffSignIn(() => Roster(Member("s1", "ahmed")), store)
+                .SignIn("ahmed", "pw-123456", Now).Ok);
+        }
+
+        [Fact]
+        public void A_reset_appended_after_a_torn_tail_is_not_lost()
+        {
+            Directory.CreateDirectory(_dir);
+            var path = Path.Combine(_dir, OfflineStaffAudit.FileName);
+            // An append interrupted mid-row: a fragment with no newline at the end.
+            File.WriteAllText(path, "{\"At\":\"2026-12-07T00:00:00Z\",\"Kind\":\"reset\"}\n{\"At\":\"tor",
+                Encoding.UTF8);
+            var audit = new OfflineStaffAudit(path);
+
+            audit.Append(new OfflineStaffAudit.Entry
+            {
+                At = "2026-12-07T00:05:00Z", ActorStaffId = "owner-1", ActorUsername = "owner",
+                SubjectStaffId = "s1", SubjectUsername = "ahmed", Kind = "reset", Synced = false,
+            });
+
+            var pending = audit.Unsynced();
+            Assert.Single(pending);
+            Assert.Equal("s1", pending[0].SubjectStaffId);
+            Assert.Equal(1, audit.UnreadableLines);   // the torn fragment, counted not hidden
+        }
+
         [Fact]
         public void A_torn_line_in_the_audit_does_not_hide_the_rows_around_it()
         {

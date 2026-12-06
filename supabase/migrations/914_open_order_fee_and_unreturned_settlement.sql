@@ -358,11 +358,16 @@ BEGIN
        WHERE id = v_ob.id;
     END IF;
   ELSIF v_remainder > 0 THEN
+    -- The goods leg's window is 749's, not one this file picks: the owner set a
+    -- fixed 2h remittance window for goods obligations (749:3731-3734, his 2h of
+    -- 2026-12-03 00:48:51 recorded there), and a 'goods' row with a different
+    -- window would be treated differently by the reminder and escalation state
+    -- machine (854's _open_obligation_state) for no stated reason.
     INSERT INTO public.driver_obligations
       (driver_id, order_id, merchant_id, kind, amount, owed_to, status, due_at)
     VALUES
       (v_order.driver_id, p_order_id, v_order.merchant_id, 'goods', v_remainder,
-       'merchant', 'open', now() + interval '7 days');
+       'merchant', 'open', now() + interval '2 hours');
   END IF;
   RETURN jsonb_build_object(
     'ok', true, 'code', 'SETTLED',

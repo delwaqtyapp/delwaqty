@@ -47,9 +47,14 @@
 --      before the first insurance lock, then settle from that fixed set. The
 --      scan no longer holds the account while waiting for an obligation. It
 --      then takes the captain's insurance account once, before the first
---      wallet, when the set holds any reservation: 894's header states the rule
---      (the account before any wallet, once per transaction) and the scan was
---      the one path that broke it.
+--      wallet, for every open set and whether or not it holds a reservation:
+--      894's header states the rule (the account before any wallet, once per
+--      transaction) and the scan was the one path that broke it. An earlier
+--      version gated that take on the set holding a reservation. The gate is
+--      gone, not widened: a SELECT FOR UPDATE that matches no row takes no
+--      lock, so the gate bought nothing and cost a predicate to get wrong. The
+--      invariant is that every money RPC in this set takes the captain's
+--      insurance account before any wallet in the set.
 --   2. confirm_handoff: take the captain's insurance account before the
 --      handoff row, which is the order every other path that touches both rows
 --      already takes. This one is consistency: on its own it does not remove
@@ -90,7 +95,9 @@ DECLARE
   -- insurance lock. The scan takes the captain's account with every order it
   -- settles, so a scan that locked orders as it reached them could hold that
   -- account while it waited for an order another settlement held: 40P01, at
-  -- 51 open obligations and above (the fetch batch is 50). See this file's
+  -- the first batch the cursor fetches. On PostgreSQL 16.2 that batch is ten
+  -- rows, so the boundary is 10 and 11 open obligations, as the harness measures
+  -- and as this file's header states. See this file's
   -- header and the harness beside it.
   SELECT array_agg(s.id) INTO v_ob_row_ids FROM (
     SELECT id FROM public.driver_obligations
@@ -100,11 +107,16 @@ DECLARE
   -- 894's header states the rule: the captain's insurance account is taken
   -- before any wallet, once per transaction. This scan was the one path that
   -- broke it - it took the account inside the first iteration, after that
-  -- iteration's wallet, and held it across every later one. Taken here, once,
-  -- for the whole scan, so a set that holds any reservation is account-then-
-  -- wallet from the first order to the last. The release inside the loop then
-  -- finds the row already held. The rollback cuts this span by its markers
-  -- rather than carrying a copy of it.
+  -- iteration's wallet, and held it across every later one. It is taken here,
+  -- once, before the loop, for every open set. There is no gate: not on the
+  -- insurance switch, not on this captain holding a reservation. A SELECT FOR
+  -- UPDATE that matches no row takes no lock, so the unconditional take costs
+  -- nothing when there is no account, and a predicate here is a line someone
+  -- later edits without noticing that the lock it guards has stopped being taken.
+  -- The invariant is the plain one: every money RPC in this set takes the
+  -- captain's insurance account before any wallet in the set. The release inside
+  -- the loop then finds the row already held. The rollback cuts this span by its
+  -- markers rather than carrying a copy of it.
   -- The set is read again here rather than compared with v_ob_row_ids: that array
   -- holds the obligations' row ids and a reservation names the order, so
   -- comparing the two matches nothing and the lock is silently skipped - the
@@ -112,10 +124,6 @@ DECLARE
   -- so this reads the same set.
   PERFORM 1 FROM public.driver_insurance_accounts a
    WHERE a.driver_id = v_d
-     AND EXISTS (SELECT 1 FROM public.driver_obligations o
-                   JOIN public.driver_insurance_reservations r ON r.order_id = o.order_id
-                  WHERE o.driver_id = v_d AND o.merchant_id = v_m
-                    AND o.kind = 'goods' AND o.status = 'open' AND r.status = 'held')
      FOR UPDATE;
   -- 904:ACCOUNT:END
   FOREACH v_ob_row_id IN ARRAY COALESCE(v_ob_row_ids, ARRAY[]::uuid[]) LOOP

@@ -19,7 +19,9 @@ DECLARE
   -- insurance lock. The scan takes the captain's account with every order it
   -- settles, so a scan that locked orders as it reached them could hold that
   -- account while it waited for an order another settlement held: 40P01, at
-  -- 51 open obligations and above (the fetch batch is 50). See this file's
+  -- the first batch the cursor fetches. On PostgreSQL 16.2 that batch is ten
+  -- rows, so the boundary is 10 and 11 open obligations, as the harness measures
+  -- and as this file's header states. See this file's
   -- header and the harness beside it.
   SELECT array_agg(s.id) INTO v_ob_row_ids FROM (
     SELECT id FROM public.driver_obligations

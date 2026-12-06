@@ -132,19 +132,39 @@ Job logs are readable with the token this repository already uses: a classic PAT
 
 The third row is the recipe. Both `curl` calls are checked, because neither failure announces itself: a first call that errors has no `Location` to follow, and a second call without `--fail` writes Azure's XML error document into `job.log` and exits 0 - an error page that reads like a log.
 
+Two variables have to be set first. `TOKEN` is the classic PAT above; read it at the prompt rather than typing it into the command, so it stays out of your shell history:
+
 ```bash
-headers=$(mktemp)
-status=$(curl -sS -o /dev/null -D "$headers" -w '%{http_code}' \
-  -H "Authorization: Bearer $TOKEN" \
-  "https://api.github.com/repos/delwaqtyapp/delwaqty/actions/jobs/$JOB_ID/logs")
-if [ "$status" != "302" ]; then
-  echo "no log redirect: HTTP $status" >&2      # 403: no token, or a job id this token cannot see
-  exit 1
-fi
-loc=$(awk 'tolower($1)=="location:"{print $2}' "$headers" | tr -d '\r')
-[ -n "$loc" ] || { echo "302 with no Location header" >&2; exit 1; }
-curl -sS --fail "$loc" -o job.log               # no Authorization header: the URL is already signed
+read -rsp 'GitHub token: ' TOKEN; echo
+export TOKEN
 ```
+
+`JOB_ID` is the number after `/job/` in the URL of the job you are reading. A job URL looks like `.../actions/runs/1234567890/job/3456789012`: the run id is `1234567890` and the job id is `3456789012`. The two are not interchangeable, and passing the run id returns 404. If you have only the run id, `GET /actions/runs/<run id>/jobs` lists every job with its `id` and `name`.
+
+```bash
+JOB_ID=3456789012
+```
+
+Then the download. The whole block runs in a subshell, so an `exit 1` from either check ends the recipe instead of the terminal you pasted it into:
+
+```bash
+(
+  headers=$(mktemp)
+  trap 'rm -f "$headers"' EXIT
+  status=$(curl -sS -o /dev/null -D "$headers" -w '%{http_code}' \
+    -H "Authorization: Bearer $TOKEN" \
+    "https://api.github.com/repos/delwaqtyapp/delwaqty/actions/jobs/$JOB_ID/logs")
+  if [ "$status" != "302" ]; then
+    echo "no log redirect: HTTP $status" >&2      # 403: no token, or a job id this token cannot see
+    exit 1
+  fi
+  loc=$(awk 'tolower($1)=="location:"{print $2}' "$headers" | tr -d '\r')
+  [ -n "$loc" ] || { echo "302 with no Location header" >&2; exit 1; }
+  curl -sS --fail "$loc" -o job.log               # no Authorization header: the URL is already signed
+)
+```
+
+`job.log` is written in whatever directory you ran the block from. Both checks print to stderr and stop before the download, so a failure never leaves a half-written log behind.
 
 `--fail` is not decoration: without it a 404 `BlobNotFound` body lands in `job.log` and `curl` exits 0.
 

@@ -44,11 +44,15 @@ file has found nothing about it. That is a gap with its own message naming the
 line. A check that cannot read a statement and a check that read it and found it
 missing must not look the same.
 
-An EXEMPT entry answers that gap only through unreadable_execute, a claim from a
-closed set of kinds (UNREADABLE_KINDS) naming the exact lines it covers, one
-entry per construct found: {'count_read': [18]}. A kind that is not in the set is
-not a reason, and a claim whose lines no longer match the file's unreadable
-statements fails, so a statement added later cannot hide behind an old sentence.
+An EXEMPT entry answers that gap only through unreadable_execute: a claim from a
+closed set of kinds (UNREADABLE_KINDS), each naming the statements it covers by
+the hash of their whitespace-collapsed text, one entry per construct found:
+{'count_read': ['a28aa71a85']}. The claim is keyed on the statement, not its line,
+so adding a comment above it does not turn a migration red, and reformatting it
+does not either. A statement that was not there when the claim was written is a
+hash the claim does not name, so it cannot be covered by it; an edited statement
+is a different hash for the same reason. A kind outside the set is not a reason.
+The line numbers print in the message only as a locator.
 
 Usage:
     python3 tool/check_rollback_coverage.py [migration...]
@@ -56,6 +60,7 @@ Exit 1 on the first migration with a gap that is neither exempt nor before the
 convention.
 """
 
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -82,7 +87,7 @@ PRE_RULE_REASON = 'no rollback file, written before the convention'
 EXEMPT = {
     '504_regions_names_sortkey': {
         'reason': 'rollback keeps the name-fix backup table as the record of what the fix changed',
-        'unreadable_execute': {'count_read': [18]},
+        'unreadable_execute': {'count_read': ['a28aa71a85']},
         'gaps': [
             'table regions_name_fix_backup is created and never dropped',
         ],
@@ -131,7 +136,7 @@ EXEMPT = {
     },
     '609_platform_review_residuals': {
         'reason': 'rollback keeps the pre-609 balance backup table',
-        'unreadable_execute': {'function_definition_replay': [33, 52]},
+        'unreadable_execute': {'function_definition_replay': ['039b01e55f']},
         'gaps': [
             'table drivers_earnings_balance_609_backup is created and never dropped',
         ],
@@ -162,7 +167,7 @@ EXEMPT = {
     },
     '788_delivery_recipient_contact': {
         'reason': 'rollback keeps order_recipient_phones on purpose: it holds real recipient details written while 788 was live',
-        'unreadable_execute': {'function_definition_replay': [59, 104, 183]},
+        'unreadable_execute': {'function_definition_replay': ['e53d5d0a40']},
         'gaps': [
             'table order_recipient_phones is created and never dropped',
         ],
@@ -179,7 +184,7 @@ EXEMPT = {
     },
     '880_acl_tightening': {
         'reason': 'rollback keeps the captured pre-880 ACL snapshot table',
-        'unreadable_execute': {'privilege_loop': [97, 99, 109, 112]},
+        'unreadable_execute': {'privilege_loop': ['173c35f8c0', '76e010123f', '690978ab66', 'c669853594']},
         'gaps': [
             'table _acl_tightening_880_prestate is created and never dropped',
         ],
@@ -351,11 +356,25 @@ def _leading_literal(text: str, i: int):
     return None, i
 
 
+def _digest(statement: str) -> str:
+    """A stable name for one statement: whitespace collapsed, then hashed.
+
+    Whitespace is collapsed so reformatting a statement is not a change. The text
+    is what a claim names, so an edited statement is a different statement and a
+    claim written about the old one no longer covers it.
+    """
+    return hashlib.sha1(' '.join(statement.split()).encode('utf-8')).hexdigest()[:10]
+
+
+def _short(statement: str, limit: int = 90) -> str:
+    return statement if len(statement) <= limit else statement[:limit - 3] + '...'
+
+
 def dynamic_ddl(rb: str):
     """Split the rollback's EXECUTE statements into readable DDL and unreadable ones.
 
     Returns (readable_sql, unreadable) where unreadable is a list of
-    (line, one-line excerpt). readable_sql is the text inside every
+    (line, statement text, digest). readable_sql is the text inside every
     single-literal EXECUTE, so a table dropped that way is compared like a table
     dropped by a plain DROP TABLE. Anything else - EXECUTE v_sql, EXECUTE '...'
     || name, EXECUTE format(...), EXECUTE replace(...) - is returned as
@@ -378,10 +397,8 @@ def dynamic_ddl(rb: str):
             readable.append(inner)
             continue
         line = rb.count('\n', 0, m.start()) + 1
-        excerpt = ' '.join(rb[m.start():end].split())
-        if len(excerpt) > 100:
-            excerpt = excerpt[:97] + '...'
-        unreadable.append((line, excerpt))
+        statement = ' '.join(rb[m.start():end].split())
+        unreadable.append((line, statement, _digest(statement)))
     # Each EXECUTE body is one statement, so give it a terminator: the DROP TABLE
     # reader ends a statement at ';' or at the end of the text, and without
     # this every body after the first would run together into one.
@@ -430,7 +447,8 @@ def check(stem: str) -> list:
     rb_view = rb + ('\n' + readable if readable else '')
     note = ''
     if unreadable:
-        where = '; '.join(f'line {line}: {excerpt}' for line, excerpt in unreadable)
+        where = '; '.join(f'line {line}: {_short(statement)} [{digest}]'
+                          for line, statement, digest in unreadable)
         note = (f' - and the rollback runs {len(unreadable)} {UNREADABLE_MARK} '
                 f'({where}), so whether it removes this is not established')
     gaps = []
@@ -497,15 +515,16 @@ UNREADABLE_KINDS = {
 _UNREADABLE_CACHE = {}
 
 
-def unreadable_lines(stem: str) -> set:
-    """The lines of a rollback that run an EXECUTE this file cannot read."""
+def unreadable_statements(stem: str) -> dict:
+    """digest -> the lines it sits on, for a rollback's unreadable EXECUTE statements."""
     if stem not in _UNREADABLE_CACHE:
         rb_path = RB / f'{stem}_rollback.sql'
-        if not rb_path.exists():
-            _UNREADABLE_CACHE[stem] = set()
-        else:
+        found = {}
+        if rb_path.exists():
             _, unreadable = dynamic_ddl(strip_comments(rb_path.read_text()))
-            _UNREADABLE_CACHE[stem] = {line for line, _ in unreadable}
+            for line, _statement, digest in unreadable:
+                found.setdefault(digest, []).append(line)
+        _UNREADABLE_CACHE[stem] = {d: sorted(lines) for d, lines in found.items()}
     return _UNREADABLE_CACHE[stem]
 
 
@@ -525,21 +544,36 @@ def entry_problems(stem: str, entry) -> list:
                 f'{type(claim).__name__}; kinds are ' + ', '.join(sorted(UNREADABLE_KINDS))]
     problems = []
     named = set()
-    for kind, lines in claim.items():
+    for kind, digests in claim.items():
         if kind not in UNREADABLE_KINDS:
             problems.append(f'{stem}: unknown unreadable_execute kind {kind!r}; kinds are '
                             + ', '.join(sorted(UNREADABLE_KINDS)))
             continue
-        if not isinstance(lines, list) or not all(isinstance(n, int) for n in lines):
-            problems.append(f'{stem}: unreadable_execute[{kind!r}] must be a list of line numbers')
+        if (not isinstance(digests, list)
+                or not all(isinstance(d, str) and re.fullmatch(r'[0-9a-f]{10}', d)
+                           for d in digests)):
+            problems.append(f'{stem}: unreadable_execute[{kind!r}] must be a list of '
+                            f'10-character statement hashes')
             continue
-        named.update(lines)
-    actual = unreadable_lines(stem)
-    if named != actual:
+        named.update(digests)
+    actual = unreadable_statements(stem)
+
+    def where(digests):
+        if not digests:
+            return 'nothing'
+        parts = []
+        for d in sorted(digests):
+            if d in actual:
+                parts.append(f'{d} (line {", ".join(str(n) for n in actual[d])})')
+            else:
+                parts.append(f'{d} (not in this rollback)')
+        return ', '.join(parts)
+
+    if named != set(actual):
         problems.append(
-            f'{stem}: the unreadable_execute claim names line(s) {sorted(named)} but the '
-            f"rollback's unreadable EXECUTE statements are at line(s) {sorted(actual)}; "
-            f'name each one with its kind, or make the statement readable')
+            f'{stem}: the unreadable_execute claim names {where(named)} but the rollback '
+            f'runs unreadable EXECUTE statements {where(set(actual))}; name each one with '
+            f'its kind, or make the statement readable')
     return problems
 
 

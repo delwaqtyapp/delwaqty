@@ -111,6 +111,12 @@ jobs:
             a=true
           fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
+      # The detector's own proof. It lifts the script above out of this file and runs it
+      # against a repo holding a Dart file with a non-ASCII name: the current form must
+      # classify it, the quoted-path form must lose it, and the form without the
+      # fail-closed rule must skip the builds. A test that cannot fail is not evidence.
+      - name: Changed-area detector self-test
+        run: bash tool/test_detector_quotepath.sh
   analyze:
     name: Analyze & Format
     runs-on: ubuntu-latest

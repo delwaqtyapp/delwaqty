@@ -709,12 +709,17 @@ END $check914$;
 -- postcheck below can only refuse a schedule that arms the escalation without
 -- the reminder ladder, which is not the same thing as the branch having an order.
 --
--- The change is one predicate: an obligation counts toward suspension only once
--- it has already produced its ops complaint (escalated_at IS NOT NULL, set in
--- step 1 of this same sweep after due_at + settlement_escalation_hours). A debt
--- created this morning is therefore not a suspension on the next run; it walks
--- the rungs. Disputed obligations stop counting toward suspension as well, which
--- is deliberate: a captain is not suspended over a debt he is contesting.
+-- The change is three predicates, all on the same ladder. (1) An obligation
+-- counts toward suspension only once it has already produced its ops complaint
+-- (escalated_at IS NOT NULL, set in step 1 of this same sweep after due_at +
+-- settlement_escalation_hours). A debt created this morning is therefore not a
+-- suspension on the next run; it walks the rungs. (2) Disputed obligations stop
+-- counting toward suspension, at the rung and at the expiry: a captain is not
+-- suspended over a debt he is contesting, and a dispute must not extend a
+-- suspension the dispute was meant to pause. (3) The complaint rung consults the
+-- reminder record, so a reminder that never went out delays escalation - with a
+-- floor under it, because a predicate that waits on another job's stamp turns a
+-- stopped reminder sweep into a ladder that stalls silently.
 --
 -- Everything else in the body is 830's, unchanged: the complaint insert, the
 -- cash warning, the suspension window and the reactivation branch. The
@@ -765,6 +770,18 @@ BEGIN
        AND o.owed_to = 'platform'
        AND o.escalated_at IS NULL
        AND o.due_at + make_interval(hours => COALESCE(v_cfg.settlement_escalation_hours, 24)) < now()
+       -- The reminder record, with a floor under it. A debt escalates once a
+       -- reminder actually went out, or once it is one more escalation window
+       -- past the rung that would have sent it. The comment on the reminder
+       -- rule is right that an armed cron row is not evidence a reminder was
+       -- sent - but a predicate that waits for a stamp the reminder sweep owns
+       -- means a stopped sweep holds every debt on the reminder rung for ever,
+       -- and nothing reports it. The floor is the ladder's own window doubled,
+       -- not a new number: it delays escalation by exactly the interval the
+       -- ladder already gives a captain between rungs, and the worst case is a
+       -- complaint filed without a reminder, which he can still answer.
+       AND (o.reminded_overdue_at IS NOT NULL
+            OR o.due_at + make_interval(hours => 2 * COALESCE(v_cfg.settlement_escalation_hours, 24)) < now())
   LOOP
     INSERT INTO public.complaints
       (order_id, ride_id, complainant_id, respondent_id, reporter_id,
@@ -787,11 +804,18 @@ BEGIN
   -- 2) Outstanding > suspension amount -> auto-suspend 5 days
   FOR v_driver IN
     SELECT o.driver_id, d.user_id AS driver_uid,
-           sum(o.amount) FILTER (WHERE o.status IN ('open','disputed')) AS outstanding
+           sum(o.amount) FILTER (WHERE o.status = 'open') AS outstanding
       FROM public.driver_obligations o
       JOIN public.drivers d ON d.id = o.driver_id
-     WHERE o.status IN ('open','disputed')
+     WHERE o.status = 'open'
        AND o.owed_to = 'platform'
+       -- A disputed debt does not suspend and does not count toward the total
+       -- that decides suspension: a captain is not suspended over money he is
+       -- contesting, and the dispute is what pauses the ladder. That exclusion
+       -- is the WHERE itself - disputed rows never enter the group - so the sum
+       -- above and the HAVING below say 'open' too. Three clauses in one branch
+       -- disagreeing about whether a disputed debt counts is how the next reader
+       -- ships the opposite of what this says.
        -- The ladder is debt, reminder, complaint, suspension, in that order.
        -- A debt that has not yet produced its ops complaint is still on a rung
        -- above this one, so it does not count toward the suspension total.
@@ -799,7 +823,7 @@ BEGIN
        -- next run of this sweep, before the reminder and before the complaint.
        AND o.escalated_at IS NOT NULL
      GROUP BY o.driver_id, d.user_id
-    HAVING sum(o.amount) FILTER (WHERE o.status IN ('open','disputed')) > v_amount
+    HAVING sum(o.amount) FILTER (WHERE o.status = 'open') > v_amount
   LOOP
     -- Skip if already suspended for settlement and still within the window
     IF EXISTS (
@@ -860,7 +884,7 @@ BEGIN
   FOR v_driver IN
     SELECT d.id AS driver_id, d.user_id AS driver_uid, d.settlement_suspended_until,
            COALESCE((SELECT sum(o.amount) FROM public.driver_obligations o
-                      WHERE o.driver_id = d.id AND o.status IN ('open','disputed')
+                      WHERE o.driver_id = d.id AND o.status = 'open'
                         AND o.owed_to = 'platform'), 0) AS outstanding
       FROM public.drivers d
      WHERE d.settlement_suspended_until IS NOT NULL
@@ -954,7 +978,10 @@ BEGIN
   IF position('AND o.escalated_at IS NOT NULL' IN v_src) = 0 THEN
     RAISE EXCEPTION '914 postcheck: the suspension branch does not require an ops complaint before it suspends. A debt created this morning would suspend a captain on the next run.';
   END IF;
-  IF position('HAVING sum(o.amount) FILTER (WHERE o.status IN (''open'',''disputed'')) > v_amount' IN v_src) = 0 THEN
-    RAISE EXCEPTION '914 postcheck: the suspension sum no longer reads the platform-owed total as 830 wrote it; re-read the body.';
+  IF position('HAVING sum(o.amount) FILTER (WHERE o.status = ''open'') > v_amount' IN v_src) = 0 THEN
+    RAISE EXCEPTION '914 postcheck: the suspension sum is not the narrowed one this file installs, which counts open debts only. A later migration has re-emitted 830''s body, or the replacement above did not land; re-read the body.';
+  END IF;
+  IF position('o.reminded_overdue_at IS NOT NULL' IN v_src) = 0 THEN
+    RAISE EXCEPTION '914 postcheck: the complaint rung does not consult the reminder record, so a reminder that never went out would not delay escalation; re-read the body.';
   END IF;
 END $check_suspension_precondition$;

@@ -85,6 +85,12 @@ BEGIN
 
   -- 4. owner_decide_settlement_request: NULL must not postpone anything.
   v_r := public.owner_decide_settlement_request(v_sr, NULL);
+  -- Same reason as the id verification check above, one layer down: reading
+  -- settlement_requests as `authenticated` evaluates that table's RLS policy,
+  -- and the policy reads merchants, which 556 closed to authenticated. The call
+  -- above still happens as the owner, which is what the case is about; the
+  -- observation of what it left behind is made as the superuser.
+  PERFORM pg_temp.as_super();
   ASSERT v_r->>'code' = 'INVALID_DECISION',
     '899 settlement: NULL not refused as INVALID_DECISION: ' || v_r::text;
   ASSERT v_r->>'detail' = 'p_decision is required',
@@ -93,8 +99,6 @@ BEGIN
     '899 settlement: NULL decision changed the request';
   ASSERT (SELECT postponement_reason FROM public.settlement_requests WHERE id = v_sr) IS NULL,
     '899 settlement: NULL decision wrote a postponement reason';
-
-  PERFORM pg_temp.as_super();
 END $$;
 
 ROLLBACK;

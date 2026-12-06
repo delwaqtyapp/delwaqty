@@ -1,4 +1,4 @@
--- Run after 684. Fixtures rolled back.
+-- Run after 927. Fixtures rolled back.
 -- Verifies (R4-CAP-11):
 --   A. the CUSTOMER can close a delivery chat (was 'Not authorized'),
 --      the room closes with reason 'customer', the driver is notified
@@ -51,35 +51,35 @@ BEGIN
   mroom := public.order_chat_open(oid);
   droom := public.order_chat_open_delivery(oid);
   droom2 := public.order_chat_open_delivery(oid2);
-  IF mroom IS NULL OR droom IS NULL OR droom2 IS NULL THEN RAISE EXCEPTION '684: rooms not opened'; END IF;
+  IF mroom IS NULL OR droom IS NULL OR droom2 IS NULL THEN RAISE EXCEPTION '927: rooms not opened'; END IF;
 
   -- A: the customer closes the delivery chat.
   PERFORM public.order_chat_close(droom);
   SELECT closed_reason INTO v_reason FROM public.chat_rooms WHERE id = droom;
-  IF v_reason <> 'customer' THEN RAISE EXCEPTION '684 A: closed_reason must be customer, got %', v_reason; END IF;
+  IF v_reason <> 'customer' THEN RAISE EXCEPTION '927 A: closed_reason must be customer, got %', v_reason; END IF;
   SELECT title INTO v_title FROM public.notifications
    WHERE user_id = du AND idempotency_key = 'chat-closed-' || droom::text || '-' || du::text;
-  IF v_title <> 'تم إغلاق المحادثة' THEN RAISE EXCEPTION '684 A: driver must be notified in Arabic, got %', v_title; END IF;
+  IF v_title <> 'تم إغلاق المحادثة' THEN RAISE EXCEPTION '927 A: driver must be notified in Arabic, got %', v_title; END IF;
   IF EXISTS (SELECT 1 FROM public.notifications
               WHERE user_id = cu AND idempotency_key = 'chat-closed-' || droom::text || '-' || cu::text) THEN
-    RAISE EXCEPTION '684 A: the closer must not be notified about their own close';
+    RAISE EXCEPTION '927 A: the closer must not be notified about their own close';
   END IF;
 
   -- B: the merchant closes the merchant chat.
   PERFORM pg_temp.as_user(mu);
   PERFORM public.order_chat_close(mroom);
   SELECT closed_reason INTO v_reason FROM public.chat_rooms WHERE id = mroom;
-  IF v_reason <> 'merchant' THEN RAISE EXCEPTION '684 B: closed_reason must be merchant, got %', v_reason; END IF;
+  IF v_reason <> 'merchant' THEN RAISE EXCEPTION '927 B: closed_reason must be merchant, got %', v_reason; END IF;
   SELECT title INTO v_title FROM public.notifications
    WHERE user_id = cu AND idempotency_key = 'chat-closed-' || mroom::text || '-' || cu::text;
-  IF v_title <> 'تم إغلاق المحادثة' THEN RAISE EXCEPTION '684 B: customer must be notified in Arabic, got %', v_title; END IF;
+  IF v_title <> 'تم إغلاق المحادثة' THEN RAISE EXCEPTION '927 B: customer must be notified in Arabic, got %', v_title; END IF;
 
   -- C: a non-participant still cannot close.
   PERFORM pg_temp.as_user(ot);
   v_txt := NULL;
   BEGIN PERFORM public.order_chat_close(droom2); EXCEPTION WHEN OTHERS THEN v_txt := SQLERRM; END;
   IF v_txt IS NULL OR v_txt NOT LIKE '%Not authorized%' THEN
-    RAISE EXCEPTION '684 C: non-participant close must raise Not authorized, got %', v_txt;
+    RAISE EXCEPTION '927 C: non-participant close must raise Not authorized, got %', v_txt;
   END IF;
 
   -- D: closing an already-closed room raises ALREADY_CLOSED.
@@ -87,17 +87,17 @@ BEGIN
   v_txt := NULL;
   BEGIN PERFORM public.order_chat_close(droom); EXCEPTION WHEN OTHERS THEN v_txt := SQLERRM; END;
   IF v_txt IS NULL OR v_txt NOT LIKE '%ALREADY_CLOSED%' THEN
-    RAISE EXCEPTION '684 D: re-close must raise ALREADY_CLOSED, got %', v_txt;
+    RAISE EXCEPTION '927 D: re-close must raise ALREADY_CLOSED, got %', v_txt;
   END IF;
 
   -- E: the driver closes the second delivery chat.
   PERFORM pg_temp.as_user(du);
   PERFORM public.order_chat_close(droom2);
   SELECT closed_reason INTO v_reason FROM public.chat_rooms WHERE id = droom2;
-  IF v_reason <> 'driver' THEN RAISE EXCEPTION '684 E: closed_reason must be driver, got %', v_reason; END IF;
+  IF v_reason <> 'driver' THEN RAISE EXCEPTION '927 E: closed_reason must be driver, got %', v_reason; END IF;
   SELECT title INTO v_title FROM public.notifications
    WHERE user_id = cu AND idempotency_key = 'chat-closed-' || droom2::text || '-' || cu::text;
-  IF v_title <> 'تم إغلاق المحادثة' THEN RAISE EXCEPTION '684 E: customer must be notified in Arabic, got %', v_title; END IF;
+  IF v_title <> 'تم إغلاق المحادثة' THEN RAISE EXCEPTION '927 E: customer must be notified in Arabic, got %', v_title; END IF;
 
   PERFORM set_config('role','none',true);
 END $$;

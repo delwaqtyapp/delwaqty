@@ -1,16 +1,16 @@
--- Rollback for 684: order_chat_close goes back to the pinned live
+-- Rollback for 927: order_chat_close goes back to the pinned live
 -- pre-image (521 body) and chat_rooms_closed_reason_check loses
 -- 'customer' / 'participant' again.
 --
 -- WARNING: after this rollback the delivery chat cannot be closed by
 -- anyone again (R4-CAP-11 returns): the customer and the merchant get
 -- 'Not authorized' and the chat stays open until the 24h auto-close.
--- That is the pre-684 behaviour, restored deliberately. (Any room
+-- That is the pre-927 behaviour, restored deliberately. (Any room
 -- already closed with reason 'customer'/'participant' keeps that value;
 -- the restored CHECK only constrains NEW writes, so the rollback itself
 -- does not fail on existing rows.)
 --
--- Both directions are pinned: the body being replaced must be the 684
+-- Both directions are pinned: the body being replaced must be the 927
 -- body, and the restored body must hash back to the live pre-image md5
 -- 5a3b171920a5a53d6490d3236c576f8f (length 1651). Run as the migration
 -- owner (postgres). No top-level BEGIN/COMMIT.
@@ -65,12 +65,12 @@ $fn$;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid;
   IF md5(v_src) <> c_684_md5 THEN
-    RAISE EXCEPTION '684 rollback aborted: live body is not the 684 body';
+    RAISE EXCEPTION '927 rollback aborted: live body is not the 927 body';
   END IF;
   EXECUTE v_old;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid;
   IF md5(v_src) <> c_pre_md5 THEN
-    RAISE EXCEPTION '684 rollback aborted: restored body does not match the pre-image';
+    RAISE EXCEPTION '927 rollback aborted: restored body does not match the pre-image';
   END IF;
   ALTER TABLE public.chat_rooms DROP CONSTRAINT IF EXISTS chat_rooms_closed_reason_check;
   ALTER TABLE public.chat_rooms ADD CONSTRAINT chat_rooms_closed_reason_check

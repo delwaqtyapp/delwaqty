@@ -1,4 +1,4 @@
--- 684 (R4-CAP-11): a delivery chat can be closed by anyone in it.
+-- 927 (R4-CAP-11): a delivery chat can be closed by anyone in it.
 --
 -- Live hole, proven on prod 2026-12-04 (Round 4, captain team): the
 -- delivery chat cannot be closed by anyone — the merchant gets 400, the
@@ -38,7 +38,7 @@ BEGIN
   IF md5((SELECT prosrc FROM pg_proc
           WHERE oid = 'public.order_chat_close(uuid)'::regprocedure))
      <> '5a3b171920a5a53d6490d3236c576f8f' THEN
-    RAISE EXCEPTION '684 aborted: order_chat_close pre-image md5 mismatch - re-pin from prod';
+    RAISE EXCEPTION '927 aborted: order_chat_close pre-image md5 mismatch - re-pin from prod';
   END IF;
 END
 $pre684$;
@@ -66,7 +66,7 @@ BEGIN
   SELECT * INTO rm FROM public.chat_rooms WHERE id = p_room_id AND room_type = 'order';
   IF NOT FOUND THEN RAISE EXCEPTION 'Room not found'; END IF;
   SELECT o.user_id INTO v_customer FROM public.orders o WHERE o.id = rm.order_id;
-  -- 684: any participant may close the chat. Before this, the customer
+  -- 927: any participant may close the chat. Before this, the customer
   -- was explicitly barred and the closer had to BE the counterpart, so
   -- the customer (400 in the app) — and a merchant on a delivery-kind
   -- chat, where the counterpart is the driver — could never close it
@@ -86,7 +86,7 @@ BEGIN
   END IF;
   PERFORM public.write_audit('ORDER_CHAT_CLOSED', 'chat_rooms', p_room_id::text,
                              jsonb_build_object('kind', rm.order_chat_kind, 'closed_by_role', v_who));
-  -- 684: the old code wrote a hardcoded-English 'Chat Closed' row for
+  -- 927: the old code wrote a hardcoded-English 'Chat Closed' row for
   -- the customer only. Notify the OTHER party (or parties) in their own
   -- language instead; the closer is not notified about their own close.
   IF v_customer IS NOT NULL AND v_customer IS DISTINCT FROM v_uid THEN

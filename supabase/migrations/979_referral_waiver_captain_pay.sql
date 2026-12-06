@@ -142,7 +142,7 @@ BEGIN
     ALTER TABLE public.orders VALIDATE CONSTRAINT orders_delivery_fee_waived_non_negative;
   END IF;
 END
-$constraint979$;
+$validate979$;
 
 COMMENT ON COLUMN public.orders.delivery_fee_waived IS
   'Delivery fee the platform gave up on this order (941 referral free week). orders.delivery_fee is 0 on such an order; settlement pays the captain from delivery_fee + delivery_fee_waived, and platform_promotion_costs records the platform''s cost. 0 on every other order.';

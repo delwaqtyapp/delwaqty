@@ -15,6 +15,14 @@ on:
   # dispatch this workflow on any branch to ask for the APKs on a change that
   # genuinely touches native code.
   workflow_dispatch:
+    inputs:
+      # A build that failed a gate can still be worth looking at, but it must not
+      # be downloadable as a normal artifact without saying what it is. This
+      # uploads the debug APK only, marked REJECTED, for one day.
+      diagnostic_upload:
+        description: 'Upload the debug APK even if the localization gate failed (marked REJECTED)'
+        type: boolean
+        default: false
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -744,12 +752,21 @@ jobs:
           fi
   build:
     name: Build APK (${{ matrix.flavor }})
-    needs: changes
+    # The localization verdict is read here, not decided here. A build that
+    # failed it must not become a signed artifact anyone signed in can download
+    # for three days: the gate existed for the publish path and the upload path
+    # went around it, so the same build was unfit to publish and fit to hand out.
+    # Both paths now read this one result - the build waits for it, and the
+    # publisher's "every job green" test includes it.
+    needs: [changes, l10n]
     # Master, release branches and manual dispatch only. A PR never builds an
     # APK: it is the single most expensive thing here and a PR's job is to
     # prove the code, not to produce a binary. Use workflow_dispatch when a PR
     # changes native code and you want the build anyway.
-    if: ${{ always() && github.event_name != 'pull_request' && needs.changes.outputs.android != 'false' }}
+    if: ${{ always() && github.event_name != 'pull_request'
+             && needs.changes.outputs.android != 'false'
+             && (needs.l10n.result == 'success' || needs.l10n.result == 'skipped'
+                 || inputs.diagnostic_upload) }}
     # Only `changes` is needed: builds run in parallel with analyze/test so wall time is
     # max(test, build) instead of test + build. Every job is still a required
     # check, and the publisher requires ALL jobs of the run green.
@@ -863,14 +880,19 @@ jobs:
       # artifacts of the master run it is given; short retention keeps the
       # exposure window small.
       - name: Upload debug APK
-        if: github.event_name == 'push'
+        # A rejected build may still be uploaded when it was asked for by hand,
+        # and then the name says so and it lasts a day.
+        if: ${{ github.event_name == 'push' || inputs.diagnostic_upload }}
         uses: actions/upload-artifact@v4
         with:
-          name: delwaqty-${{ matrix.flavor }}-debug-${{ github.run_number }}
+          name: delwaqty-${{ matrix.flavor }}-debug${{ (needs.l10n.result == 'success' || needs.l10n.result == 'skipped') && '' || '-REJECTED' }}-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-debug.apk
-          retention-days: 3
+          retention-days: ${{ (needs.l10n.result == 'success' || needs.l10n.result == 'skipped') && 3 || 1 }}
       - name: Upload release APK
-        if: github.event_name == 'push'
+        # Never a rejected build. This is the artifact the development publisher
+        # ships to phones, so the localization verdict is required here as well
+        # as at publication.
+        if: ${{ github.event_name == 'push' && (needs.l10n.result == 'success' || needs.l10n.result == 'skipped') }}
         uses: actions/upload-artifact@v4
         with:
           name: delwaqty-${{ matrix.flavor }}-release-${{ github.run_number }}

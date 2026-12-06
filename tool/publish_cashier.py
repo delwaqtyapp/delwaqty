@@ -71,6 +71,10 @@ def validate_manifest(doc):
                 isinstance(channel['sha256'], str)
                 and re.fullmatch(r'[0-9a-f]{64}', channel['sha256'])):
             raise SystemExit(f'Channel {name} has a malformed sha256')
+        if 'sourceCommit' in channel and not (
+                isinstance(channel['sourceCommit'], str)
+                and SHA_RE.fullmatch(channel['sourceCommit'])):
+            raise SystemExit(f'Channel {name} has a malformed sourceCommit')
     return doc
 
 
@@ -101,9 +105,32 @@ def check_monotonic(manifest, build):
 RETIRED_CHANNELS = ('cashier-net48', 'cashier')
 
 
-def merge(manifest, build, assets):
-    """assets: {channel: (versioned_asset_name, sha256)}. Preserves everything else."""
+def build_tag(build):
+    """The cashier build's own release name, so it can be found by name later."""
+    return f'1.0.0-b{build}'
+
+
+def cashier_release_notes(source_commit, build, installers):
+    lines = [f'Cashier build {build}, published to the development release.', '',
+             f'Source commit: {source_commit}', '',
+             'Artefacts, their digests, and the commit each was built from:']
+    for channel, (name, sha) in sorted(installers.items()):
+        lines.append(f'- {name} ({channel}): sha256 {sha}, built from {source_commit}')
+    lines += ['', 'Development release (what cashier machines auto-update from): '
+              f'https://github.com/{REPO}/releases/tag/{TAG}']
+    return '\n'.join(lines)
+
+
+def merge(manifest, build, assets, source_commit):
+    """assets: {channel: (versioned_asset_name, sha256)}. Preserves everything else.
+
+    The cashier channel carries its own sourceCommit, the commit its build job
+    resolved. The top-level sourceCommit is removed: it belonged to whichever
+    publisher wrote it last, so it attributed this Windows build to an Android
+    commit. An artefact's source belongs on the artefact.
+    """
     merged = copy.deepcopy(manifest)
+    merged.pop('sourceCommit', None)
     # A retired channel must not be carried forward forever: an install that
     # still points at cashier-net48 would keep resolving to a frozen build.
     for retired in RETIRED_CHANNELS:
@@ -116,6 +143,7 @@ def merge(manifest, build, assets):
             'apk': asset_name,
             'notes': NOTES,
             'sha256': sha,
+            'sourceCommit': source_commit,
         }
     return validate_manifest(merged)
 
@@ -174,7 +202,7 @@ def main():
     # build-provenance.json downloads to the workspace root; the installer sits
     # under installer-output/. The check reads the ROOT, not the installer's
     # directory, or every publish would fail closed.
-    check_provenance('.', build)
+    source_commit = check_provenance('.', build)
     installers = {'cashier-net8': verify_installer(net8_path, build)}
     paths = {'cashier-net8': Path(net8_path)}
     existing = {a['name'] for a in json.loads(
@@ -202,7 +230,7 @@ def main():
         # round trip. Every failure above left the manifest alone.
         manifest = fetch_manifest(root)
         check_monotonic(manifest, build)
-        merged = merge(manifest, build, installers)
+        merged = merge(manifest, build, installers, source_commit)
         merged_path = root / 'versions.json'
         # Explicit utf-8: the manifest carries Arabic notes, and the default
         # locale encoding on the Windows runner (cp1252) cannot encode them.
@@ -213,6 +241,22 @@ def main():
         check2.mkdir()
         if fetch_manifest(check2) != merged:
             raise SystemExit('Round-trip manifest mismatch')
+        # A release of its own per build, the same shape the Android publisher
+        # creates: findable by name in a year, a prerelease with no assets, so
+        # nothing that resolves "latest" follows it and the update path is
+        # untouched. Idempotent: a retry finds it already naming this commit.
+        per_build = build_tag(build)
+        tagged = next((r for r in json.loads(
+            gh('api', f'repos/{REPO}/releases?per_page=100')) if r['tag_name'] == per_build), None)
+        if tagged is None:
+            gh('release', 'create', per_build, '-R', REPO, '--prerelease',
+               '--title', f'Cashier build {build}',
+               '--notes', cashier_release_notes(source_commit, build, installers))
+            print(f'Tagged this build as {per_build}.')
+        elif f'Source commit: {source_commit}' in (tagged.get('body') or ''):
+            print(f'{per_build} already names this commit; nothing to tag.')
+        else:
+            raise SystemExit(f'{per_build} exists and names a different source commit')
         print(json.dumps({'build': build, 'channels': {c: installers[c][1] for c in CHANNELS}}, indent=2))
 
 

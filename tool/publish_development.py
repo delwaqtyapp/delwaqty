@@ -110,15 +110,44 @@ def build_manifest(old, source_commit, flavor_entries):
     Unknown channels (cashier-net8/cashier-net48, written by the cashier
     publisher under the same concurrency lock) and other top-level keys are
     preserved verbatim; only the four Flutter channels are replaced.
+
+    Every channel carries its own sourceCommit. There is deliberately no
+    top-level one: a single field for the whole manifest meant each channel
+    inherited whichever build wrote last, and the Windows cashier ended up
+    sitting under an Android commit - a published artefact attributed to source
+    it was not built from, which is worse than no attribution at all.
     """
     manifest = copy.deepcopy(old) if old else {}
     channels = manifest.setdefault('channels', {})
     if not isinstance(channels, dict):
         raise SystemExit('Prior manifest has a non-object channels field')
-    manifest['sourceCommit'] = source_commit
+    manifest.pop('sourceCommit', None)
     for flavor, entry in flavor_entries.items():
-        channels[flavor] = entry
+        channels[flavor] = {**entry, 'sourceCommit': source_commit}
     return manifest
+
+
+def build_tag(version, build):
+    """The name of this build's own release, so it can be found by name later.
+
+    The development release is reused for every build and its tag never moves,
+    so without this a build is identifiable only by the asset names inside it.
+    """
+    return f'{version}+{build}'
+
+
+def build_release_notes(source_commit, build, manifest, development_url):
+    """Notes for the per-build release: what was built, and from which commit."""
+    lines = [f'Build {build}, published to the development release.', '',
+             f'Source commit: {source_commit}', '',
+             'Artefacts, their digests, and the commit each was built from:']
+    for name, channel in sorted(manifest.get('channels', {}).items()):
+        if not isinstance(channel, dict):
+            continue
+        lines.append(f"- {channel.get('apk') or name} ({name}): sha256 {channel.get('sha256', 'not recorded')}, "
+                     f"built from {channel.get('sourceCommit') or 'commit not recorded'}")
+    lines += ['', f'Development release (what installed clients read): {development_url}']
+    return '\n'.join(lines)
 
 
 def release_manifest(release):
@@ -231,6 +260,31 @@ def main():
            '-D', str(check), releases=True)
         if json.loads((check / 'versions.json').read_text()) != manifest:
             raise SystemExit('Round-trip manifest mismatch')
+        # A release of its own per build, so this build is findable by name in a
+        # year. It is a prerelease and carries no assets: an installed client
+        # reads tags/development, and nothing that resolves "latest" can pick this
+        # up, so the update path is untouched. Retrying the same build finds it
+        # already named for this commit and says so instead of creating a second.
+        # It runs BEFORE the release body is rewritten, because that body is the
+        # duplicate guard: a failure here leaves the guard unsprung, so the retry
+        # publishes the same immutable bytes again and tries this step again. After
+        # the body edit a retry would skip everything and the tag would never exist.
+        per_build = build_tag(version, build)
+        tagged = next((r for r in json.loads(gh('api', f'repos/{RELEASE_REPO}/releases?per_page=100',
+                                                releases=True))
+                       if r['tag_name'] == per_build), None)
+        if tagged is None:
+            development_url = json.loads(gh('release', 'view', tag, '-R', RELEASE_REPO,
+                                            '--json', 'url', releases=True))['url']
+            gh('release', 'create', per_build, '-R', RELEASE_REPO, '--prerelease',
+               '--title', f'Build {build} ({version})',
+               '--notes', build_release_notes(run['headSha'], build, manifest, development_url),
+               releases=True)
+            print(f'Tagged this build as {per_build}.')
+        elif f'Source commit: {run["headSha"]}' in (tagged.get('body') or ''):
+            print(f'{per_build} already names this commit; nothing to tag.')
+        else:
+            raise SystemExit(f'{per_build} exists and names a different source commit')
         gh('release', 'edit', tag, '-R', RELEASE_REPO, '--draft=false',
            '--prerelease=false', '--latest', '--title', 'Development build',
            '--notes',

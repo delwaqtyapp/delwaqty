@@ -48,19 +48,33 @@ class CashierPublisherSafetyTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             cashier.validate_manifest(empty)
 
-    def test_merge_preserves_flutter_channels_and_top_level_keys(self):
+    def test_merge_preserves_flutter_channels_and_stamps_the_cashier_commit(self):
         manifest = flutter_manifest()
+        commit = 'c' * 40
         merged = cashier.merge(manifest, 12, {
             'cashier-net8': ('delwaqty-cashier-setup-net8-b12.exe', 'b' * 64),
-        })
+        }, commit)
         for flavor in ('customer', 'admin', 'driver', 'provider'):
             self.assertEqual(merged['channels'][flavor], manifest['channels'][flavor])
-        self.assertEqual(merged['sourceCommit'], 'abc')
+        # The cashier names its own build commit, and no channel inherits one.
+        self.assertEqual(merged['channels']['cashier-net8']['sourceCommit'], commit)
+        self.assertNotIn('sourceCommit', merged)
+        self.assertNotIn('sourceCommit', manifest['channels']['customer'])
         self.assertEqual(merged['channels']['cashier-net8']['version'], 12)
         self.assertEqual(merged['channels']['cashier-net8']['sha256'], 'b' * 64)
         # net48 is retired: the publisher never adds that channel back.
         self.assertNotIn('cashier-net48', merged['channels'])
         self.assertNotIn('cashier-net8', manifest['channels'])  # input untouched
+
+    def test_each_build_gets_its_own_tag_and_notes(self):
+        self.assertEqual(cashier.build_tag(178), '1.0.0-b178')
+        commit = 'f' * 40
+        notes = cashier.cashier_release_notes(commit, 178, {
+            'cashier-net8': ('delwaqty-cashier-setup-net8-b178.exe', 'b' * 64)})
+        self.assertIn(f'Source commit: {commit}', notes)
+        self.assertIn('delwaqty-cashier-setup-net8-b178.exe', notes)
+        self.assertIn('b' * 64, notes)
+        self.assertIn(cashier.TAG, notes)
 
     def test_monotonic_refuses_same_or_lower_build(self):
         manifest = flutter_manifest()

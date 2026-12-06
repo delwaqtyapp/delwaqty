@@ -42,14 +42,53 @@ class PublisherSafetyTest(unittest.TestCase):
         self.assertEqual(merged['channels']['cashier-net8']['version'], 42)
         self.assertEqual(merged['other'], {'kept': True})
         self.assertEqual(merged['channels']['customer']['version'], 8)
-        self.assertEqual(merged['sourceCommit'], 'sha123')
+        # Every channel names its own build commit, and nothing sits above them
+        # claiming to speak for all of them.
+        for flavor in publisher.FLAVORS:
+            self.assertEqual(merged['channels'][flavor]['sourceCommit'], 'sha123')
+        self.assertNotIn('sourceCommit', merged)
         self.assertEqual(old['channels']['customer']['version'], 7)  # input untouched
 
     def test_exact_retry_rebuilds_an_identical_manifest(self):
         old = self.manifest(8)
-        old['sourceCommit'] = 'sha123'
+        for flavor in publisher.FLAVORS:
+            old['channels'][flavor]['sourceCommit'] = 'sha123'
         entries = {f: dict(old['channels'][f]) for f in publisher.FLAVORS}
         self.assertEqual(old, publisher.build_manifest(old, 'sha123', entries))
+
+    def test_a_channel_with_no_commit_is_not_given_someone_elses(self):
+        old = self.manifest(7)
+        old['channels']['cashier-net8'] = {'version': 42, 'apk': 'x.exe'}
+        merged = publisher.build_manifest(old, 'sha123', {
+            f: {'version': 8, 'apk': f'{f}.apk'} for f in publisher.FLAVORS
+        })
+        self.assertNotIn('sourceCommit', merged['channels']['cashier-net8'])
+        self.assertNotIn('sourceCommit', merged)
+
+    def test_each_build_gets_its_own_tag_and_notes(self):
+        self.assertEqual(publisher.build_tag('1.0.0', 26), '1.0.0+26')
+        manifest = {'channels': {
+            'customer': {'apk': 'delwaqty-customer-26.apk', 'sha256': 'a' * 64,
+                         'sourceCommit': 'd' * 40},
+            'cashier-net8': {'apk': 'delwaqty-cashier-setup-net8-b178.exe', 'sha256': 'b' * 64,
+                             'sourceCommit': 'e' * 40},
+        }}
+        notes = publisher.build_release_notes('d' * 40, 26, manifest, 'https://example.invalid/rel')
+        self.assertIn(f'Source commit: {"d" * 40}', notes)
+        self.assertIn('delwaqty-customer-26.apk', notes)
+        self.assertIn('d' * 40, notes)
+        self.assertIn('e' * 40, notes)  # the cashier's own commit, not the APK one
+        self.assertIn('https://example.invalid/rel', notes)
+
+    def test_a_build_tag_never_becomes_latest(self):
+        # The development release is the latest on purpose; the per-build release
+        # must not be, or anything resolving "latest" would follow a build instead
+        # of the channel installed clients read.
+        source = Path(publisher.__file__).read_text()
+        create = source[source.index("gh('release', 'create', per_build"):]
+        create = create[:create.index('releases=True)')]
+        self.assertIn("'--prerelease'", create)
+        self.assertNotIn("'--latest'", create)
 
     def test_same_build_only_allowed_for_exact_payload_retry(self):
         publisher.validate_floor(8, self.manifest(8), allow_same=True)

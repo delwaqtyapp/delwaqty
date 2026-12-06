@@ -60,19 +60,40 @@ LANGUAGE plpgsql
 SET search_path TO 'pg_catalog', 'pg_temp'
 AS $guard$
 DECLARE
-  v_rows int;
+  v_done    int := 0;
+  v_rows    int := 0;
 BEGIN
   IF to_regclass('public._892_revoked') IS NULL AND to_regclass('public._892_baseline') IS NULL THEN
     RETURN;
   END IF;
-  -- dynamic: a plain reference here would be parsed on the first run too, when the
-  -- tables do not exist yet
-  EXECUTE 'SELECT (SELECT count(*) FROM public._892_revoked)
-                + (SELECT count(*) FROM public._892_baseline)' INTO v_rows;
+  -- Each count only over a table that is actually there: a half-dropped record is a
+  -- state an operator can leave behind, and it should get a message about the state
+  -- rather than a raw "relation does not exist" from inside the guard.
+  IF to_regclass('public._892_baseline') IS NOT NULL THEN
+    EXECUTE $q$SELECT count(*) FILTER (WHERE marker = 'completed'),
+                    count(*) FILTER (WHERE marker <> 'completed')
+                 FROM public._892_baseline$q$ INTO v_done, v_rows;
+  END IF;
+  IF to_regclass('public._892_revoked') IS NOT NULL THEN
+    EXECUTE 'SELECT $1 + count(*) FROM public._892_revoked' INTO v_rows USING v_rows;
+  END IF;
+
+  -- Finished: the record and the completion marker are both here.
+  IF v_done > 0 THEN
+    RAISE EXCEPTION '892: this migration has already been applied here - its record of what it changed '
+      'and the completion marker it writes at the end are both present. Refusing to replay, because a '
+      'replay would overwrite the baseline the rollback restores from.';
+  END IF;
+
+  -- Started and did not finish. This is not "already applied", and saying so would
+  -- send an operator looking for a migration that never completed: it is a live ACL
+  -- that may or may not carry the revoke, plus a record of what the file intended.
   IF v_rows > 0 THEN
-    RAISE EXCEPTION '892: this migration has already been applied here - its record of what it '
-      'changed is present. Refusing to replay, because a replay would overwrite the baseline the '
-      'rollback restores from. Drop public._892_* deliberately if you mean to run it again.';
+    RAISE EXCEPTION '892: a previous attempt stopped part-way here - the baseline marker and % recorded '
+      'row(s) are present, but the completion marker this file writes at the end is not, so the change did '
+      'not finish. Nothing is re-recorded and nothing is revoked by this run. Reconcile the live grants on '
+      'public.service_reviews_public, the pin, and public._892_* by hand; dropping public._892_* '
+      'deliberately is the way to start over.', v_rows;
   END IF;
 END
 $guard$;
@@ -135,8 +156,14 @@ REVOKE ALL ON public._892_pin_before FROM PUBLIC, anon, authenticated, service_r
 -- purpose. A run that dies half way leaves the marker and an incomplete record, and
 -- the next attempt then refuses to revoke (the coverage check below) instead of
 -- quietly recording a different baseline.
+-- Two markers, and the difference between them is the whole point:
+--   'applied'   written before the first record, so a later run records nothing
+--   'completed' written by the last statement of the file, so a run that stopped
+--               part-way can be told apart from one that finished. Without it a
+--               half-run leaves state that cannot be told apart from "no marker at
+--               all", and the guard below would report it as an applied migration.
 CREATE TABLE IF NOT EXISTS public._892_baseline (
-  marker     text PRIMARY KEY CHECK (marker = 'applied'),
+  marker     text PRIMARY KEY CHECK (marker IN ('applied', 'completed')),
   applied_at timestamptz NOT NULL DEFAULT now()
 );
 REVOKE ALL ON public._892_baseline FROM PUBLIC, anon, authenticated, service_role;
@@ -171,29 +198,50 @@ BEGIN
     RETURN;
   END IF;
 
-  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable)
-  SELECT DISTINCT 'public', 'service_reviews_public', g.rolname, p.privilege_type,
-         to_regclass('public.service_reviews_public'), '', p.is_grantable
+  -- The grants as they stand, read one way and used three times: for the baseline
+  -- record here, and for the two reads that bracket the revoke below. One row per
+  -- (grantee, privilege, column), whatever the number of grantors: a grantee can hold
+  -- the same privilege from two of them, and aclexplode returns one row per grantor.
+  -- Those rows differ only in is_grantable, so DISTINCT keeps both and the second one
+  -- violates the primary key, stopping the migration on a state it could have
+  -- recorded. bool_or is the grant option as the grantee held it: if any grantor gave
+  -- it, the rollback has to give it back.
+  CREATE OR REPLACE TEMP VIEW _892_grants AS
+  SELECT 'public'::text AS schema_name, 'service_reviews_public'::text AS relname,
+         g.rolname::text AS grantee, p.privilege_type::text AS privilege,
+         to_regclass('public.service_reviews_public') AS rel_oid, ''::text AS column_name,
+         bool_or(p.is_grantable) AS is_grantable
     FROM pg_class c
     CROSS JOIN LATERAL aclexplode(c.relacl) p
     JOIN pg_roles g ON g.oid = p.grantee
    WHERE c.oid = to_regclass('public.service_reviews_public')
      AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
-     AND g.rolname IN ('anon', 'authenticated');
-  GET DIAGNOSTICS v_pairs = ROW_COUNT;
-
-  -- Column-level REFERENCES: recorded so the rollback can put them back, because
-  -- the table-level revoke below removes them as well.
-  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable)
-  SELECT DISTINCT 'public', 'service_reviews_public', g.rolname, 'REFERENCES',
-         to_regclass('public.service_reviews_public'), a.attname, p.is_grantable
+     AND g.rolname IN ('anon', 'authenticated')
+   GROUP BY g.rolname, p.privilege_type
+  UNION ALL
+  -- Column-level REFERENCES: recorded so the rollback can put them back, because the
+  -- table-level revoke below removes them as well.
+  SELECT 'public', 'service_reviews_public', g.rolname, 'REFERENCES',
+         to_regclass('public.service_reviews_public'), a.attname, bool_or(p.is_grantable)
     FROM pg_class c
     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
     CROSS JOIN LATERAL aclexplode(a.attacl) p
     JOIN pg_roles g ON g.oid = p.grantee
    WHERE c.oid = to_regclass('public.service_reviews_public')
      AND p.privilege_type = 'REFERENCES'
-     AND g.rolname IN ('anon', 'authenticated');
+     AND g.rolname IN ('anon', 'authenticated')
+   GROUP BY g.rolname, a.attname;
+
+  -- This run took the baseline, and the block below may now change things. The flag is
+  -- what keeps a hand-run that carries on past the guard from rewriting the record or
+  -- revoking anything: it did not take the baseline, so it changes nothing.
+  CREATE TEMP TABLE _892_this_run AS SELECT true AS ran;
+
+  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable)
+  SELECT schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable
+    FROM pg_temp._892_grants
+  ON CONFLICT DO NOTHING;
+  GET DIAGNOSTICS v_pairs = ROW_COUNT;
   RAISE NOTICE '892: recorded % table-wide pair(s) and % column-level REFERENCES grant(s) on public.service_reviews_public',
     v_pairs,
     (SELECT count(*) FROM public._892_revoked WHERE column_name <> '');
@@ -259,9 +307,26 @@ DECLARE
   v_other      text[] := '{}';
   v_has_pins   boolean := to_regclass('public.cashier_policy_pins') IS NOT NULL;
   v_unrecorded text;
+  v_pruned     int := 0;
   r            record;
 BEGIN
+  -- Only the run that took the baseline changes anything. A hand-run that carried on
+  -- past the guard finds this flag absent and stops here instead of rewriting the
+  -- record with the delta of its own no-op.
+  IF to_regclass('pg_temp._892_this_run') IS NULL THEN
+    IF v_oid IS NULL THEN
+      -- nothing to revoke is a completed run
+      INSERT INTO public._892_baseline (marker) VALUES ('completed') ON CONFLICT DO NOTHING;
+      RAISE NOTICE '892: no view in this database, nothing to revoke; recorded as complete';
+    ELSE
+      RAISE NOTICE '892: this run did not take the baseline, so it records nothing, revokes nothing and re-pins nothing';
+    END IF;
+    RETURN;
+  END IF;
+
   IF v_oid IS NULL THEN
+    -- nothing to revoke is a completed run
+    INSERT INTO public._892_baseline (marker) VALUES ('completed') ON CONFLICT DO NOTHING;
     RETURN;
   END IF;
 
@@ -296,8 +361,28 @@ BEGIN
     '892: these column-level REFERENCES grants are held but not recorded, so the revoke is not run: '
     || coalesce(v_unrecorded, '');
 
+  -- The grants immediately before the change. The record written above is a snapshot
+  -- taken earlier, and between the two an authorized session can revoke a grant
+  -- itself: a record from that snapshot would claim this file removed something it
+  -- did not, and the rollback would re-grant it, undoing that revocation. So what is
+  -- recorded below is the difference between this read and the one after the revoke -
+  -- the change, not a picture of the state around it.
+  DROP TABLE IF EXISTS pg_temp._892_before;
+  CREATE TEMP TABLE _892_before AS SELECT * FROM pg_temp._892_grants;
+
   REVOKE REFERENCES, TRIGGER ON TABLE public.service_reviews_public FROM anon, authenticated;
   RAISE NOTICE '892: revoked REFERENCES/TRIGGER on public.service_reviews_public from anon and authenticated';
+
+  DROP TABLE IF EXISTS pg_temp._892_after;
+  CREATE TEMP TABLE _892_after AS SELECT * FROM pg_temp._892_grants;
+
+  DELETE FROM public._892_revoked
+   WHERE schema_name = 'public' AND relname = 'service_reviews_public';
+  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable)
+  SELECT schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable
+    FROM (SELECT * FROM pg_temp._892_before EXCEPT SELECT * FROM pg_temp._892_after) d;
+  GET DIAGNOSTICS v_pruned = ROW_COUNT;
+  RAISE NOTICE '892: recorded % grant(s) this revoke actually removed', v_pruned;
 
   EXECUTE v_sql INTO v_after USING v_oid, false;
 
@@ -333,6 +418,7 @@ BEGIN
 
   IF NOT v_has_pins THEN
     RAISE NOTICE '892: no pin table in this database, nothing to re-take';
+    INSERT INTO public._892_baseline (marker) VALUES ('completed') ON CONFLICT DO NOTHING;
     RETURN;
   END IF;
 
@@ -356,5 +442,11 @@ BEGIN
     '892: these pins moved for a reason this migration did not cause: '
     || array_to_string(v_other, ', ');
   RAISE NOTICE '892: re-pinned %', coalesce(nullif(array_to_string(v_moved, ', '), ''), '(none)');
+
+  -- The completion marker, written by the block that makes the change. As a separate
+  -- statement at the end of the file it survived a refusal: a hand-run carries on past
+  -- the raise, writes the marker, and the next attempt reads a half-run as finished.
+  -- Here a refusal anywhere above rolls it back with the rest of the block.
+  INSERT INTO public._892_baseline (marker) VALUES ('completed') ON CONFLICT DO NOTHING;
 END
 $mig$;

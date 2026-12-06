@@ -23,9 +23,11 @@ BEGIN;
 
 DO $$
 DECLARE
-  v_bad     text;
-  v_rows    int;
-  v_guard   boolean := false;
+  v_bad      text;
+  v_rows     int;
+  v_recorded int;
+  v_msg      text;
+  v_guard    boolean := false;
   v_has_pin boolean;
   v_oid     oid := to_regclass('public.service_reviews_public');
 BEGIN
@@ -35,11 +37,14 @@ BEGIN
      AND to_regclass('public._892_baseline') IS NOT NULL,
     '892: the record tables are missing, so the rollback has nothing to restore from';
 
-  -- the marker is what makes the baseline a one-time record: present means a
-  -- replay records nothing, absent means this database was never fully applied
-  ASSERT (SELECT count(*) FROM public._892_baseline) = 1,
-    '892: _892_baseline holds ' || (SELECT count(*) FROM public._892_baseline)
-    || ' rows; a missing marker means a replay would record grants made after the apply';
+  -- Two markers, and both are load-bearing: 'applied' is what makes the baseline a
+  -- one-time record, and 'completed' is what tells a finished apply from one that
+  -- stopped part-way. One marker alone cannot do both.
+  SELECT string_agg(marker, ',' ORDER BY marker) INTO v_bad FROM public._892_baseline;
+  ASSERT v_bad = 'applied,completed',
+    '892: _892_baseline holds [' || coalesce(v_bad, '') || '] where applied,completed is required; without '
+    'completed a part-way run cannot be told apart from a finished one, and without applied a replay '
+    'would record grants made after the apply';
 
   SELECT string_agg(w.col, ', ' ORDER BY w.col) INTO v_bad
     FROM unnest(ARRAY['schema_name', 'relname', 'grantee', 'privilege', 'rel_oid', 'column_name']) AS w(col)
@@ -104,18 +109,41 @@ BEGIN
   ASSERT v_bad IS NULL,
     '892: the record names columns that do not exist, so the rollback would fail on them: ' || coalesce(v_bad, '');
 
-  -- ─── C. the replay guard raises once the record has rows ───────────────
+  -- ─── C. the replay guard, in both states it can find ──────────────────
+  -- It refuses whenever the record or either marker is present, and the message has to
+  -- say which state it found: an applied migration and a run that stopped part-way need
+  -- different things from the operator. Counting only _892_revoked made this assertion
+  -- expect no raise on a correctly applied database whose record is empty, which is the
+  -- state of a database that had nothing to revoke.
   SELECT count(*) INTO v_rows FROM public._892_revoked;
+  SELECT (SELECT count(*) FROM public._892_revoked)
+       + (SELECT count(*) FROM public._892_baseline) INTO v_recorded;
   BEGIN
     PERFORM public._892_replay_guard();
   EXCEPTION WHEN raise_exception THEN
     v_guard := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
   END;
-  ASSERT v_guard = (v_rows > 0),
-    CASE WHEN v_rows > 0
-         THEN '892: the replay guard did not raise with ' || v_rows || ' recorded rows, so a second apply would rewrite the rollback baseline'
-         ELSE '892: the replay guard raised on an empty record, so a first apply would be refused'
-    END;
+  ASSERT v_guard AND v_recorded > 0,
+    '892: the replay guard did not raise with ' || v_recorded || ' recorded row(s) and markers, so a second apply would rewrite the rollback baseline';
+  ASSERT position('already been applied' in coalesce(v_msg, '')) > 0,
+    '892: the replay guard refused without saying the migration was already applied: ' || coalesce(v_msg, '(no message)');
+
+  -- The part-way state: the same tables without the completion marker. The guard must
+  -- refuse and must not call it applied, because the revoke may never have run.
+  DELETE FROM public._892_baseline WHERE marker = 'completed';
+  v_guard := false;
+  v_msg := NULL;
+  BEGIN
+    PERFORM public._892_replay_guard();
+  EXCEPTION WHEN raise_exception THEN
+    v_guard := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  ASSERT v_guard AND position('stopped part-way' in coalesce(v_msg, '')) > 0,
+    '892: without the completion marker the guard must refuse as a part-way run, not as an applied one; it said: '
+    || coalesce(v_msg, '(nothing)');
+  INSERT INTO public._892_baseline (marker) VALUES ('completed');
 
   -- ─── D. the column-level round trip, on a scratch relation ─────────────
   -- The record carries a column row only when one was held, so the file's own

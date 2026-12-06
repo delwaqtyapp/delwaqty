@@ -220,12 +220,26 @@ $rb$;
 -- one block with them: if any check fails, both tables stay.
 DO $drop$
 DECLARE
-  v_unheld text;
-  v_pinbad text;
+  v_unheld   text;
+  v_pinbad   text;
+  v_replaced text;
 BEGIN
   IF to_regclass('public._892_revoked') IS NULL AND to_regclass('public._892_pin_before') IS NULL THEN
     RAISE NOTICE '892 rollback: no recovery records to drop';
     RETURN;
+  END IF;
+
+  -- A relation that is no longer the one 892 acted on means the restore above refused.
+  -- A hand-run that carried on past that raise would find the replacement holding the
+  -- recorded privileges by name, pass the check below, and drop the only record of
+  -- what was removed. The record is kept unless every name still resolves to its oid.
+  SELECT string_agg(DISTINCT x.schema_name || '.' || x.relname, ', ' ORDER BY x.schema_name || '.' || x.relname)
+    INTO v_replaced
+    FROM public._892_revoked x
+   WHERE to_regclass(format('%I.%I', x.schema_name, x.relname)) IS DISTINCT FROM x.rel_oid;
+  IF v_replaced IS NOT NULL THEN
+    RAISE EXCEPTION '892 rollback: a recorded relation is no longer the one 892 acted on (%), so the '
+      'recovery records are kept and this rollback has not completed.', v_replaced;
   END IF;
 
   SELECT string_agg(x.schema_name || '.' || x.relname || ':'
@@ -243,7 +257,11 @@ BEGIN
       'are kept and this rollback has not completed.', v_unheld;
   END IF;
 
-  IF to_regclass('public._892_pin_before') IS NOT NULL THEN
+  -- Both tables, because either can be absent on its own: 892 creates
+  -- _892_pin_before even when the database has no pin table, and the pin check below
+  -- would then fail with a missing-relation error instead of finishing the rollback.
+  IF to_regclass('public._892_pin_before') IS NOT NULL
+     AND to_regclass('public.cashier_policy_pins') IS NOT NULL THEN
     SELECT string_agg(b.table_name, ', ' ORDER BY b.table_name) INTO v_pinbad
       FROM public._892_pin_before b
      WHERE NOT EXISTS (SELECT 1 FROM public.cashier_policy_pins p
@@ -265,9 +283,16 @@ BEGIN
   -- pending-only deployment will not re-apply 892 while its row is there, so the
   -- revocation would never come back. That step is the operator's, and it is printed
   -- loudly rather than taken.
-  RAISE NOTICE 'ACTION REQUIRED: this rollback restored the grants and did NOT touch '
-    'supabase_migrations.schema_migrations. The 892 row is still there, so the next pending-only '
+  -- Conditional on the commit on purpose. This notice is printed inside the rollback's
+  -- own transaction, and a connection lost at COMMIT leaves the operator holding both
+  -- this instruction and an unknown-outcome warning. Removing the 892 row when the
+  -- rollback did not commit leaves the baseline in place, and a pending-only deployment
+  -- then selects 892 and its replay guard refuses.
+  RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the grants and did NOT '
+    'touch supabase_migrations.schema_migrations. The 892 row is still there, so the next pending-only '
     'deployment WILL NOT re-apply 892 and these grants will stay restored. Remove the 892 row before '
-    'the next deployment if you want the revocation back.';
+    'the next deployment if you want the revocation back - but confirm this rollback committed first: '
+    'if the connection died at COMMIT, removing the row now leaves the 892 baseline behind and the '
+    'next deployment will select 892 and refuse to replay it.';
 END
 $drop$;

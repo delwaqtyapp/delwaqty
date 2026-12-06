@@ -65,6 +65,34 @@ NEITHER = re.compile(
     r'|\bALTER\s+(?:FUNCTION|TABLE|SCHEMA|TYPE)\b[\s\S]{0,120}?\bOWNER\s+TO\b'
     r'|\bALTER\s+POLICY\b', re.I)
 
+# Statements that cannot be read statically and have been read by a person, with
+# what the reading rests on. Keyed on (migration, statement hash) so an edited or
+# replaced statement is not covered by an old claim, and a claim whose statement
+# is gone is reported as stale rather than sitting there looking like coverage.
+CLAIMS = {
+    ('629_cashier_entitlements', '38028bf3f5'): (
+        'constraint_rewrite',
+        'drops the plan CHECK whose name is read from pg_constraint at run time '
+        '(contype = c AND pg_get_constraintdef ILIKE %core_monthly% on '
+        'cashier_plans). That predicate matches one constraint on that table, the '
+        'one 629 replaced, and the replacement is added below it under the literal '
+        'name cashier_plans_plan_check'),
+    ('851_wallet_accounting', 'ca872bc7ed'): (
+        'constraint_rewrite',
+        'drops the kind CHECK whose name is read from pg_constraint at run time '
+        '(contype = c AND pg_get_constraintdef LIKE %guarantee_payout% on '
+        'merchant_cash_ledger). 851 creates that constraint as '
+        'merchant_cash_ledger_kind_check (migration line 177) and it is the only '
+        'CHECK on the table matching the predicate'),
+    ('851_wallet_accounting', 'b7c4752686'): (
+        'constraint_rewrite',
+        're-adds that same constraint with the live kind list minus gift_cover. The '
+        'list comes from the definition read just above and the name from the same '
+        'catalogue row, so neither is a literal: reading them statically would mean '
+        'retyping the list, which the file refuses to do because 749 payout and '
+        'anything added since must survive'),
+}
+
 MONEY = re.compile(
     r'wallet|settlement|balance|payout|commission|cash|insurance|payment|ledger|'
     r'withdraw|remittance|earning|price|fee|dues', re.I)
@@ -190,7 +218,8 @@ def main(argv):
         stems = targets
     else:
         stems = sorted(p.name[: -len('_rollback.sql')] for p in RB.glob('*_rollback.sql'))
-    rows = {'remove': [], 'create': [], 'restore': [], 'unknown': [], 'data': [], 'neither': []}
+    rows = {'remove': [], 'create': [], 'restore': [], 'unknown': [], 'data': [], 'neither': [],
+            'claimed': []}
     files = {k: set() for k in rows}
     for stem in stems:
         path = RB / ('%s_rollback.sql' % stem)
@@ -200,24 +229,38 @@ def main(argv):
         _readable, unreadable = COV.dynamic_ddl(rollback)
         for line, statement, digest in unreadable:
             text = statement_text(statement, rollback)
-            kind = 'restore' if is_restore(statement, rollback) else classify(text)
+            if (stem, digest) in CLAIMS:
+                kind = 'claimed'
+            else:
+                kind = 'restore' if is_restore(statement, rollback) else classify(text)
             rows[kind].append((stem, line, statement, digest, text, tags_for(stem, text)))
             files[kind].add(stem)
+    seen_claims = {(stem, digest) for kind in rows for stem, _l, _s, digest, _t, _g in rows[kind]}
+    for stem, digest in sorted(set(CLAIMS) - seen_claims):
+        print('STALE CLAIM %s [%s]: no unreadable statement in this rollback has that hash any '
+              'more; delete the claim' % (stem, digest))
     total = sum(len(v) for v in rows.values())
     print('unreadable EXECUTE statements: %d in %d rollback(s)\n'
           % (total, len(set().union(*files.values()))))
-    for kind in ('remove', 'create', 'restore', 'unknown', 'data', 'neither'):
+    for kind in ('remove', 'create', 'restore', 'claimed', 'unknown', 'data', 'neither'):
         print('  %-8s %3d statement(s) in %2d rollback(s)%s'
               % (kind, len(rows[kind]), len(files[kind]),
-                 '' if show_all or kind in ('remove', 'create', 'restore', 'unknown')
+                 '' if show_all or kind in ('remove', 'create', 'restore', 'claimed', 'unknown')
                  else '   (hidden, --all)'))
     print()
-    order = ('remove', 'create', 'restore', 'unknown') + (('data', 'neither') if show_all else ())
+    order = ('remove', 'create', 'claimed', 'restore', 'unknown') + (
+        ('data', 'neither') if show_all else ())
     for kind in order:
         if not rows[kind]:
             continue
         print('== %s (%d) ==' % (kind.upper(), len(rows[kind])))
         for stem, line, statement, digest, text, tags in sorted(rows[kind]):
+            if kind == 'claimed':
+                claim_kind, note = CLAIMS[(stem, digest)]
+                print('  %s line %d  [%s]  claimed: %s' % (stem, line, digest, claim_kind))
+                print('    %s' % (statement if len(statement) <= 150 else statement[:147] + '...'))
+                print('    claim rests on: %s' % note)
+                continue
             tag = ('  [%s]' % ', '.join(tags)) if tags else ''
             print('  %s%s line %d  [%s]' % (stem, tag, line, digest))
             print('    %s' % (statement if len(statement) <= 150 else statement[:147] + '...'))

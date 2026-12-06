@@ -124,6 +124,17 @@ CREATE TABLE IF NOT EXISTS public.pos_alert_dismissals (
 COMMENT ON TABLE public.pos_alert_dismissals IS
   'Alerts are computed on both ends from the same data; only the dismissal is stored, so an offline till syncs it back and the phone agrees.';
 
+-- Covering indexes for every foreign key this file adds. 565 exists because an
+-- unindexed FK turns a parent delete into a scan of the largest table in the shop.
+CREATE INDEX IF NOT EXISTS idx_pos_stock_batches_created_by ON public.pos_stock_batches (created_by);
+CREATE INDEX IF NOT EXISTS idx_pos_stock_batches_receipt_id ON public.pos_stock_batches (receipt_id);
+CREATE INDEX IF NOT EXISTS idx_pos_stock_levels_product_fk ON public.pos_stock_levels (product_id);
+CREATE INDEX IF NOT EXISTS idx_pos_stock_receipts_created_by ON public.pos_stock_receipts (created_by);
+CREATE INDEX IF NOT EXISTS idx_pos_stock_ops_product_id ON public.pos_stock_ops (product_id);
+CREATE INDEX IF NOT EXISTS idx_pos_stock_ops_applied_by ON public.pos_stock_ops (applied_by);
+CREATE INDEX IF NOT EXISTS idx_pos_alert_dismissals_product_id ON public.pos_alert_dismissals (product_id);
+CREATE INDEX IF NOT EXISTS idx_pos_alert_dismissals_dismissed_by ON public.pos_alert_dismissals (dismissed_by);
+
 -- ===================== 2. ledger columns =====================
 
 ALTER TABLE public.pos_stock_moves
@@ -144,6 +155,8 @@ ALTER TABLE public.pos_stock_moves
 
 CREATE INDEX IF NOT EXISTS idx_pos_stock_moves_product_created
   ON public.pos_stock_moves (product_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pos_stock_moves_batch_id
+  ON public.pos_stock_moves (batch_id);
 
 -- qty is SIGNED in every row written from here on: negative leaves the shop,
 -- positive arrives. Rows written before this migration are left exactly as they
@@ -501,12 +514,14 @@ BEGIN
     NEW.shelf_qty := v_shelf;
     NEW.store_qty := v_store;
     NEW.stock_quantity := round(v_shelf + v_store)::int;
+    NEW.updated_at := now();
     RETURN NEW;
   END IF;
 
   v_ctx := COALESCE(current_setting('pos.stock_ctx', true), '');
   IF v_ctx IN ('apply', 'totals') THEN
     -- pos_stock_apply and _pos_stock_write_totals have already done the accounting.
+    NEW.updated_at := now();
     RETURN NEW;
   END IF;
 
@@ -542,6 +557,10 @@ BEGIN
   NEW.shelf_qty := v_shelf;
   NEW.store_qty := v_store;
   NEW.stock_quantity := round(v_shelf + v_store)::int;
+  -- The till's pull is incremental on updated_at. A stock write that leaves the
+  -- column alone is invisible to every phone until something else touches the row,
+  -- so the accounting write moves it here rather than trusting each caller to.
+  NEW.updated_at := now();
 
   RETURN NEW;
 END;
@@ -843,5 +862,25 @@ BEGIN
     v_with_stock, v_batches, v_mismatch, v_delta;
 END;
 $backfill$;
+
+-- 471 pins: this file adds policies (the new tables) and the ledger it extends is a
+-- pinned table, so the pins are refreshed to what the file now installs, the same
+-- way 617 and 910 do. Without this the pin test reports drift on pos_stock_moves.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('pos_stock_moves',   public._cashier_policy_set_md5('pos_stock_moves')),
+       ('pos_stock_batches', public._cashier_policy_set_md5('pos_stock_batches')),
+       ('pos_stock_levels',  public._cashier_policy_set_md5('pos_stock_levels')),
+       ('pos_stock_receipts',public._cashier_policy_set_md5('pos_stock_receipts')),
+       ('pos_stock_ops',     public._cashier_policy_set_md5('pos_stock_ops')),
+       ('pos_alert_dismissals', public._cashier_policy_set_md5('pos_alert_dismissals'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
+DO $$
+DECLARE v_after text;
+BEGIN
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_after FROM public.cashier_policy_pin_drift() d;
+  ASSERT v_after IS NULL,
+    '967: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
+END $$;
 
 NOTIFY pgrst, 'reload schema';

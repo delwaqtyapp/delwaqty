@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/admin/member_management/domain/admin_write_payloads.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
@@ -69,16 +70,14 @@ class _AppointmentRightsSectionState
       await call();
       ref.invalidate(adminAppointmentRightsProvider(widget.memberId));
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(success)));
+      context.showAppSnackBar(success);
     } catch (e) {
       if (!mounted) return;
       final text = appErrorDetail(e);
       final message = text.contains('No such appointment right')
           ? l10n.appointmentNoSuchRight
           : adminActionErrorMessage(l10n, e);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      context.showAppSnackBar(message, isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

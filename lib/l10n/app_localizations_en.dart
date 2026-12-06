@@ -9350,6 +9350,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get adminReturnHanded => 'Cash handover recorded';
 
+  @override
   String get referralTitle => 'Invite friends';
 
   @override
@@ -9364,7 +9365,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get referralFreeDeliveryActive => 'Free delivery this week';
 
-  @override
   @override
   String get adminRefundRequests => 'Refund requests';
 
@@ -9411,40 +9411,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get payoutErrorBalance =>
       'The amount is more than your available balance.';
-  @override
-  String get posCustomersTitle => 'Customers and debts';
-  @override
-  String get posCustomersEmpty => 'No customers yet. Add the first one below.';
-  @override
-  String get posCustomersSearchHint => 'Search by name or phone';
-  @override
-  String get posCustomerNew => 'New customer';
-  @override
-  String get posCustomerSaved => 'Customer saved';
-  @override
-  String get posCustomerOwes => 'Owes';
-  @override
-  String get posCustomerTotalOutstanding => 'Total outstanding';
-  @override
-  String get posDebtLedgerTitle => 'Account activity';
-  @override
-  String get posDebtEmpty => 'No activity on this account yet';
-  @override
-  String get posDebtCharge => 'On credit';
-  @override
-  String get posDebtPayment => 'Payment';
-  @override
-  String get posDebtReversal => 'Reversal';
-  @override
-  String get posCustomerErrorGeneric =>
-      'Could not load the customers. Try again.';
-  @override
-  String get posCustomerErrorSave => 'Could not save the customer. Try again.';
-  @override
-  String get posCustomerErrorNoShop => 'No shop is linked to your account.';
-  @override
-  String get posCustomerErrorForbidden =>
-      'The customers and debts screen is for the shop owner.';
 
   @override
   String get payoutErrorPending => 'You already have a pending payout request.';
@@ -12077,7 +12043,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rolesMatrixIntro =>
-      'The owner holds every permission. Other admins hold the defaults below inside their own region and branch, plus whatever the owner or their supervisor grants. The server enforces all of this; this page only shows it.';
+      'The owner holds every permission. Other admins hold the default set for their own level inside their own region and branch, plus whatever the owner or their supervisor grants. The defaults differ by level: a village admin gets orders in his village, a center or governorate admin the operating set, so the default column is the one for your own level. The server enforces all of this; this page only shows it.';
 
   @override
   String get rolesMatrixColPermission => 'Permission';
@@ -12086,10 +12052,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rolesMatrixColOwner => 'Owner';
 
   @override
-  String get rolesMatrixColAdmin => 'Admin (default)';
+  String get rolesMatrixColAdmin => 'Default for your level';
 
   @override
   String get rolesMatrixColGrant => 'Who can grant it';
+
+  @override
+  String get rolesMatrixColYouHold => 'You hold';
 
   @override
   String get rolesMatrixYes => 'Yes';
@@ -13047,4 +13016,54 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appointmentNoSuchRight => 'That right is already gone.';
+
+  @override
+  String get posCustomersTitle => 'Customers and debts';
+
+  @override
+  String get posCustomersEmpty => 'No customers yet. Add the first one below.';
+
+  @override
+  String get posCustomersSearchHint => 'Search by name or phone';
+
+  @override
+  String get posCustomerNew => 'New customer';
+
+  @override
+  String get posCustomerSaved => 'Customer saved';
+
+  @override
+  String get posCustomerOwes => 'Owes';
+
+  @override
+  String get posCustomerTotalOutstanding => 'Total outstanding';
+
+  @override
+  String get posDebtLedgerTitle => 'Account activity';
+
+  @override
+  String get posDebtEmpty => 'No activity on this account yet';
+
+  @override
+  String get posDebtCharge => 'On credit';
+
+  @override
+  String get posDebtPayment => 'Payment';
+
+  @override
+  String get posDebtReversal => 'Reversal';
+
+  @override
+  String get posCustomerErrorGeneric =>
+      'Could not load the customers. Try again.';
+
+  @override
+  String get posCustomerErrorSave => 'Could not save the customer. Try again.';
+
+  @override
+  String get posCustomerErrorNoShop => 'No shop is linked to your account.';
+
+  @override
+  String get posCustomerErrorForbidden =>
+      'The customers and debts screen is for the shop owner.';
 }

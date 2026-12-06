@@ -88,7 +88,11 @@ REVOKE ALL ON TABLE public._acl_tightening_880_prestate
 
 -- One apply cycle, one apply_id: a snapshot that outlived its apply cycle would
 -- restore grants from a state that no longer exists, so the rollback refuses if
--- it finds more than one.
+-- it finds more than one. Reapplying after a rollback therefore REPLACES the
+-- record rather than appending to it: the pre-state that matters on a reapply is
+-- the state at that moment, which is what the rollback restored.
+DELETE FROM public._acl_tightening_880_prestate;
+
 WITH this_apply AS (SELECT gen_random_uuid() AS id)
 INSERT INTO public._acl_tightening_880_prestate(apply_id, function_name, grantee, privilege_type)
 SELECT a.id, p.oid::regprocedure::text,

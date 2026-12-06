@@ -65,11 +65,31 @@ BEGIN
   END IF;
 END $$;
 
--- Remove every grant on the four functions, then put back exactly the saved rows.
-REVOKE ALL ON FUNCTION public._storage_doc_admin_scope(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.is_admin(uuid) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.is_supervisor_of(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public._is_global_admin_uid(uuid) FROM PUBLIC, anon, authenticated, service_role;
+-- Remove every grant on the four functions - from every role that holds one, not
+-- from the four roles we expected. A grant to an unexpected role would otherwise
+-- survive the rollback and show up later as a permission change nobody asked for.
+DO $$
+DECLARE f record; g record;
+BEGIN
+  FOR f IN SELECT unnest(ARRAY[
+             'public._storage_doc_admin_scope(uuid,text)',
+             'public.is_admin(uuid)',
+             'public.is_supervisor_of(uuid,uuid)',
+             'public._is_global_admin_uid(uuid)']) AS fn LOOP
+    FOR g IN SELECT DISTINCT COALESCE(r.rolname, 'PUBLIC') AS who
+                FROM pg_proc p
+                CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+                LEFT JOIN pg_roles r ON r.oid = a.grantee
+               WHERE p.oid = to_regprocedure(f.fn)
+                 AND a.privilege_type = 'EXECUTE' LOOP
+      IF g.who = 'PUBLIC' THEN
+        EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f.fn);
+      ELSE
+        EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %I', f.fn, g.who);
+      END IF;
+    END LOOP;
+  END LOOP;
+END $$;
 
 DO $$
 DECLARE r record;

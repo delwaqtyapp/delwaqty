@@ -31,12 +31,31 @@ ALTER TABLE public.driver_obligations
 DO $poster$
 DECLARE
   v_def text;
+  v_n_rate int;
+  v_n_rate_888 int;
   v_a_decl constant text := $q$DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric; v_mw numeric;$q$;
   v_r_decl constant text := $q$DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric; v_mw numeric;
   v_mres jsonb;   -- 895: the resolution the merchant's rate came from$q$;
+  -- Two forms answer the same question, and which one is installed depends on
+  -- whether 888 ran: a database that never ran 888 has the plain resolved line,
+  -- and every database that reaches 895 has 888's refusing form. The first run
+  -- of this migration on a real build proved the second case: the anchor matched
+  -- nothing and the migration refused to apply. So both are anchored, whichever
+  -- is there is patched, and neither existing is a loud failure rather than a
+  -- silent half-patch.
   v_a_rate constant text := $q$  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
+  v_a_rate_888 constant text := $q$  v_mr := public._require_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
+  -- The refusal travels with the level: one resolution answers both, so the
+  -- column cannot describe a resolution other than the one that priced the
+  -- money. The message is _require_commission_rate's, byte for byte, because a
+  -- reword breaks whatever matches on it silently; the postcheck below extracts
+  -- the string from that function and requires it here rather than trusting a
+  -- copy-paste.
   v_r_rate constant text := $q$  -- 895: one resolution, and the level it answered at travels with the rate.
   v_mres := public._commission_rate_resolution('merchant', p_merchant, public._merchant_region(p_merchant));
+  IF (v_mres->>'rate') IS NULL THEN
+    RAISE EXCEPTION '749: no platform commission rate for % (seed missing): no active commission_rules row and no commission_rates row answered for it', 'merchant';
+  END IF;
   v_mr := (v_mres->>'rate')::numeric;$q$;
   v_a_ret constant text := $q$    'merchant_rate', v_mr, 'merchant_commission', v_mc);$q$;
   v_r_ret constant text := $q$    'merchant_rate', v_mr, 'merchant_commission', v_mc,
@@ -54,13 +73,17 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_a_decl, ''))) / length(v_a_decl) <> 1 THEN
     RAISE EXCEPTION '895: post DECLARE anchor not found exactly once';
   END IF;
-  IF (length(v_def) - length(replace(v_def, v_a_rate, ''))) / length(v_a_rate) <> 1 THEN
-    RAISE EXCEPTION '895: post rate anchor not found exactly once';
+  v_n_rate := (length(v_def) - length(replace(v_def, v_a_rate, ''))) / length(v_a_rate);
+  v_n_rate_888 := (length(v_def) - length(replace(v_def, v_a_rate_888, ''))) / length(v_a_rate_888);
+  IF v_n_rate + v_n_rate_888 <> 1 THEN
+    RAISE EXCEPTION '895: the poster rate line is neither the resolved form (% found) nor the refusing form 888 installs (% found), so there is nothing to patch', v_n_rate, v_n_rate_888;
   END IF;
   IF (length(v_def) - length(replace(v_def, v_a_ret, ''))) / length(v_a_ret) <> 1 THEN
     RAISE EXCEPTION '895: post RETURN anchor not found exactly once';
   END IF;
-  EXECUTE replace(replace(replace(v_def, v_a_decl, v_r_decl), v_a_rate, v_r_rate), v_a_ret, v_r_ret);
+  EXECUTE replace(replace(replace(v_def, v_a_decl, v_r_decl),
+                          CASE WHEN v_n_rate = 1 THEN v_a_rate ELSE v_a_rate_888 END,
+                          v_r_rate), v_a_ret, v_r_ret);
 END $poster$;
 
 DO $writer$
@@ -100,6 +123,8 @@ DECLARE
   v_bad text[] := ARRAY[]::text[];
   v_post text;
   v_settle text;
+  v_req text;
+  v_msg_req text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'driver_obligations'
@@ -111,6 +136,17 @@ BEGIN
     v_settle := pg_get_functiondef('public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric)'::regprocedure);
     IF position('public._commission_rate_resolution' in v_post) = 0 THEN
       v_bad := array_append(v_bad, 'the posting function does not resolve through _commission_rate_resolution');
+    END IF;
+    -- the patch must not have removed the refusal it found: a merchant with no
+    -- rate anyone set still has to stop the post. The string is read out of
+    -- _require_commission_rate and required in the poster, so the two cannot
+    -- drift into "the same refusal, reworded" without this failing.
+    v_req := pg_get_functiondef('public._require_commission_rate(text,uuid,uuid,uuid,text)'::regprocedure);
+    v_msg_req := substring(v_req from '749: no platform commission rate for[^'']*');
+    IF v_msg_req IS NULL THEN
+      v_bad := array_append(v_bad, 'the refusing entry point no longer carries the 749 message');
+    ELSIF position(v_msg_req in v_post) = 0 THEN
+      v_bad := array_append(v_bad, 'the posting function refuses a missing merchant rate with a different message than _require_commission_rate');
     END IF;
     IF position('merchant_level' in v_post) = 0 THEN
       v_bad := array_append(v_bad, 'the posting function does not return the level it used');
@@ -157,11 +193,12 @@ AS $function$
         FROM public.commission_rules c
        WHERE c.entity_type = 'account_type' AND c.entity_key = 'merchant'
          AND c.effective_from <= ob.settled_at::date
+         AND c.created_at <= ob.settled_at
        ORDER BY c.effective_from DESC, c.created_at DESC
        LIMIT 1) r ON true
    WHERE ob.kind = 'goods'
      AND ob.status = 'settled'
-     AND ob.resolution_level IN ('default', 'platform_rule', 'platform_rate')
+     AND ob.resolution_level IN ('platform_rule', 'platform_rate')
      AND (r.is_active IS FALSE
           OR (r.effective_to IS NOT NULL AND r.effective_to < ob.settled_at::date));
 $function$;

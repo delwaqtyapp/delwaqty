@@ -185,9 +185,10 @@ jobs:
           # cannot write another repo's releases.
           RELEASES_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
           CI_RUN: ${{ steps.gate.outputs.run }}
-          # The run the unlocked wait job settled on. The script re-reads it by id
-          # and checks it itself, so this is a pointer, not a verdict.
-          CI_RUN_ID: ${{ needs.ci-wait.outputs.ci_run }}
+          # The wait job's choice is deliberately not passed on. The script reads
+          # the newest CI run of the build's commit itself, because a run that was
+          # newest when the wait finished may be superseded by the time this step
+          # runs, and publishing needs the newest evidence, not the earliest green.
         run: python3 tool/publish_development.py "$CI_RUN"
       - name: Prune older builds (only the latest generation stays)
         if: ${{ steps.gate.outputs.skip != 'true' && (inputs.prune || github.event_name == 'workflow_run') }}

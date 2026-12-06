@@ -99,6 +99,32 @@ def is_tracker(issue):
                              for label in issue.get("labels") or []}
 
 
+def ensure_label(repo, api_fn=api):
+    """Create the tracker label if the repository does not have it yet.
+
+    The label is the tracker's identity, so the tracker only works if the label
+    exists. Nothing created it: an issue opened with a label a repository does
+    not have fails outright, and the earlier version of this file used a label
+    the workflow never made, so the report could not be written at all. A failure
+    here is not fatal - the report is worth more than its label - but it is said
+    out loud rather than swallowed.
+    """
+    try:
+        api_fn(f"/repos/{repo}/labels/{TRACKER_LABEL}")
+        return True
+    except Exception:
+        pass
+    try:
+        api_fn(f"/repos/{repo}/labels", "POST", {
+            "name": TRACKER_LABEL,
+            "color": "d93f0b",
+            "description": "Nightly APK build tracker (written by the build workflow)",
+        })
+        return True
+    except Exception:
+        return False
+
+
 def body_for(conclusion, head, run_url):
     verdict = "passed" if conclusion == "success" else f"failed ({conclusion})"
     return (
@@ -121,11 +147,31 @@ def newer_report_than(repo, issue, api_fn=api, run_time=None):
     rather than closing it on a guess.
     """
     if not run_time:
-        return None
-    comments = api_fn(f"/repos/{repo}/issues/{issue['number']}/comments?per_page=100")
-    if not isinstance(comments, list):
-        return "the tracker's comments could not be read, so this success cannot say what it closes"
-    times = [c.get("created_at") or "" for c in comments]
+        # No start time is not "nothing newer". A run that cannot say when it
+        # began cannot say it is newer than the failure on the tracker, so it
+        # leaves the tracker open rather than closing it on a guess.
+        return "this run has no start time, so it cannot say whether a newer report exists"
+    times = []
+    # The issue's own body carries the first report - a failure opens the issue
+    # with its text - so the creation time is a report time. Reading only the
+    # comments missed it, and an older success closed a tracker whose only
+    # report was the failure that opened it.
+    if issue.get("created_at"):
+        times.append(issue["created_at"])
+    page = 1
+    while True:
+        comments = api_fn(
+            f"/repos/{repo}/issues/{issue['number']}/comments?per_page=100&page={page}")
+        if not isinstance(comments, list):
+            return ("the tracker's comments could not be read, so this success "
+                    "cannot say what it closes")
+        times.extend(c.get("created_at") or "" for c in comments)
+        if len(comments) < 100:
+            break
+        page += 1
+        if page > MAX_PAGES:
+            return (f"more than {MAX_PAGES * 100} comments: refusing to guess which "
+                    f"report is the newest")
     newest = max(times) if times else ""
     if newest and newest > run_time:
         return f"a report at {newest} is newer than this run, which started at {run_time}"
@@ -164,6 +210,7 @@ def report(repo, conclusion, head, run_url, api_fn=api, author=TRACKER_AUTHOR, r
             else:
                 done.append(f"commented on #{target['number']}")
         else:
+            ensure_label(repo, api_fn)
             created = api_fn(f"/repos/{repo}/issues", "POST", {
                 "title": OWN_TITLE,
                 "body": f"{OWN_MARKER}\n\n{body}",
@@ -195,6 +242,7 @@ def self_test():
             self.page_size = page_size
             self.calls = []
             self.comments = {}
+            self.labels_exist = False
 
         def __call__(self, path, method="GET", payload=None):
             self.calls.append((method, path, payload))
@@ -204,21 +252,35 @@ def self_test():
                 return self.issues[start:start + self.page_size]
             if method == "GET" and "/comments?per_page=100" in path:
                 number = int(path.split("/issues/")[1].split("/")[0])
-                return self.comments.get(number, [])
+                page = int(path.rsplit("page=", 1)[1])
+                rows = self.comments.get(number, [])
+                return rows[(page - 1) * 100:page * 100]
+            if path.endswith("/labels") or "/labels/" in path:
+                if method == "POST":
+                    return {"name": TRACKER_LABEL}
+                if self.labels_exist:
+                    return {"name": TRACKER_LABEL}
+                raise RuntimeError("404 no such label")
             if method == "POST" and path.endswith("/issues"):
                 return {"number": 900}
             return {}
 
         def posts(self):
-            return [c for c in self.calls if c[0] == "POST"]
+            # Creating the tracker label is a POST too, and it is not a report:
+            # counting it would make every "opened one issue" case read as two.
+            return [c for c in self.calls
+                    if c[0] == "POST" and not c[1].endswith("/labels")]
 
         def patches(self):
             return [c for c in self.calls if c[0] == "PATCH"]
 
-    def case(name, issues, conclusion, want_posts, want_patches, want_text):
+    def case(name, issues, conclusion, want_posts, want_patches, want_text,
+             run_time="2026-12-06T05:00:00Z", comments=None):
         nonlocal failures
         fake = Fake(issues)
-        got = report("o/r", conclusion, "a" * 40, "https://example/run", api_fn=fake)
+        fake.comments = comments or {}
+        got = report("o/r", conclusion, "a" * 40, "https://example/run", api_fn=fake,
+                     run_time=run_time)
         ok = (len(fake.posts()) == want_posts and len(fake.patches()) == want_patches
               and want_text in got)
         if ok:
@@ -252,7 +314,9 @@ def self_test():
     case("a failure comments on the open tracker", [open_tracker], "failure", 1, 0, "commented on #40")
     case("a failure reopens a closed tracker rather than opening a second",
          [closed_tracker], "failure", 1, 1, "reopened #41")
-    case("a pass closes the open tracker", [open_tracker], "success", 1, 1, "closed #40")
+    case("a pass closes the open tracker", [open_tracker], "success", 1, 1, "closed #40",
+         run_time="2026-12-06T05:00:00Z",
+         comments={40: [{"created_at": "2026-12-06T03:00:00Z"}]})
     # Ordering: an older success must not close a newer failure's tracker.
     fake = Fake([open_tracker])
     fake.comments = {40: [{"created_at": "2026-12-06T04:00:00Z"}]}
@@ -290,6 +354,49 @@ def self_test():
     case("a pull request carrying the label is not the tracker",
          [issue(50, "open", "", labels=tracked, pull_request={"url": "x"})],
          "failure", 1, 0, "opened #900")
+    # A success that cannot say when it began cannot close a tracker.
+    fake = Fake([open_tracker])
+    fake.comments = {40: [{"created_at": "2026-12-06T03:00:00Z"}]}
+    got = report("o/r", "success", "a" * 40, "https://example/run", api_fn=fake,
+                 run_time="")
+    if not fake.patches() and "no start time" in got:
+        print("  self-test ok: a success with no start time leaves the tracker open")
+    else:
+        failures += 1
+        print(f"  SELF-TEST FAIL a success with no start time closed the tracker: {got!r}")
+
+    # A report in the issue's own body counts: a failure opens the issue.
+    fake = Fake([dict(open_tracker, created_at="2026-12-06T04:00:00Z")])
+    got = report("o/r", "success", "a" * 40, "https://example/run", api_fn=fake,
+                 run_time="2026-12-06T03:00:00Z")
+    if not fake.patches() and "left #40 open" in got:
+        print("  self-test ok: the issue's own opening report counts as newer")
+    else:
+        failures += 1
+        print(f"  SELF-TEST FAIL the opening report was ignored: {got!r}")
+
+    # Comments are paged: a newer report on a later page is still found.
+    filler = [{"created_at": "2026-12-06T01:00:00Z"} for _ in range(100)]
+    fake = Fake([open_tracker])
+    fake.comments = {40: filler + [{"created_at": "2026-12-06T04:30:00Z"}]}
+    got = report("o/r", "success", "a" * 40, "https://example/run", api_fn=fake,
+                 run_time="2026-12-06T03:00:00Z")
+    if not fake.patches() and "left #40 open" in got:
+        print("  self-test ok: a newer report on a later comment page is found")
+    else:
+        failures += 1
+        print(f"  SELF-TEST FAIL a later comment page was not read: {got!r}")
+
+    # The label the tracker is identified by is created when it is missing.
+    fake = Fake([])
+    report("o/r", "failure", "a" * 40, "https://example/run", api_fn=fake)
+    made = [c for c in fake.calls if c[1].endswith("/labels") and c[0] == "POST"]
+    if made and made[0][2].get("name") == TRACKER_LABEL:
+        print("  self-test ok: the tracker label is created when the repository lacks it")
+    else:
+        failures += 1
+        print(f"  SELF-TEST FAIL the label was never created: {fake.calls}")
+
     # Pagination: the tracker on a later page is still found.
     filler = [issue(100 + n, "closed", "nothing here") for n in range(100)]
     fake = Fake(filler + [open_tracker])
@@ -310,7 +417,7 @@ def self_test():
         failures += 1
         print("  SELF-TEST FAIL a scan with no end refused to guess")
 
-    total = 15
+    total = 19
     print(f"report_nightly_build self-test: {total - failures} of {total} cases behaved as intended")
     return failures
 

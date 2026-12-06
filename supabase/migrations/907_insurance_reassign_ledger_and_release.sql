@@ -503,6 +503,46 @@ BEGIN
   EXECUTE replace(v_def, v_old, v_new);
 END $rekey907$;
 
+-- ── (g) a confirmation belongs to the captain who gave it ──────────────────
+-- direct_handoffs carries one driver_confirmed_at for the order, not for a
+-- captain, and confirm_handoff decides both_confirmed from that timestamp alone.
+-- A reassignment therefore left the previous captain's confirmation standing
+-- under the new captain's name: the merchant's confirmation completed a handover
+-- the new captain never assented to, and the record showed a confirmation he had
+-- not given.
+--
+-- Clearing it inside each move would put the rule in as many places as there are
+-- moves - 907's re-key and 909's direct order today, and whatever moves a handoff
+-- next. It lives here instead, on the column that changes, so every path gets it.
+--
+-- A complaint is a different thing: it is the outgoing captain's own dispute over
+-- money he says he did not receive, and driver_file_handoff_complaint decides who
+-- may file and who is rate-limited from direct_handoffs.driver_id. Moving that row
+-- would put his complaint in the new captain's name and count it against him, so a
+-- handoff in complaint stays with the captain who filed it, the way a settled one
+-- stays where the money moved.
+CREATE OR REPLACE FUNCTION public._direct_handoff_captain_change()
+ RETURNS trigger LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN RETURN NEW; END IF;
+  IF OLD.state IN ('both_confirmed', 'resolved', 'complaint') THEN
+    RAISE WARNING '907: handoff % is %; it stays with the captain it names', OLD.order_id, OLD.state;
+    NEW.driver_id := OLD.driver_id;
+    RETURN NEW;
+  END IF;
+  NEW.driver_confirmed_at := NULL;
+  NEW.state := CASE WHEN NEW.merchant_confirmed_at IS NOT NULL THEN 'merchant_confirmed' ELSE 'pending' END;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._direct_handoff_captain_change() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_direct_handoff_captain_change ON public.direct_handoffs;
+CREATE TRIGGER trg_direct_handoff_captain_change
+  BEFORE UPDATE OF driver_id ON public.direct_handoffs
+  FOR EACH ROW EXECUTE FUNCTION public._direct_handoff_captain_change();
+
 -- ── postcheck: what this file claims is what the database now has ───────────
 DO $do$
 DECLARE
@@ -570,5 +610,18 @@ BEGIN
   v_src := pg_get_functiondef('public.driver_accept_batch(uuid)'::regprocedure);
   IF position('<> ''cancelled''' in v_src) = 0 THEN
     RAISE EXCEPTION '907 postcheck: driver_accept_batch still walks cancelled orders';
+  END IF;
+  -- a change of captain voids the confirmation the previous captain gave
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+                  WHERE c.relname = 'direct_handoffs'
+                    AND t.tgname = 'trg_direct_handoff_captain_change' AND NOT t.tgisinternal) THEN
+    RAISE EXCEPTION '907 postcheck: direct_handoffs has no trigger voiding a confirmation when the captain changes';
+  END IF;
+  v_src := pg_get_functiondef('public._direct_handoff_captain_change()'::regprocedure);
+  IF position('driver_confirmed_at := NULL' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: the captain-change trigger does not clear the previous captain''s confirmation';
+  END IF;
+  IF position('complaint' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: the captain-change trigger does not leave a complaint with the captain who filed it';
   END IF;
 END $do$;

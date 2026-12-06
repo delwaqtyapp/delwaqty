@@ -1,6 +1,6 @@
--- Run after 858, 865 and 887. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
+-- Run after 858, 865 and 898. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
 --
--- 887: every writer of a product's stock or availability moves products.updated_at,
+-- 898: every writer of a product's stock or availability moves products.updated_at,
 -- which is the only thing the till's incremental pull (865) can see. Proves:
 --   A. the merchant stock screen (set_stock_absolute) moves it, so a stock change is
 --      still delivered after ANOTHER product has moved the cursor past it;
@@ -10,7 +10,7 @@
 --   D. a writer that sets updated_at itself keeps its value, so a deliberate backdate
 --      is not overwritten by the trigger.
 --
--- A, B and C fail without 887, and their shape matters. The pull uses ">=", so a row
+-- A, B and C fail without 898, and their shape matters. The pull uses ">=", so a row
 -- whose timestamp equals the cursor still comes back; the hole only shows when a
 -- SECOND product moves the cursor past the row that was written without a timestamp.
 -- Each case therefore starts by putting p1's timestamp explicitly BEHIND the cursor
@@ -35,11 +35,11 @@ DECLARE
   seen int;
   bad text[] := '{}';
 BEGIN
-  INSERT INTO auth.users(id, email) VALUES (own, 'z887.owner@example.invalid');
+  INSERT INTO auth.users(id, email) VALUES (own, 'z898.owner@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status)
-    VALUES (mer, 'z887-shop', own, 'food', 'active');
+    VALUES (mer, 'z898-shop', own, 'food', 'active');
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
-    VALUES (mer, '887-K1', 'core_monthly', true, 'active', 3);
+    VALUES (mer, '898-K1', 'core_monthly', true, 'active', 3);
   -- p1 carries the stock we change; p2 is the other product that moves the cursor.
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available, updated_at)
     VALUES (p1, mer, 'p1', 10, 100, true, now() - interval '5 hours'),
@@ -48,9 +48,9 @@ BEGIN
     json_build_object('sub', own, 'role', 'authenticated')::text, true);
 
   r := public.cashier_sync_pull(mer, NULL, NULL, NULL);
-  ASSERT r->>'ok' = 'true', '887 setup: the first pull failed';
+  ASSERT r->>'ok' = 'true', '898 setup: the first pull failed';
   cur := (r->'cursor'->>'products_since')::timestamptz;
-  ASSERT cur = now() - interval '4 hours', '887 setup: unexpected starting cursor ' || coalesce(cur::text, 'null');
+  ASSERT cur = now() - interval '4 hours', '898 setup: unexpected starting cursor ' || coalesce(cur::text, 'null');
 
   -- A: the merchant stock screen, with another product moving the cursor past it.
   -- The reset is explicit, so the trigger leaves it alone (case D) and p1 starts
@@ -98,7 +98,7 @@ BEGIN
   END IF;
 
   IF coalesce(array_length(bad, 1), 0) > 0 THEN
-    RAISE EXCEPTION '887: % case(s) failed: %', array_length(bad, 1), array_to_string(bad, ' | ');
+    RAISE EXCEPTION '898: % case(s) failed: %', array_length(bad, 1), array_to_string(bad, ' | ');
   END IF;
 END $$;
 ROLLBACK;

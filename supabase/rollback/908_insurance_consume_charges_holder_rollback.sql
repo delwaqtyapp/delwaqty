@@ -1,0 +1,117 @@
+-- Rollback of 908: restore _driver_insurance_consume to the body 907 left.
+--
+-- That body looks the hold up by (order, caller's captain) again, so a guarantee
+-- payout after a reassign charges the captain whose cover was already released
+-- and leaves the current captain's hold held. Read this before running it: the
+-- rollback re-opens that leak. It restores a body that does not carry the ledger
+-- conflict target 907 removed, so it is valid whether or not 907 is still
+-- applied.
+--
+-- Restore, then assert the restore: the postcheck refuses if the body that is
+-- left behind still resolves the hold by order, because that would mean the
+-- rollback half-applied.
+
+CREATE OR REPLACE FUNCTION public._driver_insurance_consume(p_driver uuid, p_order uuid, p_amount numeric)
+ RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE;
+        v_take numeric; v_free numeric; v_want numeric; v_uid uuid;
+BEGIN
+  -- 749 (round 26, LESSON-040): the insurance toggle is a kill-switch —
+  -- when OFF, no guarantee payout may move frozen insurance money. Guard
+  -- here (defense in depth) covers every consume call site, present and
+  -- future; the entry RPCs reject explicitly as well (§4v).
+  IF NOT public._insurance_enabled() THEN RETURN 0; END IF;
+  IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
+  INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
+  SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+  -- The reservation for THIS order is read before the take is computed: the
+  -- money it holds is this order's own and may be spent on this order.
+  SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order AND driver_id = p_driver FOR UPDATE;
+  -- FREE COVER, and the reason this guard exists: the balance is not all
+  -- spendable. Everything reserved for OTHER open orders is promised to those
+  -- orders, and driver_insurance_accounts enforces CHECK (reserved <= balance).
+  -- The old body took LEAST(p_amount, a.balance) and updated balance alone in
+  -- the no-reservation branch, so a captain holding cover for other orders got
+  -- a 23514 out of a live money RPC - a 500 on his screen - and, in the held
+  -- branch, could still push reserved above balance. Taking at most the free
+  -- cover makes both branches safe by arithmetic, not by luck:
+  --   held:  new balance B-t, new reserved R-r, and t <= B-(R-r) so R-r <= B-t
+  --   else:  new balance B-t, new reserved R,   and t <= B-R     so R   <= B-t
+  v_free := a.balance - GREATEST(a.reserved - CASE WHEN FOUND AND r.status = 'held' THEN r.amount ELSE 0 END, 0);
+  v_want := round(p_amount, 2);
+  v_take := LEAST(v_want, GREATEST(v_free, 0));
+  -- Nothing free is a real state, not an error: the captain's cover is fully
+  -- committed to other orders. He is told, in his own language, what was not
+  -- covered and who carries it, and the callers' excess arithmetic follows the
+  -- returned 0. A refusal he can read, never a constraint violation.
+  IF v_take <= 0 THEN
+    SELECT d.user_id INTO v_uid FROM public.drivers d WHERE d.id = p_driver;
+    IF v_uid IS NOT NULL THEN
+      -- Idempotent per order through the table's own once-only mechanism: the
+      -- deterministic idempotency_key below plus ON CONFLICT DO NOTHING, so the
+      -- DATABASE enforces it and a replayed consume writes one notice whatever
+      -- the isolation level. It is a transactional row, so it rolls back with
+      -- the money it describes and cannot announce a charge that failed.
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push, idempotency_key)
+      VALUES (v_uid, 'تأمينك مش مغطي المبلغ',
+              'تأمينك محجوز لطلبات تانية، فمقدرش يغطي ' || trim(to_char(v_want, 'FM999990.##')) ||
+              ' جنيه على الطلب ' || left(p_order::text, 8) || '. المبلغ ده على التاجر.',
+              'insurance_uncovered', jsonb_build_object('order_id', p_order, 'requested', v_want, 'covered', 0),
+              'high', true, 'insurance-uncovered-' || p_order::text)
+      ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+    END IF;
+    RETURN 0;
+  END IF;
+  IF FOUND AND r.status = 'held' THEN
+    UPDATE public.driver_insurance_reservations SET status = 'consumed', consumed_at = now() WHERE order_id = p_order;
+    -- LESSON-032: the reservation is DONE at consume time (every consume
+    -- call site settles the obligation right after), so free the FULL
+    -- reservation. Freeing only v_take strands the remainder forever,
+    -- because _driver_insurance_release refuses non-'held' rows.
+    UPDATE public.driver_insurance_accounts
+       SET balance = balance - v_take, reserved = GREATEST(reserved - r.amount, 0), updated_at = now()
+     WHERE driver_id = p_driver;
+  ELSE
+    UPDATE public.driver_insurance_accounts SET balance = balance - v_take, updated_at = now() WHERE driver_id = p_driver;
+  END IF;
+  INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+  VALUES (p_driver, 'guarantee_payout', p_order, -v_take, a.balance - v_take,
+          GREATEST(a.reserved - CASE WHEN FOUND AND r.status = 'held' THEN r.amount ELSE 0 END, 0),
+          'guarantee payout to merchant');
+  -- Partial cover is as visible to him as none: he is told the part his cover
+  -- did not reach, because the merchant will raise it with him.
+  IF v_take < v_want THEN
+    SELECT d.user_id INTO v_uid FROM public.drivers d WHERE d.id = p_driver;
+    IF v_uid IS NOT NULL THEN
+      -- Same key as the zero-cover notice: one row per order, enforced by the
+      -- unique index, silent on a replay.
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push, idempotency_key)
+      VALUES (v_uid, 'تأمينك غطى جزء من المبلغ',
+              'تأمينك غطى ' || trim(to_char(v_take, 'FM999990.##')) || ' من ' ||
+              trim(to_char(v_want, 'FM999990.##')) || ' جنيه على الطلب ' || left(p_order::text, 8) ||
+              '. الباقي على التاجر.',
+              'insurance_uncovered', jsonb_build_object('order_id', p_order, 'requested', v_want, 'covered', v_take),
+              'high', true, 'insurance-uncovered-' || p_order::text)
+      ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+    END IF;
+  END IF;
+  RETURN v_take;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._driver_insurance_consume(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
+
+DO $do$
+DECLARE
+  v_src text;
+BEGIN
+  v_src := pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure);
+  IF position('v_holder' in v_src) > 0 THEN
+    RAISE EXCEPTION '908 rollback postcheck: the body still resolves the hold by order, so the 908 body was not replaced';
+  END IF;
+  IF position('order_id = p_order AND driver_id = p_driver' in v_src) = 0 THEN
+    RAISE EXCEPTION '908 rollback postcheck: the restored body does not look the hold up by (order, captain), so it is not the 907 body';
+  END IF;
+END $do$;

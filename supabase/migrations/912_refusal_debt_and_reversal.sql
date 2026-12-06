@@ -625,15 +625,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS customer_delivery_debts_order_uidx
 CREATE INDEX IF NOT EXISTS customer_delivery_debts_open_uidx
   ON public.customer_delivery_debts (user_id) WHERE status = 'open';
 
--- A debt has two origins now: the customer's own choice ('not_wanted'), and the
--- fee he was refunded on a refusal an admin later found false
--- ('rejected_refusal'). The second is created by admin_reject_customer_refusal,
--- because the refund already left the platform and somebody has to carry it.
+-- A debt has one origin: the customer's own choice ('not_wanted'). A rejected
+-- refusal never creates one; the platform carries that fee.
 ALTER TABLE public.customer_delivery_debts
   DROP CONSTRAINT IF EXISTS customer_delivery_debts_refusal_reason_code_check;
 ALTER TABLE public.customer_delivery_debts
   ADD CONSTRAINT customer_delivery_debts_refusal_reason_code_check
-  CHECK (refusal_reason_code = ANY (ARRAY['not_wanted'::text, 'rejected_refusal'::text]));
+  CHECK (refusal_reason_code = 'not_wanted');
 
 ALTER TABLE public.customer_delivery_debts ENABLE ROW LEVEL SECURITY;
 -- No policy and no grant: a client reaches its own debt through
@@ -995,7 +993,6 @@ DECLARE
   v_balance numeric;
   v_paid text;
   v_fee numeric := 0;
-  v_fee_debt_created boolean := false;
 BEGIN
   IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'reverse_captain_compensation') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
@@ -1102,30 +1099,12 @@ BEGIN
     END IF;
   END IF;
 
-  -- The fee the customer was given back on a merchant-fault refusal was money
-  -- the platform paid out on a claim that turned out to be false. Rejecting the
-  -- refusal returns the merchant's charge and voids the debt, which leaves that refund
-  -- unaccounted: the customer keeps the goods and the fee and nobody carries it.
-  -- So the fee he received becomes a debt on him, on the same table and the same
-  -- block, and the reversal is not complete until it exists.
-  IF v_inc.refusal_reason_code IN ('short', 'wrong', 'damaged') THEN
-    SELECT o.payment_status, GREATEST(COALESCE(o.delivery_fee, 0), 0)
-      INTO v_paid, v_fee
-      FROM public.orders o WHERE o.id = v_inc.order_id;
-    IF v_paid = 'paid' AND v_fee > 0 AND v_customer IS NOT NULL THEN
-      INSERT INTO public.customer_delivery_debts
-        (user_id, order_id, amount, reason, refusal_reason_code)
-      VALUES (v_customer, v_inc.order_id, v_fee,
-              'the delivery fee was refunded on a refusal an admin rejected as false',
-              'rejected_refusal')
-      ON CONFLICT (order_id) DO UPDATE
-        SET status = 'open', amount = EXCLUDED.amount, reason = EXCLUDED.reason,
-            refusal_reason_code = 'rejected_refusal',
-            voided_at = NULL, voided_by = NULL, void_reason = NULL
-        WHERE public.customer_delivery_debts.status = 'void';
-      v_fee_debt_created := true;
-    END IF;
-  END IF;
+  -- A rejected refusal creates NO debt on the customer, for any reason code.
+  -- The owner's rule is that the customer owes a debt only for not_wanted, and a
+  -- rejection is an admin's judgment on a disputed claim, not the customer's
+  -- choice. If one judgment cannot take money from the captain it cannot put
+  -- money on a household either. The platform carries the fee, on the named line
+  -- above. This is a deliberate choice, not an omission.
 
   PERFORM public.write_audit('REFUSAL_REJECTED', 'delivery_incidents', p_incident_id::text,
     jsonb_build_object('order_id', v_inc.order_id, 'reason', v_reason,
@@ -1137,8 +1116,7 @@ BEGIN
                        'merchant_reversed', v_merchant_reversed,
                        'merchant_reversed_amount',
                          CASE WHEN v_merchant_reversed THEN -v_merchant_charge ELSE 0 END,
-                       'fee_debt_created', v_fee_debt_created,
-                       'fee_debt_amount', CASE WHEN v_fee_debt_created THEN v_fee ELSE 0 END));
+                       'fee_debt_created', false));
 
   RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', 'rejected',
                             'reversed', false,
@@ -1148,8 +1126,7 @@ BEGIN
                             'merchant_reversed', v_merchant_reversed,
                             'merchant_reversed_amount',
                               CASE WHEN v_merchant_reversed THEN -v_merchant_charge ELSE 0 END,
-                            'fee_debt_created', v_fee_debt_created,
-                            'fee_debt_amount', CASE WHEN v_fee_debt_created THEN v_fee ELSE 0 END);
+                            'fee_debt_created', false);
 END;
 $function$;
 
@@ -1449,10 +1426,14 @@ BEGIN
                 WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure)) = 0 THEN
     v_bad := array_append(v_bad, 'the debt path does not check a confirmed direct transfer');
   END IF;
-  IF position('rejected_refusal' in
+  IF position('customer_delivery_debts' in
+              regexp_replace((SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure),
+                '--[^\n]*', '', 'g')) > 0
+     AND position('INSERT INTO public.customer_delivery_debts' in
               (SELECT prosrc FROM pg_proc
-                WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) = 0 THEN
-    v_bad := array_append(v_bad, 'rejecting a refusal does not account for the refunded fee');
+                WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) > 0 THEN
+    v_bad := array_append(v_bad, 'rejecting a refusal creates a customer debt');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '912 postcheck (b): %', array_to_string(v_bad, '; ');

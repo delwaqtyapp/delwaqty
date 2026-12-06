@@ -6,7 +6,7 @@
 -- refusal has no reason; make 'not_wanted' and only 'not_wanted' a debt on the
 -- customer that blocks his next order; let an admin settle or write the debt off;
 -- let an admin reject a refusal, which returns the merchant's charge, voids the
--- debt, records the platform's cost and never touches the captain's pay; keep a refusal fee out of the debt
+-- debt (and creates none), records the platform's cost and never touches the captain's pay; keep a refusal fee out of the debt
 -- that locks a shop; and give the merchant a way to dispute the charge from his
 -- own wallet.
 --
@@ -21,7 +21,7 @@
 --
 -- Run after migration 912. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(58);
+SELECT plan(62);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -426,6 +426,25 @@ SELECT ok(NOT has_function_privilege('anon', 'public.admin_reject_customer_refus
 
 SELECT ok(NOT has_table_privilege('authenticated', 'public.customer_delivery_debts', 'SELECT'),
   'a client cannot read the debt table directly; it asks get_my_order_block()');
+
+-- ── a rejected refusal never puts a debt on the customer ─────────────────
+-- o_paidshort was a paid order refused for a merchant-fault reason, so the
+-- customer was refunded in full. Rejecting that refusal must leave him with no
+-- debt at all: the owner's rule is a debt only for not_wanted.
+SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
+SELECT is(public.admin_reject_customer_refusal(
+            (SELECT i.id FROM public.delivery_incidents i, _t912 t WHERE i.order_id = t.o_paidshort),
+            'الطلب كان صح') ->> 'ok',
+  'true', 'a paid merchant-fault refusal can be rejected');
+SELECT is((SELECT count(*) FROM public.customer_delivery_debts d, _t912 t
+            WHERE d.order_id = t.o_paidshort),
+  0::bigint, 'rejecting a refusal leaves the customer with no debt');
+SELECT is((SELECT count(*) FROM public.driver_earnings e, _t912 t
+            WHERE e.order_id = t.o_paidshort AND e.type = 'cancellation_compensation' AND e.amount = 15.00),
+  1::bigint, 'and the captain''s fee on that order is still whole');
+SELECT is((SELECT c.amount::text FROM public.platform_borne_refusal_costs c, _t912 t
+            WHERE c.order_id = t.o_paidshort),
+  '15.00', 'the platform carries that fee on the named line');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -16,6 +16,16 @@ on:
     paths:
       - '.github/workflows/**'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push on the same pull request cancels the older run instead of
+  # queueing behind it. Most pushes are amendments to a head that is already
+  # superseded by the time its run starts, and each one holds a runner to prove
+  # something nobody will read. The push to master is not cancelled: the
+  # expression keeps cancel-in-progress false for it, so a merge never kills the
+  # run that verifies it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

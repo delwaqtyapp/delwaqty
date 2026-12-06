@@ -38,6 +38,11 @@ named, with its reason, instead of being skipped quietly.
 
 It also refuses an empty file: a rollback that does nothing reads exactly like a
 rollback that worked.
+
+With no argument it checks every file under `supabase/rollback`, which is how CI
+runs it. Until that was added, CI only ever ran `--self-test`: the scanner was
+proven and no file in this repository was ever read by it, so a rollback with a
+top-level BEGIN went green and the runner refused it at apply time instead.
 """
 
 import argparse
@@ -47,6 +52,7 @@ import tempfile
 from pathlib import Path
 
 BEGIN_EXCEPTIONS = {}
+ROLLBACK_DIR = Path(__file__).resolve().parent.parent / "supabase" / "rollback"
 
 ENDING = {"commit", "rollback", "end", "abort"}
 OPENING = {"begin"}
@@ -297,9 +303,22 @@ def main():
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    if not args.file:
-        parser.error("a rollback file is required")
-    return check(args.file)
+    if args.file:
+        return check(args.file)
+    paths = sorted(ROLLBACK_DIR.glob("*.sql"))
+    if not paths:
+        print("::error::no rollback files found under %s" % ROLLBACK_DIR)
+        return 1
+    failed = 0
+    for path in paths:
+        if check(path):
+            failed += 1
+    if failed:
+        print("::error::%d of %d rollback files would defeat the runner's transaction"
+              % (failed, len(paths)))
+        return 1
+    print("%d rollback files checked, none would defeat the runner's transaction" % len(paths))
+    return 0
 
 
 if __name__ == "__main__":

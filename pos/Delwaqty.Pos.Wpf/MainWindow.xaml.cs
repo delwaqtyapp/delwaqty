@@ -862,11 +862,12 @@ namespace Delwaqty.Pos.Wpf
                 "  فرق: " + (result.Difference ?? 0).ToString("0.##") + "\n" +
                 "سيُقفل على الخادم عند الاتصال." +
                 // 856: the end of the day is where the owner reads what happened, so a
-                // write the server refused for good is counted here too, not only in a
-                // badge nobody opens.
+                // write the server answered for good is counted here too, not only in a
+                // badge nobody opens. "لم تُعَد المحاولة", not "رفضها الخادم": a close
+                // answered SHIFT_NOT_OPEN may have landed, and the detail line says so.
                 (_localDb.Outbox.RejectedCount() > 0
                     ? "\n" + _localDb.Outbox.RejectedCount() +
-                      " عملية رفضها الخادم ولم تُعَد المحاولة — راجع تفاصيل المزامنة."
+                      " عملية لم تُعَد المحاولة — راجع تفاصيل المزامنة."
                     : "");
             _currentShiftId = null;
             _serverShiftId = null;
@@ -1148,7 +1149,7 @@ namespace Delwaqty.Pos.Wpf
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
                     (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "") +
                     (_localDb.Outbox.RejectedCount() > 0
-                        ? "\nعمليات رفضها الخادم ولم تُعَد المحاولة: " + _localDb.Outbox.RejectedCount() +
+                        ? "\nعمليات لم تُعَد المحاولة: " + _localDb.Outbox.RejectedCount() +
                           " — " + PushRejection.Arabic(
                               _localDb.Outbox.Rejected(1)[0].Type, _localDb.Outbox.Rejected(1)[0].Reason)
                         : "");
@@ -1513,10 +1514,11 @@ namespace Delwaqty.Pos.Wpf
             var lostProofs = _localDb.Outbox.PaymentMeta.UnuploadedProofCount();
             if (lostProofs > 0) SyncBadge.Text += " · إثبات غير مرفوع: " + lostProofs;
             if (_commissionMissingSales.Count > 0) SyncBadge.Text += " · عمولة ناقصة: " + _commissionMissingSales.Count;
-            // 856: an op the server refused for good is not "pending" — it will never
-            // upload — so it gets its own count instead of vanishing from the badge.
+            // 856: an op the server answered for good is not "pending" — it will never
+            // upload — so it gets its own count instead of vanishing from the badge. The
+            // label does not say "refused": one of these may be a close that landed.
             var rejected = _localDb.Outbox.RejectedCount();
-            if (rejected > 0) SyncBadge.Text += " · رفضها الخادم: " + rejected;
+            if (rejected > 0) SyncBadge.Text += " · تحتاج مراجعة: " + rejected;
             if (!_badgeHooked)
             {
                 _badgeHooked = true;

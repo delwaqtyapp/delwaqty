@@ -450,7 +450,13 @@ namespace Delwaqty.Pos.Core.Sync
                     // with that answer recorded; it is not counted as a failure of
                     // this flush and it blocks nothing that depends on it.
                     var why = ReasonsOf(reasons, op.OpId);
-                    _store.MarkRejected(op.OpId, why, DateTimeOffset.UtcNow);
+                    // ...but a close answered SHIFT_NOT_OPEN may be a close the server
+                    // already applied whose reply was lost. Same exit, different record:
+                    // unconfirmed, never "refused".
+                    if (PushRejection.IsUnconfirmed(op.Type, why))
+                        _store.MarkUnconfirmed(op.OpId, why, DateTimeOffset.UtcNow);
+                    else
+                        _store.MarkRejected(op.OpId, why, DateTimeOffset.UtcNow);
                     result.Rejected.Add(new OpFailure { OpId = op.OpId, Type = op.Type, Reason = why });
                 }
                 else
@@ -552,7 +558,13 @@ namespace Delwaqty.Pos.Core.Sync
                             // owner is told and nothing waits behind it. Before this, a
                             // refused close retried on every flush and held the next
                             // shift_open - and every sale of that shift - off the wire.
-                            _store.MarkRejected(op.OpId, reason, DateTimeOffset.UtcNow);
+                            // SHIFT_NOT_OPEN is recorded as unconfirmed, not refused: it is
+                            // also what a close that DID land looks like once its reply is
+                            // lost, and the till cannot tell the two apart.
+                            if (PushRejection.IsUnconfirmed(op.Type, reason))
+                                _store.MarkUnconfirmed(op.OpId, reason, DateTimeOffset.UtcNow);
+                            else
+                                _store.MarkRejected(op.OpId, reason, DateTimeOffset.UtcNow);
                             result.Rejected.Add(new OpFailure { OpId = op.OpId, Type = op.Type, Reason = reason });
                             return;
                         }

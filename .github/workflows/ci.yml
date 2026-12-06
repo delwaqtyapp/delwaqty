@@ -368,6 +368,15 @@ jobs:
           -v ON_ERROR_STOP=1
           -c "create extension if not exists pgtap;"
           -f supabase/tests/vendor/supabase_test_helpers_0_0_6.sql
+      - name: Report whether dblink is available
+        # A probe, not a gate. It prints whether this database offers the dblink
+        # extension, which is what a two-session test would be built on: a pgTAP
+        # file is one session and a deadlock needs two. It fails the job only if
+        # the query itself fails, never because dblink is missing - the answer
+        # "NO" is a result, not an error.
+        run: |
+          psql "postgresql://postgres:postgres@localhost:54322/postgres" -v ON_ERROR_STOP=1 -At \
+            -c "select 'dblink available: ' || coalesce((select default_version from pg_available_extensions where name = 'dblink'), 'NO');"
       - name: Seed default commission rules
         # Production has one open-ended rule each (merchant 3, driver 7, provider 7); settlement now refuses to run without them.
         run: >-

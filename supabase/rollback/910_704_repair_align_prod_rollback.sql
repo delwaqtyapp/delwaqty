@@ -22,11 +22,24 @@
 --     rollback has re-added the columns the marker says were there:
 --
 --     Each apply writes ONE snapshot id for its whole snapshot. Restore from
---     the EARLIEST one: it is the only snapshot that shows the database before
---     910 first touched it. A reapply after a manual restore writes a later
---     snapshot of the already-repaired (empty) values, so selecting the newest
---     would restore blanks over the rows still pending recovery.
-
+--     the NEWEST snapshot that actually carries the values 910 destroyed, and
+--     never from one that is empty in those columns. Newest wins because a
+--     second apply after real data changes takes no snapshot at all (both
+--     branches return early once the columns are gone), so a later snapshot
+--     exists only when a rollback re-added the columns and the operator
+--     repopulated them - and that repopulation is the newer truth. Empty
+--     snapshots are excluded because the rollback re-adds the columns empty,
+--     and a reapply with no hand restore would otherwise put blanks over the
+--     rows still pending recovery.
+--
+--     Costs, written down so they are not discovered later: an operator who
+--     deliberately clears the labels and re-applies gets the older text back on
+--     rollback, because the newer snapshot has nothing to offer; a pre-910
+--     database whose labels were all empty qualifies no snapshot, so the
+--     restore writes nothing, which is correct because nothing was lost; and
+--     the predicate names columns, so a column added to the snapshot later
+--     needs the predicate extended.
+--
 --       UPDATE product_selling_units u SET unit_kind = b.unit_kind,
 --              label_en = b.label_en, label_ar = b.label_ar,
 --              is_default = b.is_default
@@ -34,7 +47,8 @@
 --        WHERE u.id = b.id
 --          AND b.snapshot_id = (SELECT snapshot_id
 --                                 FROM public.product_selling_units_910_backup
---                                ORDER BY snapshot_at ASC, snapshot_id ASC
+--                                WHERE label_en IS NOT NULL OR label_ar IS NOT NULL
+--                                ORDER BY snapshot_at DESC, snapshot_id DESC
 --                                LIMIT 1);
 --       INSERT INTO product_selling_units (id, product_id, unit_kind, label_en,
 --              label_ar, is_default, created_at)
@@ -43,7 +57,8 @@
 --           FROM public.product_selling_units_910_backup b
 --          WHERE b.snapshot_id = (SELECT snapshot_id
 --                                   FROM public.product_selling_units_910_backup
---                                  ORDER BY snapshot_at ASC, snapshot_id ASC
+--                                  WHERE label_en IS NOT NULL OR label_ar IS NOT NULL
+--                                  ORDER BY snapshot_at DESC, snapshot_id DESC
 --                                  LIMIT 1)
 --            AND NOT EXISTS (SELECT 1 FROM product_selling_units u
 --                             WHERE u.id = b.id);
@@ -54,7 +69,10 @@
 --        WHERE p.id = b.id
 --          AND b.snapshot_id = (SELECT snapshot_id
 --                                 FROM public.products_910_unit_columns_backup
---                                ORDER BY snapshot_at ASC, snapshot_id ASC
+--                                WHERE selling_unit_default IS NOT NULL
+--                                   OR selling_unit_allows_kg IS NOT NULL
+--                                   OR selling_unit_allows_piece IS NOT NULL
+--                                ORDER BY snapshot_at DESC, snapshot_id DESC
 --                                LIMIT 1);
 --   * The wrong 704's exact view/RLS (if it created any) is NOT
 --     restored — it was never in the repo and its shape is unknown.

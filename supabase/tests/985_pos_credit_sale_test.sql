@@ -1,9 +1,17 @@
 -- Run after 985. Fixtures rolled back.
 --
 -- ASSERT-only file: there is no plan() and no ok() here, on purpose - the whole file is one
--- DO block of ASSERTs. A top-level ok() anywhere in it aborts the run with "You tried to run a
--- test without a plan" before a single assertion executes, which reads like a failure of the
--- assertion rather than of the mechanism. Use ASSERT.
+-- DO block of ASSERTs. Use ASSERT, never ok():
+--   * an ok() call added to this file runs as a pgTAP assertion with no plan in the session and
+--     aborts the file with "You tried to run a test without a plan" - which is exactly what
+--     happened on the first attempt at test R, and it reads like a failure of the assertion
+--     rather than of the mechanism;
+--   * inside the block a bare SELECT has no destination for its result either way.
+--
+-- plpgsql.check_asserts is set below, on purpose. Every assertion in this file is a plpgsql
+-- ASSERT, and ASSERT is a no-op when that setting is off: the whole file would pass green and
+-- prove nothing. Nothing in the workflow sets it, so the file sets it itself rather than
+-- depending on a default that a future runner flag could take away.
 --
 -- STUB BOUNDARY - what this test proves and what it does not:
 --   REAL: pos_create_sale (985's ten-argument body), _pos_void_core, pos_void_sale,
@@ -68,6 +76,9 @@
 -- the cashier core: no 929 view, no other pull request's object.
 
 BEGIN;
+
+-- Without this, every ASSERT below is a silent no-op and the run is green for nothing.
+SET LOCAL plpgsql.check_asserts = on;
 
 CREATE TEMPORARY TABLE _t985(o1 uuid, o2 uuid, o3 uuid, m1 uuid, m2 uuid);
 INSERT INTO _t985 VALUES(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid());

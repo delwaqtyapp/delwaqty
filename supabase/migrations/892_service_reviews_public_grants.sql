@@ -17,13 +17,33 @@
 -- kept the grants the baseline dump gave it. The next sweep someone writes
 -- should start from all seven privileges and not from the five.
 --
--- Only this relation. Revoking the same two privileges from authenticated on
--- the cashier tables is the same hole in a different place, but those tables are
--- covered by cashier_policy_pins, whose hash includes REFERENCES and TRIGGER,
--- so closing them is a re-pin of the whole pinned set and belongs in its own
--- reviewed migration rather than riding along with this one.
+-- Only this relation. The same two privileges from anon and authenticated on
+-- everything else a migration can reach - 116 relations in public, two in
+-- supabase_functions, and the applier's default ACL in public - are 906's, which
+-- also re-pins the pinned set that a revoke there moves. This file stays about
+-- the one view, and it moves no pin of its own.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
+
+-- ─── precheck: nothing has drifted, so any pin that moves below is ours ────
+-- Without this, the re-pin block at the end would take whatever the database
+-- currently says and write it as the baseline, which is how an unrelated change
+-- gets laundered into a pin and stops being reported by cashier_policy_pin_drift().
+DO $mig$
+DECLARE
+  v_drift text;
+BEGIN
+  IF to_regclass('public.cashier_policy_pins') IS NULL THEN
+    RAISE NOTICE '892: no pin table in this database, nothing to assert';
+    RETURN;
+  END IF;
+  SELECT string_agg(table_name, ', ' ORDER BY table_name) INTO v_drift
+    FROM public.cashier_policy_pin_drift();
+  ASSERT v_drift IS NULL,
+    '892: a cashier policy pin had already drifted before this migration (' || v_drift
+    || '); re-pinning it here would make someone else''s change the new baseline';
+END
+$mig$;
 
 DO $mig$
 BEGIN
@@ -37,32 +57,41 @@ BEGIN
 END
 $mig$;
 
--- The pin hash covers REFERENCES and TRIGGER, so a revoke on a pinned table
--- drifts its pin. service_reviews_public is not in the pinned set, so this
--- should report (none); it is here so that a database where it IS pinned gets
--- its pin re-taken by this migration instead of going red in a test file that
--- has nothing to do with the change. Only pins that actually moved are written,
--- and each one is named in the log.
+-- The pin hash covers REFERENCES and TRIGGER, so a revoke on a pinned relation
+-- drifts its pin. This relation is not in the pinned set, so the expected
+-- outcome here is (none). The block still handles the case where a database does
+-- pin it: that pin moved because of the revoke above, the precheck proved
+-- nothing had drifted before it, so it is this migration's to write. Any OTHER
+-- pin that moved is refused, because this migration did not cause it.
 DO $mig$
 DECLARE
   r       record;
   v_live  text;
-  v_repin text[] := '{}';
+  v_moved text[] := '{}';
+  v_other text[] := '{}';
 BEGIN
   IF to_regclass('public.cashier_policy_pins') IS NULL THEN
-    RAISE NOTICE '892: no pin table in this database, nothing to re-pin';
+    RAISE NOTICE '892: no pin table in this database, nothing to re-take';
     RETURN;
   END IF;
 
   FOR r IN SELECT table_name, pin FROM public.cashier_policy_pins ORDER BY table_name LOOP
     v_live := public._cashier_policy_set_md5(r.table_name);
     IF v_live IS DISTINCT FROM r.pin THEN
-      UPDATE public.cashier_policy_pins SET pin = v_live, pinned_at = now()
-       WHERE table_name = r.table_name;
-      v_repin := v_repin || r.table_name;
+      IF r.table_name = 'service_reviews_public' THEN
+        UPDATE public.cashier_policy_pins SET pin = v_live, pinned_at = now()
+         WHERE table_name = r.table_name;
+        v_moved := v_moved || r.table_name;
+        RAISE NOTICE '892: re-pinned % from % to %', r.table_name, r.pin, v_live;
+      ELSE
+        v_other := v_other || r.table_name;
+      END IF;
     END IF;
   END LOOP;
 
-  RAISE NOTICE '892: re-pinned %', coalesce(array_to_string(v_repin, ', '), '(none)');
+  ASSERT v_other = '{}',
+    '892: these pins moved for a reason this migration did not cause: '
+    || array_to_string(v_other, ', ');
+  RAISE NOTICE '892: re-pinned %', coalesce(array_to_string(v_moved, ', '), '(none)');
 END
 $mig$;

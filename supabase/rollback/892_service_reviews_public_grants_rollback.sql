@@ -1,12 +1,34 @@
 -- Rollback for migration 892: the anon/authenticated REFERENCES and TRIGGER
 -- grants on public.service_reviews_public.
 --
--- This is a plain grant removal, so the rollback is the grant. It restores what
--- the baseline dump gave the view, on the same two roles, and re-takes any pin
--- that moved as a result, by the same rule 892 used: only pins that actually
--- differ are written, and each one is named in the log.
+-- This is a plain grant removal, so the rollback is the grant: it restores what
+-- the baseline dump gave that one view, on the same two roles, and touches no
+-- other relation.
+--
+-- The pin half is an assertion, not a re-pin. 892's header says this relation is
+-- not in the pinned set, so restoring the grant cannot move a pin; a loop that
+-- re-took every row whose hash differed would write a table that had already
+-- drifted as the new baseline, and cashier_policy_pin_drift() would stop
+-- reporting it. The precheck and the postcheck below say that out loud: any
+-- drift here is somebody else's change, and this file refuses rather than
+-- absorbing it.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
+
+DO $rb$
+DECLARE
+  v_drift text;
+BEGIN
+  IF to_regclass('public.cashier_policy_pins') IS NULL THEN
+    RAISE NOTICE '892 rollback: no pin table in this database, nothing to assert';
+    RETURN;
+  END IF;
+  SELECT string_agg(table_name, ', ' ORDER BY table_name) INTO v_drift
+    FROM public.cashier_policy_pin_drift();
+  ASSERT v_drift IS NULL,
+    '892 rollback: a cashier policy pin had already drifted before this rollback (' || v_drift || ')';
+END
+$rb$;
 
 DO $rb$
 BEGIN
@@ -21,19 +43,14 @@ $rb$;
 
 DO $rb$
 DECLARE
-  r       record;
-  v_live  text;
-  v_repin text[] := '{}';
+  v_drift text;
 BEGIN
   IF to_regclass('public.cashier_policy_pins') IS NULL THEN RETURN; END IF;
-  FOR r IN SELECT table_name, pin FROM public.cashier_policy_pins ORDER BY table_name LOOP
-    v_live := public._cashier_policy_set_md5(r.table_name);
-    IF v_live IS DISTINCT FROM r.pin THEN
-      UPDATE public.cashier_policy_pins SET pin = v_live, pinned_at = now()
-       WHERE table_name = r.table_name;
-      v_repin := v_repin || r.table_name;
-    END IF;
-  END LOOP;
-  RAISE NOTICE '892 rollback: re-pinned %', coalesce(array_to_string(v_repin, ', '), '(none)');
+  SELECT string_agg(table_name, ', ' ORDER BY table_name) INTO v_drift
+    FROM public.cashier_policy_pin_drift();
+  ASSERT v_drift IS NULL,
+    '892 rollback: restoring this grant moved a pin (' || v_drift
+    || '); that means the relation is in the pinned set after all, and the pin has to be re-taken by hand, reviewed';
+  RAISE NOTICE '892 rollback: no pin moved';
 END
 $rb$;

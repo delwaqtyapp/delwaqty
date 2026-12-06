@@ -48,8 +48,17 @@ UPDATE public.platform_settings
 -- then this transaction takes back the read it needs. The transaction is rolled
 -- back at the end of the file, so nothing leaves here; the real surface is
 -- asserted in 448 and in 556's own regression test.
+-- The 446 and 447 harness chains apply migrations 439..447 on a 000..430
+-- template and stop before 556, so the state these two assertions describe does
+-- not exist there. The marker is the same one 442 uses; the assertions are not
+-- weakened, they are limited to the chain that has 556 in it. The GRANT below
+-- stays unconditional: on a pre-556 chain it re-grants what the role already
+-- holds, which is harmless, and on the full chain it is what the fixtures need.
 DO $$
 BEGIN
+  IF to_regclass('public._556_revoked_grants') IS NULL THEN
+    RETURN;
+  END IF;
   ASSERT NOT has_table_privilege('authenticated', 'public.products', 'SELECT'),
     'authenticated regained table-level SELECT on products; 556 revoked it';
   ASSERT has_column_privilege('authenticated', 'public.products', 'id', 'SELECT'),
@@ -442,11 +451,28 @@ END $$;
 
 -- ============ 5) NB-6: staff_settings flips are audited ================
 -- 448 moved this setting off merchants and onto merchant_staff_settings, and
--- re-pointed the audit trigger at the new table. The first opt-in is an INSERT
--- with no prior row: 448's audit function treats INSERT with a non-empty
--- settings object as a change, old = NULL, which is what section 5 asserts.
-INSERT INTO public.merchant_staff_settings (merchant_id, settings)
-VALUES ((SELECT cafe FROM zz446), '{"cashier_custom_lines":true}'::jsonb);
+-- re-pointed the audit trigger at the new table. The 446 and 447 harness chains
+-- stop before 448, so they only have 446's own column and trigger. The fixture
+-- follows whichever shape the chain actually has, and both paths assert the
+-- same audit row: on the full chain this is the 448 path, in the harness it is
+-- the 446 path.
+DO $$
+BEGIN
+  IF to_regclass('public.merchant_staff_settings') IS NOT NULL THEN
+    -- 448's shape: the first opt-in is an INSERT with no prior row, and 448's
+    -- audit function treats a non-empty settings object on INSERT as a change
+    -- with old = NULL.
+    INSERT INTO public.merchant_staff_settings (merchant_id, settings)
+    VALUES ((SELECT cafe FROM zz446), '{"cashier_custom_lines":true}'::jsonb);
+  ELSE
+    -- 446's shape: the flip is an UPDATE of merchants.staff_settings, and 446's
+    -- own trigger on that column writes the same event.
+    UPDATE public.merchants
+       SET staff_settings = coalesce(staff_settings, '{}'::jsonb)
+                            || '{"cashier_custom_lines":true}'::jsonb
+     WHERE id = (SELECT cafe FROM zz446);
+  END IF;
+END $$;
 DO $$
 BEGIN
   ASSERT EXISTS (SELECT 1 FROM public.merchant_staff_events e

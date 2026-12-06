@@ -228,10 +228,16 @@ BEGIN
   -- table-level SELECT on merchants, and the id column 556 re-granted is the
   -- whole of what authenticated keeps. Both halves are asserted, because either
   -- one moving is a change somebody should read.
-  ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'SELECT'),
-    'table-level SELECT on merchants came back; 556 revoked it';
-  ASSERT has_column_privilege('authenticated', 'public.merchants', 'id', 'SELECT'),
-    'authenticated lost the id column 556 re-granted on merchants';
+  -- 449's own harness chain applies 439..448 and stops before 556 and 587/588,
+  -- so the post-556 surface these two assertions describe does not exist there.
+  -- The marker is the same one 442 uses; the assertions are limited to the chain
+  -- that has 556 in it rather than weakened.
+  IF to_regclass('public._556_revoked_grants') IS NOT NULL THEN
+    ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'SELECT'),
+      'table-level SELECT on merchants came back; 556 revoked it';
+    ASSERT has_column_privilege('authenticated', 'public.merchants', 'id', 'SELECT'),
+      'authenticated lost the id column 556 re-granted on merchants';
+  END IF;
   ASSERT NOT has_table_privilege('anon', 'public.merchant_profiles', 'SELECT');
   ASSERT NOT has_table_privilege('anon', 'public.merchant_profiles', 'REFERENCES');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'TRUNCATE');
@@ -350,6 +356,13 @@ SET LOCAL ROLE anon;
 SELECT set_config('request.jwt.claims', '{}', true) \g /dev/null
 DO $$
 BEGIN
+  -- 449's harness chain stops at 448, before 556 and the two guest views 587/588
+  -- created, so this section describes a surface that chain does not have. The
+  -- guard is the view's presence, not a skip: on the full chain the assertions
+  -- below run unchanged.
+  IF to_regclass('public.merchants_public') IS NULL THEN
+    RETURN;
+  END IF;
   BEGIN
     PERFORM m.* FROM public.merchants m LIMIT 1;
     RAISE EXCEPTION 'zz449 sentinel: anon read the merchants base table';

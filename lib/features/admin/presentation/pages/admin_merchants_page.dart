@@ -17,7 +17,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 
 import 'dart:async';
 
-import 'package:delwaqty/features/admin/domain/product_editor_payload.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_product_editor_dialog.dart';
 
 class AdminMerchantsPage extends ConsumerStatefulWidget {
   const AdminMerchantsPage({super.key});
@@ -387,7 +387,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
 
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (dialogCtx) => _ProductEditorDialog(
+      builder: (dialogCtx) => AdminProductEditorDialog(
         product: product,
         merchantId: merchantId,
         l10n: l10n,
@@ -1010,207 +1010,6 @@ class _MerchantTile extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _ProductEditorDialog extends StatefulWidget {
-  const _ProductEditorDialog({
-    required this.product,
-    required this.merchantId,
-    required this.l10n,
-  });
-
-  final Map<String, dynamic>? product;
-  final String merchantId;
-  final AppLocalizations l10n;
-
-  @override
-  State<_ProductEditorDialog> createState() => _ProductEditorDialogState();
-}
-
-class _ProductEditorDialogState extends State<_ProductEditorDialog> {
-  late final TextEditingController _nameController;
-  late final TextEditingController _priceController;
-  late final TextEditingController _compareController;
-  late final TextEditingController _categoryController;
-  late final TextEditingController _stockController;
-  late final TextEditingController _imageController;
-  late final TextEditingController _descriptionController;
-  late bool _isAvailable;
-
-  bool get _isEditing => widget.product != null;
-
-  @override
-  void initState() {
-    super.initState();
-    final p = widget.product;
-    _nameController = TextEditingController(text: p?['name'] as String? ?? '');
-    final price = p?['price'];
-    _priceController = TextEditingController(
-      text: price == null ? '' : price.toString(),
-    );
-    final compare = p?['compare_at_price'];
-    _compareController = TextEditingController(
-      text: compare == null ? '' : compare.toString(),
-    );
-    _categoryController = TextEditingController(
-      text: p?['category'] as String? ?? '',
-    );
-    // Empty, not 0, when the product's stock is NULL: NULL means the product
-    // is not tracked, and showing 0 there invited a save that started tracking
-    // it at zero (986 turns a 0 written over NULL into an opening batch).
-    _stockController = TextEditingController(
-      text: p?['stock_quantity']?.toString() ?? '',
-    );
-    _imageController = TextEditingController(
-      text: p?['image_url'] as String? ?? '',
-    );
-    _descriptionController = TextEditingController(
-      text: p?['description'] as String? ?? '',
-    );
-    _isAvailable = p?['is_available'] == true;
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _priceController.dispose();
-    _compareController.dispose();
-    _categoryController.dispose();
-    _stockController.dispose();
-    _imageController.dispose();
-    _descriptionController.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final name = _nameController.text.trim();
-    if (name.isEmpty) return;
-
-    final price = double.tryParse(_priceController.text.trim()) ?? 0;
-    final compare = double.tryParse(_compareController.text.trim());
-
-    Navigator.of(context).pop(
-      buildAdminProductPayload(
-        id: widget.product?['id'] as String?,
-        merchantId: widget.merchantId,
-        name: name,
-        description: _descriptionController.text.trim().isEmpty
-            ? null
-            : _descriptionController.text.trim(),
-        price: price,
-        compareAtPrice: compare,
-        category: _categoryController.text.trim().isEmpty
-            ? null
-            : _categoryController.text.trim(),
-        imageUrl: _imageController.text.trim().isEmpty
-            ? null
-            : _imageController.text.trim(),
-        isAvailable: _isAvailable,
-        stockText: _stockController.text,
-        // The row's own value, so an untouched field can be told apart from a
-        // deliberate zero. See lib/features/admin/domain/product_editor_payload.dart.
-        originalStock: widget.product?['stock_quantity'],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = widget.l10n;
-    return AlertDialog(
-      title: Text(_isEditing ? l10n.editProduct : l10n.addProduct),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _nameController,
-              decoration: InputDecoration(
-                labelText: l10n.productName,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _priceController,
-              decoration: InputDecoration(
-                labelText: l10n.productPrice,
-                border: const OutlineInputBorder(),
-              ),
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _compareController,
-              decoration: InputDecoration(
-                labelText: l10n.comparePrice,
-                border: const OutlineInputBorder(),
-              ),
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _categoryController,
-              decoration: InputDecoration(
-                labelText: l10n.productCategory,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _stockController,
-              decoration: InputDecoration(
-                labelText: l10n.productStock,
-                border: const OutlineInputBorder(),
-              ),
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _imageController,
-              decoration: InputDecoration(
-                labelText: l10n.productImageUrl,
-                border: const OutlineInputBorder(),
-              ),
-              keyboardType: TextInputType.url,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _descriptionController,
-              decoration: InputDecoration(
-                labelText: l10n.productDescription,
-                border: const OutlineInputBorder(),
-              ),
-              maxLines: 2,
-            ),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(l10n.productAvailable),
-              secondary: Icon(
-                _isAvailable
-                    ? Icons.visibility_rounded
-                    : Icons.visibility_off_rounded,
-              ),
-              value: _isAvailable,
-              onChanged: (value) => setState(() => _isAvailable = value),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(onPressed: _save, child: Text(l10n.saveProduct)),
-      ],
     );
   }
 }

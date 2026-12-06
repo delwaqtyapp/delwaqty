@@ -344,5 +344,25 @@ psql_db -c "DROP TRIGGER harness_move_cover_trg ON driver_insurance_accounts; DR
   || fail_case "arm 7: could not remove the move device"
 echo "  arm 7 ok: the cover moved under the lock, the payout refused, nothing was charged and the move rolled back"
 
+# ── ARM 8: a debit notice only when something was debited ─────────────────
+# The payer's account has no balance to give, so the payout takes nothing. The
+# caller must not tell him it did.
+reset_fixture
+psql_db -c "UPDATE driver_insurance_accounts SET balance = 0, reserved = 0 WHERE driver_id = '$B';" >/dev/null
+out="$(psql_db -c "SELECT public.merchant_stop_remittance((SELECT id FROM driver_obligations WHERE order_id='$O1'), 700, 'short payment', 'insurance')::text;" 2>&1)"
+case "$out" in *'"consumed": 0'*) ;; *) fail_case "arm 8: the payout took something from a captain with no free cover: $out";; esac
+[ "$(psql_db -c "SELECT count(*) FROM notifications WHERE type = 'stop_remittance';")" = "0" ] \
+  || fail_case "arm 8: a debit notice went out although nothing was deducted"
+echo "  arm 8a ok: nothing taken, no debit notice"
+# and when it does deduct, the notice states how much
+reset_fixture
+psql_db -c "SELECT public.merchant_stop_remittance((SELECT id FROM driver_obligations WHERE order_id='$O1'), 700, 'short payment', 'insurance');" >/dev/null 2>&1
+[ "$(psql_db -c "SELECT count(*) FROM notifications WHERE type = 'stop_remittance';")" = "1" ] \
+  || fail_case "arm 8: expected one debit notice when 700 was taken"
+[ "$(psql_db -c "SELECT (body LIKE '%700%')::text FROM notifications WHERE type = 'stop_remittance';")" = "true" ] \
+  || fail_case "arm 8: the notice does not state the amount taken"
+echo "  arm 8b ok: 700 taken, one notice, and it says 700"
+reconcile "arm 8b"
+
 echo "ALL 908 ARMS PASSED"
 exit 0

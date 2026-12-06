@@ -151,6 +151,32 @@ BEGIN
   EXECUTE replace(v_def, v_new, v_old);
 END $do$;
 
+-- ── and the debit notices go back to being unconditional ──────────────────
+DO $do$
+DECLARE
+  v_fn text;
+  v_def text; v_pos int; v_rest text; v_end int; v_out text; v_shift int;
+BEGIN
+  FOREACH v_fn IN ARRAY ARRAY['public.merchant_stop_remittance(uuid,numeric,text,text)',
+                              'public.admin_settle_from_insurance(uuid,text)'] LOOP
+    v_def := pg_get_functiondef(v_fn::regprocedure);
+    v_pos := position('SELECT v_d_user,' in v_def);
+    IF v_pos = 0 THEN
+      RAISE EXCEPTION '908 rollback: the debit notice in % no longer starts with SELECT v_d_user, ...', v_fn;
+    END IF;
+    v_rest := substr(v_def, v_pos);
+    v_end := position(', true WHERE v_consumed > 0;' in v_rest);
+    IF v_end = 0 THEN
+      RAISE EXCEPTION '908 rollback: the guarded debit notice in % was not found', v_fn;
+    END IF;
+    v_shift := length('VALUES (v_d_user,') - length('SELECT v_d_user,');
+    v_out := overlay(v_def placing 'VALUES (v_d_user,' from v_pos for length('SELECT v_d_user,'));
+    v_out := overlay(v_out placing ', true);'
+                      from v_pos + v_end - 1 + v_shift for length(', true WHERE v_consumed > 0;'));
+    EXECUTE v_out;
+  END LOOP;
+END $do$;
+
 -- last: nothing names the rule any more
 DROP FUNCTION IF EXISTS public._driver_insurance_payer(uuid);
 
@@ -179,5 +205,9 @@ BEGIN
   IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure)) > 0
      OR position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '908 rollback postcheck: a caller still reads the payout row for its notice, so the debit notice was not put back';
+  END IF;
+  IF position('WHERE v_consumed > 0' in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure)) > 0
+     OR position('WHERE v_consumed > 0' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '908 rollback postcheck: a caller still guards its debit notice, so the notice was not put back';
   END IF;
 END $do$;

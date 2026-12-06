@@ -93,11 +93,23 @@ Creating a shop with no network means the shop exists only on that PC until it i
   home, pharmacy, ...`), and a shop that came from the platform never picks - its type is
   read, not asked.
 
-## What I need decided
+## Decided
 
-1. **A or B** for the live store. My recommendation is A with an export path.
-2. **The claim window** for an unclaimed shop - 14 days, or his number.
-3. **Whether an employee's password may be reset offline** by the owner. Today a reset is
-   a server action; offline it would have to be a local write to the sealed store, and
-   that is the one place where "the owner can do anything on his own PC" is true by
-   design rather than by accident.
+1. **Option A is the live store**, with an explicit export for moving and for recovery.
+   Daily authentication stays sealed to the PC and the Windows user through the existing
+   DPAPI path; the portable, shop-password-protected export exists only for moving the
+   till or recovering from a dead PC. **B is not built at all until A works**, and it is
+   never the daily path.
+2. **Claim window: 14 days.** A shop registered offline that is not claimed in 14 days
+   keeps selling locally, but its sales stop queuing for sync, and the till says so
+   plainly on the screen and on the receipt. It never silently stops syncing - a shop
+   that thinks it is syncing and is not is worse than one that knows.
+3. **The owner may reset an employee's password offline.** Every offline reset is written
+   to a device log with who did it and when, and that log goes up with the next sync.
+   Reset, and leave a trail.
+
+## What that means for the build
+
+The offline verifier and the offline sign-in path come **first**, before the product model
+extension and before the import runner. A cashier that cannot sign in after a router
+reboot is worth less than a cashier with no import.

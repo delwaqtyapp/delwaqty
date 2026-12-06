@@ -287,13 +287,18 @@ SELECT is(public.get_my_order_block() ->> 'blocked', 'true',
 
 SELECT lives_ok($t$
 DO $f$
-DECLARE t _t912%ROWTYPE; v jsonb;
+DECLARE t _t912%ROWTYPE; v jsonb; v_debt uuid;
 BEGIN
   SELECT * INTO t FROM _t912;
+  -- The id is read BEFORE the role switch, on purpose. authenticated has no
+  -- SELECT on customer_delivery_debts (912 revokes it, and this file asserts
+  -- exactly that two sections below), so looking the id up as that role makes the
+  -- block die of a missing privilege instead of testing the permission it is
+  -- about. The assertion is unchanged: the function must still answer FORBIDDEN.
+  SELECT d.id INTO v_debt FROM public.customer_delivery_debts d WHERE d.order_id = t.o_debt;
   PERFORM set_config('request.jwt.claim.sub', t.oth::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.admin_write_off_customer_debt(
-         (SELECT d.id FROM public.customer_delivery_debts d WHERE d.order_id = t.o_debt), 'ملوش ذنب');
+  v := public.admin_write_off_customer_debt(v_debt, 'ملوش ذنب');
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'code' IS DISTINCT FROM 'FORBIDDEN' THEN
     RAISE EXCEPTION 'a customer wrote off a debt: %', v;
@@ -355,13 +360,18 @@ SELECT is((SELECT d.status FROM public.customer_delivery_debts d, _t912 t
 
 SELECT lives_ok($t$
 DO $f$
-DECLARE t _t912%ROWTYPE; v jsonb; n bigint;
+DECLARE t _t912%ROWTYPE; v jsonb; n bigint; v_inc uuid;
 BEGIN
   SELECT * INTO t FROM _t912;
+  -- Same rule as the write-off block: the incident id is read before the role
+  -- switch, so the assertion tests the function's status guard and not the
+  -- caller's ability to read delivery_incidents as authenticated (row security
+  -- hides the row from that role, which turned the argument into NULL and the
+  -- answer into NOT_FOUND).
+  SELECT i.id INTO v_inc FROM public.delivery_incidents i WHERE i.order_id = t.o_reject;
   PERFORM set_config('request.jwt.claim.sub', t.fin::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.admin_reject_customer_refusal(
-         (SELECT i.id FROM public.delivery_incidents i WHERE i.order_id = t.o_reject), 'تاني');
+  v := public.admin_reject_customer_refusal(v_inc, 'تاني');
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'code' IS DISTINCT FROM 'INVALID_STATUS' THEN
     RAISE EXCEPTION 'a second rejection was accepted: %', v;

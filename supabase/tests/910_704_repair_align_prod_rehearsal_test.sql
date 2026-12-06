@@ -20,7 +20,7 @@
 -- migration by its repo path. Everything below rolls back.
 
 BEGIN;
-SELECT plan(66);
+SELECT plan(67);
 
 CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
 
@@ -510,7 +510,11 @@ ROLLBACK TO SAVEPOINT r910c;
 --     absent, which is not the same as false. Unknown cannot be acted on - the
 --     rollback would have to drop the columns those objects sit on while
 --     keeping the objects, which fails or takes them with it - so the guard
---     refuses before anything is dropped, and nothing is.
+--     refuses before anything is dropped, and nothing is. Run inside a
+--     savepoint: without it the six NULLs stay in the marker and every later
+--     assertion about the guard would be passing because of this state rather
+--     than because of what it claims to test.
+SAVEPOINT r910d;
 UPDATE public.migration_910_marker
    SET had_psu_indexes = NULL, had_psu_constraints = NULL,
        had_policy = NULL, had_rpc = NULL,
@@ -547,6 +551,11 @@ SELECT is(
      JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname = 'get_my_product_units'), 1,
   'and so is the RPC');
+
+ROLLBACK TO SAVEPOINT r910d;
+
+SELECT lives_ok('SELECT public._910_rollback_guard()',
+  'with the object record restored, the guard passes again - so the refusal above came from the record and not from a leftover');
 
 -- 14. A marker table that has not been widened at all: the six columns are
 --     absent from the schema, not merely null. The guard must refuse on that

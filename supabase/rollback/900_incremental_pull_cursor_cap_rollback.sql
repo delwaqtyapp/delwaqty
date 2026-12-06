@@ -171,7 +171,7 @@ DO $chk$
 BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM pg_proc p
                       WHERE p.oid = 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)'::regprocedure
-                        AND pg_get_functiondef(p.oid) LIKE '%LEAST(GREATEST(v_products_max, v_gone_max, v_boundary), now())%'),
+                        AND pg_get_functiondef(p.oid) LIKE '%v_products_since := LEAST(v_products_since, now())%'),
     '900 rollback post: the cursor cap is still in the installed body';
 END
 $chk$;

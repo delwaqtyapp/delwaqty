@@ -131,7 +131,14 @@ BEGIN
   -- a stock change the till simply does not see. Capping at now() costs a re-delivery of
   -- the future row on every pull until time passes it, which is the safe direction: a
   -- duplicate upsert costs nothing, a skipped stock change sells what the shop lacks.
-  v_products_since := LEAST(GREATEST(v_products_max, v_gone_max, v_boundary), now());
+  v_products_since := GREATEST(v_products_max, v_gone_max, v_boundary);
+  -- And never ahead of the server's clock - but only when there is something to cap.
+  -- GREATEST over three NULLs is NULL and LEAST ignores NULLs, so a bare LEAST would
+  -- turn an empty, cursorless pull's "nothing to resume from" into now(), and a write in
+  -- flight that commits after that pull would sit behind the cursor the till then saved.
+  IF v_products_since IS NOT NULL THEN
+    v_products_since := LEAST(v_products_since, now());
+  END IF;
 
   -- Customers: the WHOLE list on every pull, including the ones the server marked
   -- inactive. A delta on customers was wrong twice over: a shop has few of them, and
@@ -196,7 +203,7 @@ DO $chk$
 BEGIN
   ASSERT EXISTS (SELECT 1 FROM pg_proc p
                   WHERE p.oid = 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)'::regprocedure
-                    AND pg_get_functiondef(p.oid) LIKE '%LEAST(GREATEST(v_products_max, v_gone_max, v_boundary), now())%'),
+                    AND pg_get_functiondef(p.oid) LIKE '%v_products_since := LEAST(v_products_since, now())%'),
     '900 post: the cursor cap is not in the installed body';
 END
 $chk$;

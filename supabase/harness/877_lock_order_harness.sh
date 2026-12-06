@@ -190,8 +190,8 @@ make_stubs() {
       driver_id uuid, kind text, order_id uuid, amount numeric,
       balance_after numeric, reserved_after numeric, reason text
     );
-    CREATE UNIQUE INDEX driver_insurance_ledger_once
-      ON public.driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+    CREATE INDEX driver_insurance_ledger_order_kind_driver_idx
+      ON public.driver_insurance_ledger (order_id, kind, driver_id);
     CREATE TABLE public.harness_gate (go boolean NOT NULL);
     INSERT INTO public.harness_gate (go) VALUES (false);
   " >/dev/null || fail_case "stub schema creation failed"
@@ -268,6 +268,19 @@ state_summary() {
 }
 
 run_case() { # label body_file adv_key
+  # 907 removed the ledger's unique (order_id, kind) index, so the stub above
+  # carries the plain index production now has. The 749 negative control still
+  # writes the ledger with ON CONFLICT (order_id, kind), which cannot parse
+  # without that unique index, so the index exists for that arm only: the live
+  # body is measured on the schema production has.
+  if grep -q 'ON CONFLICT (order_id, kind)' "$2"; then
+    psql_db -c "CREATE UNIQUE INDEX IF NOT EXISTS driver_insurance_ledger_legacy_uidx
+                  ON public.driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;" >/dev/null \
+      || fail_case "$1: could not create the legacy unique index the 749 body needs"
+  else
+    psql_db -c "DROP INDEX IF EXISTS public.driver_insurance_ledger_legacy_uidx;" >/dev/null \
+      || fail_case "$1: could not drop the legacy unique index"
+  fi
   local label="$1" body="$2" adv="$3"
   psql_db -f "$body" >/dev/null || fail_case "$label: applying the shipped body failed"
   reset_fixture

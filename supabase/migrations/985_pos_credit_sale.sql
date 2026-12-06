@@ -597,16 +597,26 @@ BEGIN
      -- sale must reverse it too, or the platform keeps a commission on a sale
      -- that no longer exists.
      AND status IN ('computed', 'deferred');
-  -- Reverse deferred charges with explicit reversal rows (idempotent).
+  -- Reverse what is still OWED on this sale, not "one reversal per charge row".
+  -- Keying on the charge row made the check "is there any reversal for this sale", so a
+  -- partial return that had already reversed part of the charge suppressed the void's
+  -- own reversal entirely and the remaining debt survived on a voided sale. The amount
+  -- is the identity: one reversal for the outstanding balance, and the check asks
+  -- whether that balance has already been reversed.
   INSERT INTO public.pos_debt_ledger
     (merchant_id, customer_id, sale_id, client_op_id, kind, amount, note, created_by)
-  SELECT d.merchant_id, d.customer_id, d.sale_id,
-         md5('void-reversal:' || d.id::text)::uuid,
-         'reversal', d.amount, 'عكس مديونية لإلغاء العملية', p_actor
-    FROM public.pos_debt_ledger d
-   WHERE d.sale_id = p_sale_id AND d.kind = 'charge'
+  SELECT v_sale.merchant_id, v_sale.pos_customer_id, p_sale_id,
+         md5('void-reversal:' || p_sale_id::text || ':' || b.open_amt::text)::uuid,
+         'reversal', b.open_amt, 'عكس مديونية لإلغاء العملية', p_actor
+    FROM (SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount
+                                         WHEN 'reversal' THEN -d.amount
+                                         WHEN 'payment' THEN -d.amount ELSE 0 END), 0) AS open_amt
+            FROM public.pos_debt_ledger d WHERE d.sale_id = p_sale_id) b
+   WHERE v_sale.pos_customer_id IS NOT NULL
+     AND b.open_amt > 0
      AND NOT EXISTS (SELECT 1 FROM public.pos_debt_ledger r
-                      WHERE r.sale_id = d.sale_id AND r.kind = 'reversal')
+                      WHERE r.sale_id = p_sale_id AND r.kind = 'reversal'
+                        AND r.client_op_id = md5('void-reversal:' || p_sale_id::text || ':' || b.open_amt::text)::uuid)
   ON CONFLICT (merchant_id, client_op_id) DO NOTHING;
   UPDATE public.pos_sales
      SET voided_at = now(), voided_by = p_actor,
@@ -627,6 +637,7 @@ DECLARE
   v_c numeric;
   v_credit boolean;
   v_debt_open boolean;
+  v_open_now numeric;
 BEGIN
   SELECT * INTO v_pc FROM public.platform_commissions
    WHERE reference_type = 'pos_sale' AND reference_id = p_sale_id FOR UPDATE;
@@ -640,12 +651,16 @@ BEGIN
   -- 'computed' would make it payable on money the shop has not received.
   v_credit := (SELECT COALESCE(s.payment_method = 'deferred', false)
                  FROM public.pos_sales s WHERE s.id = p_sale_id);
-  -- 985: is the debt still owed? Used only when the row's own state was overwritten by
-  -- a full return, so the undo restores what the money says rather than what the
-  -- payment method implies: a credit sale whose debt has been paid is computed.
-  v_debt_open := v_credit AND NOT EXISTS (
-    SELECT 1 FROM public.pos_debt_ledger d
-     WHERE d.sale_id = p_sale_id AND d.kind IN ('payment'));
+  -- 985: what the money says, not what the row's status says. The debt still open on
+  -- this sale is charges minus reversals minus payments, so the answer is right after an
+  -- undo reopens a debt that a payment had already settled - the case where asking "has
+  -- any payment ever been made" kept the commission payable on money the shop had
+  -- refunded. A credit sale with debt open is deferred; with no debt open it is computed.
+  v_open_now := (SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount
+                                            WHEN 'reversal' THEN -d.amount
+                                            WHEN 'payment' THEN -d.amount ELSE 0 END), 0)
+                   FROM public.pos_debt_ledger d WHERE d.sale_id = p_sale_id);
+  v_debt_open := v_credit AND v_open_now > 0;
   v_g := GREATEST(p_total - p_returned_after, 0);
   v_c := public.calculate_commission(v_g, v_pc.commission_rate);
   UPDATE public.platform_commissions
@@ -663,13 +678,13 @@ BEGIN
          -- Only when the row's state is gone (reversed by a full return) does the
          -- money decide: an unpaid debt restores 'deferred', a paid one 'computed'.
          status = CASE WHEN p_returned_after >= p_total THEN 'reversed'
+                       WHEN v_credit THEN CASE WHEN v_debt_open THEN 'deferred' ELSE 'computed' END
                        WHEN v_pc.status IN ('computed', 'deferred') THEN v_pc.status
-                       WHEN v_debt_open THEN 'deferred'
                        ELSE 'computed' END
    WHERE id = v_pc.id;
   RETURN CASE WHEN p_returned_after >= p_total THEN 'reversed'
+              WHEN v_credit THEN CASE WHEN v_debt_open THEN 'deferred' ELSE 'computed' END
               WHEN v_pc.status IN ('computed', 'deferred') THEN v_pc.status
-              WHEN v_debt_open THEN 'deferred'
               ELSE 'computed' END;
 END;
 $function$;
@@ -881,11 +896,15 @@ DECLARE
   v_remaining numeric;
   v_alloc numeric;
   v_sale record;
+  v_leg record;
+  v_take numeric;
   v_paid uuid[] := '{}';
   v_flipped int := 0;
   v_existing int;
   v_key text;
   v_ref text;
+  v_prefix text;
+  v_voided timestamptz;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated';
@@ -923,28 +942,124 @@ BEGIN
 
   p_amount := round(p_amount, 2);
 
-  -- replay: the same key answers with the state it produced, and writes nothing
+  -- The identity of a payment, built ONCE and used for both the replay lookup and the
+  -- insert. Two expressions that are meant to agree are two expressions that can drift;
+  -- this one cannot.
   --
-  -- A replay is recognised by any allocation this key already wrote. The key for each
-  -- allocation includes that allocation's sale id, so the match is computed the same
-  -- way it was written rather than guessed from a marker row.
+  -- The customer is part of it. Without the customer, two customers of the same shop
+  -- paying with the same key on the same day produce the same op id, and the second one
+  -- is silently treated as a replay of the first: money taken at the counter, nothing
+  -- written, the wrong customer credited. The sale id is appended per allocation below.
+  v_prefix := 'debt-payment:' || p_merchant_id::text || ':' || p_customer_id::text || ':' || v_key;
+
+  -- replay: the same key answers with the state it produced, and writes nothing
   SELECT count(*) INTO v_existing FROM public.pos_debt_ledger l
    WHERE l.merchant_id = p_merchant_id
+     AND l.customer_id = p_customer_id
      AND l.kind = 'payment'
      AND l.sale_id IS NOT NULL
-     AND l.client_op_id = md5('debt-payment:' || p_merchant_id::text || ':' || v_key || ':' || l.sale_id::text)::uuid;
+     AND l.client_op_id = md5(v_prefix || ':' || l.sale_id::text)::uuid;
   IF v_existing > 0 THEN
+    -- The whole answer, not just the balance: the function's own contract is that a
+    -- replay answers with the state the first call produced. paid, method, reference,
+    -- the sales it settled and how many commissions it made payable are all readable
+    -- from the rows the key wrote.
     RETURN jsonb_build_object(
-      'ok', true, 'idempotent', true,
+      'ok', true,
+      'idempotent', true,
+      'paid', COALESCE((SELECT sum(l.amount) FROM public.pos_debt_ledger l
+                         WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id
+                           AND l.kind = 'payment' AND l.sale_id IS NOT NULL
+                           AND l.client_op_id = md5(v_prefix || ':' || l.sale_id::text)::uuid), 0),
+      'method', (SELECT l.method FROM public.pos_debt_ledger l
+                  WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id
+                    AND l.kind = 'payment' AND l.sale_id IS NOT NULL
+                    AND l.client_op_id = md5(v_prefix || ':' || l.sale_id::text)::uuid
+                  ORDER BY l.created_at LIMIT 1),
+      'transfer_ref', (SELECT l.transfer_ref FROM public.pos_debt_ledger l
+                        WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id
+                          AND l.kind = 'payment' AND l.sale_id IS NOT NULL
+                          AND l.client_op_id = md5(v_prefix || ':' || l.sale_id::text)::uuid
+                        ORDER BY l.created_at LIMIT 1),
+      'sales', to_jsonb(ARRAY(SELECT l.sale_id FROM public.pos_debt_ledger l
+                               WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id
+                                 AND l.kind = 'payment' AND l.sale_id IS NOT NULL
+                                 AND l.client_op_id = md5(v_prefix || ':' || l.sale_id::text)::uuid
+                               ORDER BY l.sale_id)),
+      -- the sales this payment finished are the ones with nothing left open now
+      'commissions_made_payable', (SELECT count(*) FROM public.pos_sales s
+                                    WHERE s.id IN (SELECT l.sale_id FROM public.pos_debt_ledger l
+                                                    WHERE l.merchant_id = p_merchant_id
+                                                      AND l.customer_id = p_customer_id
+                                                      AND l.kind = 'payment' AND l.sale_id IS NOT NULL
+                                                      AND l.client_op_id = md5(v_prefix || ':' || l.sale_id::text)::uuid)
+                                      AND COALESCE((SELECT sum(CASE d.kind WHEN 'charge' THEN d.amount ELSE -d.amount END)
+                                                      FROM public.pos_debt_ledger d WHERE d.sale_id = s.id), 0) <= 0),
       'outstanding_after', COALESCE((
         SELECT sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END)
           FROM public.pos_debt_ledger l
          WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id), 0));
   END IF;
 
-  -- the whole debt is locked while it is being paid, so two tills cannot both see the
-  -- same open balance and both pay it off
+  -- The whole debt is locked while it is being paid, so two tills cannot both see the
+  -- same open balance and both pay it off. This is the first lock this function takes,
+  -- and every path that allocates takes it in this order: customer, then the sale rows.
   PERFORM 1 FROM public.pos_customers c WHERE c.id = p_customer_id FOR UPDATE;
+
+  SELECT COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END), 0)
+    INTO v_open
+    FROM public.pos_debt_ledger l
+   WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id;
+
+  -- 837's offline debt_payment writes a payment row with sale_id NULL: the money is
+  -- recorded, nothing attributes it to a sale, so that sale's commission stays deferred
+  -- for ever and the customer-level balance reads zero - which is why a later payment is
+  -- refused NOTHING_OWED with the commission still uncollected. Adopt those rows into
+  -- the sales they paid, oldest first, before this payment allocates.
+  FOR v_sale IN
+    SELECT s.id,
+           COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount WHEN 'reversal' THEN -l.amount
+                                    WHEN 'payment' THEN -l.amount ELSE 0 END), 0) AS open_amt
+      FROM public.pos_sales s
+      JOIN public.pos_debt_ledger l ON l.sale_id = s.id
+     WHERE s.merchant_id = p_merchant_id AND s.pos_customer_id = p_customer_id
+     GROUP BY s.id, s.created_at
+    HAVING COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount WHEN 'reversal' THEN -l.amount
+                                    WHEN 'payment' THEN -l.amount ELSE 0 END), 0) > 0
+     ORDER BY s.created_at, s.id
+  LOOP
+    FOR v_leg IN
+      SELECT l.id, l.amount FROM public.pos_debt_ledger l
+       WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id
+         AND l.kind = 'payment' AND l.sale_id IS NULL
+       ORDER BY l.created_at, l.id
+    LOOP
+      EXIT WHEN v_sale.open_amt <= 0;
+      v_take := LEAST(v_leg.amount, v_sale.open_amt);
+      IF v_take >= v_leg.amount THEN
+        UPDATE public.pos_debt_ledger SET sale_id = v_sale.id WHERE id = v_leg.id;
+      ELSE
+        -- the row covers more than this sale still owes: keep the covered part on the
+        -- sale and leave the rest unallocated for the next one, with a derived id so a
+        -- second run cannot split it twice
+        UPDATE public.pos_debt_ledger SET amount = v_take, sale_id = v_sale.id WHERE id = v_leg.id;
+        INSERT INTO public.pos_debt_ledger
+          (merchant_id, customer_id, sale_id, client_op_id, kind, amount, method, transfer_ref, note, created_by)
+        VALUES
+          (p_merchant_id, p_customer_id, NULL, md5('legacy-split:' || v_leg.id::text)::uuid,
+           'payment', v_leg.amount - v_take, NULL, NULL, NULL, NULL)
+        ON CONFLICT (merchant_id, client_op_id) DO NOTHING;
+      END IF;
+      v_sale.open_amt := v_sale.open_amt - v_take;
+    END LOOP;
+
+    IF v_sale.open_amt <= 0 THEN
+      UPDATE public.platform_commissions
+         SET status = 'computed'
+       WHERE reference_type = 'pos_sale' AND reference_id = v_sale.id AND status = 'deferred';
+      IF FOUND THEN v_flipped := v_flipped + 1; END IF;
+    END IF;
+  END LOOP;
 
   SELECT COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END), 0)
     INTO v_open
@@ -961,16 +1076,33 @@ BEGIN
   v_remaining := p_amount;
 
   FOR v_sale IN
-    SELECT s.id,
-           COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END), 0) AS open_amt
+    SELECT s.id, s.created_at,
+           COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount WHEN 'reversal' THEN -l.amount
+                                    WHEN 'payment' THEN -l.amount ELSE 0 END), 0) AS open_amt
       FROM public.pos_sales s
       JOIN public.pos_debt_ledger l ON l.sale_id = s.id
      WHERE s.merchant_id = p_merchant_id AND s.pos_customer_id = p_customer_id
      GROUP BY s.id, s.created_at
-    HAVING COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END), 0) > 0
+    HAVING COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount WHEN 'reversal' THEN -l.amount
+                                    WHEN 'payment' THEN -l.amount ELSE 0 END), 0) > 0
      ORDER BY s.created_at, s.id
   LOOP
     EXIT WHEN v_remaining <= 0;
+
+    -- Same lock order as the void, and for the same reason: the void holds the sale row
+    -- while it reverses the commission and the debt, so a payment that read the sale
+    -- before the void took it would allocate against a sale that no longer exists.
+    -- Taking the sale lock here, in the same order every time, means one of the two
+    -- waits for the other instead of both deciding from a stale read. No deadlock: the
+    -- void takes only the sale, and this takes the customer first, which the void never
+    -- touches.
+    PERFORM 1 FROM public.pos_sales s WHERE s.id = v_sale.id FOR UPDATE;
+    SELECT s.voided_at INTO v_voided FROM public.pos_sales s WHERE s.id = v_sale.id;
+    IF v_voided IS NOT NULL THEN
+      -- voided while we waited: its debt was reversed, so there is nothing to pay here
+      CONTINUE;
+    END IF;
+
     v_alloc := LEAST(v_remaining, v_sale.open_amt);
 
     INSERT INTO public.pos_debt_ledger
@@ -978,7 +1110,7 @@ BEGIN
        method, transfer_ref, note, created_by)
     VALUES
       (p_merchant_id, p_customer_id, v_sale.id,
-       md5('debt-payment:' || p_merchant_id::text || ':' || v_key || ':' || v_sale.id::text)::uuid,
+       md5(v_prefix || ':' || v_sale.id::text)::uuid,
        'payment', v_alloc, p_method, v_ref,
        NULLIF(btrim(COALESCE(p_note, '')), ''), v_uid)
     ON CONFLICT (merchant_id, client_op_id) DO NOTHING;

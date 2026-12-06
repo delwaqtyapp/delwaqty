@@ -29,6 +29,10 @@ Merged by Delwaqty CI lane
 
 The author field of that merge commit is the token's account, not the lane. The message is the durable record of which lane merged, and it is the thing to read.
 
+**A merge without a `Merged by <lane>` line is a breach.** A default-message merge is how an unattributable change looks: the commit says `... (#123)`, the author field is the token's account, and no reader can say who merged it or what they had approved. So every merge missing that line is reported to the owner's agent with the merge sha and the timestamp, and it is investigated before anything else merges that hour. The change is not reverted on sight - a revert churns history - but the content is reviewed after the fact and the PR gets a comment recording what happened and that it cannot be attributed.
+
+That comment names the actors who can merge through the shared account: the owner, Instinct, and Muse's browser session on the same account. The account cannot tell them apart. Stating that is the finding; it is not an accusation against any of them.
+
 ## Master moving under a pull request
 
 Standing rule, not a per-PR judgement call. When `master` moves under a pull request that already has its verdicts, the head that was reviewed no longer merges, and this is what happens every time:

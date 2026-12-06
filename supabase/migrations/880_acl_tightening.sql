@@ -62,6 +62,32 @@ SET lock_timeout = '5s';
 -- created without a REVOKE carries the PUBLIC default, and a drop and recreate
 -- resets its ACL to that default. Naming it makes the end state explicit
 -- instead of inherited.
+
+-- Pre-state capture, so the rollback restores what was here rather than what we
+-- assume was here. A rollback that assumes is correct only on the databases that
+-- match our expectation, and the one that needs it is the one that does not.
+-- grantee is the ACL item's role oid as text; '0' is PUBLIC.
+CREATE TABLE IF NOT EXISTS public._acl_tightening_880_prestate (
+  function_name  text        NOT NULL,
+  grantee        text        NOT NULL,
+  privilege_type text        NOT NULL,
+  captured_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (function_name, grantee, privilege_type)
+);
+REVOKE ALL ON TABLE public._acl_tightening_880_prestate FROM PUBLIC, anon, authenticated;
+
+INSERT INTO public._acl_tightening_880_prestate(function_name, grantee, privilege_type)
+SELECT p.oid::regprocedure::text, a.grantee::text, a.privilege_type
+  FROM pg_proc p
+  CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+ WHERE p.oid IN (
+         'public._storage_doc_admin_scope(uuid,text)'::regprocedure,
+         'public.is_admin(uuid)'::regprocedure,
+         'public.is_supervisor_of(uuid,uuid)'::regprocedure,
+         'public._is_global_admin_uid(uuid)'::regprocedure)
+   AND a.privilege_type = 'EXECUTE'
+ON CONFLICT DO NOTHING;
+
 REVOKE ALL ON FUNCTION public._storage_doc_admin_scope(uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.is_admin(uuid) FROM PUBLIC, authenticated;
 REVOKE ALL ON FUNCTION public.is_supervisor_of(uuid, uuid) FROM PUBLIC, authenticated;

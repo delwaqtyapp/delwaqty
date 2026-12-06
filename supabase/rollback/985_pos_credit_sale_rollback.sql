@@ -613,6 +613,7 @@ $function$;
 DO $post$
 DECLARE
   v_src text;
+  v_comment text;
 BEGIN
   -- RAISE, not ASSERT, for the same reason as the guard: a postcheck that a session
   -- setting can disable proves nothing about what came back.
@@ -654,10 +655,11 @@ BEGIN
                 AND pg_get_constraintdef(oid) LIKE '%deferred%') THEN
     RAISE EXCEPTION '985 rollback: the status check still allows deferred';
   END IF;
-  IF (SELECT obj_description(oid, 'pg_constraint') FROM pg_constraint
-       WHERE conrelid = 'public.platform_commissions'::regclass
-         AND conname = 'platform_commissions_status_check') IS NULL THEN
-    RAISE EXCEPTION '985 rollback: platform_commissions_status_check carries no comment, so 958''s documentation did not come back';
+  v_comment := (SELECT obj_description(oid, 'pg_constraint') FROM pg_constraint
+                 WHERE conrelid = 'public.platform_commissions'::regclass
+                   AND conname = 'platform_commissions_status_check');
+  IF v_comment IS DISTINCT FROM 'Admits computed, settled and reversed since 000_baseline:346. App readers call settled "fulfilled" and computed "pending" (488:29-31, 958): a reader filtering on either of those two strings matches nothing and reports zero.' THEN
+    RAISE EXCEPTION '985 rollback: platform_commissions_status_check comment is %, not 958''s wording - the rollback must restore what 958 documented, not merely something', coalesce(v_comment, '<none>');
   END IF;
   IF EXISTS (SELECT 1 FROM public.platform_commissions WHERE status = 'deferred') THEN
     RAISE EXCEPTION '985 rollback: deferred commission rows survived the rollback, and the three-state check cannot hold them';

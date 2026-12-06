@@ -775,7 +775,10 @@ DO $pin985pre$
 DECLARE
   v_drift text;
 BEGIN
-  SELECT string_agg(t, ', ') INTO v_drift FROM public.cashier_policy_pin_drift() t;
+  SELECT string_agg(format('%s (pinned %s, now %s)', t, p.pin, public._cashier_policy_set_md5(t)), ', ')
+    INTO v_drift
+    FROM public.cashier_policy_pin_drift() t
+    LEFT JOIN public.cashier_policy_pins p ON p.table_name = t;
   IF v_drift IS NOT NULL THEN
     RAISE EXCEPTION '985: the cashier policy pins had already drifted before this migration ran (%), so re-pinning pos_debt_ledger here would bless a change this file did not make', v_drift;
   END IF;
@@ -801,17 +804,36 @@ ALTER TABLE public.pos_debt_ledger
 DO $pin985$
 DECLARE
   v_other text;
+  v_pin   text;
+  v_rows  integer;
 BEGIN
-  SELECT string_agg(t, ', ') INTO v_other
-    FROM public.cashier_policy_pin_drift() t WHERE t <> 'pos_debt_ledger';
+  -- A drift message that says only "something drifted" is a message someone has to
+  -- re-derive by hand. Name the table and both hashes: the pin that is stored and the
+  -- one the current grants produce.
+  SELECT string_agg(format('%s (pinned %s, now %s)', t, p.pin, public._cashier_policy_set_md5(t)), ', ')
+    INTO v_other
+    FROM public.cashier_policy_pin_drift() t
+    LEFT JOIN public.cashier_policy_pins p ON p.table_name = t
+   WHERE t <> 'pos_debt_ledger';
   IF v_other IS NOT NULL THEN
     RAISE EXCEPTION '985: the policy pins drifted for %, which this migration does not touch', v_other;
   END IF;
+
+  -- The re-pin proves itself: an UPDATE that matches no row changes nothing and says
+  -- nothing, and the drift check would then report the table it was supposed to fix.
+  v_pin := public._cashier_policy_set_md5('pos_debt_ledger');
+  UPDATE public.cashier_policy_pins
+     SET pin = v_pin, pinned_at = now()
+   WHERE table_name = 'pos_debt_ledger';
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 1 THEN
+    RAISE EXCEPTION '985: the re-pin of pos_debt_ledger touched % row(s) of cashier_policy_pins, expected exactly 1 (stored pin %, computed %)',
+      v_rows,
+      (SELECT pin FROM public.cashier_policy_pins WHERE table_name = 'pos_debt_ledger'),
+      v_pin;
+  END IF;
 END
 $pin985$;
-UPDATE public.cashier_policy_pins
-   SET pin = public._cashier_policy_set_md5('pos_debt_ledger'), pinned_at = now()
- WHERE table_name = 'pos_debt_ledger';
 
 -- ─── 6. a debt payment, and the commission it makes payable ──────────────────
 --
@@ -1001,6 +1023,7 @@ GRANT EXECUTE ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, te
 DO $post$
 DECLARE
   v_src text;
+  v_comment text;
 BEGIN
   -- RAISE, not ASSERT, for the same reason as the preconditions: a postcheck that a
   -- session setting can switch off is not a postcheck.
@@ -1057,10 +1080,14 @@ BEGIN
     RAISE EXCEPTION '985 postcheck: the status check does not allow deferred, or is still NOT VALID';
   END IF;
 
-  IF (SELECT obj_description(oid, 'pg_constraint') FROM pg_constraint
-       WHERE conrelid = 'public.platform_commissions'::regclass
-         AND conname = 'platform_commissions_status_check') IS NULL THEN
-    RAISE EXCEPTION '985 postcheck: platform_commissions_status_check carries no comment - dropping the constraint dropped 958''s documentation of the status vocabulary';
+  -- The comment is the only place a reader is told which states this constraint covers,
+  -- so its TEXT is asserted, not its presence: a comment that says four states over a
+  -- three-state constraint reads authoritative and is worse than no comment at all.
+  v_comment := (SELECT obj_description(oid, 'pg_constraint') FROM pg_constraint
+                 WHERE conrelid = 'public.platform_commissions'::regclass
+                   AND conname = 'platform_commissions_status_check');
+  IF v_comment IS DISTINCT FROM 'Admits computed, settled and reversed since 000_baseline:346, and deferred since 985 (a credit sale: the commission is real money that has not arrived yet). App readers call settled "fulfilled" and computed "pending" (488:29-31, 958): a reader filtering on either of those two strings matches nothing and reports zero.' THEN
+    RAISE EXCEPTION '985 postcheck: platform_commissions_status_check comment is %, not the wording this migration installs - a comment that names states the constraint does not cover reads authoritative and is worse than none', coalesce(v_comment, '<none>');
   END IF;
 
   IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text,text)') IS NULL THEN
@@ -1108,7 +1135,10 @@ BEGIN
   -- and the 471 pin was taken again for the table this migration changed, with no other
   -- table left drifted
   IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
-    RAISE EXCEPTION '985 postcheck: the cashier policy pins drifted: %', (SELECT string_agg(t, ', ') FROM public.cashier_policy_pin_drift() t);
+    RAISE EXCEPTION '985 postcheck: the cashier policy pins drifted: %',
+      (SELECT string_agg(format('%s (pinned %s, now %s)', t, p.pin, public._cashier_policy_set_md5(t)), ', ')
+         FROM public.cashier_policy_pin_drift() t
+         LEFT JOIN public.cashier_policy_pins p ON p.table_name = t);
   END IF;
 
   v_src := (SELECT prosrc FROM pg_proc

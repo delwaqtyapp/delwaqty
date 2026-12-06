@@ -1,4 +1,4 @@
--- Migration 837: has_permission NULL-region resolution and the write gates
+-- Migration 922: has_permission NULL-region resolution and the write gates
 -- that rode on the default admin matrix (2026-12-05 audit sweep).
 --
 -- Review round (PR #666, CodeRabbit, six majors), all fixed here:
@@ -9,9 +9,9 @@
 --     explicit platform-wide grant (region_id IS NULL); the default matrix never
 --     answers a region-less call. That keeps set_commission_rate and
 --     admin_backfill_missing_commissions working for explicit PLATFORM_REVENUE
---     holders and still refuses the default-matrix widening 837 exists to close.
---   * the replay guard checks all ten bodies plus the helper against their 837
---     pins, so re-running 837 after a later patch aborts instead of overwriting it.
+--     holders and still refuses the default-matrix widening 922 exists to close.
+--   * the replay guard checks all ten bodies plus the helper against their 922
+--     pins, so re-running 922 after a later patch aborts instead of overwriting it.
 --   * the test creates its own owner row and 648's region-less assertion moves to
 --     the new contract.
 --
@@ -72,7 +72,7 @@
 --   public.add_admin_note(uuid,text)                           532a9759abe1e6258fcab35252e7c738
 --   public.restore_user(uuid,text)                             67e5164e22c451009cd1caeb00b76895
 --
--- Apply after 797 and 798. 838 depends on this migration for the helper.
+-- Apply after 797 and 798. 923 depends on this migration for the helper.
 
 DO $gate$
 DECLARE
@@ -81,10 +81,10 @@ DECLARE
   v_bad text := '';
   v_applied boolean;
 BEGIN
-  -- A replay is only a no-op when every one of these bodies is still the 837
+  -- A replay is only a no-op when every one of these bodies is still the 922
   -- body. If a later migration patched one of them and this file ran again, the
-  -- CREATE OR REPLACE statements below would quietly put the 837 body back over
-  -- the newer one, so a mixed or later state aborts here instead. (837 review:
+  -- CREATE OR REPLACE statements below would quietly put the 922 body back over
+  -- the newer one, so a mixed or later state aborts here instead. (922 review:
   -- the old guard returned on has_permission alone and skipped this check.)
   v_applied := to_regprocedure('public._has_explicit_grant(uuid,text,uuid)') IS NOT NULL;
 
@@ -136,7 +136,7 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- The second helper is new in 837: absent before the first apply, pinned on
+  -- The second helper is new in 922: absent before the first apply, pinned on
   -- replay, refused if it exists with a foreign body.
   SELECT md5(p.prosrc) INTO v_md5
     FROM pg_proc p
@@ -149,7 +149,7 @@ BEGIN
     v_bad := v_bad || 'public._account_region_id already exists with a foreign body; ';
   END IF;
 
-  -- The helper is new in 837: absent before the first apply, pinned on replay.
+  -- The helper is new in 922: absent before the first apply, pinned on replay.
   SELECT md5(p.prosrc) INTO v_md5
     FROM pg_proc p
    WHERE p.oid = to_regprocedure('public._has_explicit_grant(uuid,text,uuid)');
@@ -162,7 +162,7 @@ BEGIN
   END IF;
 
   IF v_bad <> '' THEN
-    RAISE EXCEPTION '837 abort: %, re-pin before applying', v_bad;
+    RAISE EXCEPTION '922 abort: %, re-pin before applying', v_bad;
   END IF;
   IF v_applied THEN
     RETURN;
@@ -195,7 +195,7 @@ BEGIN
     RETURN false;
   END IF;
 
-  -- 837 review: an explicit grant is not a licence to leave the actor's own
+  -- 922 review: an explicit grant is not a licence to leave the actor's own
   -- assignments. An unscoped grant (region_id IS NULL) used to satisfy any
   -- target region, so an admin assigned only to region A could act on a member
   -- in region B through the verification, live-share and restore_user paths.
@@ -297,12 +297,12 @@ BEGIN
     RETURN false;
   END IF;
 
-  -- 837: a missing region must never widen a scope. Resolve it to the actor's
+  -- 922: a missing region must never widen a scope. Resolve it to the actor's
   -- own region when he holds exactly one assignment. With several assignments a
   -- region-less call is a platform-wide question, so only an explicit
   -- platform-wide grant (region_id IS NULL) answers it and the default matrix
   -- never does; with no assignment it refuses.
-  -- 837 review: this is the contract for every platform-wide RPC that calls
+  -- 922 review: this is the contract for every platform-wide RPC that calls
   -- has_permission('CODE') with no region - set_commission_rate,
   -- admin_backfill_missing_commissions and the list screens. A multi-region
   -- holder needs the explicit unscoped grant; the default right is not enough,
@@ -345,7 +345,7 @@ BEGIN
   END IF;
 
   -- The default matrix is region-scoped, so with no resolved region it never
-  -- applies. That is the 837 fix: NULL must not widen the default rights.
+  -- applies. That is the 922 fix: NULL must not widen the default rights.
   IF v_region IS NULL THEN
     RETURN false;
   END IF;
@@ -377,7 +377,7 @@ BEGIN
       RAISE EXCEPTION 'Date of birth is invalid';
     END IF;
   END IF;
-  -- 837: a write may not ride on a VIEW right, and (follow-up) it may not ride
+  -- 922: a write may not ride on a VIEW right, and (follow-up) it may not ride
   -- on the default matrix either. MEMBER_MODERATE sits in that matrix, so the
   -- has_permission form of this check still let an ungranted admin change a
   -- date of birth. A DOB is identity data and age gates other things, so the
@@ -395,7 +395,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Member not found';
   END IF;
-  -- 837: an admin write leaves a trace.
+  -- 922: an admin write leaves a trace.
   IF v_target <> auth.uid() THEN
     PERFORM public.write_audit('MEMBER_DOB_CHANGED', 'users', v_target::text,
       jsonb_build_object('old', v_before, 'new', p_date_of_birth,
@@ -417,7 +417,7 @@ DECLARE
   v_new text;
   v_has_docs boolean;
 BEGIN
-  -- 837: the owner is not an admin_management row, so admit him explicitly.
+  -- 922: the owner is not an admin_management row, so admit him explicitly.
   IF NOT (public.is_admin() OR public._is_owner_uid(auth.uid())) THEN
     RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
   END IF;
@@ -429,7 +429,7 @@ BEGIN
     RAISE EXCEPTION 'Rejection requires a reason';
   END IF;
 
-  -- 837: verification decides payout eligibility, so only an explicit grant
+  -- 922: verification decides payout eligibility, so only an explicit grant
   -- counts; the default MEMBER_MODERATE matrix does not. The region comes from
   -- the one resolver, so a member with no region on file is country scope
   -- instead of being refused for having no region.
@@ -547,7 +547,7 @@ BEGIN
     IF public._is_owner_uid(v_uid) THEN
       v_is_admin := true;
     ELSE
-      -- 837: cancelling a booking moves booking state and its money, so an
+      -- 922: cancelling a booking moves booking state and its money, so an
       -- explicit grant is required; the default matrix does not count. The
       -- region comes from the one resolver, so an account with no region on
       -- file is country scope instead of silently region-less (users.region_id
@@ -605,7 +605,7 @@ BEGIN
          updated_at = now()
    WHERE id = p_booking_id;
 
-  -- 837: an admin status change leaves a trace with the price it carried.
+  -- 922: an admin status change leaves a trace with the price it carried.
   IF v_is_admin THEN
     PERFORM public.write_audit('SERVICE_BOOKING_STATUS_CHANGED', 'service_bookings', p_booking_id::text,
       jsonb_build_object('old_status', v_cur_status, 'new_status', p_status,
@@ -742,7 +742,7 @@ BEGIN
          updated_at = now()
    WHERE id = p_member_id;
 
-  -- 837: an admin identity write leaves a trace.
+  -- 922: an admin identity write leaves a trace.
   PERFORM public.write_audit('MEMBER_PROFILE_UPDATED_BY_ADMIN', 'users', p_member_id::text,
     jsonb_build_object('old_full_name', v_old_name, 'new_full_name', p_full_name,
                        'old_phone', v_old_phone, 'new_phone', p_phone,
@@ -783,7 +783,7 @@ BEGIN
     INSERT INTO public.grace_accounts (user_id) VALUES (p_user_id)
     ON CONFLICT (user_id) DO NOTHING;
     SELECT * INTO v_row FROM public.grace_accounts WHERE user_id = p_user_id;
-    -- 837: creating another member's grace account leaves a trace.
+    -- 922: creating another member's grace account leaves a trace.
     IF p_user_id <> auth.uid() THEN
       PERFORM public.write_audit('GRACE_ACCOUNT_CREATED', 'grace_accounts', p_user_id::text,
         jsonb_build_object('actor', auth.uid(),
@@ -822,7 +822,7 @@ BEGIN
       updated_at = NOW()
   WHERE id = p_complaint_id;
 
-  -- 837: a complaint write leaves a trace.
+  -- 922: a complaint write leaves a trace.
   PERFORM public.write_audit('COMPLAINT_ADMIN_NOTE', 'complaints', p_complaint_id::text,
     jsonb_build_object('actor', auth.uid(), 'note', p_note,
                        'region', public._account_region_id(v_complainant)));
@@ -878,7 +878,7 @@ BEGIN
     RAISE EXCEPTION 'Member account is not restricted or suspended';
   END IF;
 
-  -- 837: the empty-sanction path still runs _enforce_member_status, so the
+  -- 922: the empty-sanction path still runs _enforce_member_status, so the
   -- actor must pass an explicit grant check before anything is recomputed.
   IF NOT (public._is_owner_uid(auth.uid())
           OR public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE',

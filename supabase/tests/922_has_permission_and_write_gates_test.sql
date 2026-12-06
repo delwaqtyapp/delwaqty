@@ -1,4 +1,4 @@
--- Run after migration 837. Everything is rolled back.
+-- Run after migration 922. Everything is rolled back.
 -- Fixtures: a synthetic region admin with zero explicit grants (A), one with an
 -- explicit MEMBER_MODERATE grant (B), one with two region assignments (C), a
 -- member (M), a pending-verification member (M2), a suspended member with no
@@ -109,38 +109,38 @@ BEGIN
   -- T1 has_permission with a NULL region: one assignment resolves, two refuse
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
   ASSERT public.has_permission('MEMBER_VIEW', NULL) IS TRUE,
-    '837 FAIL: a one-region admin lost the resolved default for MEMBER_VIEW';
+    '922 FAIL: a one-region admin lost the resolved default for MEMBER_VIEW';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_c,'role','authenticated')::text, true);
   ASSERT public.has_permission('MEMBER_VIEW', NULL) IS FALSE,
-    '837 FAIL: a two-region admin still passed a NULL-region check';
+    '922 FAIL: a two-region admin still passed a NULL-region check';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_m,'role','authenticated')::text, true);
   ASSERT public.has_permission('MEMBER_VIEW', NULL) IS FALSE,
-    '837 FAIL: a non-admin passed a NULL-region check';
+    '922 FAIL: a non-admin passed a NULL-region check';
   -- T2 _has_explicit_grant: the default matrix does not count
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_owner,'role','authenticated')::text, true);
   ASSERT public._has_explicit_grant(v_owner,'MEMBER_MODERATE',NULL) IS TRUE,
-    '837 FAIL: the owner is not admitted by _has_explicit_grant';
+    '922 FAIL: the owner is not admitted by _has_explicit_grant';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
   ASSERT public._has_explicit_grant(v_a,'MEMBER_MODERATE','80300000-0000-4000-8000-00000000000a') IS FALSE,
-    '837 FAIL: a zero-grant admin passed the explicit-grant check on the default matrix';
+    '922 FAIL: a zero-grant admin passed the explicit-grant check on the default matrix';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_b,'role','authenticated')::text, true);
   ASSERT public._has_explicit_grant(v_b,'MEMBER_MODERATE','80300000-0000-4000-8000-00000000000a') IS TRUE,
-    '837 FAIL: an explicitly granted admin failed the explicit-grant check';
+    '922 FAIL: an explicitly granted admin failed the explicit-grant check';
 
   -- T2b an unscoped grant does not leave the actor's own assignments: admin B is
   -- assigned to region A only, so his unscoped MEMBER_MODERATE must not reach B
   ASSERT public._has_explicit_grant(v_b,'MEMBER_MODERATE','80300000-0000-4000-8000-00000000000b') IS FALSE,
-    '837 FAIL: an unscoped grant reached a region the admin is not assigned to';
+    '922 FAIL: an unscoped grant reached a region the admin is not assigned to';
 
   -- T2c a platform-wide question from a multi-region admin needs an explicit
   -- unscoped grant; the default right is not enough, and the grant is enough
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_c,'role','authenticated')::text, true);
   ASSERT public.has_permission('PLATFORM_REVENUE') IS FALSE,
-    '837 FAIL: a two-region admin passed a platform-wide check with no grant';
+    '922 FAIL: a two-region admin passed a platform-wide check with no grant';
   INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
   VALUES (v_c,'PLATFORM_REVENUE',NULL,v_owner);
   ASSERT public.has_permission('PLATFORM_REVENUE') IS TRUE,
-    '837 FAIL: an explicit platform-wide grant stopped authorizing a multi-region admin';
+    '922 FAIL: an explicit platform-wide grant stopped authorizing a multi-region admin';
 
   -- T3 update_member_dob: explicit grant only, and it is audited. MEMBER_MODERATE
   -- is in the default matrix, so the earlier has_permission form gated nothing
@@ -149,31 +149,31 @@ BEGIN
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
     PERFORM public.update_member_dob('1991-02-03'::date, v_m);
-    RAISE EXCEPTION '837 FAIL: a zero-grant admin wrote a member''s date of birth';
+    RAISE EXCEPTION '922 FAIL: a zero-grant admin wrote a member''s date of birth';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
   SELECT date_of_birth INTO v_dob FROM public.users WHERE id = v_m;
-  ASSERT v_dob IS DISTINCT FROM '1991-02-03'::date, '837 FAIL: the refused DOB write landed';
+  ASSERT v_dob IS DISTINCT FROM '1991-02-03'::date, '922 FAIL: the refused DOB write landed';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_b,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   PERFORM public.update_member_dob('1991-02-03'::date, v_m);
   EXECUTE 'RESET ROLE';
   SELECT date_of_birth INTO v_dob FROM public.users WHERE id = v_m;
-  ASSERT v_dob = '1991-02-03'::date, '837 FAIL: an explicitly granted admin could not write a DOB';
+  ASSERT v_dob = '1991-02-03'::date, '922 FAIL: an explicitly granted admin could not write a DOB';
   ASSERT EXISTS (SELECT 1 FROM public.audit_log WHERE action='MEMBER_DOB_CHANGED' AND resource_id=v_m::text AND actor=v_b),
-    '837 FAIL: no audit row for the date-of-birth write';
+    '922 FAIL: no audit row for the date-of-birth write';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_owner,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   PERFORM public.update_member_dob('1992-04-05'::date, v_m);
   EXECUTE 'RESET ROLE';
   SELECT date_of_birth INTO v_dob FROM public.users WHERE id = v_m;
-  ASSERT v_dob = '1992-04-05'::date, '837 FAIL: the owner could not write a DOB';
+  ASSERT v_dob = '1992-04-05'::date, '922 FAIL: the owner could not write a DOB';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_m2,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
     PERFORM public.update_member_dob('1990-01-01'::date, v_m);
-    RAISE EXCEPTION '837 FAIL: a non-admin wrote another member''s date of birth';
+    RAISE EXCEPTION '922 FAIL: a non-admin wrote another member''s date of birth';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
@@ -186,24 +186,24 @@ BEGIN
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
     PERFORM public.update_member_dob('1993-06-07'::date, v_m5);
-    RAISE EXCEPTION '837 FAIL: a governorate admin wrote the DOB of a member with no region';
+    RAISE EXCEPTION '922 FAIL: a governorate admin wrote the DOB of a member with no region';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   BEGIN
     PERFORM public.restore_user(v_m5,'803');
-    RAISE EXCEPTION '837 FAIL: a governorate admin restored a member with no region';
+    RAISE EXCEPTION '922 FAIL: a governorate admin restored a member with no region';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
   SELECT account_status INTO v_status FROM public.users WHERE id = v_m5;
-  ASSERT v_status = 'restricted', '837 FAIL: the refused region-less restore changed account_status';
+  ASSERT v_status = 'restricted', '922 FAIL: the refused region-less restore changed account_status';
 
   -- T4 decide_user_verification: explicit grant only
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
     PERFORM public.decide_user_verification(v_m2,'approve','803');
-    RAISE EXCEPTION '837 FAIL: a zero-grant admin approved a verification';
+    RAISE EXCEPTION '922 FAIL: a zero-grant admin approved a verification';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
@@ -212,19 +212,19 @@ BEGIN
   PERFORM public.decide_user_verification(v_m2,'approve','803');
   EXECUTE 'RESET ROLE';
   SELECT verification_status INTO v_status FROM public.users WHERE id = v_m2;
-  ASSERT v_status = 'approved', '837 FAIL: an explicitly granted admin could not approve a verification';
+  ASSERT v_status = 'approved', '922 FAIL: an explicitly granted admin could not approve a verification';
   -- T4b the same admin, whose only assignment is region A, cannot reach a member
   -- in region B even though his MEMBER_MODERATE grant is unscoped
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_b,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
     PERFORM public.decide_user_verification(v_m4,'approve','803');
-    RAISE EXCEPTION '837 FAIL: an admin assigned to region A approved a region-B member';
+    RAISE EXCEPTION '922 FAIL: an admin assigned to region A approved a region-B member';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
   SELECT verification_status INTO v_status FROM public.users WHERE id = v_m4;
-  ASSERT v_status = 'pending', '837 FAIL: a region-B member was approved by a region-A admin';
+  ASSERT v_status = 'pending', '922 FAIL: a region-B member was approved by a region-A admin';
 
   -- T5 update_service_booking_status: explicit grant only, audited
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
@@ -232,36 +232,36 @@ BEGIN
   v_res := public.update_service_booking_status(v_booking,'cancelled',NULL);
   EXECUTE 'RESET ROLE';
   ASSERT v_res->>'reason' = 'NOT_YOUR_BOOKING',
-    format('837 FAIL: a zero-grant admin cancelled a booking (%s)', v_res::text);
+    format('922 FAIL: a zero-grant admin cancelled a booking (%s)', v_res::text);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_b,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   v_res := public.update_service_booking_status(v_booking,'cancelled',NULL);
   EXECUTE 'RESET ROLE';
-  ASSERT v_res->>'ok' = 'true', format('837 FAIL: an explicitly granted admin could not cancel (%s)', v_res::text);
+  ASSERT v_res->>'ok' = 'true', format('922 FAIL: an explicitly granted admin could not cancel (%s)', v_res::text);
   ASSERT EXISTS (SELECT 1 FROM public.audit_log WHERE action='SERVICE_BOOKING_STATUS_CHANGED' AND resource_id=v_booking::text),
-    '837 FAIL: no audit row for the admin booking change';
+    '922 FAIL: no audit row for the admin booking change';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_owner,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   v_res := public.update_service_booking_status(v_booking2,'cancelled',NULL);
   EXECUTE 'RESET ROLE';
-  ASSERT v_res->>'ok' = 'true', format('837 FAIL: the owner could not cancel a booking (%s)', v_res::text);
+  ASSERT v_res->>'ok' = 'true', format('922 FAIL: the owner could not cancel a booking (%s)', v_res::text);
 
   -- T6 live share: explicit grant only, owner still succeeds
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   v_res := public.start_live_share(v_ride, 30);
   EXECUTE 'RESET ROLE';
-  ASSERT v_res->>'reason' = 'FORBIDDEN', format('837 FAIL: a zero-grant admin started a live share (%s)', v_res::text);
+  ASSERT v_res->>'reason' = 'FORBIDDEN', format('922 FAIL: a zero-grant admin started a live share (%s)', v_res::text);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_b,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   v_res := public.start_live_share(v_ride, 30);
   EXECUTE 'RESET ROLE';
-  ASSERT v_res->>'success' = 'true', format('837 FAIL: an explicitly granted admin could not start a live share (%s)', v_res::text);
+  ASSERT v_res->>'success' = 'true', format('922 FAIL: an explicitly granted admin could not start a live share (%s)', v_res::text);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_owner,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   v_res := public.start_live_share(v_ride2, 30);
   EXECUTE 'RESET ROLE';
-  ASSERT v_res->>'success' = 'true', format('837 FAIL: the owner could not start a live share (%s)', v_res::text);
+  ASSERT v_res->>'success' = 'true', format('922 FAIL: the owner could not start a live share (%s)', v_res::text);
 
   -- T7 admin_update_member_profile: default right kept, audited, owner admitted
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
@@ -269,7 +269,7 @@ BEGIN
   PERFORM public.admin_update_member_profile(v_m,'803 Name',NULL);
   EXECUTE 'RESET ROLE';
   ASSERT EXISTS (SELECT 1 FROM public.audit_log WHERE action='MEMBER_PROFILE_UPDATED_BY_ADMIN' AND resource_id=v_m::text),
-    '837 FAIL: no audit row for the admin profile update';
+    '922 FAIL: no audit row for the admin profile update';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_owner,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   PERFORM public.admin_update_member_profile(v_m,'803 Name Owner',NULL);
@@ -281,7 +281,7 @@ BEGIN
   PERFORM public.get_or_create_grace(v_m);
   EXECUTE 'RESET ROLE';
   ASSERT EXISTS (SELECT 1 FROM public.audit_log WHERE action='GRACE_ACCOUNT_CREATED' AND resource_id=v_m::text),
-    '837 FAIL: no audit row for the created grace account';
+    '922 FAIL: no audit row for the created grace account';
 
   -- T9 add_admin_note: default right kept, audited, owner admitted
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
@@ -289,7 +289,7 @@ BEGIN
   PERFORM public.add_admin_note(v_complaint,'803 note');
   EXECUTE 'RESET ROLE';
   ASSERT EXISTS (SELECT 1 FROM public.audit_log WHERE action='COMPLAINT_ADMIN_NOTE' AND resource_id=v_complaint::text),
-    '837 FAIL: no audit row for the admin complaint note';
+    '922 FAIL: no audit row for the admin complaint note';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_owner,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   PERFORM public.add_admin_note(v_complaint,'803 owner note');
@@ -300,18 +300,18 @@ BEGIN
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
     PERFORM public.restore_user(v_m3,'803');
-    RAISE EXCEPTION '837 FAIL: a zero-grant admin restored a suspended member with no sanctions';
+    RAISE EXCEPTION '922 FAIL: a zero-grant admin restored a suspended member with no sanctions';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
   SELECT account_status INTO v_status FROM public.users WHERE id = v_m3;
-  ASSERT v_status = 'suspended', '837 FAIL: the refused restore still changed account_status';
+  ASSERT v_status = 'suspended', '922 FAIL: the refused restore still changed account_status';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_b,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   PERFORM public.restore_user(v_m3,'803');
   EXECUTE 'RESET ROLE';
   SELECT account_status INTO v_status FROM public.users WHERE id = v_m3;
-  ASSERT v_status = 'active', '837 FAIL: an explicitly granted admin could not restore a member';
+  ASSERT v_status = 'active', '922 FAIL: an explicitly granted admin could not restore a member';
 END $$;
 
 ROLLBACK;

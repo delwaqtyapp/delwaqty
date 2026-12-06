@@ -1,4 +1,4 @@
--- Rollback for migration 837: restore every function body to its pinned
+-- Rollback for migration 922: restore every function body to its pinned
 -- pre-image and drop the helper. Re-runnable.
 --
 -- Wrapped in one transaction on purpose: a rollback that fails halfway
@@ -578,7 +578,7 @@ END;
 $function$;
 
 DROP FUNCTION IF EXISTS public._has_explicit_grant(uuid,text,uuid);
--- 837 follow-up: the region resolver is 837's too, so the rollback drops it.
+-- 922 follow-up: the region resolver is 922's too, so the rollback drops it.
 DROP FUNCTION IF EXISTS public._account_region_id(uuid);
 
 COMMIT;

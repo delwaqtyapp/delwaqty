@@ -55,8 +55,9 @@ BEGIN
       -- Creation stays owner-only, so it keeps 534's text.
       IF f NOT LIKE '%_legacy_%' THEN
         v_expected := CASE
-          WHEN f ~ 'admin_assign_region_by_id|assign_admin_region\(|admin_set_user_role|admin_apply_role_template'
-                 || '|assign_admin_role|change_admin_supervisor|deactivate_admin|reactivate_admin'
+          WHEN f ~ ('admin_assign_region_by_id|assign_admin_region\(|admin_set_user_role'
+                    || '|admin_apply_role_template|assign_admin_role|change_admin_supervisor'
+                    || '|deactivate_admin|reactivate_admin')
             THEN 'APPOINT_NO_PERMISSION'
           ELSE 'forbidden: owner only'
         END;

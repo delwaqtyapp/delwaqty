@@ -122,7 +122,8 @@ BEGIN
     (ga,'ADMIN_ROLE_ASSIGN',o,NULL),(ga,'ADMIN_SUSPEND',o,NULL),(ga,'ADMIN_SUPERVISOR_ASSIGN',o,NULL),
     (ga,'ORDER_VIEW',o,NULL),(ga,'MEMBER_VIEW',o,NULL),
     (cta,'ADMIN_ROLE_ASSIGN',o,NULL),(cta,'ADMIN_SUSPEND',o,NULL),
-    (cta,'ADMIN_SUPERVISOR_ASSIGN',o,NULL),(cta,'ORDER_VIEW',o,rct)
+    (cta,'ADMIN_SUPERVISOR_ASSIGN',o,NULL),(cta,'ORDER_VIEW',o,rct),
+    (ct2,'ADMIN_SUSPEND',o,NULL)
     ON CONFLICT DO NOTHING;
 
   -- A. the matrix, on deactivate_admin
@@ -176,14 +177,12 @@ BEGIN
     END IF;
   END;
 
-  -- the owner is not fenced by any of it: a second suspension and a center admin
+  -- the owner is not fenced by the cap: the same second suspension ga was just
+  -- refused. Suspending above the village rung as the owner is covered in B, where
+  -- the owner suspends ct2 so that ga can reactivate it.
   PERFORM pg_temp.as_user(o);
   PERFORM public.deactivate_admin(va2, '886 A owner second');
-  PERFORM public.deactivate_admin(cta, '886 A owner center');
-  IF (SELECT is_active FROM public.admin_management WHERE admin_id = cta) THEN
-    RAISE EXCEPTION '886 A: the owner could not deactivate a center admin';
-  END IF;
-  PERFORM public.reactivate_admin(cta, '886 A owner restore');
+  PERFORM public.reactivate_admin(va2, '886 A owner restore');
   PERFORM public.reactivate_admin(va, '886 A owner restore');
 
   -- a peer: same level, subordinate in the tree
@@ -209,8 +208,10 @@ BEGIN
   END;
 
   -- a superior, and the actor is active and holds ADMIN_SUSPEND: the level is the
-  -- only thing left that can refuse this
-  PERFORM pg_temp.as_user(cta);
+  -- only thing left that can refuse this. ct2 and not cta, because 553 clears an
+  -- admin's grants when he is deactivated and an earlier case deactivates cta - an
+  -- actor whose code was cleared would be refused for the wrong reason
+  PERFORM pg_temp.as_user(ct2);
   BEGIN
     PERFORM public.deactivate_admin(ga, '886 A superior');
     RAISE EXCEPTION '886 A: a superior must be refused';

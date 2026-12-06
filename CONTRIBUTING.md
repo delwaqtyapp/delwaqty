@@ -130,15 +130,7 @@ If two PRs claim one number, neither keeps it: the later merge renumbers. Where 
 
 ### Allocated, not yet in a file
 
-An allocation is a number the CI team has promised to an open PR before that PR's file carries it. The command above cannot see one, because there is nothing in the tree yet, so the allocations are listed here. A PR that has been allocated a number renames its file to it; until it does, the command still shows the old name.
-
-| Number | PR | What it is |
-| --- | --- | --- |
-| 899 | #771 | decision null guards, currently numbered 880 |
-| 901, 902 | #754 and #760 | the money chain's two migrations, currently 888 and 895; which PR takes which is theirs to say |
-| 903 | cashier team | `cashier_sync_pull` re-installed on 900's body, with a rollback pinning 900's body; lands after #782 because it builds on it |
-
-Last updated 2026-12-06 04:05 EET. Next free number: 904.
+An allocation is a number the CI team has promised to an open PR before that PR's file carries it. The command above cannot see one, because there is nothing in the tree yet. Allocations live in the pinned issue [Migration number allocations](https://github.com/delwaqtyapp/delwaqty/issues/792), edited in place rather than by commit; the command above stays the check, and an allocation is a promise rather than a fact about a file.
 
 ## Reporting Issues
 

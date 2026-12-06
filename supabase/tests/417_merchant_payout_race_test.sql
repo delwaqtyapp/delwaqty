@@ -10,16 +10,20 @@ DO $$
 DECLARE
   u1 uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); u3 uuid := gen_random_uuid();
   u4 uuid := gen_random_uuid(); adm uuid := gen_random_uuid();
+  -- o exists only to hold the authority to make the grant below; see the note
+  -- at the grant. It is not a participant in any case this file asserts.
+  o uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); m2a uuid := gen_random_uuid(); m2b uuid := gen_random_uuid();
   m3 uuid := gen_random_uuid();
   v_root uuid := '00000000-0000-0000-0000-000000000001';
   v_r jsonb; v_id uuid; v_id2 uuid; v_n integer;
 BEGIN
   -- fixtures
-  INSERT INTO auth.users(id,email) SELECT g, g::text||'@x.i' FROM unnest(ARRAY[u1,u2,u3,u4,adm]) g;
+  INSERT INTO auth.users(id,email) SELECT g, g::text||'@x.i' FROM unnest(ARRAY[u1,u2,u3,u4,adm,o]) g;
   INSERT INTO public.users(id,email,role)
-    SELECT g, g::text||'@x.i', CASE WHEN g=adm THEN 'admin' ELSE 'merchant' END
-    FROM unnest(ARRAY[u1,u2,u3,u4,adm]) g
+    SELECT g, g::text||'@x.i',
+           CASE WHEN g=adm THEN 'admin' WHEN g=o THEN 'owner' ELSE 'merchant' END
+    FROM unnest(ARRAY[u1,u2,u3,u4,adm,o]) g
     ON CONFLICT(id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (adm,u4,true);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (adm,v_root,'descendants');
@@ -29,7 +33,18 @@ BEGIN
   -- failed with a message that read like the guard was missing. FINANCIAL_
   -- SETTLEMENT_APPROVE is in the permission vocabulary (477:81) and in the
   -- admin panel's catalog, so this is a real grant, not a dead code.
+  --
+  -- 610 makes the grant itself refuse anyone who is not an active admin or the
+  -- owner: `IF v_actor IS NULL OR NOT _is_active_admin_uid(v_actor)` raises
+  -- 'Not authorized' before it looks at the permission at all. At this point the
+  -- session is the fixture's superuser with no identity, so the call failed on
+  -- the gate rather than granting anything. The grant is therefore made as an
+  -- owner, which is the one actor that passes that gate without also needing a
+  -- supervisor above it: u4 is the supervisor in this fixture and not an admin,
+  -- so promoting u4 would have changed the U4 case further down.
+  PERFORM set_config('request.jwt.claim.sub', o::text, true);
   PERFORM public.grant_admin_permission(adm, 'FINANCIAL_SETTLEMENT_APPROVE', v_root);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
   INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES
     (m1,u1,'417-a','grocery'),(m2a,u2,'417-b1','grocery'),(m2b,u2,'417-b2','grocery'),(m3,u3,'417-c','grocery');
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,description) VALUES

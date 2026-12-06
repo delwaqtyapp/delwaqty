@@ -55,7 +55,12 @@ jobs:
           if [ "$EVENT" != "pull_request" ]; then
             echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          files=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          # -z and core.quotePath=false, because git quotes any path with a non-ASCII
+          # byte, a quote, a backslash or a control character. A quoted path arrives as
+          # "lib/..." with octal escapes, no anchored regex below matches it, and the
+          # detector then answers about a path it never saw. adr-convention.yml already
+          # reads paths this way; this is the same fix in the same shape.
+          files=$(git -c core.quotePath=false diff --name-only -z "origin/$BASE_REF...HEAD" | tr '\0' '\n')
           echo "$files"
           # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
           # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
@@ -89,9 +94,14 @@ jobs:
           known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
           unclassified=$(echo "$files" | grep -vE "$known" || true)
           if [ -n "$unclassified" ]; then
-            echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
+            echo "unclassified changed file(s): the DB gate and the app builds run rather than assume they cannot reach them"
             echo "$unclassified"
             d=true
+            # The android decision had no fail-closed rule: db survives a path it does
+            # not recognise because an unclassified path forces the gate on, but a
+            # build skipped for a path nobody classified ships an unbuilt APK. The next
+            # unmodelled thing costs CI minutes instead.
+            a=true
           fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
   analyze:

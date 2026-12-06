@@ -36,6 +36,35 @@ and classify:
    apply tool does this) and run that migration's harness locally
    against a fresh clone when one exists.
 
+## Applying a migration that needs a role the applier is not
+
+Some objects in `public` are owned by `supabase_admin`, while the apply tool
+connects as `postgres`. A `REVOKE` run by a role that neither owns the object nor
+holds the grant option does not raise: it warns and changes nothing, so the file
+can report success and leave the hole open. 448, 470, 588 and 667 each shipped a
+sweep that did exactly that.
+
+The privileged step is a manual pre-step, run before the file:
+
+1. Connect as `supabase_admin` and run the statements the migration's header
+   names. For 864:
+
+   ```sql
+   REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER, REFERENCES
+     ON public.geography_columns, public.geometry_columns, public.spatial_ref_sys
+     FROM anon, authenticated;
+   ```
+
+2. Apply the migration as usual. 864 refuses, naming the role it ran as and the
+   role it needs, while the grants are still there and the connection cannot
+   take them. With them gone the refusal does not fire and the file's closing
+   check confirms the end state.
+
+The pre-step stays outside the applier: it holds one connection, made as one
+role, and cannot borrow a second. A file that needs this says so in its header
+and refuses rather than no-oping, so a deployment that skipped the step stops
+instead of passing.
+
 ## Rolling back a migration
 
 Rollback files live in `supabase/rollback/`, one per migration. None of them

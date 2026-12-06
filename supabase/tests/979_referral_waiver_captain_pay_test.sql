@@ -36,8 +36,9 @@ INSERT INTO public.merchants(id, owner_user_id, name, type, status, is_open,
          20, 0, 30.0444, 31.2357, 5.0 FROM t979;
 INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
   SELECT product_id, merchant_id, 'zz979 item', 100, true, 100 FROM t979;
+-- drivers.verification_status allows pending, verified and rejected (baseline CHECK); 'approved' belongs to users.
 INSERT INTO public.drivers(user_id, full_name, is_active, is_verified, verification_status)
-  SELECT driver_user_id, 'zz979 driver', true, true, 'approved' FROM t979;
+  SELECT driver_user_id, 'zz979 driver', true, true, 'verified' FROM t979;
 
 DO $$
 DECLARE

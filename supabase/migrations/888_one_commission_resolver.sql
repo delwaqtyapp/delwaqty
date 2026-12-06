@@ -14,8 +14,10 @@
 --   _commission_rate_resolution(...) returns jsonb {rate, level} and is the
 --   only place a rate is looked up. level names the scope that answered:
 --   account_rule, individual_rate, service_category, governorate,
---   platform_rule, platform_rate, default. A merchant disputing a charge can
---   be answered from the level, not by reading this function.
+--   platform_rule, platform_rate, none. A merchant disputing a charge can be
+--   answered from the level, not by reading this function. 'none' is a real
+--   answer here: nobody set a rate, so there is no number to show and no
+--   number to charge.
 --
 --   _resolve_commission_rate(...) returns the number and delegates to it, so
 --   the money and the explanation can never come from different code.
@@ -27,17 +29,19 @@
 --   2. service category     rules only; never applied to merchants
 --   3. governorate          rates only - see below
 --   4. platform value       rules (account_type) then rates (platform)
---   5. nothing anywhere     merchant 3, driver 7 - the owner's stated rates,
---                           so falling back to them is the business rule, not
---                           a guess. Any other type gets NO rate. This
+--   5. nothing anywhere     level 'none', no rate. There is no compiled
+--                           fallback: 888 used to answer 3 for a merchant and
+--                           7 for a captain here, and those two numbers were a
+--                           constant standing in for configuration (owner
+--                           ruling, relayed by main 2026-12-06 03:15). This
 --                           function is also the reader behind the admin
 --                           profile and the commission preview, which ask
 --                           about customers and admins, so it must not raise
---                           there. The money paths keep their own
---                           COMMISSION_RATE_MISSING fail-loud (595), which is
---                           now reachable only for a type with no stated
---                           rate - an account type we do not recognise still
---                           never settles at zero.
+--                           there: it answers 'none' and the money paths turn
+--                           that into a refusal through
+--                           _require_commission_rate or their own
+--                           COMMISSION_RATE_MISSING (595). A screen shows no
+--                           rate; a settlement stops.
 --
 -- The governorate level reads commission_rates only, and that is deliberate.
 -- commission_rules stores a governorate row as (entity_type 'governorate',
@@ -57,7 +61,7 @@
 --
 -- NOT HERE: the column that stores `level` beside the charge. There is none in
 -- the schema today (checked platform_commissions and the merchant ledger), so
--- 889 adds it and writes it from the settlement path. This migration makes the
+-- 895 adds it and writes it from the settlement path. This migration makes the
 -- level available; it does not persist it.
 
 CREATE OR REPLACE FUNCTION public._commission_rate_resolution(
@@ -308,6 +312,50 @@ BEGIN
   END IF;
 END $require$;
 
+-- ── The two delivery-time writers hold the merchant row too ───────────────
+-- The resolver answers a merchant from a user id only when that owner has one
+-- shop: with two or more it refuses to pick one, because picking is how a sale
+-- at one shop gets charged the other shop's rate. get_commission_rate takes a
+-- user id and nothing else, so these two writers - which have the order and the
+-- merchant row in hand - were resolving without shop identity. For an owner
+-- with two shops that recorded the platform rate at delivery while 749's
+-- remittance poster, resolving by merchant row, debits the shop's own rate: one
+-- sale, two answers, and the commission row keeps the lower one. They pass the
+-- row now, the way the POS callers do, and the fail-loud below each of them is
+-- untouched.
+DO $settle_shop$
+DECLARE
+  v_def text;
+  v_sig text;
+  v_a text;
+  v_r text;
+  v_n int;
+BEGIN
+  v_sig := 'public._record_order_settlement(uuid)';
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  v_a := $q$      v_rate := public.get_commission_rate('merchant', v_merchant_type, v_merchant_uid);$q$;
+  v_r := $q$      v_rate := public._resolve_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
+  IF position(v_r in v_def) = 0 THEN
+    v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '888: the order settlement merchant rate anchor found % times, expected 1', v_n;
+    END IF;
+    EXECUTE replace(v_def, v_a, v_r);
+  END IF;
+
+  v_sig := 'public._record_delivery_earnings(uuid)';
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  v_a := $q$        v_rate := public.get_commission_rate('merchant', v_merchant_type, v_merchant_uid);$q$;
+  v_r := $q$        v_rate := public._resolve_commission_rate('merchant', v_order.merchant_id, public._merchant_region(v_order.merchant_id));$q$;
+  IF position(v_r in v_def) = 0 THEN
+    v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '888: the delivery earnings merchant rate anchor found % times, expected 1', v_n;
+    END IF;
+    EXECUTE replace(v_def, v_a, v_r);
+  END IF;
+END $settle_shop$;
+
 -- ── The backfill asks a different question than the till ───────────────────
 -- Owner ruling, relayed by main 2026-12-06 00:43: a historical sale that has
 -- no commission row stays missing. A platform-wide rate answers "what do I
@@ -354,7 +402,7 @@ BEGIN
     RAISE EXCEPTION '888: admin_backfill_missing_commissions is missing';
   END IF;
   v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
-  IF position('the backfill acts only on a recorded rule' in v_def) > 0 THEN
+  IF position('the backfill acts only on a rule recorded for this merchant' in v_def) > 0 THEN
     RAISE NOTICE '888: the backfill already asks for the recorded rule';
     RETURN;
   END IF;
@@ -429,7 +477,10 @@ BEGIN
   v_custom := (v_res->>'level') IN ('account_rule', 'individual_rate');
   RETURN jsonb_build_object(
     'account_type', p_account_type,
-    'rate', COALESCE((v_res->>'rate')::numeric, 0),
+    -- NULL stays NULL: the screen's own unavailable-rate text is the honest
+    -- answer when nobody set a rate, and 0% is a rate (review on #760). An
+    -- explicitly configured 0 still arrives as 0 through the same expression.
+    'rate', (v_res->>'rate')::numeric,
     'is_custom', v_custom,
     'level', v_res->>'level');
 END;
@@ -536,6 +587,20 @@ BEGIN
   IF position('COMMISSION_RATE_MISSING' in
               pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     v_bad := array_append(v_bad, 'the settlement fail-loud for a missing rate is gone');
+  END IF;
+  -- the two delivery-time writers resolve by the merchant row, not the owner id
+  IF position('_resolve_commission_rate(''merchant'', o.merchant_id' in
+              pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the order settlement still resolves the merchant without the shop row');
+  END IF;
+  IF position('_resolve_commission_rate(''merchant'', v_order.merchant_id' in
+              pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the delivery earnings still resolve the merchant without the shop row');
+  END IF;
+  -- the screen reports no rate rather than a 0% charge when nobody set one
+  IF position($q$'rate', COALESCE((v_res->>'rate')::numeric, 0)$q$ in
+              pg_get_functiondef('public.my_commission_rate(text)'::regprocedure)) > 0 THEN
+    v_bad := array_append(v_bad, 'the screen turns an unset rate into 0%');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '888 postcheck: %', array_to_string(v_bad, '; ');

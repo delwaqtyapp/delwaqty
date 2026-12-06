@@ -10,6 +10,14 @@
 -- A coupon never changes what the captain owes: his obligation is always the
 -- goods money he actually collected.
 --
+-- Standing hazard: every new ledger kind now needs an entry in 851's decided-kind list,
+-- and nothing enforces that except the from-scratch CI build. A kind added below 851
+-- trips 851's tripwire during `supabase db start`, which fails the whole pgTAP job
+-- before a single test runs; an environment where 851 has already run never sees it.
+-- If that coupling becomes a nuisance, the fix is to move 851's list into a table the
+-- guard reads, not to renumber the migration: renumbering above the tripwire means the
+-- tripwire never inspects the new kind, which is the one thing it exists to prevent.
+--
 -- The rule the constraint enforces, in words: a merchant-funded coupon MUST
 -- name its shop; a platform-funded coupon MAY name one or may be platform-wide.
 -- The invariant is that a coupon cannot contradict the shop it belongs to, not

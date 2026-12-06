@@ -147,7 +147,7 @@ BEGIN
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '963: public.get_admin_profile is missing';
   END IF;
-  IF v_md5 NOT IN ('0390c5e5e0029c6f542b51fd3e4bbaba', '1b2b4d20fa62e8f8656212330bda257a') THEN
+  IF v_md5 NOT IN ('0390c5e5e0029c6f542b51fd3e4bbaba', '4b36d1480d4782d659cb6350d2be9bd2') THEN
     RAISE EXCEPTION '963: public.get_admin_profile body is % - neither the pinned body nor this migration''s. Re-pin against the current body before replacing it.', v_md5;
   END IF;
 END
@@ -165,6 +165,7 @@ DECLARE
   v_region_name text;
   v_regions uuid[];
   v_earnings numeric := 0;
+  v_may_see_revenue boolean;
 BEGIN
   IF NOT public.is_admin() THEN
     RAISE EXCEPTION 'Not authorized';
@@ -191,12 +192,23 @@ BEGIN
   -- profile sees that admin's region revenue. NULL = every region, '{}' = none.
   v_regions := public._user_effective_regions(v_uid, NULL);
 
-  IF to_regclass('public.platform_commissions') IS NOT NULL THEN
+  -- Revenue is a permission, not a consequence of being an admin. This figure is a
+  -- platform commission total, so it is shown only to the owner and to a caller
+  -- holding PLATFORM_REVENUE, self-view included. A country-level admin's effective
+  -- scope is every region of the country, which on a single-country platform is the
+  -- platform total, so narrowing it to their scope is the same number under a
+  -- smaller-sounding label. The card keeps the rest of the profile; the figure is
+  -- absent and revenue_visible says why.
+  v_may_see_revenue := public._is_owner_uid(auth.uid()) OR public.has_permission('PLATFORM_REVENUE');
+
+  IF v_may_see_revenue AND to_regclass('public.platform_commissions') IS NOT NULL THEN
     SELECT COALESCE(SUM(pc.commission_amount), 0)
       INTO v_earnings
       FROM public.platform_commissions pc
      WHERE pc.status IN ('settled', 'computed')
        AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions));
+  ELSE
+    v_earnings := NULL;
   END IF;
 
   RETURN jsonb_build_object(
@@ -204,7 +216,8 @@ BEGIN
     'role', v_role,
     'is_owner', public._is_owner_uid(v_uid),
     'region_name', v_region_name,
-    'total_earnings', v_earnings
+    'total_earnings', v_earnings,
+    'revenue_visible', v_may_see_revenue
   );
 END;
 $function$;

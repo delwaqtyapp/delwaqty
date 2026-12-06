@@ -109,11 +109,30 @@ BEGIN
     RAISE EXCEPTION '963: the governorate admin scope is %, expected just the assigned governorate', v_scope;
   END IF;
 
-  -- The admin's own card: settled plus computed in their region, all time.
+  -- The admin's own card, without PLATFORM_REVENUE: the figure is a platform
+  -- commission total, so it is absent and the card says so. Being an admin is not
+  -- the permission, and a country-level admin's scope is the platform total on a
+  -- single-country platform, so there is no scope-narrowed version to show instead.
+  v_p := public.get_admin_profile(v_admin::text||'@example.invalid');
+  IF v_p->>'total_earnings' IS NOT NULL THEN
+    RAISE EXCEPTION '963: an admin without PLATFORM_REVENUE was shown total_earnings % on their own card', v_p->>'total_earnings';
+  END IF;
+  IF (v_p->>'revenue_visible')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION '963: revenue_visible is %, expected false for a caller without PLATFORM_REVENUE', v_p->>'revenue_visible';
+  END IF;
+
+  -- Grant the permission and the same card carries the figure: the permission is
+  -- the gate, not the identity.
+  INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by)
+  VALUES (v_admin, 'PLATFORM_REVENUE', v_owner);
   v_p := public.get_admin_profile(v_admin::text||'@example.invalid');
   IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM 30 THEN
-    RAISE EXCEPTION '963: the admin sees total_earnings %, expected 30 (10 settled + 20 computed; reversed and the other governorate excluded)', v_p->>'total_earnings';
+    RAISE EXCEPTION '963: the admin holding PLATFORM_REVENUE sees total_earnings %, expected 30 (10 settled + 20 computed; reversed and the other governorate excluded)', v_p->>'total_earnings';
   END IF;
+  IF (v_p->>'revenue_visible')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION '963: revenue_visible is %, expected true for a caller holding PLATFORM_REVENUE', v_p->>'revenue_visible';
+  END IF;
+  DELETE FROM public.admin_permission_grants WHERE admin_id = v_admin AND permission = 'PLATFORM_REVENUE';
 
   -- The owner sees the same card scoped to that admin, not platform-wide.
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);

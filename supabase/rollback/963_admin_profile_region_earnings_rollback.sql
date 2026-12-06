@@ -105,7 +105,7 @@ BEGIN
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '963 rollback: public.get_admin_profile is missing';
   END IF;
-  IF v_md5 NOT IN ('1b2b4d20fa62e8f8656212330bda257a', '0390c5e5e0029c6f542b51fd3e4bbaba') THEN
+  IF v_md5 NOT IN ('4b36d1480d4782d659cb6350d2be9bd2', '0390c5e5e0029c6f542b51fd3e4bbaba') THEN
     RAISE EXCEPTION '963 rollback: public.get_admin_profile body is % - neither 963''s nor the body it replaced; review by hand', v_md5;
   END IF;
 END

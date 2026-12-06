@@ -85,7 +85,7 @@ DECLARE
   -- 749's declarations line: the loop becomes a FOREACH over a locked set
   v_qr_decl_a constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;$q$;
   v_qr_decl_b constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
-  v_ob_row_ids uuid[]; v_ob_row_id uuid; v_ob_order_ids uuid[];$q$;
+  v_ob_row_ids uuid[]; v_ob_row_id uuid; v_ob_order_ids uuid[]; v_ob_ids_pre uuid[];$q$;
 
   -- 749's loop header
   v_qr_loop_a constant text := $q$  FOR ob IN SELECT * FROM public.driver_obligations
@@ -111,7 +111,7 @@ DECLARE
   -- obligations locked below. A set that moved in between is not settled
   -- half-way: the loop walks the locked set, and the tail refuses a token that
   -- did not apply in full.
-  SELECT array_agg(o.order_id) INTO v_ob_order_ids
+  SELECT array_agg(o.order_id), array_agg(o.id) INTO v_ob_order_ids, v_ob_ids_pre
     FROM public.driver_obligations o
    WHERE o.driver_id = v_d AND o.merchant_id = v_m AND o.kind = 'goods' AND o.status = 'open';
   PERFORM 1 FROM public.orders o
@@ -123,17 +123,19 @@ DECLARE
      WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
      ORDER BY due_at ASC, created_at ASC FOR UPDATE) s;
   -- 904:ACCOUNT:START
-  -- The order ids were read before any lock. A set that shrank is caught by the
-  -- tail: the token does not reach zero and the scan refuses. A set that grew is
-  -- not - the locked read below picks the new obligation up and settles it while
-  -- its orders row was never locked. So the open set is compared with the one
-  -- whose orders rows are held, and the scan refuses if they differ. A swap of
-  -- one obligation for another keeps the count and is caught by the same tail as
-  -- a shrink. This sits inside this span so the rollback cuts it with the rest.
-  IF (SELECT count(*) FROM public.driver_obligations o
-       WHERE o.driver_id = v_d AND o.merchant_id = v_m AND o.kind = 'goods' AND o.status = 'open')
-     <> cardinality(COALESCE(v_ob_order_ids, ARRAY[]::uuid[])) THEN
-    RAISE EXCEPTION '904: the open set changed between the read and the locks, so the orders rows of the new set are not held. Nothing has been taken and the token is still unused; scan again';
+  -- The ids were read before any lock. Whatever the locked read below returned
+  -- is the set that will be settled, and only the rows in v_ob_order_ids had their
+  -- orders row locked. So the locked set has to be exactly that set: a set that
+  -- grew carries an obligation whose orders row is not held, a set that shrank
+  -- leaves part of the token with nothing to land on, and a swap replaces one
+  -- obligation with another of a different amount while the count stays the same
+  -- and the tail stays quiet. Comparing the two sets refuses all three by
+  -- construction, where comparing their sizes refused only two. This sits inside
+  -- this span so the rollback cuts it with the rest.
+  IF (SELECT array_agg(x ORDER BY x) FROM unnest(v_ob_row_ids) x)
+     IS DISTINCT FROM
+     (SELECT array_agg(y ORDER BY y) FROM unnest(COALESCE(v_ob_ids_pre, ARRAY[]::uuid[])) y) THEN
+    RAISE EXCEPTION '904: the open set changed between the read and the locks, so the set about to be settled is not the set whose orders rows are held. Nothing has been taken and the token is still unused; scan again';
   END IF;
   -- 894's header states the rule: the captain's insurance account is taken
   -- before any wallet, once per transaction. This scan was the one path that

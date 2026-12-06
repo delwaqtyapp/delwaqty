@@ -13,7 +13,7 @@ DECLARE
   v_to   int;
 
   v_qr_decl_b constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
-  v_ob_row_ids uuid[]; v_ob_row_id uuid; v_ob_order_ids uuid[];$q$;
+  v_ob_row_ids uuid[]; v_ob_row_id uuid; v_ob_order_ids uuid[]; v_ob_ids_pre uuid[];$q$;
   v_qr_decl_a constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;$q$;
   v_qr_loop_b constant text := $q$  -- The whole open set is locked in one statement before the first
   -- insurance lock. The scan takes the captain's account with every order it

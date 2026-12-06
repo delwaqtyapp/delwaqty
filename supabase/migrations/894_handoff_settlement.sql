@@ -57,6 +57,8 @@
 -- captain_confirm_delivery_code each take the obligations row, then the
 -- insurance pair, then the handoff row. A path that takes the handoff row
 -- before the insurance pair is the reversal this order exists to prevent.
+-- This order is not yet taken by confirm_handoff (it takes the handoff row
+-- before the insurance pair); the fix is in flight, and this line goes with it.
 -- Inside the insurance pair the account row comes before the reservation row:
 -- 749's rule for every helper in it, and 877's for the release. This list had
 -- those two the wrong way round until it was corrected here.

@@ -126,7 +126,9 @@ done
 
 Take the highest number on live master plus one, and skip anything that list shows. Numbers are assigned at merge time, so a PR that says "this is 820" is saying what the file is called today, not what it will be called on master.
 
-If two PRs claim one number, neither keeps it: the later merge renumbers. Where there is a choice, renumber the file whose own body does not mention its number - moving a file is a rename, editing a self-reference is a change to a reviewed file. ### Allocated, not yet in a file
+If two PRs claim one number, neither keeps it: the later merge renumbers. Where there is a choice, renumber the file whose own body does not mention its number - moving a file is a rename, editing a self-reference is a change to a reviewed file. `tool/check_migration_numbers.py` refuses two files under one number in the same tree, and deliberately does not fire on a number below master's high-water mark, because that one the merge-time rule settles.
+
+### Allocated, not yet in a file
 
 An allocation is a number the CI team has promised to an open PR before that PR's file carries it. The command above cannot see one, because there is nothing in the tree yet, so the allocations are listed here. A PR that has been allocated a number renames its file to it; until it does, the command still shows the old name.
 
@@ -137,8 +139,6 @@ An allocation is a number the CI team has promised to an open PR before that PR'
 | 903 | cashier team | `cashier_sync_pull` re-installed on 900's body, with a rollback pinning 900's body; lands after #782 because it builds on it |
 
 Last updated 2026-12-06 04:05 EET. Next free number: 904.
-
-`tool/check_migration_numbers.py` refuses two files under one number in the same tree, and deliberately does not fire on a number below master's high-water mark, because that one the merge-time rule settles.
 
 ## Reporting Issues
 

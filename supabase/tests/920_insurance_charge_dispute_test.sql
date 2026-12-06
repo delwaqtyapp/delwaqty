@@ -236,8 +236,10 @@ BEGIN
            WHERE (e->>'ledger_id')::bigint = l_charge2) = (v->>'dispute_id')::uuid,
     'the charge must carry its latest dispute';
   PERFORM set_config('role','none',true);
+  -- Counted for the fixture's owner only. The migration notifies every active
+  -- owner, so an unfiltered count also sees owners the database already holds.
   SELECT count(*) INTO n FROM public.notifications
-   WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_charge2::text || '-%';
+   WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text || '-' || ow::text;
   ASSERT n = 1, 'one owner notification per charge, found '||n;
   -- The refile above ran as the captain, so it went through the notification
   -- guard's update path. If that path is refused the whole filing rolls back and
@@ -245,12 +247,12 @@ BEGIN
   -- place - the assertion below is what proves the update landed rather than
   -- merely that the call returned.
   SELECT count(*) INTO n FROM public.notifications
-   WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_charge2::text || '-%'
+   WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text || '-' || ow::text
      AND (data->>'dispute_id')::uuid = (v->>'dispute_id')::uuid;
   ASSERT n >= 1,
     'the owner notification must point at the live dispute after a refile, got '||
     (SELECT string_agg(data->>'dispute_id', ',') FROM public.notifications
-      WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_charge2::text || '-%');
+      WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text || '-' || ow::text);
   -- leave nothing open for the next section
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
@@ -273,7 +275,8 @@ BEGIN
   ASSERT (v->>'ok')::boolean, 'filing must work with more than one owner, got '||v->>'code';
   PERFORM set_config('role','none',true);
   SELECT count(*) INTO n FROM public.notifications
-   WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_charge2::text || '-%';
+   WHERE idempotency_key IN ('insurance-dispute-charge-' || l_charge2::text || '-' || ow::text,
+                             'insurance-dispute-charge-' || l_charge2::text || '-' || ow2::text);
   ASSERT n = 2, 'each active owner must be told once per charge, found '||n;
   -- Withdraw it again: this section proves filing works with two owners, and
   -- leaving the dispute open here would make the next section's empty-queue
@@ -394,13 +397,13 @@ BEGIN
   ASSERT (v->>'ok')::boolean, '920: the refile must be accepted, got '||v::text;
   PERFORM set_config('role','none',true);
   ASSERT (SELECT count(*) FROM public.notifications
-           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = 1,
+           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text || '-' || ow::text) = 1,
     '920: one notification per charge, not one per dispute';
   ASSERT (SELECT (data->>'dispute_id')::uuid FROM public.notifications
-           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = (v->>'dispute_id')::uuid,
+           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text || '-' || ow::text) = (v->>'dispute_id')::uuid,
     '920: the owner notification must point at the live dispute, not the withdrawn one';
   ASSERT (SELECT is_read FROM public.notifications
-           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = false,
+           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text || '-' || ow::text) = false,
     '920: a refiled dispute must come back as unread';
 
   -- ── 22. the captain reads a debt in pounds, not in format characters ─────
@@ -419,7 +422,7 @@ BEGIN
     v_disp3 := public.captain_dispute_insurance_charge(l_small, 'the shop kept half the cash');
     ASSERT (v_disp3->>'ok')::boolean, '920: the fractional charge must be disputable, got '||v_disp3::text;
     SELECT body INTO v_body FROM public.notifications
-     WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_small::text || '-%';
+     WHERE idempotency_key = 'insurance-dispute-charge-' || l_small::text || '-' || ow::text;
     ASSERT v_body IS NOT NULL, '920: the owner must be told about the fractional charge';
     ASSERT position('#' IN v_body) = 0, '920: the owner notice prints a format character: '||v_body;
     ASSERT position('12.50' IN v_body) > 0,

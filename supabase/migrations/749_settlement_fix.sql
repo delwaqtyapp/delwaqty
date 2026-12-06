@@ -15,12 +15,12 @@
 -- LOCK ORDER (money path; read this before adding a lock to any helper here).
 -- Every function in this file that touches a driver_insurance_reservations row
 -- takes the driver_insurance_accounts row for that driver FIRST. Line numbers
--- below are a snapshot read against master 7359db23; numbers drift, so the
--- function name is the durable handle and the number is where to start looking.
--- _driver_insurance_reserve locks the account at 1415 and inserts the
--- reservation at 1417; _driver_insurance_reserve_capped at 1464 and 1466;
--- _driver_insurance_consume at 1525 and 1528. _driver_insurance_release was
--- the one exception (reservation 1493, account 1495), and two lock orders
+-- below were re-derived by reading this file at master 9b71c32f, not shifted
+-- by eye; numbers drift, so the function name is the durable handle.
+-- _driver_insurance_reserve locks the account at 1417 and inserts the
+-- reservation at 1419; _driver_insurance_reserve_capped at 1466 and 1468;
+-- _driver_insurance_consume at 1527 and 1530. _driver_insurance_release was
+-- the one exception (reservation 1495, account 1497), and two lock orders
 -- over the same two rows is a deadlock, not a slowdown: a release (remittance
 -- QR scan, cancellation, return) that meets a consume for the same captain and
 -- order closes the cycle, and the deadlock detector aborts one of them. One

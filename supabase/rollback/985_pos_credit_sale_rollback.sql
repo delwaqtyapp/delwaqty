@@ -151,6 +151,21 @@ DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text
 -- The debt rows keep their amounts; only the instrument columns go, because they are
 -- what 985 added. No data is lost that existed before 985: every row that predates it
 -- has NULL in both.
+-- Same order as the migration, for the same reason: the pins are checked before
+-- this rollback drops anything. Dropping the columns makes pos_debt_ledger drift
+-- on its own, so a drift check taken after the DROP cannot distinguish that from a
+-- drift somebody else caused, and the re-pin below would bless it.
+DO $unpin985pre$
+DECLARE
+  v_drift text;
+BEGIN
+  SELECT string_agg(t, ', ') INTO v_drift FROM public.cashier_policy_pin_drift() t;
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION '985 rollback: the cashier policy pins had already drifted before this rollback ran (%), so re-pinning pos_debt_ledger here would bless a change this file did not make', v_drift;
+  END IF;
+END
+$unpin985pre$;
+
 ALTER TABLE public.pos_debt_ledger
   DROP CONSTRAINT IF EXISTS pos_debt_ledger_method_check,
   DROP COLUMN IF EXISTS method,

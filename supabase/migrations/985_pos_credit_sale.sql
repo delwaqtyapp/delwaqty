@@ -762,6 +762,26 @@ $function$;
 -- the values are constrained when present, and pos_record_debt_payment always writes
 -- them. The offline path is named in the PR body as an open gap rather than closed by a
 -- constraint that would break it.
+-- The pins are checked BEFORE this file changes anything, and that order is the
+-- point. cashier_policy_pin_drift() hashes the column privileges of every pinned
+-- table, so adding a column to pos_debt_ledger makes THAT table drift - which is
+-- exactly why the re-pin below cannot tell its own change from a drift that was
+-- already there. Checked after the ALTER, the guard exempts the one table it
+-- exists to protect: on a database where pos_debt_ledger had drifted for some
+-- other reason, this migration would re-pin the drift and bless it. Checked
+-- before, a pre-existing drift refuses the migration by name, and the block after
+-- the ALTER only ever sees the drift this file caused.
+DO $pin985pre$
+DECLARE
+  v_drift text;
+BEGIN
+  SELECT string_agg(t, ', ') INTO v_drift FROM public.cashier_policy_pin_drift() t;
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION '985: the cashier policy pins had already drifted before this migration ran (%), so re-pinning pos_debt_ledger here would bless a change this file did not make', v_drift;
+  END IF;
+END
+$pin985pre$;
+
 ALTER TABLE public.pos_debt_ledger
   ADD COLUMN IF NOT EXISTS method text,
   ADD COLUMN IF NOT EXISTS transfer_ref text;

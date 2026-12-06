@@ -41,10 +41,14 @@ BEGIN
     RAISE EXCEPTION E'969 abort: the live merchants_guard_sensitive_fields() is not the 673 shape, so the no-carve-out reasoning behind this migration does not hold.\nMissing from the live body: %\nLive definition follows; re-derive the conclusion from it before applying:\n%',
       array_to_string(v_missing, '; '), v_def;
   END IF;
-  IF to_regprocedure('public.admin_has_permission(text)') IS NULL
+  -- admin_has_permission is (text, uuid) with the region defaulted, and a
+  -- default does not create a one-argument regprocedure: asking for
+  -- 'public.admin_has_permission(text)' returns NULL on a database that has the
+  -- helper. Name the signature that exists.
+  IF to_regprocedure('public.admin_has_permission(text,uuid)') IS NULL
      OR to_regprocedure('public._admin_write_scope(uuid)') IS NULL
      OR to_regprocedure('public._merchant_region_id(uuid)') IS NULL THEN
-    RAISE EXCEPTION '969 abort: a gate helper is missing (expected admin_has_permission(text), _admin_write_scope(uuid), _merchant_region_id(uuid))';
+    RAISE EXCEPTION '969 abort: a gate helper is missing (expected admin_has_permission(text,uuid), _admin_write_scope(uuid), _merchant_region_id(uuid))';
   END IF;
 END
 $pre969$;

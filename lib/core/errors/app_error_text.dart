@@ -273,13 +273,13 @@ String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
       return l10n.checkoutCardNotAvailable;
     case 'ORDER_BLOCKED_DELIVERY_DEBT':
       {
-      // Migration 912: an open delivery-fee debt blocks a new order. The server
-      // text already names the amount, the number of orders and the oldest
-      // order, in Arabic, so it is shown as written (after the code and its
-      // colon). It is Arabic only: an English string needs an ARB key, which is
-      // a product decision, not made here.
-      final text = detail.replaceFirst(RegExp(r'^[:\s]+'), '');
-      return text.isNotEmpty ? text : appErrorMessage(l10n, error);
+        // Migration 912: an open delivery-fee debt blocks a new order. The server
+        // text already names the amount, the number of orders and the oldest
+        // order, in Arabic, so it is shown as written (after the code and its
+        // colon). It is Arabic only: an English string needs an ARB key, which is
+        // a product decision, not made here.
+        final text = detail.replaceFirst(RegExp(r'^[:\s]+'), '');
+        return text.isNotEmpty ? text : appErrorMessage(l10n, error);
       }
     case 'REQUIRED_MODIFIER_MISSING':
       return l10n.checkoutRequiredModifier(detail);

@@ -98,8 +98,17 @@ BEGIN
     BEGIN
       EXECUTE replace(replace(f,'%A%',a::text),'%T%',t::text);
     EXCEPTION WHEN OTHERS THEN
-      -- any error raised after the gate is fine here; the gate's own denial is not
-      IF SQLERRM = 'forbidden: owner only' THEN RAISE EXCEPTION 'owner blocked by gate: %', f; END IF;
+      -- The owner must get past the gate. What this may not be is the gate's own
+      -- denial, or an error that says the call never reached a body: a missing
+      -- function or column, a feature the server refuses, or an internal error.
+      -- Tolerating any error here would let a wrapper that cannot run at all read
+      -- as "the owner got through".
+      IF SQLSTATE = '42501' OR SQLERRM = 'forbidden: owner only' THEN
+        RAISE EXCEPTION '534: the owner was blocked by the gate on %: %', f, SQLERRM;
+      END IF;
+      IF SQLSTATE LIKE '42%' OR SQLSTATE LIKE '0A%' OR SQLSTATE LIKE 'XX%' OR SQLSTATE = '55000' THEN
+        RAISE EXCEPTION '534: % did not reach its body: % (%)', f, SQLERRM, SQLSTATE;
+      END IF;
     END;
   END LOOP;
   -- the owner reaches the legacy body through the wrapper and the work happens (grant row written)

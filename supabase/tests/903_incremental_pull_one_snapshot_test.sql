@@ -22,6 +22,8 @@ DECLARE
   n_live int;
   n_gone int;
   cur timestamptz;
+  ts_before timestamptz;
+  ts_after timestamptz;
   body text;
   bad text[] := '{}';
 BEGIN
@@ -64,7 +66,17 @@ BEGIN
   -- merchant app makes it. That is also why this file needs #782 merged: on master without
   -- 898 the write carries no new timestamp and this case fails, which is the defect 898
   -- closes, not a defect in 903.
+  SELECT updated_at INTO ts_before FROM public.products WHERE id = live;
   PERFORM public.set_stock_absolute(live, 7, NULL);
+  SELECT updated_at INTO ts_after FROM public.products WHERE id = live;
+  -- The write has to be VISIBLE, not merely accepted: set_stock_absolute touches
+  -- stock_quantity and is_available, and it is 898's trigger that moves updated_at. If that
+  -- trigger stops owning the column the pull below would still pass for the wrong reason, so
+  -- the movement itself is asserted.
+  IF ts_after IS NOT DISTINCT FROM ts_before THEN
+    bad := array_append(bad,
+      '903: the stock write did not move products.updated_at, so 898''s trigger is not maintaining the column the pull reads');
+  END IF;
   r := public.cashier_sync_pull(mer, cur, NULL, NULL);
   SELECT count(*) INTO n_live FROM jsonb_array_elements(r->'products') x
    WHERE (x->>'id')::uuid = live AND (x->>'stock')::numeric = 7;

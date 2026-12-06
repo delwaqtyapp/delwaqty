@@ -623,6 +623,27 @@ BEGIN
 END;
 $function$;
 
+-- ─── 6. re-pin pos_sales ─────────────────────────────────────────────────────
+--
+-- 471's pin hashes a table's whole access surface, and that hash includes every
+-- column's privileges (471_cashier_actor_foundation.sql:522-538). Adding customer_id
+-- therefore drifts the pos_sales pin even though no policy changed - proven by
+-- adding a column to a pinned table and watching the hash move. 692, 693, 670 and 704
+-- all re-pin their own tables for the same reason; this is 953's.
+--
+-- A pin update is a deliberate act, which is why it is here with its reason and not
+-- as a line in a sweep.
+DO $pin953$
+BEGIN
+  IF to_regclass('public.cashier_policy_pins') IS NOT NULL
+     AND to_regprocedure('public._cashier_policy_set_md5(text)') IS NOT NULL THEN
+    INSERT INTO public.cashier_policy_pins(table_name, pin)
+    SELECT 'pos_sales', public._cashier_policy_set_md5('pos_sales')
+    ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+  END IF;
+END
+$pin953$;
+
 -- ─── postcheck ───────────────────────────────────────────────────────────────
 DO $post$
 DECLARE
@@ -698,6 +719,11 @@ BEGIN
   IF position('deferred_commission' in v_src) = 0 THEN
     RAISE EXCEPTION '953 postcheck: the deferred bucket did not land in the commission summary';
   END IF;
+  IF to_regprocedure('public.cashier_policy_pin_drift()') IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift() d WHERE d = 'pos_sales') THEN
+    RAISE EXCEPTION '953 postcheck: pos_sales drifts from its 471 pin, so the re-pin did not land';
+  END IF;
+
   IF NOT EXISTS (SELECT 1 FROM pg_proc p, unnest(p.proconfig) AS c
                   WHERE p.oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)')
                     AND c LIKE 'search_path=%pg_temp%') THEN

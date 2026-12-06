@@ -520,6 +520,15 @@ BEGIN
     DROP INDEX IF EXISTS public.ix953_pos_sales_customer_id;
     ALTER TABLE public.pos_sales DROP CONSTRAINT IF EXISTS pos_sales_customer_id_fkey;
     ALTER TABLE public.pos_sales DROP COLUMN IF EXISTS customer_id;
+    -- and the pin goes back with the column: dropping customer_id changes the same
+    -- hash that adding it did, so leaving the 953 pin behind would drift 471's check
+    -- in the other direction.
+    IF to_regclass('public.cashier_policy_pins') IS NOT NULL
+       AND to_regprocedure('public._cashier_policy_set_md5(text)') IS NOT NULL THEN
+      INSERT INTO public.cashier_policy_pins(table_name, pin)
+      SELECT 'pos_sales', public._cashier_policy_set_md5('pos_sales')
+      ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+    END IF;
   END IF;
 END
 $col$;

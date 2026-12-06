@@ -70,17 +70,31 @@ jobs:
           # database job at all - the detector said "nothing to check" about its own input.
           # Anything a database job invokes is in the area, including a harness script added
           # to those steps tomorrow.
-          db_config=$(python3 - <<'PY_DB_AREA'
-          import pathlib, re
+          # Read from the BASE branch, not from this PR's copy. The area decides
+          # whether the database jobs run at all, so a PR that edits these
+          # workflows could otherwise shrink the area it is judged by - the same
+          # defect as a gate that runs beside the thing it gates, one level up.
+          # The base copy is the rule; the PR is the thing being measured.
+          db_config=$(BASE_REF="$BASE_REF" python3 - <<'PY_DB_AREA'
+          import os, pathlib, re, subprocess
+          base = os.environ.get('BASE_REF', '')
+          def read(rel):
+              if base:
+                  got = subprocess.run(['git', 'show', f'origin/{base}:{rel}'],
+                                       capture_output=True, text=True)
+                  if got.returncode == 0:
+                      return got.stdout, f'origin/{base}'
+              path = pathlib.Path(rel)
+              return (path.read_text(), 'this working tree') if path.is_file() else ('', 'nothing')
+          ci, ci_from = read('.github/workflows/ci.yml')
+          harness, harness_from = read('.github/workflows/harness-suites.yml')
           paths = set()
-          ci = pathlib.Path('.github/workflows/ci.yml').read_text()
           job = re.search(r'^  pgtap-rls:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)', ci, re.S | re.M)
           if job:
               paths |= set(re.findall(r'tool/[\w./-]+\.(?:sh|py)', job.group(1)))
-          harness = pathlib.Path('.github/workflows/harness-suites.yml')
-          if harness.is_file():
-              paths |= set(re.findall(r'tool/[\w./-]+\.(?:sh|py)', harness.read_text()))
+          paths |= set(re.findall(r'tool/[\w./-]+\.(?:sh|py)', harness))
           print(' '.join(sorted(paths)))
+          print(f'derived from {ci_from} and {harness_from}', file=__import__('sys').stderr)
           PY_DB_AREA
           )
           echo "database area also covers: $db_config"

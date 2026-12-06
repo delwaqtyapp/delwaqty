@@ -18,8 +18,13 @@ name: Harness suites
 on:
   push:
     branches: [master]
+    # tool/** is here because the job below runs tool/ scripts: a PR that changes
+    # only how every database job starts its stack used to run no database job at
+    # all. Listed as the directory, not as the scripts, because a list of scripts
+    # beside the steps that call them drifts the moment someone adds one.
     paths:
       - 'supabase/**'
+      - 'tool/**'
       - '.github/workflows/harness-suites.yml'
   pull_request:
     # Any base branch, not just master. A pull request into a stacked branch
@@ -30,6 +35,7 @@ on:
     # minutes become a bill and this decision has to be revisited.
     paths:
       - 'supabase/**'
+      - 'tool/**'
       - '.github/workflows/harness-suites.yml'
   workflow_dispatch:
 

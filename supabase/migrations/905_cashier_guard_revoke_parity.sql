@@ -32,8 +32,8 @@
 -- per-merchant unique index, and 692/693 give pos_create_sale its current body.
 --
 -- Idempotent: REVOKE and GRANT are. Re-runnable on any database.
-BEGIN;
-
+-- No top-level transaction control: the migration runner owns the transaction
+-- (tool/migration_txn_lint.sh enforces this).
 DO $m$
 DECLARE
   v_fn text;
@@ -76,7 +76,5 @@ BEGIN
   END IF;
   RAISE NOTICE '905: eight guard functions now carry prod''s ACL (postgres, service_role)';
 END $m$;
-
-COMMIT;
 
 NOTIFY pgrst, 'reload schema';

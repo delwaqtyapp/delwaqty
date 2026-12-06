@@ -9350,6 +9350,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get adminReturnHanded => 'Cash handover recorded';
 
+  @override
   String get referralTitle => 'Invite friends';
 
   @override
@@ -9364,7 +9365,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get referralFreeDeliveryActive => 'Free delivery this week';
 
-  @override
   @override
   String get adminRefundRequests => 'Refund requests';
 
@@ -9426,7 +9426,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get payoutErrorForbidden => 'You don\'t have permission to do this.';
 
   @override
-  String get payoutRegionNeeded => 'Set your location first, then request your payout.';
+  String get payoutRegionNeeded =>
+      'Set your location first, then request your payout.';
 
   @override
   String get payoutSetLocation => 'Set location';

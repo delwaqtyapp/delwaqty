@@ -9263,7 +9263,6 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get adminReturnHanded => 'تم تسجيل تسليم المبلغ';
 
-
   @override
   String get referralTitle => 'ادعُ أصدقاءك';
 
@@ -9278,6 +9277,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get referralFreeDeliveryActive => 'توصيل مجاني هذا الأسبوع';
+
   @override
   String get adminRefundRequests => 'طلبات الاسترداد';
 

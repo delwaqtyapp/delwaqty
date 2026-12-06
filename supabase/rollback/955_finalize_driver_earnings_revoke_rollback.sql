@@ -1,5 +1,5 @@
--- Rollback for 919: restore the baseline GRANTs on finalize_driver_earnings and
--- clear the three comments 919 sets.
+-- Rollback for 955: restore the baseline GRANTs on finalize_driver_earnings and
+-- clear the three comments 955 sets.
 --
 -- The baseline ACL is {postgres, authenticated, service_role} (000_baseline:24212-24214
 -- grant authenticated and service_role; 25109 revokes PUBLIC). Restoring it puts
@@ -21,10 +21,10 @@ DO $post$
 BEGIN
   IF NOT has_function_privilege('authenticated',
         'public.finalize_driver_earnings(timestamp with time zone)', 'execute') THEN
-    RAISE EXCEPTION '919 rollback postcheck: authenticated did not get EXECUTE back';
+    RAISE EXCEPTION '955 rollback postcheck: authenticated did not get EXECUTE back';
   END IF;
   IF obj_description('public.finalize_driver_earnings(timestamp with time zone)'::regprocedure) IS NOT NULL THEN
-    RAISE EXCEPTION '919 rollback postcheck: the function comment survived';
+    RAISE EXCEPTION '955 rollback postcheck: the function comment survived';
   END IF;
 END
 $post$;

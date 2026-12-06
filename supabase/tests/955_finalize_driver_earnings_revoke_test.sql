@@ -1,4 +1,4 @@
--- 919: finalize_driver_earnings is fenced off. Run after 919. Rolled back.
+-- 955: finalize_driver_earnings is fenced off. Run after 955. Rolled back.
 --
 -- Four things are asserted: no client role holds EXECUTE; a hand run as
 -- authenticated fails with a permission error and nothing else; the body is
@@ -15,7 +15,7 @@ BEGIN
   IF has_function_privilege('authenticated', v_oid, 'execute')
      OR has_function_privilege('anon', v_oid, 'execute')
      OR has_function_privilege('service_role', v_oid, 'execute') THEN
-    RAISE EXCEPTION '919: a client role still holds EXECUTE on finalize_driver_earnings';
+    RAISE EXCEPTION '955: a client role still holds EXECUTE on finalize_driver_earnings';
   END IF;
 
   -- 2. A hand run fails loudly, with a permission error and nothing else.
@@ -23,7 +23,7 @@ BEGIN
   BEGIN
     PERFORM public.finalize_driver_earnings(now());
     PERFORM set_config('role','none',true);
-    RAISE EXCEPTION '919: the function still ran as authenticated';
+    RAISE EXCEPTION '955: the function still ran as authenticated';
   EXCEPTION WHEN insufficient_privilege THEN
     PERFORM set_config('role','none',true);
   END;
@@ -32,26 +32,26 @@ BEGIN
   --    writes the regional remittance ledger.
   SELECT prosrc INTO v_body FROM pg_proc WHERE oid = v_oid;
   IF v_body IS NULL OR position('platform_settlements' in v_body) = 0 THEN
-    RAISE EXCEPTION '919: body missing, or it no longer writes platform_settlements';
+    RAISE EXCEPTION '955: body missing, or it no longer writes platform_settlements';
   END IF;
 
   -- 4. The two-ledger note is where the next person looks.
   IF obj_description(v_oid) IS NULL THEN
-    RAISE EXCEPTION '919: function comment missing';
+    RAISE EXCEPTION '955: function comment missing';
   END IF;
   IF col_description('public.platform_commissions'::regclass,
         (SELECT attnum FROM pg_attribute
           WHERE attrelid = 'public.platform_commissions'::regclass AND attname = 'net_amount')) IS NULL THEN
-    RAISE EXCEPTION '919: platform_commissions.net_amount comment missing';
+    RAISE EXCEPTION '955: platform_commissions.net_amount comment missing';
   END IF;
   IF col_description('public.driver_earnings'::regclass,
         (SELECT attnum FROM pg_attribute
           WHERE attrelid = 'public.driver_earnings'::regclass AND attname = 'amount')) IS NULL THEN
-    RAISE EXCEPTION '919: driver_earnings.amount comment missing';
+    RAISE EXCEPTION '955: driver_earnings.amount comment missing';
   END IF;
 
-  RAISE NOTICE '919_finalize_driver_earnings_revoke_test: all assertions passed';
+  RAISE NOTICE '955_finalize_driver_earnings_revoke_test: all assertions passed';
 END $$;
 
-SELECT 'PASS: 919_finalize_driver_earnings_revoke_test.sql' AS result;
+SELECT 'PASS: 955_finalize_driver_earnings_revoke_test.sql' AS result;
 ROLLBACK;

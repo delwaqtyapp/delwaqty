@@ -1,0 +1,96 @@
+name: Rollback pre-state
+
+# Does every rollback in the chain put the database back exactly as it was?
+#
+# The job answers one question per migration: after applying it and rolling it
+# back, is every function the rollback touches byte-identical to the body that was
+# there before the migration ran? It compares against a snapshot taken by this
+# run, so there is no table of expected md5s to keep in step with the migrations -
+# and before the rollback runs it checks that every md5 the rollback file pins is
+# a body this database actually has, which is the check that catches a rollback
+# written against a different generation before it can report success.
+#
+# Why it is not in the pgTAP job: the harness needs a database at N-1, then
+# applies N itself, then rolls it back. The pgTAP job starts at the head and only
+# ever moves forward.
+#
+# 908 is deliberately absent: it is not on master yet (#812). Add it to the matrix
+# in the PR that merges it, because the first thing a newly merged migration needs
+# is a rollback proven against the state it replaced.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/rollback/**'
+      - 'supabase/harness/rollback_prestate_harness.sh'
+      - '.github/workflows/rollback-pre-state.yml'
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/rollback/**'
+      - 'supabase/harness/rollback_prestate_harness.sh'
+      - '.github/workflows/rollback-pre-state.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rollback-pre-state:
+    name: Rollback restores pre-state (${{ matrix.migration }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        migration: ['909']
+    env:
+      DB_URL: postgresql://postgres:postgres@localhost:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+
+      - name: Migration filenames the CLI will apply
+        run: python3 tool/check_migration_filenames.py
+
+      - name: Hold back the migration under test and everything after it
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/held-back
+          for f in supabase/migrations/*.sql; do
+            base="$(basename "$f")"
+            version="${base%%_*}"
+            number="${version%%[a-z]*}"
+            case "$number" in ''|*[!0-9]*) continue ;; esac
+            if [ "$number" -ge "${{ matrix.migration }}" ]; then
+              mv "$f" /tmp/held-back/
+            fi
+          done
+          echo "held back $(ls /tmp/held-back | wc -l) file(s): the migration under test and later ones"
+          # the CLI skips a non-conforming filename and exits 0, and the harness
+          # reads its two files by path below, so the tree has to be clean here
+          tool/start_local_db.sh
+
+      - name: The rollback restores the pre-state
+        run: |
+          set -euo pipefail
+          bash supabase/harness/rollback_prestate_harness.sh \
+            "$DB_URL" "${{ matrix.migration }}" \
+            /tmp/held-back/"$(ls /tmp/held-back | grep -E '^${{ matrix.migration }}_' | head -1)" \
+            "$(ls /tmp/held-back | grep -E '^${{ matrix.migration }}_.*_rollback\.sql$' | head -1 | sed 's|^|/tmp/held-back/|')"
+
+      - name: A rollback that restores the wrong body must fail this job
+        # The self-test proves the harness can go red: it restores a foreign body
+        # (with pins matching that wrong body) and a wrong body with no pins, and
+        # requires both to fail. Without this step a green harness proves only
+        # that it ran.
+        run: bash supabase/harness/rollback_prestate_selftest.sh "$DB_URL"

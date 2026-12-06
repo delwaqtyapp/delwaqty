@@ -9,26 +9,23 @@ by hand, with nothing checking the result:
     appended its pgTAP line to the same array each time; the file ended up
     listing that test four times. Harmless in effect - it would have run four
     times - but nothing in CI would have said a word.
-  * the rollback gate in tool/check_rollback_coverage.py. That file used to hold
-    an opt-in ENFORCED list, and this guard checked it for duplicates and for a
-    line dropped against the base branch. It now gates every migration by
-    default and keeps an EXEMPT dict whose entries carry their reasons, so the
-    guard checks that shape instead: gated_stems() exists, every exemption
-    carries a reason, and the list fits under EXEMPT_CEILING. A file that still
-    has an ENFORCED list is read the old way, which is how the base branch is
-    compared.
+  * ENFORCED in tool/check_rollback_coverage.py, the list of migrations whose
+    rollback must be complete. A duplicate costs nothing there; the same
+    hand-edit that duplicates a line can drop one instead, and a dropped line
+    stops enforcing that rollback without any job going red.
 
-It also closes the other direction of the rollback gate: a migration that was
-gated on the base branch and is not gated any more. That is the 749 failure in
-its cheapest form - the rollback is there, it parses, it is no longer checked,
-and it leaves a cron job pointing at a dropped function. The comparison is
-between the two effective gated sets, not between an old list and a new policy:
-the base ref is checked out into a detached worktree and its own
-tool/check_rollback_coverage.py is asked which migrations it gates. Reading an
-ENFORCED list off the base only answers that while the base is on the opt-in
-policy; once the base gates by default and carries EXEMPT entries, a new
-exemption on this branch removes a migration from the gate and an empty
-comparison set says nothing about it.
+It also closes the other direction of the rollback list, which a duplicate check
+cannot: a migration that was enforced on the base branch and is not enforced
+any more. That is the 749 failure in its cheapest form - the rollback is there,
+it parses, it is no longer checked, and it leaves a cron job pointing at a
+dropped function. The guard compares ENFORCED against the base branch and fails
+on a dropped line.
+
+It does not fail a PR that adds a rollback without adding it to ENFORCED. Most
+rollbacks in the tree predate the rule (167 of 169 today) and 65 of the 100 open
+PRs add one, so gating that would turn the queue red for doing normal work. The
+count of unenforced rollbacks is printed instead, so it can be watched and
+ratcheted on its own decision rather than as a side effect of this guard.
 
 The guard reports:
   * a name assigned as an array more than once in one workflow file, and
@@ -42,9 +39,7 @@ the file has.
 
 import argparse
 import ast
-import importlib.util
 import shlex
-import shutil
 import subprocess
 import re
 import sys
@@ -298,125 +293,14 @@ def effective_enforced(tree):
     return items, problems
 
 
-def check_exempt_entry(stem, value, out=sys.stdout, path="?"):
-    """One EXEMPT entry: a reason, and the exact gaps it excuses.
-
-    An entry that excused a whole migration would let a second, unrelated gap in
-    the same file pass under the first one's reason, so the gaps are part of the
-    shape this guard checks.
-    """
-    if not isinstance(value, ast.Dict):
-        print("%s: the EXEMPT entry %r is not a dict with a reason and its gaps"
-              % (path, stem), file=out)
-        return 1
-    fields = {getattr(k, "value", None): v for k, v in zip(value.keys, value.values)}
-    problems = 0
-    reason = fields.get("reason")
-    if not (isinstance(reason, ast.Constant) and isinstance(reason.value, str)
-            and reason.value.strip()):
-        print("%s: the EXEMPT entry %r carries no reason" % (path, stem), file=out)
-        problems += 1
-    gaps = fields.get("gaps")
-    if not (isinstance(gaps, ast.List) and gaps.elts):
-        print("%s: the EXEMPT entry %r names no gaps, so it excuses the whole "
-              "migration" % (path, stem), file=out)
-        problems += 1
-    else:
-        for element in gaps.elts:
-            if not (isinstance(element, ast.Constant) and isinstance(element.value, str)
-                    and element.value.strip()):
-                print("%s: the EXEMPT entry %r has a gap that is not a "
-                      "non-empty string" % (path, stem), file=out)
-                problems += 1
-    return problems
-
-
-def check_gate_shape(path, tree, out=sys.stdout):
-    """The inverted gate: gated_stems(), EXEMPT with reasons, EXEMPT_CEILING.
-
-    A gate whose exemptions are silent is the same defect as an opt-in list: it
-    reads as coverage. Every exemption has to say why it is there, and the list
-    has to fit under a ceiling that only goes down.
-    """
-    problems = 0
-    functions = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
-    if "gated_stems" not in functions:
-        print("%s: no ENFORCED list and no gated_stems(); the gate cannot be read"
-              % path, file=out)
-        return 1
-    ceiling = None
-    exempt_count = 0
-    for node in tree.body:
-        if not (isinstance(node, ast.Assign) and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name)):
-            continue
-        name = node.targets[0].id
-        if name == "EXEMPT_CEILING":
-            try:
-                ceiling = ast.literal_eval(node.value)
-            except ValueError:
-                ceiling = None
-        elif name == "EXEMPT" and isinstance(node.value, ast.Dict):
-            exempt_count = len(node.value.keys)
-            for key, value in zip(node.value.keys, node.value.values):
-                problems += check_exempt_entry(
-                    getattr(key, "value", "?"), value, out=out, path=path)
-    if not isinstance(ceiling, int):
-        print("%s: EXEMPT_CEILING is not a literal int, so the exemption list "
-              "cannot be held to it" % path, file=out)
-        problems += 1
-    elif exempt_count > ceiling:
-        print("%s: EXEMPT has %d entries but EXEMPT_CEILING is %d; delete a fixed "
-              "entry and lower the ceiling in the same commit"
-              % (path, exempt_count, ceiling), file=out)
-        problems += 1
-    return problems
-
-
-def gate_stems(path, out=sys.stdout):
-    """The migrations the rollback gate covers on this branch, or None."""
-    if not Path(path).exists():
-        print("%s: the rollback gate file is missing" % path, file=out)
-        return None
-    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
-    if enforced_assignments(tree):
-        return enforced_stems(path, out=out)
-    try:
-        spec = importlib.util.spec_from_file_location("_rollback_coverage", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        gated = module.gated_stems()
-    except Exception as exc:  # a gate that cannot be read is not a pass
-        print("%s: gated_stems() could not be read (%s)" % (path, exc), file=out)
-        return None
-    return set(gated)
-
-
-def base_has_enforced(base_ref, path):
-    """True/False for an ENFORCED list on base_ref, None when unreadable."""
-    try:
-        source = subprocess.run(
-            ["git", "show", "%s:%s" % (base_ref, path)],
-            capture_output=True, text=True, check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    try:
-        return bool(enforced_assignments(ast.parse(source)))
-    except SyntaxError:
-        return None
-
-
 def check_enforced(path, out=sys.stdout):
     """One ENFORCED, with no duplicate entries (a plain list of strings)."""
     source = Path(path).read_text(encoding="utf-8")
     tree = ast.parse(source)
     nodes = enforced_assignments(tree)
     if not nodes:
-        # The inverted shape: no opt-in list, every migration gated, exemptions
-        # carrying their reasons. Check that shape rather than failing for the
-        # list that was deliberately removed.
-        return check_gate_shape(path, tree, out=out)
+        print("%s: no ENFORCED list found" % path, file=out)
+        return 1
     problems = 0
     if len(nodes) > 1:
         # Python runs the last assignment, so the rollback check would read a
@@ -473,116 +357,8 @@ def rollback_reverse_issues(on_disk, enforced, base_enforced):
     return problems, stats
 
 
-def base_gate_stems(base_ref, path, out=sys.stdout):
-    """The base branch's effective gated set, asked of the base's own checker.
-
-    A detached worktree of base_ref, and its tool/check_rollback_coverage.py run
-    against its own tree. Returns None when that cannot be done; the caller fails
-    on None, because a comparison that could not run must not report that it
-    passed. An old base whose checker has no gated_stems() returns None too, and
-    the ENFORCED comparison answers it instead.
-    """
-    tmp = tempfile.mkdtemp(prefix="base-gate-")
-    try:
-        added = subprocess.run(
-            ["git", "worktree", "add", "--detach", tmp, base_ref],
-            capture_output=True, text=True,
-        )
-        if added.returncode != 0:
-            print("%s: could not check out %s to read its gate (%s)"
-                  % (path, base_ref, (added.stderr or "").strip()), file=out)
-            return None
-        module_path = Path(tmp) / path
-        if not module_path.exists():
-            return None
-        spec = importlib.util.spec_from_file_location("_base_rollback_coverage", module_path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        if not hasattr(module, "gated_stems"):
-            return None
-        module.MIG = Path(tmp) / "supabase" / "migrations"
-        module.RB = Path(tmp) / "supabase" / "rollback"
-        return set(module.gated_stems())
-    except Exception as exc:  # a gate that cannot be read is not a pass
-        print("%s: %s's gate could not be read (%s)" % (path, base_ref, exc), file=out)
-        return None
-    finally:
-        subprocess.run(["git", "worktree", "remove", "--force", tmp],
-                       capture_output=True)
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def scope_from_module(module):
-    """An exemption scope from a checker module, with or without the helper.
-
-    A base written before exemption_scope() existed still has EXEMPT, and its scope
-    is what that table says. Reading it here rather than giving up is what lets the
-    widening check run across the commit that introduced the helper.
-    """
-    if hasattr(module, "exemption_scope"):
-        return module.exemption_scope()
-    exempt = getattr(module, "EXEMPT", None)
-    if not isinstance(exempt, dict):
-        return None
-    key = getattr(module, "scope_key", lambda text: re.sub(r"\s*\([^()]*\)", "", text))
-    scope = {}
-    for stem, entry in exempt.items():
-        keys = {key(text) for text in entry.get("gaps", ())}
-        for kind, digests in (entry.get("unreadable_execute") or {}).items():
-            for digest in digests:
-                keys.add("%s:%s" % (kind, digest))
-        scope[stem] = keys
-    return scope
-
-
-def base_exemption_scope(base_ref, path, out=sys.stdout):
-    """The base branch's exemption scope, read from the base's own checker.
-
-    None when it cannot be read: a comparison that did not run must not report
-    that it passed.
-    """
-    tmp = tempfile.mkdtemp(prefix="base-scope-")
-    try:
-        added = subprocess.run(
-            ["git", "worktree", "add", "--detach", tmp, base_ref],
-            capture_output=True, text=True,
-        )
-        if added.returncode != 0:
-            print("%s: could not check out %s to read its exemptions (%s)"
-                  % (path, base_ref, (added.stderr or "").strip()), file=out)
-            return None
-        module_path = Path(tmp) / path
-        if not module_path.exists():
-            return None
-        spec = importlib.util.spec_from_file_location("_base_scope", module_path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return scope_from_module(module)
-    except Exception as exc:  # a scope that cannot be read is not a pass
-        print("%s: %s's exemption scope could not be read (%s)"
-              % (path, base_ref, exc), file=out)
-        return None
-    finally:
-        subprocess.run(["git", "worktree", "remove", "--force", tmp],
-                       capture_output=True)
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def head_exemption_scope(path, out=sys.stdout):
-    """This branch's exemption scope, or None when the checker cannot be read."""
-    try:
-        spec = importlib.util.spec_from_file_location("_head_scope", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return scope_from_module(module)
-    except Exception as exc:
-        print("%s: this branch's exemption scope could not be read (%s)"
-              % (path, exc), file=out)
-        return None
-
-
 def check_rollback_reverse(rollback_dir, enforced_path, base_ref, out=sys.stdout):
-    enforced = gate_stems(enforced_path, out=out)
+    enforced = enforced_stems(enforced_path, out=out)
     if enforced is None:
         return 1
     on_disk = {
@@ -591,72 +367,23 @@ def check_rollback_reverse(rollback_dir, enforced_path, base_ref, out=sys.stdout
     }
     base_enforced = enforced_stems_from_git(base_ref, enforced_path, out=out)
     problems = []
-    if base_enforced is not None:
-        # The base still carries the opt-in list, so its own gate is that list.
-        reverse_problems, stats = rollback_reverse_issues(on_disk, enforced, base_enforced)
-        problems.extend(reverse_problems)
-    else:
-        if base_has_enforced(base_ref, enforced_path) is False:
-            # The base gates under the default policy, so its gate has to be read
-            # from its own checker rather than from a list that no longer exists.
-            base_gated = base_gate_stems(base_ref, enforced_path, out=out)
-            if base_gated is None:
-                problems.append(
-                    "could not read the gate %s runs on %s, so the dropped-line "
-                    "check could not run - fetch the base branch "
-                    "(actions/checkout with fetch-depth: 0) or pass the PR's own "
-                    "--base-ref" % (enforced_path, base_ref)
-                )
-                base_gated = set()
-        else:
-            problems.append(
-                "could not read %s from %s, so the dropped-line check could not "
-                "run - fetch the base branch (actions/checkout with "
-                "fetch-depth: 0) or pass the PR's own --base-ref"
-                % (enforced_path, base_ref)
-            )
-            base_gated = set()
-        for stem in sorted(base_gated - enforced):
-            problems.append(
-                "%s was gated on %s and is not gated here - an exemption added on "
-                "this branch removed a rollback from the gate" % (stem, base_ref)
-            )
-        # A gated migration with no rollback file is the gap the coverage checker
-        # reports for a migration at or above PRE_RULE. The opt-in branch has always
-        # said so; the default branch did not, so a stem that stayed gated while its
-        # rollback file went away passed this check and failed only the other one.
-        for stem in sorted(enforced - on_disk):
-            problems.append(
-                "%s is gated but there is no rollback file for it" % stem)
-        # Membership is not scope: an entry that keeps its migration gated can still
-        # grow the gaps it excuses, and on the base that entry is already outside the
-        # compared set because its own gaps put it there.
-        base_scope = base_exemption_scope(base_ref, enforced_path, out=out)
-        head_scope = head_exemption_scope(enforced_path, out=out)
-        if base_scope is None or head_scope is None:
-            problems.append(
-                "could not read the exemption scope on %s or on this branch, so the "
-                "exemption-widening check could not run - fetch the base branch or "
-                "pass the PR's own --base-ref" % base_ref)
-        else:
-            for stem in sorted(set(base_scope) & set(head_scope)):
-                for key in sorted(head_scope[stem] - base_scope[stem]):
-                    problems.append(
-                        "%s's exemption on this branch excuses %r, which it does not "
-                        "excuse on %s - an exemption that widens while the base still "
-                        "agrees is a gate that no longer means anything"
-                        % (stem, key, base_ref))
-        stats = {
-            "on_disk": len(on_disk),
-            "enforced": len(on_disk & enforced),
-            "unenforced": len(on_disk - enforced),
-            "base_enforced": len(base_gated),
-        }
+    if base_enforced is None:
+        # Skipping the dropped-line check and printing ok is the shape this
+        # guard exists to end: a check that could not run must not report that
+        # it passed.
+        problems.append(
+            "could not read %s from %s, so the dropped-line check could not run "
+            "- fetch the base branch (actions/checkout with fetch-depth: 0) or "
+            "pass the PR's own --base-ref" % (enforced_path, base_ref)
+        )
+        base_enforced = set()
+    reverse_problems, stats = rollback_reverse_issues(on_disk, enforced, base_enforced)
+    problems.extend(reverse_problems)
     for problem in problems:
         print("rollback list: %s" % problem, file=out)
     print(
-        "rollback gate: %d rollback(s) on disk, %d gated, %d gated by nothing "
-        "(base %s gated %d)"
+        "rollback list: %d rollback(s) on disk, %d enforced, %d enforced by nothing "
+        "(base %s enforced %d)"
         % (stats["on_disk"], stats["enforced"], stats["unenforced"], base_ref,
            stats["base_enforced"]),
         file=out,
@@ -795,24 +522,6 @@ def self_test():
          'ENFORCED = [\n    "a",\n]\nENFORCED += [\n    "b",\n    "b",\n]\n', 1),
         ("ENFORCED changed by a method call cannot be read",
          'ENFORCED = ["a"]\nENFORCED.append("b")\n', 1),
-        # The inverted gate: no opt-in list, exemptions that carry a reason, and
-        # a ceiling the list has to fit under.
-        ("inverted gate with a reasoned, gap-scoped exemption",
-         'EXEMPT = {"a": {"reason": "kept on purpose", "gaps": ["table t is '
-         'created and never dropped"]}}\nEXEMPT_CEILING = 3\n'
-         'def gated_stems():\n    return {"b"}\n', 0),
-        ("an exemption with no reason is a problem",
-         'EXEMPT = {"a": {"reason": "", "gaps": ["table t is created and never '
-         'dropped"]}}\nEXEMPT_CEILING = 3\n'
-         'def gated_stems():\n    return set()\n', 1),
-        ("an exemption that names no gaps excuses the whole migration",
-         'EXEMPT = {"a": {"reason": "kept on purpose", "gaps": []}}\n'
-         'EXEMPT_CEILING = 3\n'
-         'def gated_stems():\n    return set()\n', 1),
-        ("an exemption list over the ceiling is a problem",
-         'EXEMPT = {"a": {"reason": "kept on purpose", "gaps": ["x"]}}\n'
-         'EXEMPT_CEILING = 0\n'
-         'def gated_stems():\n    return set()\n', 1),
     ]
     for label, source, expected in enforced_cases:
         with tempfile.TemporaryDirectory() as tmp:

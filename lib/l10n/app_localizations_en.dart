@@ -9439,6 +9439,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get posCustomerErrorGeneric =>
       'Could not load the customers. Try again.';
   @override
+  String get posCustomerErrorSave => 'Could not save the customer. Try again.';
+  @override
   String get posCustomerErrorNoShop => 'No shop is linked to your account.';
   @override
   String get posCustomerErrorForbidden =>

@@ -9350,6 +9350,8 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get posCustomerErrorGeneric => 'تعذر تحميل البيانات. حاول مرة أخرى.';
   @override
+  String get posCustomerErrorSave => 'تعذر حفظ العميل. حاول مرة أخرى.';
+  @override
   String get posCustomerErrorNoShop => 'لا يوجد متجر مرتبط بحسابك.';
   @override
   String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';

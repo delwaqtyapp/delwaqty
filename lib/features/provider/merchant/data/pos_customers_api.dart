@@ -115,25 +115,33 @@ class PosCustomersApi {
         .toList();
   }
 
-  /// Creates a customer. `pos_customers` carries an owner FOR ALL policy, so
-  /// this is a plain insert and the row is scoped by RLS, not by the client.
+  /// Creates a customer through `pos_create_customer` (929), which is the
+  /// owner-or-admin write. It is deliberately not a bare insert on
+  /// `pos_customers`: the table's RLS policy would allow one, but then the gate
+  /// the row passed would be a policy nobody named, and a rollback of 929 would
+  /// leave the insert working while the list RPC was gone.
   Future<PosCustomer> create({
     required String merchantId,
     required String name,
     String? phone,
     String? notes,
   }) async {
-    final row = await _client
-        .from('pos_customers')
-        .insert({
-          'merchant_id': merchantId,
-          'name': name,
-          if (phone != null && phone.isNotEmpty) 'phone': phone,
-          if (notes != null && notes.isNotEmpty) 'notes': notes,
-        })
-        .select('id, name, phone, notes, is_active')
-        .single();
-    return PosCustomer.fromRow({...row, 'balance': 0});
+    final res = await _client.rpc(
+      'pos_create_customer',
+      params: {
+        'p_merchant_id': merchantId,
+        'p_name': name,
+        'p_phone': (phone != null && phone.isNotEmpty) ? phone : null,
+        'p_notes': (notes != null && notes.isNotEmpty) ? notes : null,
+      },
+    );
+    final map = Map<String, dynamic>.from(res as Map);
+    if (map['ok'] != true) {
+      throw PosCustomerException((map['error'] as String?) ?? 'UNKNOWN');
+    }
+    return PosCustomer.fromRow(
+      Map<String, dynamic>.from(map['customer'] as Map),
+    );
   }
 
   /// The customer's ledger, newest first. Read straight from the table: the

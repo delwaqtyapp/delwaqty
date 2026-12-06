@@ -1,5 +1,9 @@
 -- Rollback for 929: the balance arithmetic goes back inside cashier_sync_pull, the
--- customer list RPC and the view are dropped.
+-- customer list RPC, the customer create RPC and the view are dropped.
+--
+-- Both write and read halves of the customer screens go together on purpose: the
+-- table's own RLS insert would otherwise survive the rollback, and a client could
+-- create a customer, be told it worked, and then fail to reload the list.
 --
 -- A rollback pins the body the migration installs: the guard holds the 929 pull body
 -- (md5 f83cc95c1b94c79a33b53d52f36348d3, length 8907) and restores the 903 body
@@ -23,10 +27,14 @@ BEGIN
     '929 rollback: pos_customer_balances is missing';
   ASSERT to_regprocedure('public.pos_customers_list(uuid)') IS NOT NULL,
     '929 rollback: pos_customers_list is missing';
+  ASSERT to_regprocedure('public.pos_create_customer(uuid,text,text,text)') IS NOT NULL,
+    '929 rollback: pos_create_customer is missing';
   ASSERT to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,uuid)') IS NULL,
     '929 rollback: pos_record_debt_payment (953) is installed and reads this view; roll 953 back first';
 END
 $guard$;
+
+DROP FUNCTION IF EXISTS public.pos_create_customer(uuid, text, text, text);
 
 DROP FUNCTION IF EXISTS public.pos_customers_list(uuid);
 

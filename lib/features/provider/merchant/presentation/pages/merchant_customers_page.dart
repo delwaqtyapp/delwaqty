@@ -3,6 +3,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/provider/merchant/data/pos_customers_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/pos_customer_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
@@ -31,12 +32,23 @@ class _MerchantCustomersPageState extends ConsumerState<MerchantCustomersPage> {
   Object? _error;
   String _query = '';
 
+  // Owned by the state, not by the field: `_loading` takes the TextField out of
+  // the tree and puts a fresh one back, and without this the text the shop typed
+  // would vanish while `_query` kept filtering by it.
+  final _search = TextEditingController();
+
   PosCustomersApi get _api => ref.read(posCustomersApiProvider);
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -95,7 +107,7 @@ class _MerchantCustomersPageState extends ConsumerState<MerchantCustomersPage> {
     } catch (e) {
       if (mounted) {
         context.showAppSnackBar(
-          posCustomerErrorText(AppLocalizations.of(context), e),
+          posCustomerErrorText(AppLocalizations.of(context), e, saving: true),
           isError: true,
         );
       }
@@ -150,6 +162,7 @@ class _MerchantCustomersPageState extends ConsumerState<MerchantCustomersPage> {
           _TotalCard(total: _totalOwed, count: _customers.length),
           const SizedBox(height: AppSpacing.d12),
           TextField(
+            controller: _search,
             onChanged: (v) => setState(() => _query = v),
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search_rounded),

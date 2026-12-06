@@ -8,20 +8,30 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// `pos_customers_list` (929), and it is the one refusal worth naming: a staff
 /// account that reaches this screen should be told it is the owner's screen,
 /// not shown an empty list that looks like a shop with no customers.
-String posCustomerErrorText(AppLocalizations l10n, Object error) {
+/// [saving] picks the wording: a customer that failed to save must not be
+/// reported as a list that failed to load, because the shop's next move is
+/// different (fix the entry, not retry the screen).
+String posCustomerErrorText(
+  AppLocalizations l10n,
+  Object error, {
+  bool saving = false,
+}) {
+  final generic = saving
+      ? l10n.posCustomerErrorSave
+      : l10n.posCustomerErrorGeneric;
   if (error is PosCustomerException) {
     return switch (error.code) {
       'NO_MERCHANT' => l10n.posCustomerErrorNoShop,
-      _ => l10n.posCustomerErrorGeneric,
+      _ => generic,
     };
   }
   if (error is PostgrestException) {
     if (error.message.contains('Not authorized')) {
       return l10n.posCustomerErrorForbidden;
     }
-    return l10n.posCustomerErrorGeneric;
+    return generic;
   }
-  return l10n.posCustomerErrorGeneric;
+  return generic;
 }
 
 /// The ledger kind, in the shop's words.

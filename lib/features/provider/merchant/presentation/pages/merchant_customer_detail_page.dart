@@ -34,6 +34,10 @@ class MerchantCustomerDetailPage extends ConsumerStatefulWidget {
 class _MerchantCustomerDetailPageState
     extends ConsumerState<MerchantCustomerDetailPage> {
   List<PosDebtEntry> _entries = const [];
+  // What the list screen handed over is first paint only. The balance shown is
+  // re-read from pos_customers_list on every load, so a payment taken on another
+  // device moves it here too.
+  PosCustomer? _customer;
   bool _loading = true;
   Object? _error;
 
@@ -42,6 +46,7 @@ class _MerchantCustomerDetailPageState
   @override
   void initState() {
     super.initState();
+    _customer = widget.initial;
     _load();
   }
 
@@ -57,7 +62,23 @@ class _MerchantCustomerDetailPageState
         merchantId: merchantId,
         customerId: widget.customerId,
       );
-      if (mounted) setState(() => _entries = rows);
+      // The server's balance, not a figure derived from the ledger below it: the
+      // list is capped at the newest 200 rows, and a balance summed from a capped
+      // list would quietly disagree with the shop's own total.
+      final customers = await _api.list(merchantId);
+      PosCustomer? fresh;
+      for (final c in customers) {
+        if (c.id == widget.customerId) {
+          fresh = c;
+          break;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _entries = rows;
+          if (fresh != null) _customer = fresh;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
@@ -69,7 +90,9 @@ class _MerchantCustomerDetailPageState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(widget.initial?.name ?? l10n.customer)),
+      appBar: AppBar(
+        title: Text(_customer?.name ?? widget.initial?.name ?? l10n.customer),
+      ),
       // ErrorState is not a scrollable, so it sits outside the pull-to-refresh.
       body: _error != null
           ? ErrorState(
@@ -82,12 +105,12 @@ class _MerchantCustomerDetailPageState
   }
 
   Widget _body(AppLocalizations l10n) {
-    final initial = widget.initial;
+    final customer = _customer;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.d16),
       children: [
-        if (initial != null)
-          _BalanceCard(customer: initial)
+        if (customer != null)
+          _BalanceCard(customer: customer)
         else if (_loading)
           const Center(child: CircularProgressIndicator()),
         const SizedBox(height: AppSpacing.d16),

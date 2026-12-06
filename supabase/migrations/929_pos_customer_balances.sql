@@ -298,3 +298,62 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.cashier_sync_pull(uuid, timestamptz, timestamptz, bigint) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cashier_sync_pull(uuid, timestamptz, timestamptz, bigint) TO authenticated;
+
+-- ─── 4. creating a customer is an authorized write ───────────────────────────
+--
+-- pos_customers' owner policy (340) does gate a plain insert, but a bare PostgREST
+-- insert is a side effect the client reaches without passing anything that names the
+-- gate it passed, and nothing on the server can tell a later change to that policy
+-- from a bug. The shop's customers are the owner's data, so creation goes through the
+-- same owner-or-admin check as the list, in one place, with its refusal in words.
+--
+-- It also closes the rollback hole: the RLS insert on pos_customers survives a
+-- rollback of this file, so a deployed client could create a customer, be told it
+-- succeeded, and then fail to reload the list - a merchant watching a customer they
+-- just created disappear. With creation here, a rolled-back database refuses both
+-- halves, and the failure is loud at the moment of the write.
+CREATE OR REPLACE FUNCTION public.pos_create_customer(
+  p_merchant_id uuid,
+  p_name text,
+  p_phone text DEFAULT NULL,
+  p_notes text DEFAULT NULL
+) RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_id uuid;
+  v_name text := btrim(coalesce(p_name, ''));
+BEGIN
+  IF v_uid IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  IF v_name = '' THEN
+    RAISE EXCEPTION 'A customer needs a name';
+  END IF;
+  INSERT INTO public.pos_customers(merchant_id, name, phone, notes)
+    VALUES (p_merchant_id, v_name,
+            nullif(btrim(coalesce(p_phone, '')), ''),
+            nullif(btrim(coalesce(p_notes, '')), ''))
+    RETURNING id INTO v_id;
+  RETURN jsonb_build_object(
+    'ok', true,
+    'customer', (SELECT jsonb_build_object(
+        'id', b.id, 'name', b.name, 'phone', b.phone, 'notes', b.notes,
+        'is_active', b.is_active, 'balance', b.balance,
+        'last_activity_at', b.last_activity_at, 'updated_at', b.updated_at)
+       FROM public.pos_customer_balances b WHERE b.id = v_id));
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.pos_create_customer(uuid, text, text, text) FROM PUBLIC;
+DO $rev4$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.pos_create_customer(uuid, text, text, text) FROM anon';
+  END IF;
+END
+$rev4$;
+GRANT EXECUTE ON FUNCTION public.pos_create_customer(uuid, text, text, text) TO authenticated;

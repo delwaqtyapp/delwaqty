@@ -13,6 +13,11 @@
 --   G. the view is not readable by a client role. This is the whole reason it is a
 --      definer-rights view: if it is ever granted to authenticated, every shop's
 --      debts are readable by any signed-in user.
+--   H. pos_create_customer is the owner's write: it creates under the same gate as the
+--      list, answers with the row and a zero balance, and the new row shows up in the
+--      list at once;
+--   I. another owner cannot create a customer in this shop;
+--   J. a nameless customer is refused rather than written with an empty name.
 
 BEGIN;
 
@@ -35,7 +40,7 @@ BEGIN
     (oth, oth::text||'@x.invalid', 'merchant', 'active')
   ON CONFLICT (id) DO UPDATE SET role = excluded.role, account_status = excluded.account_status;
   INSERT INTO public.merchants(id, owner_user_id, name, type, status)
-    VALUES (mer, own, '929 test shop', 'shop', 'active');
+    VALUES (mer, own, '929 test shop', 'grocery', 'active');
   INSERT INTO public.pos_customers(id, merchant_id, name, phone, is_active) VALUES
     (c1, mer, '929 owes',   '01000000001', true),
     (c2, mer, '929 hidden', '01000000002', false);
@@ -103,7 +108,43 @@ BEGIN
     ASSERT NOT has_table_privilege('anon', 'public.pos_customer_balances', 'SELECT'),
       '929 G: anon must not have SELECT on pos_customer_balances';
   END IF;
+  -- H. the owner creates a customer through the RPC, not a bare insert
+  PERFORM set_config('request.jwt.claim.sub', own::text, true);
+  v_res := public.pos_create_customer(mer, '929 new', '01000000003', NULL);
+  ASSERT (v_res->>'ok')::boolean, '929 H: pos_create_customer must answer ok';
+  ASSERT (v_res->'customer'->>'balance')::numeric = 0,
+    '929 H: a new customer must answer with a zero balance';
+  ASSERT (v_res->'customer'->>'name') = '929 new',
+    '929 H: the RPC must answer with the row it wrote';
+  v_res := public.pos_customers_list(mer);
+  ASSERT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_res->'customers') e
+     WHERE e->>'name' = '929 new' AND (e->>'balance')::numeric = 0),
+    '929 H: the customer the RPC created must be in the list';
+
+  -- I. another owner cannot create in this shop
+  PERFORM set_config('request.jwt.claim.sub', oth::text, true);
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_create_customer(mer, '929 intruder', NULL, NULL);
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err = 'Not authorized',
+    '929 I: another owner must not create a customer here, got ' || coalesce(v_err, 'no error');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.pos_customers WHERE name = '929 intruder'),
+    '929 I: the refused create must not have written a row';
+
+  -- J. a nameless customer is refused
+  PERFORM set_config('request.jwt.claim.sub', own::text, true);
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_create_customer(mer, '   ', NULL, NULL);
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err = 'A customer needs a name',
+    '929 J: a blank name must be refused, got ' || coalesce(v_err, 'no error');
 END
 $$;
+
 
 ROLLBACK;

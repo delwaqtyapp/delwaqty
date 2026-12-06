@@ -5478,6 +5478,7 @@
   "posDebtPayment": "Payment",
   "posDebtReversal": "Reversal",
   "posCustomerErrorGeneric": "Could not load the customers. Try again.",
+  "posCustomerErrorSave": "Could not save the customer. Try again.",
   "posCustomerErrorNoShop": "No shop is linked to your account.",
   "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner."
 }

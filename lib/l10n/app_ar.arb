@@ -5219,6 +5219,7 @@
   "posDebtPayment": "دفعة",
   "posDebtReversal": "عكس قيد",
   "posCustomerErrorGeneric": "تعذر تحميل البيانات. حاول مرة أخرى.",
+  "posCustomerErrorSave": "تعذر حفظ العميل. حاول مرة أخرى.",
   "posCustomerErrorNoShop": "لا يوجد متجر مرتبط بحسابك.",
   "posCustomerErrorForbidden": "شاشة العملاء والديون للمالك فقط."
 }

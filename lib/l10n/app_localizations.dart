@@ -17702,6 +17702,7 @@ abstract class AppLocalizations {
   String get posDebtPayment;
   String get posDebtReversal;
   String get posCustomerErrorGeneric;
+  String get posCustomerErrorSave;
   String get posCustomerErrorNoShop;
   String get posCustomerErrorForbidden;
 

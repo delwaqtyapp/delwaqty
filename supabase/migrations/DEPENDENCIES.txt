@@ -55,3 +55,8 @@
 
 851 requires 849
 910 requires 471
+
+# 987 fixes a function 984 installs: cashier_sale_returnable passes the WITH ORDINALITY index
+# (bigint) into _pos_line_net(jsonb, numeric, int), so the call fails resolution and the return
+# dialog cannot open. 987 pins 984's body as its precondition, so it must run after it.
+987 requires 984

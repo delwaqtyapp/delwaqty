@@ -657,3 +657,33 @@ BEGIN
     RAISE EXCEPTION '914 postcheck: authenticated cannot reach the admin door';
   END IF;
 END $check914$;
+
+-- ── postcheck: the rungs cannot be armed out of order ──────────────────────
+-- 914 makes a remainder owed to the platform, and the only thing between that
+-- debt and a captain's account is the order the sweeps run in: a reminder
+-- first, then the ops complaint, then the five days. Neither sweep is scheduled
+-- today - 530 deliberately keeps the suspension path off the timer, and 879
+-- moved the reminder ladder into its own function without scheduling it - so
+-- this guard is about the day someone arms them.
+--
+-- If _settlement_escalation_sweep is scheduled while _obligation_reminder_sweep
+-- is not, the first run after any debt pushes a captain's aggregate past
+-- settlement_suspension_amount suspends him, with no reminder and no complaint
+-- ever sent, for any debt of any size, including one created that morning.
+-- Nobody would choose that on purpose, so it is refused here instead of
+-- discovered later. This block schedules nothing and changes no threshold.
+DO $check_sweep_order$
+DECLARE
+  v_escalation boolean := false;
+  v_reminder boolean := false;
+BEGIN
+  IF to_regclass('cron.job') IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_settlement_escalation_sweep%'),
+         EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_obligation_reminder_sweep%')
+    INTO v_escalation, v_reminder;
+  IF v_escalation AND NOT v_reminder THEN
+    RAISE EXCEPTION '914 postcheck: _settlement_escalation_sweep is scheduled and _obligation_reminder_sweep is not. A captain would be suspended with no reminder and no complaint first. Arm the reminder ladder in the same change.';
+  END IF;
+END $check_sweep_order$;

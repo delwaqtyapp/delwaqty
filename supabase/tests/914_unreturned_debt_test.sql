@@ -170,5 +170,16 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
                       WHERE order_id IN (o2, o3) AND kind = 'guarantee_payout'),
     '914: a refused settlement still credited the merchant';
+
+  -- ══ 9. the rungs cannot be armed out of order ═══════════════════════════
+  -- The suspension branch has no age condition: it fires at the next run of
+  -- _settlement_escalation_sweep once the captain's platform-owed total passes
+  -- settlement_suspension_amount. Scheduling that sweep without the reminder
+  -- ladder is what turns this debt into a suspension with nothing sent first.
+  IF to_regclass('cron.job') IS NOT NULL THEN
+    ASSERT NOT (EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_settlement_escalation_sweep%')
+                AND NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.command ILIKE '%_obligation_reminder_sweep%')),
+      '914: the escalation sweep is scheduled without the reminder ladder, so a captain can be suspended with no reminder and no complaint sent first';
+  END IF;
 END $$;
 ROLLBACK;

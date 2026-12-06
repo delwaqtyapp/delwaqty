@@ -1818,14 +1818,15 @@ EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
 -- The toggle's own answer, not "nothing moved": with insurance OFF this RPC
--- returns ok=true and insurance_disabled=true and never raises, so a gate
--- refusing this admin must not be allowed to stand in for it.
+-- returns ok=false with its code and never raises, so a gate refusing this admin
+-- must not be allowed to stand in for it. 925 changed the answer: it used to be
+-- ok=true insurance_disabled=true, which every caller renders as success.
 IF v_rejected THEN
-  RAISE EXCEPTION '§4v: the guarantee payout raised while insurance was OFF instead of returning insurance_disabled';
+  RAISE EXCEPTION '§4v: the guarantee payout raised while insurance was OFF instead of returning CAPTAIN_INSURANCE_OFF';
 END IF;
-IF v->>'ok' IS DISTINCT FROM 'true'
-   OR (v->>'insurance_disabled')::boolean IS DISTINCT FROM true THEN
-  RAISE EXCEPTION '§4v: with insurance OFF the payout must return ok=true insurance_disabled=true, got %', v::text;
+IF v->>'ok' IS DISTINCT FROM 'false'
+   OR (v->>'code') IS DISTINCT FROM 'CAPTAIN_INSURANCE_OFF' THEN
+  RAISE EXCEPTION '§4v: with insurance OFF the payout must return ok=false code=CAPTAIN_INSURANCE_OFF, got %', v::text;
 END IF;
 IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
   RAISE EXCEPTION '§4v: guarantee payouts must be unavailable while insurance is OFF';
@@ -1938,8 +1939,9 @@ PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.merchant_accept_underinsured_captain(gen_random_uuid(), d2);
 PERFORM set_config('role','none',true);
-IF NOT coalesce((v->>'insurance_disabled')::boolean, false) THEN
-  RAISE EXCEPTION '§4v: merchant_accept_underinsured_captain must return insurance_disabled while the toggle is OFF, got %', v::text;
+-- 925: ok=false with the code, not ok=true insurance_disabled=true.
+IF COALESCE((v->>'ok')::boolean, true) OR (v->>'code') IS DISTINCT FROM 'CAPTAIN_INSURANCE_OFF' THEN
+  RAISE EXCEPTION '§4v: merchant_accept_underinsured_captain must refuse with ok=false code=CAPTAIN_INSURANCE_OFF while the toggle is OFF, got %', v::text;
 END IF;
 -- clean up the toggle-off cases (obligations + orders)
 DELETE FROM public.driver_obligations WHERE order_id IN (o2, o3);

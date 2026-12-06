@@ -90,6 +90,12 @@ class PosCustomersApi {
 
   final SupabaseClient _client;
 
+  /// Two refusal conventions live side by side in this schema, so check which
+  /// one an RPC uses before writing its caller: most POS RPCs answer
+  /// `{ok:false, error:...}`, but `pos_customers_list` RAISES 'Not authorized'
+  /// for a non-owner (929). The flag check below therefore only ever sees a
+  /// success shape, and the refusal arrives as a PostgrestException, which is
+  /// why the screens catch that exception instead of branching on `ok`.
   /// The shop's customers with their balances, biggest debt first.
   ///
   /// Server-side gate: `pos_customers_list` is owner-or-admin only (929), so a

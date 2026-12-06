@@ -19,6 +19,22 @@
 -- debt a customer actually owes; it stops the app from being able to collect it, and
 -- the NOTICE says so.
 --
+-- WHAT IT STOPS AND WHAT IT DOES NOT: after this rollback the till can no longer SELL
+-- on credit - pos_create_sale refuses 'deferred' and the status check has no fourth
+-- value. It does NOT stop the Windows POS payment path: cashier_sync_push still carries
+-- debt payments for a customer, so an existing debt can still be paid down while this
+-- rollback is in place. That is deliberate (a debt that cannot be paid is worse than a
+-- debt that cannot be created), but it is why "collected" is judged from the debt
+-- ledger rather than from the commission row.
+--
+-- QUIESCENCE: the classification, the void and the narrowing happen inside ONE
+-- transaction that takes ACCESS EXCLUSIVE on the three tables it reasons about, so no
+-- sale or payment can slip in between the check and the constraint change. psql commits
+-- per statement, which is why the destructive part is a single DO block rather than a
+-- sequence of statements: a rollback that classified, then let a sale through, then
+-- narrowed the constraint would fail at the narrow - or worse, succeed after voiding a
+-- commission whose sale was still being written.
+--
 -- ORDER: the nine-argument sale is restored BEFORE the ten-argument one is dropped,
 -- so the sale path is never without a function. Every step leaves a working state, so
 -- a rollback that stops halfway - psql commits per statement - stops somewhere safe.
@@ -28,68 +44,80 @@
 DO $guard$
 DECLARE
   v_src text;
-  v_collected int;
-  v_list text;
-  v_voided int;
+  v_paid int;
+  v_paid_list text;
   r record;
+  v_voided int := 0;
 BEGIN
   -- RAISE, never ASSERT: plpgsql.check_asserts is a session setting, so an
-  -- ASSERT-based guard can be switched off by the applier. A rollback whose safety
-  -- depends on a setting is not safe.
+  -- ASSERT-based guard can be switched off by the applier.
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'));
-  IF v_src IS NULL OR md5(v_src) <> '262be16548b98f99253a21382a02c76d' THEN
+  IF v_src IS NULL OR md5(v_src) <> '84a36716d08ee6e268cdb5ab1ee8b1d4' THEN
     RAISE EXCEPTION '953 rollback: pos_create_sale is not the 953 body, so this is not the state 953 leaves behind';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'))) <> '319578e31f06001d2b74e3f938afc427' THEN
     RAISE EXCEPTION '953 rollback: _pos_void_core is not the 953 body';
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'))) <> 'de700b9f07e8b513bbd92b14153acc9c' THEN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'))) <> '83dd38320133c5b20f07470e4a66787e' THEN
     RAISE EXCEPTION '953 rollback: _pos_return_commission is not the 953 body';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'))) <> 'eebdc8983917c1d7e048d8fa0e2b81bf' THEN
     RAISE EXCEPTION '953 rollback: platform_commission_summary is not the 953 body';
   END IF;
 
-  -- Collected deferred commission: refuse. Any payment on that customer's account
-  -- counts, because allocating a payment to a sale is a human decision.
-  SELECT count(*), string_agg(format('%s (sale %s, %s EGP)', pc.id, pc.reference_id, pc.commission_amount), ', ')
-    INTO v_collected, v_list
-    FROM public.platform_commissions pc
-    JOIN public.pos_sales s ON s.id = pc.reference_id
-   WHERE pc.status = 'deferred' AND pc.reference_type = 'pos_sale'
+  -- Nothing new can be sold on credit or paid while this runs.
+  LOCK TABLE public.pos_sales, public.pos_debt_ledger,
+             public.platform_commissions, public.pos_sale_payments
+    IN ACCESS EXCLUSIVE MODE;
+
+  -- Credit sales are found from the DEBT, not from the commission row: a shop whose
+  -- commission rate is zero writes a debt charge and no commission at all, and those
+  -- sales are exactly as real. The customer is read from pos_sales.pos_customer_id,
+  -- which is where both the till and the Windows staff path put it.
+  SELECT count(*),
+         string_agg(format('sale %s, customer %s, %s EGP outstanding',
+                           s.id, s.pos_customer_id, d.open_amt), ', ')
+    INTO v_paid, v_paid_list
+    FROM public.pos_sales s
+    JOIN LATERAL (
+      SELECT COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END), 0) AS open_amt
+        FROM public.pos_debt_ledger l WHERE l.sale_id = s.id
+    ) d ON true
+   WHERE s.pos_customer_id IS NOT NULL
+     -- ANY payment on that customer's account, not only one this rollback can match to
+     -- the sale: allocating a payment to a sale is a human judgement, and the cost of
+     -- being wrong is voiding commission on money that has already arrived.
      AND EXISTS (SELECT 1 FROM public.pos_debt_ledger pay
                   WHERE pay.merchant_id = s.merchant_id
-                    AND pay.customer_id = s.customer_id
+                    AND pay.customer_id = s.pos_customer_id
                     AND pay.kind = 'payment');
-  IF v_collected > 0 THEN
-    RAISE EXCEPTION '953 rollback refused: % deferred commission(s) belong to customers who have paid something, so money has moved: %. Settle or reverse these by hand, then roll back.', v_collected, v_list;
+  IF v_paid > 0 THEN
+    RAISE EXCEPTION '953 rollback refused: % credit sale(s) belong to customers who have already paid something, so money has moved: %. Settle or reverse these by hand, then roll back.', v_paid, v_paid_list;
   END IF;
 
-  -- Uncollected: void them, and say exactly what was voided.
-  v_voided := 0;
-  FOR r IN SELECT pc.id, pc.reference_id, pc.commission_amount
-             FROM public.platform_commissions pc
-            WHERE pc.status = 'deferred' AND pc.reference_type = 'pos_sale'
-            ORDER BY pc.created_at LOOP
+  -- Uncollected: void the deferred commissions and say exactly what was voided. The
+  -- count and the notices come from the same UPDATE, so the log cannot disagree with
+  -- what happened.
+  FOR r IN
+    UPDATE public.platform_commissions pc
+       SET status = 'reversed'
+     WHERE pc.status = 'deferred' AND pc.reference_type = 'pos_sale'
+    RETURNING pc.id, pc.reference_id, pc.commission_amount
+  LOOP
     RAISE NOTICE '953 rollback: voiding uncollected deferred commission % on sale % (% EGP)', r.id, r.reference_id, r.commission_amount;
     v_voided := v_voided + 1;
   END LOOP;
-  UPDATE public.platform_commissions
-     SET status = 'reversed'
-   WHERE status = 'deferred' AND reference_type = 'pos_sale';
   IF v_voided > 0 THEN
-    RAISE NOTICE '953 rollback: % uncollected deferred commission(s) voided. The debt rows themselves are left in place: a customer still owes what they owe, and after this rollback the app can no longer collect it.', v_voided;
+    RAISE NOTICE '953 rollback: % uncollected deferred commission(s) voided. Debt rows stay: a customer still owes what they owe, and cashier_sync_push can still take the payment.', v_voided;
   END IF;
+
+  -- The constraint narrows in the same transaction as the classification, under the
+  -- same lock, so a 'deferred' row cannot appear between the check and the change.
+  EXECUTE 'ALTER TABLE public.platform_commissions DROP CONSTRAINT IF EXISTS platform_commissions_status_check';
+  EXECUTE 'ALTER TABLE public.platform_commissions ADD CONSTRAINT platform_commissions_status_check CHECK (status = ANY (ARRAY[''computed''::text, ''settled''::text, ''reversed''::text]))';
 END
 $guard$;
-
--- 1. the commission state goes back to three values
-ALTER TABLE public.platform_commissions
-  DROP CONSTRAINT IF EXISTS platform_commissions_status_check;
-ALTER TABLE public.platform_commissions
-  ADD CONSTRAINT platform_commissions_status_check
-  CHECK (status = ANY (ARRAY['computed'::text, 'settled'::text, 'reversed'::text]));
 
 -- 2. the sale goes back to nine arguments
 -- 953: the nine-argument body goes back FIRST and the ten-argument signature is
@@ -505,34 +533,6 @@ BEGIN
 END;
 $function$;
 
--- 6. the sale stops recording its customer
---
--- Dropped without refusing, because nothing is lost: pos_debt_ledger already carries
--- both sale_id and customer_id on every charge and reversal, so the link between a
--- credit sale and its debt survives the column. A refusal here would have made the
--- rollback unrunnable on exactly the database it is for - any shop that ever sold on
--- credit has a sale with a customer on it.
-DO $col$
-BEGIN
-  IF EXISTS (SELECT 1 FROM information_schema.columns
-              WHERE table_schema='public' AND table_name='pos_sales' AND column_name='customer_id') THEN
-    RAISE NOTICE '953 rollback: dropping pos_sales.customer_id; the sale-to-customer link stays in pos_debt_ledger (sale_id + customer_id)';
-    DROP INDEX IF EXISTS public.ix953_pos_sales_customer_id;
-    ALTER TABLE public.pos_sales DROP CONSTRAINT IF EXISTS pos_sales_customer_id_fkey;
-    ALTER TABLE public.pos_sales DROP COLUMN IF EXISTS customer_id;
-    -- and the pin goes back with the column: dropping customer_id changes the same
-    -- hash that adding it did, so leaving the 953 pin behind would drift 471's check
-    -- in the other direction.
-    IF to_regclass('public.cashier_policy_pins') IS NOT NULL
-       AND to_regprocedure('public._cashier_policy_set_md5(text)') IS NOT NULL THEN
-      INSERT INTO public.cashier_policy_pins(table_name, pin)
-      SELECT 'pos_sales', public._cashier_policy_set_md5('pos_sales')
-      ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
-    END IF;
-  END IF;
-END
-$col$;
-
 DO $post$
 DECLARE
   v_src text;
@@ -564,10 +564,6 @@ BEGIN
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'))) <> 'cdad82bc7c985642742b7c6f538315e4' THEN
     RAISE EXCEPTION '953 rollback: the restored commission summary is not 488''s body';
-  END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns
-              WHERE table_schema='public' AND table_name='pos_sales' AND column_name='customer_id') THEN
-    RAISE EXCEPTION '953 rollback: pos_sales.customer_id is still there';
   END IF;
 END
 $post$;

@@ -104,19 +104,12 @@ ALTER TABLE public.platform_commissions
 ALTER TABLE public.platform_commissions
   VALIDATE CONSTRAINT platform_commissions_status_check;
 
--- 953: the sale carries the customer it was sold to. Without this column the
--- return path cannot tell which debt a credit sale belongs to, so a return of a
--- credit sale would take the cash-refund branch and leave the debt standing: the
--- shop pays the customer back and the customer keeps the goods. The column is the
--- root of that, not a convenience.
-ALTER TABLE public.pos_sales
-  ADD COLUMN IF NOT EXISTS customer_id uuid REFERENCES public.pos_customers(id) ON DELETE RESTRICT;
-
--- 565's rule: every pos_* foreign key carries a leading index, or a customer delete
--- (and the restrict check that goes with it) scans the whole sales table. 565's own
--- regression test fails the build without this.
-CREATE INDEX IF NOT EXISTS ix953_pos_sales_customer_id
-  ON public.pos_sales (customer_id);
+-- 953: the sale records its customer in pos_sales.pos_customer_id, the column 340
+-- created (340_cashier_core.sql:13) and the one the return path already reads:
+-- 856_cashier_returns.sql:396 gates the open-debt lookup on it, so a credit sale that
+-- does not set it gets a cash refund and leaves the debt standing - the shop pays the
+-- customer back and the customer keeps the goods. No new column: adding one would
+-- mean a second place to look, a new foreign key, and a 471 pin drift for nothing.
 
 -- ─── 2. the sale accepts credit ──────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.pos_create_sale(p_merchant_id uuid, p_items jsonb, p_discount numeric DEFAULT 0, p_payment_method text DEFAULT 'cash'::text, p_customer_name text DEFAULT NULL::text, p_notes text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text, p_cash_tendered numeric DEFAULT NULL, p_transfer_ref text DEFAULT NULL, p_customer_id uuid DEFAULT NULL)
@@ -242,7 +235,12 @@ BEGIN
           'ok', true, 'sale_id', s.id, 'idempotent', true,
           'subtotal', s.subtotal, 'discount', s.discount,
           'total', s.total_amount, 'items', s.items,
-          'transfer_ref', s.transfer_ref)
+          'transfer_ref', s.transfer_ref,
+          -- 953: the replay answers with what was PERSISTED, not with what this call
+          -- sent. A till that lost its acknowledgement must see the same payment
+          -- method and customer it recorded, or it will re-render the sale wrong.
+          'payment_method', s.payment_method,
+          'customer_id', s.pos_customer_id)
         FROM public.pos_sales s WHERE s.id = v_existing);
     END IF;
   END IF;
@@ -251,11 +249,18 @@ BEGIN
   -- This sits after the replay lookup on purpose: a replay is not a new sale, and
   -- re-validating mutable state on a sale that is already recorded would turn a
   -- lost acknowledgement into a refusal for a sale that exists.
-  IF p_payment_method = 'deferred' AND NOT EXISTS (
-    SELECT 1 FROM public.pos_customers c
-     WHERE c.id = p_customer_id AND c.is_active
-  ) THEN
-    RAISE EXCEPTION 'CUSTOMER_INACTIVE';
+  --
+  -- The row is re-read and locked here, not trusted from the check above: the
+  -- advisory-lock wait can be long, and the owner can deactivate the customer (or move
+  -- them to another shop) while this call is parked. FOR SHARE holds the row against
+  -- exactly that, for as long as this transaction lives.
+  IF p_payment_method = 'deferred' THEN
+    PERFORM 1 FROM public.pos_customers c
+      WHERE c.id = p_customer_id AND c.merchant_id = p_merchant_id AND c.is_active
+      FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'CUSTOMER_INACTIVE';
+    END IF;
   END IF;
 
   IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array'
@@ -292,7 +297,12 @@ BEGIN
   END LOOP;
 
   v_discount := LEAST(GREATEST(COALESCE(p_discount, 0), 0), v_subtotal);
-  v_total := v_subtotal - v_discount;
+  -- 953: money is written to three tables (sale, payment row, debt charge) and read by a
+  -- fourth (commissions). round to piastres once, here, so all four agree: a subtotal
+  -- carrying three decimals would otherwise put 30.005 in the sale and 30.01 in the
+  -- payment row, and a till that cannot reconcile its own sale is worse than one that
+  -- refuses it.
+  v_total := round(v_subtotal - v_discount, 2);
 
   -- 693: a transfer sale needs its reference. InstaPay / Vodafone Cash
   -- payments with no reference cannot be matched to any real transfer,
@@ -327,7 +337,7 @@ BEGIN
   INSERT INTO public.pos_sales
     (merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
      payment_method, customer_name, notes, idempotency_key,
-     cash_tendered, cash_change, transfer_ref, customer_id)
+     cash_tendered, cash_change, transfer_ref, pos_customer_id)
   VALUES
     (p_merchant_id, v_uid, v_lines, v_subtotal, v_discount, v_total,
      p_payment_method, NULLIF(btrim(COALESCE(p_customer_name, '')), ''),
@@ -416,7 +426,9 @@ BEGIN
             'ok', true, 'sale_id', s.id, 'idempotent', true,
             'subtotal', s.subtotal, 'discount', s.discount,
             'total', s.total_amount, 'items', s.items,
-            'transfer_ref', s.transfer_ref)
+            'transfer_ref', s.transfer_ref,
+            'payment_method', s.payment_method,
+            'customer_id', s.pos_customer_id)
           FROM public.pos_sales s WHERE s.id = v_existing);
       END IF;
     END IF;
@@ -532,6 +544,7 @@ DECLARE
   v_g numeric;
   v_c numeric;
   v_credit boolean;
+  v_debt_open boolean;
 BEGIN
   SELECT * INTO v_pc FROM public.platform_commissions
    WHERE reference_type = 'pos_sale' AND reference_id = p_sale_id FOR UPDATE;
@@ -545,6 +558,12 @@ BEGIN
   -- 'computed' would make it payable on money the shop has not received.
   v_credit := (SELECT COALESCE(s.payment_method = 'deferred', false)
                  FROM public.pos_sales s WHERE s.id = p_sale_id);
+  -- 953: is the debt still owed? Used only when the row's own state was overwritten by
+  -- a full return, so the undo restores what the money says rather than what the
+  -- payment method implies: a credit sale whose debt has been paid is computed.
+  v_debt_open := v_credit AND NOT EXISTS (
+    SELECT 1 FROM public.pos_debt_ledger d
+     WHERE d.sale_id = p_sale_id AND d.kind IN ('payment'));
   v_g := GREATEST(p_total - p_returned_after, 0);
   v_c := public.calculate_commission(v_g, v_pc.commission_rate);
   UPDATE public.platform_commissions
@@ -554,12 +573,21 @@ BEGIN
          -- 953: a partly-returned credit sale keeps its commission deferred. Without
          -- this the ELSE branch would make it payable the moment a line came back,
          -- before the shop had collected a pound of the debt.
+         -- 953: a PARTIAL return keeps whatever the row already is. A credit sale's
+         -- commission stays deferred, a cash sale's stays computed, and a commission
+         -- that step 5 already flipped to computed because the debt was collected is
+         -- NOT dragged back to deferred - that would make collected money look
+         -- uncollected and drop it out of the payable bucket.
+         -- Only when the row's state is gone (reversed by a full return) does the
+         -- money decide: an unpaid debt restores 'deferred', a paid one 'computed'.
          status = CASE WHEN p_returned_after >= p_total THEN 'reversed'
-                       WHEN v_pc.status = 'deferred' OR v_credit THEN 'deferred'
+                       WHEN v_pc.status IN ('computed', 'deferred') THEN v_pc.status
+                       WHEN v_debt_open THEN 'deferred'
                        ELSE 'computed' END
    WHERE id = v_pc.id;
   RETURN CASE WHEN p_returned_after >= p_total THEN 'reversed'
-              WHEN v_pc.status = 'deferred' OR v_credit THEN 'deferred'
+              WHEN v_pc.status IN ('computed', 'deferred') THEN v_pc.status
+              WHEN v_debt_open THEN 'deferred'
               ELSE 'computed' END;
 END;
 $function$;
@@ -623,27 +651,6 @@ BEGIN
 END;
 $function$;
 
--- ─── 6. re-pin pos_sales ─────────────────────────────────────────────────────
---
--- 471's pin hashes a table's whole access surface, and that hash includes every
--- column's privileges (471_cashier_actor_foundation.sql:522-538). Adding customer_id
--- therefore drifts the pos_sales pin even though no policy changed - proven by
--- adding a column to a pinned table and watching the hash move. 692, 693, 670 and 704
--- all re-pin their own tables for the same reason; this is 953's.
---
--- A pin update is a deliberate act, which is why it is here with its reason and not
--- as a line in a sweep.
-DO $pin953$
-BEGIN
-  IF to_regclass('public.cashier_policy_pins') IS NOT NULL
-     AND to_regprocedure('public._cashier_policy_set_md5(text)') IS NOT NULL THEN
-    INSERT INTO public.cashier_policy_pins(table_name, pin)
-    SELECT 'pos_sales', public._cashier_policy_set_md5('pos_sales')
-    ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
-  END IF;
-END
-$pin953$;
-
 -- ─── postcheck ───────────────────────────────────────────────────────────────
 DO $post$
 DECLARE
@@ -678,21 +685,11 @@ BEGIN
   IF position('pos_debt_ledger' in v_src) = 0 THEN
     RAISE EXCEPTION '953 postcheck: the debt charge did not land';
   END IF;
-  IF position('customer_id' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the sale does not record its customer';
+  IF position('pos_customer_id' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the sale does not record its customer in pos_customer_id, which is the column the return path reads';
   END IF;
   IF position('''deferred''' in v_src) = 0 THEN
     RAISE EXCEPTION '953 postcheck: nothing writes the deferred commission state';
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-                  WHERE c.relname = 'ix953_pos_sales_customer_id' AND i.indisvalid) THEN
-    RAISE EXCEPTION '953 postcheck: pos_sales.customer_id has no covering index (565 rule)';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
-                  WHERE table_schema = 'public' AND table_name = 'pos_sales'
-                    AND column_name = 'customer_id') THEN
-    RAISE EXCEPTION '953 postcheck: pos_sales.customer_id is missing, so a credit sale cannot be traced back to its debt';
   END IF;
 
   v_src := (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'));
@@ -719,11 +716,6 @@ BEGIN
   IF position('deferred_commission' in v_src) = 0 THEN
     RAISE EXCEPTION '953 postcheck: the deferred bucket did not land in the commission summary';
   END IF;
-  IF to_regprocedure('public.cashier_policy_pin_drift()') IS NOT NULL
-     AND EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift() d WHERE d = 'pos_sales') THEN
-    RAISE EXCEPTION '953 postcheck: pos_sales drifts from its 471 pin, so the re-pin did not land';
-  END IF;
-
   IF NOT EXISTS (SELECT 1 FROM pg_proc p, unnest(p.proconfig) AS c
                   WHERE p.oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)')
                     AND c LIKE 'search_path=%pg_temp%') THEN

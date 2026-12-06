@@ -80,6 +80,7 @@ DECLARE
   o2 uuid := (SELECT o2 FROM _t953);
   c1 uuid; c2 uuid; pid uuid;
   r jsonb; v_sale uuid; v_bal numeric; v_status text; v_n int; v_err text;
+  v_sum_before jsonb; v_sum_after jsonb; v_credit_sale uuid;
 BEGIN
   ASSERT m1 IS NOT NULL AND m2 IS NOT NULL, '953: merchant signup triggers created stores';
   INSERT INTO public.pos_customers(merchant_id,name,phone,is_active) VALUES (m1,'zz-953 owes','01000000953',true) RETURNING id INTO c1;
@@ -108,14 +109,19 @@ BEGIN
   SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount ELSE -d.amount END),0) INTO v_bal
     FROM public.pos_debt_ledger d WHERE d.customer_id = c1 AND d.merchant_id = m1;
   ASSERT v_bal = 30, '953 A: the customer must owe 30, got ' || coalesce(v_bal::text,'null');
-  ASSERT (SELECT s.customer_id FROM public.pos_sales s WHERE s.id = v_sale) = c1,
-    '953 A: the sale must record its customer, or a return cannot find the debt';
+  -- pos_customer_id, not a column of 953's own: 856_cashier_returns.sql:396 gates the
+  -- open-debt lookup on THIS column, so a credit sale that leaves it NULL gets a cash
+  -- refund on return and leaves the debt standing.
+  ASSERT (SELECT s.pos_customer_id FROM public.pos_sales s WHERE s.id = v_sale) = c1,
+    '953 A: the sale must record its customer in pos_customer_id, or a return cannot find the debt';
 
   -- B. the replay
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',3)),
     0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-1', NULL, NULL, c1) INTO r;
   ASSERT (r->>'idempotent')::boolean IS TRUE, '953 B: a replay must answer idempotent';
   ASSERT (r->>'sale_id')::uuid = v_sale, '953 B: a replay must return the recorded sale';
+  ASSERT (r->>'payment_method') = 'deferred' AND (r->>'customer_id')::uuid = c1,
+    '953 B: a replay must answer with the persisted method and customer, not with what this call sent';
   ASSERT (SELECT count(*) FROM public.pos_debt_ledger d WHERE d.sale_id = v_sale AND d.kind = 'charge') = 1,
     '953 B: a replay must not write a second charge';
   ASSERT (SELECT count(*) FROM public.pos_sale_payments p WHERE p.sale_id = v_sale) = 1,
@@ -177,6 +183,14 @@ BEGIN
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'reversed',
     '953 F: a fully-returned credit sale must be reversed, got ' || coalesce(v_status,'none');
+  -- and UNDOING that full return must put it back to deferred, not to computed: the
+  -- debt was never collected, so restoring 'computed' would make commission payable on
+  -- money the shop has not received. This is the path 856's undo takes when it calls
+  -- back into this function with the returned total going down.
+  PERFORM public._pos_return_commission(v_sale, 20, 20, 10);
+  SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
+  ASSERT v_status = 'deferred',
+    '953 F: undoing a full return of a credit sale must restore deferred, got ' || coalesce(v_status,'none');
 
   -- G. a lost-ack replay of a credit sale still answers after the customer is
   -- deactivated: authorization first, mutable state second. Without the ordering this
@@ -200,11 +214,24 @@ BEGIN
   UPDATE public.pos_customers SET is_active = true WHERE id = c1;
 
   -- and the summary shows the deferred bucket without moving the total's meaning,
-  -- asked as the platform owner because that is who can open it in production
+  -- asked as the platform owner because that is who can open it in production.
+  -- Compared before and after a credit sale, not merely checked for the key's
+  -- presence: a key that always reads zero would pass a presence check.
   PERFORM set_config('request.jwt.claim.sub', (SELECT o3::text FROM _t953), true);
-  ASSERT (public.platform_commission_summary(NULL, NULL) ? 'deferred_commission'),
-    '953: the commission summary must carry a deferred_commission key';
+  v_sum_before := public.platform_commission_summary(NULL, NULL);
   PERFORM set_config('request.jwt.claim.sub', o1::text, true);
+  SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',4)),
+    0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-8', NULL, NULL, c1) INTO r;
+  v_credit_sale := (r->>'sale_id')::uuid;
+  PERFORM set_config('request.jwt.claim.sub', (SELECT o3::text FROM _t953), true);
+  v_sum_after := public.platform_commission_summary(NULL, NULL);
+  PERFORM set_config('request.jwt.claim.sub', o1::text, true);
+  ASSERT v_sum_after ? 'deferred_commission',
+    '953: the commission summary must carry a deferred_commission key';
+  ASSERT (v_sum_after->>'deferred_commission')::numeric > COALESCE((v_sum_before->>'deferred_commission')::numeric, 0),
+    '953: a credit sale must raise the deferred bucket';
+  ASSERT (v_sum_after->>'pending_commission')::numeric = COALESCE((v_sum_before->>'pending_commission')::numeric, 0),
+    '953: a credit sale must not land in pending_commission, which is the payable bucket';
 END
 $test$;
 

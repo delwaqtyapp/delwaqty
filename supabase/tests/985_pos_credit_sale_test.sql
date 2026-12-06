@@ -1,15 +1,15 @@
--- Run after 953. Fixtures rolled back.
+-- Run after 985. Fixtures rolled back.
 --
 -- STUB BOUNDARY - what this test proves and what it does not:
---   REAL: pos_create_sale (953's ten-argument body), _pos_void_core, pos_void_sale,
+--   REAL: pos_create_sale (985's ten-argument body), _pos_void_core, pos_void_sale,
 --   _pos_return_commission, platform_commission_summary, pos_sales,
 --   pos_sale_payments, pos_debt_ledger, pos_customers, platform_commissions and its
 --   status check. Everything this test asserts on is the real object.
 --   STUBBED: nothing. This file runs against the whole chain in CI, so there is no
 --   stand-in to declare.
---   ORDER: the chain applies 945's pos_create_sale body first, then 953 on top of it.
---   953 pins 945's body by md5 and rebuilds it with a tenth argument, so a run that
---   skips 945 proves nothing about 953.
+--   ORDER: the chain applies 945's pos_create_sale body first, then 985 on top of it.
+--   985 pins 945's body by md5 and rebuilds it with a tenth argument, so a run that
+--   skips 945 proves nothing about 985.
 --   HAND-BUILT HARNESS (if one is ever used instead of the chain): it must carry the
 --   real bodies of the five functions above plus 945's body, and must say which gates
 --   it stood in for. The local run on 2026-12-06 stubbed has_permission,
@@ -59,148 +59,148 @@
 
 BEGIN;
 
-CREATE TEMPORARY TABLE _t953(o1 uuid, o2 uuid, o3 uuid, m1 uuid, m2 uuid);
-INSERT INTO _t953 VALUES(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid());
+CREATE TEMPORARY TABLE _t985(o1 uuid, o2 uuid, o3 uuid, m1 uuid, m2 uuid);
+INSERT INTO _t985 VALUES(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid());
 INSERT INTO auth.users(id,email,raw_user_meta_data)
-SELECT o1,'zz-test-953-owner1@example.invalid','{"full_name":"zz-test-953-o1","user_type":"merchant"}'::jsonb FROM _t953;
+SELECT o1,'zz-test-985-owner1@example.invalid','{"full_name":"zz-test-985-o1","user_type":"merchant"}'::jsonb FROM _t985;
 INSERT INTO auth.users(id,email,raw_user_meta_data)
-SELECT o2,'zz-test-953-owner2@example.invalid','{"full_name":"zz-test-953-o2","user_type":"merchant"}'::jsonb FROM _t953;
+SELECT o2,'zz-test-985-owner2@example.invalid','{"full_name":"zz-test-985-o2","user_type":"merchant"}'::jsonb FROM _t985;
 UPDATE public.users u SET role=a.raw_user_meta_data->>'user_type', user_type=a.raw_user_meta_data->>'user_type', verification_status='approved'
-  FROM auth.users a WHERE a.id=u.id AND a.email LIKE 'zz-test-953-%@example.invalid' AND a.raw_user_meta_data->>'user_type' IN ('merchant','provider','driver');
+  FROM auth.users a WHERE a.id=u.id AND a.email LIKE 'zz-test-985-%@example.invalid' AND a.raw_user_meta_data->>'user_type' IN ('merchant','provider','driver');
 -- the platform owner: has_permission answers true for users.role = 'owner', which is
 -- what the commission summary needs. Asserting a summary as a persona that could not
 -- open it in production is a test that measures nothing.
 INSERT INTO auth.users(id,email,raw_user_meta_data)
-SELECT o3,'zz-test-953-platform-owner@example.invalid','{"full_name":"zz-test-953-owner-user","user_type":"owner"}'::jsonb FROM _t953;
+SELECT o3,'zz-test-985-platform-owner@example.invalid','{"full_name":"zz-test-985-owner-user","user_type":"owner"}'::jsonb FROM _t985;
 UPDATE public.users u SET role='owner', user_type='owner', verification_status='approved'
-  FROM auth.users a WHERE a.id=u.id AND a.email='zz-test-953-platform-owner@example.invalid';
+  FROM auth.users a WHERE a.id=u.id AND a.email='zz-test-985-platform-owner@example.invalid';
 INSERT INTO public.merchants(owner_user_id,name,email,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating)
-  SELECT a.id,'zz-test-953 shop',coalesce(a.email,''),'grocery','active',true,15,0,30,5.0
-  FROM auth.users a WHERE a.email LIKE 'zz-test-953-%@example.invalid' AND a.raw_user_meta_data->>'user_type'='merchant'
+  SELECT a.id,'zz-test-985 shop',coalesce(a.email,''),'grocery','active',true,15,0,30,5.0
+  FROM auth.users a WHERE a.email LIKE 'zz-test-985-%@example.invalid' AND a.raw_user_meta_data->>'user_type'='merchant'
   AND NOT EXISTS (SELECT 1 FROM public.merchants m WHERE m.owner_user_id=a.id);
-UPDATE _t953 SET m1=(SELECT id FROM merchants WHERE owner_user_id=o1), m2=(SELECT id FROM merchants WHERE owner_user_id=o2);
+UPDATE _t985 SET m1=(SELECT id FROM merchants WHERE owner_user_id=o1), m2=(SELECT id FROM merchants WHERE owner_user_id=o2);
 -- a real cashier license for both shops. Without these the entitlement gate (471/612)
 -- refuses the very first sale and the test only passes because a harness stub said
 -- yes - which would make every assertion below a statement about the stub.
 INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, expires_at)
-SELECT m, 'zz-953-license-' || m::text, 'core_lifetime', 'active', NULL
-  FROM (SELECT m1 AS m FROM _t953 UNION ALL SELECT m2 FROM _t953) x
+SELECT m, 'zz-985-license-' || m::text, 'core_lifetime', 'active', NULL
+  FROM (SELECT m1 AS m FROM _t985 UNION ALL SELECT m2 FROM _t985) x
 WHERE NOT EXISTS (SELECT 1 FROM public.cashier_licenses l WHERE l.merchant_id = x.m);
 
 DO $test$
 DECLARE
-  m1 uuid := (SELECT m1 FROM _t953);
-  m2 uuid := (SELECT m2 FROM _t953);
-  o1 uuid := (SELECT o1 FROM _t953);
-  o2 uuid := (SELECT o2 FROM _t953);
+  m1 uuid := (SELECT m1 FROM _t985);
+  m2 uuid := (SELECT m2 FROM _t985);
+  o1 uuid := (SELECT o1 FROM _t985);
+  o2 uuid := (SELECT o2 FROM _t985);
   c1 uuid; c2 uuid; pid uuid;
   r jsonb; v_sale uuid; v_bal numeric; v_status text; v_n int; v_err text;
   v_sum_before jsonb; v_sum_after jsonb; v_credit_sale uuid; c3 uuid; v_paid_sale uuid;
   c4 uuid; v_ref_sale uuid;
 BEGIN
-  ASSERT m1 IS NOT NULL AND m2 IS NOT NULL, '953: merchant signup triggers created stores';
-  INSERT INTO public.pos_customers(merchant_id,name,phone,is_active) VALUES (m1,'zz-953 owes','01000000953',true) RETURNING id INTO c1;
-  INSERT INTO public.pos_customers(merchant_id,name,phone,is_active) VALUES (m2,'zz-953 other','01000000954',true) RETURNING id INTO c2;
-  INSERT INTO public.products(merchant_id,name,price,stock_quantity) VALUES (m1,'zz-953 p1',10,100) RETURNING id INTO pid;
+  ASSERT m1 IS NOT NULL AND m2 IS NOT NULL, '985: merchant signup triggers created stores';
+  INSERT INTO public.pos_customers(merchant_id,name,phone,is_active) VALUES (m1,'zz-985 owes','01000000985',true) RETURNING id INTO c1;
+  INSERT INTO public.pos_customers(merchant_id,name,phone,is_active) VALUES (m2,'zz-985 other','01000000954',true) RETURNING id INTO c2;
+  INSERT INTO public.products(merchant_id,name,price,stock_quantity) VALUES (m1,'zz-985 p1',10,100) RETURNING id INTO pid;
 
   PERFORM set_config('request.jwt.claim.sub', o1::text, true);
 
   -- A. the credit sale
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',3)),
-    0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-1', NULL, NULL, c1) INTO r;
-  ASSERT (r->>'ok')::boolean, '953 A: a credit sale must be accepted, got ' || coalesce(r::text,'null');
+    0, 'deferred', 'zz-985 owes', NULL, 'zz-985-key-1', NULL, NULL, c1) INTO r;
+  ASSERT (r->>'ok')::boolean, '985 A: a credit sale must be accepted, got ' || coalesce(r::text,'null');
   v_sale := (r->>'sale_id')::uuid;
-  ASSERT (r->>'total')::numeric = 30, '953 A: the total must be the server-priced 30, got ' || coalesce(r->>'total','null');
-  ASSERT (r->>'payment_method') = 'deferred', '953 A: the sale must record the deferred method';
+  ASSERT (r->>'total')::numeric = 30, '985 A: the total must be the server-priced 30, got ' || coalesce(r->>'total','null');
+  ASSERT (r->>'payment_method') = 'deferred', '985 A: the sale must record the deferred method';
 
   ASSERT EXISTS (SELECT 1 FROM public.pos_sale_payments p WHERE p.sale_id = v_sale AND p.method = 'deferred' AND p.amount = 30),
-    '953 A: the payments row must be written (670''s proof RPC reads it)';
+    '985 A: the payments row must be written (670''s proof RPC reads it)';
   ASSERT (SELECT count(*) FROM public.pos_debt_ledger d WHERE d.sale_id = v_sale AND d.kind = 'charge' AND d.customer_id = c1 AND d.amount = 30) = 1,
-    '953 A: the debt charge must be written once, against the customer';
+    '985 A: the debt charge must be written once, against the customer';
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'deferred',
-    '953 A: the commission must be deferred, not payable, got ' || coalesce(v_status,'none');
-  -- the debt, read from the ledger itself rather than from 929's view: 953 does not
+    '985 A: the commission must be deferred, not payable, got ' || coalesce(v_status,'none');
+  -- the debt, read from the ledger itself rather than from 929's view: 985 does not
   -- depend on that view and neither does its test.
   SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount ELSE -d.amount END),0) INTO v_bal
     FROM public.pos_debt_ledger d WHERE d.customer_id = c1 AND d.merchant_id = m1;
-  ASSERT v_bal = 30, '953 A: the customer must owe 30, got ' || coalesce(v_bal::text,'null');
-  -- pos_customer_id, not a column of 953's own: 856_cashier_returns.sql:396 gates the
+  ASSERT v_bal = 30, '985 A: the customer must owe 30, got ' || coalesce(v_bal::text,'null');
+  -- pos_customer_id, not a column of 985's own: 856_cashier_returns.sql:396 gates the
   -- open-debt lookup on THIS column, so a credit sale that leaves it NULL gets a cash
   -- refund on return and leaves the debt standing.
   ASSERT (SELECT s.pos_customer_id FROM public.pos_sales s WHERE s.id = v_sale) = c1,
-    '953 A: the sale must record its customer in pos_customer_id, or a return cannot find the debt';
+    '985 A: the sale must record its customer in pos_customer_id, or a return cannot find the debt';
 
   -- B. the replay. The retry deliberately sends CASH and NO customer: if the function
   -- echoed its arguments the assertions below would read cash and null, so they can
   -- only pass by reading the recorded sale.
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',3)),
-    0, 'cash', 'zz-953 owes', NULL, 'zz-953-key-1', NULL, NULL, NULL) INTO r;
-  ASSERT (r->>'idempotent')::boolean IS TRUE, '953 B: a replay must answer idempotent';
-  ASSERT (r->>'sale_id')::uuid = v_sale, '953 B: a replay must return the recorded sale';
+    0, 'cash', 'zz-985 owes', NULL, 'zz-985-key-1', NULL, NULL, NULL) INTO r;
+  ASSERT (r->>'idempotent')::boolean IS TRUE, '985 B: a replay must answer idempotent';
+  ASSERT (r->>'sale_id')::uuid = v_sale, '985 B: a replay must return the recorded sale';
   ASSERT (r->>'payment_method') = 'deferred' AND (r->>'customer_id')::uuid = c1,
-    '953 B: a replay must answer with the persisted method and customer, not with what this call sent';
+    '985 B: a replay must answer with the persisted method and customer, not with what this call sent';
   ASSERT (SELECT count(*) FROM public.pos_debt_ledger d WHERE d.sale_id = v_sale AND d.kind = 'charge') = 1,
-    '953 B: a replay must not write a second charge';
+    '985 B: a replay must not write a second charge';
   ASSERT (SELECT count(*) FROM public.pos_sale_payments p WHERE p.sale_id = v_sale) = 1,
-    '953 B: a replay must not write a second payments row';
+    '985 B: a replay must not write a second payments row';
   SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount ELSE -d.amount END),0) INTO v_bal
     FROM public.pos_debt_ledger d WHERE d.customer_id = c1 AND d.merchant_id = m1;
-  ASSERT v_bal = 30, '953 B: the debt must still be 30 after the replay, got ' || coalesce(v_bal::text,'null');
+  ASSERT v_bal = 30, '985 B: the debt must still be 30 after the replay, got ' || coalesce(v_bal::text,'null');
 
   -- C. another shop's customer
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
-      0, 'deferred', NULL, NULL, 'zz-953-key-2', NULL, NULL, c2);
+      0, 'deferred', NULL, NULL, 'zz-985-key-2', NULL, NULL, c2);
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'CUSTOMER_NOT_FOUND',
-    '953 C: another shop''s customer must be refused, got ' || coalesce(v_err,'no error');
-  ASSERT NOT EXISTS (SELECT 1 FROM public.pos_sales s WHERE s.merchant_id = m1 AND s.idempotency_key = 'zz-953-key-2'),
-    '953 C: the refused sale must not be recorded';
+    '985 C: another shop''s customer must be refused, got ' || coalesce(v_err,'no error');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.pos_sales s WHERE s.merchant_id = m1 AND s.idempotency_key = 'zz-985-key-2'),
+    '985 C: the refused sale must not be recorded';
 
   -- D. the nine-argument signature is gone
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
-      0, 'deferred', NULL, NULL, 'zz-953-key-3');
+      0, 'deferred', NULL, NULL, 'zz-985-key-3');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'DEFERRED_NEEDS_CUSTOMER',
-    '953 D: a nine-argument deferred call must reach the new body and be refused for the missing customer, got ' || coalesce(v_err,'no error');
+    '985 D: a nine-argument deferred call must reach the new body and be refused for the missing customer, got ' || coalesce(v_err,'no error');
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
-      0, 'deferred', NULL, NULL, 'zz-953-key-4', NULL, NULL, NULL);
+      0, 'deferred', NULL, NULL, 'zz-985-key-4', NULL, NULL, NULL);
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'DEFERRED_NEEDS_CUSTOMER',
-    '953 D: a credit sale with no customer must be refused, got ' || coalesce(v_err,'no error');
+    '985 D: a credit sale with no customer must be refused, got ' || coalesce(v_err,'no error');
 
   -- E. the void reverses the deferred commission
-  PERFORM public.pos_void_sale(v_sale, 'zz-953 void');
+  PERFORM public.pos_void_sale(v_sale, 'zz-985 void');
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'reversed',
-    '953 E: voiding an uncollected credit sale must reverse its deferred commission, got ' || coalesce(v_status,'none');
+    '985 E: voiding an uncollected credit sale must reverse its deferred commission, got ' || coalesce(v_status,'none');
   SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount ELSE -d.amount END),0) INTO v_bal
     FROM public.pos_debt_ledger d WHERE d.customer_id = c1 AND d.merchant_id = m1;
-  ASSERT v_bal = 0, '953 E: the void must reverse the charge, got ' || coalesce(v_bal::text,'null');
+  ASSERT v_bal = 0, '985 E: the void must reverse the charge, got ' || coalesce(v_bal::text,'null');
 
   -- F. a partial return keeps the commission deferred
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',2)),
-    0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-5', NULL, NULL, c1) INTO r;
+    0, 'deferred', 'zz-985 owes', NULL, 'zz-985-key-5', NULL, NULL, c1) INTO r;
   v_sale := (r->>'sale_id')::uuid;
   ASSERT (SELECT status FROM public.platform_commissions WHERE reference_type='pos_sale' AND reference_id=v_sale) = 'deferred',
-    '953 F: the second credit sale must start deferred';
+    '985 F: the second credit sale must start deferred';
   PERFORM public._pos_return_commission(v_sale, 20, 0, 10);
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'deferred',
-    '953 F: a partly-returned credit sale must stay deferred, got ' || coalesce(v_status,'none');
+    '985 F: a partly-returned credit sale must stay deferred, got ' || coalesce(v_status,'none');
   PERFORM public._pos_return_commission(v_sale, 20, 10, 20);
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'reversed',
-    '953 F: a fully-returned credit sale must be reversed, got ' || coalesce(v_status,'none');
+    '985 F: a fully-returned credit sale must be reversed, got ' || coalesce(v_status,'none');
   -- and UNDOING that full return must put it back to deferred, not to computed: the
   -- debt was never collected, so restoring 'computed' would make commission payable on
   -- money the shop has not received. This is the path 856's undo takes when it calls
@@ -208,195 +208,195 @@ BEGIN
   PERFORM public._pos_return_commission(v_sale, 20, 20, 10);
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'deferred',
-    '953 F: undoing a full return of a credit sale must restore deferred, got ' || coalesce(v_status,'none');
+    '985 F: undoing a full return of a credit sale must restore deferred, got ' || coalesce(v_status,'none');
 
   -- G. a lost-ack replay of a credit sale still answers after the customer is
   -- deactivated: authorization first, mutable state second. Without the ordering this
   -- returns CUSTOMER_NOT_FOUND for a sale that exists and has already charged a debt.
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
-    0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-6', NULL, NULL, c1) INTO r;
+    0, 'deferred', 'zz-985 owes', NULL, 'zz-985-key-6', NULL, NULL, c1) INTO r;
   v_sale := (r->>'sale_id')::uuid;
   UPDATE public.pos_customers SET is_active = false WHERE id = c1;
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
-    0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-6', NULL, NULL, c1) INTO r;
+    0, 'deferred', 'zz-985 owes', NULL, 'zz-985-key-6', NULL, NULL, c1) INTO r;
   ASSERT (r->>'idempotent')::boolean IS TRUE AND (r->>'sale_id')::uuid = v_sale,
-    '953 G: a replay after the customer was deactivated must return the recorded sale';
+    '985 G: a replay after the customer was deactivated must return the recorded sale';
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
-      0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-7', NULL, NULL, c1);
+      0, 'deferred', 'zz-985 owes', NULL, 'zz-985-key-7', NULL, NULL, c1);
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'CUSTOMER_INACTIVE',
-    '953 G: a NEW credit sale to a deactivated customer must be refused, got ' || coalesce(v_err,'no error');
+    '985 G: a NEW credit sale to a deactivated customer must be refused, got ' || coalesce(v_err,'no error');
   UPDATE public.pos_customers SET is_active = true WHERE id = c1;
 
   -- and the summary shows the deferred bucket without moving the total's meaning,
   -- asked as the platform owner because that is who can open it in production.
   -- Compared before and after a credit sale, not merely checked for the key's
   -- presence: a key that always reads zero would pass a presence check.
-  PERFORM set_config('request.jwt.claim.sub', (SELECT o3::text FROM _t953), true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT o3::text FROM _t985), true);
   v_sum_before := public.platform_commission_summary(NULL, NULL);
   PERFORM set_config('request.jwt.claim.sub', o1::text, true);
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',4)),
-    0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-8', NULL, NULL, c1) INTO r;
+    0, 'deferred', 'zz-985 owes', NULL, 'zz-985-key-8', NULL, NULL, c1) INTO r;
   v_credit_sale := (r->>'sale_id')::uuid;
-  PERFORM set_config('request.jwt.claim.sub', (SELECT o3::text FROM _t953), true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT o3::text FROM _t985), true);
   v_sum_after := public.platform_commission_summary(NULL, NULL);
   PERFORM set_config('request.jwt.claim.sub', o1::text, true);
   ASSERT v_sum_after ? 'deferred_commission',
-    '953: the commission summary must carry a deferred_commission key';
+    '985: the commission summary must carry a deferred_commission key';
   ASSERT (v_sum_after->>'deferred_commission')::numeric > COALESCE((v_sum_before->>'deferred_commission')::numeric, 0),
-    '953: a credit sale must raise the deferred bucket';
+    '985: a credit sale must raise the deferred bucket';
   ASSERT (v_sum_after->>'pending_commission')::numeric = COALESCE((v_sum_before->>'pending_commission')::numeric, 0),
-    '953: a credit sale must not land in pending_commission, which is the payable bucket';
+    '985: a credit sale must not land in pending_commission, which is the payable bucket';
 
   -- H. paying the debt makes the commission payable. Without this the deferred state
   -- books commission that never becomes collectable - the platform under-collects on
   -- every credit sale. A fresh customer, so the allocation below is unambiguous.
   INSERT INTO public.pos_customers(merchant_id,name,phone,is_active)
-    VALUES (m1,'zz-953 payer','01000000955',true) RETURNING id INTO c3;
+    VALUES (m1,'zz-985 payer','01000000955',true) RETURNING id INTO c3;
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',2)),
-    0, 'deferred', 'zz-953 payer', NULL, 'zz-953-key-9', NULL, NULL, c3) INTO r;
+    0, 'deferred', 'zz-985 payer', NULL, 'zz-985-key-9', NULL, NULL, c3) INTO r;
   v_paid_sale := (r->>'sale_id')::uuid;
   SELECT status INTO v_status FROM public.platform_commissions
    WHERE reference_type = 'pos_sale' AND reference_id = v_paid_sale;
-  ASSERT v_status = 'deferred', '953 H: the new credit sale must start deferred';
+  ASSERT v_status = 'deferred', '985 H: the new credit sale must start deferred';
 
-  SELECT public.pos_record_debt_payment(m1, c3, 10, 'cash', 'zz-953 part', 'zz-953-pay-1') INTO r;
-  ASSERT (r->>'ok')::boolean, '953 H: a partial payment must be accepted, got ' || coalesce(r::text,'null');
+  SELECT public.pos_record_debt_payment(m1, c3, 10, 'cash', 'zz-985 part', 'zz-985-pay-1') INTO r;
+  ASSERT (r->>'ok')::boolean, '985 H: a partial payment must be accepted, got ' || coalesce(r::text,'null');
   SELECT status INTO v_status FROM public.platform_commissions
    WHERE reference_type = 'pos_sale' AND reference_id = v_paid_sale;
   ASSERT v_status = 'deferred',
-    '953 H: a partly paid credit sale must stay deferred - commission is payable when the shop has the money, not some of it, got ' || coalesce(v_status,'none');
+    '985 H: a partly paid credit sale must stay deferred - commission is payable when the shop has the money, not some of it, got ' || coalesce(v_status,'none');
 
   -- I. the payment is allocated to the sale it paid, and a replay writes nothing
   ASSERT EXISTS (SELECT 1 FROM public.pos_debt_ledger l
                   WHERE l.sale_id = v_paid_sale AND l.kind = 'payment' AND l.amount = 10),
-    '953 I: the payment must be allocated to the sale it paid';
-  SELECT public.pos_record_debt_payment(m1, c3, 10, 'cash', 'zz-953 part', 'zz-953-pay-1') INTO r;
-  ASSERT (r->>'idempotent')::boolean IS TRUE, '953 I: a replay of the same payment key must answer idempotent';
+    '985 I: the payment must be allocated to the sale it paid';
+  SELECT public.pos_record_debt_payment(m1, c3, 10, 'cash', 'zz-985 part', 'zz-985-pay-1') INTO r;
+  ASSERT (r->>'idempotent')::boolean IS TRUE, '985 I: a replay of the same payment key must answer idempotent';
   ASSERT (SELECT count(*) FROM public.pos_debt_ledger l
            WHERE l.sale_id = v_paid_sale AND l.kind = 'payment') = 1,
-    '953 I: a replay must not write a second payment';
+    '985 I: a replay must not write a second payment';
 
   -- J. clearing the sale's debt makes its commission payable, and the paid sale can no
   -- longer be voided: money that arrived is refunded through the return path, which
   -- knows what was collected
-  SELECT public.pos_record_debt_payment(m1, c3, 10, 'cash', 'zz-953 rest', 'zz-953-pay-2') INTO r;
-  ASSERT (r->>'ok')::boolean, '953 J: the rest of the debt must be accepted, got ' || coalesce(r::text,'null');
+  SELECT public.pos_record_debt_payment(m1, c3, 10, 'cash', 'zz-985 rest', 'zz-985-pay-2') INTO r;
+  ASSERT (r->>'ok')::boolean, '985 J: the rest of the debt must be accepted, got ' || coalesce(r::text,'null');
   SELECT status INTO v_status FROM public.platform_commissions
    WHERE reference_type = 'pos_sale' AND reference_id = v_paid_sale;
   ASSERT v_status = 'computed',
-    '953 J: a fully paid credit sale''s commission must become payable, got ' || coalesce(v_status,'none');
+    '985 J: a fully paid credit sale''s commission must become payable, got ' || coalesce(v_status,'none');
   v_err := NULL;
   BEGIN
-    PERFORM public.pos_void_sale(v_paid_sale, 'zz-953 void a paid sale');
+    PERFORM public.pos_void_sale(v_paid_sale, 'zz-985 void a paid sale');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err LIKE 'SALE_DEBT_PAID%',
-    '953 J: voiding a credit sale that has been paid must be refused, got ' || coalesce(v_err,'no error');
+    '985 J: voiding a credit sale that has been paid must be refused, got ' || coalesce(v_err,'no error');
 
   -- K. overpaying is refused rather than banked as credit
   v_err := NULL;
   BEGIN
-    PERFORM public.pos_record_debt_payment(m1, c3, 1000, 'cash', 'zz-953 over', 'zz-953-pay-3');
+    PERFORM public.pos_record_debt_payment(m1, c3, 1000, 'cash', 'zz-985 over', 'zz-985-pay-3');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err LIKE 'PAYMENT_EXCEEDS_DEBT%' OR v_err = 'NOTHING_OWED',
-    '953 K: an overpayment must be refused, got ' || coalesce(v_err,'no error');
+    '985 K: an overpayment must be refused, got ' || coalesce(v_err,'no error');
 
   -- L. the payment row records how the money arrived. Without this a debt could be
   -- cleared by a payment labelled instapay with no reference, and the owner could never
   -- match it to a transfer. Fresh customer, so the allocations below are unambiguous.
   INSERT INTO public.pos_customers(merchant_id,name,phone,is_active)
-    VALUES (m1,'zz-953 transfer','01000000956',true) RETURNING id INTO c4;
+    VALUES (m1,'zz-985 transfer','01000000956',true) RETURNING id INTO c4;
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',3)),
-    0, 'deferred', 'zz-953 transfer', NULL, 'zz-953-key-10', NULL, NULL, c4) INTO r;
+    0, 'deferred', 'zz-985 transfer', NULL, 'zz-985-key-10', NULL, NULL, c4) INTO r;
   v_ref_sale := (r->>'sale_id')::uuid;
 
   -- a transfer with no reference is refused at the debt payment ...
   v_err := NULL;
   BEGIN
-    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-953 no ref', 'zz-953-pay-4');
+    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-985 no ref', 'zz-985-pay-4');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'BAD_TRANSFER_REFERENCE',
-    '953 L: an instapay debt payment with no reference must be refused, got ' || coalesce(v_err,'no error');
+    '985 L: an instapay debt payment with no reference must be refused, got ' || coalesce(v_err,'no error');
   -- ... and at the till, with the same code: one rule, one function
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
-      0, 'instapay', NULL, NULL, 'zz-953-key-11', NULL, NULL, NULL);
+      0, 'instapay', NULL, NULL, 'zz-985-key-11', NULL, NULL, NULL);
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'BAD_TRANSFER_REFERENCE',
-    '953 N: the till must refuse an instapay sale with no reference with the same code, got ' || coalesce(v_err,'no error');
+    '985 N: the till must refuse an instapay sale with no reference with the same code, got ' || coalesce(v_err,'no error');
   -- a reference too short to be one, and one that is only whitespace
   v_err := NULL;
   BEGIN
-    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-953 short', 'zz-953-pay-4', '12345');
+    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-985 short', 'zz-985-pay-4', '12345');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'BAD_TRANSFER_REFERENCE',
-    '953 L: a five-character reference must be refused, got ' || coalesce(v_err,'no error');
+    '985 L: a five-character reference must be refused, got ' || coalesce(v_err,'no error');
   v_err := NULL;
   BEGIN
-    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-953 blank', 'zz-953-pay-4', E' \t\n ');
+    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-985 blank', 'zz-985-pay-4', E' \t\n ');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'BAD_TRANSFER_REFERENCE',
-    '953 L: a whitespace-only reference must be refused, got ' || coalesce(v_err,'no error');
+    '985 L: a whitespace-only reference must be refused, got ' || coalesce(v_err,'no error');
   ASSERT NOT EXISTS (SELECT 1 FROM public.pos_debt_ledger l
                       WHERE l.customer_id = c4 AND l.kind = 'payment'),
-    '953 L: the refused payments must not have written a row';
+    '985 L: the refused payments must not have written a row';
 
   -- a real one is accepted, and the row carries the method and the TRIMMED reference
-  SELECT public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-953 transfer', 'zz-953-pay-4',
+  SELECT public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-985 transfer', 'zz-985-pay-4',
     E'  INSTA-778812 \n') INTO r;
-  ASSERT (r->>'ok')::boolean, '953 L: an instapay payment with a reference must be accepted, got ' || coalesce(r::text,'null');
+  ASSERT (r->>'ok')::boolean, '985 L: an instapay payment with a reference must be accepted, got ' || coalesce(r::text,'null');
   ASSERT (r->>'method') = 'instapay' AND (r->>'transfer_ref') = 'INSTA-778812',
-    '953 L: the answer must echo the method and the trimmed reference, got ' || coalesce(r::text,'null');
+    '985 L: the answer must echo the method and the trimmed reference, got ' || coalesce(r::text,'null');
   ASSERT (SELECT count(*) FROM public.pos_debt_ledger l
            WHERE l.sale_id = v_ref_sale AND l.kind = 'payment'
              AND l.method = 'instapay' AND l.transfer_ref = 'INSTA-778812') = 1,
-    '953 L: the payment row must record the method and the trimmed reference, got ' || coalesce((SELECT string_agg(coalesce(l.method,'<null>') || '/' || coalesce(l.transfer_ref,'<null>'), ',') FROM public.pos_debt_ledger l WHERE l.sale_id = v_ref_sale AND l.kind = 'payment'),'no row');
+    '985 L: the payment row must record the method and the trimmed reference, got ' || coalesce((SELECT string_agg(coalesce(l.method,'<null>') || '/' || coalesce(l.transfer_ref,'<null>'), ',') FROM public.pos_debt_ledger l WHERE l.sale_id = v_ref_sale AND l.kind = 'payment'),'no row');
 
   -- cash stores no reference, even when the caller sends one: the rule returns NULL for
   -- a method that needs none, so a stray reference cannot be filed as a transfer
-  SELECT public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-953 cash', 'zz-953-pay-5', 'INSTA-778812') INTO r;
+  SELECT public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-985 cash', 'zz-985-pay-5', 'INSTA-778812') INTO r;
   ASSERT (SELECT count(*) FROM public.pos_debt_ledger l
            WHERE l.sale_id = v_ref_sale AND l.kind = 'payment'
              AND l.method = 'cash' AND l.transfer_ref IS NULL) = 1,
-    '953 L: a cash payment must be recorded as cash with no reference';
+    '985 L: a cash payment must be recorded as cash with no reference';
 
   -- M. a payment that cannot be recognised on replay must not be accepted: a till that
   -- retries is the normal case, and a retry of a keyless payment pays twice.
   v_err := NULL;
   BEGIN
-    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-953 nokey', NULL);
+    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-985 nokey', NULL);
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'IDEMPOTENCY_KEY_REQUIRED',
-    '953 M: a debt payment with no idempotency key must be refused, got ' || coalesce(v_err,'no error');
+    '985 M: a debt payment with no idempotency key must be refused, got ' || coalesce(v_err,'no error');
   v_err := NULL;
   BEGIN
-    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-953 blankkey', E'  \t ');
+    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-985 blankkey', E'  \t ');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'IDEMPOTENCY_KEY_REQUIRED',
-    '953 M: a whitespace-only idempotency key must be refused, got ' || coalesce(v_err,'no error');
+    '985 M: a whitespace-only idempotency key must be refused, got ' || coalesce(v_err,'no error');
   ASSERT (SELECT count(*) FROM public.pos_debt_ledger l WHERE l.customer_id = c4 AND l.kind = 'payment') = 2,
-    '953 M: the keyless refusals must not have written a row';
+    '985 M: the keyless refusals must not have written a row';
   -- and the real key still replays: the refusal did not break recognition
-  SELECT public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-953 cash', 'zz-953-pay-5') INTO r;
+  SELECT public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-985 cash', 'zz-985-pay-5') INTO r;
   ASSERT (r->>'idempotent')::boolean IS TRUE,
-    '953 M: a replay of a recorded payment must still answer idempotent, got ' || coalesce(r::text,'null');
+    '985 M: a replay of a recorded payment must still answer idempotent, got ' || coalesce(r::text,'null');
   ASSERT (SELECT count(*) FROM public.pos_debt_ledger l WHERE l.customer_id = c4 AND l.kind = 'payment') = 2,
-    '953 M: the replay must not have written a third payment row';
+    '985 M: the replay must not have written a third payment row';
 END
 $test$;
 
-SELECT 'PASS953: credit sale, replay, foreign customer, dropped nine-arg signature, void reversal, partial return, deferred bucket' result;
+SELECT 'PASS985: credit sale, replay, foreign customer, dropped nine-arg signature, void reversal, partial return, deferred bucket' result;
 
 ROLLBACK;

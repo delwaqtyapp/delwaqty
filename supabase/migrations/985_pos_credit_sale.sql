@@ -1,4 +1,10 @@
--- 953: a sale can be paid on credit, and the till can finally prove a sale.
+-- 985: a sale can be paid on credit, and the till can finally prove a sale.
+--
+-- NUMBERED 985, NOT 985, and the reason is a chain-order defect worth stating plainly: 958
+-- (on master) also replaces platform_commission_summary and refuses to run unless the body
+-- it finds is 488's or its own. A lower-numbered migration that replaces the function first
+-- makes 958 fail on every fresh build, because 958 has not run yet at that point. 985 is
+-- above 958, so 958 pins its body first and section 5 below builds on it.
 --
 -- Three things that belong together, because each is useless without the others:
 --
@@ -15,7 +21,7 @@
 --      commission as 'deferred' rather than 'computed'. The commission is written
 --      at the sale, on the gross, exactly as a cash sale's is - but it is not
 --      payable until the debt it belongs to is collected, and that is a state the
---      check constraint did not have. pos_record_debt_payment (953, section 6) is the
+--      check constraint did not have. pos_record_debt_payment (985, section 6) is the
 --      one place that flips deferred to computed, and it is in THIS migration: without
 --      it a credit sale books commission that can never become collectable, and every
 --      payable reader filters status = 'computed' exactly.
@@ -64,34 +70,46 @@ BEGIN
   -- off - and a precondition that can be disabled is not a precondition. Same
   -- reason the rollback uses RAISE.
   IF to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)') IS NULL THEN
-    RAISE EXCEPTION '953 precondition failed: the nine-argument pos_create_sale is missing';
+    RAISE EXCEPTION '985 precondition failed: the nine-argument pos_create_sale is missing';
   END IF;
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'));
   IF md5(v_src) <> 'ffef6bf2063d073e09680c9252699930' THEN
-    RAISE EXCEPTION '953 precondition failed: pos_create_sale is not 945''s body (md5 %), so this is not the base 953 was written against', md5(v_src);
+    RAISE EXCEPTION '985 precondition failed: pos_create_sale is not 945''s body (md5 %), so this is not the base 985 was written against', md5(v_src);
   END IF;
   IF to_regclass('public.pos_customers') IS NULL THEN
-    RAISE EXCEPTION '953 precondition failed: pos_customers is missing';
+    RAISE EXCEPTION '985 precondition failed: pos_customers is missing';
   END IF;
   IF to_regclass('public.pos_debt_ledger') IS NULL THEN
-    RAISE EXCEPTION '953 precondition failed: pos_debt_ledger is missing';
+    RAISE EXCEPTION '985 precondition failed: pos_debt_ledger is missing';
   END IF;
   IF to_regclass('public.pos_sale_payments') IS NULL THEN
-    RAISE EXCEPTION '953 precondition failed: pos_sale_payments is missing (340)';
+    RAISE EXCEPTION '985 precondition failed: pos_sale_payments is missing (340)';
   END IF;
   IF to_regprocedure('public._pos_void_core(uuid,text,uuid)') IS NULL THEN
-    RAISE EXCEPTION '953 precondition failed: _pos_void_core is missing (442)';
+    RAISE EXCEPTION '985 precondition failed: _pos_void_core is missing (442)';
   END IF;
   IF to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)') IS NULL THEN
-    RAISE EXCEPTION '953 precondition failed: _pos_return_commission is missing (856)';
+    RAISE EXCEPTION '985 precondition failed: _pos_return_commission is missing (856)';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conname = 'platform_commissions_status_check'
                     AND conrelid = 'public.platform_commissions'::regclass) THEN
-    RAISE EXCEPTION '953 precondition failed: platform_commissions_status_check is missing';
+    RAISE EXCEPTION '985 precondition failed: platform_commissions_status_check is missing';
   END IF;
-  -- Deliberately NOT a precondition: pos_customer_balances (929). 953's functions
+  -- 958's body, because section 5 is 958's body plus one key. Pinned for the same reason
+  -- 945's sale body is: a rewrite this file did not see would be silently reverted by the
+  -- CREATE OR REPLACE below, and a silently reverted status filter is a wrong number on a
+  -- revenue screen.
+  v_src := (SELECT prosrc FROM pg_proc
+             WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'));
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '985 precondition failed: platform_commission_summary is missing';
+  END IF;
+  IF md5(v_src) <> '7efdb32f2de687ac98ed37da8501f3ee' THEN
+    RAISE EXCEPTION '985 precondition failed: platform_commission_summary is not 958''s body (md5 %), so this is not the base 985 was written against', md5(v_src);
+  END IF;
+  -- Deliberately NOT a precondition: pos_customer_balances (929). 985's functions
   -- never read that view - the sale writes pos_debt_ledger and 929 derives the view
   -- from the same ledger - so requiring it would only order this migration behind
   -- another pull request's merge for no gain.
@@ -116,7 +134,7 @@ ALTER TABLE public.platform_commissions
 ALTER TABLE public.platform_commissions
   VALIDATE CONSTRAINT platform_commissions_status_check;
 
--- 953: the sale records its customer in pos_sales.pos_customer_id, the column 340
+-- 985: the sale records its customer in pos_sales.pos_customer_id, the column 340
 -- created (340_cashier_core.sql:13) and the one the return path already reads:
 -- 856_cashier_returns.sql:396 gates the open-debt lookup on it, so a credit sale that
 -- does not set it gets a cash refund and leaves the debt standing - the shop pays the
@@ -155,7 +173,7 @@ BEGIN
 END;
 $body$;
 REVOKE ALL ON FUNCTION public._pos_transfer_ref(text, text) FROM PUBLIC;
-DO $rev953ref$
+DO $rev985ref$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public._pos_transfer_ref(text, text) FROM anon';
@@ -164,7 +182,7 @@ BEGIN
     EXECUTE 'REVOKE ALL ON FUNCTION public._pos_transfer_ref(text, text) FROM authenticated';
   END IF;
 END
-$rev953ref$;
+$rev985ref$;
 
 -- ─── 2. the sale accepts credit ──────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.pos_create_sale(p_merchant_id uuid, p_items jsonb, p_discount numeric DEFAULT 0, p_payment_method text DEFAULT 'cash'::text, p_customer_name text DEFAULT NULL::text, p_notes text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text, p_cash_tendered numeric DEFAULT NULL, p_transfer_ref text DEFAULT NULL, p_customer_id uuid DEFAULT NULL)
@@ -231,7 +249,7 @@ BEGIN
     RAISE EXCEPTION 'CASHIER_LICENSE_REQUIRED';
   END IF;
 
-  -- 953: a credit sale (آجل) is a debt against a named customer of THIS shop.
+  -- 985: a credit sale (آجل) is a debt against a named customer of THIS shop.
   -- Checked before the lock, the replay lookup and any pricing or stock write,
   -- so a till cannot hand out goods on a name that does not exist here, and a
   -- replay of an already-recorded credit sale is still answered by the lookup
@@ -291,7 +309,7 @@ BEGIN
           'subtotal', s.subtotal, 'discount', s.discount,
           'total', s.total_amount, 'items', s.items,
           'transfer_ref', s.transfer_ref,
-          -- 953: the replay answers with what was PERSISTED, not with what this call
+          -- 985: the replay answers with what was PERSISTED, not with what this call
           -- sent. A till that lost its acknowledgement must see the same payment
           -- method and customer it recorded, or it will re-render the sale wrong.
           'payment_method', s.payment_method,
@@ -300,7 +318,7 @@ BEGIN
     END IF;
   END IF;
 
-  -- 953: a NEW credit sale must be against a customer this shop can still charge.
+  -- 985: a NEW credit sale must be against a customer this shop can still charge.
   -- This sits after the replay lookup on purpose: a replay is not a new sale, and
   -- re-validating mutable state on a sale that is already recorded would turn a
   -- lost acknowledgement into a refusal for a sale that exists.
@@ -352,7 +370,7 @@ BEGIN
   END LOOP;
 
   v_discount := LEAST(GREATEST(COALESCE(p_discount, 0), 0), v_subtotal);
-  -- 953: money is written to three tables (sale, payment row, debt charge) and read by a
+  -- 985: money is written to three tables (sale, payment row, debt charge) and read by a
   -- fourth (commissions). round to piastres once, here, so all four agree: a subtotal
   -- carrying three decimals would otherwise put 30.005 in the sale and 30.01 in the
   -- payment row, and a till that cannot reconcile its own sale is worse than one that
@@ -366,7 +384,7 @@ BEGIN
   -- NULL, empty, or whitespace-only is refused (BAD_TRANSFER_REFERENCE) - the old draft
   -- only checked when a reference was supplied, so a transfer with no reference at all
   -- sailed through. Non-transfer methods need no reference.
-  -- 953 (security review on a11fcce): the rule now lives in _pos_transfer_ref, and the
+  -- 985 (security review on a11fcce): the rule now lives in _pos_transfer_ref, and the
   -- debt payment calls the same function. The till and the debt ledger answer the same
   -- way to the same reference, by construction rather than by both being edited.
   v_ref := public._pos_transfer_ref(p_payment_method, p_transfer_ref);
@@ -393,7 +411,7 @@ BEGIN
      CASE WHEN p_payment_method = 'deferred' THEN p_customer_id END)
   RETURNING id INTO v_sale_id;
 
-  -- 953: the split-payment detail 340 created and nothing wrote. One row for
+  -- 985: the split-payment detail 340 created and nothing wrote. One row for
   -- the whole bill today (the till sends one method per sale); the table is
   -- already keyed to allow more than one row when a sale is paid in parts.
   -- 670's proof RPC needs this row plus a registered till device to issue a
@@ -414,18 +432,18 @@ BEGIN
        commission_amount, net_amount, currency, status)
     VALUES (v_merchant.owner_user_id, 'pos_sale', v_sale_id, v_total, v_rate,
             v_commission, v_total - v_commission, 'EGP',
-            -- 953: the row is written at the sale on the gross, exactly as a cash
+            -- 985: the row is written at the sale on the gross, exactly as a cash
             -- sale's is, but a credit sale's commission is not payable until the
             -- debt it belongs to is collected. 'deferred' is a fourth state the
             -- check constraint gains here; every payable reader filters
             -- status = 'computed' exactly, so a deferred row is out of every one
-            -- of them by construction, and pos_record_debt_payment (953 section 6) is
+            -- of them by construction, and pos_record_debt_payment (985 section 6) is
             -- the single place that flips it to 'computed' when the money arrives.
             CASE WHEN p_payment_method = 'deferred' THEN 'deferred' ELSE 'computed' END)
     ON CONFLICT (reference_type, reference_id) DO NOTHING;
   END IF;
 
-  -- 953: and the debt itself, as a charge on the customer's ledger. One charge
+  -- 985: and the debt itself, as a charge on the customer's ledger. One charge
   -- per sale: client_op_id is derived from the sale id, so the unique
   -- (merchant_id, client_op_id) makes a second write for one sale impossible
   -- even if this function is ever re-entered for it.
@@ -489,13 +507,13 @@ $body$;
 DROP FUNCTION IF EXISTS public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text);
 
 REVOKE ALL ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text, uuid) FROM PUBLIC;
-DO $rev953$
+DO $rev985$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text, uuid) FROM anon';
   END IF;
 END
-$rev953$;
+$rev985$;
 GRANT EXECUTE ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text, uuid) TO authenticated;
 
 -- ─── 3. a void reverses a deferred commission too ────────────────────────────
@@ -553,7 +571,7 @@ BEGIN
          AND stock_quantity IS NOT NULL;
     END LOOP;
   END IF;
-  -- 953: money that has arrived must not be undone by a void. A credit sale whose debt
+  -- 985: money that has arrived must not be undone by a void. A credit sale whose debt
   -- has been paid down is refunded through the return path, which knows what was
   -- collected; voiding it would reverse commission on money the platform received and
   -- leave the customer in credit.
@@ -568,7 +586,7 @@ BEGIN
      SET status = 'reversed'
    WHERE reference_type = 'pos_sale'
      AND reference_id = v_sale.id
-     -- 953: a credit sale's commission is written 'deferred' and only becomes
+     -- 985: a credit sale's commission is written 'deferred' and only becomes
      -- 'computed' when the debt is collected. A void of an uncollected credit
      -- sale must reverse it too, or the platform keeps a commission on a sale
      -- that no longer exists.
@@ -610,13 +628,13 @@ BEGIN
   IF v_pc.status = 'settled' THEN RETURN 'settled'; END IF;
   -- a row reversed for another reason (not by a full return of this sale) is not ours to touch
   IF v_pc.status = 'reversed' AND NOT (p_returned_before >= p_total AND p_total > 0) THEN RETURN 'reversed'; END IF;
-  -- 953: was this sale sold on credit? Undoing a full return must put the
+  -- 985: was this sale sold on credit? Undoing a full return must put the
   -- commission back where the money is: a credit sale's commission goes back to
   -- 'deferred', not to 'computed', because the debt was never collected. Restoring
   -- 'computed' would make it payable on money the shop has not received.
   v_credit := (SELECT COALESCE(s.payment_method = 'deferred', false)
                  FROM public.pos_sales s WHERE s.id = p_sale_id);
-  -- 953: is the debt still owed? Used only when the row's own state was overwritten by
+  -- 985: is the debt still owed? Used only when the row's own state was overwritten by
   -- a full return, so the undo restores what the money says rather than what the
   -- payment method implies: a credit sale whose debt has been paid is computed.
   v_debt_open := v_credit AND NOT EXISTS (
@@ -628,10 +646,10 @@ BEGIN
      SET gross_amount = v_g,
          commission_amount = v_c,
          net_amount = v_g - v_c,
-         -- 953: a partly-returned credit sale keeps its commission deferred. Without
+         -- 985: a partly-returned credit sale keeps its commission deferred. Without
          -- this the ELSE branch would make it payable the moment a line came back,
          -- before the shop had collected a pound of the debt.
-         -- 953: a PARTIAL return keeps whatever the row already is. A credit sale's
+         -- 985: a PARTIAL return keeps whatever the row already is. A credit sale's
          -- commission stays deferred, a cash sale's stays computed, and a commission
          -- that step 5 already flipped to computed because the debt was collected is
          -- NOT dragged back to deferred - that would make collected money look
@@ -651,11 +669,25 @@ END;
 $function$;
 -- ─── 5. the commission summary shows the deferred bucket ─────────────────────
 --
--- 488 fixed this function's buckets; 953 adds one beside them. total_commission
--- keeps its meaning exactly - everything charged and not reversed, deferred
--- included - because changing what a number has always meant is a bigger change
--- than adding a number. pending_commission stays exactly 'computed', so a deferred
--- row is out of every payable bucket by construction.
+-- THIS FUNCTION IS 958's BODY PLUS ONE KEY, and that is why this file is 985 and not
+-- 985. 958 (on master) also replaces platform_commission_summary and pins what it found:
+-- it refuses to run unless the body is 488's (cdad82bc) or its own (7efdb32f). A
+-- migration numbered BELOW 958 that replaces this function first leaves 958 staring at a
+-- body that is neither, and 958 fails the whole chain - which is exactly what happened to
+-- 985 in CI, three build attempts, same line. Renumbered above 958, the chain reads in the
+-- order the code needs: 958 replaces the function and pins it, then 985 replaces it again,
+-- and the rollback restores 958's body rather than 488's.
+--
+-- So the body below is 958's, character for character, plus deferred_commission. In
+-- particular commission_by_rate keeps 958's `pc.status <> 'reversed'` filter: without it
+-- the by-rate array disagrees with the total on the same payload by exactly the reversed
+-- rows, which is the regression 958 exists to fix. The postcheck asserts the filter is
+-- still there, because a later edit that dropped it would otherwise be invisible.
+--
+-- total_commission keeps its meaning exactly - everything charged and not reversed,
+-- deferred included - because changing what a number has always meant is a bigger change
+-- than adding a number. pending_commission stays exactly 'computed', so a deferred row is
+-- out of every payable bucket by construction.
 CREATE OR REPLACE FUNCTION public.platform_commission_summary(p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -684,16 +716,16 @@ BEGIN
     'total_commission',     (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status <> 'reversed' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
     'fulfilled_commission', (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status = 'settled' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
     'pending_commission',   (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status = 'computed' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
-    -- 953: commission on a credit sale that has not been collected yet. It is real
+    -- 985: commission on a credit sale that has not been collected yet. It is real
     -- money at a real rate that has not arrived, so it stays inside total_commission
-    -- above (which is everything charged and not reversed) and it is out of
-    -- pending_commission by construction, because that bucket filters = 'computed'
-    -- exactly. It gets its own key so the deferred amount is visible rather than
-    -- buried in a total that nobody can decompose.
+    -- above (everything charged and not reversed) and it is out of pending_commission
+    -- by construction, because that bucket filters = 'computed' exactly. It gets its
+    -- own key so the deferred amount is visible rather than buried in a total nobody
+    -- can decompose.
     'deferred_commission',  (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status = 'deferred' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
     'commission_by_rate', (
       SELECT COALESCE(jsonb_agg(jsonb_build_object('rate', pc.commission_rate, 'amount', pc.commission_amount)), '[]'::jsonb)
-      FROM platform_commissions pc WHERE pc.created_at >= v_from AND pc.created_at <= v_to
+      FROM platform_commissions pc WHERE pc.status <> 'reversed' AND pc.created_at >= v_from AND pc.created_at <= v_to
         AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))
     ),
     -- Platform commission rules are global config, not counters.
@@ -740,24 +772,24 @@ ALTER TABLE public.pos_debt_ledger
 -- column is a new line in the hash, so the pin drifts unless it is taken again. Re-pin
 -- ONLY the table this migration changed, and refuse if any other table drifted - a
 -- blanket re-pin here would bless a change nobody reviewed.
-DO $pin953$
+DO $pin985$
 DECLARE
   v_other text;
 BEGIN
   SELECT string_agg(t, ', ') INTO v_other
     FROM public.cashier_policy_pin_drift() t WHERE t <> 'pos_debt_ledger';
   IF v_other IS NOT NULL THEN
-    RAISE EXCEPTION '953: the policy pins drifted for %, which this migration does not touch', v_other;
+    RAISE EXCEPTION '985: the policy pins drifted for %, which this migration does not touch', v_other;
   END IF;
 END
-$pin953$;
+$pin985$;
 UPDATE public.cashier_policy_pins
    SET pin = public._cashier_policy_set_md5('pos_debt_ledger'), pinned_at = now()
  WHERE table_name = 'pos_debt_ledger';
 
 -- ─── 6. a debt payment, and the commission it makes payable ──────────────────
 --
--- 953's own header called this "step 5" and did not build it. The security review was
+-- 985's own header called this "step 5" and did not build it. The security review was
 -- right that leaving it out is a money hole: a credit sale books its commission as
 -- 'deferred', every payable reader filters status = 'computed' exactly, so without a
 -- way to collect the debt the commission on every credit sale is booked, counted in
@@ -930,13 +962,13 @@ END;
 $body$;
 
 REVOKE ALL ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text, text) FROM PUBLIC;
-DO $rev953pay$
+DO $rev985pay$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text, text) FROM anon';
   END IF;
 END
-$rev953pay$;
+$rev985pay$;
 GRANT EXECUTE ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text, text) TO authenticated;
 
 -- ─── postcheck ───────────────────────────────────────────────────────────────
@@ -953,41 +985,41 @@ BEGIN
   -- "just update the hash". The preconditions keep their md5 because 945's body is
   -- external to this file.
   IF to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)') IS NOT NULL THEN
-    RAISE EXCEPTION '953 postcheck: the nine-argument pos_create_sale is still there, so existing callers keep the body that refuses deferred';
+    RAISE EXCEPTION '985 postcheck: the nine-argument pos_create_sale is still there, so existing callers keep the body that refuses deferred';
   END IF;
   IF to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)') IS NULL THEN
-    RAISE EXCEPTION '953 postcheck: the ten-argument pos_create_sale is missing';
+    RAISE EXCEPTION '985 postcheck: the ten-argument pos_create_sale is missing';
   END IF;
 
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'));
   IF position('DEFERRED_NEEDS_CUSTOMER' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the deferred customer check did not land';
+    RAISE EXCEPTION '985 postcheck: the deferred customer check did not land';
   END IF;
   IF position('CUSTOMER_INACTIVE' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the inactive-customer check did not land';
+    RAISE EXCEPTION '985 postcheck: the inactive-customer check did not land';
   END IF;
   IF position('pos_sale_payments' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the payments insert did not land';
+    RAISE EXCEPTION '985 postcheck: the payments insert did not land';
   END IF;
   IF position('pos_debt_ledger' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the debt charge did not land';
+    RAISE EXCEPTION '985 postcheck: the debt charge did not land';
   END IF;
   IF position('pos_customer_id' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the sale does not record its customer in pos_customer_id, which is the column the return path reads';
+    RAISE EXCEPTION '985 postcheck: the sale does not record its customer in pos_customer_id, which is the column the return path reads';
   END IF;
   IF position('''deferred''' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: nothing writes the deferred commission state';
+    RAISE EXCEPTION '985 postcheck: nothing writes the deferred commission state';
   END IF;
 
   v_src := (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'));
   IF position('status IN (''computed'', ''deferred'')' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the void does not reverse a deferred commission';
+    RAISE EXCEPTION '985 postcheck: the void does not reverse a deferred commission';
   END IF;
 
   v_src := (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'));
   IF position('v_credit' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: a return would still make a credit sale''s commission payable';
+    RAISE EXCEPTION '985 postcheck: a return would still make a credit sale''s commission payable';
   END IF;
 
   IF NOT EXISTS (
@@ -996,66 +1028,72 @@ BEGIN
        AND conrelid = 'public.platform_commissions'::regclass
        AND convalidated
        AND pg_get_constraintdef(oid) LIKE '%deferred%') THEN
-    RAISE EXCEPTION '953 postcheck: the status check does not allow deferred, or is still NOT VALID';
+    RAISE EXCEPTION '985 postcheck: the status check does not allow deferred, or is still NOT VALID';
   END IF;
 
   IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text,text)') IS NULL THEN
-    RAISE EXCEPTION '953 postcheck: pos_record_debt_payment is missing, so a deferred commission has no way to become payable';
+    RAISE EXCEPTION '985 postcheck: pos_record_debt_payment is missing, so a deferred commission has no way to become payable';
   END IF;
   IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text)') IS NOT NULL THEN
-    RAISE EXCEPTION '953 postcheck: the six-argument pos_record_debt_payment is still installed, and it throws the method away';
+    RAISE EXCEPTION '985 postcheck: the six-argument pos_record_debt_payment is still installed, and it throws the method away';
   END IF;
   IF has_function_privilege('anon', 'public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '953 postcheck: anon can record debt payments';
+    RAISE EXCEPTION '985 postcheck: anon can record debt payments';
   END IF;
 
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text,text)'));
   IF position('IDEMPOTENCY_KEY_REQUIRED' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: a debt payment with no idempotency key is still accepted, and a retry pays twice';
+    RAISE EXCEPTION '985 postcheck: a debt payment with no idempotency key is still accepted, and a retry pays twice';
   END IF;
   IF position('_pos_transfer_ref' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the debt payment does not use the shared transfer-reference rule';
+    RAISE EXCEPTION '985 postcheck: the debt payment does not use the shared transfer-reference rule';
   END IF;
   IF position('transfer_ref' in v_src) = 0 OR position('method' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the debt payment does not store how it was paid';
+    RAISE EXCEPTION '985 postcheck: the debt payment does not store how it was paid';
   END IF;
 
   -- one rule, not two copies of it: both money paths call the same function
   IF to_regprocedure('public._pos_transfer_ref(text,text)') IS NULL THEN
-    RAISE EXCEPTION '953 postcheck: _pos_transfer_ref is missing';
+    RAISE EXCEPTION '985 postcheck: _pos_transfer_ref is missing';
   END IF;
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'));
   IF position('_pos_transfer_ref' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the sale still carries its own copy of the transfer-reference rule, so the two paths can drift';
+    RAISE EXCEPTION '985 postcheck: the sale still carries its own copy of the transfer-reference rule, so the two paths can drift';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')
      AND has_function_privilege('anon', 'public._pos_transfer_ref(text,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '953 postcheck: anon can call the transfer-reference helper';
+    RAISE EXCEPTION '985 postcheck: anon can call the transfer-reference helper';
   END IF;
 
   -- the payment row records its instrument
   IF (SELECT count(*) FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'pos_debt_ledger'
          AND column_name IN ('method', 'transfer_ref')) <> 2 THEN
-    RAISE EXCEPTION '953 postcheck: pos_debt_ledger does not record how a payment was made';
+    RAISE EXCEPTION '985 postcheck: pos_debt_ledger does not record how a payment was made';
   END IF;
   -- and the 471 pin was taken again for the table this migration changed, with no other
   -- table left drifted
   IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
-    RAISE EXCEPTION '953 postcheck: the cashier policy pins drifted: %', (SELECT string_agg(t, ', ') FROM public.cashier_policy_pin_drift() t);
+    RAISE EXCEPTION '985 postcheck: the cashier policy pins drifted: %', (SELECT string_agg(t, ', ') FROM public.cashier_policy_pin_drift() t);
   END IF;
 
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'));
   IF position('deferred_commission' in v_src) = 0 THEN
-    RAISE EXCEPTION '953 postcheck: the deferred bucket did not land in the commission summary';
+    RAISE EXCEPTION '985 postcheck: the deferred bucket did not land in the commission summary';
+  END IF;
+  -- 958's by-rate status filter, still there: without it the breakdown disagrees with the
+  -- total by exactly the reversed rows, which is the regression 958 exists to fix
+  IF position('commission_by_rate' in v_src) = 0
+     OR position('pc.status <> ''reversed''' in substring(v_src from position('commission_by_rate' in v_src))) = 0 THEN
+    RAISE EXCEPTION '985 postcheck: the by-rate breakdown lost 958''s reversed filter';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p, unnest(p.proconfig) AS c
                   WHERE p.oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)')
                     AND c LIKE 'search_path=%pg_temp%') THEN
-    RAISE EXCEPTION '953 postcheck: the summary does not pin pg_temp';
+    RAISE EXCEPTION '985 postcheck: the summary does not pin pg_temp';
   END IF;
 END
 $post$;

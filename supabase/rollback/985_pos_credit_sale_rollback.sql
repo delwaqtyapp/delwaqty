@@ -1,18 +1,18 @@
--- Rollback for 953: the till goes back to refusing credit, the commission goes back
--- to three states, and the two functions 953 widened go back to their 945 / 442 / 856
+-- Rollback for 985: the till goes back to refusing credit, the commission goes back
+-- to three states, and the two functions 985 widened go back to their 945 / 442 / 856
 -- bodies verbatim.
 --
 -- WHAT IT DOES WITH DEFERRED COMMISSIONS, and why it is not a refusal any more:
 --
 --   * Deferred and UNCOLLECTED - the rollback voids it (status 'reversed'), logging
---     every id and amount in a NOTICE. Those rows are 953's own effect, undoing them
+--     every id and amount in a NOTICE. Those rows are 985's own effect, undoing them
 --     is what a rollback is for, and a guard that refused here would make the
 --     migration permanent: with no in-app collection path, a single credit sale
---     would lock 953 on the database until somebody hand-edited money rows at the
+--     would lock 985 on the database until somebody hand-edited money rows at the
 --     worst possible moment.
 --   * Deferred and COLLECTED - it REFUSES, naming the sales, the outstanding amount and
 --     the payment rows that block it. Money has moved; a machine must not decide what that
---     means. "Collected" means a payment ALLOCATED TO THAT SALE (953's payment RPC
+--     means. "Collected" means a payment ALLOCATED TO THAT SALE (985's payment RPC
 --     allocates per sale), not merely a payment somewhere on the customer's account: a
 --     payment against another debt does not make this sale look collected.
 --
@@ -54,17 +54,17 @@ BEGIN
   -- ASSERT-based guard can be switched off by the applier.
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'));
-  IF v_src IS NULL OR md5(v_src) <> '7864d2a85659cb98063812d119527fb6' THEN
-    RAISE EXCEPTION '953 rollback: pos_create_sale is not the 953 body, so this is not the state 953 leaves behind';
+  IF v_src IS NULL OR md5(v_src) <> 'ec0a714ee15b87ae31db088bb2a5f100' THEN
+    RAISE EXCEPTION '985 rollback: pos_create_sale is not the 985 body, so this is not the state 985 leaves behind';
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'))) <> 'f225a0be5c8c2cc55d4e1f411c1affad' THEN
-    RAISE EXCEPTION '953 rollback: _pos_void_core is not the 953 body';
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'))) <> 'fae7fc75965acd3ebac5ebf7fc401ccc' THEN
+    RAISE EXCEPTION '985 rollback: _pos_void_core is not the 985 body';
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'))) <> '83dd38320133c5b20f07470e4a66787e' THEN
-    RAISE EXCEPTION '953 rollback: _pos_return_commission is not the 953 body';
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'))) <> '93c20a49ce9a6107a6fa054fe3b7bd0f' THEN
+    RAISE EXCEPTION '985 rollback: _pos_return_commission is not the 985 body';
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'))) <> 'eebdc8983917c1d7e048d8fa0e2b81bf' THEN
-    RAISE EXCEPTION '953 rollback: platform_commission_summary is not the 953 body';
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'))) <> '19e2a98634d5280064efd7266b7523df' THEN
+    RAISE EXCEPTION '985 rollback: platform_commission_summary is not the 985 body';
   END IF;
 
   -- Nothing new can be sold on credit or paid while this runs.
@@ -99,13 +99,13 @@ BEGIN
      -- no commission) is not missed;
      AND EXISTS (SELECT 1 FROM public.pos_debt_ledger ch
                   WHERE ch.sale_id = s.id AND ch.kind = 'charge')
-     -- and a payment ALLOCATED TO THIS SALE, not merely one on the customer: 953's
+     -- and a payment ALLOCATED TO THIS SALE, not merely one on the customer: 985's
      -- payment RPC allocates per sale, so this is exact, and a later payment on some
      -- other debt no longer makes this sale look collected.
      AND EXISTS (SELECT 1 FROM public.pos_debt_ledger pay
                   WHERE pay.sale_id = s.id AND pay.kind = 'payment');
   IF v_paid > 0 THEN
-    RAISE EXCEPTION '953 rollback refused: % credit sale(s) have already been paid against, so money has moved: %. Settle or reverse these by hand, then roll back.', v_paid, v_paid_list;
+    RAISE EXCEPTION '985 rollback refused: % credit sale(s) have already been paid against, so money has moved: %. Settle or reverse these by hand, then roll back.', v_paid, v_paid_list;
   END IF;
 
   -- Uncollected: void the deferred commissions and say exactly what was voided. The
@@ -117,11 +117,11 @@ BEGIN
      WHERE pc.status = 'deferred' AND pc.reference_type = 'pos_sale'
     RETURNING pc.id, pc.reference_id, pc.commission_amount
   LOOP
-    RAISE NOTICE '953 rollback: voiding uncollected deferred commission % on sale % (% EGP)', r.id, r.reference_id, r.commission_amount;
+    RAISE NOTICE '985 rollback: voiding uncollected deferred commission % on sale % (% EGP)', r.id, r.reference_id, r.commission_amount;
     v_voided := v_voided + 1;
   END LOOP;
   IF v_voided > 0 THEN
-    RAISE NOTICE '953 rollback: % uncollected deferred commission(s) voided. Debt rows stay: a customer still owes what they owe, and cashier_sync_push can still take the payment.', v_voided;
+    RAISE NOTICE '985 rollback: % uncollected deferred commission(s) voided. Debt rows stay: a customer still owes what they owe, and cashier_sync_push can still take the payment.', v_voided;
   END IF;
 
   -- The constraint narrows in the same transaction as the classification, under the
@@ -137,7 +137,7 @@ $guard$;
 -- a customer paid is still paid. With the RPC gone, nothing in the app can record a new
 -- payment; the Windows cashier_sync_push path is untouched (see the header).
 -- Both signatures are dropped: the six-argument one never shipped, but a database that
--- ran an earlier draft of 953 has it, and leaving it behind would leave a payment path
+-- ran an earlier draft of 985 has it, and leaving it behind would leave a payment path
 -- that throws the method away.
 DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text, text);
 DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text);
@@ -145,33 +145,33 @@ DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text
 -- 1c. the payment row stops recording how it was paid
 --
 -- The debt rows keep their amounts; only the instrument columns go, because they are
--- what 953 added. No data is lost that existed before 953: every row that predates it
+-- what 985 added. No data is lost that existed before 985: every row that predates it
 -- has NULL in both.
 ALTER TABLE public.pos_debt_ledger
   DROP CONSTRAINT IF EXISTS pos_debt_ledger_method_check,
   DROP COLUMN IF EXISTS method,
   DROP COLUMN IF EXISTS transfer_ref;
 
--- and the 471 pin goes back to the pre-953 value. Re-taken, not remembered: dropping the
+-- and the 471 pin goes back to the pre-985 value. Re-taken, not remembered: dropping the
 -- columns removes their lines from the hash, so the recomputed pin IS the old pin. The
 -- guard refuses if any other table drifted, so this cannot quietly bless one.
-DO $unpin953$
+DO $unpin985$
 DECLARE
   v_other text;
 BEGIN
   SELECT string_agg(t, ', ') INTO v_other
     FROM public.cashier_policy_pin_drift() t WHERE t <> 'pos_debt_ledger';
   IF v_other IS NOT NULL THEN
-    RAISE EXCEPTION '953 rollback: the policy pins drifted for %, which this rollback does not touch', v_other;
+    RAISE EXCEPTION '985 rollback: the policy pins drifted for %, which this rollback does not touch', v_other;
   END IF;
 END
-$unpin953$;
+$unpin985$;
 UPDATE public.cashier_policy_pins
    SET pin = public._cashier_policy_set_md5('pos_debt_ledger'), pinned_at = now()
  WHERE table_name = 'pos_debt_ledger';
 
 -- 2. the sale goes back to nine arguments
--- 953: the nine-argument body goes back FIRST and the ten-argument signature is
+-- 985: the nine-argument body goes back FIRST and the ten-argument signature is
 -- dropped after it. The other order leaves a window with no sale function at all.
 CREATE OR REPLACE FUNCTION public.pos_create_sale(p_merchant_id uuid, p_items jsonb, p_discount numeric DEFAULT 0, p_payment_method text DEFAULT 'cash'::text, p_customer_name text DEFAULT NULL::text, p_notes text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text, p_cash_tendered numeric DEFAULT NULL, p_transfer_ref text DEFAULT NULL)
  RETURNS jsonb
@@ -516,12 +516,12 @@ BEGIN
 END;
 $function$;
 
--- 4. the commission summary loses the deferred bucket
+-- 4. the commission summary loses the deferred bucket and goes back to 958's body
 CREATE OR REPLACE FUNCTION public.platform_commission_summary(p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   v_member_id uuid;
@@ -547,7 +547,7 @@ BEGIN
     'pending_commission',   (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status = 'computed' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
     'commission_by_rate', (
       SELECT COALESCE(jsonb_agg(jsonb_build_object('rate', pc.commission_rate, 'amount', pc.commission_amount)), '[]'::jsonb)
-      FROM platform_commissions pc WHERE pc.created_at >= v_from AND pc.created_at <= v_to
+      FROM platform_commissions pc WHERE pc.status <> 'reversed' AND pc.created_at >= v_from AND pc.created_at <= v_to
         AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))
     ),
     -- Platform commission rules are global config, not counters.
@@ -598,48 +598,48 @@ BEGIN
   -- RAISE, not ASSERT, for the same reason as the guard: a postcheck that a session
   -- setting can disable proves nothing about what came back.
   IF to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)') IS NOT NULL THEN
-    RAISE EXCEPTION '953 rollback: the ten-argument pos_create_sale is still installed';
+    RAISE EXCEPTION '985 rollback: the ten-argument pos_create_sale is still installed';
   END IF;
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'));
   IF v_src IS NULL OR md5(v_src) <> 'ffef6bf2063d073e09680c9252699930' THEN
-    RAISE EXCEPTION '953 rollback: the restored sale body is not 945''s';
+    RAISE EXCEPTION '985 rollback: the restored sale body is not 945''s';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'))) <> 'ff0ca9cb7f3fbde427116313569082b5' THEN
-    RAISE EXCEPTION '953 rollback: the restored void body is not 442''s';
+    RAISE EXCEPTION '985 rollback: the restored void body is not 442''s';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'))) <> '0a7a2fc55230ff4e663e6af23d1f11d3' THEN
-    RAISE EXCEPTION '953 rollback: the restored return-commission body is not 856''s';
+    RAISE EXCEPTION '985 rollback: the restored return-commission body is not 856''s';
   END IF;
   IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text,text)') IS NOT NULL THEN
-    RAISE EXCEPTION '953 rollback: pos_record_debt_payment is still installed';
+    RAISE EXCEPTION '985 rollback: pos_record_debt_payment is still installed';
   END IF;
   IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text)') IS NOT NULL THEN
-    RAISE EXCEPTION '953 rollback: the six-argument pos_record_debt_payment is still installed';
+    RAISE EXCEPTION '985 rollback: the six-argument pos_record_debt_payment is still installed';
   END IF;
   IF to_regprocedure('public._pos_transfer_ref(text,text)') IS NOT NULL THEN
-    RAISE EXCEPTION '953 rollback: _pos_transfer_ref is still installed';
+    RAISE EXCEPTION '985 rollback: _pos_transfer_ref is still installed';
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'pos_debt_ledger'
                 AND column_name IN ('method', 'transfer_ref')) THEN
-    RAISE EXCEPTION '953 rollback: pos_debt_ledger still records how a payment was made';
+    RAISE EXCEPTION '985 rollback: pos_debt_ledger still records how a payment was made';
   END IF;
   IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
-    RAISE EXCEPTION '953 rollback: the cashier policy pins drifted after the rollback: %',
+    RAISE EXCEPTION '985 rollback: the cashier policy pins drifted after the rollback: %',
       (SELECT string_agg(t, ', ') FROM public.cashier_policy_pin_drift() t);
   END IF;
   IF EXISTS (SELECT 1 FROM pg_constraint
               WHERE conname = 'platform_commissions_status_check'
                 AND conrelid = 'public.platform_commissions'::regclass
                 AND pg_get_constraintdef(oid) LIKE '%deferred%') THEN
-    RAISE EXCEPTION '953 rollback: the status check still allows deferred';
+    RAISE EXCEPTION '985 rollback: the status check still allows deferred';
   END IF;
   IF EXISTS (SELECT 1 FROM public.platform_commissions WHERE status = 'deferred') THEN
-    RAISE EXCEPTION '953 rollback: deferred commission rows survived the rollback, and the three-state check cannot hold them';
+    RAISE EXCEPTION '985 rollback: deferred commission rows survived the rollback, and the three-state check cannot hold them';
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'))) <> 'cdad82bc7c985642742b7c6f538315e4' THEN
-    RAISE EXCEPTION '953 rollback: the restored commission summary is not 488''s body';
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'))) <> '7efdb32f2de687ac98ed37da8501f3ee' THEN
+    RAISE EXCEPTION '985 rollback: the restored commission summary is not 958''s body';
   END IF;
 END
 $post$;

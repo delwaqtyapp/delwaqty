@@ -1,4 +1,4 @@
--- 968_merchant_finance_region.sql
+-- 987_merchant_finance_region.sql
 -- forward
 --
 -- WHAT THIS DOES
@@ -180,10 +180,13 @@
 --      placement rather than against the shop's own.
 --
 -- NUMBER
---   968. 954-957 main's, 958 the deliveries revoke (now 966), 959/960 the
---   renumbers of audit-gates-837-838's 941/942, 961 claimed by #917, 967-970
---   claimed, 971 the skipped-migration ACLs. Next free after this: 977
---   (972-976 are claimed: 972 money chain, 973 insurance, 974 #890, 975/976 mine).
+--   987, renumbered from 968. 968 sat below 969, which master already carries,
+--   and below the numbers the open branches ahead of it claim. The production
+--   applier refuses a version at or below the registry's high-water, so a number
+--   below the set that lands first is stranded rather than queued - the same gap
+--   856 is in on production. 987 is claimed by nothing: no ref in this repository
+--   has ever added a 987 migration, rollback or test, and 986 is taken by the
+--   925 renumber on obligation_cash_base.
 
 
 -- ---------- Preflight: the live bodies must be the bodies this rewrites ------
@@ -202,7 +205,7 @@ BEGIN
     END IF;
   END LOOP;
   IF array_length(v_bad, 1) > 0 THEN
-    RAISE EXCEPTION '968_preflight_absent: %', array_to_string(v_bad, ', ');
+    RAISE EXCEPTION '987_preflight_absent: %', array_to_string(v_bad, ', ');
   END IF;
 
   FOR v_name, v_want IN
@@ -217,16 +220,16 @@ BEGIN
     SELECT md5(p.prosrc) INTO v_got FROM pg_proc p
      WHERE p.oid = to_regprocedure('public.' || v_name);
     IF v_got IS DISTINCT FROM v_want THEN
-      RAISE EXCEPTION '968_preflight_drift: % has prosrc md5 % but this migration was written against %', v_name, coalesce(v_got,'(absent)'), v_want;
+      RAISE EXCEPTION '987_preflight_drift: % has prosrc md5 % but this migration was written against %', v_name, coalesce(v_got,'(absent)'), v_want;
     END IF;
   END LOOP;
 
   IF to_regprocedure('public._point_region_id(double precision,double precision)') IS NULL THEN
-    RAISE EXCEPTION '968_preflight_absent: public._point_region_id(double precision,double precision)';
+    RAISE EXCEPTION '987_preflight_absent: public._point_region_id(double precision,double precision)';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema='public' AND table_name='merchants' AND column_name='latitude') THEN
-    RAISE EXCEPTION '968_preflight_absent: public.merchants.latitude';
+    RAISE EXCEPTION '987_preflight_absent: public.merchants.latitude';
   END IF;
 END $$;
 
@@ -281,7 +284,7 @@ ALTER TABLE public.merchant_payout_requests
   ADD COLUMN IF NOT EXISTS finance_region_id uuid REFERENCES public.regions(id);
 
 COMMENT ON COLUMN public.merchant_payout_requests.finance_region_id IS
-  'The merchant finance region that authorized this request''s review. mark-paid and reverse authorize against it, so a later region change cannot strand an approval. NULL on requests reviewed before 968.';
+  'The merchant finance region that authorized this request''s review. mark-paid and reverse authorize against it, so a later region change cannot strand an approval. NULL on requests reviewed before 987.';
 
 -- ---------- Part 2: backfill (the verification moment) -------------------
 -- Every shop with coordinates gets its finance region computed once, from data
@@ -301,7 +304,7 @@ BEGIN
      AND public._region_governorate_id(
            public._point_region_id(m.latitude, m.longitude)) IS NOT NULL;
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  RAISE NOTICE '968: backfilled finance_region_id on % shop(s) from their coordinates', v_n;
+  RAISE NOTICE '987: backfilled finance_region_id on % shop(s) from their coordinates', v_n;
 END $$;
 
 -- ---------- Part 3: make the data satisfy the rule -----------------------
@@ -319,9 +322,9 @@ BEGIN
   )
   SELECT coalesce(array_agg(id), '{}'::uuid[]), count(*) INTO v_ids, v_count FROM moved;
   IF v_count = 0 THEN
-    RAISE NOTICE '968: no active merchant lacked coordinates; nothing demoted (a second run is a no-op).';
+    RAISE NOTICE '987: no active merchant lacked coordinates; nothing demoted (a second run is a no-op).';
   ELSE
-    RAISE NOTICE '968: demoted % active merchant(s) with no coordinates to pending: %', v_count, array_to_string(v_ids, ', ');
+    RAISE NOTICE '987: demoted % active merchant(s) with no coordinates to pending: %', v_count, array_to_string(v_ids, ', ');
   END IF;
 END $$;
 
@@ -411,7 +414,7 @@ begin
 
   end if;
 
-  -- 968 review finding: the block above exempts admins, and the RLS policy on
+  -- 987 review finding: the block above exempts admins, and the RLS policy on
   -- merchants lets an admin update the row, so a holder of an edit permission could
   -- write these three directly and never reach admin_set_merchant_finance_region -
   -- which would make that setter's refusals decoration. These three are therefore

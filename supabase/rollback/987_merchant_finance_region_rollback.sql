@@ -1,4 +1,4 @@
--- 968_merchant_finance_region_rollback.sql
+-- 987_merchant_finance_region_rollback.sql
 -- ROLLBACK
 --
 -- READ THIS FIRST. This rollback does NOT re-activate the shops the forward

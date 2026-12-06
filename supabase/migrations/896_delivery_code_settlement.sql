@@ -298,7 +298,7 @@ DECLARE
   -- order as the loop below.
   PERFORM 1 FROM public.driver_obligations
    WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
-   ORDER BY due_at ASC, created_at ASC
+   ORDER BY due_at ASC, created_at ASC, id ASC
    FOR UPDATE;
   SELECT COALESCE(sum(amount), 0) INTO v_total FROM public.driver_obligations
    WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open';$q$;
@@ -366,6 +366,12 @@ BEGIN
   END IF;
   IF position('applied to nothing; the scan is refused' in v_qr) = 0 THEN
     v_bad := array_append(v_bad, 'the QR scan does not refuse a leftover');
+  END IF;
+  -- The pre-lock has to take the rows in the order the body locks them, and
+  -- due_at with created_at is not unique: two obligations can share both, and a
+  -- sort is not stable, so the id is what pins their relative order.
+  IF position('ORDER BY due_at ASC, created_at ASC, id ASC' in v_qr) = 0 THEN
+    v_bad := array_append(v_bad, 'the QR scan locks its obligation set without the id tiebreaker');
   END IF;
 
   -- handoff: insurance account before commission account.

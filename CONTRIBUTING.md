@@ -125,7 +125,7 @@ Fixtures, in the order that has bitten us:
 
 ## Anchor patches
 
-A patch migration does not rewrite a whole function. It reads the body it means to change, finds the text it edits, and rewrites around that match. The pattern here is 649, 658, 676 and 744: `pg_get_functiondef(...)` into a text variable, a count of the anchor, then `EXECUTE replace(v_def, v_anchor, v_insert || v_anchor)`.
+A patch migration does not rewrite a whole function. It reads the body it means to change, finds the text it edits, and rewrites around that match. The pattern here is 603, 649, 658, 676 and 744, and 603 is the fullest example at seven checks: `pg_get_functiondef(...)` into a text variable, a count of the anchor, then `EXECUTE replace(v_def, v_anchor, v_insert || v_anchor)`.
 
 **The anchor must occur exactly once.** Zero matches means the body is not the one you wrote against. Two matches means the patch cannot tell which one you meant. Both refuse, and the count is why the check looks odd:
 

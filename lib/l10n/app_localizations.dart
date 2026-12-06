@@ -13151,7 +13151,7 @@ abstract class AppLocalizations {
   /// No description provided for @walletPaymentFailed.
   ///
   /// In en, this message translates to:
-  /// **'Insufficient wallet balance'**
+  /// **'Insufficient wallet balance, top up first'**
   String get walletPaymentFailed;
 
   /// No description provided for @paymentCash.
@@ -20917,6 +20917,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You owe the platform'**
   String get walletOwed;
+
+  /// No description provided for @walletAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get walletAvailable;
+
+  /// No description provided for @walletAvailableUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available yet'**
+  String get walletAvailableUnknown;
+
+  /// No description provided for @walletDues.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe'**
+  String get walletDues;
+
+  /// No description provided for @walletCompensations.
+  ///
+  /// In en, this message translates to:
+  /// **'Compensations'**
+  String get walletCompensations;
+
+  /// No description provided for @walletPrepaidCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepaid credit'**
+  String get walletPrepaidCredit;
 
   /// No description provided for @walletCredit.
   ///

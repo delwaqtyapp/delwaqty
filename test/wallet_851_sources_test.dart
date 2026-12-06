@@ -1,0 +1,286 @@
+import 'dart:convert';
+
+import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:delwaqty/features/driver/data/datasources/remote/supabase_driver_platform_data_source.dart';
+import 'package:delwaqty/features/driver/domain/entities/driver_performance.dart';
+import 'package:delwaqty/features/driver/domain/entities/driver_wallet_summary.dart';
+import 'package:delwaqty/features/driver/presentation/pages/driver_dashboard_page.dart';
+import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_wallet_page.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// One seeded account, the same one the pgTAP file seeds
+/// (supabase/tests/851_wallet_app_sources_test.sql), so the two files tell one
+/// story instead of two: the captain's earnings rows sum to 43.95, the cash
+/// fare of 15 is in his hand and not withdrawable, the compensation of 15
+/// counts, and he owes 1.05 of commission. get_driver_performance.balance is
+/// therefore 28.95 while 851's available is 27.90. The card must show 27.90.
+const _oldCaptainNumber = 28.95;
+const _viewAvailable = 27.90;
+const _captainDues = 1.05;
+
+class MockHttpClient extends Mock implements http.Client {}
+
+Widget _app(Widget home, {String locale = 'en'}) => MaterialApp(
+  debugShowCheckedModeBanner: false,
+  locale: Locale(locale),
+  supportedLocales: AppLocalizations.supportedLocales,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  theme: AppTheme.lightTheme(),
+  home: home,
+);
+
+Widget _merchantApp(
+  Widget home,
+  DirectPaymentsApi api, {
+  String locale = 'en',
+}) => ProviderScope(
+  overrides: [directPaymentsApiProvider.overrideWithValue(api)],
+  child: _app(home, locale: locale),
+);
+
+void main() {
+  setUpAll(
+    () => registerFallbackValue(http.Request('GET', Uri.parse('https://x'))),
+  );
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  group('captain reads 851, not the earnings sum', () {
+    late MockHttpClient httpClient;
+    late SupabaseClient supabase;
+    late SupabaseDriverPlatformDataSource dataSource;
+    final calls = <String, Map<String, dynamic>>{};
+
+    setUp(() {
+      calls.clear();
+      httpClient = MockHttpClient();
+      supabase = SupabaseClient(
+        'https://example.supabase.co',
+        'anon-key',
+        httpClient: httpClient,
+      );
+      dataSource = SupabaseDriverPlatformDataSource(supabase);
+      when(() => httpClient.send(any())).thenAnswer((invocation) async {
+        final request = invocation.positionalArguments[0] as http.Request;
+        final name = request.url.pathSegments.last;
+        calls[name] = Map<String, dynamic>.from(
+          jsonDecode(request.body) as Map,
+        );
+        final body = name == 'my_wallet_summary'
+            ? {
+                'ok': true,
+                'code': 'OK',
+                'account_type': 'captain',
+                'account_id': 'd1',
+                'available': _viewAvailable,
+                'shortfall': 0,
+                'owed_to_you': _oldCaptainNumber,
+                'earnings': 13.95,
+                'compensations': 15,
+                'dues': _captainDues,
+                'prepaid_credit': 0,
+                'payouts': null,
+                'earnings_direct': 0,
+                'cash_goods_held': 0,
+                'cash_goods_due_at': null,
+                'dues_known': true,
+                'has_activity': true,
+                'currency': 'EGP',
+                'as_of': '2026-12-06T06:00:00Z',
+              }
+            : {
+                'total_trips': 2,
+                'completed_trips': 2,
+                'cancelled_trips': 0,
+                'rating': 4.8,
+                'acceptance_rate': 100,
+                'cancellation_rate': 0,
+                'today_rides': 2,
+                'today_earnings': 28.95,
+                'week_earnings': 28.95,
+                'month_earnings': 28.95,
+                'balance': _oldCaptainNumber,
+                'bonus_balance': 0,
+                'incentive_balance': 0,
+                'pending_withdrawals': 0,
+                'currency': 'EGP',
+              };
+        return http.StreamedResponse(
+          Stream.value(utf8.encode(jsonEncode(body))),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+          request: request,
+        );
+      });
+    });
+
+    test(
+      'the wallet read is my_wallet_summary for the captain account',
+      () async {
+        final summary = await dataSource.getWalletSummary('d1');
+        expect(calls['my_wallet_summary'], {
+          'p_account_type': 'captain',
+          'p_account_id': 'd1',
+        });
+        expect(summary.available, _viewAvailable);
+        expect(summary.dues, _captainDues);
+        expect(summary.owesPlatform, isTrue);
+      },
+    );
+
+    test(
+      'the seeded account is one where the old number is not the truth',
+      () async {
+        final summary = await dataSource.getWalletSummary('d1');
+        final performance = await dataSource.getPerformance('d1');
+        expect(performance.balance, _oldCaptainNumber);
+        expect(summary.available, isNot(performance.balance));
+        expect(
+          summary.available,
+          closeTo(performance.balance - summary.dues, 0.001),
+          reason:
+              'available is the withdrawable balance minus the commission owed',
+        );
+      },
+    );
+
+    testWidgets('the card shows the view number and the debt, never the sum', (
+      tester,
+    ) async {
+      final summary = await dataSource.getWalletSummary('d1');
+      final performance = await dataSource.getPerformance('d1');
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: DriverWalletCard(performance: performance, wallet: summary),
+          ),
+        ),
+      );
+      expect(find.textContaining('27.90'), findsOneWidget);
+      expect(find.textContaining('28.95'), findsNothing);
+      expect(find.textContaining('You owe'), findsOneWidget);
+      expect(find.textContaining('1.05'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a card without a wallet says so instead of printing a zero', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: DriverWalletCard(performance: DriverPerformance.empty),
+          ),
+        ),
+      );
+      expect(find.text('Not available yet'), findsOneWidget);
+      expect(find.textContaining('0.00'), findsNothing);
+      expect(find.textContaining('You owe'), findsNothing);
+    });
+  });
+
+  group('merchant wallet reads 851, not the commission ledger', () {
+    // Shop One in the same pgTAP seed: earnings 170, a 30 compensation, and
+    // 6.00 of commission owed, so 851 says available 194.00. The ledger's
+    // balance_after is -6.00 and used to be printed as the wallet.
+    Map<String, dynamic> summaryRow() => {
+      'ok': true,
+      'code': 'OK',
+      'account_type': 'merchant',
+      'account_id': 'm1',
+      'available': 194.00,
+      'shortfall': 0,
+      'owed_to_you': 200.00,
+      'earnings': 170.00,
+      'compensations': 30.00,
+      'dues': 6.00,
+      'prepaid_credit': 0,
+      'payouts': 0,
+      'earnings_direct': 0,
+      'cash_goods_held': null,
+      'cash_goods_due_at': null,
+      'dues_known': true,
+      'has_activity': true,
+      'currency': 'EGP',
+      'as_of': '2026-12-06T06:00:00Z',
+    };
+
+    Map<String, dynamic> statusRow() => {
+      'ok': true,
+      'merchant_id': 'm1',
+      'currency': 'EGP',
+      'status': {
+        'state': 'open',
+        'balance': -6.00,
+        'debt': 6.00,
+        'debt_cap': 500,
+        'grace_ends_at': null,
+      },
+      'ledger': [],
+      'topups': [],
+    };
+
+    DirectPaymentsApi api() => DirectPaymentsApi(
+      call: (name, params) async => switch (name) {
+        'my_wallet_summary' => summaryRow(),
+        'merchant_wallet_status' => statusRow(),
+        'get_active_receiving_accounts' => {'ok': true, 'accounts': []},
+        'merchant_list_commission_topups' => {'ok': true, 'topups': []},
+        'my_pending_handoffs' => {'ok': true, 'items': []},
+        _ => {'ok': true},
+      },
+    );
+
+    test('the summary is asked for as the shop account and parsed', () async {
+      final params = <String, dynamic>{};
+      final walletApi = DirectPaymentsApi(
+        call: (name, p) async {
+          params.addAll(p);
+          return summaryRow();
+        },
+      );
+      final summary = await walletApi.walletSummary(merchantId: 'm1');
+      expect(params, {'p_account_type': 'merchant', 'p_account_id': 'm1'});
+      expect(summary.available, 194.00);
+      expect(summary.earnings, 170.00);
+      expect(summary.compensations, 30.00);
+      expect(summary.dues, 6.00);
+    });
+
+    test('the ledger balance is not the wallet', () async {
+      final wallet = await api().wallet(merchantId: 'm1');
+      final summary = await api().walletSummary(merchantId: 'm1');
+      expect(wallet.balance, -6.00);
+      expect(summary.available, isNot(wallet.balance));
+    });
+
+    testWidgets('the page shows available, earnings, compensations and dues', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _merchantApp(const MerchantWalletPage(merchantId: 'm1'), api()),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Available'), findsOneWidget);
+      expect(find.textContaining('194.00'), findsOneWidget);
+      expect(find.textContaining('170.00'), findsOneWidget);
+      expect(find.textContaining('30.00'), findsOneWidget);
+      expect(find.text('You owe'), findsOneWidget);
+      expect(find.textContaining('6.00'), findsOneWidget);
+      // The old headline: the commission ledger's balance_after, printed as if
+      // it were the shop's money.
+      expect(find.textContaining('-6.00'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

@@ -9322,6 +9322,39 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get payoutErrorBalance => 'المبلغ أكبر من رصيدك المتاح.';
+  @override
+  String get posCustomersTitle => 'العملاء والديون';
+  @override
+  String get posCustomersEmpty =>
+      'لا يوجد عملاء بعد. أضف أول عميل من الزر أدناه.';
+  @override
+  String get posCustomersSearchHint => 'ابحث بالاسم أو رقم الهاتف';
+  @override
+  String get posCustomerNew => 'عميل جديد';
+  @override
+  String get posCustomerSaved => 'تم حفظ العميل';
+  @override
+  String get posCustomerOwes => 'عليه';
+  @override
+  String get posCustomerTotalOutstanding => 'إجمالي المستحق';
+  @override
+  String get posDebtLedgerTitle => 'حركة الحساب';
+  @override
+  String get posDebtEmpty => 'لا توجد حركات على هذا الحساب بعد';
+  @override
+  String get posDebtCharge => 'بيع آجل';
+  @override
+  String get posDebtPayment => 'دفعة';
+  @override
+  String get posDebtReversal => 'عكس قيد';
+  @override
+  String get posCustomerErrorGeneric => 'تعذر تحميل البيانات. حاول مرة أخرى.';
+  @override
+  String get posCustomerErrorSave => 'تعذر حفظ العميل. حاول مرة أخرى.';
+  @override
+  String get posCustomerErrorNoShop => 'لا يوجد متجر مرتبط بحسابك.';
+  @override
+  String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';
 
   @override
   String get payoutErrorPending => 'لديك طلب سحب قيد المراجعة بالفعل.';

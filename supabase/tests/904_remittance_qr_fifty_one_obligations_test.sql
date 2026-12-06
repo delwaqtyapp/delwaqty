@@ -22,7 +22,7 @@ DECLARE
   c uuid := gen_random_uuid(); mo uuid := gen_random_uuid(); du uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); dr uuid := gen_random_uuid();
   v_tok text := 'qr51-' || replace(gen_random_uuid()::text, '-', '');
-  n integer; v_sum numeric; r jsonb; st text; tok_used timestamptz; o record;
+  n integer; v_sum numeric; r jsonb; st text; tok_used timestamptz; v_order record;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du]) x;
   INSERT INTO public.users(id,email,role,full_name,phone)
@@ -55,9 +55,13 @@ BEGIN
 
   -- a 10 hold on every order, so the scan's releases have something to release
   INSERT INTO public.driver_insurance_accounts(driver_id, balance) VALUES (dr, 1000);
-  FOR o IN SELECT id FROM public.orders WHERE merchant_id = m1 LOOP
-    ASSERT public._driver_insurance_reserve(dr, o.id, 10) IS TRUE,
-      '904: could not place the insurance hold for order ' || o.id;
+  -- v_order, not o: the two queries below alias public.orders as o, and a
+  -- PL/pgSQL variable of the same name makes them ambiguous at run time
+  -- ("It could refer to either a PL/pgSQL variable or a table column"), which
+  -- is a parse failure of the whole block, not a failed assertion.
+  FOR v_order IN SELECT id FROM public.orders WHERE merchant_id = m1 LOOP
+    ASSERT public._driver_insurance_reserve(dr, v_order.id, 10) IS TRUE,
+      '904: could not place the insurance hold for order ' || v_order.id;
   END LOOP;
 
   INSERT INTO public.merchant_remittance_tokens(merchant_id, token, amount, expires_at, created_by)

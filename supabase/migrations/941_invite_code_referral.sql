@@ -27,7 +27,9 @@
 --   referral_codes            one 6-char code per user (inviter).
 --   referrals                 inviter -> invitee, one inviter per invitee.
 --   referral_free_deliveries  one row per waived order (order_id UNIQUE).
---   platform_settings.referral_free_delivery_enabled  kill-switch, DEFAULT true.
+--   platform_settings.referral_free_delivery_enabled  kill-switch, DEFAULT false.
+--     It ships OFF: the platform does not yet pay the captain for a waived
+--     delivery, so enabling it today would make a captain deliver for nothing.
 --   get_or_create_referral_code() / register_referral(code) / referral_status()
 --     app-facing RPCs. referral_inviter_rank() / referral_weekly_free_available()
 --     are internal (no grant to authenticated).
@@ -128,11 +130,11 @@ CREATE POLICY referral_free_deliveries_own ON public.referral_free_deliveries FO
 
 -- ─── 2. kill-switch ───────────────────────────────────────────────────────
 ALTER TABLE public.platform_settings
-  ADD COLUMN IF NOT EXISTS referral_free_delivery_enabled boolean NOT NULL DEFAULT true;
+  ADD COLUMN IF NOT EXISTS referral_free_delivery_enabled boolean NOT NULL DEFAULT false;
 
 CREATE OR REPLACE FUNCTION public.referral_free_delivery_enabled()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
-  SELECT coalesce((SELECT referral_free_delivery_enabled FROM public.platform_settings WHERE id = 'default'), true);
+  SELECT coalesce((SELECT referral_free_delivery_enabled FROM public.platform_settings WHERE id = 'default'), false);
 $$;
 REVOKE ALL ON FUNCTION public.referral_free_delivery_enabled() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.referral_free_delivery_enabled() TO authenticated;
@@ -404,8 +406,8 @@ BEGIN
                     AND column_name = 'referral_free_delivery_enabled') THEN
     RAISE EXCEPTION '941 verify: platform_settings.referral_free_delivery_enabled missing';
   END IF;
-  IF public.referral_free_delivery_enabled() IS NOT TRUE THEN
-    RAISE EXCEPTION '941 verify: referral_free_delivery_enabled() must default to true';
+  IF public.referral_free_delivery_enabled() IS NOT FALSE THEN
+    RAISE EXCEPTION '941 verify: referral_free_delivery_enabled() must ship false - the platform does not yet pay the captain for a waived delivery';
   END IF;
   SELECT prosrc INTO v_prosrc FROM pg_proc
    WHERE oid = 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure;

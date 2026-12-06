@@ -105,6 +105,22 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   v := public.register_referral('  ' || lower(v_code) || '  ');
   ASSERT (v->>'ok')::boolean, '941B: code match is case/space-insensitive';
 
+  -- The feature ships OFF: the platform does not yet pay the captain for a
+  -- waived delivery, so merging this must not change what a real checkout
+  -- costs. Assert the shipped default before anything turns it on, otherwise
+  -- everything below would be testing a feature that is live by accident.
+  ASSERT public.referral_free_delivery_enabled() IS NOT TRUE,
+    '941: the feature must ship off - a waived fee pays the captain nothing today';
+  -- C and D need the waiver to be reachable, so the flag goes on here for the
+  -- rest of the file. The whole thing rolls back, so the shipped default
+  -- (false) is what a fresh database keeps.
+  PERFORM set_config('role', 'service_role', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  UPDATE public.platform_settings SET referral_free_delivery_enabled = true WHERE id = 'default';
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
+
   -- ── C. eligibility: not all invitees ordered yet ───────────────────
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
@@ -179,6 +195,11 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
     'Test address', 30.0, 31.0, 'cash', null, null, 'zz941-flagoff-1', null, 'Test Recipient', '+201012345678')
     INTO v_res;
   ASSERT (v_res->>'delivery_fee')::numeric = 20, '941G: flag off -> fee not waived';
+  -- The switch has to switch the real thing, not only the response payload:
+  -- the order row is what settlement reads the captain's earning from.
+  ASSERT EXISTS (SELECT 1 FROM public.orders
+                  WHERE id = (v_res->>'order_id')::uuid AND delivery_fee = 20),
+    '941G: the order row must carry the fee when the flag is off';
   PERFORM set_config('role', 'service_role', true);
   PERFORM set_config('request.jwt.claim.sub', '', true);
   UPDATE public.platform_settings SET referral_free_delivery_enabled = true WHERE id = 'default';

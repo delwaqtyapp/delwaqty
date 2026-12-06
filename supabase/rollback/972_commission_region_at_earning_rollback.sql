@@ -1,4 +1,4 @@
--- Rollback for 971: put both money surfaces back on member-region attribution,
+-- Rollback for 972: put both money surfaces back on member-region attribution,
 -- drop the two helpers and the column.
 --
 -- What it restores, byte for byte: get_admin_profile as 963 left it
@@ -8,7 +8,7 @@
 -- fails here rather than restoring something else.
 --
 -- The guard refuses to run against a body that is neither the pre-image nor the
--- one 971 installs, so it cannot overwrite a later change while reporting success.
+-- one 972 installs, so it cannot overwrite a later change while reporting success.
 --
 -- The column is dropped, and that discards the region each row recorded. That is
 -- the pre-state, but it is not recoverable, so this file says it plainly.
@@ -16,7 +16,7 @@ DO $rb$
 DECLARE
   v_prof_pre  constant text := '4b36d1480d4782d659cb6350d2be9bd2';
   v_summ_pre  constant text := '7efdb32f2de687ac98ed37da8501f3ee';
-  v_prof_post constant text := '140a3d09dcd0ff0ec24c5282ca458804';
+  v_prof_post constant text := 'c70ea007920b106561234d0302e443cf';
   v_summ_post constant text := '8f2f312f87b846d097084c0cb5f15f05';
   v_body_prof text := $body$
 DECLARE
@@ -124,27 +124,27 @@ $body$;
   v_live text;
 BEGIN
   IF md5(v_body_prof) IS DISTINCT FROM v_prof_pre THEN
-    RAISE EXCEPTION '971 rollback: the profile body in this file is %, not the pre-image %', md5(v_body_prof), v_prof_pre;
+    RAISE EXCEPTION '972 rollback: the profile body in this file is %, not the pre-image %', md5(v_body_prof), v_prof_pre;
   END IF;
   IF md5(v_body_summ) IS DISTINCT FROM v_summ_pre THEN
-    RAISE EXCEPTION '971 rollback: the summary body in this file is %, not the pre-image %', md5(v_body_summ), v_summ_pre;
+    RAISE EXCEPTION '972 rollback: the summary body in this file is %, not the pre-image %', md5(v_body_summ), v_summ_pre;
   END IF;
 
   SELECT md5(prosrc) INTO v_live FROM pg_proc WHERE oid = 'public.get_admin_profile(text)'::regprocedure;
   IF v_live IS NULL THEN
-    RAISE EXCEPTION '971 rollback: public.get_admin_profile is missing';
+    RAISE EXCEPTION '972 rollback: public.get_admin_profile is missing';
   END IF;
   IF v_live NOT IN (v_prof_pre, v_prof_post) THEN
-    RAISE EXCEPTION '971 rollback: get_admin_profile is % - neither the pre-image nor 971''s body. Nothing was changed.', v_live;
+    RAISE EXCEPTION '972 rollback: get_admin_profile is % - neither the pre-image nor 972''s body. Nothing was changed.', v_live;
   END IF;
 
   SELECT md5(prosrc) INTO v_live FROM pg_proc
    WHERE oid = 'public.platform_commission_summary(timestamp with time zone, timestamp with time zone)'::regprocedure;
   IF v_live IS NULL THEN
-    RAISE EXCEPTION '971 rollback: public.platform_commission_summary is missing';
+    RAISE EXCEPTION '972 rollback: public.platform_commission_summary is missing';
   END IF;
   IF v_live NOT IN (v_summ_pre, v_summ_post) THEN
-    RAISE EXCEPTION '971 rollback: platform_commission_summary is % - neither the pre-image nor 971''s body. Nothing was changed.', v_live;
+    RAISE EXCEPTION '972 rollback: platform_commission_summary is % - neither the pre-image nor 972''s body. Nothing was changed.', v_live;
   END IF;
 
   EXECUTE format($ddl$
@@ -168,18 +168,18 @@ AS %L$ddl$, v_body_summ);
   ALTER TABLE public.platform_commissions DROP COLUMN IF EXISTS region_id;
 
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.get_admin_profile(text)'::regprocedure)) IS DISTINCT FROM v_prof_pre THEN
-    RAISE EXCEPTION '971 rollback postcheck: get_admin_profile did not come back to the pre-image';
+    RAISE EXCEPTION '972 rollback postcheck: get_admin_profile did not come back to the pre-image';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.platform_commission_summary(timestamp with time zone, timestamp with time zone)'::regprocedure)) IS DISTINCT FROM v_summ_pre THEN
-    RAISE EXCEPTION '971 rollback postcheck: platform_commission_summary did not come back to the pre-image';
+    RAISE EXCEPTION '972 rollback postcheck: platform_commission_summary did not come back to the pre-image';
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='platform_commissions' AND column_name='region_id') THEN
-    RAISE EXCEPTION '971 rollback postcheck: platform_commissions.region_id still exists';
+    RAISE EXCEPTION '972 rollback postcheck: platform_commissions.region_id still exists';
   END IF;
   IF to_regprocedure('public._commission_region_totals(uuid[], timestamp with time zone, timestamp with time zone)') IS NOT NULL THEN
-    RAISE EXCEPTION '971 rollback postcheck: _commission_region_totals still exists';
+    RAISE EXCEPTION '972 rollback postcheck: _commission_region_totals still exists';
   END IF;
 
-  RAISE NOTICE '971 rollback: both surfaces are back on the pre-image and the column is gone';
+  RAISE NOTICE '972 rollback: both surfaces are back on the pre-image and the column is gone';
 END
 $rb$;

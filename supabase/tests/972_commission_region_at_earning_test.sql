@@ -1,11 +1,11 @@
--- 971: a commission belongs to the region the earning happened in, and the parts
--- add up to the whole. Run after 971. Every fixture and resulting row is rolled
+-- 972: a commission belongs to the region the earning happened in, and the parts
+-- add up to the whole. Run after 972. Every fixture and resulting row is rolled
 -- back.
 --
 -- What is real here and what is not: the resolver, the aggregation, the column and
 -- the two money surfaces are all real. The order and ride fallback is NOT exercised
 -- here, because resolving a point to a region needs the boundary data that only a
--- database carrying the geo chain has; that is what 971_commission_region_geo_test
+-- database carrying the geo chain has; that is what 972_commission_region_geo_test
 -- is for. Everything below is placed by the recorded column, which is the path a
 -- writer takes from now on.
 BEGIN;
@@ -22,9 +22,9 @@ DECLARE
   v_g2_total numeric;
 BEGIN
   INSERT INTO public.regions(id,code,parent_region_id,type,name_ar,name_en)
-  VALUES (v_country,'971-C',NULL,'country','971 country','971 Country'),
-         (v_g1,'971-G1',v_country,'governorate','971 g1','971 G1'),
-         (v_g2,'971-G2',v_country,'governorate','971 g2','971 G2');
+  VALUES (v_country,'972-C',NULL,'country','972 country','972 Country'),
+         (v_g1,'972-G1',v_country,'governorate','972 g1','972 G1'),
+         (v_g2,'972-G2',v_country,'governorate','972 g2','972 G2');
 
   INSERT INTO public.users(id,email,role,user_type)
   VALUES (v_m1, v_m1::text||'@example.invalid','driver','driver');
@@ -47,11 +47,11 @@ BEGIN
   v_after := public._commission_region_totals(NULL);
 
   IF (v_after->>'assigned')::numeric - (v_before->>'assigned')::numeric <> 130 THEN
-    RAISE EXCEPTION '971: assigned grew by %, expected 130 (10 + 20 in g1, 100 in g2, reversed excluded)',
+    RAISE EXCEPTION '972: assigned grew by %, expected 130 (10 + 20 in g1, 100 in g2, reversed excluded)',
       (v_after->>'assigned')::numeric - (v_before->>'assigned')::numeric;
   END IF;
   IF (v_after->>'unassigned')::numeric - (v_before->>'unassigned')::numeric <> 50 THEN
-    RAISE EXCEPTION '971: unassigned grew by %, expected 50',
+    RAISE EXCEPTION '972: unassigned grew by %, expected 50',
       (v_after->>'unassigned')::numeric - (v_before->>'unassigned')::numeric;
   END IF;
 
@@ -61,7 +61,7 @@ BEGIN
   -- The sum property: every region plus what no region owns is the platform total.
   IF v_g1_total + v_g2_total + ((v_after->>'unassigned')::numeric - (v_before->>'unassigned')::numeric)
      <> (v_after->>'total')::numeric - (v_before->>'total')::numeric THEN
-    RAISE EXCEPTION '971: the parts do not add to the whole: g1 % + g2 % + unassigned % <> total %',
+    RAISE EXCEPTION '972: the parts do not add to the whole: g1 % + g2 % + unassigned % <> total %',
       v_g1_total, v_g2_total,
       (v_after->>'unassigned')::numeric - (v_before->>'unassigned')::numeric,
       (v_after->>'total')::numeric - (v_before->>'total')::numeric;
@@ -69,18 +69,18 @@ BEGIN
 
   -- A scoped call reports no unassigned money: it belongs to no scoped admin.
   IF (public._commission_region_totals(ARRAY[v_g1])->>'unassigned')::numeric <> 0 THEN
-    RAISE EXCEPTION '971: a scoped call reported unassigned %',
+    RAISE EXCEPTION '972: a scoped call reported unassigned %',
       public._commission_region_totals(ARRAY[v_g1])->>'unassigned';
   END IF;
 
   -- The recorded region wins over the reference: a reference that resolves to
   -- nothing must not pull a row out of the region it recorded.
   IF public._commission_region(v_g1, 'order', gen_random_uuid()) IS DISTINCT FROM v_g1 THEN
-    RAISE EXCEPTION '971: the resolver ignored the recorded region';
+    RAISE EXCEPTION '972: the resolver ignored the recorded region';
   END IF;
 
-  RAISE NOTICE '971_commission_region_at_earning_test: all assertions passed';
+  RAISE NOTICE '972_commission_region_at_earning_test: all assertions passed';
 END $$;
 
-SELECT 'PASS: 971_commission_region_at_earning_test.sql' AS result;
+SELECT 'PASS: 972_commission_region_at_earning_test.sql' AS result;
 ROLLBACK;

@@ -1,4 +1,4 @@
--- 971: a commission belongs to the region the earning happened in.
+-- 972: a commission belongs to the region the earning happened in.
 --
 -- The defect. Every regional money figure attributes a commission by its member's
 -- current region preference, not by the region the order or ride was in. Three
@@ -32,10 +32,10 @@
 -- guard refuses loudly instead of installing a body written for a different
 -- pre-image.
 --
--- Rollback: supabase/rollback/971_commission_region_at_earning_rollback.sql
+-- Rollback: supabase/rollback/972_commission_region_at_earning_rollback.sql
 -- restores both bodies and drops the column and the two functions.
--- Test: supabase/tests/971_commission_region_at_earning_test.sql covers the column
--- path and the sum. supabase/tests/971_commission_region_geo_test.sql covers the
+-- Test: supabase/tests/972_commission_region_at_earning_test.sql covers the column
+-- path and the sum. supabase/tests/972_commission_region_geo_test.sql covers the
 -- order and ride resolution, which needs the real boundary data and therefore only
 -- runs where that exists.
 
@@ -46,18 +46,18 @@ BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public.get_admin_profile(text)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '971: public.get_admin_profile is missing';
+    RAISE EXCEPTION '972: public.get_admin_profile is missing';
   END IF;
-  IF v_md5 NOT IN ('4b36d1480d4782d659cb6350d2be9bd2', '140a3d09dcd0ff0ec24c5282ca458804') THEN
-    RAISE EXCEPTION '971: get_admin_profile body is % - neither 963''s body nor this migration''s. 963 must land first.', v_md5;
+  IF v_md5 NOT IN ('4b36d1480d4782d659cb6350d2be9bd2', 'c70ea007920b106561234d0302e443cf') THEN
+    RAISE EXCEPTION '972: get_admin_profile body is % - neither 963''s body nor this migration''s. 963 must land first.', v_md5;
   END IF;
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public.platform_commission_summary(timestamp with time zone, timestamp with time zone)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '971: public.platform_commission_summary is missing';
+    RAISE EXCEPTION '972: public.platform_commission_summary is missing';
   END IF;
   IF v_md5 NOT IN ('7efdb32f2de687ac98ed37da8501f3ee', '8f2f312f87b846d097084c0cb5f15f05') THEN
-    RAISE EXCEPTION '971: platform_commission_summary body is % - neither 958''s body nor this migration''s. 958 must land first.', v_md5;
+    RAISE EXCEPTION '972: platform_commission_summary body is % - neither 958''s body nor this migration''s. 958 must land first.', v_md5;
   END IF;
 END
 $guard$;
@@ -68,7 +68,7 @@ ALTER TABLE public.platform_commissions
   ADD COLUMN IF NOT EXISTS region_id uuid REFERENCES public.regions(id);
 
 COMMENT ON COLUMN public.platform_commissions.region_id IS
-  'The region the earning happened in, recorded by the writer at insert. NULL means it was not recorded (every row written before 971); such a row resolves through its order or ride, or reports as unassigned. Never backfilled from the member''s current region preference, which would make a past total move when somebody edits a profile.';
+  'The region the earning happened in, recorded by the writer at insert. NULL means it was not recorded (every row written before 972); such a row resolves through its order or ride, or reports as unassigned. Never backfilled from the member''s current region preference, which would make a past total move when somebody edits a profile.';
 
 -- 2. The resolver. Precedence: the recorded region, then the order, then the ride.
 -- NULL when none of them yields one, and that NULL is what the aggregation turns
@@ -202,7 +202,7 @@ BEGIN
   v_may_see_revenue := public._is_owner_uid(auth.uid()) OR public.has_permission('PLATFORM_REVENUE');
 
   IF v_may_see_revenue THEN
-    -- 971: the region a commission belongs to is the region the earning happened
+    -- 972: the region a commission belongs to is the region the earning happened
     -- in, not where its member happens to sit today. One function resolves it and
     -- splits the platform total into assigned and unassigned, so this surface and
     -- platform_commission_summary cannot attribute the same row differently.
@@ -281,18 +281,18 @@ DECLARE
   v_md5 text;
 BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = 'public.get_admin_profile(text)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '140a3d09dcd0ff0ec24c5282ca458804' THEN
-    RAISE EXCEPTION '971 postcheck: get_admin_profile is %, not the body in this file', v_md5;
+  IF v_md5 IS DISTINCT FROM 'c70ea007920b106561234d0302e443cf' THEN
+    RAISE EXCEPTION '972 postcheck: get_admin_profile is %, not the body in this file', v_md5;
   END IF;
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = 'public.platform_commission_summary(timestamp with time zone, timestamp with time zone)'::regprocedure;
   IF v_md5 IS DISTINCT FROM '8f2f312f87b846d097084c0cb5f15f05' THEN
-    RAISE EXCEPTION '971 postcheck: platform_commission_summary is %, not the body in this file', v_md5;
+    RAISE EXCEPTION '972 postcheck: platform_commission_summary is %, not the body in this file', v_md5;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
      WHERE table_schema = 'public' AND table_name = 'platform_commissions' AND column_name = 'region_id'
   ) THEN
-    RAISE EXCEPTION '971 postcheck: platform_commissions.region_id was not created';
+    RAISE EXCEPTION '972 postcheck: platform_commissions.region_id was not created';
   END IF;
 END
 $post$;

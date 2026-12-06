@@ -47,10 +47,12 @@
 --    migration (416250f) wrote them as a chain, so a cash order at a zero rate
 --    had to be both "settled at zero" and "already remitted" before it counted at
 --    all, and an unremitted cash order left the headline readable when it was not:
---      (a) the order's own rate makes the commission zero, so there was never an
---          amount to post;
---      (b) a rate row for this merchant changed after the order was created, so
---          the rate it settled under cannot be read from the current rows;
+--      (a) the order's own rate would have posted a nonzero commission, so a row
+--          was owed and its absence means it was never written - a zero rate is
+--          the case that resolves, not this one;
+--      (b) the rate row that governs this order changed after the order was
+--          created, so the rate it settled under cannot be read from the
+--          current rows;
 --      (c) the order is cash and the captain has not settled the goods
 --          obligation for it with the merchant.
 --    (c) is the remittance. 749's _record_order_settlement writes that obligation
@@ -268,11 +270,12 @@ SELECT 'merchant'::text AS account_type,
                 -- to be both "settled at zero" and "already remitted" before it counted
                 -- at all - and an unremitted cash order then read as a final number.
                 AND (
-                  -- (a) the order's own rate makes the commission zero, so there was
-                  -- never an amount to post: _mwallet_post returns early on a zero
-                  -- amount and both ledgers carry CHECK (amount <> 0), so absence of a
-                  -- row cannot mean unsettled when there was never an amount to post.
-                  -- The rate is the one the posting path would use for this order.
+                  -- (a) the order's own rate would have posted a nonzero commission, so a row
+                  -- was owed and its absence means it was never written. The mirror case is a
+                  -- zero rate: _mwallet_post returns early on a zero amount and both ledgers
+                  -- carry CHECK (amount <> 0), so there was never an amount to post, the row
+                  -- cannot exist, and the order resolves. The rate is the one the posting path
+                  -- would use for this order.
                   round(COALESCE(o.subtotal, 0) * COALESCE(
                         public._resolve_commission_rate('merchant', o.merchant_id,
                                                         public._merchant_region(o.merchant_id)), 0)

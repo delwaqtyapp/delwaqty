@@ -150,6 +150,11 @@ ON CONFLICT (driver_id) DO UPDATE SET balance=500, reserved=0;
 -- that leaned on the default would quietly stop testing the feature the day it
 -- ships off.
 UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
+-- 921 split this one flag into two switches, and the merchant column is a
+-- one-time copy that does not follow insurance_enabled afterwards. The suite
+-- turns both sides on here, or every merchant-side assertion below would be
+-- testing the off path (and 925's refusal, not the behaviour it is about).
+UPDATE public.insurance_settings SET merchant_insurance_enabled = true WHERE id = 1;
 
 -- DT-19: share the fixture ids with the section blocks.
 CREATE TEMP TABLE _749_fx (k text PRIMARY KEY, v uuid);
@@ -5245,6 +5250,8 @@ DECLARE
   v_refused boolean;
 BEGIN
   UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
+  -- 921: the merchant switch is its own key; this section refunds through the merchant wallet.
+  UPDATE public.insurance_settings SET merchant_insurance_enabled = true WHERE id = 1;
   INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m1, 500), (m2, 500)
     ON CONFLICT (merchant_id) DO UPDATE SET balance = 500;
 
@@ -5372,6 +5379,8 @@ DECLARE
   v jsonb;
 BEGIN
   UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
+  -- 921: the merchant switch is its own key; this section refunds through the merchant wallet.
+  UPDATE public.insurance_settings SET merchant_insurance_enabled = true WHERE id = 1;
   INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved) VALUES (d2, 500, 0)
     ON CONFLICT (driver_id) DO UPDATE SET balance = 500, reserved = 0;
   INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m1, 500)

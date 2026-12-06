@@ -48,12 +48,19 @@ BEGIN
   -- 3. owner turns it on: 749's flag follows, one log row
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.set_platform_feature('insurance', true, '853 on');
+  -- 921: two keys now, one per side, and the single 'insurance' key is derived:
+  -- setting it returns DERIVED_KEY and changes nothing. The owner flips both.
+  v := public.set_platform_feature('insurance_captain', true, '853 on: captain');
   PERFORM set_config('role','none',true);
-  IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION '853: owner could not turn it on: %', v::text; END IF;
-  IF NOT public._insurance_enabled() THEN RAISE EXCEPTION '853: the 749 flag did not follow the switch'; END IF;
-  SELECT count(*) INTO n FROM public.platform_feature_log WHERE feature_key='insurance' AND enabled AND actor_id=ow;
-  IF n <> 1 THEN RAISE EXCEPTION '853: expected one log row for the flip on, got %', n; END IF;
+  IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION '853: owner could not turn the captain switch on: %', COALESCE(v->>'code', v::text); END IF;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.set_platform_feature('insurance_merchant', true, '853 on: merchant');
+  PERFORM set_config('role','none',true);
+  IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION '853: owner could not turn the merchant switch on: %', COALESCE(v->>'code', v::text); END IF;
+  IF NOT public._insurance_enabled() OR NOT public._merchant_insurance_enabled() THEN RAISE EXCEPTION '853: the 749 flags did not follow the switches'; END IF;
+  SELECT count(*) INTO n FROM public.platform_feature_log WHERE feature_key IN ('insurance_captain','insurance_merchant') AND enabled AND actor_id=ow;
+  IF n <> 2 THEN RAISE EXCEPTION '853: expected one log row per flip on, got %', n; END IF;
 
   -- 4. flipping through 749's own owner RPC moves the switch too and is logged
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
@@ -63,6 +70,17 @@ BEGIN
   IF public.platform_feature_enabled('insurance') THEN RAISE EXCEPTION '853: the switch did not follow owner_set_insurance_enabled'; END IF;
   SELECT count(*) INTO n FROM public.platform_feature_log WHERE feature_key='insurance' AND NOT enabled;
   IF n <> 1 THEN RAISE EXCEPTION '853: the 749 path must log too, got %', n; END IF;
+  -- 921: the merchant switch is a separate key and 749's setter moves only the
+  -- captain side. Turn the merchant side off through its own key, or step 5
+  -- would be asserting the captain switch against a merchant top-up.
+  IF NOT public._merchant_insurance_enabled() THEN
+    RAISE EXCEPTION '853: 749''s captain setter must not move the merchant switch';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.set_platform_feature('insurance_merchant', false, '853 merchant off for step 5');
+  PERFORM set_config('role','none',true);
+  IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION '853: could not turn the merchant switch off: %', COALESCE(v->>'code', v::text); END IF;
 
   -- 5. off: no new top-up, either side
   v_caught := false;
@@ -115,25 +133,30 @@ BEGIN
   -- 8. turning off with balances is a confirmed warning naming what stays reachable
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.set_platform_feature('insurance', true, '853 on again');
-  v := public.set_platform_feature('insurance', false, '853 off with money');
+  v := public.set_platform_feature('insurance_captain', true, '853 on again');
+  v := public.set_platform_feature('insurance_merchant', true, '853 on again: merchant');
+  v := public.set_platform_feature('insurance_captain', false, '853 off with money');
   PERFORM set_config('role','none',true);
-  IF v->>'code' IS DISTINCT FROM 'CONFIRM_HOLDINGS' OR (v->'holdings'->>'accounts')::integer < 2 THEN
+  -- 921: each key now names only its own side, so the captain key reports the
+  -- captain's holding (1 account with 300) instead of both sides added up.
+  IF v->>'code' IS DISTINCT FROM 'CONFIRM_HOLDINGS' OR (v->'holdings'->>'captains')::integer < 1 THEN
     RAISE EXCEPTION '853: off with balances must ask for confirmation and name them: %', v::text;
   END IF;
-  IF NOT public.platform_feature_enabled('insurance') THEN RAISE EXCEPTION '853: the unconfirmed flip must change nothing'; END IF;
+  IF NOT public.platform_feature_enabled('insurance_captain') THEN RAISE EXCEPTION '853: the unconfirmed flip must change nothing'; END IF;
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.set_platform_feature('insurance', false, '853 off confirmed', true);
+  v := public.set_platform_feature('insurance_captain', false, '853 off confirmed', true);
+  v := public.set_platform_feature('insurance_merchant', false, '853 off confirmed: merchant', true);
   PERFORM set_config('role','none',true);
-  IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE OR public.platform_feature_enabled('insurance') THEN
+  IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE OR public.platform_feature_enabled('insurance') OR public._merchant_insurance_enabled() THEN
     RAISE EXCEPTION '853: the confirmed flip off failed: %', v::text;
   END IF;
 
   -- 9. single-order shortfall acceptance (switch on): captain has 300 reserved 0, goods 500
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('role','authenticated',true);
-  PERFORM public.set_platform_feature('insurance', true, '853 on for acceptance');
+  PERFORM public.set_platform_feature('insurance_captain', true, '853 on for acceptance');
+  PERFORM public.set_platform_feature('insurance_merchant', true, '853 on for acceptance: merchant');
   PERFORM set_config('role','none',true);
   INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,status,payment_status,payment_method,subtotal,delivery_fee,total_amount)
     VALUES (o, cu, m1, '853 shop', 'pending', 'pending', 'cash', 500, 20, 520);

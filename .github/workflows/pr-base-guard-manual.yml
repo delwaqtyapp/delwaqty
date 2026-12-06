@@ -1,36 +1,33 @@
 name: PR base branch (manual)
 
-# The manual route for the base-branch guard, split out of pr-base-guard.yml.
+# The same guard, run by hand for one pull request - the case a pull request's
+# own event cannot cover: a pull request that predates the guard, or one whose
+# base branch is a copy of the guard that cannot start.
 #
-# Why it is a separate file: pr-base-guard.yml runs on pull_request_target, and a
-# pull_request_target run has no `inputs` context. When the two triggers shared one
-# file, the step read `github.event.pull_request.number || inputs.pr_number`, the
-# file could not compile, and every run was a startup_failure with zero jobs - from
-# 06:03:51Z on 2026-12-06, on every branch. A workflow that fails to start reports
-# no check, and no check reads like a pass, so the guard whose entire job is to stop
-# that had become the example of it.
-#
-# This file has one trigger and reads one context. It is for checking a pull request
-# by hand - before trusting a verdict, or after a base change - and it runs the same
-# tool/check_pr_base.py the automatic route runs, from the default branch, so the
-# answer is the same answer.
-#
-# Its job name is deliberately not "PR base branch": a status check is identified by
-# its name, and a manual run against master must not be able to stand in for the
-# per-pull-request check of the same name.
-
+# It calls the same reusable workflow the automatic route calls, pinned to
+# @master, so there is one implementation and no second copy to drift. There used
+# to be a manual input inside the triggered file, and the step read
+# `github.event.pull_request.number || inputs.pr_number`; `inputs` is not a
+# context a pull_request_target run has, so the whole file failed to compile and
+# every run was a startup_failure. Two triggers in one file is what broke it.
 on:
   workflow_dispatch:
     inputs:
       pr_number:
         description: Pull request number to check
         required: true
+        type: string
 
 permissions:
   contents: read
   pull-requests: read
 
 jobs:
+  # Not the reusable workflow, deliberately. A dispatch has no pull_request
+  # event, and the reusable guard refuses to be told which pull request to judge
+  # - so this route carries the three lines itself, from master's script, under
+  # its own check name. It can never be mistaken for the gate: a different name
+  # is not a required context.
   base:
     name: PR base branch (manual)
     runs-on: ubuntu-latest

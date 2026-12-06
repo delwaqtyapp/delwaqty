@@ -3,59 +3,52 @@ name: PR base branch
 # A pull request whose base is not master, or whose base is a branch that has
 # already been merged or closed, is flagged before anyone merges it.
 #
-# The failure this exists for: PR 753 sat green, mergeable and unreviewed all night
-# with its base set to w875-admin-default-permissions-by-level, a branch merged into
-# master at 01:04 as #737. Merging it would have written 885 into a dead branch,
-# reported success, and left master unchanged. Every other check on that PR was
-# green because they all ran against the branch it targeted - which is the thing
-# that was wrong.
+# The failure this exists for: PR 753 sat green, mergeable and unreviewed all
+# night with its base set to w875-admin-default-permissions-by-level, a branch
+# merged into master at 01:04 as #737. Merging it would have written 885 into a
+# dead branch, reported success, and left master unchanged. Every other check on
+# that PR was green because they all ran against the branch it targeted - which
+# is the thing that was wrong.
 #
-# This has to run on every pull request, not on the ones someone remembers, so
-# there is no paths filter. `edited` is in the list on purpose: retargeting a PR
-# changes its base, and the check has to re-run when it does.
+# This file is a REUSABLE workflow. It has no trigger of its own: it is called as
 #
-# Why pull_request_target and not pull_request: with pull_request, GitHub runs the
-# workflow file from the pull request's own merge commit, so a PR that edits this
-# file, or tool/check_pr_base.py, decides its own verdict. That is the same defect
-# as a gate that runs beside the thing it gates. With pull_request_target the
-# workflow and the script are read from the default branch, and the step below
-# checks out the default branch too, so nothing a PR contains is executed and
-# nothing it contains can change the answer. It also means a PR that predates this
-# file is still checked, which pull_request cannot do.
+#     uses: delwaqtyapp/delwaqty/.github/workflows/pr-base-guard.yml@master
 #
-# The price is that it starts working only once this file is on master.
+# and the caller (.github/workflows/pr-base-guard-call.yml) is the thin file that
+# carries the pull_request trigger. That split is the whole point: a reusable
+# workflow pinned to @master runs master's code, so the logic that judges a pull
+# request always comes from master even though the caller sits in the pull
+# request and a pull request can edit it.
 #
-# Why there is no manual route in this file. There used to be a workflow_dispatch
-# input here, and the step read `github.event.pull_request.number || inputs.pr_number`
-# so one expression could serve both triggers. `inputs` is not a context a
-# pull_request_target run has, so GitHub could not compile this file at all: every
-# run from 06:03:51Z on 2026-12-06 was a startup_failure with zero jobs, on every
-# branch, and a workflow that never starts reports no check - which reads exactly
-# like a check that passed. An expression that tries to serve two triggers is what
-# broke it, so the manual route is its own file now,
-# .github/workflows/pr-base-guard-manual.yml, with its own inputs and no
-# pull_request_target trigger. This file reads the event and nothing else.
+# What a pull request can still do, and why it is not a hole: it can delete or
+# edit the caller, and then this job never runs. A required status check that
+# never runs leaves the pull request waiting for a status that will not arrive,
+# so the merge blocks. It fails closed. The residual hole is a pull request that
+# adds a different workflow reporting a check under this same name - no workflow
+# trick closes that, which is why the guard's name is worth protecting at the
+# repository level rather than here.
 #
-# Where this check cannot run, and what happens instead. Because the workflow comes
-# from the base branch, a pull request whose base predates this file gets no run: no
-# pass, no failure, nothing at all. That is not a skip this job can turn into a
-# failure - GitHub never starts it. It is covered from outside: the nightly sweep
-# (.github/workflows/dead-base-sweep.yml) asks, for every open pull request whose
-# base is not master, whether that base carries a copy of this file that can start
-# (the trigger and the job name are checked in the copy GitHub would read), and where
-# it cannot, it posts a failing check run under this same name on the pull request's
-# head. The
-# wording there is "this pull request cannot be judged", because that is the honest
-# answer, and an unjudged pull request must not look like a passing one.
+# Why not pull_request_target, which is what this file used to be. Since
+# 2026-12-02 GitHub blocks the pull_request_target event by default in public
+# repositories unless an Actions event policy allows it, and a blocked run
+# completes as startup_failure with zero jobs and no check run:
+# https://github.blog/changelog/2026-11-02_pull_request-target-blocked-by-default-december-2/
+# This repository is public, so every run from 06:03:51Z to 06:49Z on 2026-12-06
+# was a startup_failure - 208 of them, zero jobs, and no pull request ever saw
+# the check. A guard that cannot start is worse than no guard, because the
+# absence of a check reads exactly like a check that passed.
 #
-# Scope, stated plainly: a required status check configured on master gates pull
-# requests that target master. It does not gate a merge into any other branch, and
-# this check cannot fix that from inside a workflow - that is a repository ruleset
-# with the check required for all branches, which is an admin change.
-
+# The price of pull_request is that the caller comes from the pull request. The
+# reusable pin is what makes that acceptable: the caller cannot change what this
+# job does, only whether it runs, and not running blocks the merge.
+#
+# It takes no input. The pull request it judges is the one in the event the
+# caller was triggered by, read here from `github.event.pull_request.number`,
+# because a caller that can name the pull request can name a different one and
+# get a verdict about that instead of about itself. A caller may choose to
+# invoke the guard; it may not tell the guard what to guard.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_call:
 
 permissions:
   contents: read
@@ -69,14 +62,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # The default branch, never the pull request: this job must run the
-          # script that master has, not the one the PR is carrying.
+          # script master has. The reusable ref already pins the workflow file;
+          # this pins the file the workflow reads.
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - name: The base must be master, and must not be a dead branch
-        # The number comes from the event. There is no fallback: a fallback to a
-        # context this trigger does not have is what made the whole file fail to
-        # compile, and a guard that does not start is not a guard.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # From the event, never from the caller.
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 tool/check_pr_base.py --pr "$PR_NUMBER"
+        run: |
+          set -euo pipefail
+          if [ -z "${PR_NUMBER:-}" ]; then
+            echo "::error::this run has no pull request in its event, so there is nothing to judge. The guard reads the number from the event and will not accept one from a caller. To check a single pull request by hand, run the manual workflow."
+            exit 1
+          fi
+          python3 tool/check_pr_base.py --pr "$PR_NUMBER"

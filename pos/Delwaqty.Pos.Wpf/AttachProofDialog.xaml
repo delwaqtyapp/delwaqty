@@ -35,7 +35,12 @@
 
             <StackPanel Grid.Row="2">
                 <TextBlock Text="دفعات التحويل في الفاتورة:" FontWeight="Bold" FontSize="18" Foreground="{DynamicResource TextMain}"/>
-                <ListBox x:Name="PaymentsList" Height="110" Margin="0,6,0,8" Background="{DynamicResource TileBg}"
+                <!-- MaxHeight, not Height: a sale usually has one transfer payment,
+                     and a fixed 110pt box around one row leaves an empty white block
+                     between the payment line and the reference field that reads as a
+                     panel that failed to load. It still caps at 110 and scrolls when
+                     a split sale has several. -->
+                <ListBox x:Name="PaymentsList" MaxHeight="110" MinHeight="44" Margin="0,6,0,8" Background="{DynamicResource TileBg}"
                          BorderBrush="{DynamicResource TileBorder}" BorderThickness="1.5"
                          SelectionChanged="Payment_Changed">
                     <ListBox.ItemTemplate>
@@ -59,7 +64,11 @@
                              Background="{DynamicResource TileBg}" Foreground="{DynamicResource TextMain}"
                              BorderBrush="{DynamicResource TileBorder}" CaretBrush="{DynamicResource GoldText}"/>
                 </DockPanel>
-                <TextBlock x:Name="HintText" Margin="0,8,0,0" FontSize="14" Foreground="{DynamicResource TextSub}" TextWrapping="Wrap"/>
+                <!-- The hint is the instruction ("attach the picture only", "enter the
+                     reference"), so it carries body-text contrast rather than the sub
+                     tone: #6A5A9A on this glass measured 4.75:1 in the b257 capture,
+                     which is the AA floor at 14pt and looked like a footnote. -->
+                <TextBlock x:Name="HintText" Margin="0,8,0,0" FontSize="15" Foreground="{DynamicResource TextMain}" TextWrapping="Wrap"/>
             </StackPanel>
 
             <Grid Grid.Row="5" Margin="0,12,0,0">

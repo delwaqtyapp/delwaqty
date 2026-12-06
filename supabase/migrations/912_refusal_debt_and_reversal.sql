@@ -142,6 +142,8 @@
 --     later reads the wrong one.
 --
 -- ROLLBACK: supabase/rollback/912_refusal_debt_and_reversal_rollback.sql
+-- ROLLBACK AND RE-APPLY: see the 're912' block after _mwallet_post below and the
+-- header of the 912 rollback file; each closes the cancelling adjust row the other leaves.
 
 -- ───────────────────────────── A0: preconditions ─────────────────────────
 DO $a0$
@@ -281,6 +283,45 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._mwallet_post(uuid, text, numeric, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
 
+-- ─────────── re-applying after a rollback closes the cancellation ──────────
+-- The 912 rollback cannot delete from public.merchant_commission_ledger (533 makes
+-- it append-only), so for each shop it posts one 'adjust' row, reason starting
+-- '912 rollback:', that cancels the net of the refusal rows. If this file is then
+-- applied again the refusal rows are enforced again and those fees are owed again,
+-- but the cancelling row would still sit in the balance, and the lock arithmetic
+-- below, which subtracts the refusal rows, would show a debt lower than the shop
+-- owes. So the cancellation is reversed here, once, by an 'adjust' row with reason
+-- '912 reapply:', through the 912 _mwallet_post defined just above, so the grace
+-- clock treats it by 912's rule. ORDER MATTERS: this block must stay after the 912
+-- _mwallet_post above. At the top of the file _mwallet_post is still 533's body,
+-- which starts the grace clock whenever a balance goes negative, so the reversing
+-- post there would put a fee-only shop at -15 and start a clock for money the rule
+-- says must not lock it: the defect this file fixes, brought back by the fix for a
+-- different one. The sweep matches by reason prefix only: public.merchant_commission_ledger
+-- has no column to carry the refusal rows' identity, so a manual 'adjust' written
+-- with a reason that starts '912 rollback:' or '912 reapply:' WOULD be swept in.
+-- Do not write one. On a first apply there are no such rows and this
+-- does nothing. A second run finds the net already zero and posts nothing. The
+-- rollback file's header points back here.
+DO $re912$
+DECLARE
+  v_merchant uuid;
+  v_net numeric;
+BEGIN
+  FOR v_merchant, v_net IN
+    SELECT l.merchant_id, SUM(l.amount)
+      FROM public.merchant_commission_ledger l
+     WHERE l.kind = 'adjust'
+       AND (l.reason LIKE '912 rollback:%' OR l.reason LIKE '912 reapply:%')
+     GROUP BY l.merchant_id
+    HAVING SUM(l.amount) <> 0
+  LOOP
+    PERFORM public._mwallet_post(v_merchant, 'adjust', -v_net, NULL,
+      '912 reapply: the 912 rollback cancelled the refusal fees, they are enforced again', NULL);
+  END LOOP;
+END
+$re912$;
+
 -- ─────────── the refusal fee is not debt for the lock ─────────────────────
 -- 533's function, with one line of arithmetic changed and one key added. See the
 -- header: this is a judgment about proportion, not an oversight.
@@ -295,17 +336,19 @@ DECLARE
   v_refusal_debt numeric;
 BEGIN
   SELECT * INTO a FROM public.merchant_commission_accounts WHERE merchant_id = p_merchant;
-  IF NOT FOUND OR a.grace_started_at IS NULL THEN
-    RETURN jsonb_build_object('state', 'open', 'balance', COALESCE(a.balance, 0), 'debt', 0);
-  END IF;
-  SELECT * INTO s FROM public.merchant_wallet_settings WHERE id = 1;
-  SELECT o_grace_hours, o_debt_cap INTO v_grace, v_cap FROM public._mwallet_limits(p_merchant);
   -- 912: refusal fees are a penalty for a wasted trip, not commission owed to the
-  -- platform, so they are subtracted from the debt that can lock a shop.
+  -- platform, so they are subtracted from the debt that can lock a shop. Read
+  -- before the early return, so a shop with no clock still reports the fee it owes.
   SELECT GREATEST(COALESCE(-SUM(l.amount), 0), 0) INTO v_refusal_debt
     FROM public.merchant_commission_ledger l
    WHERE l.merchant_id = p_merchant
      AND l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal');
+  IF a.merchant_id IS NULL OR a.grace_started_at IS NULL THEN
+    RETURN jsonb_build_object('state', 'open', 'balance', COALESCE(a.balance, 0), 'debt', 0,
+                              'refusal_fee_debt', COALESCE(v_refusal_debt, 0));
+  END IF;
+  SELECT * INTO s FROM public.merchant_wallet_settings WHERE id = 1;
+  SELECT o_grace_hours, o_debt_cap INTO v_grace, v_cap FROM public._mwallet_limits(p_merchant);
   v_debt := GREATEST(GREATEST(-a.balance, 0) - COALESCE(v_refusal_debt, 0), 0);
   v_end := a.grace_started_at + make_interval(hours => v_grace);
   IF s.lock_enabled IS NOT TRUE OR (a.override_until IS NOT NULL AND a.override_until > now()) THEN

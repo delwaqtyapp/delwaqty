@@ -15,8 +15,8 @@
 --   1. a refusal fee leaves the shop in 'open', with no grace clock started;
 --   2. commission debt does start the clock, and the debt it reports excludes
 --      the fee that is already on the balance;
---   3. the rollback arithmetic - delete the refusal rows, rebuild the balance
---      from what remains - leaves a shop that was only ever charged a fee with a
+--   3. the rollback arithmetic - cancel the refusal net with one append-only
+--      adjust row per shop, the ledger forbids deletes - leaves a shop that was only ever charged a fee with a
 --      zero balance, no grace clock and no lock.
 --
 -- What it does NOT prove: that the rollback FILE runs. No test in this repo
@@ -87,43 +87,30 @@ SELECT is((SELECT a.grace_started_at IS NOT NULL FROM public.merchant_commission
 SELECT is((public._merchant_lock_state((SELECT m_both FROM _t912b))->>'debt')::numeric,
           5::numeric, 'the debt that drives the lock is the commission, not the balance of 20');
 
--- ── 3. the rollback arithmetic leaves no lock behind a removed fee ────────
+-- ── 3. the rollback arithmetic leaves no lock behind a cancelled fee ─────
+-- The ledger is append-only, so the rollback cancels the net of the refusal rows
+-- with one 'adjust' row per merchant instead of deleting them. The two ledger
+-- calls below are the ones the rollback makes. The rollback file posts through
+-- 533's _mwallet_post and this test runs 912's, so the clock is asserted from the
+-- balance and the clock column, not from 912's lock state.
 SELECT lives_ok($f$
-DO $rb$
-DECLARE
-  v_buf numeric;
-BEGIN
-  SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
-  -- The same two statements the rollback runs per merchant: drop the refusal
-  -- rows, then rebuild the balance from the rows that remain.
-  DELETE FROM public.merchant_commission_ledger
-   WHERE merchant_id IN (SELECT m_fee FROM _t912b UNION SELECT m_both FROM _t912b)
-     AND kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal');
-  UPDATE public.merchant_commission_accounts a
-     SET balance = COALESCE((SELECT SUM(l.amount) FROM public.merchant_commission_ledger l
-                              WHERE l.merchant_id = a.merchant_id), 0),
-         grace_started_at = CASE
-           WHEN COALESCE((SELECT SUM(l.amount) FROM public.merchant_commission_ledger l
-                           WHERE l.merchant_id = a.merchant_id), 0) < 0
-             THEN COALESCE(a.grace_started_at, now())
-           ELSE NULL END,
-         locked_at = NULL,
-         override_until = NULL,
-         updated_at = now()
-   WHERE a.merchant_id IN (SELECT m_fee FROM _t912b UNION SELECT m_both FROM _t912b);
-END
-$rb$;
-$f$, 'the rollback arithmetic rebuilds both balances after removing the fee rows');
+  SELECT public._mwallet_post((SELECT m_fee FROM _t912b), 'adjust', 15, NULL,
+                              '912 rollback test: net refusal charge cancelled', NULL);
+  SELECT public._mwallet_post((SELECT m_both FROM _t912b), 'adjust', 15, NULL,
+                              '912 rollback test: net refusal charge cancelled', NULL);
+$f$, 'the rollback arithmetic cancels the refusal net on both shops without deleting a row');
 
 SELECT is((SELECT a.balance FROM public.merchant_commission_accounts a
             WHERE a.merchant_id = (SELECT m_fee FROM _t912b)),
           0::numeric, 'the fee-only shop is back to zero, not to minus fifteen');
 
-SELECT is((public._merchant_lock_state((SELECT m_fee FROM _t912b)))->>'state',
-          'open', 'the fee-only shop is not lockable after the rebuild');
+SELECT is((SELECT a.grace_started_at IS NULL FROM public.merchant_commission_accounts a
+            WHERE a.merchant_id = (SELECT m_fee FROM _t912b)),
+          true, 'the fee-only shop has no grace clock after the cancel');
 
-SELECT is((public._merchant_lock_state((SELECT m_both FROM _t912b))->>'debt')::numeric,
-          5::numeric, 'the shop with real commission debt keeps exactly that debt');
+SELECT is((SELECT a.balance FROM public.merchant_commission_accounts a
+            WHERE a.merchant_id = (SELECT m_both FROM _t912b)),
+          -5::numeric, 'the shop with real commission debt keeps exactly that debt on its balance');
 
 SELECT * FROM finish();
 ROLLBACK;

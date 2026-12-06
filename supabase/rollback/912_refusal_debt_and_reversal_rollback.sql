@@ -4,16 +4,30 @@
 -- THREE THINGS THIS FILE DELIBERATELY DOES, because the first version did not
 -- and a review found all three.
 --
--- 1. IT REMOVES THE REFUSAL CHARGE FROM THE MONEY, NOT ONLY FROM THE RULE.
---    The charge rows are the platform's record of a rule that is being undone.
---    Leaving them in the ledger would leave the wallet balance negative for fees
---    that no longer mean anything, and the restored 533 lock state - which knows
---    nothing about them - would then lock a shop over a charge nobody can
---    dispute any more, because the dispute and rejection functions are gone. So
---    the two refusal kinds are deleted, every affected balance is rebuilt from
---    the rows that remain, and the grace clock is recomputed from that rebuilt
---    balance. The ledger is the truth and the account balance is its cache; this
---    file rebuilds the cache instead of leaving it poisoned.
+-- 1. IT CANCELS THE REFUSAL CHARGE IN THE MONEY, NOT ONLY IN THE RULE.
+--    Leaving the charge in the balance would leave it negative for fees that no
+--    longer mean anything, and the restored 533 lock state, which knows nothing
+--    about them, would lock a shop over a charge nobody can dispute any more.
+--    The wallet ledger is append-only (533), so the rows are not deleted. Each
+--    affected merchant gets one 'adjust' row that cancels the net of the refusal
+--    rows, posted through the restored 533 _mwallet_post, which recomputes the
+--    grace clock from the new balance. The first version of this file deleted
+--    the rows; the append-only trigger would have stopped it at the first one.
+--
+--    ORDER: the DO block that posts the cancelling rows runs AFTER this file has
+--    restored 533's bodies of _mwallet_post and _merchant_lock_state (both are
+--    restored above it), so the post lands on 533's version, not 912's.
+--    IDEMPOTENT: the amount still to cancel is the net of the refusal rows in
+--    public.merchant_commission_ledger plus the cancelling rows an earlier run
+--    already posted (kind 'adjust', reason starting '912 rollback:'). A second run
+--    finds zero and posts nothing.
+--    RE-APPLY: the 912 migration reverses these cancelling rows itself (its 're912'
+--    block, reason '912 reapply:'), so a rollback followed by a re-apply leaves the
+--    ledger arithmetic as it was before the rollback.
+--    CONSEQUENCE THAT OUTLIVES THE ROLLBACK: after it runs, the kind check on
+--    public.merchant_commission_ledger still accepts the refusal kinds that have
+--    rows, which nothing can create any more, and re-applying 912 does not narrow
+--    it. Rows cannot be deleted, so the check cannot be narrowed below what is stored.
 --
 -- 2. IT DOES NOT REFUSE TO RUN BECAUSE A CUSTOMER OWES MONEY.
 --    customer_delivery_debts rows are real facts: a customer who owes the
@@ -279,41 +293,54 @@ DECLARE
   v_eligible numeric;
   v_buf numeric;
   v_rows bigint := 0;
+  v_kinds text;
   v_debts bigint := 0;
 BEGIN
   SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
 
-  FOR v_merchant IN
-    SELECT DISTINCT l.merchant_id
+  -- merchant_commission_ledger is append-only (533: mcl_append_only raises on
+  -- UPDATE and DELETE), so the refusal rows cannot be removed and are not. Each
+  -- affected merchant gets one 'adjust' row that cancels their net, through the
+  -- restored 533 _mwallet_post, which also recomputes the clock from the new
+  -- balance. History stays whole, and the balance is what it was without them.
+  FOR v_merchant, v_refusal IN
+    -- Net still uncancelled: the refusal rows plus any cancelling rows an earlier
+    -- run of this file already posted (recognised by their reason prefix), so a
+    -- second run finds zero and posts nothing.
+    SELECT l.merchant_id, SUM(l.amount)
       FROM public.merchant_commission_ledger l
      WHERE l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal')
+        OR (l.kind = 'adjust' AND l.reason LIKE '912 rollback:%')
+     GROUP BY l.merchant_id
+    HAVING SUM(l.amount) <> 0
+       AND bool_or(l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal'))
   LOOP
-    DELETE FROM public.merchant_commission_ledger
-     WHERE merchant_id = v_merchant
-       AND kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal');
-    SELECT COALESCE(SUM(l.amount), 0) INTO v_balance
-      FROM public.merchant_commission_ledger l WHERE l.merchant_id = v_merchant;
-    UPDATE public.merchant_commission_accounts SET
-      balance = v_balance,
-      grace_started_at = CASE WHEN v_balance < 0 THEN COALESCE(grace_started_at, now()) ELSE NULL END,
-      locked_at = CASE WHEN v_balance >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
-      override_until = CASE WHEN v_balance >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
-      updated_at = now()
-    WHERE merchant_id = v_merchant;
+    PERFORM public._mwallet_post(v_merchant, 'adjust', -v_refusal, NULL,
+      '912 rollback: refusal fees no longer enforced, net charge cancelled', NULL);
     v_rows := v_rows + 1;
   END LOOP;
 
-  -- The kind check can only be narrowed once no row uses the new kinds.
+  -- The refusal kinds stay in public.merchant_commission_ledger, so its kind check
+  -- cannot return to 533's six values. It is narrowed to 533's six plus ONLY the
+  -- refusal kinds that have rows, not left as 912's catch-all.
   IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger
               WHERE kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal')) THEN
-    RAISE EXCEPTION '912 rollback: refusal charge rows survived the rebuild';
+    SELECT string_agg(quote_literal(k), ', ' ORDER BY k) INTO v_kinds
+      FROM (SELECT DISTINCT kind AS k FROM public.merchant_commission_ledger
+             WHERE kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal')) q;
+    ALTER TABLE public.merchant_commission_ledger DROP CONSTRAINT IF EXISTS merchant_commission_ledger_kind_check;
+    EXECUTE 'ALTER TABLE public.merchant_commission_ledger ADD CONSTRAINT merchant_commission_ledger_kind_check '
+         || 'CHECK (kind = ANY (ARRAY[''topup'', ''commission'', ''delivery_commission'', '
+         || '''commission_reversal'', ''delivery_commission_reversal'', ''adjust'', ' || v_kinds || ']))';
+    RAISE NOTICE '912 rollback: refusal rows stay in the append-only merchant_commission_ledger, so its kind check still accepts: %; % merchant(s) got a cancelling adjust row', v_kinds, v_rows;
+  ELSE
+    ALTER TABLE public.merchant_commission_ledger DROP CONSTRAINT IF EXISTS merchant_commission_ledger_kind_check;
+    ALTER TABLE public.merchant_commission_ledger
+      ADD CONSTRAINT merchant_commission_ledger_kind_check
+      CHECK (kind = ANY (ARRAY['topup'::text, 'commission'::text, 'delivery_commission'::text,
+                               'commission_reversal'::text, 'delivery_commission_reversal'::text,
+                               'adjust'::text]));
   END IF;
-  ALTER TABLE public.merchant_commission_ledger DROP CONSTRAINT IF EXISTS merchant_commission_ledger_kind_check;
-  ALTER TABLE public.merchant_commission_ledger
-    ADD CONSTRAINT merchant_commission_ledger_kind_check
-    CHECK (kind = ANY (ARRAY['topup'::text, 'commission'::text, 'delivery_commission'::text,
-                             'commission_reversal'::text, 'delivery_commission_reversal'::text,
-                             'adjust'::text]));
 
   -- The platform-borne cost rows are a record of what the guarantee cost, so
   -- they are never dropped with rows in them.

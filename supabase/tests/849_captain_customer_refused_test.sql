@@ -203,12 +203,12 @@ END
 $f$;
 $t$, 'an unpaid order collects nothing, records the fact, and still pays the captain');
 
-SELECT ok(NOT has_function_privilege('anon', 'public.captain_report_customer_refused(uuid,text)', 'EXECUTE'),
+SELECT ok(NOT has_function_privilege('anon', 'public.captain_report_customer_refused(uuid,text,text)', 'EXECUTE'),
   'anon cannot call it');
-SELECT ok(has_function_privilege('authenticated', 'public.captain_report_customer_refused(uuid,text)', 'EXECUTE'),
+SELECT ok(has_function_privilege('authenticated', 'public.captain_report_customer_refused(uuid,text,text)', 'EXECUTE'),
   'authenticated can call it (the function decides who may)');
 SELECT ok((SELECT prosrc FROM pg_proc
-            WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)
+            WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)
           !~* 'status\s*=\s*''delivered''',
   'the refusal path can never close an order as delivered');
 

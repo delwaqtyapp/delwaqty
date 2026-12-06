@@ -13,6 +13,10 @@ history predates the rule and a gate over all of it would block every DB
 change. Add a migration here when its rollback is written, and this keeps it
 honest from then on.
 
+#867 replaces this opt-in list with automatic enforcement over every migration
+that ships a rollback. Once it lands, the entries here are duplicates: delete
+945's entry with the rest rather than keeping it as a second source of truth.
+
 What is compared, per migration:
   - every function it creates (CREATE [OR REPLACE] FUNCTION public.x)
   - every trigger it creates (CREATE TRIGGER t)
@@ -41,6 +45,7 @@ ENFORCED = [
     '749_settlement_fix',
     '854_captain_open_obligations',
     '887_admin_review_withdrawal_region',
+    '945_pos_sale_idempotent_race_lock',
 ]
 
 CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)

@@ -1,11 +1,15 @@
 name: Harness suites
 
-# The harness suites (439/441/442/444) are DISPOSABLE-DATABASE-ONLY: each one
+# The harness suites are DISPOSABLE-DATABASE-ONLY: each one
 # is applied by supabase/harness/<n>_harness.sh against a throwaway clone of a
 # template database that holds migrations 000..430, and each needs state the
 # generic pgTAP job does not build. They cannot run in that job, and until this
 # workflow existed they ran nowhere. This job builds the template and runs them
 # for real.
+#
+# The suite list is the loop in "Run the harness suites" below, not this header:
+# the header used to enumerate four names and went stale the first time a fifth
+# was added.
 #
 # The template is the postgres database itself after a normal `supabase db
 # start` limited to migrations 000..430, cloned into h435_template. Building it
@@ -44,7 +48,7 @@ concurrency:
 
 jobs:
   harness:
-    name: Harness suites (439/441/442/444)
+    name: Harness suites
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -93,21 +97,11 @@ jobs:
             fi
           done
           echo "held back $(ls /tmp/later-migrations | wc -l) later migration files"
-          # The runner sometimes hands us a host with 54322 already bound, which fails the container
-          # start before any test runs. Retry the START only, never the tests, and print who holds
-          # the ports so the cause can be found. Fails after 3 failed starts.
-          echo "listeners on 54320-54323 before start:"
-          ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo none
-          started=0
-          for attempt in 1 2 3; do
-            if supabase db start; then started=1; break; fi
-            echo "supabase db start failed (attempt $attempt of 3)"
-            ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo 'no listener on 54320-54323'
-            supabase stop --no-backup || true
-            sleep 5
-          done
-          [ "$started" = 1 ]
-          # Put them back: the harness scripts apply 439, 441 and the rest by
+          # The same probe, reclaim and retry the pgTAP job uses. The old loop
+          # retried a start that had left its own port reservation behind, so a
+          # single collision became three failures.
+          tool/start_local_db.sh
+          # Put them back: the harness scripts apply their own migrations by
           # path, so the working tree has to carry them again.
           mv /tmp/later-migrations/* supabase/migrations/
           rmdir /tmp/later-migrations
@@ -181,7 +175,13 @@ jobs:
           # The loop takes SCRIPT names, not numbers: 877's harness is named
           # for what it proves, and a number-only loop looked for
           # 877_harness.sh, found nothing, and failed the job with 127 (#738).
-          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness; do
+          # 945 proves an IDEMPOTENCY RACE, not a lock order: two real sessions,
+          # the same idempotency key, the 693 body (master today) letting the
+          # loser die on 23505 and the 945 body replaying the winner's sale with
+          # the loser's stock decrement rolled back. Like 877 it extracts the
+          # function bodies from the migration files and builds its own stubs, so
+          # the 430 hold-back does not matter.
+          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 945_idempotent_sale_harness; do
             echo "== harness $suite"
             bash "supabase/harness/${suite}.sh" "$ADMIN_URL"
           done

@@ -267,13 +267,13 @@ BEGIN
   IF NOT has_function_privilege('authenticated','public.grant_appointment_right(uuid,text,uuid)','EXECUTE') THEN
     RAISE EXCEPTION '744 S7: grant_appointment_right must be callable by authenticated';
   END IF;
-  IF NOT has_function_privilege('authenticated','public.revoke_appointment_right(uuid,text,uuid)','EXECUTE') THEN
+  IF NOT has_function_privilege('authenticated','public.revoke_appointment_right(uuid,text,uuid,timestamptz)','EXECUTE') THEN
     RAISE EXCEPTION '744 S7: revoke_appointment_right must be callable by authenticated';
   END IF;
   IF has_function_privilege('anon','public.grant_appointment_right(uuid,text,uuid)','EXECUTE') THEN
     RAISE EXCEPTION '744 S7: grant_appointment_right must stay closed to anon';
   END IF;
-  IF has_function_privilege('anon','public.revoke_appointment_right(uuid,text,uuid)','EXECUTE') THEN
+  IF has_function_privilege('anon','public.revoke_appointment_right(uuid,text,uuid,timestamptz)','EXECUTE') THEN
     RAISE EXCEPTION '744 S7: revoke_appointment_right must stay closed to anon';
   END IF;
   -- S8: the 744 markers are in the patched bodies; the 649 block survived
@@ -312,7 +312,10 @@ BEGIN
     '744 B2: delegate grant_appointment_right');
   -- B3: owner revokes a right (row gone + audit)
   PERFORM pg_temp.as_user(o);
-  PERFORM public.revoke_appointment_right(w1, 'MEMBER_VIEW', NULL);
+  -- 917: the revoke names the grant it was confirmed against
+  PERFORM public.revoke_appointment_right(w1, 'MEMBER_VIEW', NULL,
+    (SELECT granted_at FROM public.admin_appointment_grants
+      WHERE admin_id = w1 AND permission = 'MEMBER_VIEW' AND region_id IS NULL));
   IF EXISTS (SELECT 1 FROM public.admin_appointment_grants
               WHERE admin_id = w1 AND permission = 'MEMBER_VIEW') THEN
     RAISE EXCEPTION '744 B3: owner revoke_appointment_right must delete the row';
@@ -323,12 +326,12 @@ BEGIN
   -- B4: a delegate cannot revoke a right
   PERFORM pg_temp.as_user(g1);
   PERFORM pg_temp.must_fail(
-    format('SELECT public.revoke_appointment_right(%L,%L,NULL)', w1, 'MEMBER_VIEW'),
+    format('SELECT public.revoke_appointment_right(%L,%L,NULL,now())', w1, 'MEMBER_VIEW'),
     '744 B4: delegate revoke_appointment_right');
   -- B5: revoking a right that does not exist fails (P0001, not 42501)
   PERFORM pg_temp.as_user(o);
   PERFORM pg_temp.must_fail(
-    format('SELECT public.revoke_appointment_right(%L,%L,NULL)', w1, 'ORDER_VIEW'),
+    format('SELECT public.revoke_appointment_right(%L,%L,NULL,now())', w1, 'ORDER_VIEW'),
     '744 B5: revoke a right that does not exist', 'P0001');
   -- B6: unknown permission fails
   PERFORM pg_temp.must_fail(
@@ -345,7 +348,9 @@ BEGIN
    WHERE admin_id = w1 AND permission = 'ORDER_VIEW' AND region_id IS NULL;
   IF n <> 1 THEN RAISE EXCEPTION '744 B8: a repeated grant must leave exactly one row, got %', n; END IF;
   -- B9: tidy up the throwaway right (w1 must hold no rights afterwards)
-  PERFORM public.revoke_appointment_right(w1, 'ORDER_VIEW', NULL);
+  PERFORM public.revoke_appointment_right(w1, 'ORDER_VIEW', NULL,
+    (SELECT granted_at FROM public.admin_appointment_grants
+      WHERE admin_id = w1 AND permission = 'ORDER_VIEW' AND region_id IS NULL));
   IF EXISTS (SELECT 1 FROM public.admin_appointment_grants WHERE admin_id = w1) THEN
     RAISE EXCEPTION '744 B9: w1 must hold no appointment rows after cleanup';
   END IF;

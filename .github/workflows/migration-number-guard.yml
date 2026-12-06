@@ -9,12 +9,14 @@ name: Migration number guard
 # reassigned as part of the merge (CONTRIBUTING.md, "Migration numbers are
 # assigned at merge, not in the PR").
 
+# It runs on EVERY pull request and always reports a conclusion. A job behind a
+# `paths:` filter never reports on the PRs that do not touch those paths, and a
+# required check that never reports leaves the pull request waiting on "Expected"
+# forever - so the filter cannot be removed by making the check advisory instead.
+# The check itself is a whole-directory invariant and costs a second: running it
+# on every pull request is cheaper than deciding whether to.
 on:
   pull_request:
-    paths:
-      - 'supabase/migrations/**'
-      - 'tool/check_migration_numbers.py'
-      - '.github/workflows/migration-number-guard.yml'
 
 permissions:
   contents: read

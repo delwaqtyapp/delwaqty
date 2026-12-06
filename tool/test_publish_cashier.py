@@ -164,8 +164,6 @@ class CashierPublisherSafetyTest(unittest.TestCase):
             self.assertIn('cancel-in-progress: false', workflow)
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
     def test_release_lookup_pages_past_the_first_hundred(self):
@@ -216,6 +214,12 @@ if __name__ == '__main__':
         upload = source.index("str(merged_path), '--clobber'")
         self.assertLess(tag, upload,
                         'a per-build tag failure after the manifest upload makes the retry impossible')
+
+
+
+if __name__ == '__main__':
+    unittest.main()
+
 
 class PublisherWorkflowArgumentContractTest(unittest.TestCase):
     """The workflow's publish invocation must be the argument list main() takes.

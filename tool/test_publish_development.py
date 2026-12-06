@@ -161,7 +161,9 @@ class PublisherSafetyTest(unittest.TestCase):
         for module in (publisher.__file__, str(Path(publisher.__file__).with_name('publish_cashier.py'))):
             for line in Path(module).read_text().splitlines():
                 if 'releases?per_page=100' in line:
-                    self.assertIn('page=', line, f'{module}: {line.strip()}')
+                    # 'page=' alone is a substring of 'per_page='; the paging
+                    # argument is what makes the read a full list.
+                    self.assertIn('&page=', line, f'{module}: {line.strip()}')
 
     def test_publishers_are_serialized_by_workflow(self):
         workflow = Path('.github/workflows/publish-development.yml').read_text()

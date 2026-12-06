@@ -111,6 +111,18 @@ Fixtures, in the order that has bitten us:
 - **A compile error has no RAISE chain.** When the job dies with no message, read the `psql:<file>:<line>` error and the SQL error text: the file never ran, so there is nothing to find in a RAISE. A RAISE chain means the file ran and a case failed, and the chain names the function that raised.
 - **A green that stops early is not a green.** The job aborts at the first failure, so compare the last test file the log names against the last entry in the `-f` list before calling a run green.
 
+### Proving the job catches a failure
+
+The job fails on a `not ok` line even when psql exits 0, and the log names the file. That is a claim until someone runs it: run `47594365844` in the pgTAP job proved it with two throwaway files and printed
+
+```
+ERROR supabase/tests/zz998_deliberate_raise_probe.sql (exit 3)
+FAIL  supabase/tests/zz999_deliberate_tap_failure_probe.sql
+     not ok 1 - deliberate probe failure
+```
+
+To re-create it: open a draft PR from a branch that adds one file which raises and one that emits `not ok 1` while exiting 0, read the pgTAP job log, then close the PR and delete the branch. The files do not belong on master - a permanently failing test in the suite is the opposite of what the gate is for.
+
 ## Reporting Issues
 
 Use GitHub Issues with:

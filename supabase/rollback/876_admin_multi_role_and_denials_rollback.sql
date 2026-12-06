@@ -19,8 +19,11 @@
 -- owner denied while 876 was live comes back with the grants and defaults that
 -- were always there. That is what removing the feature means - there is no table
 -- left to hold a denial - but it is a decision, not a side effect: if a denial has
--- to outlive 876, record it where the pre-876 tree can express it (a revoked
--- grant) before the cutover.
+-- to outlive 876, record it where the pre-876 tree can express it before the
+-- cutover - and only a hand-granted code can be expressed that way, by revoking
+-- that grant. A code the admin holds from his level role has no grant row to
+-- revoke: the pre-876 tree would need the role or the level default changed, so
+-- that case is a decision about the role, not a line in this file.
 --
 -- What this does NOT undo: any row already written to admin_permission_grants
 -- by a future functional role stays as a plain grant once role_key is dropped.

@@ -27,9 +27,12 @@
 --   a void restores stock again and a goods-only return followed by a void would put the goods back
 --   twice. A return that has been undone no longer blocks, which is what the old sum did for money.
 --
--- What this does NOT close: products.stock_quantity is still integer, so a weighed restore lands in
--- pos_stock_moves.qty at three decimals and on the shelf at integer precision (the ::int cast
--- rounds). 1009 makes that column numeric. For an integer-quantity line this file is complete.
+-- What this does NOT close: products.stock_quantity is still integer, so the restore stays at whole
+-- units - cashier_return_sale rounds both restore terms to 0 and the ledger's qty and the shelf
+-- agree. The weighed case cannot be closed here: the restore travels as jsonb text and is cast with
+-- ::int, which parses rather than rounds, so a restore rounded to three decimals raises 22P02 on
+-- every return that puts stock back - a refusal, not a wrong number. 1009 makes that column
+-- numeric(12,3) and moves the rounding with it. For an integer-quantity line this file is complete.
 --
 -- Idempotent: a guarded constraint swap, two CREATE OR REPLACE, and a check that the table 984
 -- creates exists. No top-level BEGIN/COMMIT.
@@ -196,7 +199,7 @@ BEGIN
     IF v_zero THEN v_has_zero := true; END IF;
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 3) - round(v_applied * v_cprev / v_q, 3);
+    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0),

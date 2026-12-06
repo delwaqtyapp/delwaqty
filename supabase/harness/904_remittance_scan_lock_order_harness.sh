@@ -53,6 +53,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MIG_749="$HERE/../migrations/749_settlement_fix.sql"
 MIG_894="$HERE/../migrations/894_handoff_settlement.sql"
+MIG_896="$HERE/../migrations/896_delivery_code_settlement.sql"
 MIG_NEW="$HERE/../migrations/904_remittance_scan_lock_order.sql"
 MIG_ROLLBACK="$HERE/../rollback/904_remittance_scan_lock_order_rollback.sql"
 SYNC_TIMEOUT=20 # seconds any session is given to reach the point the case needs
@@ -91,7 +92,7 @@ case "$HOST" in
   *) fail_safety "the target URL host must be exactly localhost, 127.0.0.1 or [::1]";;
 esac
 
-for f in "$MIG_749" "$MIG_894" "$MIG_NEW" "$MIG_ROLLBACK"; do
+for f in "$MIG_749" "$MIG_894" "$MIG_896" "$MIG_NEW" "$MIG_ROLLBACK"; do
   [ -r "$f" ] || fail_safety "migration not readable: $f"
 done
 
@@ -452,7 +453,7 @@ make_stubs
 extract_const "$MIG_894" v_r_lock "$TMP/hf_lock_894.sql"
 { echo "CREATE OR REPLACE FUNCTION public.confirm_handoff(p_order_id uuid) RETURNS jsonb"
   echo " LANGUAGE plpgsql AS \$function\$"
-  echo "DECLARE h public.direct_handoffs%ROWTYPE;"
+  echo "DECLARE h public.direct_handoffs%ROWTYPE; v_ob_id uuid; v_ob_amount numeric;"
   echo "BEGIN"
   cat "$TMP/hf_lock_894.sql"
   echo "  RETURN jsonb_build_object('ok', true);"
@@ -550,7 +551,7 @@ tok=$(psql_db -c "SELECT token FROM merchant_remittance_tokens LIMIT 1")
 psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null
 out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.captain_confirm_remittance_qr('$tok');" 2>&1)
 case "$out" in
-  *"one of these orders changed while the token was being scanned"*) ;;
+  *"applied to nothing; the scan is refused"*|*"one of these orders changed while the token was being scanned"*) ;;
   *) fail_case "the scan reported success with part of the token unapplied: $out" ;;
 esac
 unused=$(psql_db -c "SELECT used_at IS NULL FROM merchant_remittance_tokens WHERE token = '$tok'")

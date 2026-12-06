@@ -147,11 +147,10 @@ DECLARE
   FOREACH v_ob_row_id IN ARRAY COALESCE(v_ob_row_ids, ARRAY[]::uuid[]) LOOP
     SELECT * INTO ob FROM public.driver_obligations WHERE id = v_ob_row_id;$q$;
 
-  -- The loop's tail: the token must have been applied in full before the call
-  -- reports success.
-  v_qr_full_a constant text := $q$  END LOOP;
-
-  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;$q$;
+  -- The loop tail is 896's to patch, not this file's: 896 is on master and raises
+  -- on the same condition (the part of the token that landed on nothing), so a
+  -- second patch here would collide with it - the anchor it replaces no longer
+  -- exists after 896, and 904 would abort on its own deploy.
   v_qr_full_b constant text := $q$  END LOOP;
 
   -- 904: the token is marked used before the loop, and the amount was compared
@@ -276,10 +275,7 @@ BEGIN
       RAISE EXCEPTION '904: the scan''s loop header is not in the deployed body. This file must run after 749; nothing has been changed by this attempt';
     END IF;
     v_new := replace(v_new, v_qr_loop_a, v_qr_loop_b);
-    IF position(v_qr_full_a in v_new) = 0 THEN
-      RAISE EXCEPTION '904: the scan''s loop tail is not in the deployed body. This file must run after 749; nothing has been changed by this attempt';
-    END IF;
-    v_new := replace(v_new, v_qr_full_a, v_qr_full_b);
+
     -- the replacement must be in the body exactly once, and the account lock
     -- must come after the set lock, or the install refuses
     IF (length(v_new) - length(replace(v_new, 'FOREACH v_ob_row_id IN ARRAY', ''))) / length('FOREACH v_ob_row_id IN ARRAY') <> 1 THEN
@@ -356,9 +352,7 @@ $c$;
   IF position('FOR UPDATE LOOP' in v_def) > 0 THEN
     RAISE EXCEPTION '904 postcheck: the scan still has a FOR ... FOR UPDATE loop';
   END IF;
-  IF position('one of these orders changed while the token was being scanned' in v_def) = 0 THEN
-    RAISE EXCEPTION '904 postcheck: the scan can still report success with part of the token unapplied';
-  END IF;
+
   -- 894's rule, checked where it is easiest to lose: the account is taken once,
   -- ahead of the loop, so it is ahead of every wallet the loop posts.
   IF position('-- 904:ACCOUNT:START' in v_def) = 0 THEN

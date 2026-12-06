@@ -32,24 +32,7 @@ DECLARE
   v_qr_loop_a constant text := $q$  FOR ob IN SELECT * FROM public.driver_obligations
              WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
              ORDER BY due_at ASC, created_at ASC FOR UPDATE LOOP$q$;
-  v_qr_full_b constant text := $q$  END LOOP;
 
-  -- 904: the token is marked used before the loop, and the amount was compared
-  -- with the open set before that. The set is locked only when the loop starts,
-  -- so an obligation that leaves it in between - a reassignment is one way -
-  -- leaves part of the token unapplied while the token is already spent and the
-  -- caller is told ok. Rescanning then answers 'already', so the captain is short
-  -- and nothing says so. Raising rolls the whole scan back, used_at included:
-  -- nothing is settled, the token stays usable, and the next scan sees the set as
-  -- it is. A partial application is worse than a refusal.
-  IF v_cash_left > 0 THEN
-    RAISE EXCEPTION '904: one of these orders changed while the token was being scanned, so nothing was taken and nothing was settled (% of % left unapplied). The token is still unused; scan again', round(v_cash_left, 2), tok.amount;
-  END IF;
-
-  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;$q$;
-  v_qr_full_a constant text := $q$  END LOOP;
-
-  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;$q$;
   v_hf_lock_a constant text := $q$  PERFORM 1 FROM public.driver_obligations
    WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
   SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
@@ -78,7 +61,6 @@ BEGIN
     IF position(v_qr_loop_b in v_def) = 0 OR position(v_qr_decl_b in v_def) = 0 THEN
       RAISE EXCEPTION '904 rollback: the scan''s patched text is not in the deployed body. Something other than 904 changed it; nothing has been changed by this attempt';
     END IF;
-    v_def := replace(v_def, v_qr_full_b, v_qr_full_a);
     v_def := replace(v_def, v_qr_loop_b, v_qr_loop_a);
     v_def := replace(v_def, v_qr_decl_b, v_qr_decl_a);
     EXECUTE v_def;

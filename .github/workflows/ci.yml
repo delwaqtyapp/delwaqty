@@ -623,6 +623,11 @@ jobs:
           now_passing=()
           passed=0
           handed=0
+          # The marker table proves itself before it decides anything. A shape it
+          # no longer accepts reads as "no evidence" for every file that prints
+          # it, and a shape it accepts wrongly reads as evidence for a file that
+          # printed nothing; both are silent without this line.
+          python3 tool/check_pgtap_marker.py --self-test
           for f in "${run[@]}"; do
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
@@ -714,17 +719,19 @@ jobs:
                 tapped=$((tapped + 1))
               else
                 num="$(basename "$f" .sql)"; num="${num%%_*}"
-                # The marker is pinned to this file's number at the start of a
-                # line. A substring search let another numbered file's marker -
-                # or a test that prints someone else's notice - count as this
-                # file's evidence, which is the difference between proving a file
-                # ran and proving some file ran.
-                # psql prints a raised notice as "NOTICE:  <message>", with two
-                # spaces after the label, so a marker emitted that way has to be
-                # allowed its prefix. The number is still required exactly, so a
-                # longer number cannot claim a shorter one's marker.
+                # The marker is pinned to this file's number. A substring search
+                # let another numbered file's marker - or a test that prints
+                # someone else's notice - count as this file's evidence, which is
+                # the difference between proving a file ran and proving some file
+                # ran. psql labels a raised notice "NOTICE:" and can add a
+                # "psql:<file>:<line>:" prefix; a test may put a topic between
+                # its number and the phrase. Those shapes live in a table in
+                # tool/check_pgtap_marker.py, with one case each in its self-test,
+                # instead of in a regex that gets edited one shape at a time. A
+                # new shape is a new row there; a shape the table cannot express
+                # means reading a marker row from the database instead of the log.
                 if [[ "$num" =~ ^[0-9]+$ ]] \
-                   && grep -qE "^[[:space:]]*(NOTICE:[[:space:]]+)?${num}: all assertions passed([[:space:]]|$)" "$out"; then
+                   && python3 tool/check_pgtap_marker.py --file "$out" --number "$num"; then
                   marked=$((marked + 1))
                 else
                   no_evidence+=("$f")

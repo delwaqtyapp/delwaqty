@@ -21,6 +21,24 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_weighted_line_is_stored_at_a_precision_a_return_can_reverse()
+        {
+            // Three decimals is what the stock movement and the server keep. Selling 0.3333
+            // and returning 0.3333 leaves a 0.0003 remainder that nothing can ever reverse,
+            // so the line is rounded once, before anything is priced from it.
+            var sale = new SaleBuilder();
+            sale.AddLine(new SaleLine { Name = "لحم", Qty = 0.3333m, UnitPrice = 340.55m, Unit = "kg", IsWeightBased = true });
+
+            var line = sale.Lines[0];
+            Assert.Equal(0.333m, line.Qty);
+            Assert.Equal(113.40m, line.Total);   // priced from 0.333, not from 0.3333
+
+            // A weight that rounds away is refused rather than sold as zero.
+            Assert.Throws<ArgumentOutOfRangeException>(() => new SaleBuilder().AddLine(
+                new SaleLine { Name = "لحم", Qty = 0.0001m, UnitPrice = 340.55m, Unit = "kg", IsWeightBased = true }));
+        }
+
+        [Fact]
         public void A_weighted_line_is_exact_to_the_piastre()
         {
             var line = new SaleLine { Name = "لحم بقري", Qty = 0.75m, UnitPrice = 340m, Unit = "kg" };

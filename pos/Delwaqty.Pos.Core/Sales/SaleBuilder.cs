@@ -91,12 +91,28 @@ namespace Delwaqty.Pos.Core.Sales
         public IReadOnlyList<SaleLine> Lines { get { return _lines; } }
         public IReadOnlyList<Payment> Payments { get { return _payments; } }
 
+        /// <summary>
+        /// Three decimals on a weighed line - the precision the stock movement and the server
+        /// are stored at. A quantity the ledger cannot represent is a quantity a return cannot
+        /// fully reverse: sell 0.3333 kg and return 0.3333, and if storage keeps three places
+        /// the return leaves a 0.0003 remainder nothing can ever close. So the sale is rounded
+        /// at the line, once, before anything is priced from it - and a weight that rounds to
+        /// nothing is refused rather than sold as zero.
+        /// </summary>
+        public const int WeightQtyDecimals = 3;
+
         public void AddLine(SaleLine line)
         {
             if (line == null) throw new ArgumentNullException("line");
             if (line.Qty <= 0) throw new ArgumentOutOfRangeException("line.Qty");
             if (line.UnitPrice < 0) throw new ArgumentOutOfRangeException("line.UnitPrice");
             if (string.IsNullOrWhiteSpace(line.Name)) throw new ArgumentException("line.Name required");
+            if (line.IsWeightBased)
+            {
+                line.Qty = Math.Round(line.Qty, WeightQtyDecimals, MidpointRounding.AwayFromZero);
+                if (line.Qty <= 0)
+                    throw new ArgumentOutOfRangeException("line.Qty", "a weight that rounds to zero is not a sale");
+            }
             _lines.Add(line);
         }
 

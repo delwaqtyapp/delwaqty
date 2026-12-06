@@ -15,9 +15,24 @@ on:
       - 'supabase/migrations/**'
       - 'tool/check_migration_numbers.py'
       - '.github/workflows/migration-number-guard.yml'
+  # The cross-ref check needs to read branches other than the one being tested,
+  # which needs credentials. The pull_request job deliberately runs PR-controlled
+  # code with none, so the cross-ref check runs on master, where the code is
+  # trusted, and on demand. The command a person runs before picking a number is
+  # `python3 tool/check_migration_numbers.py --next-free` in their own clone.
+  push:
+    branches: [master]
+    paths:
+      - 'supabase/migrations/**'
+      - 'tool/check_migration_numbers.py'
+      - '.github/workflows/migration-number-guard.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
+  # Reading open pull request heads, which is how a branch pushed from a fork
+  # becomes visible. Without it the scan sees only branches in this repository.
+  pull-requests: read
 
 jobs:
   numbers:
@@ -37,3 +52,35 @@ jobs:
         run: python3 tool/check_migration_numbers.py --self-test
       - name: Check supabase/migrations
         run: python3 tool/check_migration_numbers.py
+
+  across-refs:
+    name: No number carries two different files on any branch or open pull request
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every branch is the point of this job: a collision between two open
+          # PRs is invisible to a single-tree check, and that is how one number
+          # got claimed twice three times in one morning.
+          fetch-depth: 0
+      - name: Self-test the guard
+        run: python3 tool/check_migration_numbers.py --self-test
+      # Informational and first, so the log always says what the numbers look
+      # like even when the check below fails and stops the job.
+      # No --no-fetch here: fetch-depth 0 has every branch already, and a number
+      # read from a list that was not refreshed is the defect this job exists to
+      # catch. The command exits non-zero rather than answer from a stale list.
+      #
+      # --include-fork-heads needs a token for `gh api`, and the checkout's
+      # credentials are stored for git only, so the token is passed here and
+      # nowhere else. A number claimed on a fork is otherwise invisible and gets
+      # recommended as free - the same class of answer as a stale ref list.
+      - name: What is the next free number
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tool/check_migration_numbers.py --next-free --include-fork-heads
+      - name: Numbers across every branch and open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tool/check_migration_numbers.py --across-refs --include-fork-heads

@@ -62,6 +62,13 @@ jobs:
         with:
           version: 3.2.0
 
+      - name: Migration filenames the CLI will apply
+        # Before this job builds a database, for the same reason as the pgTAP job:
+        # `supabase db start` skips a non-conforming filename and exits 0. The step
+        # below moves files by their number, which would leave a skipped file
+        # sitting in the directory exactly as it found it.
+        run: python3 tool/check_migration_filenames.py
+
       - name: Start local Supabase at migration 430
         run: |
           set -euo pipefail

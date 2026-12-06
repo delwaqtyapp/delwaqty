@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Migration filename guard: a file the CLI will not apply must not pass CI.
 
-`supabase db start` applies a migration only when its filename matches
-`<digits>_<name>.sql`. Anything else is skipped with one log line -
+`supabase db start` applies a migration only when its filename matches the CLI's
+own pattern, `^([0-9]+)_(.*)\\.sql$`, and skips the rest with one log line -
 
     Skipping migration 424a_hardening_acl_and_helpers.sql... (file name must match pattern "<timestamp>_name.sql")
 
@@ -12,7 +12,7 @@ its log, so the two files they named were never applied to a database this chain
 built, and nothing in CI said so.
 
 So this guard reads the same directory the CLI reads and fails when a file in it
-would be skipped. There are two failures, because there are two fixes:
+would be skipped. There are three failures, because there are three fixes:
 
   * a .sql file whose name does not match the pattern. The fix is not a rename
     (a rename reorders the chain); it is to carry the contents in a numbered
@@ -20,17 +20,19 @@ would be skipped. There are two failures, because there are two fixes:
   * an exception entry whose file is gone. The exception has outlived its
     reason, and a gate that stays green after the fix has stopped watching.
     Delete the entry in the same PR that removes the file.
+  * a ceiling that no longer matches the list. The ceiling is what stops a new
+    exception being appended without a decision, so it has to come down with
+    every retirement, in the same edit.
 
 Non-.sql files are not migrations and are not read at all: SUPERSEDED.txt draws
 a skip line from the CLI too and is meant to sit there. The number of .sql files
 read is printed on every run, so the size of the tree is never inferred from
 prose.
 
-The pattern enforced is the one every applied file in this tree satisfies and
-the two skipped files break: digits, then an underscore, then a name. The CLI's
-own message says `<timestamp>_name.sql`, but this chain has applied 3- and
-4-digit prefixes for its whole history, so a stricter reading would fail the
-entire tree.
+The pattern is the CLI's, not Python's idea of a digit: `[0-9]`, ASCII only. A
+`\\d` here would accept ٧٤٩_fix.sql, which the CLI skips, and a guard that
+accepts a filename the real pattern rejects is the defect it was written to
+close. A test for exactly that case is in the self-test.
 
 Exit codes: 0 clean, 1 findings, 3 could not read the directory.
 """
@@ -41,12 +43,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-PATTERN = re.compile(r"^\d+_[^/]*\.sql$")
+# The CLI's own pattern is ^([0-9]+)_(.*)\.sql$ - ASCII digits, then a name.
+# [^/] rather than . keeps a path separator from being read as part of a name.
+PATTERN = re.compile(r"^[0-9]+_[^/]*\.sql$")
 PATTERN_TEXT = "<digits>_<name>.sql"
 
 # Each entry names its file, why it is still excused, and who owns removing it.
-# The ceiling only comes down; the self-retirement check below is what makes the
-# list disappear when the files do.
+# The ceiling below must equal this list's length; both come down together.
 EXCEPTIONS = [
     {
         "file": "424a_hardening_acl_and_helpers.sql",
@@ -118,17 +121,19 @@ def check(directory, exceptions=None, ceiling=None):
                 (
                     "stale-exception",
                     f"{name}  ({entry['owner']}): the file is gone, so this exception is no longer "
-                    f"excusing anything. Delete the entry in the same PR that removed the file; the "
-                    f"ceiling of {ceiling} has to come down with it.",
+                    f"excusing anything. Delete the entry in the same PR that removed the file, and "
+                    f"lower EXCEPTION_CEILING to the new count in the same edit.",
                 )
             )
 
-    if len(exceptions) > ceiling:
+    if len(exceptions) != ceiling:
         problems.append(
             (
-                "ceiling",
-                f"{len(exceptions)} exceptions are listed and the ceiling is {ceiling}: the list only "
-                f"comes down, so a new entry needs a decision, not an append.",
+                "ceiling-mismatch",
+                f"{len(exceptions)} exception(s) are listed and EXCEPTION_CEILING is {ceiling}. The "
+                f"ceiling is what makes a new exception a decision rather than an append, so it has "
+                f"to equal the list: retiring an entry lowers it in the same edit, and adding one "
+                f"raises it deliberately.",
             )
         )
 
@@ -150,50 +155,44 @@ def report(problems, lines):
         )
         return 0
     print("")
-    kinds = {kind for kind, _ in problems}
-    if "nonconforming" in kinds:
-        print(
-            f"FAIL: {sum(1 for k, _ in problems if k == 'nonconforming')} .sql file(s) the CLI will "
-            f"skip and CI would call green:"
-        )
-        for kind, text in problems:
-            if kind == "nonconforming":
-                print(f"  {text}")
-    if "stale-exception" in kinds:
-        print(
-            f"FAIL: {sum(1 for k, _ in problems if k == 'stale-exception')} exception(s) that name a "
-            f"file no longer in the tree:"
-        )
-        for kind, text in problems:
-            if kind == "stale-exception":
-                print(f"  {text}")
-    if "ceiling" in kinds:
-        print("FAIL: the exception list is over its ceiling:")
-        for kind, text in problems:
-            if kind == "ceiling":
-                print(f"  {text}")
-    if "unreadable" in kinds:
-        for kind, text in problems:
-            if kind == "unreadable":
-                print(f"FAIL: {text}")
+    groups = [
+        ("nonconforming", "FAIL: {n} .sql file(s) the CLI will skip and CI would call green:"),
+        ("stale-exception", "FAIL: {n} exception(s) that name a file no longer in the tree:"),
+        ("ceiling-mismatch", "FAIL: the exception ceiling does not match the list:"),
+        ("unreadable", "FAIL: nothing was read:"),
+    ]
+    for kind, heading in groups:
+        texts = [text for k, text in problems if k == kind]
+        if not texts:
+            continue
+        print(heading.format(n=len(texts)))
+        for text in texts:
+            print(f"  {text}")
     return 1
 
 
 def self_test():
-    """Prove both failures fire and a clean tree passes, on trees built here."""
+    """Prove every failure fires and a clean tree passes, on trees built here."""
+    exc_a = {"file": "424a_hardening_acl_and_helpers.sql", "reason": "r", "owner": "o"}
     cases = [
-        ("clean", ["749_settlement_fix.sql", "903_incremental_pull_one_snapshot.sql", "SUPERSEDED.txt"], [], 0, []),
-        ("one bad name", ["749_settlement_fix.sql", "424c_extra.sql"], [], 1, ["nonconforming"]),
-        ("bad name that is excused", ["424a_hardening_acl_and_helpers.sql"], [{"file": "424a_hardening_acl_and_helpers.sql", "reason": "r", "owner": "o"}], 0, []),
-        ("stale exception", ["749_settlement_fix.sql"], [{"file": "424a_hardening_acl_and_helpers.sql", "reason": "r", "owner": "o"}], 1, ["stale-exception"]),
-        ("over the ceiling", ["424a_x.sql", "424b_y.sql", "424c_z.sql"], [{"file": "424a_x.sql", "reason": "r", "owner": "o"}, {"file": "424b_y.sql", "reason": "r", "owner": "o"}, {"file": "424c_z.sql", "reason": "r", "owner": "o"}], 1, ["ceiling"]),
+        # name, files, exceptions, ceiling, expected problem count, expected kinds
+        ("clean", ["749_settlement_fix.sql", "903_incremental_pull_one_snapshot.sql", "SUPERSEDED.txt"], [], 0, 0, []),
+        ("one bad name", ["749_settlement_fix.sql", "424c_extra.sql"], [], 0, 1, ["nonconforming"]),
+        ("bad name that is excused", ["424a_hardening_acl_and_helpers.sql"], [exc_a], 1, 0, []),
+        ("stale exception", ["749_settlement_fix.sql"], [exc_a], 1, 1, ["stale-exception"]),
+        ("ceiling above the list", ["424a_hardening_acl_and_helpers.sql"], [exc_a], 2, 1, ["ceiling-mismatch"]),
+        ("ceiling below the list", ["424a_hardening_acl_and_helpers.sql"], [exc_a], 0, 1, ["ceiling-mismatch"]),
+        # the CLI's pattern is [0-9]; Python's \d would accept these and skip them in CI
+        ("non-ASCII digits", ["\u0667\u0664\u0669_fix.sql"], [], 0, 1, ["nonconforming"]),
+        ("non-ASCII digits, full-width", ["\uff17\uff14\uff19_fix.sql"], [], 0, 1, ["nonconforming"]),
+        ("a leading dot is not a migration", [".749_fix.sql.swp"], [], 0, 0, []),
     ]
     failures = 0
-    for name, files, exceptions, want_problems, want_kinds in cases:
+    for name, files, exceptions, ceiling, want_problems, want_kinds in cases:
         with tempfile.TemporaryDirectory() as tmp:
             for f in files:
                 Path(tmp, f).write_text("-- fixture\n")
-            problems, _ = check(tmp, exceptions, 2)
+            problems, _ = check(tmp, exceptions, ceiling)
             kinds = [kind for kind, _ in problems]
             if len(problems) != want_problems or sorted(kinds) != sorted(want_kinds):
                 failures += 1

@@ -56,6 +56,9 @@ class GlassCard extends StatelessWidget {
     final effectiveBorder = borderColor ?? AppGlass.border(brightness);
     final effectiveBlur = blurAmount ?? AppGlass.blurCard;
     final effectiveShadow = boxShadow ?? AppGlass.shadow(brightness);
+    // The highlight is a border, so it follows the same rule: at zero there is
+    // nothing to light, and painting it would trip the hairline assertion.
+    final bool hasBorder = borderWidth > 0;
 
     // The shadow lives on the outer container: the inner ClipRRect would
     // clip a shadow painted inside it, so it has to sit outside the clip.
@@ -75,22 +78,26 @@ class GlassCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: effectiveBg,
               borderRadius: BorderRadius.circular(borderRadius),
-              border: Border.all(
-                color: effectiveBorder,
-                width: borderWidth,
-              ),
+              // A zero-width BorderSide is a hairline border, and Flutter
+              // asserts on a hairline border drawn with a non-zero radius.
+              // Zero means "no border", so nothing is passed at all.
+              border: hasBorder
+                  ? Border.all(color: effectiveBorder, width: borderWidth)
+                  : null,
             ),
             // The 1px top highlight is painted in the foreground so it sits
             // above the fill and reads as the lit edge of the glass.
-            foregroundDecoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(borderRadius),
-              border: Border(
-                top: BorderSide(
-                  color: AppGlass.highlight(brightness),
-                  width: borderWidth,
-                ),
-              ),
-            ),
+            foregroundDecoration: hasBorder
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(borderRadius),
+                    border: Border(
+                      top: BorderSide(
+                        color: AppGlass.highlight(brightness),
+                        width: borderWidth,
+                      ),
+                    ),
+                  )
+                : null,
             padding: padding,
             child: child,
           ),

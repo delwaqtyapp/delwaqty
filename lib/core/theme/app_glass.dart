@@ -107,8 +107,16 @@ abstract final class AppGlass {
 
   /// Nested radius rule: a child corner sits one step (8) inside its parent
   /// and never below [AppSpacing.radiusLg], so corners stay concentric.
-  static double nestedRadius(double outer) =>
-      outer > AppSpacing.d16 ? outer - AppSpacing.d8 : AppSpacing.radiusLg;
+  ///
+  /// The floor wins over the step: a parent at 17-19 would otherwise give a
+  /// child of 9-11, below the documented minimum. A parent at or under the
+  /// floor keeps its own radius, because a child cannot be rounder than the
+  /// surface it sits in.
+  static double nestedRadius(double outer) {
+    if (outer <= AppSpacing.radiusLg) return outer;
+    final double stepped = outer - AppSpacing.d8;
+    return stepped < AppSpacing.radiusLg ? AppSpacing.radiusLg : stepped;
+  }
 
   // Canvas ----------------------------------------------------------------
 

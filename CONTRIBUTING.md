@@ -82,6 +82,8 @@ git log --oneline <merged-tip>..origin/<branch>     # must be empty: nothing lef
 
 The second command is the one that matters. A merge that reports success only says the two commits now share a history. It does not say the other branch had nothing more to give. A fold is finished when that range is empty, the tree builds, and the head is reported to whoever asked for it.
 
+A script made of several `DO` blocks is several transactions, not one. Each block commits on its own, so a file that removes something and then restores it can commit the removal before the restore has run: a failure in the second half leaves the removal in place, with the undo already committed and nothing to go back to. A script that both removes and restores must be one transaction, which in practice means one `DO` block. Do not wrap it in `BEGIN`/`COMMIT` instead: these files are run with psql `\i` from inside a transaction, by the tests and possibly by an operator, and a `COMMIT` in the file would end the caller's transaction and commit their work. This is not a corner case - 39 files in `supabase/rollback` are more than one `DO` block today.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules

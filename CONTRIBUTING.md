@@ -177,14 +177,23 @@ So the migration asks the tree, in the three places the tree answers.
 **1. What Postgres records as depending on the object.** `pg_depend` matches by object id, so it finds a policy, a view, a trigger, a column default or a check constraint however the reference is spelled:
 
 ```sql
+-- a function: nothing is excluded, because everything that depends on it is a user
 SELECT d.classid::regclass::text AS dependent, d.refobjsubid AS column_number
   FROM pg_depend d
- WHERE d.refobjid = 'public.is_supervisor_of(uuid,uuid)'::regprocedure
-   AND d.classid <> 'pg_class'::regclass
-   AND NOT (d.classid = 'pg_type'::regclass AND d.refobjsubid = 0);
+ WHERE d.refobjid = 'public.is_supervisor_of(uuid,uuid)'::regprocedure;
+
+-- a table: exclude only what goes with the table itself
+SELECT d.classid::regclass::text AS dependent, d.refobjsubid AS column_number
+  FROM pg_depend d
+ WHERE d.refobjid = 'public.admin_permission_grants'::regclass
+   AND NOT (d.classid = 'pg_type'::regclass AND d.refobjsubid = 0)
+   AND NOT (d.classid = 'pg_class'::regclass
+            AND EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid = d.objid));
 ```
 
-For a table, swap the target to `'public.admin_permission_grants'::regclass`; for one column of it, add `AND d.refobjsubid = <attnum>`. The excluded `pg_type` row is the table's own row type, which is not a user of it. A policy appears as `pg_policy`, a view as `pg_rewrite`.
+For one column of it, add `AND d.refobjsubid = <attnum>`.
+
+Nothing is excluded for a function, and that matters in both directions. An index whose expression or predicate calls the function is recorded as a `pg_class` row, and a domain default that calls it is a `pg_type` row with `refobjsubid = 0`; a blanket `classid <> 'pg_class'` or a `pg_type` exclusion hides both, and the revoke then goes through against a real user. For a table, the only things excluded are the table's own row type and its own indexes, because those leave with the table; an index on some *other* table that reads this one stays in the result. A policy appears as `pg_policy`, a view as `pg_rewrite`.
 
 **2. What function bodies mention.** A function body is only text to Postgres, so nothing records that one function calls another or reads a table. Match `pg_proc.prosrc` instead, case-insensitively, over every name the thing goes by:
 
@@ -193,18 +202,21 @@ DO $$
 DECLARE
   v_dep text;
   v_body text;
-  -- the function, the table it reads, the columns it touches
-  v_names text[] := ARRAY['is_supervisor_of', 'admin_permission_grants', 'permission'];
+  -- Exactly the object being removed, and nothing else. A wider list raises
+  -- falsely: 'permission' matches _valid_permission's own p_permission, so a
+  -- function revoke with no callers left would still be refused.
+  v_names text[] := ARRAY['is_supervisor_of'];
+  -- Set this only when the target IS the function, never when it is a table the
+  -- function reads: if that function is the only reader, excluding it hides it.
+  v_target_fn oid := 'public.is_supervisor_of(uuid,uuid)'::regprocedure;
 BEGIN
   SELECT d.classid::regclass::text INTO v_dep
     FROM pg_depend d
-   WHERE d.refobjid = 'public.is_supervisor_of(uuid,uuid)'::regprocedure
-     AND d.classid <> 'pg_class'::regclass
-     AND NOT (d.classid = 'pg_type'::regclass AND d.refobjsubid = 0)
+   WHERE d.refobjid = v_target_fn
    LIMIT 1;
   SELECT p.oid::regprocedure::text INTO v_body
     FROM pg_proc p
-   WHERE p.oid <> 'public.is_supervisor_of(uuid,uuid)'::regprocedure
+   WHERE p.oid <> v_target_fn
      AND EXISTS (SELECT 1 FROM unnest(v_names) n WHERE p.prosrc ILIKE '%' || n || '%')
    LIMIT 1;
   IF v_dep IS NOT NULL THEN
@@ -216,13 +228,15 @@ BEGIN
 END $$;
 ```
 
-`ILIKE` is not decoration. SQL does not care about case, so a body calling `IS_SUPERVISOR_OF` is the same call; a case-sensitive `LIKE` misses it, which is exactly what a review of the first version of this section caught. The name list is what makes the scan cover tables and columns: a body that only reads `admin_permission_grants` never mentions the function, and a body that only filters on `permission` mentions neither.
+`ILIKE` is not decoration. SQL does not care about case, so a body calling `IS_SUPERVISOR_OF` is the same call; a case-sensitive `LIKE` misses it, which is exactly what a review of the first version of this section caught. The name list is exactly the object being removed, and what you put in it changes with the target: for a table revoke it is the table plus the column names its readers would use, and the function exclusion above comes out. A list that mixes a function with the table it reads raises falsely, because a common word like `permission` appears in bodies that never touch either.
 
 **3. What the client calls.** A function with no policy and no function caller can still be reached from the app through an RPC, so search the client tree before the revoke:
 
 ```bash
 git grep -n -i -E 'is_supervisor_of|admin_permission_grants' -- lib pos supabase/functions
 ```
+
+For a column rename or drop, add the column name as well as the table: a query can name `permission` without naming `admin_permission_grants` anywhere on the same line, so a table-only pattern misses it.
 
 A clean grep is not a proof, and the section says so rather than implying safety: a name built from strings at the call site, a call made by another service or another repository, and an RPC reached through a generic dispatcher that never spells the name are all outside it.
 
@@ -258,12 +272,14 @@ SELECT is(
     WHERE n.nspname = 'public' AND p.prokind = 'f'
       AND position('admin_permission_grants' in pg_get_functiondef(p.oid)) > 0
       AND position('_admin_denied' in pg_get_functiondef(p.oid)) = 0
-      AND position('has_permission' in pg_get_functiondef(p.oid)) = 0
       AND p.proname IN ('_has_explicit_grant', '_exec_requires_grant',
-                        '_can_grant_verified_badge', '_can_review_applications')),
+                        '_can_grant_verified_badge', '_can_review_applications',
+                        'admin_has_row_permission', 'has_permission')),
   ARRAY[]::text[],
   'every grant-path authorizer consults the denial predicate');
 ```
+
+**Assert the branch, not the mention.** A tree assertion that greps a function body for the name of the right predicate is not an assertion that the behaviour is right. `admin_has_row_permission` called `has_permission` on two of its branches and authorized straight off `admin_permission_grants` on the third, the unresolved-row branch, so a denied admin still passed row policies that use it - and the first version of the assertion above excused the function for mentioning `has_permission` somewhere in its body. Assert the branch: name each authorizing function and require the denial predicate in the body, then add a behavioural case per branch, because only a call proves which branch answered. The tree assertion catches the function that forgets; the behavioural cases catch the function that remembers on one path and forgets on another.
 
 A function that reads the table but only reports it - `admin_effective_permissions` returns what was granted and decides nothing - is named in that list as reviewed and left alone. The test is what forces the next reader to be classified instead of assumed.
 

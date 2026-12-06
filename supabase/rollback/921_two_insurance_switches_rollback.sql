@@ -74,7 +74,11 @@ CREATE OR REPLACE FUNCTION public.set_platform_feature(p_key text, p_enabled boo
 AS $function$
 DECLARE f public.platform_features%ROWTYPE; v_h jsonb;
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 916 renamed this refusal. Restoring 853's bare FORBIDDEN here would undo 916
+  -- for every admin, which is the same wholesale-replacement defect in reverse.
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'PLATFORM_FEATURE_OWNER_ONLY' USING ERRCODE = '42501';
+  END IF;
   IF p_enabled IS NULL OR char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED');
   END IF;
@@ -222,6 +226,36 @@ CREATE TRIGGER dit_needs_feature BEFORE INSERT ON public.driver_insurance_topups
 DROP TRIGGER IF EXISTS mit_needs_feature ON public.merchant_insurance_topups;
 CREATE TRIGGER mit_needs_feature BEFORE INSERT ON public.merchant_insurance_topups
   FOR EACH ROW EXECUTE FUNCTION public._trg_insurance_topup_needs_feature();
+
+-- ─── 853's reader, restored ───────────────────────────────────────────────
+-- 921 excluded the derived 'insurance' row from this function. The rollback puts
+-- the row back, because with the split removed it is the only insurance row there
+-- is and the owner page has to see it.
+CREATE OR REPLACE FUNCTION public.get_platform_features()
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_owner boolean; v_rows jsonb;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  v_owner := public._is_owner_uid(auth.uid());
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'key', f.key, 'enabled', f.enabled, 'title', f.title_ar, 'summary', f.summary_ar,
+      'on_effect', f.on_effect_ar, 'off_effect', f.off_effect_ar,
+      'is_money', f.is_money, 'updated_at', f.updated_at,
+      'holdings', CASE WHEN v_owner THEN public._platform_feature_holdings(f.key) ELSE NULL END,
+      'last_change', CASE WHEN v_owner THEN (
+        SELECT jsonb_build_object('actor', COALESCE(u.full_name, u.email), 'at', l.created_at, 'reason', l.reason)
+          FROM public.platform_feature_log l LEFT JOIN public.users u ON u.id = l.actor_id
+         WHERE l.feature_key = f.key ORDER BY l.created_at DESC, l.id DESC LIMIT 1) ELSE NULL END)
+    ORDER BY f.sort_order, f.key), '[]'::jsonb)
+    INTO v_rows FROM public.platform_features f;
+  RETURN jsonb_build_object('ok', true, 'features', v_rows, 'is_owner', v_owner);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.get_platform_features() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_platform_features() TO authenticated;
 
 -- ─── the split, removed ───────────────────────────────────────────────────
 DROP FUNCTION IF EXISTS public._merchant_insurance_enabled();

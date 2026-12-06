@@ -11,17 +11,38 @@
 -- gate (reserve, consume, top-up), so it stays exactly what it is today: the
 -- captain switch. This file adds the merchant switch beside it, and both are
 -- flipped by the owner through set_platform_feature, which is already owner-only
--- (users.role = 'owner', not a country admin and not a delegated level) and
--- already records every flip in platform_feature_log and in the audit trail from
--- a trigger that hangs off the row, so a flip through any path is recorded.
+-- (users.role = 'owner', not a country admin and not a delegated level).
+--
+-- Each flip path writes its own trail, and they are not the same table.
+-- set_platform_feature writes platform_feature_log itself. 749's
+-- owner_set_insurance_enabled does not: it writes activity_logs (action
+-- INSURANCE_TOGGLE) and its UPDATE of insurance_settings reaches
+-- platform_features through the settings -> feature trigger below, so the keys
+-- follow but nothing lands in platform_feature_log. The test asserts both
+-- trails separately, because a test that reads only one of them would report a
+-- path as recorded when it is not.
 --
 -- The split changes nothing on the day it is applied: both keys start at the
 -- value the single switch had, so a platform where insurance is on keeps it on
 -- for both sides, and the owner then moves them apart.
 --
--- The legacy 'insurance' row stays, and follows the captain switch, because the
--- apps read it and 853's sync is written around it. It cannot be flipped
--- directly any more: it is derived, and set_platform_feature says so.
+-- THE INHERIT IS PROVABLE, AND HERE IS THE PROOF. The copy below is one
+-- statement, `SET merchant_insurance_enabled = insurance_enabled`, and it is
+-- proved by measurement, not by inspection: on a database left in 853's state
+-- with insurance_enabled = true, applying this file leaves
+-- insurance_enabled = t, merchant_insurance_enabled = t, and both keys enabled =
+-- t. What the test file can assert is weaker and it says so in its own header:
+-- on a fresh CI database the single switch is false, so it can only assert that
+-- the merchant column and the keys agree with whatever the source held. A test
+-- alone cannot tell a copy from a hardcoded false; the measurement above is what
+-- rules that out, and it has to be re-run by hand if this statement is edited.
+--
+-- The legacy 'insurance' row stays in the table, and follows the captain switch,
+-- because 853's sync is written around it and the apps read it. It cannot be
+-- flipped directly any more (set_platform_feature says DERIVED_KEY), and
+-- get_platform_features no longer returns it: the switch page renders every row
+-- it is given, so a derived row there is a button that cannot work. The row
+-- remains in the table; only the reader skips it.
 --
 --
 -- WHAT THIS REPLACES, AND WHAT WAS FOLDED IN. This file re-emits seven 853
@@ -301,6 +322,13 @@ BEGIN
   IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
   -- Off: nothing to accept, same shape as the 749 batch acceptance when off.
   IF NOT public._merchant_insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
+  -- The hold this acceptance creates is taken from the CAPTAIN's cover, so the
+  -- captain's switch decides it, not the merchant's. With merchant on and captain
+  -- off, accepting here would reserve money the owner switched off and reduce
+  -- what the captain can withdraw. Refuse, and say which switch stopped it.
+  IF NOT public._insurance_enabled() THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'CAPTAIN_INSURANCE_OFF');
+  END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
   IF NOT FOUND OR o.merchant_id IS DISTINCT FROM v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF o.driver_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_CAPTAIN'); END IF;
@@ -333,3 +361,36 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.merchant_accept_order_shortfall(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.merchant_accept_order_shortfall(uuid) TO authenticated;
+
+-- ─── the derived row stops being readable ─────────────────────────────────
+-- The legacy 'insurance' row is a mirror of the captain switch: it cannot be
+-- flipped (set_platform_feature refuses it) and it must not be rendered either,
+-- or a page shows a control for a switch that does not exist. It is excluded
+-- here rather than hidden in the UI, so there is no row to drift and no page to
+-- teach. Do not add it back as a convenience: a switch nobody can see cannot be
+-- flipped by somebody who does not know what it does.
+CREATE OR REPLACE FUNCTION public.get_platform_features()
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_owner boolean; v_rows jsonb;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  v_owner := public._is_owner_uid(auth.uid());
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'key', f.key, 'enabled', f.enabled, 'title', f.title_ar, 'summary', f.summary_ar,
+      'on_effect', f.on_effect_ar, 'off_effect', f.off_effect_ar,
+      'is_money', f.is_money, 'updated_at', f.updated_at,
+      'holdings', CASE WHEN v_owner THEN public._platform_feature_holdings(f.key) ELSE NULL END,
+      'last_change', CASE WHEN v_owner THEN (
+        SELECT jsonb_build_object('actor', COALESCE(u.full_name, u.email), 'at', l.created_at, 'reason', l.reason)
+          FROM public.platform_feature_log l LEFT JOIN public.users u ON u.id = l.actor_id
+         WHERE l.feature_key = f.key ORDER BY l.created_at DESC, l.id DESC LIMIT 1) ELSE NULL END)
+    ORDER BY f.sort_order, f.key), '[]'::jsonb)
+    INTO v_rows FROM public.platform_features f WHERE f.key <> 'insurance';
+  RETURN jsonb_build_object('ok', true, 'features', v_rows, 'is_owner', v_owner);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.get_platform_features() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_platform_features() TO authenticated;

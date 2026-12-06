@@ -42,7 +42,17 @@
 --   I. the payment is allocated to the sale it paid, and a replay writes nothing;
 --   J. clearing the sale's debt makes its commission 'computed', and the paid sale can
 --      no longer be voided;
---   K. an overpayment is refused rather than banked as credit.
+--   K. an overpayment is refused rather than banked as credit;
+--   L. a debt payment records HOW the money arrived: the method and, for a transfer, the
+--      trimmed reference are on the row, a transfer with no reference, a five-character
+--      reference and a whitespace-only reference are all refused, and a cash payment
+--      carries no reference even when the caller sends one;
+--   M. a debt payment with no idempotency key is refused, and so is a whitespace-only
+--      one: a payment that cannot be recognised on replay would let a retrying till pay
+--      twice. The refusals write nothing, and a replay of a real key still writes
+--      nothing;
+--   N. the till and the debt payment answer the same thing to the same bad reference,
+--      because both call one function (_pos_transfer_ref) - two paths, one rule.
 --
 -- This test depends on 945 (the nine-argument sale body) and on nothing else outside
 -- the cashier core: no 929 view, no other pull request's object.
@@ -86,6 +96,7 @@ DECLARE
   c1 uuid; c2 uuid; pid uuid;
   r jsonb; v_sale uuid; v_bal numeric; v_status text; v_n int; v_err text;
   v_sum_before jsonb; v_sum_after jsonb; v_credit_sale uuid; c3 uuid; v_paid_sale uuid;
+  c4 uuid; v_ref_sale uuid;
 BEGIN
   ASSERT m1 IS NOT NULL AND m2 IS NOT NULL, '953: merchant signup triggers created stores';
   INSERT INTO public.pos_customers(merchant_id,name,phone,is_active) VALUES (m1,'zz-953 owes','01000000953',true) RETURNING id INTO c1;
@@ -294,6 +305,95 @@ BEGIN
   END;
   ASSERT v_err LIKE 'PAYMENT_EXCEEDS_DEBT%' OR v_err = 'NOTHING_OWED',
     '953 K: an overpayment must be refused, got ' || coalesce(v_err,'no error');
+
+  -- L. the payment row records how the money arrived. Without this a debt could be
+  -- cleared by a payment labelled instapay with no reference, and the owner could never
+  -- match it to a transfer. Fresh customer, so the allocations below are unambiguous.
+  INSERT INTO public.pos_customers(merchant_id,name,phone,is_active)
+    VALUES (m1,'zz-953 transfer','01000000956',true) RETURNING id INTO c4;
+  SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',3)),
+    0, 'deferred', 'zz-953 transfer', NULL, 'zz-953-key-10', NULL, NULL, c4) INTO r;
+  v_ref_sale := (r->>'sale_id')::uuid;
+
+  -- a transfer with no reference is refused at the debt payment ...
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-953 no ref', 'zz-953-pay-4');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err = 'BAD_TRANSFER_REFERENCE',
+    '953 L: an instapay debt payment with no reference must be refused, got ' || coalesce(v_err,'no error');
+  -- ... and at the till, with the same code: one rule, one function
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
+      0, 'instapay', NULL, NULL, 'zz-953-key-11', NULL, NULL, NULL);
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err = 'BAD_TRANSFER_REFERENCE',
+    '953 N: the till must refuse an instapay sale with no reference with the same code, got ' || coalesce(v_err,'no error');
+  -- a reference too short to be one, and one that is only whitespace
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-953 short', 'zz-953-pay-4', '12345');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err = 'BAD_TRANSFER_REFERENCE',
+    '953 L: a five-character reference must be refused, got ' || coalesce(v_err,'no error');
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-953 blank', 'zz-953-pay-4', E' \t\n ');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err = 'BAD_TRANSFER_REFERENCE',
+    '953 L: a whitespace-only reference must be refused, got ' || coalesce(v_err,'no error');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.pos_debt_ledger l
+                      WHERE l.customer_id = c4 AND l.kind = 'payment'),
+    '953 L: the refused payments must not have written a row';
+
+  -- a real one is accepted, and the row carries the method and the TRIMMED reference
+  SELECT public.pos_record_debt_payment(m1, c4, 5, 'instapay', 'zz-953 transfer', 'zz-953-pay-4',
+    E'  INSTA-778812 \n') INTO r;
+  ASSERT (r->>'ok')::boolean, '953 L: an instapay payment with a reference must be accepted, got ' || coalesce(r::text,'null');
+  ASSERT (r->>'method') = 'instapay' AND (r->>'transfer_ref') = 'INSTA-778812',
+    '953 L: the answer must echo the method and the trimmed reference, got ' || coalesce(r::text,'null');
+  ASSERT (SELECT count(*) FROM public.pos_debt_ledger l
+           WHERE l.sale_id = v_ref_sale AND l.kind = 'payment'
+             AND l.method = 'instapay' AND l.transfer_ref = 'INSTA-778812') = 1,
+    '953 L: the payment row must record the method and the trimmed reference, got ' || coalesce((SELECT string_agg(coalesce(l.method,'<null>') || '/' || coalesce(l.transfer_ref,'<null>'), ',') FROM public.pos_debt_ledger l WHERE l.sale_id = v_ref_sale AND l.kind = 'payment'),'no row');
+
+  -- cash stores no reference, even when the caller sends one: the rule returns NULL for
+  -- a method that needs none, so a stray reference cannot be filed as a transfer
+  SELECT public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-953 cash', 'zz-953-pay-5', 'INSTA-778812') INTO r;
+  ASSERT (SELECT count(*) FROM public.pos_debt_ledger l
+           WHERE l.sale_id = v_ref_sale AND l.kind = 'payment'
+             AND l.method = 'cash' AND l.transfer_ref IS NULL) = 1,
+    '953 L: a cash payment must be recorded as cash with no reference';
+
+  -- M. a payment that cannot be recognised on replay must not be accepted: a till that
+  -- retries is the normal case, and a retry of a keyless payment pays twice.
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-953 nokey', NULL);
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err = 'IDEMPOTENCY_KEY_REQUIRED',
+    '953 M: a debt payment with no idempotency key must be refused, got ' || coalesce(v_err,'no error');
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-953 blankkey', E'  \t ');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err = 'IDEMPOTENCY_KEY_REQUIRED',
+    '953 M: a whitespace-only idempotency key must be refused, got ' || coalesce(v_err,'no error');
+  ASSERT (SELECT count(*) FROM public.pos_debt_ledger l WHERE l.customer_id = c4 AND l.kind = 'payment') = 2,
+    '953 M: the keyless refusals must not have written a row';
+  -- and the real key still replays: the refusal did not break recognition
+  SELECT public.pos_record_debt_payment(m1, c4, 5, 'cash', 'zz-953 cash', 'zz-953-pay-5') INTO r;
+  ASSERT (r->>'idempotent')::boolean IS TRUE,
+    '953 M: a replay of a recorded payment must still answer idempotent, got ' || coalesce(r::text,'null');
+  ASSERT (SELECT count(*) FROM public.pos_debt_ledger l WHERE l.customer_id = c4 AND l.kind = 'payment') = 2,
+    '953 M: the replay must not have written a third payment row';
 END
 $test$;
 

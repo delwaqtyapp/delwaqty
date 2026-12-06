@@ -35,6 +35,16 @@
 -- leaving the old one in place would keep every existing caller - including the
 -- phone - on a body that still refuses 'deferred'.
 --
+-- The payment path records its instrument. Security review on a11fcce found that
+-- pos_record_debt_payment validated p_method and then threw it away, so a debt could be
+-- cleared by a payment labelled instapay with no reference while pos_create_sale refused
+-- exactly that sale. Two fixes: the ledger row now carries method and transfer_ref, and
+-- the transfer-reference rule is one function (_pos_transfer_ref) that both paths call,
+-- so they cannot drift; and a payment with no idempotency key is refused, because a
+-- keyless payment cannot be recognised on replay and a retrying till would pay twice.
+-- The columns are nullable on purpose - cashier_sync_push's 'debt_payment' op cannot send
+-- an instrument, and a NOT NULL would fail those queued ops at the next push.
+--
 -- What this does NOT do: no shift_id or staff_id on the sale (670's proof needs
 -- the payments row and a registered device, not a shift), no credit limit (there
 -- is no such column and inventing one here would be a product decision), and no
@@ -112,6 +122,49 @@ ALTER TABLE public.platform_commissions
 -- does not set it gets a cash refund and leaves the debt standing - the shop pays the
 -- customer back and the customer keeps the goods. No new column: adding one would
 -- mean a second place to look, a new foreign key, and a 471 pin drift for nothing.
+
+-- ─── 1b. one rule for a transfer reference ──────────────────────────────────
+--
+-- Security review on a11fcce: pos_record_debt_payment validated p_method and then threw
+-- it away, so a debt could be cleared with a payment labelled instapay and no reference,
+-- while pos_create_sale refuses exactly that sale. Two paths, two rules, one of them a
+-- hole. The fix is not a second copy of the rule - a second copy is how the two drift
+-- apart again - it is one function that both paths call, so there is nothing to drift.
+--
+-- The rule is 693's, unchanged: a transfer method needs a reference, NULL, empty or
+-- whitespace-only is refused, and the reference is trimmed of spaces, tabs, newlines and
+-- carriage returns before BOTH the length check and the stored value (btrim with one
+-- argument strips spaces only). Cash needs no reference and stores none.
+CREATE OR REPLACE FUNCTION public._pos_transfer_ref(p_method text, p_reference text)
+ RETURNS text
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $body$
+DECLARE
+  v_ref text;
+BEGIN
+  IF p_method IS NULL OR p_method NOT IN ('instapay', 'vodafone_cash') THEN
+    RETURN NULL;
+  END IF;
+  v_ref := btrim(p_reference, E' \t\n\r');
+  IF v_ref IS NULL OR length(v_ref) < 6 OR length(v_ref) > 64 THEN
+    RAISE EXCEPTION 'BAD_TRANSFER_REFERENCE';
+  END IF;
+  RETURN v_ref;
+END;
+$body$;
+REVOKE ALL ON FUNCTION public._pos_transfer_ref(text, text) FROM PUBLIC;
+DO $rev953ref$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public._pos_transfer_ref(text, text) FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public._pos_transfer_ref(text, text) FROM authenticated';
+  END IF;
+END
+$rev953ref$;
 
 -- ─── 2. the sale accepts credit ──────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.pos_create_sale(p_merchant_id uuid, p_items jsonb, p_discount numeric DEFAULT 0, p_payment_method text DEFAULT 'cash'::text, p_customer_name text DEFAULT NULL::text, p_notes text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text, p_cash_tendered numeric DEFAULT NULL, p_transfer_ref text DEFAULT NULL, p_customer_id uuid DEFAULT NULL)
@@ -306,24 +359,17 @@ BEGIN
   -- refuses it.
   v_total := round(v_subtotal - v_discount, 2);
 
-  -- 693: a transfer sale needs its reference. InstaPay / Vodafone Cash
-  -- payments with no reference cannot be matched to any real transfer,
-  -- so a cashier could close a sale the owner can never verify.
-  -- F1 (REVISED, security review): the reference is MANDATORY for
-  -- transfer methods. NULL, empty, or whitespace-only is refused
-  -- (BAD_TRANSFER_REFERENCE) - the old draft only checked when a
-  -- reference was supplied, so a transfer with no reference at all
+  -- 693: a transfer sale needs its reference. InstaPay / Vodafone Cash payments with
+  -- no reference cannot be matched to any real transfer, so a cashier could close a sale
+  -- the owner can never verify.
+  -- F1 (REVISED, security review): the reference is MANDATORY for transfer methods.
+  -- NULL, empty, or whitespace-only is refused (BAD_TRANSFER_REFERENCE) - the old draft
+  -- only checked when a reference was supplied, so a transfer with no reference at all
   -- sailed through. Non-transfer methods need no reference.
-  -- F2: btrim with one argument strips spaces only, so a reference of
-  -- tabs/newlines would have passed. Trim spaces, tabs, newlines and
-  -- carriage returns, and use the trimmed value for BOTH the length
-  -- check and the stored value.
-  IF p_payment_method IN ('instapay', 'vodafone_cash') THEN
-    v_ref := btrim(p_transfer_ref, E' \t\n\r');
-    IF v_ref IS NULL OR length(v_ref) < 6 OR length(v_ref) > 64 THEN
-      RAISE EXCEPTION 'BAD_TRANSFER_REFERENCE';
-    END IF;
-  END IF;
+  -- 953 (security review on a11fcce): the rule now lives in _pos_transfer_ref, and the
+  -- debt payment calls the same function. The till and the debt ledger answer the same
+  -- way to the same reference, by construction rather than by both being edited.
+  v_ref := public._pos_transfer_ref(p_payment_method, p_transfer_ref);
 
   -- 692: cash handed over. When the till sends what the customer paid, the
   -- server is the one that says whether it covers the bill and how much
@@ -663,6 +709,52 @@ BEGIN
 END;
 $function$;
 
+-- ─── 6a. the payment row records how it was paid ────────────────────────────
+--
+-- Security review on a11fcce: p_method was validated and then thrown away. A debt could
+-- be cleared with a payment labelled instapay and no reference, and nothing on the row
+-- said how the money arrived, so the owner could never match it to a transfer. The row
+-- that records a payment has to say how it was paid, and for a transfer, which transfer.
+--
+-- Additive and NULLABLE, deliberately. cashier_sync_push's 'debt_payment' op (340, last
+-- rebuilt by 837) has been writing payment rows with no instrument since 340 and cannot
+-- send one, and a NOT NULL here would fail those queued ops at the next push - the one
+-- path the owner ruled must never stop a sale. The rows that predate this have no method
+-- to backfill and inventing 'cash' for them would be a lie. So: the columns accept NULL,
+-- the values are constrained when present, and pos_record_debt_payment always writes
+-- them. The offline path is named in the PR body as an open gap rather than closed by a
+-- constraint that would break it.
+ALTER TABLE public.pos_debt_ledger
+  ADD COLUMN IF NOT EXISTS method text,
+  ADD COLUMN IF NOT EXISTS transfer_ref text;
+
+-- The same three methods the till accepts (693), so a debt cannot be paid by a method
+-- that a sale could not be made with. VALIDATE is safe: every existing row is NULL.
+ALTER TABLE public.pos_debt_ledger
+  DROP CONSTRAINT IF EXISTS pos_debt_ledger_method_check;
+ALTER TABLE public.pos_debt_ledger
+  ADD CONSTRAINT pos_debt_ledger_method_check
+  CHECK (method IS NULL OR method = ANY (ARRAY['cash'::text, 'instapay'::text, 'vodafone_cash'::text]));
+
+-- 471 pinned this table's access surface, and that pin hashes COLUMN privileges: a new
+-- column is a new line in the hash, so the pin drifts unless it is taken again. Re-pin
+-- ONLY the table this migration changed, and refuse if any other table drifted - a
+-- blanket re-pin here would bless a change nobody reviewed.
+DO $pin953$
+DECLARE
+  v_other text;
+BEGIN
+  SELECT string_agg(t, ', ') INTO v_other
+    FROM public.cashier_policy_pin_drift() t WHERE t <> 'pos_debt_ledger';
+  IF v_other IS NOT NULL THEN
+    RAISE EXCEPTION '953: the policy pins drifted for %, which this migration does not touch', v_other;
+  END IF;
+END
+$pin953$;
+UPDATE public.cashier_policy_pins
+   SET pin = public._cashier_policy_set_md5('pos_debt_ledger'), pinned_at = now()
+ WHERE table_name = 'pos_debt_ledger';
+
 -- ─── 6. a debt payment, and the commission it makes payable ──────────────────
 --
 -- 953's own header called this "step 5" and did not build it. The security review was
@@ -681,13 +773,21 @@ $function$;
 -- The commission flips to 'computed' when THAT SALE's debt reaches zero, and stays
 -- 'deferred' while any part of it is unpaid: commission is payable when the shop has
 -- the money, not when it has some of the money.
+-- The signature grew a reference and the six-argument form is dropped rather than left
+-- beside it: a PostgREST call that does not send the new argument would keep resolving
+-- to a body that accepts an instapay payment with no reference, which is the hole this
+-- section closes. It never shipped, so nothing in production calls it; the DROP is for a
+-- database that already ran an earlier draft of this file.
+DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text);
+
 CREATE OR REPLACE FUNCTION public.pos_record_debt_payment(
   p_merchant_id uuid,
   p_customer_id uuid,
   p_amount numeric,
   p_method text DEFAULT 'cash',
   p_note text DEFAULT NULL,
-  p_idempotency_key text DEFAULT NULL
+  p_idempotency_key text DEFAULT NULL,
+  p_transfer_ref text DEFAULT NULL
 )
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -704,6 +804,8 @@ DECLARE
   v_paid uuid[] := '{}';
   v_flipped int := 0;
   v_existing int;
+  v_key text;
+  v_ref text;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated';
@@ -714,6 +816,18 @@ BEGIN
   IF p_method NOT IN ('cash', 'instapay', 'vodafone_cash') THEN
     RAISE EXCEPTION 'INVALID_PAYMENT_METHOD';
   END IF;
+  -- the same rule the till applies to a transfer sale, from the same function: an
+  -- instapay debt payment with no reference is refused here exactly as it is at the till
+  v_ref := public._pos_transfer_ref(p_method, p_transfer_ref);
+  -- A payment with no key cannot be recognised on replay, so a till that retries pays
+  -- twice. Refusing is the only honest answer: a till that retries is the normal case,
+  -- not the edge case, and the caller can always send one.
+  -- Two arguments on btrim, for 693's F2 reason: one-argument btrim strips spaces only, so
+  -- a key of a tab would pass an emptiness check and then hash as a different key.
+  IF p_idempotency_key IS NULL OR btrim(p_idempotency_key, E' \t\n\r') = '' THEN
+    RAISE EXCEPTION 'IDEMPOTENCY_KEY_REQUIRED';
+  END IF;
+  v_key := btrim(p_idempotency_key, E' \t\n\r');
 
   SELECT * INTO v_merchant FROM public.merchants WHERE id = p_merchant_id;
   IF NOT FOUND THEN
@@ -730,23 +844,22 @@ BEGIN
   p_amount := round(p_amount, 2);
 
   -- replay: the same key answers with the state it produced, and writes nothing
-  IF p_idempotency_key IS NOT NULL THEN
-    -- A replay is recognised by any allocation this key already wrote. The key for each
-    -- allocation includes that allocation's sale id, so the match is computed the same
-    -- way it was written rather than guessed from a marker row.
-    SELECT count(*) INTO v_existing FROM public.pos_debt_ledger l
-     WHERE l.merchant_id = p_merchant_id
-       AND l.kind = 'payment'
-       AND l.sale_id IS NOT NULL
-       AND l.client_op_id = md5('debt-payment:' || p_merchant_id::text || ':' || p_idempotency_key || ':' || l.sale_id::text)::uuid;
-    IF v_existing > 0 THEN
-      RETURN jsonb_build_object(
-        'ok', true, 'idempotent', true,
-        'outstanding_after', COALESCE((
-          SELECT sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END)
-            FROM public.pos_debt_ledger l
-           WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id), 0));
-    END IF;
+  --
+  -- A replay is recognised by any allocation this key already wrote. The key for each
+  -- allocation includes that allocation's sale id, so the match is computed the same
+  -- way it was written rather than guessed from a marker row.
+  SELECT count(*) INTO v_existing FROM public.pos_debt_ledger l
+   WHERE l.merchant_id = p_merchant_id
+     AND l.kind = 'payment'
+     AND l.sale_id IS NOT NULL
+     AND l.client_op_id = md5('debt-payment:' || p_merchant_id::text || ':' || v_key || ':' || l.sale_id::text)::uuid;
+  IF v_existing > 0 THEN
+    RETURN jsonb_build_object(
+      'ok', true, 'idempotent', true,
+      'outstanding_after', COALESCE((
+        SELECT sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END)
+          FROM public.pos_debt_ledger l
+         WHERE l.merchant_id = p_merchant_id AND l.customer_id = p_customer_id), 0));
   END IF;
 
   -- the whole debt is locked while it is being paid, so two tills cannot both see the
@@ -781,12 +894,13 @@ BEGIN
     v_alloc := LEAST(v_remaining, v_sale.open_amt);
 
     INSERT INTO public.pos_debt_ledger
-      (merchant_id, customer_id, sale_id, client_op_id, kind, amount, note, created_by)
+      (merchant_id, customer_id, sale_id, client_op_id, kind, amount,
+       method, transfer_ref, note, created_by)
     VALUES
       (p_merchant_id, p_customer_id, v_sale.id,
-       COALESCE(md5('debt-payment:' || p_merchant_id::text || ':' || p_idempotency_key || ':' || v_sale.id::text)::uuid,
-                gen_random_uuid()),
-       'payment', v_alloc, NULLIF(btrim(COALESCE(p_note, '')), ''), v_uid)
+       md5('debt-payment:' || p_merchant_id::text || ':' || v_key || ':' || v_sale.id::text)::uuid,
+       'payment', v_alloc, p_method, v_ref,
+       NULLIF(btrim(COALESCE(p_note, '')), ''), v_uid)
     ON CONFLICT (merchant_id, client_op_id) DO NOTHING;
 
     v_remaining := v_remaining - v_alloc;
@@ -804,6 +918,8 @@ BEGIN
   RETURN jsonb_build_object(
     'ok', true,
     'paid', p_amount,
+    'method', p_method,
+    'transfer_ref', v_ref,
     'sales', to_jsonb(v_paid),
     'commissions_made_payable', v_flipped,
     'outstanding_after', COALESCE((
@@ -813,15 +929,15 @@ BEGIN
 END;
 $body$;
 
-REVOKE ALL ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text, text) FROM PUBLIC;
 DO $rev953pay$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text) FROM anon';
+    EXECUTE 'REVOKE ALL ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text, text) FROM anon';
   END IF;
 END
 $rev953pay$;
-GRANT EXECUTE ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text, text) TO authenticated;
 
 -- ─── postcheck ───────────────────────────────────────────────────────────────
 DO $post$
@@ -883,11 +999,52 @@ BEGIN
     RAISE EXCEPTION '953 postcheck: the status check does not allow deferred, or is still NOT VALID';
   END IF;
 
-  IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text)') IS NULL THEN
+  IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text,text)') IS NULL THEN
     RAISE EXCEPTION '953 postcheck: pos_record_debt_payment is missing, so a deferred commission has no way to become payable';
   END IF;
-  IF has_function_privilege('anon', 'public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text)', 'EXECUTE') THEN
+  IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '953 postcheck: the six-argument pos_record_debt_payment is still installed, and it throws the method away';
+  END IF;
+  IF has_function_privilege('anon', 'public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION '953 postcheck: anon can record debt payments';
+  END IF;
+
+  v_src := (SELECT prosrc FROM pg_proc
+             WHERE oid = to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text,text)'));
+  IF position('IDEMPOTENCY_KEY_REQUIRED' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: a debt payment with no idempotency key is still accepted, and a retry pays twice';
+  END IF;
+  IF position('_pos_transfer_ref' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the debt payment does not use the shared transfer-reference rule';
+  END IF;
+  IF position('transfer_ref' in v_src) = 0 OR position('method' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the debt payment does not store how it was paid';
+  END IF;
+
+  -- one rule, not two copies of it: both money paths call the same function
+  IF to_regprocedure('public._pos_transfer_ref(text,text)') IS NULL THEN
+    RAISE EXCEPTION '953 postcheck: _pos_transfer_ref is missing';
+  END IF;
+  v_src := (SELECT prosrc FROM pg_proc
+             WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'));
+  IF position('_pos_transfer_ref' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the sale still carries its own copy of the transfer-reference rule, so the two paths can drift';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')
+     AND has_function_privilege('anon', 'public._pos_transfer_ref(text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION '953 postcheck: anon can call the transfer-reference helper';
+  END IF;
+
+  -- the payment row records its instrument
+  IF (SELECT count(*) FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'pos_debt_ledger'
+         AND column_name IN ('method', 'transfer_ref')) <> 2 THEN
+    RAISE EXCEPTION '953 postcheck: pos_debt_ledger does not record how a payment was made';
+  END IF;
+  -- and the 471 pin was taken again for the table this migration changed, with no other
+  -- table left drifted
+  IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
+    RAISE EXCEPTION '953 postcheck: the cashier policy pins drifted: %', (SELECT string_agg(t, ', ') FROM public.cashier_policy_pin_drift() t);
   END IF;
 
   v_src := (SELECT prosrc FROM pg_proc

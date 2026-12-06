@@ -10,10 +10,11 @@
 --     migration permanent: with no in-app collection path, a single credit sale
 --     would lock 953 on the database until somebody hand-edited money rows at the
 --     worst possible moment.
---   * Deferred and COLLECTED - it REFUSES, naming the sales and the amounts. Money has
---     moved; a machine must not decide what that means. "Collected" is deliberately
---     conservative: any payment row on that customer's account counts, because
---     allocating a payment to a sale is a human judgement this rollback will not make.
+--   * Deferred and COLLECTED - it REFUSES, naming the sales, the outstanding amount and
+--     the payment rows that block it. Money has moved; a machine must not decide what that
+--     means. "Collected" means a payment ALLOCATED TO THAT SALE (953's payment RPC
+--     allocates per sale), not merely a payment somewhere on the customer's account: a
+--     payment against another debt does not make this sale look collected.
 --
 -- The debt rows themselves are left alone. Rolling back a feature does not erase a
 -- debt a customer actually owes; it stops the app from being able to collect it, and
@@ -53,7 +54,7 @@ BEGIN
   -- ASSERT-based guard can be switched off by the applier.
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'));
-  IF v_src IS NULL OR md5(v_src) <> '84a36716d08ee6e268cdb5ab1ee8b1d4' THEN
+  IF v_src IS NULL OR md5(v_src) <> '7864d2a85659cb98063812d119527fb6' THEN
     RAISE EXCEPTION '953 rollback: pos_create_sale is not the 953 body, so this is not the state 953 leaves behind';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'))) <> 'f225a0be5c8c2cc55d4e1f411c1affad' THEN
@@ -104,7 +105,7 @@ BEGIN
      AND EXISTS (SELECT 1 FROM public.pos_debt_ledger pay
                   WHERE pay.sale_id = s.id AND pay.kind = 'payment');
   IF v_paid > 0 THEN
-    RAISE EXCEPTION '953 rollback refused: % credit sale(s) belong to customers who have already paid something, so money has moved: %. Settle or reverse these by hand, then roll back.', v_paid, v_paid_list;
+    RAISE EXCEPTION '953 rollback refused: % credit sale(s) have already been paid against, so money has moved: %. Settle or reverse these by hand, then roll back.', v_paid, v_paid_list;
   END IF;
 
   -- Uncollected: void the deferred commissions and say exactly what was voided. The
@@ -135,7 +136,39 @@ $guard$;
 -- Dropped before the status check narrows, and its debt rows are left alone: the money
 -- a customer paid is still paid. With the RPC gone, nothing in the app can record a new
 -- payment; the Windows cashier_sync_push path is untouched (see the header).
+-- Both signatures are dropped: the six-argument one never shipped, but a database that
+-- ran an earlier draft of 953 has it, and leaving it behind would leave a payment path
+-- that throws the method away.
+DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text, text);
 DROP FUNCTION IF EXISTS public.pos_record_debt_payment(uuid, uuid, numeric, text, text, text);
+
+-- 1c. the payment row stops recording how it was paid
+--
+-- The debt rows keep their amounts; only the instrument columns go, because they are
+-- what 953 added. No data is lost that existed before 953: every row that predates it
+-- has NULL in both.
+ALTER TABLE public.pos_debt_ledger
+  DROP CONSTRAINT IF EXISTS pos_debt_ledger_method_check,
+  DROP COLUMN IF EXISTS method,
+  DROP COLUMN IF EXISTS transfer_ref;
+
+-- and the 471 pin goes back to the pre-953 value. Re-taken, not remembered: dropping the
+-- columns removes their lines from the hash, so the recomputed pin IS the old pin. The
+-- guard refuses if any other table drifted, so this cannot quietly bless one.
+DO $unpin953$
+DECLARE
+  v_other text;
+BEGIN
+  SELECT string_agg(t, ', ') INTO v_other
+    FROM public.cashier_policy_pin_drift() t WHERE t <> 'pos_debt_ledger';
+  IF v_other IS NOT NULL THEN
+    RAISE EXCEPTION '953 rollback: the policy pins drifted for %, which this rollback does not touch', v_other;
+  END IF;
+END
+$unpin953$;
+UPDATE public.cashier_policy_pins
+   SET pin = public._cashier_policy_set_md5('pos_debt_ledger'), pinned_at = now()
+ WHERE table_name = 'pos_debt_ledger';
 
 -- 2. the sale goes back to nine arguments
 -- 953: the nine-argument body goes back FIRST and the ten-argument signature is
@@ -395,6 +428,13 @@ GRANT EXECUTE ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, tex
 -- each statement and a rollback can stop between any two of them.
 DROP FUNCTION IF EXISTS public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text, uuid);
 
+-- 2b. the shared transfer-reference rule goes away with its callers
+--
+-- Both callers are gone by now (the ten-argument sale above, the payment RPC in 1b) and
+-- the restored nine-argument sale carries 945's inline copy of the rule, so dropping it
+-- here leaves no function pointing at nothing.
+DROP FUNCTION IF EXISTS public._pos_transfer_ref(text, text);
+
 -- 3. the void reverses only 'computed' again
 CREATE OR REPLACE FUNCTION public._pos_void_core(p_sale_id uuid, p_reason text, p_actor uuid)
  RETURNS jsonb
@@ -571,8 +611,23 @@ BEGIN
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'))) <> '0a7a2fc55230ff4e663e6af23d1f11d3' THEN
     RAISE EXCEPTION '953 rollback: the restored return-commission body is not 856''s';
   END IF;
-  IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text)') IS NOT NULL THEN
+  IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text,text)') IS NOT NULL THEN
     RAISE EXCEPTION '953 rollback: pos_record_debt_payment is still installed';
+  END IF;
+  IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '953 rollback: the six-argument pos_record_debt_payment is still installed';
+  END IF;
+  IF to_regprocedure('public._pos_transfer_ref(text,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '953 rollback: _pos_transfer_ref is still installed';
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'pos_debt_ledger'
+                AND column_name IN ('method', 'transfer_ref')) THEN
+    RAISE EXCEPTION '953 rollback: pos_debt_ledger still records how a payment was made';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
+    RAISE EXCEPTION '953 rollback: the cashier policy pins drifted after the rollback: %',
+      (SELECT string_agg(t, ', ') FROM public.cashier_policy_pin_drift() t);
   END IF;
   IF EXISTS (SELECT 1 FROM pg_constraint
               WHERE conname = 'platform_commissions_status_check'

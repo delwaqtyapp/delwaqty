@@ -86,7 +86,7 @@ jobs:
           # the test job, unconditionally, with its own self-test). A tool script on
           # neither list is unclassified on purpose: that is how the next generator gets
           # noticed instead of silently skipped.
-          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs)$)'
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
           unclassified=$(echo "$files" | grep -vE "$known" || true)
           if [ -n "$unclassified" ]; then
             echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
@@ -180,6 +180,21 @@ jobs:
           set -euo pipefail
           python3 -m pip install --quiet 'pglast==8.9'
           python3 tool/check_sql_parse.py
+
+      - name: Merchant INSERT arity
+        # 968's fixture sweep shipped three shapes that a SQL parser accepts and
+        # the database rejects, and check_sql_parse passed two of them: a VALUES
+        # tuple missing its opening paren, and a multi-row VALUES or UNION ALL
+        # insert given the extra values in the first row or branch only. Counting
+        # values against the explicit column list catches all three.
+        #
+        # Whole tree, not the changed files: it takes about two seconds over
+        # every test file, and a check limited to changed files can be dodged by
+        # not touching one. The tool refuses to report a pass when it checked no
+        # file at all, which is the way a checker like this usually goes quiet.
+        run: |
+          set -euo pipefail
+          python3 tool/check_merchant_insert_arity.py
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -579,6 +594,27 @@ jobs:
           now_passing=()
           passed=0
           handed=0
+          # Print what a failing file actually captured. The reason sits in the
+          # middle as often as at the end: a raised exception carries its message
+          # on the ERROR line and its payload on DETAIL/CONTEXT, and a pgTAP
+          # assertion carries its message on a "# ..." diagnostic line under the
+          # "not ok". Printing only a tail, or only the not ok lines, is how a run
+          # came back saying two files failed with nothing in the log to say why.
+          # The ceiling keeps one noisy file from burying the rest of the run; past
+          # it every verdict-bearing line is printed in full.
+          OUTPUT_CEILING=400
+          dump_output() {
+            local label=$1 file=$2 n
+            n=$(wc -l < "$file")
+            echo "    --- captured output of $label, $n lines ---"
+            if [ "$n" -le "$OUTPUT_CEILING" ]; then
+              sed 's/^/    /' "$file"
+            else
+              head -"$OUTPUT_CEILING" "$file" | sed 's/^/    /'
+              echo "    ... $((n - OUTPUT_CEILING)) more lines omitted, verdict-bearing lines follow in full ..."
+              grep -E '^[[:space:]]*not ok [0-9]+|^[[:space:]]*#|^ERROR:|^DETAIL:|^CONTEXT:|^HINT:|^psql:.*(ERROR|FATAL)' "$file" | sed 's/^/    /'
+            fi
+          }
           for f in "${run[@]}"; do
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
@@ -620,11 +656,12 @@ jobs:
             elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
               errored+=("$f")
               echo "ERROR $f (exit $rc)"
-              tail -6 "$out" | sed 's/^/    /'
+              dump_output "$f" "$out"
             elif [ "$bad" -eq 1 ]; then
               failed+=("$f")
               echo "FAIL  $f"
               grep -E '^[[:space:]]*not ok [0-9]+' "$out" | head -6 | sed 's/^/    /'
+              dump_output "$f" "$out"
             else
               passed=$((passed + 1))
             fi

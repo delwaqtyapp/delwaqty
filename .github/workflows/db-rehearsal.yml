@@ -21,14 +21,33 @@ name: Database rehearsal
 #      prints the difference.
 #
 # It does not decide which migrations make up the chain. It takes the list.
+#
+# SECURITY: WHAT THIS RUNNER HOLDS, AND WHAT MAY THEREFORE REACH A SHELL
+#
+# By step 2 this job has decrypted a production archive and has it on disk. So
+# every value that arrives from outside the workflow is treated as data and
+# never as source:
+#
+#   * Nothing from `inputs.*` or `github.event.*` is written inside a `run:`
+#     block. Every one of them is passed through `env:` and read as "$VAR".
+#     Interpolating a dispatch input into shell source is how a job executes
+#     whatever the dispatcher typed, with the job's own authority, after an
+#     earlier step has already failed.
+#   * The tree that gets rehearsed is master's, or a commit that is already an
+#     ancestor of master. A dispatcher names a commit; a branch name that is not
+#     master, a fork, or a pull request head is refused before anything is
+#     decrypted. Otherwise a pull request could put SQL of its own choosing into
+#     the one runner holding the production archive and the superuser connection.
+#   * Migration names are validated against a shape before they are used to find
+#     a file, because a name like `.*` is a pattern, not a migration.
 
 on:
   workflow_dispatch:
     inputs:
-      ref:
-        description: 'Branch or sha whose supabase/ tree to rehearse against'
+      sha:
+        description: 'Commit to rehearse (must already be in master history). Empty means master.'
         required: false
-        default: 'master'
+        default: ''
         type: string
       mode:
         description: 'schema-only restores structure only; with-data restores rows too'
@@ -48,6 +67,13 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Read once, here, and referenced as "$REHEARSE_*" everywhere below.
+  REHEARSE_SHA: ${{ inputs.sha }}
+  REHEARSE_MODE: ${{ inputs.mode }}
+  REHEARSE_MIGRATIONS: ${{ inputs.migrations }}
+  REHEARSE_STAMP: ${{ inputs.stamp }}
 
 jobs:
   rehearse:
@@ -71,7 +97,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          # The default branch first. Nothing else is checked out until the
+          # commit has been proved to be part of master's history.
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the tree to rehearse, and refuse anything that is not master's history
+        run: |
+          set -euo pipefail
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          if [ -z "${REHEARSE_SHA:-}" ]; then
+            echo "rehearsing the default branch at $(git rev-parse HEAD)"
+            exit 0
+          fi
+          case "$REHEARSE_SHA" in
+            *[!0-9a-f]*|'') echo "::error::sha must be a full lowercase commit sha, not a branch name or a pattern"; exit 1 ;;
+          esac
+          if [ "${#REHEARSE_SHA}" -ne 40 ]; then
+            echo "::error::sha must be the full 40-character commit sha"; exit 1
+          fi
+          git fetch --no-tags origin "$REHEARSE_SHA" || {
+            echo "::error::$REHEARSE_SHA is not a commit in $GITHUB_REPOSITORY"; exit 1; }
+          if ! git merge-base --is-ancestor "$REHEARSE_SHA" "origin/${GITHUB_DEFAULT_BRANCH}"; then
+            echo "::error::$REHEARSE_SHA is not in the history of $GITHUB_DEFAULT_BRANCH. This job decrypts a production archive; a commit that is not already merged does not get to put SQL in front of it."
+            exit 1
+          fi
+          git checkout --detach "$REHEARSE_SHA"
+          echo "rehearsing $REHEARSE_SHA, an ancestor of $GITHUB_DEFAULT_BRANCH"
+        env:
+          GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       - name: Require secrets and variables
         env:
           R2_KEY: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -93,7 +147,7 @@ jobs:
       - name: Install postgresql-client 17
         run: |
           sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
-          wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
+          wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/trusted.gpg >/dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-17 openssl
       - name: Restore the production dump
@@ -104,21 +158,19 @@ jobs:
           R2_ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
           BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
-          WANT: ${{ inputs.stamp }}
-          MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
           umask 077
           ENDPOINT="https://${R2_ACCOUNT}.r2.cloudflarestorage.com"
-          if [ -n "${WANT:-}" ]; then
+          if [ -n "${REHEARSE_STAMP:-}" ]; then
             KEY=$(aws --endpoint-url "$ENDPOINT" s3 ls "s3://${BUCKET}/db/prod/" --recursive \
-                  | awk '{print $4}' | grep -F "prod_${WANT}.dump.enc" | head -1)
+                  | awk '{print $4}' | grep -F "prod_${REHEARSE_STAMP}.dump.enc" | head -1)
           else
             KEY=$(aws --endpoint-url "$ENDPOINT" s3 ls "s3://${BUCKET}/db/prod/" --recursive \
                   | awk '{print $4}' | grep -E 'prod_[0-9]{8}T[0-9]{6}Z\.dump\.enc$' | sort | tail -1)
           fi
           [ -n "${KEY:-}" ] || { echo "::error::no dump under s3://${BUCKET}/db/prod/"; exit 1; }
-          echo "restoring $KEY in $MODE mode"
+          echo "restoring $KEY in $REHEARSE_MODE mode"
           aws --endpoint-url "$ENDPOINT" s3 cp "s3://${BUCKET}/${KEY}" prod.dump.enc --only-show-errors
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
             -pass env:PASSPHRASE -in prod.dump.enc -out prod.dump
@@ -127,10 +179,10 @@ jobs:
           # The dump carries roles and the supabase-owned schemas; --no-owner
           # because this database has none of those roles and the rehearsal is
           # about structure and rows, not about who owns what.
-          EXTRA=""
-          [ "$MODE" = "schema-only" ] && EXTRA="--schema-only"
+          EXTRA=()
+          [ "$REHEARSE_MODE" = "schema-only" ] && EXTRA+=("--schema-only")
           /usr/lib/postgresql/17/bin/pg_restore --host 127.0.0.1 --port 5432 --username postgres \
-            --dbname rehearse --no-owner --no-privileges --exit-on-error $EXTRA prod.dump
+            --dbname rehearse --no-owner --no-privileges --exit-on-error "${EXTRA[@]}" prod.dump
       - name: Record money-table row counts before
         env:
           PGPASSWORD: rehearse
@@ -148,36 +200,59 @@ jobs:
             fi
           done
           cat /tmp/counts-before.txt
+      - name: Resolve the chain to files, once
+        run: |
+          set -euo pipefail
+          # The list arrives as one string. It is written to a file and read line
+          # by line, never expanded as shell source: a migration name is data, and
+          # a name like `.*` is a pattern that would match every file in the tree.
+          printf '%s\n' "$REHEARSE_MIGRATIONS" | tr ' ' '\n' | sed '/^$/d' > /tmp/chain.txt
+          if [ ! -s /tmp/chain.txt ]; then
+            echo "::error::the migrations input is empty; there is no chain to rehearse"
+            exit 1
+          fi
+          : > /tmp/chain-files.txt
+          while read -r want; do
+            case "$want" in
+              *[!0-9A-Za-z_.]*) echo "::error::'$want' is not a migration name: letters, digits, underscore and dot only"; exit 1 ;;
+            esac
+            if [[ "$want" =~ ^[0-9]+[A-Za-z]*$ ]]; then
+              shopt -s nullglob
+              matches=(supabase/migrations/"$want"_*.sql)
+              shopt -u nullglob
+            elif [[ "$want" =~ ^[0-9]+[A-Za-z]*_[A-Za-z0-9_]+$ ]]; then
+              matches=("supabase/migrations/${want}.sql")
+            else
+              echo "::error::'$want' is neither a number nor a migration stem"; exit 1
+            fi
+            if [ "${#matches[@]}" -ne 1 ] || [ ! -f "${matches[0]}" ]; then
+              echo "::error::'$want' matches ${#matches[@]} files in this tree, and it has to match exactly one"
+              exit 1
+            fi
+            printf '%s\n' "$(basename "${matches[0]}" .sql)" >> /tmp/chain-files.txt
+          done < /tmp/chain.txt
+          echo "chain, in order:"; cat /tmp/chain-files.txt
       - name: Apply the chain forward
         env:
           PGPASSWORD: rehearse
-          MIGRATIONS: ${{ inputs.migrations }}
         run: |
           set -euo pipefail
           PSQL="/usr/lib/postgresql/17/bin/psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d rehearse"
-          echo "$MIGRATIONS" > /tmp/chain.txt
-          for want in $MIGRATIONS; do
-            # A number (914) or a full stem (914_open_order_fee...) both work: the
-            # pattern accepts the underscore that follows a number and the .sql
-            # that ends a full stem, and nothing else.
-            f=$(ls supabase/migrations/ | grep -E "^${want%%.*}(_|\.sql$)" | head -1)
-            [ -n "$f" ] || { echo "::error::$want: no migration file matches in this tree"; exit 1; }
-            echo "--- applying $f"
-            if ! $PSQL -f "supabase/migrations/$f" 2>&1 | tail -20; then
-              echo "::error::$f refused to apply"
+          while read -r stem; do
+            echo "--- applying $stem"
+            if ! $PSQL -f "supabase/migrations/${stem}.sql" 2>&1 | tail -20; then
+              echo "::error::$stem refused to apply"
               exit 1
             fi
-          done
+          done < /tmp/chain-files.txt
       - name: Roll the chain back in reverse
         env:
           PGPASSWORD: rehearse
-          MIGRATIONS: ${{ inputs.migrations }}
         run: |
           set -euo pipefail
           PSQL="/usr/lib/postgresql/17/bin/psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d rehearse"
-          rev=$(echo $MIGRATIONS | tr ' ' '\n' | tac | tr '\n' ' ')
-          for want in $rev; do
-            stem=$(ls supabase/migrations/ | grep -E "^${want%%.*}(_|\.sql$)" | head -1 | sed 's/\.sql$//')
+          tac /tmp/chain-files.txt > /tmp/chain-reverse.txt
+          while read -r stem; do
             rb="supabase/rollback/${stem}_rollback.sql"
             if [ ! -f "$rb" ]; then
               echo "::error::$stem has no rollback file; the chain has no per-file reverse"
@@ -190,25 +265,20 @@ jobs:
               echo "::error::$rb refused to run"
               exit 1
             fi
-          done
+          done < /tmp/chain-reverse.txt
       - name: Re-apply the chain forward on the rolled-back database
         env:
           PGPASSWORD: rehearse
-          MIGRATIONS: ${{ inputs.migrations }}
         run: |
           set -euo pipefail
           PSQL="/usr/lib/postgresql/17/bin/psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d rehearse"
-          for want in $MIGRATIONS; do
-            # A number (914) or a full stem (914_open_order_fee...) both work: the
-            # pattern accepts the underscore that follows a number and the .sql
-            # that ends a full stem, and nothing else.
-            f=$(ls supabase/migrations/ | grep -E "^${want%%.*}(_|\.sql$)" | head -1)
-            echo "--- re-applying $f"
-            if ! $PSQL -f "supabase/migrations/$f" 2>&1 | tail -20; then
-              echo "::error::$f could not be re-applied after its own rollback; that rollback is a demolition, not a reverse"
+          while read -r stem; do
+            echo "--- re-applying $stem"
+            if ! $PSQL -f "supabase/migrations/${stem}.sql" 2>&1 | tail -20; then
+              echo "::error::$stem could not be re-applied after its own rollback; that rollback is a demolition, not a reverse"
               exit 1
             fi
-          done
+          done < /tmp/chain-files.txt
       - name: Compare money-table row counts
         env:
           PGPASSWORD: rehearse
@@ -233,16 +303,19 @@ jobs:
             exit 1
           fi
       - name: Summary
-        if: always()
+        # success(), not always(): a summary that runs after a failed step
+        # describes a database that never existed, which is worse than no summary
+        # because it looks like evidence.
+        if: success()
         run: |
           {
             echo "### Chain rehearsal"
             echo ""
-            echo "- ref: \`${{ inputs.ref }}\`"
-            echo "- dump: \`${{ inputs.stamp }}\` (empty means newest)"
-            echo "- mode: \`${{ inputs.mode }}\`"
-            echo "- chain: \`${{ inputs.migrations }}\`"
-            echo "- result: ${{ job.status }}"
+            echo "- commit: \`${REHEARSE_SHA:-the default branch}\`"
+            echo "- dump: \`${REHEARSE_STAMP:-newest}\`"
+            echo "- mode: \`${REHEARSE_MODE}\`"
+            echo "- chain: \`${REHEARSE_MIGRATIONS}\`"
+            echo "- result: success"
             echo ""
             echo "Apply forward, roll back in reverse, re-apply forward, compare row counts. A chain that cannot be re-applied after its own rollback is not reversible."
           } >> "$GITHUB_STEP_SUMMARY"

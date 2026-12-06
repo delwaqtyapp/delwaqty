@@ -106,7 +106,12 @@ jobs:
           PLAIN="${RUNNER_TEMP}/prod_${STAMP}.dump"
           # No --schema=auth: the backup role cannot read it, and asking would
           # fail the whole dump rather than the part that is unreadable.
+          # --lock-wait-timeout: pg_dump takes ACCESS SHARE on every table at the
+          # start of a schema dump and waits indefinitely on a conflicting lock.
+          # On a runner with a 30-minute job timeout that is a backup that dies at
+          # the end with nothing written. A named failure in a minute is worth more.
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --no-owner \
+            --lock-wait-timeout 60s \
             --schema=public --schema=supabase_migrations --file="$PLAIN"
           # What a restore can be checked against afterwards, recorded from the
           # database the dump was taken from rather than from the dump itself.

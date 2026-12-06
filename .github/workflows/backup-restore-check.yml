@@ -155,13 +155,20 @@ jobs:
           fi
           [ "$fail" = 0 ]
       - name: Report the result
+        # always(), unlike the rehearsal's summary, and for one reason: this step
+        # reports what the run did, not what the database contains. There is no
+        # query here to run against a half-restored database, so a failed run
+        # cannot be made to look like evidence. The status arrives through env,
+        # never as an expression inside the shell.
         if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
         run: |
           {
             echo "### Backup restore check"
             echo ""
             echo "- object: \`${KEY:-not fetched}\`"
-            echo "- result: ${{ job.status }}"
+            echo "- result: $JOB_STATUS"
             echo "- what this proves: the ciphertext matches what was uploaded, it decrypts with the passphrase held in the \`backup\` environment, it restores into an empty Postgres 17 with --exit-on-error, and the restored database agrees with the counts recorded when the dump was taken."
             echo "- what it does not prove: Storage buckets, cron jobs and extensions are not in this dump."
           } >> "$GITHUB_STEP_SUMMARY"

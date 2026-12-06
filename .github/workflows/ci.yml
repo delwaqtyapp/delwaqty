@@ -408,6 +408,13 @@ jobs:
           # here. Without it the comparison fails closed, which is a red job on
           # every pull request.
           fetch-depth: 0
+      # The checker's own tests run first and are all evasive inputs: a
+      # shortened id, a claim wrapped across a block comment, an apostrophe that
+      # would swallow the rest of a file, a backslash in a XAML attribute, and a
+      # baseline that swaps one exemption for another at the same count. A
+      # scanner tested only against comments that are trying to pass will pass.
+      - name: The checker's own adversarial cases
+        run: python3 scripts/test_check_owner_citations.py
       - name: Every owner-decision comment carries a citation
         run: python3 scripts/check_owner_citations.py --ceiling "$OWNER_CITATIONS_BASELINE_CEILING" --base-ref "origin/${GITHUB_BASE_REF:-master}"
   pgtap-rls:

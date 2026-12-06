@@ -12,6 +12,13 @@ included, so the correction lives here and the file keeps its bytes.
 Each entry gives the file and line, the claim in the words the file uses, and
 the attribution the record supports.
 
+**An entry is a locator and a classification, nothing more.** Source location,
+record id, message time, and how the claim came out. What a message meant, who
+framed what, and how the conversation went are not published here: a record id
+tells a reader where a private message lives, and a sentence of interpretation
+hands them its meaning without opening it. Interpretation stays in the record,
+which is access-controlled. This document is not.
+
 ## Why this file carries no message ids
 
 `delwaqtyapp/delwaqty` is a public repository, and a branch is as public as
@@ -30,14 +37,14 @@ the disclosure.
 
 | file:line | claim, in the file's words | attribution |
 | --- | --- | --- |
-| `749_settlement_fix.sql:4655` | "Owner decision 2026-12-05 14:52:10 …: ONE commission charge per order, taken at the QR scan" | Owner, 2026-12-05 14:52:10 EET, record `4fdd032b-94a9-5bf7-94df-d24606745dbe`. Resolves; time matches. The id written in the file is elided and cannot be looked up, which is the defect this entry records. |
-| `749_settlement_fix.sql:4672` | "His part is the 7% on the delivery fee (2026-12-05 12:19:44, …)" | Owner, 2026-12-05 12:19:44 EET, record `7fbc6a0e-4f9b-5f34-9677-21a546ba478f`. Resolves; time matches. Elided in the file. |
+| `749_settlement_fix.sql:4655` | "Owner decision 2026-12-05 14:52:10 …: ONE commission charge per order, taken at the QR scan" | Owner, 2026-12-05 14:52:10 EET, record `4fdd032b-94a9-5bf7-94df-d24606745dbe`. Resolves; time matches. The id in the file is elided. |
+| `749_settlement_fix.sql:4672` | "His part is the 7% on the delivery fee (2026-12-05 12:19:44, …)" | Owner, 2026-12-05 12:19:44 EET, record `7fbc6a0e-4f9b-5f34-9677-21a546ba478f`. Resolves; time matches. The id in the file is elided. |
 | `749_settlement_fix.sql:4672` | "and the charge at the QR (14:52:10, …)" | Owner, 2026-12-05 14:52:10 EET, same record as line 4655. |
 | `749_settlement_fix.sql:4672` | "the net-of-gross treatment below is this team's refinement, 2026-12-05, and is not his" | Agent decision, and the file says so. No correction needed; recorded so the next reader sees it was checked. |
 | `673_multi_store_cart.sql:376` | "Owner decision 2026-12-03 (owner WhatsApp 21:51): the owner flips a store between delivery and shipping himself from the admin merchant edit surface" | Owner, 2026-12-03 21:51:22 EET, record `c1c4e748-7138-5d09-bc1c-6030f2f252d7`. Resolves; the 21:51 in the file is right and the id was missing. |
 | `673_multi_store_cart.sql` (+5 EGP surcharge) | "+5 EGP surcharge on every store after the first (owner decision …)" | Owner, 2026-12-03 20:39:43 EET, record `1d1b43b5-2b73-55ce-be86-752676392e07`. Resolves; time matches. |
 | `393_cancel_suspension_duration_config.sql:1` | "Owner-controlled cancellation + refusal penalties (owner decision …)" | Owner, 2026-11-23 01:01:42 EET, record `49736235-c6e1-5d48-b32e-8795866b168a`. Resolves; time matches. |
-| `395_delay_apology_platform_credit.sql` (the credit itself) | "v6 (owner decision 2026-11-23, relayed via Instinct): each customer …" | Owner decided the rule, 2026-11-23 07:56:04 EET, record `08d2898e-bac0-5b4e-b648-df2cdaf3c2cd`. The figure of 395 EGP appears first at 07:53:17 EET in a message from his number that reads as a question put to him (record `15de95f3-bdd8-5ff6-a710-3c1c7c65c5ac`); who framed the amount is unresolved, so this entry attributes the rule to him and leaves the amount's origin open. |
+| `395_delay_apology_platform_credit.sql` (the credit itself) | "v6 (owner decision 2026-11-23, relayed via Instinct): each customer …" | Owner decided the rule, 2026-11-23 07:56:04 EET, record `08d2898e-bac0-5b4e-b648-df2cdaf3c2cd`. The figure of 395 EGP is also cited at 2026-11-23 07:53:17 EET, record `15de95f3-bdd8-5ff6-a710-3c1c7c65c5ac`. Classification: the rule is his; the origin of the amount is unresolved. |
 
 ## Claims in strings, which the gate cannot see
 
@@ -105,10 +112,10 @@ has no citation yet located.
 | file:line | claim, in the file's words | attribution |
 | --- | --- | --- |
 | `896_delivery_code_settlement.sql:3` | "Owner decision 2026-12-06 00:34: keep the QR working, and add the six-digit code" | Owner, 2026-12-06 00:34:22 EET, record `6fb032e1-fdb9-544b-9502-67e411184998`. Resolves; time matches. |
-| `907_insurance_reassign_ledger_and_release.sql:486` | "The owner decided on 2026-12-06 06:10 (option B)" | Owner chose option B, 2026-12-06 06:10:27 EET, record `aa1d172a-3f46-553d-9dab-674f8d640f85`. The question he was answering was put at 06:06:03 (record `a609870b-086b-5e6e-92e3-6ac106140d0f`) and the receipt at 06:10:31 (record `29e3bc7a-5cf3-51bc-9331-87ee2b25d618`) restates the consequence. The choice is his; the framing was the agent's. |
+| `907_insurance_reassign_ledger_and_release.sql:486` | "The owner decided on 2026-12-06 06:10 (option B)" | Owner chose option B, 2026-12-06 06:10:27 EET, record `aa1d172a-3f46-553d-9dab-674f8d640f85`. Question put at 2026-12-06 06:06:03 EET, record `a609870b-086b-5e6e-92e3-6ac106140d0f`. Receipt at 2026-12-06 06:10:31 EET, record `29e3bc7a-5cf3-51bc-9331-87ee2b25d618`. Classification: the choice is his; the framing is the agent's. |
 | `907_insurance_reassign_ledger_and_release.sql:511` | "The obligation follows the cash (owner decision, 06:10)" | Same record as line 486. |
 | `892_service_reviews_public_grants.sql:31` | "policy - into the approved baseline, and cashier_policy_pin_drift() would stop" | Not a claim about him. "The approved baseline" is the policy baseline the function compares against. False positive of the approval pattern; nothing is owed here. |
-| `910_704_repair_align_prod.sql:41` | "Prod data is DEMO data (owner clarification 2026-12-02)" | Citation not yet located. Every message of 2026-12-01 to 2026-12-03 was searched for demo, test and real-data terms. Nothing from him says the production data is demo data. The only line on 2026-12-02 about demo shops is the agent's, at 13:01:18. |
+| `910_704_repair_align_prod.sql:41` | "Prod data is DEMO data (owner clarification 2026-12-02)" | Citation not located. The messages of 2026-12-01 to 2026-12-03 were searched; none supports it. Classification: unverified. |
 
 ## Known disclosure in frozen files
 

@@ -154,9 +154,23 @@ PRAGMA_RE = re.compile(r"owner-cite:\s*ignore", re.IGNORECASE)
 # abbreviation fail. ``wamid ...QUNBNTMyOUIw...`` carries the tail of a real id
 # and none of its head, cannot be resolved by anyone, and is the same defect as
 # a citation that was dropped.
+# The shortest id this record holds has 56 characters of payload after
+# ``wamid.`` and the longest 72, so the floor is set at the short end: an id
+# below it is an abbreviation, not a short message. Both branches use the same
+# floor, because a bare ``HBgM`` token is the same 76-character id with its
+# prefix trimmed by whoever pasted it.
 WAMID_RE = re.compile(
-    r"(?<![A-Za-z0-9+/])wamid\.HBgM[A-Za-z0-9+/]{50,}={0,2}(?![A-Za-z0-9+/=])"
-    r"|(?<![A-Za-z0-9+/])HBgM[A-Za-z0-9+/]{60,}={0,2}(?![A-Za-z0-9+/=])"
+    r"(?<![A-Za-z0-9+/])wamid\.HBgM[A-Za-z0-9+/]{52,}={0,2}(?![A-Za-z0-9+/=])"
+    r"|(?<![A-Za-z0-9+/])HBgM[A-Za-z0-9+/]{52,}={0,2}(?![A-Za-z0-9+/=])"
+)
+
+# A record reference is the public-safe form: the observation record id and the
+# message time. It is the citation the corrections document uses, because a
+# public repository should not carry the message id, and a gate that refuses
+# what the policy permits gets disabled by the first person it blocks.
+RECORD_RE = re.compile(
+    r"\brecord\s+`?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`?",
+    re.IGNORECASE,
 )
 TIME_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 ELLIPSIS = ("\u2026", "...")
@@ -202,15 +216,18 @@ def needs_citation(text):
     pending; the fee was waived by the owner" claims a decision in its second
     half, and the first half being open does not excuse the second.
     """
-    affirmative = False
     for clause in clauses(text):
         if not claims(clause):
             continue
-        if any(r.search(clause) for r in EXEMPT_RES):
-            continue
-        affirmative = True
-        break
-    return affirmative
+        # Remove the exempt assertion and judge what is left. Skipping the
+        # whole clause lets "the refund is pending approval and the owner
+        # approved the waiver" through on the strength of its first half.
+        residue = clause
+        for r in EXEMPT_RES:
+            residue = r.sub(" ", residue)
+        if claims(residue):
+            return True
+    return False
 
 
 def sql_comment_map(text):
@@ -254,18 +271,24 @@ def sql_comment_map(text):
             record_block(i + 2, j)
             i = j + 2
             continue
-        # single-quoted string (opaque)
+        # single-quoted string (opaque). An apostrophe with no closing quote -
+        # inside a dollar-quoted body, say - must not consume the rest of the
+        # file: that would swallow every comment below it and the gate would go
+        # quiet rather than loud. An unterminated quote is treated as an
+        # ordinary character.
         if c == "'":
             j = i + 1
+            closed = False
             while j < n:
                 if text[j] == "'":
                     if j + 1 < n and text[j + 1] == "'":
                         j += 2
                         continue
                     j += 1
+                    closed = True
                     break
                 j += 1
-            i = j
+            i = j if closed else i + 1
             continue
         # double-quoted identifier (opaque)
         if c == '"':
@@ -295,8 +318,13 @@ def sql_comment_map(text):
     return out
 
 
-def cs_comment_map(text):
-    """Return {lineno: [comment text, ...]} for one C# or XAML file."""
+def cs_comment_map(text, is_xaml=False):
+    """Return {lineno: [comment text, ...]} for one C# or XAML file.
+
+    XAML has no backslash escapes in attributes, so a backslash is ordinary
+    text there and the matching quote closes the attribute. Treating it as an
+    escape swallows the closing quote and the comment after it.
+    """
     out = {}
     n = len(text)
     i = 0
@@ -348,7 +376,7 @@ def cs_comment_map(text):
             q = c
             j = i + 1
             while j < n:
-                if text[j] == "\\":
+                if text[j] == "\\" and not is_xaml:
                     j += 2
                     continue
                 if text[j] == q:
@@ -380,7 +408,7 @@ def comment_map(path):
         text = fh.read()
     if path.endswith(SQL_SUFFIXES):
         return sql_comment_map(text)
-    return cs_comment_map(text)
+    return cs_comment_map(text, is_xaml=path.endswith(".xaml"))
 
 
 def line_key(path, comment_text):
@@ -403,7 +431,9 @@ def cited(comment_text):
     ("owner decision 2026-12-03 (owner WhatsApp 21:51)"): that cannot be looked
     up at all. Neither is an abbreviated wamid, for the same reason.
     """
-    return bool(wamid_hits(comment_text) and TIME_RE.search(comment_text))
+    if not TIME_RE.search(comment_text):
+        return False
+    return bool(wamid_hits(comment_text) or RECORD_RE.search(comment_text))
 
 
 def scan(paths, root, baseline, show_pass=False):
@@ -480,6 +510,19 @@ def baseline_at_ref(root, ref, rel_path):
     if res.returncode != 0 or not res.stdout.strip():
         return False, None
     try:
+        exists = subprocess.run(
+            ["git", "-C", root, "cat-file", "-e", f"{ref}:{rel_path}"],
+            capture_output=True, text=True, timeout=60,
+        )
+    except Exception:
+        return False, None
+    if exists.returncode != 0:
+        # The ref resolves and the path does not exist on it: the target branch
+        # genuinely has no baseline, which is the installation case. A ref that
+        # resolves but whose baseline cannot be read is a different thing, and
+        # the caller has to see it as a failure rather than as an installation.
+        return True, None
+    try:
         res = subprocess.run(
             ["git", "-C", root, "show", f"{ref}:{rel_path}"],
             capture_output=True, text=True, timeout=60,
@@ -487,8 +530,23 @@ def baseline_at_ref(root, ref, rel_path):
     except Exception:
         return False, None
     if res.returncode != 0:
-        return True, None
+        return False, None
     return True, parse_baseline(io.StringIO(res.stdout))
+
+
+def safe_excerpt(text):
+    """An excerpt with any message id cut out of it.
+
+    The baseline is committed to a public repository. A fragment of an id
+    beside its timestamp is the same disclosure as the id, only harder to
+    notice, so the excerpt stops at the first id-shaped token.
+    """
+    for token in ("wamid", "HBgM"):
+        at = text.find(token)
+        if at >= 0:
+            text = text[:at].rstrip(" ,;:-") + " [id]"
+    text = RECORD_RE.sub("[record]", text)
+    return text
 
 
 def write_baseline(path, root, paths):
@@ -502,7 +560,7 @@ def write_baseline(path, root, paths):
                     continue
                 key = line_key(rel, chunk)
                 rows[key] += 1
-                first_line.setdefault(key, (lineno, " ".join(chunk.split())[:90]))
+                first_line.setdefault(key, (lineno, safe_excerpt(" ".join(chunk.split())[:90])))
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("# Owner-decision comment lines already uncited on master.\n")
@@ -591,11 +649,20 @@ def main(argv=None):
         else:
             base_entries = sum(base.values())
             print(f"baseline at {args.base_ref}: {base_entries} entries; here: {current_entries}")
-            if current_entries > base_entries:
-                print(f"error: the baseline grew from {base_entries} entries on "
-                      f"{args.base_ref} to {current_entries} here. The list only shrinks: "
-                      f"cite the line, or drop the claim, instead of adding an entry.",
-                      file=sys.stderr)
+            # Compare the keys, not the totals. A total cannot see a
+            # substitution: remove one entry, add another, and the count is
+            # unchanged while a new uncited claim has bought itself an
+            # exemption. An aggregate that hides a change in composition is the
+            # same defect as a report that counts only what it found.
+            grew = sorted((k, v) for k, v in loaded.items() if v > base.get(k, 0))
+            if grew:
+                print(f"error: {len(grew)} baseline entr{'y' if len(grew) == 1 else 'ies'} "
+                      f"{'is' if len(grew) == 1 else 'are'} new or increased against "
+                      f"{args.base_ref}. The list only shrinks, and a substitution is not a "
+                      f"shrink: cite the line, or drop the claim.", file=sys.stderr)
+                for (bpath, bhash), n in grew[:10]:
+                    print(f"    {bpath} {bhash}: {n} here, {base.get((bpath, bhash), 0)} there",
+                          file=sys.stderr)
                 return 2
 
     violations, checked = scan(targets, root, baseline, args.verbose)

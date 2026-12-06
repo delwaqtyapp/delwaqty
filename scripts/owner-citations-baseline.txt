@@ -124,7 +124,7 @@ supabase/migrations/749_settlement_fix.sql	a8fdd9947312	1	4665: and once they re
 supabase/migrations/749_settlement_fix.sql	b510743aabb0	1	3467: punished for the captain forgetting to scan (owner decision 2026-12-05
 supabase/migrations/749_settlement_fix.sql	cd407ee01a28	1	4599: Insurance ships OFF until the app can top a captain up (owner ruling
 supabase/migrations/749_settlement_fix.sql	edd5d4edc24d	1	2202: Q2 (owner 2026-12-05 12:19:44,
-supabase/migrations/749_settlement_fix.sql	ef838f42d655	1	4655: ── Owner decision 2026-12-05 14:52:10 (wamid …QUNBNTMyOUIw…): ONE
+supabase/migrations/749_settlement_fix.sql	ef838f42d655	1	4655: ── Owner decision 2026-12-05 14:52:10 ( [id]
 supabase/migrations/749_settlement_fix.sql	f0b0dc4fa0fa	1	165: A19 TENSION RESOLVED 01:21 EET (owner's decision): §4q says the merchant
 supabase/migrations/788_delivery_recipient_contact.sql	b4f3ee565ee9	1	11: Owner rule (main, 2026-12-05): a delivery order cannot be created without a
 supabase/migrations/788_delivery_recipient_contact.sql	dab827eba57e	1	71: dispatching. Tightening 653 is a separate owner decision with its own tests.

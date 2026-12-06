@@ -1,0 +1,57 @@
+# Declared migration dependencies, read by tool/apply_migration.py before an apply.
+#
+# One line per migration: `851 requires 849`. A migration that patches an object
+# another migration creates, or writes a value another migration's CHECK
+# introduces, declares it here. More than one dependency goes on the same line,
+# space or comma separated.
+#
+# The gate refuses a migration whose declared dependency this target does not
+# satisfy, and it resolves each dependency in three states rather than two:
+#   * recorded in the target's registry - satisfied;
+#   * earlier in the same run - satisfied, so `--apply 849 851` works;
+#   * not recorded - a refusal either way, but it says which of the two it is:
+#     "missing" when the objects the dependency creates are absent, and
+#     "unrecorded" when they are already there, because then the target was
+#     built outside the registry and its registry cannot say what has run on it.
+#
+# Why 851 requires 849: 851's _pay_shop_cancel_compensation inserts a
+# driver_earnings row of type 'cancellation_compensation', and 849 is the file
+# that puts that kind into driver_earnings_type_check (849:68, asserted by 849's
+# own postcheck at :292). 851's A0 preflight reads the live kinds and requires
+# only that no live kind is undecided - it never requires that every kind 851
+# needs is live - so a target without 849 passes the preflight and then raises on
+# the CHECK, on the money path, when a shop cancels a delivery. 851 also patches
+# _cashier_cancel_delivery_core to call that writer, so the failing path is
+# reached from the ordinary cancellation flow.
+#
+# On prod this cannot happen today: prod's registry high-water is 877, 849 is
+# recorded there and 851 is not applied at all (measured 2026-12-06). The hole is
+# a rebuild path, not a live exposure.
+#
+# Why 910 requires 471: 910's section H re-pins `products` in 471's policy-pin
+# table and then asserts that nothing drifts anywhere. It calls three objects 471
+# creates, none of them guarded: public.cashier_policy_pin_drift() (910:739 and
+# :757), public.cashier_policy_pins and public._cashier_policy_set_md5()
+# (910:747-748). On a target without 471 the batch dies at section H, roughly 700
+# lines in, after the column work - inside the applier's transaction, so nothing
+# is half applied, but nothing lands either. 910 does not declare 704: 910 exists
+# to reconcile prod's substituted 704, whose registry row cannot vouch for what
+# actually ran there, so requiring a row for 704 would refuse the one target 910
+# is for.
+#
+# The gate only ever looks at the files in this run. A declaration that names a
+# version with no file here, or that points at a higher number, is kept against
+# the migration that declared it and refused only when that migration is the one
+# being applied: 519:4 says it follows 517 and 518, and 518 is no longer in this
+# tree while 519 is applied on prod. A declared cycle is satisfied when every
+# member is applied or in the run, because 528:7 and 529:2 point at each other
+# and only one of those directions is a build dependency.
+#
+# Still to declare, and deliberately not guessed at here: the keeper's money set
+# after 978. `975 requires 968` is the first of those and is not written yet
+# because neither 968 nor 975 is a file in this directory - both are on branches
+# today - and a manifest that names a file which is not here is a refusal on
+# every run. It goes in with the change that lands them.
+
+851 requires 849
+910 requires 471

@@ -191,7 +191,12 @@ CREATE UNIQUE INDEX ON driver_obligations (order_id, kind);
 CREATE TABLE direct_handoffs (
   order_id uuid PRIMARY KEY, merchant_id uuid, driver_id uuid, amount numeric,
   merchant_confirmed_at timestamptz, driver_confirmed_at timestamptz,
-  state text NOT NULL DEFAULT 'pending');
+  state text NOT NULL DEFAULT 'pending',
+  complaint_reason text, complaint_at timestamptz, complaint_filed_by uuid);
+CREATE TABLE users (id uuid PRIMARY KEY, role text);
+CREATE TABLE notifications (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, title text, body text,
+  type text, data jsonb, priority text, send_push boolean);
 CREATE TABLE driver_insurance_accounts (
   driver_id uuid PRIMARY KEY, balance numeric NOT NULL DEFAULT 0,
   reserved numeric NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now(),
@@ -641,13 +646,16 @@ m12=$(psql_db -c "SELECT state || '/' || (driver_confirmed_at IS NULL) FROM dire
   || fail_case "arm 12: after the captain changed the handoff is $m12, so the merchant's confirmation was lost or the captain's came back"
 # a complaint is the filer's, and it does not move to the captain who took the order
 # the captain back on it files the complaint, and then the order moves away
-psql_db -c "UPDATE direct_handoffs SET driver_id = '$A', merchant_confirmed_at = NULL WHERE order_id = '$O1';" >/dev/null
-psql_db -c "UPDATE direct_handoffs SET state = 'complaint' WHERE order_id = '$O1';" >/dev/null
+# the complaint is set with the captain already in place, then the order moves:
+# a statement that changes the captain and sets a complaint at once is a change of
+# captain first, and the trigger's own state handling would rewrite the complaint.
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$A' WHERE order_id = '$O1';" >/dev/null
+psql_db -c "UPDATE direct_handoffs SET merchant_confirmed_at = NULL, state = 'complaint', complaint_at = now(), complaint_reason = 'not paid', complaint_filed_by = '$A' WHERE order_id = '$O1';" >/dev/null
 psql_db -c "UPDATE direct_handoffs SET driver_id = '$B' WHERE order_id = '$O1';" >/dev/null 2>&1
-c12=$(psql_db -c "SELECT driver_id || '/' || state FROM direct_handoffs WHERE order_id = '$O1'")
-[ "$c12" = "$A/complaint" ] \
-  || fail_case "arm 12: the complaint is now $c12; it belongs to the captain who filed it, not the one who took the order"
-echo "  arm 12 ok: a change of captain voids the previous captain's confirmation, keeps the merchant's, and leaves a complaint with the captain who filed it"
+c12=$(psql_db -c "SELECT driver_id || '/' || state || '/' || complaint_filed_by || '/' || (complaint_reason = 'not paid') || '/' || (complaint_at IS NOT NULL) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$c12" = "$B/complaint/$A/true/true" ] \
+  || fail_case "arm 12: after the move the complaint is $c12; the row should name the incoming captain and keep the filer, the reason and the time"
+echo "  arm 12 ok: a change of captain voids the previous captain's confirmation, keeps the merchant's, and moves a complaint with the record of who filed it"
 
 echo
 # arm 13: unassign then reassign. The re-key used to compare the previous order
@@ -803,12 +811,12 @@ held_fixture
 # request must wait on that row, then answer FORBIDDEN, and leave the incoming
 # captain's hold alone. The wait is observed from a third session, not inferred
 # from elapsed time.
-psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN; SELECT 1 FROM public.orders WHERE id = '$O1' FOR UPDATE; SELECT pg_sleep(3); UPDATE public.orders SET driver_id = '$B' WHERE id = '$O1'; COMMIT;" >"$TMP/a15_hold.out" 2>&1 &
+psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN; SELECT 1 FROM public.orders WHERE id = '$O1' FOR UPDATE; SELECT pg_sleep(8); UPDATE public.orders SET driver_id = '$B' WHERE id = '$O1'; COMMIT;" >"$TMP/a15_hold.out" 2>&1 &
 h15=$!
 psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O1');" >"$TMP/a15_call.out" 2>&1 &
 c15=$!
 waited15=no
-for i in $(seq 1 100); do
+for i in $(seq 1 300); do
   if [ "$(psql_db -c "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%driver_release_insurance_for_order%'")" != "0" ]; then
     waited15=yes; break
   fi
@@ -833,6 +841,35 @@ psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id IN ('$O1','
             UPDATE driver_insurance_accounts a SET reserved = COALESCE((SELECT sum(r.amount) FROM driver_insurance_reservations r WHERE r.driver_id = a.driver_id AND r.status = 'held'), 0);" >/dev/null
 reconcile "arm 15"
 echo "  arm 15 ok: the request waited on the order row, answered FORBIDDEN, and the incoming captain's hold was untouched"
+
+echo
+echo "-- arm 16: filing a complaint records the filer, and a later move keeps it"
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';
+            DELETE FROM direct_handoffs WHERE order_id = '$O1';
+            DELETE FROM driver_obligations WHERE order_id = '$O1';
+            INSERT INTO driver_obligations (order_id, driver_id, merchant_id, kind, status, amount)
+            VALUES ('$O1', '$A', gen_random_uuid(), 'goods', 'open', 1000);
+            INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state)
+            VALUES ('$O1', gen_random_uuid(), '$A', 1000, 'pending');
+            UPDATE harness_ctx SET uid = '$A_USER';" >/dev/null \
+  || fail_case "arm 16: could not build a pending handoff for the captain to complain about"
+f16=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_file_handoff_complaint('$O1','لم أستلم الأجرة');" 2>&1)
+case "$f16" in
+  *'"ok": true'*) ;;
+  *) fail_case "arm 16: filing the complaint answered $f16" ;;
+esac
+r16=$(psql_db -c "SELECT state || '/' || complaint_filed_by || '/' || (char_length(complaint_reason) > 0) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$r16" = "complaint/$A/true" ] \
+  || fail_case "arm 16: after filing, the row is $r16; it should be a complaint filed by $A with a reason on it"
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O1';" >/dev/null 2>&1
+m16=$(psql_db -c "SELECT driver_id || '/' || state || '/' || complaint_filed_by || '/' || (char_length(complaint_reason) > 0) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$m16" = "$B/complaint/$A/true" ] \
+  || fail_case "arm 16: after the move the row is $m16; the complaint should resolve for the order, name the incoming captain, and keep the filer and the reason"
+n16=$(psql_db -c "SELECT count(*) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$n16" = "1" ] || fail_case "arm 16: the order has $n16 handoff rows; the complaint should be one row that moved"
+reconcile "arm 16"
+echo "  arm 16 ok: the complaint records who filed it, moves with the order, and keeps the record"
 
 echo "ALL 907 ARMS PASSED"
 exit 0

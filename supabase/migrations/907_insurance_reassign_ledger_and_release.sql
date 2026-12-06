@@ -562,21 +562,31 @@ END $rekey907$;
 -- moves - 907's re-key and 909's direct order today, and whatever moves a handoff
 -- next. It lives here instead, on the column that changes, so every path gets it.
 --
--- A complaint is a different thing: it is the outgoing captain's own dispute over
--- money he says he did not receive, and driver_file_handoff_complaint decides who
--- may file and who is rate-limited from direct_handoffs.driver_id. Moving that row
--- would put his complaint in the new captain's name and count it against him, so a
--- handoff in complaint stays with the captain who filed it, the way a settled one
--- stays where the money moved.
+-- A complaint used to be pinned the same way, because driver_file_handoff_complaint
+-- decides who may file and who is rate-limited from direct_handoffs.driver_id, and a
+-- row that moved would have counted one captain's complaint against the next. That
+-- pin had its own cost: the complaint stopped following the order it disputes, so
+-- the dispute and the money it is about were held by different captains. It moves
+-- with the order now, and what it records - who filed it, when and why - is carried
+-- on the row itself in complaint_filed_by, complaint_at and complaint_reason, which
+-- a change of captain does not touch. The rate limit counts filed complaints.
 CREATE OR REPLACE FUNCTION public._direct_handoff_captain_change()
  RETURNS trigger LANGUAGE plpgsql
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
   IF NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN RETURN NEW; END IF;
-  IF OLD.state IN ('both_confirmed', 'resolved', 'complaint') THEN
+  IF OLD.state IN ('both_confirmed', 'resolved') THEN
     RAISE WARNING '907: handoff % is %; it stays with the captain it names', OLD.order_id, OLD.state;
     NEW.driver_id := OLD.driver_id;
+    RETURN NEW;
+  END IF;
+  -- A complaint moves with the order. Who filed it, when and why are facts about the
+  -- complaint, not about the captain, so they are carried over rather than cleared.
+  IF OLD.state = 'complaint' THEN
+    NEW.complaint_filed_by := COALESCE(OLD.complaint_filed_by, OLD.driver_id);
+    NEW.complaint_at := OLD.complaint_at;
+    NEW.complaint_reason := OLD.complaint_reason;
     RETURN NEW;
   END IF;
   NEW.driver_confirmed_at := NULL;
@@ -589,6 +599,58 @@ DROP TRIGGER IF EXISTS trg_direct_handoff_captain_change ON public.direct_handof
 CREATE TRIGGER trg_direct_handoff_captain_change
   BEFORE UPDATE OF driver_id ON public.direct_handoffs
   FOR EACH ROW EXECUTE FUNCTION public._direct_handoff_captain_change();
+
+-- The record a moved complaint keeps. Written when the complaint is filed, never
+-- touched by a change of captain, and NULL on a handoff nobody has complained about,
+-- which is why it cannot be NOT NULL: the column is a fact about a complaint, and
+-- most rows have none.
+ALTER TABLE public.direct_handoffs
+  ADD COLUMN IF NOT EXISTS complaint_filed_by uuid REFERENCES public.drivers(id);
+COMMENT ON COLUMN public.direct_handoffs.complaint_filed_by IS
+  'the captain who filed the complaint on this handoff: written when it is filed, and carried unchanged when the handoff moves to another captain';
+-- Backfill where the complaint is still resolvable: a row in complaint whose captain
+-- has not moved since the complaint was filed is the one case where the filer is
+-- still the captain the row names. A row that moved before this column existed has
+-- no way back to its filer and stays NULL rather than being guessed.
+UPDATE public.direct_handoffs
+   SET complaint_filed_by = driver_id
+ WHERE state = 'complaint' AND complaint_at IS NOT NULL AND complaint_filed_by IS NULL;
+
+-- The filer, unchanged except for what it records and what the rate limit counts.
+CREATE OR REPLACE FUNCTION public.driver_file_handoff_complaint(p_order_id uuid, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE h public.direct_handoffs%ROWTYPE; v_uid uuid := auth.uid(); v_reason text := btrim(COALESCE(p_reason, ''));
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  IF char_length(v_reason) < 3 OR char_length(v_reason) > 300 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = h.driver_id AND d.user_id = v_uid) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  IF h.state IN ('both_confirmed', 'resolved') OR h.driver_confirmed_at IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
+  END IF;
+  IF h.state = 'complaint' THEN RETURN jsonb_build_object('ok', true, 'already', true); END IF;
+  -- Counted by who filed, not by who holds the row now: a handoff that moved after
+  -- the complaint would otherwise charge one captain's complaint to the next.
+  IF (SELECT count(*) FROM public.direct_handoffs x
+       WHERE x.complaint_filed_by = h.driver_id
+         AND x.complaint_at > now() - interval '24 hours') >= 5 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'RATE_LIMITED');
+  END IF;
+  UPDATE public.direct_handoffs
+     SET state = 'complaint', complaint_reason = v_reason, complaint_at = now(),
+         complaint_filed_by = h.driver_id
+   WHERE order_id = p_order_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT u.id, 'شكوى سائق: لم يستلم أجرة التوصيل', 'الطلب ' || left(p_order_id::text, 8) || ' عليه شكوى من السائق.',
+         'handoff_complaint', jsonb_build_object('order_id', p_order_id), 'normal', true
+    FROM public.users u WHERE u.role = 'owner';
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
 
 -- ── (h) the release request answers with what the release did ──────────────
 -- driver_release_insurance_for_order read the order unlocked, authorized on that
@@ -720,7 +782,18 @@ BEGIN
   IF position('driver_confirmed_at := NULL' in v_src) = 0 THEN
     RAISE EXCEPTION '907 postcheck: the captain-change trigger does not clear the previous captain''s confirmation';
   END IF;
-  IF position('complaint' in v_src) = 0 THEN
-    RAISE EXCEPTION '907 postcheck: the captain-change trigger does not leave a complaint with the captain who filed it';
+  IF position('complaint_filed_by' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: the captain-change trigger does not carry the complaint record across a move';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'direct_handoffs'
+                    AND column_name = 'complaint_filed_by') THEN
+    RAISE EXCEPTION '907 postcheck: direct_handoffs has no complaint_filed_by column to carry the record in';
+  END IF;
+  IF position('complaint_filed_by = h.driver_id' in pg_get_functiondef('public.driver_file_handoff_complaint(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: filing a complaint does not record who filed it';
+  END IF;
+  IF position('x.complaint_filed_by = h.driver_id' in pg_get_functiondef('public.driver_file_handoff_complaint(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: the complaint rate limit counts the captain the row names rather than the captain who filed';
   END IF;
 END $do$;

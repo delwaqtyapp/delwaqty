@@ -39,9 +39,13 @@
 -- twice or zero times stops the migration, and the postcheck reads the installed
 -- statement back.
 
+-- The function is pos_void_sale(uuid, text): p_reason carries a DEFAULT, and a
+-- DEFAULT does not change a function's identity, so regprocedure(uuid) resolves to
+-- nothing and the first execution of this file failed with 42883 on a fresh
+-- database. Both lookups below name the two-argument signature.
 DO $void922$
 DECLARE
-  v_def text := pg_get_functiondef('public.pos_void_sale(uuid)'::regprocedure);
+  v_def text := pg_get_functiondef('public.pos_void_sale(uuid, text)'::regprocedure);
   v_n int;
   v_old constant text := 'v_merchant.owner_user_id <> v_uid';
   v_new constant text := 'v_merchant.owner_user_id IS DISTINCT FROM v_uid';
@@ -62,7 +66,7 @@ END $void922$;
 
 DO $check922$
 DECLARE
-  v_def text := pg_get_functiondef('public.pos_void_sale(uuid)'::regprocedure);
+  v_def text := pg_get_functiondef('public.pos_void_sale(uuid, text)'::regprocedure);
   v_stmt text;
 BEGIN
   IF position('922:' in v_def) = 0 THEN

@@ -22311,7 +22311,7 @@ abstract class AppLocalizations {
   /// Admin web roles and permissions page / extra roles card.
   ///
   /// In en, this message translates to:
-  /// **'The owner holds every permission. Other admins hold the default set for their own level inside their own region and branch, plus whatever the owner or their supervisor grants. The defaults differ by level: a village admin gets orders in his village, a center or governorate admin the operating set, so the default column is the one for your own level. The server enforces all of this; this page only shows it.'**
+  /// **'The owner holds every permission. Other admins hold the default set for their own level inside their own region and branch, plus whatever the owner or their supervisor grants. The defaults differ by level: a village admin gets orders in his village, a center or governorate admin the operating set, so the default column is the one for your own level. An owner denial removes a permission even when the default would give it, and a grant does not clear a denial. The server enforces all of this; this page only shows it.'**
   String get rolesMatrixIntro;
 
   /// Admin web roles and permissions page / extra roles card.
@@ -22355,6 +22355,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No'**
   String get rolesMatrixYouHoldNo;
+
+  /// Shown on the roles matrix when get_admin_permissions fails for the reader; the table still renders without the You hold column, and this offers a retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Your own permissions could not be read, so the column showing what you hold is hidden.'**
+  String get rolesMatrixYouHoldFailed;
 
   /// Shown when the member drawer moved to another admin while a grant or revoke dialog was open; the write is abandoned rather than landing on the wrong member.
   ///

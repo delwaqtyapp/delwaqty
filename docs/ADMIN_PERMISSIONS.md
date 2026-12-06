@@ -93,10 +93,13 @@ also pair a write-scope check was not restricted this way.
 ## Grant reach: where one permission applies
 
 A grant row is (admin, permission, region). `region_id` NULL means the code
-applies everywhere; a region means it applies there and beneath it, and the
-grant's own region wins over the holder's assigned scope (see "Grants carry a
-region" above). The reach is per grant, not per member: one admin can hold
-`ORDER_VIEW` everywhere and `FINANCIAL_VIEW` for one governorate.
+applies everywhere; a region means it applies there and beneath it. The
+holder's assigned scope still limits it: when a check passes a region,
+`has_permission` fails at the scope gate before it ever reads grants, so a
+region-scoped grant cannot widen access to a region outside the holder's own
+scope. Calls that pass no region skip that gate and accept any grant row. The
+reach is per grant, not per member: one admin can hold `ORDER_VIEW` everywhere
+and `FINANCIAL_VIEW` for one governorate.
 
 The member drawer shows every grant with its reach ("Region Scope" card,
 owner-only). Adding a reach writes `grant_admin_permission` with that region;

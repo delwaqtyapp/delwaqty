@@ -12043,7 +12043,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rolesMatrixIntro =>
-      'The owner holds every permission. Other admins hold the default set for their own level inside their own region and branch, plus whatever the owner or their supervisor grants. The defaults differ by level: a village admin gets orders in his village, a center or governorate admin the operating set, so the default column is the one for your own level. The server enforces all of this; this page only shows it.';
+      'The owner holds every permission. Other admins hold the default set for their own level inside their own region and branch, plus whatever the owner or their supervisor grants. The defaults differ by level: a village admin gets orders in his village, a center or governorate admin the operating set, so the default column is the one for your own level. An owner denial removes a permission even when the default would give it, and a grant does not clear a denial. The server enforces all of this; this page only shows it.';
 
   @override
   String get rolesMatrixColPermission => 'Permission';
@@ -12065,6 +12065,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rolesMatrixYouHoldNo => 'No';
+
+  @override
+  String get rolesMatrixYouHoldFailed =>
+      'Your own permissions could not be read, so the column showing what you hold is hidden.';
 
   @override
   String get permissionReachMemberChanged =>

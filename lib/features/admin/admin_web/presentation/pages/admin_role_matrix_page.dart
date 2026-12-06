@@ -115,6 +115,30 @@ class AdminRoleMatrixPage extends ConsumerWidget {
               // pushes the permissions off the first screen, so it goes after
               // them: whoever opened this page came for the list.
               if (!stacked) Text(l10n.rolesMatrixIntro),
+              // The viewer lookup can fail on its own; the table is still worth
+              // showing, but the hidden column needs a way back that does not
+              // mean closing the page.
+              if (held.hasError)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l10n.rolesMatrixYouHoldFailed,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            ref.invalidate(viewerEffectivePermissionsProvider),
+                        child: Text(l10n.retry),
+                      ),
+                    ],
+                  ),
+                ),
               for (final entry in kAdminPermissionGroups.entries) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),

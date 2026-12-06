@@ -3124,6 +3124,11 @@ class MemberAdminRoleAndPermissionsSectionState
       ref.invalidate(adminsListProvider);
       ref.invalidate(adminDetailProvider(widget.memberId));
       ref.invalidate(adminPermissionsProvider(widget.memberId));
+      ref.invalidate(memberPermissionReachesProvider(widget.memberId));
+      // The reach card reads the grant rows directly, so a change made
+      // through the picker has to reach it too; otherwise it keeps the
+      // rows it cached when the drawer opened.
+      ref.invalidate(memberPermissionReachesProvider(widget.memberId));
       showAnimatedSuccessToast(
         context,
         message: '${l10n.roleUpdated}: ${_roleLabel(newRole, l10n)}',

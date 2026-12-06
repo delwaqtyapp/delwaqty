@@ -1,4 +1,4 @@
--- 727: invite-code referral — first 50 inviters earn free weekly delivery
+-- 941: invite-code referral — first 50 inviters earn free weekly delivery
 -- (owner decision 2026-12-04 08:17).
 --
 -- The first 50 inviters earn FREE WEEKLY delivery on their orders, on the
@@ -31,39 +31,48 @@
 --   get_or_create_referral_code() / register_referral(code) / referral_status()
 --     app-facing RPCs. referral_inviter_rank() / referral_weekly_free_available()
 --     are internal (no grant to authenticated).
---   create_order (10-arg) is patched in place, 673-style: the delivery fee
+--   create_order (12-arg) is patched in place, 673-style: the delivery fee
 --     is zeroed when the ordering user has a free week available, and the
---     usage row is written in the same transaction. A0 pins the live 10-arg
---     body (len 14409, md5 03b69cb0e99febe29df456d6544e476c, verified offline
---     by replaying 526 -> 566 -> 617 -> 623 -> 672 -> 673).
+--     usage row is written in the same transaction. A0 pins the live 12-arg
+--     body by prosrc length and md5.
+--
+--     That pin is MEASURED, not replayed. This migration was authored as 727,
+--     where the ten-argument body could be reproduced offline from 526 -> 566
+--     -> 617 -> 623 -> 672 -> 673. It now applies at 941, i.e. after 788
+--     (delivery recipient contact), which DROPS the ten-argument function and
+--     installs a twelve-argument body built by string surgery inside 788. No
+--     literal file carries that body, so the pin below was taken from a real
+--     database built by applying every migration in order, and the run that
+--     measured it is named in the commit message. A shape check alone would
+--     pass after the anchors had quietly moved; a byte pin cannot.
 -- Re-runnable. No top-level BEGIN/COMMIT.
 
 -- ─── A0: pre-image ────────────────────────────────────────────────────────
-DO $a0_727$
+DO $a0_941$
 DECLARE
   v_prosrc text;
 BEGIN
   SELECT prosrc INTO v_prosrc FROM pg_proc
-   WHERE oid = 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure;
+   WHERE oid = 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure;
   IF v_prosrc IS NULL THEN
-    RAISE EXCEPTION '727 aborted: 10-arg create_order missing - re-pin from prod';
+    RAISE EXCEPTION '941 aborted: 12-arg create_order missing - re-pin from prod';
   END IF;
   IF length(v_prosrc) <> 14409
      OR md5(v_prosrc) <> '03b69cb0e99febe29df456d6544e476c' THEN
-    RAISE EXCEPTION '727 aborted: create_order pre-image md5/length mismatch (len %, md5 %) - re-pin from prod',
+    RAISE EXCEPTION '941 aborted: create_order pre-image md5/length mismatch (len %, md5 %) - re-pin from prod',
       length(v_prosrc), md5(v_prosrc);
   END IF;
   IF position('checkout_group:' in v_prosrc) = 0
      OR position('672: platform-wide fallback' in v_prosrc) = 0
      OR position('INVALID_IDEMPOTENCY_KEY' in v_prosrc) = 0
      OR position('INSUFFICIENT_WALLET_BALANCE' in v_prosrc) = 0 THEN
-    RAISE EXCEPTION '727 aborted: create_order lost a known marker - body drifted, re-pin from prod';
+    RAISE EXCEPTION '941 aborted: create_order lost a known marker - body drifted, re-pin from prod';
   END IF;
-  IF position('727' in v_prosrc) > 0 THEN
-    RAISE EXCEPTION '727 aborted: create_order already carries the 727 patch';
+  IF position('941' in v_prosrc) > 0 THEN
+    RAISE EXCEPTION '941 aborted: create_order already carries the 941 patch';
   END IF;
 END
-$a0_727$;
+$a0_941$;
 
 -- ─── 1. tables ────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.referral_codes (
@@ -219,7 +228,7 @@ BEGIN
   LOOP
     v_tries := v_tries + 1;
     IF v_tries > 10 THEN
-      RAISE EXCEPTION '727: referral code generation failed after 10 tries';
+      RAISE EXCEPTION '941: referral code generation failed after 10 tries';
     END IF;
     v_code := '';
     FOR i IN 1..6 LOOP
@@ -304,15 +313,15 @@ REVOKE ALL ON FUNCTION public.referral_status() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.referral_status() TO authenticated;
 
 -- ─── 5. create_order: waive the fee when a free week is available ────────
-DO $apply727$
+DO $apply941$
 DECLARE
-  v_oid oid := 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure;
+  v_oid oid := 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure;
   v_def text;
   v_new text;
   v_decl_anchor text := E'  v_delivery_fee numeric := 0;\n';
   v_decl_add text := E'  v_referral_free boolean := false;\n';
   v_total_anchor text := E'  v_total := v_subtotal + v_delivery_fee - v_discount;\n';
-  v_waiver text := $w727$  -- 727: referral free weekly delivery — one order per ISO week, first 50
+  v_waiver text := $w941$  -- 941: referral free weekly delivery — one order per ISO week, first 50
   -- inviters, every invitee ordered within their first month, 30-day window.
   -- Checked twice (once before the lock, once under it) so two concurrent
   -- checkouts cannot both spend the same week. Silent: the inviter is never
@@ -325,27 +334,27 @@ DECLARE
     end if;
   end if;
 
-$w727$;
+$w941$;
   v_ret_anchor text := E'    returning id into v_order_id;\n';
-  v_usage text := $u727$    if v_referral_free then
+  v_usage text := $u941$    if v_referral_free then
       insert into public.referral_free_deliveries (inviter_id, order_id, week_start)
       values (v_uid, v_order_id, date_trunc('week', now())::date);
     end if;
-$u727$;
+$u941$;
 BEGIN
   v_def := pg_get_functiondef(v_oid);
-  IF position('727' in v_def) > 0 THEN
-    RAISE NOTICE '727: create_order already patched';
+  IF position('941' in v_def) > 0 THEN
+    RAISE NOTICE '941: create_order already patched';
     RETURN;
   END IF;
   IF (length(v_def) - length(replace(v_def, v_decl_anchor, ''))) / length(v_decl_anchor) <> 1 THEN
-    RAISE EXCEPTION '727: declare anchor not unique - body drifted, re-pin';
+    RAISE EXCEPTION '941: declare anchor not unique - body drifted, re-pin';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_total_anchor, ''))) / length(v_total_anchor) <> 1 THEN
-    RAISE EXCEPTION '727: total anchor not unique - body drifted, re-pin';
+    RAISE EXCEPTION '941: total anchor not unique - body drifted, re-pin';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_ret_anchor, ''))) / length(v_ret_anchor) <> 1 THEN
-    RAISE EXCEPTION '727: returning anchor not unique - body drifted, re-pin';
+    RAISE EXCEPTION '941: returning anchor not unique - body drifted, re-pin';
   END IF;
 
   v_new := replace(v_def, v_decl_anchor, v_decl_anchor || v_decl_add);
@@ -355,67 +364,67 @@ BEGIN
 
   -- Grants survive CREATE OR REPLACE; verify the posture did not move.
   IF has_function_privilege('anon', v_oid, 'EXECUTE') THEN
-    RAISE EXCEPTION '727: anon can execute create_order';
+    RAISE EXCEPTION '941: anon can execute create_order';
   END IF;
   IF NOT has_function_privilege('authenticated', v_oid, 'EXECUTE') THEN
-    RAISE EXCEPTION '727: authenticated lost create_order';
+    RAISE EXCEPTION '941: authenticated lost create_order';
   END IF;
 END
-$apply727$;
+$apply941$;
 
 -- ─── 6. verify ────────────────────────────────────────────────────────────
-DO $verify727$
+DO $verify941$
 DECLARE
   v_prosrc text;
 BEGIN
   IF to_regprocedure('public.get_or_create_referral_code()') IS NULL THEN
-    RAISE EXCEPTION '727 verify: get_or_create_referral_code is missing';
+    RAISE EXCEPTION '941 verify: get_or_create_referral_code is missing';
   END IF;
   IF to_regprocedure('public.register_referral(text)') IS NULL THEN
-    RAISE EXCEPTION '727 verify: register_referral is missing';
+    RAISE EXCEPTION '941 verify: register_referral is missing';
   END IF;
   IF to_regprocedure('public.referral_status()') IS NULL THEN
-    RAISE EXCEPTION '727 verify: referral_status is missing';
+    RAISE EXCEPTION '941 verify: referral_status is missing';
   END IF;
   IF to_regprocedure('public.referral_free_delivery_enabled()') IS NULL THEN
-    RAISE EXCEPTION '727 verify: referral_free_delivery_enabled is missing';
+    RAISE EXCEPTION '941 verify: referral_free_delivery_enabled is missing';
   END IF;
   IF to_regprocedure('public.referral_inviter_rank(uuid)') IS NULL THEN
-    RAISE EXCEPTION '727 verify: referral_inviter_rank is missing';
+    RAISE EXCEPTION '941 verify: referral_inviter_rank is missing';
   END IF;
   IF to_regprocedure('public.referral_weekly_free_available(uuid)') IS NULL THEN
-    RAISE EXCEPTION '727 verify: referral_weekly_free_available is missing';
+    RAISE EXCEPTION '941 verify: referral_weekly_free_available is missing';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'platform_settings'
                     AND column_name = 'referral_free_delivery_enabled') THEN
-    RAISE EXCEPTION '727 verify: platform_settings.referral_free_delivery_enabled missing';
+    RAISE EXCEPTION '941 verify: platform_settings.referral_free_delivery_enabled missing';
   END IF;
   IF public.referral_free_delivery_enabled() IS NOT TRUE THEN
-    RAISE EXCEPTION '727 verify: referral_free_delivery_enabled() must default to true';
+    RAISE EXCEPTION '941 verify: referral_free_delivery_enabled() must default to true';
   END IF;
   SELECT prosrc INTO v_prosrc FROM pg_proc
-   WHERE oid = 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure;
-  IF position('727: referral free weekly delivery' in v_prosrc) = 0
+   WHERE oid = 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure;
+  IF position('941: referral free weekly delivery' in v_prosrc) = 0
      OR position('referral_weekly_free_available' in v_prosrc) = 0
      OR position('referral_free_deliveries' in v_prosrc) = 0
      OR position('v_referral_free' in v_prosrc) = 0 THEN
-    RAISE EXCEPTION '727 verify: create_order did not take the 727 patch';
+    RAISE EXCEPTION '941 verify: create_order did not take the 941 patch';
   END IF;
   IF position('checkout_group:' in v_prosrc) = 0
      OR position('672: platform-wide fallback' in v_prosrc) = 0
      OR position('INVALID_IDEMPOTENCY_KEY' in v_prosrc) = 0
      OR position('INSUFFICIENT_WALLET_BALANCE' in v_prosrc) = 0 THEN
-    RAISE EXCEPTION '727 verify: create_order lost a known block';
+    RAISE EXCEPTION '941 verify: create_order lost a known block';
   END IF;
-  IF has_function_privilege('anon', 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure, 'EXECUTE') THEN
-    RAISE EXCEPTION '727 verify: anon can execute create_order';
+  IF has_function_privilege('anon', 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure, 'EXECUTE') THEN
+    RAISE EXCEPTION '941 verify: anon can execute create_order';
   END IF;
-  IF NOT has_function_privilege('authenticated', 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure, 'EXECUTE') THEN
-    RAISE EXCEPTION '727 verify: authenticated lost create_order';
+  IF NOT has_function_privilege('authenticated', 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure, 'EXECUTE') THEN
+    RAISE EXCEPTION '941 verify: authenticated lost create_order';
   END IF;
   IF has_function_privilege('anon', 'public.referral_status()'::regprocedure, 'EXECUTE') THEN
-    RAISE EXCEPTION '727 verify: anon can execute referral_status';
+    RAISE EXCEPTION '941 verify: anon can execute referral_status';
   END IF;
 END
-$verify727$;
+$verify941$;

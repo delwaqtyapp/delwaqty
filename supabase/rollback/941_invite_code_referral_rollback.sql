@@ -1,23 +1,25 @@
--- Rollback for 727: the invite-code referral goes away and create_order is
--- restored byte-identical to its pre-727 10-arg body (pinned by prosrc md5
--- 03b69cb0e99febe29df456d6544e476c, length 14409).
+-- Rollback for 941: the invite-code referral goes away and create_order is
+-- restored byte-identical to its pre-941 12-arg body (pinned by prosrc length
+-- and md5; measured on a database built by applying every migration in order,
+-- because 788 rebuilt create_order as a twelve-argument body by string surgery
+-- and no file carries that text).
 --
 -- The three removed fragments below MUST stay byte-identical to the blocks
--- the 727 migration inserted; the postcheck verifies the restored body by
+-- the 941 migration inserted; the postcheck verifies the restored body by
 -- md5, so a drifted fragment fails loudly instead of corrupting checkout.
--- Referral rows created while 727 was live are lost with the tables (the
+-- Referral rows created while 941 was live are lost with the tables (the
 -- benefit is a launch mechanic, not money history; orders already placed
 -- keep their waived delivery fee — the orders rows are untouched).
 -- Re-runnable: already-rolled-back is a NOTICE, not an error.
 
-DO $rollback727$
+DO $rollback941$
 DECLARE
-  v_oid oid := 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure;
+  v_oid oid := 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure;
   v_def text;
   v_new text;
   v_prosrc text;
   v_decl_add text := E'  v_referral_free boolean := false;\n';
-  v_waiver text := $w727$  -- 727: referral free weekly delivery — one order per ISO week, first 50
+  v_waiver text := $w941$  -- 941: referral free weekly delivery — one order per ISO week, first 50
   -- inviters, every invitee ordered within their first month, 30-day window.
   -- Checked twice (once before the lock, once under it) so two concurrent
   -- checkouts cannot both spend the same week. Silent: the inviter is never
@@ -30,25 +32,25 @@ DECLARE
     end if;
   end if;
 
-$w727$;
-  v_usage text := $u727$    if v_referral_free then
+$w941$;
+  v_usage text := $u941$    if v_referral_free then
       insert into public.referral_free_deliveries (inviter_id, order_id, week_start)
       values (v_uid, v_order_id, date_trunc('week', now())::date);
     end if;
-$u727$;
+$u941$;
 BEGIN
   v_def := pg_get_functiondef(v_oid);
-  IF position('727: referral free weekly delivery' in v_def) = 0 THEN
-    RAISE NOTICE '727 rollback: create_order already rolled back';
+  IF position('941: referral free weekly delivery' in v_def) = 0 THEN
+    RAISE NOTICE '941 rollback: create_order already rolled back';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_decl_add, ''))) / length(v_decl_add) <> 1 THEN
-      RAISE EXCEPTION '727 rollback: declare fragment not found exactly once - review by hand';
+      RAISE EXCEPTION '941 rollback: declare fragment not found exactly once - review by hand';
     END IF;
     IF (length(v_def) - length(replace(v_def, v_waiver, ''))) / length(v_waiver) <> 1 THEN
-      RAISE EXCEPTION '727 rollback: waiver fragment not found exactly once - review by hand';
+      RAISE EXCEPTION '941 rollback: waiver fragment not found exactly once - review by hand';
     END IF;
     IF (length(v_def) - length(replace(v_def, v_usage, ''))) / length(v_usage) <> 1 THEN
-      RAISE EXCEPTION '727 rollback: usage fragment not found exactly once - review by hand';
+      RAISE EXCEPTION '941 rollback: usage fragment not found exactly once - review by hand';
     END IF;
     v_new := replace(v_def, v_decl_add, '');
     v_new := replace(v_new, v_waiver, '');
@@ -57,7 +59,7 @@ BEGIN
     SELECT prosrc INTO v_prosrc FROM pg_proc WHERE oid = v_oid;
     IF length(v_prosrc) <> 14409
        OR md5(v_prosrc) <> '03b69cb0e99febe29df456d6544e476c' THEN
-      RAISE EXCEPTION '727 rollback: restored create_order body (md5 %, length %) is not the 727 pre-image - review by hand',
+      RAISE EXCEPTION '941 rollback: restored create_order body (md5 %, length %) is not the 941 pre-image - review by hand',
         md5(v_prosrc), length(v_prosrc);
     END IF;
   END IF;
@@ -74,4 +76,4 @@ BEGIN
   ALTER TABLE public.platform_settings
     DROP COLUMN IF EXISTS referral_free_delivery_enabled;
 END
-$rollback727$;
+$rollback941$;

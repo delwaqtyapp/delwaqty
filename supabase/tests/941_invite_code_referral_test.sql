@@ -1,4 +1,4 @@
--- Run after 727. Fixtures rolled back.
+-- Run after 941. Fixtures rolled back.
 -- Verifies invite-code referral (owner decision 2026-12-04 08:17):
 --   A. get_or_create_referral_code: 6-char code, stable per user, unique.
 --   B. register_referral: ok; self refused; unknown code refused; idempotent.
@@ -16,7 +16,7 @@
 --   H. RLS: an invitee cannot read another inviter's referral rows.
 --   I. the waiver is still inside the create_order body that 788 installed.
 BEGIN;
-CREATE TEMP TABLE t727 AS SELECT gen_random_uuid() AS owner_id,
+CREATE TEMP TABLE t941 AS SELECT gen_random_uuid() AS owner_id,
   gen_random_uuid() AS inviter_id, gen_random_uuid() AS invitee1_id,
   gen_random_uuid() AS invitee2_id, gen_random_uuid() AS plain_id,
   gen_random_uuid() AS inviter2_id, gen_random_uuid() AS invitee2a_id,
@@ -28,90 +28,90 @@ CREATE TEMP TABLE t727 AS SELECT gen_random_uuid() AS owner_id,
   gen_random_uuid() AS o_e2a_id, gen_random_uuid() AS o_e2b_id,
   gen_random_uuid() AS o_e3_id, gen_random_uuid() AS o_e4_id;
 INSERT INTO auth.users(id, email, raw_user_meta_data)
-  SELECT owner_id, 'zz727-owner@example.invalid', '{"user_type":"owner"}'::jsonb FROM t727
-  UNION ALL SELECT inviter_id, 'zz727-inviter@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT invitee1_id, 'zz727-invitee1@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT invitee2_id, 'zz727-invitee2@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT plain_id, 'zz727-plain@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT inviter2_id, 'zz727-inviter2@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT invitee2a_id, 'zz727-invitee2a@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT invitee2b_id, 'zz727-invitee2b@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT inviter3_id, 'zz727-inviter3@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT invitee3_id, 'zz727-invitee3@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT inviter4_id, 'zz727-inviter4@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT invitee4_id, 'zz727-invitee4@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT inviter5_id, 'zz727-inviter5@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727
-  UNION ALL SELECT invitee5_id, 'zz727-invitee5@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727;
+  SELECT owner_id, 'zz941-owner@example.invalid', '{"user_type":"owner"}'::jsonb FROM t941
+  UNION ALL SELECT inviter_id, 'zz941-inviter@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT invitee1_id, 'zz941-invitee1@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT invitee2_id, 'zz941-invitee2@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT plain_id, 'zz941-plain@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT inviter2_id, 'zz941-inviter2@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT invitee2a_id, 'zz941-invitee2a@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT invitee2b_id, 'zz941-invitee2b@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT inviter3_id, 'zz941-inviter3@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT invitee3_id, 'zz941-invitee3@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT inviter4_id, 'zz941-inviter4@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT invitee4_id, 'zz941-invitee4@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT inviter5_id, 'zz941-inviter5@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941
+  UNION ALL SELECT invitee5_id, 'zz941-invitee5@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941;
 UPDATE public.users u SET role = 'owner', user_type = 'owner', verification_status = 'approved'
-  FROM t727 WHERE u.id = t727.owner_id;
+  FROM t941 WHERE u.id = t941.owner_id;
 UPDATE public.users u SET role = 'customer', user_type = 'customer', verification_status = 'approved'
-  FROM t727 WHERE u.id IN (t727.inviter_id, t727.invitee1_id, t727.invitee2_id,
-    t727.plain_id, t727.inviter2_id, t727.invitee2a_id, t727.invitee2b_id,
-    t727.inviter3_id, t727.invitee3_id, t727.inviter4_id, t727.invitee4_id,
-    t727.inviter5_id, t727.invitee5_id);
+  FROM t941 WHERE u.id IN (t941.inviter_id, t941.invitee1_id, t941.invitee2_id,
+    t941.plain_id, t941.inviter2_id, t941.invitee2a_id, t941.invitee2b_id,
+    t941.inviter3_id, t941.invitee3_id, t941.inviter4_id, t941.invitee4_id,
+    t941.inviter5_id, t941.invitee5_id);
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
   delivery_fee, min_order, delivery_time_min, rating)
-  SELECT m_id, owner_id, 'zz727 store', 'zz727-owner@example.invalid',
-    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t727;
+  SELECT m_id, owner_id, 'zz941 store', 'zz941-owner@example.invalid',
+    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t941;
 INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
-  SELECT p_id, m_id, 'zz727 item', 100, true, 100 FROM t727;
+  SELECT p_id, m_id, 'zz941 item', 100, true, 100 FROM t941;
 -- The F loop needs 50 extra inviters + invitees as real users (orders FK).
 -- They are created here, as the session role: service_role has no INSERT
 -- grant on auth.users, so they cannot be created inside the DO block.
-CREATE TEMP TABLE t727_loop AS
+CREATE TEMP TABLE t941_loop AS
   SELECT gen_random_uuid() AS inv, gen_random_uuid() AS inee FROM generate_series(1, 50) g;
 INSERT INTO auth.users(id, email, raw_user_meta_data)
-  SELECT inv, 'zz727-loop-inv-' || inv::text || '@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727_loop
+  SELECT inv, 'zz941-loop-inv-' || inv::text || '@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941_loop
   UNION ALL
-  SELECT inee, 'zz727-loop-inee-' || inee::text || '@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727_loop;
+  SELECT inee, 'zz941-loop-inee-' || inee::text || '@example.invalid', '{"user_type":"customer"}'::jsonb FROM t941_loop;
 UPDATE public.users SET role = 'customer', user_type = 'customer', verification_status = 'approved'
-  WHERE id IN (SELECT inv FROM t727_loop UNION ALL SELECT inee FROM t727_loop);
-GRANT SELECT ON t727_loop TO authenticated;
-GRANT SELECT ON t727_loop TO service_role;
-GRANT SELECT ON t727 TO authenticated;
+  WHERE id IN (SELECT inv FROM t941_loop UNION ALL SELECT inee FROM t941_loop);
+GRANT SELECT ON t941_loop TO authenticated;
+GRANT SELECT ON t941_loop TO service_role;
+GRANT SELECT ON t941 TO authenticated;
 DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   v_res jsonb; v_oid uuid; v_n int; i int; v_loop_inv uuid;
   v_loop_inee uuid; BEGIN
-  SELECT * INTO t FROM t727;
+  SELECT * INTO t FROM t941;
   SET LOCAL ROLE authenticated;
 
   -- ── A. code generation ──────────────────────────────────────────────
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
   v_code := public.get_or_create_referral_code();
-  ASSERT length(v_code) = 6, '727A: code must be 6 chars';
-  ASSERT v_code ~ '^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$', '727A: code alphabet';
-  ASSERT public.get_or_create_referral_code() = v_code, '727A: code is stable per user';
+  ASSERT length(v_code) = 6, '941A: code must be 6 chars';
+  ASSERT v_code ~ '^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$', '941A: code alphabet';
+  ASSERT public.get_or_create_referral_code() = v_code, '941A: code is stable per user';
   PERFORM set_config('request.jwt.claim.sub', t.invitee1_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.invitee1_id, 'role', 'authenticated')::text, true);
   v_code2 := public.get_or_create_referral_code();
-  ASSERT v_code2 <> v_code, '727A: codes are unique per user';
+  ASSERT v_code2 <> v_code, '941A: codes are unique per user';
 
   -- ── B. register_referral ────────────────────────────────────────────
   v := public.register_referral('NOPE00');
   ASSERT (v->>'ok')::boolean IS NOT TRUE AND v->>'code' = 'CODE_NOT_FOUND',
-    '727B: unknown code must refuse';
+    '941B: unknown code must refuse';
   v := public.register_referral(v_code2);
   ASSERT (v->>'ok')::boolean IS NOT TRUE AND v->>'code' = 'SELF_REFERRAL',
-    '727B: self referral must refuse';
+    '941B: self referral must refuse';
   v := public.register_referral(v_code);
   ASSERT (v->>'ok')::boolean AND (v->>'inviter_id')::uuid = t.inviter_id,
-    '727B: invitee1 registration must succeed';
+    '941B: invitee1 registration must succeed';
   v := public.register_referral(v_code);
   ASSERT (v->>'ok')::boolean AND (v->>'already')::boolean,
-    '727B: second registration must be idempotent';
+    '941B: second registration must be idempotent';
   PERFORM set_config('request.jwt.claim.sub', t.invitee2_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.invitee2_id, 'role', 'authenticated')::text, true);
   v := public.register_referral('  ' || lower(v_code) || '  ');
-  ASSERT (v->>'ok')::boolean, '727B: code match is case/space-insensitive';
+  ASSERT (v->>'ok')::boolean, '941B: code match is case/space-insensitive';
 
   -- ── C. eligibility: not all invitees ordered yet ───────────────────
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
-  ASSERT (v->>'ok')::boolean AND v->>'code' = v_code, '727C: status carries the code';
-  ASSERT (v->>'invite_count')::int = 2, '727C: invite count must be 2';
-  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727C: nobody ordered yet';
+  ASSERT (v->>'ok')::boolean AND v->>'code' = v_code, '941C: status carries the code';
+  ASSERT (v->>'invite_count')::int = 2, '941C: invite count must be 2';
+  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941C: nobody ordered yet';
   -- invitee1 orders (fixture row, in-month); invitee2 still has not.
   -- Fixture rows are written as service_role (RLS bypass): an orders
   -- INSERT requires the row's own user, and referral rows allow no
@@ -122,7 +122,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
     subtotal, delivery_fee, total_amount)
     VALUES (t.o_e1_id, t.invitee1_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120);
   v := public.referral_status();
-  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727C: one of two ordered is not enough';
+  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941C: one of two ordered is not enough';
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount)
     VALUES (gen_random_uuid(), t.invitee2_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120);
@@ -130,40 +130,40 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
-  ASSERT (v->>'eligible')::boolean, '727C: all invitees ordered in-month -> eligible';
+  ASSERT (v->>'eligible')::boolean, '941C: all invitees ordered in-month -> eligible';
 
   -- ── D. create_order waives the fee (real checkout) ──────────────────
   SELECT public.create_order(t.m_id,
     jsonb_build_array(jsonb_build_object('product_id', t.p_id, 'quantity', 1)),
-    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-waive-1', null, 'Test Recipient', '+201012345678')
+    'Test address', 30.0, 31.0, 'cash', null, null, 'zz941-waive-1', null, 'Test Recipient', '+201012345678')
     INTO v_res;
-  ASSERT (v_res->>'ok')::boolean, '727D: eligible checkout must succeed';
-  ASSERT (v_res->>'delivery_fee')::numeric = 0, '727D: fee must be waived';
-  ASSERT (v_res->>'total_amount')::numeric = 100, '727D: total must be goods only';
+  ASSERT (v_res->>'ok')::boolean, '941D: eligible checkout must succeed';
+  ASSERT (v_res->>'delivery_fee')::numeric = 0, '941D: fee must be waived';
+  ASSERT (v_res->>'total_amount')::numeric = 100, '941D: total must be goods only';
   v_oid := (v_res->>'order_id')::uuid;
   SELECT count(*) INTO v_n FROM public.referral_free_deliveries
     WHERE inviter_id = t.inviter_id AND order_id = v_oid
       AND week_start = date_trunc('week', now())::date;
-  ASSERT v_n = 1, '727D: exactly one usage row for the waived order';
+  ASSERT v_n = 1, '941D: exactly one usage row for the waived order';
   -- Second order in the same ISO week pays the full fee.
   SELECT public.create_order(t.m_id,
     jsonb_build_array(jsonb_build_object('product_id', t.p_id, 'quantity', 1)),
-    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-waive-2', null, 'Test Recipient', '+201012345678')
+    'Test address', 30.0, 31.0, 'cash', null, null, 'zz941-waive-2', null, 'Test Recipient', '+201012345678')
     INTO v_res;
-  ASSERT (v_res->>'delivery_fee')::numeric = 20, '727D: second order same week pays full fee';
-  ASSERT (v_res->>'total_amount')::numeric = 120, '727D: second order total is goods + fee';
+  ASSERT (v_res->>'delivery_fee')::numeric = 20, '941D: second order same week pays full fee';
+  ASSERT (v_res->>'total_amount')::numeric = 120, '941D: second order total is goods + fee';
   SELECT count(*) INTO v_n FROM public.referral_free_deliveries WHERE inviter_id = t.inviter_id;
-  ASSERT v_n = 1, '727D: still exactly one usage row';
+  ASSERT v_n = 1, '941D: still exactly one usage row';
   -- A plain customer (no referrals) pays the full fee.
   PERFORM set_config('request.jwt.claim.sub', t.plain_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.plain_id, 'role', 'authenticated')::text, true);
   SELECT public.create_order(t.m_id,
     jsonb_build_array(jsonb_build_object('product_id', t.p_id, 'quantity', 1)),
-    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-plain-1', null, 'Test Recipient', '+201012345678')
+    'Test address', 30.0, 31.0, 'cash', null, null, 'zz941-plain-1', null, 'Test Recipient', '+201012345678')
     INTO v_res;
-  ASSERT (v_res->>'delivery_fee')::numeric = 20, '727D: non-inviter pays full fee';
+  ASSERT (v_res->>'delivery_fee')::numeric = 20, '941D: non-inviter pays full fee';
   SELECT count(*) INTO v_n FROM public.referral_free_deliveries WHERE inviter_id = t.plain_id;
-  ASSERT v_n = 0, '727D: no usage row for a non-inviter';
+  ASSERT v_n = 0, '941D: no usage row for a non-inviter';
 
   -- ── G. kill-switch ──────────────────────────────────────────────────
   PERFORM set_config('role', 'service_role', true);
@@ -173,12 +173,12 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
-  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727G: flag off -> not eligible';
+  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941G: flag off -> not eligible';
   SELECT public.create_order(t.m_id,
     jsonb_build_array(jsonb_build_object('product_id', t.p_id, 'quantity', 1)),
-    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-flagoff-1', null, 'Test Recipient', '+201012345678')
+    'Test address', 30.0, 31.0, 'cash', null, null, 'zz941-flagoff-1', null, 'Test Recipient', '+201012345678')
     INTO v_res;
-  ASSERT (v_res->>'delivery_fee')::numeric = 20, '727G: flag off -> fee not waived';
+  ASSERT (v_res->>'delivery_fee')::numeric = 20, '941G: flag off -> fee not waived';
   PERFORM set_config('role', 'service_role', true);
   PERFORM set_config('request.jwt.claim.sub', '', true);
   UPDATE public.platform_settings SET referral_free_delivery_enabled = true WHERE id = 'default';
@@ -186,14 +186,14 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
-  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727G: flag back on, week already used -> still not eligible this week';
+  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941G: flag back on, week already used -> still not eligible this week';
 
   -- ── E. window cases (separate inviters, direct rows) ───────────────
   -- E1: invitee3's only order predates joining -> does not count.
   -- Fixture rows as service_role (see C).
   PERFORM set_config('role', 'service_role', true);
   INSERT INTO public.referrals(inviter_id, invitee_id, code, invited_at)
-    VALUES (t.inviter3_id, t.invitee3_id, 'ZZ727E', now());
+    VALUES (t.inviter3_id, t.invitee3_id, 'ZZ941E', now());
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount, created_at)
     VALUES (t.o_e3_id, t.invitee3_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120, now() - interval '1 day');
@@ -201,12 +201,12 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('request.jwt.claim.sub', t.inviter3_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter3_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
-  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727E: a pre-joining order must not count';
+  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941E: a pre-joining order must not count';
   -- E2: invitee4 ordered in-month, but 40 days after joining -> window over.
   -- Fixture rows as service_role (see C).
   PERFORM set_config('role', 'service_role', true);
   INSERT INTO public.referrals(inviter_id, invitee_id, code, invited_at)
-    VALUES (t.inviter4_id, t.invitee4_id, 'ZZ727F', now() - interval '40 days');
+    VALUES (t.inviter4_id, t.invitee4_id, 'ZZ941F', now() - interval '40 days');
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount, created_at)
     VALUES (t.o_e4_id, t.invitee4_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120, now() - interval '35 days');
@@ -214,13 +214,13 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('request.jwt.claim.sub', t.inviter4_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter4_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
-  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727E: window over after 30 days';
+  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941E: window over after 30 days';
   -- E3: invitee2b joined 40 days ago and ordered 35 days after joining.
   -- Fixture rows as service_role (see C).
   PERFORM set_config('role', 'service_role', true);
   INSERT INTO public.referrals(inviter_id, invitee_id, code, invited_at)
-    VALUES (t.inviter2_id, t.invitee2a_id, 'ZZ727G', now() - interval '10 days'),
-           (t.inviter2_id, t.invitee2b_id, 'ZZ727G', now() - interval '40 days');
+    VALUES (t.inviter2_id, t.invitee2a_id, 'ZZ941G', now() - interval '10 days'),
+           (t.inviter2_id, t.invitee2b_id, 'ZZ941G', now() - interval '40 days');
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount, created_at)
     VALUES (t.o_e2a_id, t.invitee2a_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120, now() - interval '9 days');
@@ -231,15 +231,15 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('request.jwt.claim.sub', t.inviter2_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter2_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
-  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727E: a late invitee order must not unlock the benefit';
+  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941E: a late invitee order must not unlock the benefit';
 
   -- ── H. RLS: invitee1 cannot read the inviter's referral rows ───────
   PERFORM set_config('request.jwt.claim.sub', t.invitee1_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.invitee1_id, 'role', 'authenticated')::text, true);
   SELECT count(*) INTO v_n FROM public.referrals WHERE inviter_id = t.inviter_id;
-  ASSERT v_n = 0, '727H: invitee must not read the inviter rows';
+  ASSERT v_n = 0, '941H: invitee must not read the inviter rows';
   SELECT count(*) INTO v_n FROM public.referral_codes WHERE user_id = t.inviter_id;
-  ASSERT v_n = 0, '727H: invitee must not read the inviter code row';
+  ASSERT v_n = 0, '941H: invitee must not read the inviter code row';
 
   -- ── F. first-50 cap (last: it re-ranks the test inviter past 50) ────
   -- inviter5 is fresh (window open, week unused, invitee ordered in-month):
@@ -248,9 +248,9 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   -- the setup (auth.users INSERTs need the session role: service_role has
   -- no INSERT grant on auth.users).
   PERFORM set_config('role', 'service_role', true);
-  FOR v_loop_inv, v_loop_inee IN SELECT inv, inee FROM t727_loop LOOP
+  FOR v_loop_inv, v_loop_inee IN SELECT inv, inee FROM t941_loop LOOP
     INSERT INTO public.referrals(inviter_id, invitee_id, code, invited_at)
-      VALUES (v_loop_inv, v_loop_inee, 'ZZ727C', now() - interval '1 hour');
+      VALUES (v_loop_inv, v_loop_inee, 'ZZ941C', now() - interval '1 hour');
     INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
       subtotal, delivery_fee, total_amount)
       VALUES (gen_random_uuid(), v_loop_inee, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120);
@@ -262,7 +262,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('request.jwt.claim.sub', t.invitee5_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.invitee5_id, 'role', 'authenticated')::text, true);
   v := public.register_referral(v_code2);
-  ASSERT (v->>'ok')::boolean, '727F: inviter5 registration must succeed';
+  ASSERT (v->>'ok')::boolean, '941F: inviter5 registration must succeed';
   -- Fixture row as service_role (see C): no direct authenticated INSERT
   -- into orders passes RLS in the live schema (user_id = auth.uid() is
   -- not sufficient — register_referral as invitee5 succeeded right above,
@@ -282,13 +282,13 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
     SELECT inviter_id, min(invited_at) AS f FROM public.referrals GROUP BY inviter_id
   ) g WHERE g.inviter_id <> t.inviter5_id
     AND g.f < (SELECT min(invited_at) FROM public.referrals WHERE inviter_id = t.inviter5_id);
-  ASSERT v_n >= 50, '727F: at least 50 inviters must precede inviter5';
+  ASSERT v_n >= 50, '941F: at least 50 inviters must precede inviter5';
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter5_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter5_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
-  ASSERT (v->>'invite_count')::int = 1, '727F: inviter5 has one invitee';
-  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727F: past 50 is never eligible';
+  ASSERT (v->>'invite_count')::int = 1, '941F: inviter5 has one invitee';
+  ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941F: past 50 is never eligible';
 END $$;
 -- ── I. the patch must survive the migration that rebuilds the body ──────
 -- 788 (delivery recipient contact) drops the ten-argument create_order and
@@ -297,26 +297,26 @@ END $$;
 -- nothing, and every assertion above would still pass - section D proves the
 -- fee arithmetic, not that the code doing it is still in the function. So read
 -- the body that is actually installed once every migration has run.
-DO $i727$
+DO $i941$
 DECLARE
   v_def text;
 BEGIN
   SELECT pg_get_functiondef(
            'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure)
     INTO v_def;
-  ASSERT v_def IS NOT NULL, '727I: the twelve-argument create_order is missing';
-  ASSERT position('727: referral free weekly delivery' in v_def) > 0,
-    '727I: the waiver block is not in the installed create_order body';
+  ASSERT v_def IS NOT NULL, '941I: the twelve-argument create_order is missing';
+  ASSERT position('941: referral free weekly delivery' in v_def) > 0,
+    '941I: the waiver block is not in the installed create_order body';
   ASSERT position('referral_weekly_free_available' in v_def) > 0,
-    '727I: the waiver call is not in the installed create_order body';
+    '941I: the waiver call is not in the installed create_order body';
   ASSERT position('v_referral_free' in v_def) > 0,
-    '727I: the waiver flag is not in the installed create_order body';
+    '941I: the waiver flag is not in the installed create_order body';
   ASSERT position('referral_free_deliveries' in v_def) > 0,
-    '727I: the usage insert is not in the installed create_order body';
+    '941I: the usage insert is not in the installed create_order body';
   ASSERT position('RECIPIENT_PHONE_REQUIRED' in v_def) > 0,
-    '727I: 788s recipient guard is missing - this assertion would be meaningless without it';
+    '941I: 788s recipient guard is missing - this assertion would be meaningless without it';
 END
-$i727$;
+$i941$;
 
-SELECT 'PASS727: invite-code referral' result;
+SELECT 'PASS941: invite-code referral' result;
 ROLLBACK;

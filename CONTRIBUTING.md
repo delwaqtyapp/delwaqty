@@ -111,6 +111,23 @@ Fixtures, in the order that has bitten us:
 - **A compile error has no RAISE chain.** When the job dies with no message, read the `psql:<file>:<line>` error and the SQL error text: the file never ran, so there is nothing to find in a RAISE. A RAISE chain means the file ran and a case failed, and the chain names the function that raised.
 - **A green that stops early is not a green.** The job aborts at the first failure, so compare the last test file the log names against the last entry in the `-f` list before calling a run green.
 
+## Migration numbers
+
+One allocator: the CI team. A number is claimed by a pushed migration file on an open PR, not by an intention, a branch name or a message.
+
+Before choosing a number, list what is already claimed:
+
+```bash
+for n in $(curl -s "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls?state=open&per_page=100" | jq -r '.[].number'); do
+  curl -s "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls/$n/files?per_page=100" |
+    jq -r --arg n "$n" '.[] | select(.filename|test("^supabase/migrations/[0-9]")) | "\($n) \(.filename)"'
+done
+```
+
+Take the highest number on live master plus one, and skip anything that list shows. Numbers are assigned at merge time, so a PR that says "this is 820" is saying what the file is called today, not what it will be called on master.
+
+If two PRs claim one number, neither keeps it: the later merge renumbers. Where there is a choice, renumber the file whose own body does not mention its number - moving a file is a rename, editing a self-reference is a change to a reviewed file. `tool/check_migration_numbers.py` refuses two files under one number in the same tree, and deliberately does not fire on a number below master's high-water mark, because that one the merge-time rule settles.
+
 ## Reporting Issues
 
 Use GitHub Issues with:

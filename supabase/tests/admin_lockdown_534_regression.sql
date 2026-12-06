@@ -53,7 +53,7 @@ BEGIN
       -- (the action's own code is missing); creation and the rest stay owner-only.
       IF f NOT LIKE '%_legacy_%' THEN
         v_expected := CASE
-          WHEN f ~ 'assign_admin_region|admin_set_user_role|admin_apply_role_template'
+          WHEN f ~ 'admin_assign_region_by_id|assign_admin_region\\(|admin_set_user_role|admin_apply_role_template'
             THEN 'APPOINT_NO_PERMISSION'
           ELSE 'forbidden: owner only'
         END;

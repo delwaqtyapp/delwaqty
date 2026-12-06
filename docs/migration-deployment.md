@@ -151,6 +151,26 @@ schema and leaves the ledger saying "applied" looks like success and behaves lik
 a silent reversal. The other rollback files print nothing, so their silence is not
 a statement that no ledger action is needed.
 
+That manual step has an order and a precondition, and both matter:
+
+1. **The rollback must have finished clean.** Every file in `supabase/rollback/`
+   verifies the state it restored before it ends. A run that raised, or that
+   stopped on a verification, leaves the schema between the two shapes; removing
+   the row then makes the next deployment apply a migration whose effects are
+   partly still there, which is the half-applied state the applier exists to
+   make impossible.
+2. **Only then remove the row, as its own statement, and read the count:**
+
+       DELETE FROM supabase_migrations.schema_migrations WHERE version = '892';
+
+   `DELETE 1` is the only answer that means the operator changed something.
+   `DELETE 0` means the row was already gone, and someone should ask why.
+3. **Never remove a row to clear an unknown outcome from an apply.** Unknown
+   means the COMMIT may have landed. The tool prints the query that answers it,
+   and the answer is either a row (applied) or no row (not applied). Deleting a
+   row an apply wrote separates a schema change from its registry entry in the
+   other direction, and the tool cannot detect that from the file.
+
 If the ledger should ever be the rollback's, it is one change across every
 rollback plus a contract with the apply tool, never a special case inside one
 file.

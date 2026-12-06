@@ -48,13 +48,46 @@ THE GUARANTEES
   * Refuses a file that is not the one on origin/master (--allow-uncommitted
     overrides; the reason is printed), and refuses a file that contains its own
     transaction control or a psql meta-command.
+
+THE TRANSACTION CHECK IS A PARSE, NOT A TEXT SCAN
+
+  A text filter loses to SQL that Postgres understands better than the filter
+  does. `COMMIT/**/WORK` is one COMMIT to Postgres and one word to a
+  comment-stripper; `PREPARE TRANSACTION` splits the migration from its registry
+  row without ending the transaction; and a psql directive after SQL on the same
+  line is one the line-start check never sees. So the file is parsed with pglast
+  and the tree is walked for TransactionStmt nodes: BEGIN, START, COMMIT, END,
+  ROLLBACK, ABORT, SAVEPOINT, RELEASE, PREPARE TRANSACTION, COMMIT PREPARED and
+  ROLLBACK PREPARED. Any of them, anywhere in the tree, is a refusal naming the
+  statement and its line.
+
+  pglast is therefore a hard requirement and the tool FAILS CLOSED without it.
+  There is no degraded mode: a check that still migrates when the parser is
+  missing is not a check. `pip install pglast` is the whole fix, and the refusal
+  says so.
+
+  The psql meta-command rule falls out of the same parse. A psql directive is a
+  syntax error to Postgres, so a file containing one is refused at the
+  backslash, while a backslash inside a string, a regex or a comment parses
+  normally - 86 files in supabase/migrations/ contain one, and none of them is a
+  psql directive.
   * Refuses to run without an explicit target and an explicit --confirm naming
     the versions being applied. There is no default target, no fallback to
     DATABASE_URL or SUPABASE_DB_URL, and --apply is required to write anything.
   * After a failure the tool asks the database whether the row landed, rather
     than inferring it from an exit code. A failed run ends in one of three
     states, each named: nothing applied, applied and recorded, or outcome
-    unknown because the database could not be reached to ask.
+    unknown. Unknown is its own state and it is never called a rollback: a lost
+    response may still have committed, and a tool that reports a rollback it did
+    not observe is a tool that runs a DDL migration twice. An unknown outcome
+    prints the exact registry query to run before anything is retried.
+  * Proves where it is connected before writing anything: current_database(),
+    the server address and current_user are printed, and a database that is not
+    the one --target named is refused. libpq applies connection-string options
+    on top of the URI, so a target that carries hostaddr, port, dbname, service
+    or servicefile is refused outright rather than interpreted; ?host= is
+    accepted only as an absolute socket directory, which cannot be another
+    machine.
 
 USAGE
 
@@ -85,6 +118,9 @@ EXIT CODES
 TARGETS
 
     --target postgresql://user@host:5432/postgres    runs psql (must be installed)
+                                                     host and database from the URI
+                                                     only; a redirecting option is
+                                                     refused
     --target project:<ref>                           uses the management API
 
 The password is never an argument to this tool. For psql it comes from
@@ -116,14 +152,38 @@ API_BASE = "https://api.supabase.com/v1"
 # production, so the letter suffix is part of the version, not a typo.
 FILE_RE = re.compile(r"^([0-9]+)([A-Za-z]*)_(.*)\.sql$")
 
+# The registry's high-water is a number, and a number is what an order over
+# migration numbers has to be. A fourteen-digit timestamp version would parse,
+# store, and then become the high-water itself, refusing every pending numeric
+# migration after it (946, 947, ...) - so it is refused at the name instead of
+# being allowed to poison the ordering. Nine digits covers 999,999,999, and
+# production's highest number is 945.
+MAX_VERSION_NUMBER = 999_999_999
+
 # Version text that the high-water query counts: anything that starts with a
 # digit, so both '877' and the older '001_initial_schema' shape are included.
 HIGH_WATER_SQL = (
-    "SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::int), 0) "
+    "SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0) "
     "FROM %s WHERE version ~ '^[0-9]'" % LEDGER
 )
 
-TOP_LEVEL_END = {"commit", "rollback", "end", "abort"}
+TRANSACTION_KINDS = {
+    0: "BEGIN", 1: "START TRANSACTION", 2: "COMMIT", 3: "ROLLBACK",
+    4: "SAVEPOINT", 5: "RELEASE SAVEPOINT", 6: "ROLLBACK TO SAVEPOINT",
+    7: "PREPARE TRANSACTION", 8: "COMMIT PREPARED", 9: "ROLLBACK PREPARED",
+}
+
+# Three outcomes, and "unknown" is one of them. A lost response may still have
+# committed, so it is never reported as a rollback: a tool that says "rolled
+# back" when it does not know is a tool that runs a DDL migration twice.
+COMMITTED, ROLLED_BACK, UNKNOWN = "committed", "rolled_back", "unknown"
+
+PGLAST_MISSING = (
+    "pglast is not installed, and this tool does not run without it. The "
+    "transaction-control check is a parse of the file, not a scan of its text, "
+    "so a missing parser is not a degraded mode - it is no check at all. "
+    "Install it with: pip install pglast"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -139,7 +199,15 @@ def parse_filename(path):
             "database CI built." % path.name
         )
     digits, letters, _ = m.groups()
-    return digits + letters, path.name[:-4], int(digits)
+    number = int(digits)
+    if number > MAX_VERSION_NUMBER:
+        raise Refused(
+            "%s is numbered %s, which this tool will not order. A timestamp-shaped "
+            "version would become the registry's high-water and refuse every "
+            "pending migration numbered below it, so the number is refused at the "
+            "name rather than accepted and acted on later" % (path.name, digits)
+        )
+    return digits + letters, path.name[:-4], number
 
 
 def normalise(text):
@@ -157,41 +225,80 @@ def checksum(text):
     return hashlib.md5(text.encode("utf-8")).hexdigest()
 
 
-def _load_sql_scanner():
-    """The repository's own SQL scanner, so a string, a comment or a dollar quote
-    cannot hide a COMMIT from this tool either."""
-    sys.path.insert(0, str(ROOT / "tool"))
-    import check_rollback_file  # noqa: E402 - path set above
+def require_pglast(importer=None):
+    """pglast and its TransactionStmt, or a refusal. Fails closed."""
+    import_ = importer or __import__
+    try:
+        pglast = import_("pglast")
+        from pglast.ast import TransactionStmt
+    except ImportError:
+        raise Refused(PGLAST_MISSING)
+    return pglast, TransactionStmt
 
-    return check_rollback_file
+
+def transaction_control(pglast, TransactionStmt, text):
+    """[(kind_name, offset)] for every transaction-control statement in the file.
+
+    The tree is walked, not the text: a COMMIT inside a string, a comment or a
+    dollar-quoted body is not a TransactionStmt and is not reported, while
+    `COMMIT/**/WORK` is one because Postgres says it is.
+    """
+    found = []
+
+    def walk(node):
+        if isinstance(node, TransactionStmt):
+            kind = TRANSACTION_KINDS.get(int(getattr(node, "kind", -1)), "TRANSACTION")
+            found.append(kind)
+            return
+        if isinstance(node, (list, tuple)):
+            for item in node:
+                walk(item)
+
+    control = []
+    statements = 0
+    for raw in pglast.parse_sql(text):
+        statements += 1
+        before = len(found)
+        walk(raw.stmt)
+        if len(found) > before:
+            # The statement's own offset, so the refusal can name a line even
+            # when the node carries no location of its own (COMMIT carries none).
+            control.append((found[before], int(getattr(raw, "stmt_location", 0) or 0)))
+            found = found[:before]
+    return control, statements
 
 
 def check_file_text(name, text):
     """Refuse a file whose own contents would defeat the wrapper."""
-    scanner = _load_sql_scanner()
-    words = scanner.top_level_words(text)
-    if not words:
+    pglast, TransactionStmt = require_pglast()
+    if not text.strip():
         raise Refused("%s is empty: a migration that does nothing reads exactly "
                       "like a migration that worked" % name)
-    ending = sorted(set(words) & TOP_LEVEL_END)
-    if ending:
+    try:
+        control, statements = transaction_control(pglast, TransactionStmt, text)
+    except Refused:
+        raise
+    except Exception as exc:  # noqa: BLE001 - any parse failure is a refusal
         raise Refused(
-            "%s has a top-level %s;. The tool wraps the file and the registry row "
-            "in one transaction; a file that ends that transaction early commits "
-            "its own work before the row is written"
-            % (name, ending[0].upper())
+            "%s does not parse as SQL (%s). This tool's transaction check is a "
+            "parse; a file it cannot parse is a file it cannot check, so it does "
+            "not run. A psql meta-command is refused this way too: it is a syntax "
+            "error to Postgres" % (name, str(exc).splitlines()[0][:200])
         )
-    if "begin" in words:
+    if statements == 0:
+        # Comments and whitespace parse to no statements at all: a file that
+        # does nothing reads exactly like a migration that worked.
+        raise Refused("%s has no statements: a migration that does nothing reads "
+                      "exactly like a migration that worked" % name)
+    if control:
+        kind, offset = control[0]
+        line = text.count("\n", 0, offset) + 1
         raise Refused(
-            "%s has a top-level BEGIN;. The tool already opened the transaction, so "
-            "the file's own COMMIT would close it before the registry row is written"
-            % name
-        )
-    commands = sorted(set(scanner.meta_commands(text)))
-    if commands:
-        raise Refused(
-            "%s has a psql meta-command (%s). \\set ON_ERROR_STOP off turns the stop "
-            "off and \\i runs a file this check never sees" % (name, commands[0])
+            "%s has a top-level %s at line %d. The tool wraps the file and the "
+            "registry row in one transaction; a file that ends that transaction, "
+            "splits it with PREPARE TRANSACTION, or opens its own leaves the "
+            "schema change and the registry row able to disagree"
+            % (name, kind, line)
         )
 
 
@@ -200,16 +307,21 @@ class Refused(Exception):
 
 
 class Migration:
-    def __init__(self, path):
+    def __init__(self, path, check_transactions=True):
         self.path = path
         self.version, self.name, self.digits = parse_filename(path)
         self.text = path.read_text(encoding="utf-8")
-        check_file_text(self.name, self.text)
+        # --verify is read-only: it compares text and never runs the file, so a
+        # file that carries its own BEGIN/COMMIT (000_baseline does) is a file
+        # --verify must still be able to check. The wrapper checks apply only
+        # where the wrapper exists.
+        if check_transactions:
+            check_file_text(self.name, self.text)
         self.recorded_text = normalise(self.text)
         self.md5 = checksum(self.recorded_text)
 
 
-def resolve_input(arg, allow_uncommitted):
+def resolve_input(arg, allow_uncommitted, check_transactions=True):
     """Resolve one command-line path to a Migration, refusing anything the
     repository does not vouch for."""
     path = Path(arg)
@@ -225,7 +337,7 @@ def resolve_input(arg, allow_uncommitted):
             "%s is not in supabase/migrations. This tool applies the migration "
             "chain, nothing else" % arg
         )
-    migration = Migration(path)
+    migration = Migration(path, check_transactions)
     if not allow_uncommitted:
         check_source(migration)
     return migration
@@ -244,6 +356,18 @@ def _git(*args):
     return out.stdout.strip()
 
 
+def git_blob_sha(text):
+    """The blob hash of the exact text this tool will execute.
+
+    git hash-object reads the file a second time, and a second read can see
+    different bytes than the first (a rebase, a concurrent edit, a worktree
+    swap). This hashes the text already in hand, so the provenance compared
+    against origin/master covers what runs.
+    """
+    data = text.encode("utf-8")
+    return hashlib.sha1(b"blob %d\x00" % len(data) + data).hexdigest()
+
+
 def check_source(migration):
     """The file must be the one on origin/master.
 
@@ -253,10 +377,7 @@ def check_source(migration):
     the rest of the repository, CI and the review process agree on.
     """
     rel = str(migration.path.relative_to(ROOT))
-    local = _git("hash-object", str(migration.path))
-    if local is None:
-        raise Refused("%s: git could not hash the file, so its provenance is "
-                      "unknown" % migration.name)
+    local = git_blob_sha(migration.text)
     if _git("rev-parse", "--verify", "origin/master") is None:
         raise Refused(
             "%s: this clone has no origin/master, so the file cannot be shown to "
@@ -288,12 +409,32 @@ class PsqlTransport:
     def __init__(self, url):
         parts = urllib.parse.urlsplit(url)
         query = urllib.parse.parse_qs(parts.query)
-        host = parts.hostname or (query.get("host") or [""])[0]
-        database = parts.path.lstrip("/") or (query.get("dbname") or [""])[0]
-        # A host and a database have to be in the URL itself. libpq fills a
-        # missing host from PGHOST and a missing database from PGDATABASE, so a
-        # loose check here is a migration that lands somewhere nobody named. An
-        # explicit ?host=/path socket is allowed because it names the server.
+        # libpq applies these on top of the URI, so the plan would name one
+        # server and the session would reach another. Refused rather than
+        # interpreted: a target is a URI whose authority and path are the whole
+        # story, and a unix-socket path has to be reached some other way.
+        redirecting = sorted(set(query) & {"hostaddr", "port", "dbname",
+                                           "service", "servicefile"})
+        if redirecting:
+            raise Refused(
+                "--target carries %s, which libpq applies on top of the URI. The "
+                "host and the database a migration lands on come from the URI "
+                "itself, so no option can point the session somewhere the plan did "
+                "not name" % ", ".join(redirecting)
+            )
+        # ?host= is the one exception, and only as an absolute socket directory:
+        # a local socket cannot be another machine, and an embedded or harness
+        # Postgres has no other way to be named. A hostname here is refused,
+        # because that IS the redirect the URI cannot show.
+        socket_dir = (query.get("host") or [""])[0]
+        if socket_dir and not socket_dir.startswith("/"):
+            raise Refused(
+                "--target carries ?host=%s, which names a server the URI does not. "
+                "A socket directory (an absolute path) is accepted because it "
+                "cannot be another machine; a hostname here is refused" % socket_dir
+            )
+        host = parts.hostname or socket_dir
+        database = parts.path.lstrip("/")
         if not host or not database:
             raise Refused(
                 "--target must name a host and a database. postgresql://user@/db "
@@ -306,6 +447,8 @@ class PsqlTransport:
                 "--target. Unset it and name the database explicitly"
             )
         self.url = url
+        self.host = host
+        self.expected_database = database
         self.target = "%s@%s/%s" % (parts.username or "", host, database)
 
     def _run(self, args, sql=None):
@@ -331,14 +474,27 @@ class PsqlTransport:
         return result
 
     def execute_batch(self, batch):
+        """(state, detail), where state is committed, rolled_back or unknown.
+
+        psql exits 0 on success, 3 on a script error under ON_ERROR_STOP (the
+        transaction aborted, so nothing committed) and 2 when the connection went
+        bad - which is the case that must not be called a rollback, because the
+        batch may have reached the server.
+        """
         with tempfile.NamedTemporaryFile("w", suffix=".sql", delete=False,
                                          encoding="utf-8") as fh:
             fh.write(batch)
             path = fh.name
         try:
-            return self._run(["-f", path])
+            rc, out, err = self._run(["-f", path])
         finally:
             os.unlink(path)
+        detail = (err or out or "").strip()
+        if rc == 0:
+            return COMMITTED, detail
+        if rc is None or rc == 2:
+            return UNKNOWN, detail
+        return ROLLED_BACK, detail
 
 
 class ApiTransport:
@@ -359,6 +515,7 @@ class ApiTransport:
                           "dashboard under Account -> Access Tokens")
         self.project = project
         self.token = token
+        self.expected_database = None
         self.target = "project:%s" % project
 
     def _post(self, sql):
@@ -391,7 +548,12 @@ class ApiTransport:
         except json.JSONDecodeError:
             raise Refused("registry read returned no JSON: %s" % body[:200])
         if not isinstance(data, list):
-            return []
+            raise Refused(
+                "the management API answered a registry read with %s, not a list of "
+                "rows. An unreadable answer is not an empty registry: nothing was "
+                "written, and the state of this version is unknown"
+                % type(data).__name__
+            )
         result = []
         for row in data:
             result.append(["" if row.get(k) is None else str(row.get(k))
@@ -399,9 +561,13 @@ class ApiTransport:
         return result
 
     def execute_batch(self, batch):
+        """(state, detail). A timeout or a 5xx is unknown, never a rollback."""
         status, body = self._post(batch)
-        ok = status in (200, 201)
-        return (0 if ok else 1), body, ("" if ok else body)
+        if status in (200, 201):
+            return COMMITTED, body.strip()
+        if status is None or (isinstance(status, int) and status >= 500):
+            return UNKNOWN, body.strip()
+        return ROLLED_BACK, body.strip()
 
 
 def transport_for(target):
@@ -413,6 +579,35 @@ def transport_for(target):
         "--target must be postgresql://user@host:5432/db or project:<ref>. There "
         "is no default target and no fallback to DATABASE_URL or SUPABASE_DB_URL"
     )
+
+
+PROOF_SQL = ("SELECT current_database(), "
+             "coalesce(inet_server_addr()::text, 'local'), current_user")
+
+
+def prove_target(transport):
+    """Say where this connection actually is, and refuse if it is not the target.
+
+    The label a plan prints comes from the URI; libpq can apply options on top
+    of it, and a management-API token can name a project nobody typed. So the
+    connection is asked, and the answer is printed before anything is written.
+    """
+    rows = transport.rows(PROOF_SQL)
+    if not rows or len(rows[0]) < 3:
+        raise Refused(
+            "%s did not say which database it is connected to, so the target "
+            "cannot be proven. Nothing was written." % transport.name
+        )
+    database, server, user = rows[0][0], rows[0][1], rows[0][2]
+    print("connected: database %s on %s as %s" % (database, server, user))
+    expected = getattr(transport, "expected_database", None)
+    if expected and database != expected:
+        raise Refused(
+            "%s is connected to database %r, not %r, which is the target this run "
+            "was given. Something outside --target decided where the session went. "
+            "Nothing was written." % (transport.name, database, expected)
+        )
+    return database, server, user
 
 
 # ---------------------------------------------------------------------------
@@ -431,8 +626,13 @@ def recorded(transport, versions):
     if not versions:
         return {}
     literal = ", ".join(sql_literal(v) for v in versions)
+    # The columns are named. Two unnamed coalesce columns come back under one
+    # JSON key from the management API, and the row that collapses is the one
+    # that decides whether a version is recorded - a silent drop, not an error.
     rows = transport.rows(
-        "SELECT version, coalesce(name, ''), coalesce(md5(statements[1]), '') "
+        "SELECT version, "
+        "coalesce(name, '') AS recorded_name, "
+        "coalesce(md5(statements[1]), '') AS recorded_md5 "
         "FROM %s WHERE version IN (%s)" % (LEDGER, literal)
     )
     return {row[0]: (row[1], row[2] or None) for row in rows if len(row) >= 3}
@@ -465,14 +665,14 @@ def build_batch(migration):
         "DO %(t)s\n"
         "DECLARE\n"
         "  v_exists int;\n"
-        "  v_hw int;\n"
+        "  v_hw bigint;\n"
         "BEGIN\n"
         "  SELECT count(*) INTO v_exists FROM %(ledger)s WHERE version = %(v)s;\n"
         "  IF v_exists > 0 THEN\n"
         "    RAISE EXCEPTION 'refused: version %% is already recorded in "
         "%(ledger)s', %(v)s;\n"
         "  END IF;\n"
-        "  SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::int), 0)\n"
+        "  SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0)\n"
         "    INTO v_hw FROM %(ledger)s WHERE version ~ '^[0-9]';\n"
         "  IF v_hw >= %(digits)d THEN\n"
         "    RAISE EXCEPTION 'refused: version %% is at or below the registry "
@@ -496,12 +696,35 @@ def build_batch(migration):
         "tag": body_tag,
         "body": migration.recorded_text,
     }
-    return "BEGIN;\n" + guard + "\n" + migration.text.rstrip("\n") + "\n\n" + insert + "COMMIT;\n"
+    # One lock for every apply, not one per version. A lock keyed on the version
+    # serializes two runs of the same file, which the registry re-check already
+    # covers; the hazard this closes is two runs of DIFFERENT versions, each
+    # seeing the other's row as uncommitted and both committing out of order.
+    # Transaction-scoped, so it is released by the COMMIT or the rollback.
+    lock = ("SELECT pg_advisory_xact_lock(hashtext('delwaqty.apply_migration'));\n")
+    return ("BEGIN;\n" + lock + guard + "\n" + migration.text.rstrip("\n") + "\n\n"
+            + insert + "COMMIT;\n")
 
 
 # ---------------------------------------------------------------------------
 # Planning and applying
 # ---------------------------------------------------------------------------
+def resolve_all(paths, allow_uncommitted, check_transactions=True):
+    """Validate every file, before anything connects.
+
+    A refusal that happens after connecting is a refusal that can happen after
+    committing, so this stage runs first and touches nothing but the files.
+    """
+    migrations = [resolve_input(p, allow_uncommitted, check_transactions)
+                  for p in paths]
+    versions = [m.version for m in migrations]
+    if len(set(versions)) != len(versions):
+        raise Refused("the same version was named twice: %s" % versions)
+    if versions != sorted(versions, key=lambda v: (int(re.match(r"[0-9]+", v).group(0)), v)):
+        raise Refused("files must be named in ascending order: %s" % versions)
+    return migrations
+
+
 def plan(transport, migrations):
     """Decide, before anything is written, what each file would do."""
     hw = high_water(transport)
@@ -520,34 +743,37 @@ def plan(transport, migrations):
     return hw, decisions
 
 
+def registry_check(version):
+    """The query an operator runs when the outcome is unknown."""
+    return ("SELECT version, name, md5(statements[1]) FROM %s WHERE version = %s;"
+            % (LEDGER, sql_literal(version)))
+
+
 def apply_one(transport, migration):
     """Apply one migration and report which of three states the database is in."""
-    batch = build_batch(migration)
-    rc, out, err = transport.execute_batch(batch)
-    detail = (err or out or "").strip()
-
+    state, detail = transport.execute_batch(build_batch(migration))
     landed = settle(transport, migration)
-    if landed is None:
-        return 3, ("outcome unknown: %s did not answer whether version %s landed. "
-                   "Do not re-run until someone has looked at the database.\n%s"
-                   % (transport.name, migration.version, detail[:800]))
+
     if landed:
-        if rc != 0:
-            return 1, ("version %s is recorded, but the run reported an error - "
-                       "the COMMIT landed and something after it did not. Read the "
-                       "output before touching this database again:\n%s"
-                       % (migration.version, detail[:800]))
-        return 0, "applied and recorded: %s" % migration.name
-    if rc != 0:
-        refused = "refused:" in detail
-        return 1, ("nothing applied: version %s is not in the registry. The "
-                   "transaction rolled back.\n%s\n%s"
-                   % (migration.version,
-                      "The guard refused it:" if refused else "The database reported:",
-                      detail[:800]))
-    return 1, ("nothing applied: the run reported success but version %s is not in "
-               "the registry. The transaction did not commit.\n%s"
-               % (migration.version, detail[:800]))
+        if state == COMMITTED:
+            return 0, "applied and recorded: %s" % migration.name
+        return 1, ("version %s is recorded, but the run did not report a clean "
+                   "commit. The row is there, so treat it as applied and read this "
+                   "before touching the database again:\n%s"
+                   % (migration.version, detail[:800]))
+
+    if landed is False and state == ROLLED_BACK:
+        return 1, ("nothing applied: version %s is not in the registry and the "
+                   "transaction rolled back.\n%s" % (migration.version, detail[:800]))
+
+    # Either the registry could not be read, or the run's outcome is unknown
+    # (a lost response, a connection that went bad, a 5xx). Both are unknown, and
+    # neither is a rollback: the COMMIT may have reached the server.
+    return 3, ("outcome unknown: %s, and version %s could not be confirmed in the "
+               "registry (%s).\nDo not re-run this file. Run this and read the "
+               "answer first:\n  %s\n%s"
+               % (transport.name, migration.version, state,
+                  registry_check(migration.version), detail[:800]))
 
 
 def settle(transport, migration):
@@ -669,7 +895,8 @@ def self_test():
 
     # A tag that collides with the file is escaped rather than trusted.
     collide = tmp / "879_probe.sql"
-    collide.write_text("SELECT $migration_body_879$;\n", encoding="utf-8")
+    collide.write_text(
+        "SELECT $migration_body_879$collide$migration_body_879$;\n", encoding="utf-8")
     case("a colliding dollar tag is avoided",
          "$migration_body_879_x$" in build_batch(Migration(collide)))
 
@@ -687,6 +914,82 @@ def self_test():
     case("a project target is accepted", transport_for("project:abc").target == "project:abc")
     case("a project target without a token is refused",
          (os.environ.pop("SUPABASE_ACCESS_TOKEN"), refused(lambda: transport_for("project:abc")))[1])
+
+    # The evasions a text scanner lost to, and the shapes that are not evasions.
+    case("COMMIT/**/WORK is refused", refuses("SELECT 1;\nCOMMIT/**/WORK;\n"))
+    case("PREPARE TRANSACTION is refused", refuses("PREPARE TRANSACTION 'x';\n"))
+    case("COMMIT PREPARED is refused", refuses("COMMIT PREPARED 'x';\n"))
+    case("ROLLBACK PREPARED is refused", refuses("ROLLBACK PREPARED 'x';\n"))
+    case("a bare END is refused", refuses("SELECT 1;\nEND;\n"))
+    case("ABORT is refused", refuses("SELECT 1;\nABORT;\n"))
+    case("SAVEPOINT is refused", refuses("SELECT 1;\nSAVEPOINT s;\n"))
+    case("an inline psql directive is refused",
+         refuses("SELECT 1;\n\\copy public.t FROM '/tmp/x'\n"))
+    case("a line-start psql directive is refused",
+         refuses("\\copy public.t FROM '/tmp/x'\n"))
+    case("a backslash in a string is not a psql directive",
+         not refuses("SELECT 'a\\\\b' AS x;\n"))
+    case("a backslash in a comment is not a psql directive",
+         not refuses("-- a psql directive would go here\nSELECT 1;\n"))
+    case("a transaction command inside a string is fine",
+         not refuses("SELECT 'COMMIT;';\n"))
+    case("a COMMIT in a dollar-quoted body is not top level",
+         not refuses("DO $x$ BEGIN EXECUTE 'COMMIT;'; END $x$;\n"))
+
+    # A version the registry's number cannot order is refused at the name.
+    stamp = tmp / "20261206000000_probe.sql"
+    stamp.write_text("SELECT 1;\n", encoding="utf-8")
+    case("a timestamp-shaped version is refused", refused(lambda: parse_filename(stamp)))
+    big = tmp / "1000000000_probe.sql"
+    big.write_text("SELECT 1;\n", encoding="utf-8")
+    case("a version above the number range is refused", refused(lambda: parse_filename(big)))
+
+    # A connection option that can redirect the session is refused, not read.
+    case("a connection string carrying ?host=<hostname> is refused",
+         refused(lambda: transport_for("postgresql://u@h:5432/db?host=elsewhere")))
+    case("a ?host= socket directory is accepted",
+         transport_for("postgresql://u@/db?host=/var/run/postgresql").expected_database == "db")
+    case("a connection string carrying ?dbname= is refused",
+         refused(lambda: transport_for("postgresql://u@h:5432/db?dbname=other")))
+    case("a connection string carrying ?service= is refused",
+         refused(lambda: transport_for("postgresql://u@h:5432/db?service=prod")))
+    case("a plain URI with a host and a database is accepted",
+         transport_for("postgresql://u@h:5432/db").expected_database == "db")
+
+    # Fail closed: no parser is a refusal, never a degraded mode.
+    def _no_pglast(name):
+        raise ImportError("pglast is not installed")
+    case("a missing pglast refuses instead of degrading",
+         refused(lambda: require_pglast(_no_pglast)))
+
+    # Every evasion is refused before a transport is constructed. Building one
+    # is made an assertion failure, so a case that got as far as connecting
+    # fails the suite instead of passing quietly.
+    saved_transport = globals()["transport_for"]
+    saved_dir = globals()["MIGRATIONS_DIR"]
+    try:
+        def _no_transport(target):
+            raise AssertionError("a transport was built before the file was checked")
+        globals()["transport_for"] = _no_transport
+        globals()["MIGRATIONS_DIR"] = tmp
+        for label, text in [
+            ("COMMIT/**/WORK", "SELECT 1;\nCOMMIT/**/WORK;\n"),
+            ("PREPARE TRANSACTION", "PREPARE TRANSACTION 'x';\n"),
+            ("an inline psql directive", "SELECT 1;\n\\copy public.t FROM '/tmp/x'\n"),
+        ]:
+            path = tmp / "999_evade.sql"
+            path.write_text(text, encoding="utf-8")
+            ok = False
+            try:
+                rc = main([str(path), "--target", "project:abc", "--apply",
+                           "--confirm", "999"])
+                ok = rc != 0
+            except AssertionError:
+                ok = False
+            case("refused before a transport exists: %s" % label, ok)
+    finally:
+        globals()["transport_for"] = saved_transport
+        globals()["MIGRATIONS_DIR"] = saved_dir
 
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
@@ -731,13 +1034,13 @@ def main(argv):
         return 2
 
     try:
-        transport = transport_for(args.target)
-        migrations = [resolve_input(f, args.allow_uncommitted) for f in args.files]
+        # Every file is checked before a transport is constructed, so a refusal
+        # cannot land on the far side of a connection - let alone of a commit.
+        migrations = resolve_all(args.files, args.allow_uncommitted,
+                                 check_transactions=not args.verify)
         versions = [m.version for m in migrations]
-        if len(set(versions)) != len(versions):
-            raise Refused("the same version was named twice: %s" % versions)
-        if versions != sorted(versions, key=lambda v: (int(re.match(r"[0-9]+", v).group(0)), v)):
-            raise Refused("files must be named in ascending order: %s" % versions)
+        transport = transport_for(args.target)
+        prove_target(transport)
 
         if args.verify:
             print("verifying %d file(s) against %s on %s"

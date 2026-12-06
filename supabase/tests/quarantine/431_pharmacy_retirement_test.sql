@@ -1,3 +1,7 @@
+-- QUARANTINED 2026-12-06, not deleted. Retired from the suite because merchants_type_check
+-- rejects the pharmacy type and the pharmacy vertical was purged on 24 November 2026.
+-- Restore it to supabase/tests/ when the company is registered and the vertical returns.
+-- supabase/tests/quarantine/ is outside the CI glob on purpose.
 -- 431 pharmacy retirement verification (transaction-wrapped, rolled back).
 -- Runs against the database with 431 applied: every pharmacy row is dark
 -- to clients but not yet deleted; driver capability refuses pharmacy;

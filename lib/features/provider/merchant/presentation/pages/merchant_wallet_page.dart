@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/insurance/presentation/widgets/insurance_entry_tile.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:delwaqty/features/provider/merchant/data/topup_key_store.dart';
 import 'package:flutter/material.dart';
@@ -233,6 +234,10 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
               child: ListView(
                 padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
                 children: [
+                  const InsuranceEntryTile(
+                    captain: false,
+                    route: '/merchant-dashboard/insurance',
+                  ),
                   Card(
                     child: Padding(
                       padding: const EdgeInsetsDirectional.all(AppSpacing.lg),

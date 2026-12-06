@@ -12,7 +12,6 @@
 -- it afterwards silently reverts that improvement. The guard below refuses in
 -- that case: every body must be either the 803 body or its pre-803 body.
 
-BEGIN;
 
 DO $safe$
 DECLARE
@@ -552,7 +551,6 @@ DROP FUNCTION IF EXISTS public._has_explicit_grant(uuid,text,uuid);
 -- 803 follow-up: the region resolver is 803's too, so the rollback drops it.
 DROP FUNCTION IF EXISTS public._account_region_id(uuid);
 
-COMMIT;
 
 -- 803 follow-up: _exec_requires_grant goes back to its pre-803 body, the one
 -- that reads only the grant row. The body below is prod's own definition, so

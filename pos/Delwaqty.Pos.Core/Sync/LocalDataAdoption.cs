@@ -320,7 +320,12 @@ namespace Delwaqty.Pos.Core.Sync
                 var tables = new List<string>();
                 using (var cmd = db.CreateCommand())
                 {
-                    cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';";
+                    // sync_seq is the till's order counter, one bookkeeping row that
+                    // exists from the first open of any outbox. Counting it would make an
+                    // opened-but-unused shop scope look like it holds shop data and block
+                    // the adoption of a scope that is genuinely empty.
+                    cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table'" +
+                                      " AND name NOT LIKE 'sqlite_%' AND name <> 'sync_seq';";
                     using (var r = cmd.ExecuteReader())
                     {
                         while (r.Read()) tables.Add(r.GetString(0));

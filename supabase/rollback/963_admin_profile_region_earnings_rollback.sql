@@ -1,10 +1,10 @@
--- Rollback for 961: put _kpi_effective_regions and get_admin_profile back exactly
+-- Rollback for 963: put _kpi_effective_regions and get_admin_profile back exactly
 -- as they were, then drop the helper this migration added.
 --
 -- Order matters: both restored bodies are self-contained, so the helper is
 -- dropped last. Dropping a function drops its comment with it.
 --
--- Postcheck: each restored body's md5 must equal the pin 961 recorded as current,
+-- Postcheck: each restored body's md5 must equal the pin 963 recorded as current,
 -- so a rollback that half-applies fails here instead of reporting success. The
 -- guards refuse to overwrite a body they do not recognise.
 -- Idempotent except for the DROP, which is written IF EXISTS.
@@ -18,10 +18,10 @@ BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public._kpi_effective_regions(uuid)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '961 rollback: public._kpi_effective_regions is missing';
+    RAISE EXCEPTION '963 rollback: public._kpi_effective_regions is missing';
   END IF;
   IF v_md5 NOT IN ('c28407873a296fbd220900d922b503e9', '372ead8b4829868ba759ff9e489f9026') THEN
-    RAISE EXCEPTION '961 rollback: public._kpi_effective_regions body is % - neither 961''s nor the body it replaced; review by hand', v_md5;
+    RAISE EXCEPTION '963 rollback: public._kpi_effective_regions body is % - neither 963''s nor the body it replaced; review by hand', v_md5;
   END IF;
 END
 $guard$;
@@ -90,7 +90,7 @@ $function$;
 DO $post$
 BEGIN
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public._kpi_effective_regions(uuid)'::regprocedure)) IS DISTINCT FROM '372ead8b4829868ba759ff9e489f9026' THEN
-    RAISE EXCEPTION '961 rollback postcheck: public._kpi_effective_regions is not the restored body';
+    RAISE EXCEPTION '963 rollback postcheck: public._kpi_effective_regions is not the restored body';
   END IF;
 END
 $post$;
@@ -103,10 +103,10 @@ BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public.get_admin_profile(text)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '961 rollback: public.get_admin_profile is missing';
+    RAISE EXCEPTION '963 rollback: public.get_admin_profile is missing';
   END IF;
   IF v_md5 NOT IN ('1b2b4d20fa62e8f8656212330bda257a', '0390c5e5e0029c6f542b51fd3e4bbaba') THEN
-    RAISE EXCEPTION '961 rollback: public.get_admin_profile body is % - neither 961''s nor the body it replaced; review by hand', v_md5;
+    RAISE EXCEPTION '963 rollback: public.get_admin_profile body is % - neither 963''s nor the body it replaced; review by hand', v_md5;
   END IF;
 END
 $guard$;
@@ -164,13 +164,13 @@ $function$;
 DO $post$
 BEGIN
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.get_admin_profile(text)'::regprocedure)) IS DISTINCT FROM '0390c5e5e0029c6f542b51fd3e4bbaba' THEN
-    RAISE EXCEPTION '961 rollback postcheck: public.get_admin_profile is not the restored body';
+    RAISE EXCEPTION '963 rollback postcheck: public.get_admin_profile is not the restored body';
   END IF;
 END
 $post$;
 
 
--- 961 also commented get_admin_profile, and neither function carried a comment
+-- 963 also commented get_admin_profile, and neither function carried a comment
 -- before it. Take that comment off: the restored body is not the body the comment
 -- describes. The helper's comment goes with the function.
 COMMENT ON FUNCTION public.get_admin_profile(text) IS NULL;
@@ -180,10 +180,10 @@ DROP FUNCTION IF EXISTS public._user_effective_regions(uuid, uuid);
 DO $post$
 BEGIN
   IF to_regprocedure('public._user_effective_regions(uuid,uuid)') IS NOT NULL THEN
-    RAISE EXCEPTION '961 rollback postcheck: public._user_effective_regions is still present';
+    RAISE EXCEPTION '963 rollback postcheck: public._user_effective_regions is still present';
   END IF;
   IF obj_description('public.get_admin_profile(text)'::regprocedure, 'pg_proc') IS NOT NULL THEN
-    RAISE EXCEPTION '961 rollback postcheck: get_admin_profile still carries a comment';
+    RAISE EXCEPTION '963 rollback postcheck: get_admin_profile still carries a comment';
   END IF;
 END
 $post$;

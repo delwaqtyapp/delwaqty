@@ -1,4 +1,4 @@
--- 961: get_admin_profile's earnings figure means what the app says it means, and
+-- 963: get_admin_profile's earnings figure means what the app says it means, and
 -- the region walk it needs exists once instead of twice.
 --
 -- THE DEFECT. get_admin_profile returns total_earnings as
@@ -39,10 +39,10 @@
 -- accepting its own body so a re-run is a no-op and refusing a body that moved.
 -- _user_effective_regions does not exist before this migration, so it has no pin;
 -- its own comment says what it is.
--- Rollback: supabase/rollback/961_admin_profile_region_earnings_rollback.sql
+-- Rollback: supabase/rollback/963_admin_profile_region_earnings_rollback.sql
 -- restores both replaced bodies byte for byte, postchecks their pins, and drops
 -- the helper afterwards, in that order.
--- Test: supabase/tests/961_admin_profile_region_earnings_test.sql.
+-- Test: supabase/tests/963_admin_profile_region_earnings_test.sql.
 
 
 CREATE OR REPLACE FUNCTION public._user_effective_regions(p_user_id uuid, p_region_id uuid DEFAULT NULL::uuid)
@@ -117,10 +117,10 @@ BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public._kpi_effective_regions(uuid)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '961: public._kpi_effective_regions is missing';
+    RAISE EXCEPTION '963: public._kpi_effective_regions is missing';
   END IF;
   IF v_md5 NOT IN ('372ead8b4829868ba759ff9e489f9026', 'c28407873a296fbd220900d922b503e9') THEN
-    RAISE EXCEPTION '961: public._kpi_effective_regions body is % - neither the pinned body nor this migration''s. Re-pin against the current body before replacing it.', v_md5;
+    RAISE EXCEPTION '963: public._kpi_effective_regions body is % - neither the pinned body nor this migration''s. Re-pin against the current body before replacing it.', v_md5;
   END IF;
 END
 $guard$;
@@ -145,10 +145,10 @@ BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public.get_admin_profile(text)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '961: public.get_admin_profile is missing';
+    RAISE EXCEPTION '963: public.get_admin_profile is missing';
   END IF;
   IF v_md5 NOT IN ('0390c5e5e0029c6f542b51fd3e4bbaba', '1b2b4d20fa62e8f8656212330bda257a') THEN
-    RAISE EXCEPTION '961: public.get_admin_profile body is % - neither the pinned body nor this migration''s. Re-pin against the current body before replacing it.', v_md5;
+    RAISE EXCEPTION '963: public.get_admin_profile body is % - neither the pinned body nor this migration''s. Re-pin against the current body before replacing it.', v_md5;
   END IF;
 END
 $guard$;

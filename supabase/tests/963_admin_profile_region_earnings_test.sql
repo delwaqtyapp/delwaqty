@@ -1,11 +1,11 @@
--- 961: get_admin_profile reports platform commission on the profile admin's own
--- effective regions, over the statuses that exist. Run after 961. Rolled back.
+-- 963: get_admin_profile reports platform commission on the profile admin's own
+-- effective regions, over the statuses that exist. Run after 963. Rolled back.
 --
 -- Fixture: a country with two governorates. One active admin is assigned to the
 -- first governorate, one active admin has no assignment, and one member sits in
 -- each governorate. Four commission rows: 10 settled and 20 computed for the
 -- member in the assigned governorate, 40 reversed for the same member, and 100
--- settled for the member in the other governorate. Before 961 every card reads 0
+-- settled for the member in the other governorate. Before 963 every card reads 0
 -- (the baseline body filters status = 'fulfilled', which nothing writes). After
 -- it, the governorate admin's card reads 30, the owner's own card reads 130, and
 -- the unassigned admin reads 0.
@@ -26,9 +26,9 @@ DECLARE
   v_p jsonb;
 BEGIN
   INSERT INTO public.regions(id,code,parent_region_id,type,name_ar,name_en)
-  VALUES (v_country,'961-COUNTRY',NULL,'country','961 country','961 Country'),
-         (v_gov,'961-GOV',v_country,'governorate','961 gov','961 Gov'),
-         (v_gov2,'961-GOV2',v_country,'governorate','961 gov 2','961 Gov 2');
+  VALUES (v_country,'963-COUNTRY',NULL,'country','963 country','963 Country'),
+         (v_gov,'963-GOV',v_country,'governorate','963 gov','963 Gov'),
+         (v_gov2,'963-GOV2',v_country,'governorate','963 gov 2','963 Gov 2');
 
   INSERT INTO auth.users(id,email) VALUES
     (v_owner,v_owner::text||'@example.invalid'),
@@ -66,50 +66,50 @@ BEGIN
   v_scope := public._user_effective_regions(v_admin, NULL);
   v_kpi := public._kpi_effective_regions(NULL);
   IF v_scope IS DISTINCT FROM v_kpi THEN
-    RAISE EXCEPTION '961: _kpi_effective_regions (%) and _user_effective_regions (%) disagree for the same admin', v_kpi, v_scope;
+    RAISE EXCEPTION '963: _kpi_effective_regions (%) and _user_effective_regions (%) disagree for the same admin', v_kpi, v_scope;
   END IF;
   IF v_scope IS DISTINCT FROM ARRAY[v_gov] THEN
-    RAISE EXCEPTION '961: the governorate admin scope is %, expected just the assigned governorate', v_scope;
+    RAISE EXCEPTION '963: the governorate admin scope is %, expected just the assigned governorate', v_scope;
   END IF;
 
   -- The admin's own card: settled plus computed in their region, all time.
   v_p := public.get_admin_profile(v_admin::text||'@example.invalid');
   IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM 30 THEN
-    RAISE EXCEPTION '961: the admin sees total_earnings %, expected 30 (10 settled + 20 computed; reversed and the other governorate excluded)', v_p->>'total_earnings';
+    RAISE EXCEPTION '963: the admin sees total_earnings %, expected 30 (10 settled + 20 computed; reversed and the other governorate excluded)', v_p->>'total_earnings';
   END IF;
 
   -- The owner sees the same card scoped to that admin, not platform-wide.
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   v_p := public.get_admin_profile(v_admin::text||'@example.invalid');
   IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM 30 THEN
-    RAISE EXCEPTION '961: the owner viewing the governorate admin sees %, expected 30', v_p->>'total_earnings';
+    RAISE EXCEPTION '963: the owner viewing the governorate admin sees %, expected 30', v_p->>'total_earnings';
   END IF;
 
   -- The owner's own card is platform-wide, and still excludes reversed.
   v_p := public.get_admin_profile(v_owner::text||'@example.invalid');
   IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM 130 THEN
-    RAISE EXCEPTION '961: the owner card is %, expected 130 (every region, reversed excluded)', v_p->>'total_earnings';
+    RAISE EXCEPTION '963: the owner card is %, expected 130 (every region, reversed excluded)', v_p->>'total_earnings';
   END IF;
 
   -- An active admin with no assignment reads 0, never the platform-wide number.
   v_p := public.get_admin_profile(v_bare::text||'@example.invalid');
   IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM 0 THEN
-    RAISE EXCEPTION '961: the unassigned admin card is %, expected 0', v_p->>'total_earnings';
+    RAISE EXCEPTION '963: the unassigned admin card is %, expected 0', v_p->>'total_earnings';
   END IF;
 
   -- A non-admin, non-self caller is still refused.
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
   BEGIN
     v_p := public.get_admin_profile(v_bare::text||'@example.invalid');
-    RAISE EXCEPTION '961: an admin read another admin''s profile without being owner';
+    RAISE EXCEPTION '963: an admin read another admin''s profile without being owner';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM NOT LIKE '%Not authorized%' THEN
-      RAISE EXCEPTION '961: reading another admin''s profile raised % instead of Not authorized', SQLERRM;
+      RAISE EXCEPTION '963: reading another admin''s profile raised % instead of Not authorized', SQLERRM;
     END IF;
   END;
 
-  RAISE NOTICE '961_admin_profile_region_earnings_test: all assertions passed';
+  RAISE NOTICE '963_admin_profile_region_earnings_test: all assertions passed';
 END $$;
 
-SELECT 'PASS: 961_admin_profile_region_earnings_test.sql' AS result;
+SELECT 'PASS: 963_admin_profile_region_earnings_test.sql' AS result;
 ROLLBACK;

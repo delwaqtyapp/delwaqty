@@ -64,6 +64,15 @@ EXCEPTIONS = [
 ]
 EXCEPTION_CEILING = 2
 
+# A floor, not a count. The guard's job is to prove the tree it read is the tree
+# the CLI will read, and a run that reads nothing has proved nothing: zero
+# conforming, zero excused, exit 0 is a green light for an empty check, which is
+# the silent skip this file exists to close, one level up. 405 .sql files exist
+# at the head this landed on; 300 is deliberately far enough below that ordinary
+# work never touches it, and a real shrink below it is a decision someone makes
+# here, with the number in front of them.
+MIN_EXPECTED_SQL_FILES = 300
+
 
 def scan(directory):
     """Return (conforming, nonconforming, ignored) for *.sql under directory."""
@@ -81,7 +90,20 @@ def scan(directory):
     return conforming, nonconforming, ignored
 
 
-def check(directory, exceptions=None, ceiling=None):
+def floor_problem(total, floor):
+    """Return a problem when the tree is too small to be the tree, else None."""
+    if floor is None or total >= floor:
+        return None
+    return (
+        "floor",
+        f"read {total} .sql file(s) under supabase/migrations and the floor is {floor}. A run that "
+        f"reads nothing, or next to nothing, proves nothing: a guard that counts zero files and "
+        f"exits 0 is a green light for a check that did not happen. If the tree really did shrink "
+        f"this far, lower MIN_EXPECTED_SQL_FILES here, deliberately, in the same change.",
+    )
+
+
+def check(directory, exceptions=None, ceiling=None, floor=None):
     """Return (problems, lines). problems is a list of (kind, text) pairs."""
     exceptions = EXCEPTIONS if exceptions is None else exceptions
     ceiling = EXCEPTION_CEILING if ceiling is None else ceiling
@@ -137,6 +159,11 @@ def check(directory, exceptions=None, ceiling=None):
             )
         )
 
+    total = len(conforming) + len(nonconforming)
+    floor_hit = floor_problem(total, floor)
+    if floor_hit is not None:
+        problems.append(floor_hit)
+
     unexcused = sum(1 for name in nonconforming if name not in excused_by_name)
     lines.append(
         f"{len(conforming)} conform, {len(exceptions)} excused of a ceiling of {ceiling}, "
@@ -159,6 +186,7 @@ def report(problems, lines):
         ("nonconforming", "FAIL: {n} .sql file(s) the CLI will skip and CI would call green:"),
         ("stale-exception", "FAIL: {n} exception(s) that name a file no longer in the tree:"),
         ("ceiling-mismatch", "FAIL: the exception ceiling does not match the list:"),
+        ("floor", "FAIL: the tree read is too small to be the tree:"),
         ("unreadable", "FAIL: nothing was read:"),
     ]
     for kind, heading in groups:
@@ -186,13 +214,17 @@ def self_test():
         ("non-ASCII digits", ["\u0667\u0664\u0669_fix.sql"], [], 0, 1, ["nonconforming"]),
         ("non-ASCII digits, full-width", ["\uff17\uff14\uff19_fix.sql"], [], 0, 1, ["nonconforming"]),
         ("a leading dot is not a migration", [".749_fix.sql.swp"], [], 0, 0, []),
+        # the floor is what stops a wrong tree reading as a clean one
+        ("empty tree under a floor", [], [], 0, 1, ["floor"]),
+        ("one file under a floor", ["749_settlement_fix.sql"], [], 0, 1, ["floor"]),
     ]
     failures = 0
     for name, files, exceptions, ceiling, want_problems, want_kinds in cases:
         with tempfile.TemporaryDirectory() as tmp:
             for f in files:
                 Path(tmp, f).write_text("-- fixture\n")
-            problems, _ = check(tmp, exceptions, ceiling)
+            want_floor = 300 if want_kinds == ["floor"] else None
+            problems, _ = check(tmp, exceptions, ceiling, want_floor)
             kinds = [kind for kind, _ in problems]
             if len(problems) != want_problems or sorted(kinds) != sorted(want_kinds):
                 failures += 1
@@ -209,6 +241,8 @@ def self_test():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dir", default="supabase/migrations")
+    ap.add_argument("--floor", type=int, default=MIN_EXPECTED_SQL_FILES,
+                    help="minimum .sql files a real run must read (default %(default)s)")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
@@ -216,7 +250,11 @@ def main():
     if not Path(args.dir).is_dir():
         print(f"FAIL: {args.dir} is not a directory, so nothing was read", file=sys.stderr)
         return 3
-    problems, lines = check(args.dir)
+    try:
+        problems, lines = check(args.dir, floor=args.floor)
+    except Exception as err:  # noqa: BLE001 - a guard that cannot run must not pass
+        print(f"FAIL: the guard could not evaluate {args.dir}: {type(err).__name__}: {err}", file=sys.stderr)
+        return 3
     return report(problems, lines)
 
 

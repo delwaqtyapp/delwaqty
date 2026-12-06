@@ -16,13 +16,29 @@
 -- last defined by 856 among 340, 361, 419, 631, 837, 856. So "take the current master body" and
 -- "take 856's body" are the same text here, and this file is 856's text.
 --
--- What is NOT 856's text: the statements around the bodies. Bodies are byte for byte - 985's
--- rollback restores cashier_return_sale to md5 1730a88e5df0f21454a623acc9864d73, so a reworded
--- copy here would make that rollback write a body that never existed on production. Only the
--- statements are idempotent: CREATE TABLE/INDEX IF NOT EXISTS, CREATE OR REPLACE FUNCTION,
+-- What is NOT 856's text: the statements around the bodies. Bodies are byte for byte, so a
+-- reworded copy would make 985's rollback write a body that never existed on production. Only
+-- the statements are idempotent: CREATE TABLE/INDEX IF NOT EXISTS, CREATE OR REPLACE FUNCTION,
 -- drop-then-create for policies and triggers, and constraint blocks that no-op when the
 -- constraint is already the right one. On a database where 856 did run, every statement here is
 -- a no-op or a replace with identical text.
+--
+-- One body is not 856's text, and this is the exception: cashier_return_sale carries a
+-- correction 856 never had. Its stock restore was computed with round(..., 0) on both terms
+-- while pos_stock_moves.qty is numeric(10,3), so a weighed line's goods came back as a whole
+-- number while the movement claimed the same whole number - a return that changes what was
+-- returned. Both terms now round to 3, and the body's prosrc md5 is
+-- e77f0ce76939086abb28133bf7c2b3d0 (length 10936) rather than 856's 1730a88e. 985's rollback
+-- pins the body it restores, so that pin was re-cut to this hash in the same change: the pair
+-- moves together or 985's rollback fails its own post-check on every database, because 984 is
+-- numbered before 985 and therefore always runs first.
+--
+-- This is HALF a fix, and it says so rather than looking finished. Rounding to 3 fixes the
+-- movement, not the shelf: cashier_return_sale writes the restore into pos_stock_moves.qty as
+-- numeric(10,3) and into products.stock_quantity through a ::int cast, and products.stock_quantity
+-- is integer, so a 1.500 restore lands as 1.500 in the ledger and 2 on the shelf. The ledger and
+-- the goods still disagree for weighed lines until products.stock_quantity is numeric(12,3),
+-- which is 1009_products_stock_quantity_numeric.sql. Do not read this file as having closed it.
 --
 -- Order: after 877 (the highest migration production has applied over the gap) and before 985.
 -- No top-level BEGIN/COMMIT.
@@ -354,7 +370,7 @@ BEGIN
     v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
+    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 3) - round(v_applied * v_cprev / v_q, 3);
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));

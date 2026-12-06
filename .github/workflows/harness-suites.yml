@@ -171,7 +171,13 @@ jobs:
           # The loop takes SCRIPT names, not numbers: 877's harness is named
           # for what it proves, and a number-only loop looked for
           # 877_harness.sh, found nothing, and failed the job with 127 (#738).
-          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness; do
+          # 945 proves an IDEMPOTENCY RACE, not a lock order: two real sessions,
+          # the same idempotency key, the 693 body (master today) letting the
+          # loser die on 23505 and the 945 body replaying the winner's sale with
+          # the loser's stock decrement rolled back. Like 877 it extracts the
+          # function bodies from the migration files and builds its own stubs, so
+          # the 430 hold-back does not matter.
+          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 945_idempotent_sale_harness; do
             echo "== harness $suite"
             bash "supabase/harness/${suite}.sh" "$ADMIN_URL"
           done

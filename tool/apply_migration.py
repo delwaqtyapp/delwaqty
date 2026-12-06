@@ -134,6 +134,9 @@ USAGE
     tool/apply_migration.py --target postgresql://... --apply --confirm 878 \
         supabase/migrations/878_x.sql
 
+    # Declared dependencies are checked against the target before anything writes.
+    # The declarations live in supabase/migrations/DEPENDENCIES.txt.
+
     # Same, through the management API instead of psql (no psql needed).
     SUPABASE_ACCESS_TOKEN=... tool/apply_migration.py \
         --target project:bttnlkmwhorjamzemwda --apply --confirm 878 \
@@ -238,6 +241,12 @@ READ_ONLY_HEADS = ("select", "with", "values", "show", "explain", "table")
 # which is why a file with no probeable object is reported as unchecked rather
 # than as fine.
 PROBE_MAX_PER_FILE = 200
+
+# Declared dependencies, one line per migration. The file is repo truth; the
+# registry is target truth; the gate compares the two. A dependency list in a
+# database table would have to be created by a migration, and it would be per
+# target, which is the wrong half of the comparison.
+DEPENDENCIES_FILE = MIGRATIONS_DIR / "DEPENDENCIES.txt"
 
 # What verify can say about one file. The failing set is only the two states
 # where the registry and the database disagree; the rest are coverage
@@ -1038,6 +1047,147 @@ def probe_objects(transport, wanted):
     return present
 
 
+def migration_files():
+    """{version: path} for every migration file in the directory."""
+    found = {}
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        match = FILE_RE.match(path.name)
+        if match:
+            found[match.group(1) + match.group(2)] = path
+    return found
+
+
+def load_dependencies(path=None):
+    """{version: [dependency versions]} from DEPENDENCIES.txt, validated.
+
+    A manifest that is missing, names a version with no file, or points a
+    migration at a version that is not below it is a refusal. A gate whose
+    manifest was not checked is a gate that reports clean over nothing, which is
+    the failure this repository keeps finding in other shapes.
+    """
+    path = Path(path or DEPENDENCIES_FILE)
+    if not path.exists():
+        raise Refused(
+            "%s is missing. The dependency gate reads its declarations from there; "
+            "without it, an undeclared dependency and a satisfied one look exactly "
+            "the same. Restore the file" % path.name)
+    files = migration_files()
+    declared = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        text = line.split("#", 1)[0].strip()
+        if not text:
+            continue
+        parts = text.replace(",", " ").split()
+        if len(parts) < 3 or parts[1] != "requires":
+            raise Refused(
+                "%s:%d reads %r. One line per migration: `851 requires 849`, or "
+                "`851 requires 849 881` for more than one"
+                % (path.name, number, line.strip()))
+        version, requires = parts[0], parts[2:]
+        if version not in files:
+            raise Refused(
+                "%s:%d declares dependencies for %s, which is not a migration "
+                "file in this directory" % (path.name, number, version))
+        if version in declared:
+            raise Refused(
+                "%s:%d declares %s a second time; put all of its dependencies on "
+                "one line" % (path.name, number, version))
+        for dependency in requires:
+            if dependency == version:
+                raise Refused("%s:%d makes %s depend on itself"
+                              % (path.name, number, version))
+            if dependency not in files:
+                raise Refused(
+                    "%s:%d names %s, which is not a migration file in this "
+                    "directory. A dependency that is not here cannot be applied "
+                    "first, and a name that is not here is a typo"
+                    % (path.name, number, dependency))
+            if (int(re.match(r"[0-9]+", dependency).group(0))
+                    >= int(re.match(r"[0-9]+", version).group(0))):
+                raise Refused(
+                    "%s:%d puts %s before %s. A dependency has to be a lower "
+                    "number, or the chain cannot be applied in order at all"
+                    % (path.name, number, version, dependency))
+        declared[version] = requires
+    return declared
+
+
+def dependency_state(dependency, recorded_versions, earlier, objects, present):
+    """How one declared dependency stands on this target.
+
+    recorded and in this run are satisfied. 'unrecorded' is the state that
+    matters: no registry row, but the objects the dependency creates are already
+    there, so the target was built outside the registry and "not recorded" does
+    not mean "not applied".
+    """
+    if dependency in recorded_versions:
+        return "recorded"
+    if dependency in earlier:
+        return "in this run"
+    if objects and any(present.get(key) for key in objects):
+        return "unrecorded"
+    return "missing"
+
+
+def check_dependencies(transport, migrations, declared, probe=True):
+    """Refuse a migration whose declared dependencies this target does not satisfy.
+
+    Read-only: one registry read for the declared versions, and one object probe
+    only for the dependencies that are not recorded. Nothing here can write.
+    """
+    wanted_versions = sorted({dependency for version in declared
+                              for dependency in declared[version]})
+    if not wanted_versions:
+        return 0
+    recorded_versions = recorded(transport, wanted_versions, read_only=True)
+
+    objects = {}
+    if probe:
+        files = migration_files()
+        for dependency in wanted_versions:
+            if dependency in recorded_versions or dependency not in files:
+                continue
+            found, _ = created_objects(files[dependency].read_text(encoding="utf-8"))
+            objects[dependency] = [(dependency, kind, schema, name, on_name)
+                                   for kind, schema, name, on_name in found]
+    wanted = [key for keys in objects.values() for key in keys]
+    present = probe_objects(transport, wanted) if wanted else {}
+
+    earlier = set()
+    problems = []
+    pairs = 0
+    satisfied = 0
+    for migration in migrations:
+        for dependency in declared.get(migration.version, []):
+            pairs += 1
+            state = dependency_state(dependency, recorded_versions, earlier,
+                                     objects.get(dependency), present)
+            if state in ("recorded", "in this run"):
+                satisfied += 1
+            else:
+                problems.append((migration, dependency, state))
+        earlier.add(migration.version)
+
+    print("dependency gate: %d declaration(s) cover %d dependenc%s; %d satisfied "
+          "on this target%s"
+          % (len(declared), pairs, "y" if pairs == 1 else "ies", satisfied,
+             "" if probe else
+             " (object probe off: an unrecorded dependency reads as missing)"))
+    for migration, dependency, state in problems:
+        if state == "unrecorded":
+            print("  %s requires %s. %s has no registry row on this target, but "
+                  "the objects it creates are already there, so this target was "
+                  "built outside the registry and its registry cannot say what "
+                  "has run on it. Reconcile %s here before applying %s."
+                  % (migration.name, dependency, dependency, dependency,
+                     migration.name))
+        else:
+            print("  %s requires %s. %s has no registry row on this target and "
+                  "the objects it creates are not there either. Apply %s first."
+                  % (migration.name, dependency, dependency, dependency))
+    return len(problems)
+
+
 def verdict_for(version, text_md5, existing, objects, present):
     """(verdict, failure) for one file, from the registry row and the probe.
 
@@ -1439,6 +1589,61 @@ def self_test():
     case("--strict without --verify is refused",
          main(["x.sql", "--target", "project:abc", "--strict"]) == 2)
 
+    # Declared dependencies: parsing, validation, and the three-state resolution.
+    saved_dir = globals()["MIGRATIONS_DIR"]
+    try:
+        d = Path(tempfile.mkdtemp())
+        (d / "849_a.sql").write_text("SELECT 1;\n", encoding="utf-8")
+        (d / "851_b.sql").write_text("SELECT 1;\n", encoding="utf-8")
+        globals()["MIGRATIONS_DIR"] = d
+        man = d / "DEPENDENCIES.txt"
+        man.write_text("# a comment\n\n851 requires 849\n", encoding="utf-8")
+        case("the manifest reads one dependency",
+             load_dependencies(man) == {"851": ["849"]})
+        man.write_text("851 requires 849, 849\n", encoding="utf-8")
+        case("the manifest reads a comma-separated list",
+             load_dependencies(man) == {"851": ["849", "849"]})
+        man.write_text("# nothing but a comment\n", encoding="utf-8")
+        case("an empty manifest parses to nothing, which main refuses",
+             load_dependencies(man) == {})
+        man.write_text("851 depends on 849\n", encoding="utf-8")
+        case("the manifest refuses an unknown keyword",
+             refused(lambda: load_dependencies(man)))
+        man.write_text("851 requires 999\n", encoding="utf-8")
+        case("the manifest refuses a dependency with no file",
+             refused(lambda: load_dependencies(man)))
+        man.write_text("999 requires 849\n", encoding="utf-8")
+        case("the manifest refuses a declaration for a file that is not here",
+             refused(lambda: load_dependencies(man)))
+        man.write_text("851 requires 851\n", encoding="utf-8")
+        case("the manifest refuses a self dependency",
+             refused(lambda: load_dependencies(man)))
+        man.write_text("849 requires 851\n", encoding="utf-8")
+        case("the manifest refuses a forward dependency",
+             refused(lambda: load_dependencies(man)))
+        man.write_text("851 requires 849\n851 requires 849\n", encoding="utf-8")
+        case("the manifest refuses a version declared twice",
+             refused(lambda: load_dependencies(man)))
+        case("a missing manifest is a refusal",
+             refused(lambda: load_dependencies(d / "absent.txt")))
+    finally:
+        globals()["MIGRATIONS_DIR"] = saved_dir
+
+    dep_object = ("849", "function", "public", "f", None)
+    case("a recorded dependency is satisfied",
+         dependency_state("849", {"849": ("x", None)}, set(), [dep_object], {})
+         == "recorded")
+    case("a dependency earlier in the same run is satisfied",
+         dependency_state("849", {}, {"849"}, [dep_object], {}) == "in this run")
+    case("an unrecorded dependency whose objects are there is not satisfied",
+         dependency_state("849", {}, set(), [dep_object], {dep_object: True})
+         == "unrecorded")
+    case("an unrecorded dependency whose objects are absent is missing",
+         dependency_state("849", {}, set(), [dep_object], {dep_object: False})
+         == "missing")
+    case("an unrecorded dependency with nothing to probe is missing",
+         dependency_state("849", {}, set(), [], {}) == "missing")
+
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
         print("self-test %s: %s" % ("ok" if ok else "FAIL", label))
@@ -1514,6 +1719,24 @@ def main(argv):
         refused = [m for m, reason in decisions if reason]
         for migration, reason in decisions:
             describe(migration, hw, reason)
+
+        # Declared dependencies, checked against this target before anything
+        # writes. A file that patches an object another file creates is a refusal
+        # here rather than a runtime error on somebody's money path.
+        declared = load_dependencies()
+        if not declared:
+            raise Refused(
+                "%s declares no dependencies at all, so this gate would check "
+                "nothing and report clean. That is a check that cannot fail, so "
+                "the run stops instead. Put the declarations back, or say in the "
+                "same change why the file is empty" % DEPENDENCIES_FILE.name)
+        unmet = check_dependencies(transport, migrations, declared,
+                                   probe=not args.no_probe)
+        if unmet:
+            print("\nrefused: %d declared dependenc%s not satisfied on this "
+                  "target. Nothing was written."
+                  % (unmet, "y is" if unmet == 1 else "ies are"), file=sys.stderr)
+            return 1
 
         if args.print_sql:
             for migration in migrations:

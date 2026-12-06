@@ -1,0 +1,33 @@
+name: PR base branch (caller)
+
+# The trigger for the base-branch guard, and nothing else. The guard itself is
+# .github/workflows/pr-base-guard.yml, called here pinned to @master so that the
+# code judging this pull request always comes from master and never from the
+# pull request.
+#
+# This file sits in the pull request, so a pull request can edit or delete it.
+# That is deliberate and it fails closed: with no caller there is no run, and a
+# required status check that never runs blocks the merge instead of passing it.
+#
+# No paths filter, on purpose: the guard has to run on every pull request, not on
+# the ones someone remembered to list. `edited` is here because retargeting a
+# pull request changes its base, and `ready_for_review` because a draft that is
+# opened against a dead branch becomes mergeable the moment it is marked ready.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  base:
+    uses: delwaqtyapp/delwaqty/.github/workflows/pr-base-guard.yml@master
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      # format() because a reusable workflow input typed as a string will not
+      # accept a number, and the event hands us a number.
+      pr_number: ${{ format('{0}', github.event.pull_request.number) }}

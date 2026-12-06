@@ -23,6 +23,9 @@ BEGIN
     ON CONFLICT(id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (adm,u4,true);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (adm,v_root,'descendants');
+  -- 557/651: approving a payout moves merchant money and needs an explicit
+  -- grant; the default admin set deliberately excludes it (651:33-44).
+  INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (adm,'FINANCIAL_SETTLEMENT_APPROVE');
   INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES
     (m1,u1,'417-a','grocery'),(m2a,u2,'417-b1','grocery'),(m2b,u2,'417-b2','grocery'),(m3,u3,'417-c','grocery');
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,description) VALUES

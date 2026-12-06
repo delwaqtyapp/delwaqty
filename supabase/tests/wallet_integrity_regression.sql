@@ -40,7 +40,10 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege OR check_violation THEN
     v_denied := true;
   WHEN OTHERS THEN
-    IF SQLERRM ILIKE '%row-level security%' OR SQLERRM ILIKE '%row security%' THEN
+    -- 410 answers this insert with its own guard (a plain P0001), which is a
+    -- denial like any other: the row must not start at a non-zero balance.
+    IF SQLERRM ILIKE '%row-level security%' OR SQLERRM ILIKE '%row security%'
+       OR SQLERRM LIKE 'WALLET_LEDGER_GUARD:%' THEN
       v_denied := true;
     ELSE
       RAISE;
@@ -74,7 +77,11 @@ BEGIN
   -- Legitimate flows still work: server-side credit via owner adjustment path
   -- is exercised through wallet_pay after a service-style balance seed.
   PERFORM set_config('role', 'none', true);
+  -- 410 refuses a balance change outside the ledger functions, so the seed
+  -- states its intent the way those functions do.
+  PERFORM set_config('delwaqty.ledger_write', 'on', true);
   UPDATE public.wallets SET balance = 100 WHERE id = v_wallet;
+  PERFORM set_config('delwaqty.ledger_write', 'off', true);
   PERFORM set_config('role', 'authenticated', true);
 
   a := public.wallet_pay(40, 'synthetic fare', 'test', NULL);

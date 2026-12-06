@@ -20,17 +20,18 @@ DECLARE
   c uuid := gen_random_uuid(); mo uuid := gen_random_uuid(); du uuid := gen_random_uuid();
   adm uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); dr uuid := gen_random_uuid();
+  du2 uuid := gen_random_uuid(); dr2 uuid := gen_random_uuid();
   o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid(); o3 uuid := gen_random_uuid();
   v_reg uuid;
   r jsonb; n integer; bal numeric; st text;
 BEGIN
   SELECT id INTO v_reg FROM public.regions ORDER BY id LIMIT 1;
 
-  INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du,adm]) x;
+  INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du,adm,du2]) x;
   INSERT INTO public.users(id,email,role,full_name,phone,region_id)
     SELECT x, x::text||'@example.invalid','customer','914 Fixture '||left(x::text,4),
            '+2010013'||lpad((row_number() over ())::text,5,'0'), v_reg
-      FROM unnest(ARRAY[c,mo,du]) x ON CONFLICT(id) DO NOTHING;
+      FROM unnest(ARRAY[c,mo,du,du2]) x ON CONFLICT(id) DO NOTHING;
   INSERT INTO public.users(id,email,role,full_name,phone,region_id)
     VALUES (adm, adm::text||'@example.invalid','owner','914 Owner','+201001399999', v_reg)
     ON CONFLICT(id) DO NOTHING;
@@ -39,11 +40,13 @@ BEGIN
   UPDATE public.users SET role = 'owner',    region_id = v_reg WHERE id = adm;
   UPDATE public.users SET role = 'merchant', region_id = v_reg WHERE id = mo;
   UPDATE public.users SET role = 'driver',   region_id = v_reg WHERE id = du;
+  UPDATE public.users SET role = 'driver',   region_id = v_reg WHERE id = du2;
   UPDATE public.users SET role = 'customer', region_id = v_reg WHERE id = c;
   INSERT INTO public.merchants(id, owner_user_id, name, type, delivery_fee, min_order, status, is_open)
     VALUES (m1, mo, '914 Fixture', 'restaurant', 15, 20, 'active', true);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
-    VALUES (dr, du, '914 Captain', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);
+    VALUES (dr, du, '914 Captain', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20),
+           (dr2, du2, '914 Other Captain', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);
   INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,
                             subtotal,delivery_fee,total_amount)
     VALUES (o1,c,m1,'914 Fixture',dr,'delivered','paid','cash',100,25,125),
@@ -111,23 +114,67 @@ BEGIN
 
   -- ══ 5. the reminder ladder reaches it without knowing its kind ══════════
   -- 879's sweep reads every open obligation past its due time, so the debt is
-  -- reminded with no filter edit. Guarded because a database built before 879
-  -- does not have the function; CI does.
-  IF to_regprocedure('public._obligation_reminder_sweep()') IS NOT NULL THEN
-    UPDATE public.driver_obligations SET due_at = now() - interval '1 hour' WHERE order_id = o1;
-    PERFORM public._obligation_reminder_sweep();
-    ASSERT (SELECT reminded_overdue_at FROM public.driver_obligations WHERE order_id = o1) IS NOT NULL,
-      '914: the reminder ladder skipped the unreturned debt';
-  END IF;
+  -- reminded with no filter edit. The function has to be here: an IF guard would
+  -- turn a rename into a green file that tested nothing, so this fails by name.
+  ASSERT to_regprocedure('public._obligation_reminder_sweep()') IS NOT NULL,
+    '914: _obligation_reminder_sweep is missing or was renamed - the reminder half of this file cannot run, and passing quietly would report success for a sweep that was never called';
+  UPDATE public.driver_obligations SET due_at = now() - interval '1 hour' WHERE order_id = o1;
+  PERFORM public._obligation_reminder_sweep();
+  -- reminded_overdue_at is the ladder's own stamp on the row: it proves the sweep
+  -- reached this debt. It does not prove the captain was told - the notification
+  -- is the notify path's, and nothing in this file asserts it.
+  ASSERT (SELECT reminded_overdue_at FROM public.driver_obligations WHERE order_id = o1) IS NOT NULL,
+    '914: the reminder ladder skipped the unreturned debt';
 
   -- ══ 6. the escalation machine reaches it too ════════════════════════════
-  IF to_regprocedure('public._settlement_escalation_sweep()') IS NOT NULL THEN
-    UPDATE public.driver_obligations SET due_at = now() - interval '30 hours' WHERE order_id = o1;
-    PERFORM public._settlement_escalation_sweep();
-    ASSERT EXISTS (SELECT 1 FROM public.complaints
-                    WHERE order_id = o1 AND category = 'settlement_overdue'),
-      '914: the escalation sweep raised no ops complaint for the unreturned debt';
-  END IF;
+  ASSERT to_regprocedure('public._settlement_escalation_sweep()') IS NOT NULL,
+    '914: _settlement_escalation_sweep is missing or was renamed - the escalation half of this file cannot run, and passing quietly would report success for a sweep that was never called';
+  UPDATE public.driver_obligations SET due_at = now() - interval '30 hours' WHERE order_id = o1;
+  PERFORM public._settlement_escalation_sweep();
+  ASSERT EXISTS (SELECT 1 FROM public.complaints
+                  WHERE order_id = o1 AND category = 'settlement_overdue'),
+    '914: the escalation sweep raised no ops complaint for the unreturned debt';
+
+  -- ══ 6b. the actors who must not be able to move this money ══════════════
+  -- Two refusals, and each one is checked against the money and the row, not
+  -- just against the code it returned: a function that refuses the caller and
+  -- posts anyway is worse than one that posts, because the refusal is what a
+  -- reader would trust. The pool and the captain's wallet are the things that
+  -- must not move.
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', du)::text, true);
+  SELECT balance INTO bal FROM public.platform_guarantee_pool;
+  SELECT count(*) INTO n FROM public.platform_guarantee_pool_ledger WHERE order_id = o1;
+  r := public.admin_settle_unreturned_order(o1, '914 fixture: the captain settles his own order');
+  ASSERT r->>'code' = 'FORBIDDEN',
+    '914: a captain settling his own unreturned order answered ' || COALESCE(r->>'code','<none>') || ' instead of FORBIDDEN';
+  ASSERT (SELECT balance FROM public.platform_guarantee_pool) IS NOT DISTINCT FROM bal,
+    '914: a refused captain settlement moved the pool';
+  ASSERT (SELECT count(*) FROM public.platform_guarantee_pool_ledger WHERE order_id = o1) = n,
+    '914: a refused captain settlement posted a pool ledger row';
+  ASSERT (SELECT status FROM public.driver_obligations WHERE order_id = o1) = 'open',
+    '914: a refused captain settlement changed the debt';
+
+  -- a different captain, repaying a debt that is not his
+  PERFORM set_config('request.jwt.claim.sub', du2::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', du2)::text, true);
+  SELECT balance INTO bal FROM public.platform_guarantee_pool;
+  SELECT count(*) INTO n FROM public.platform_guarantee_pool_ledger WHERE order_id = o1;
+  r := public.captain_repay_unreturned_debt(o1);
+  ASSERT r->>'code' = 'NOT_FOUND',
+    '914: another captain repaying this debt answered ' || COALESCE(r->>'code','<none>') || ' instead of NOT_FOUND';
+  ASSERT (SELECT balance FROM public.platform_guarantee_pool) IS NOT DISTINCT FROM bal,
+    '914: a refused repayment by another captain moved the pool';
+  ASSERT (SELECT count(*) FROM public.platform_guarantee_pool_ledger WHERE order_id = o1) = n,
+    '914: a refused repayment by another captain posted a pool ledger row';
+  ASSERT (SELECT status FROM public.driver_obligations WHERE order_id = o1) = 'open',
+    '914: a refused repayment by another captain closed the debt';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_commission_accounts
+                      WHERE driver_id = dr2 AND balance <> 0),
+    '914: the other captain was charged for a debt that was not his';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_commission_accounts
+                      WHERE driver_id = dr AND balance < 0),
+    '914: the other captain''s refusal still charged the captain who owes';
 
   -- ══ 7. the captain repays, and the pool comes back to zero ══════════════
   PERFORM set_config('request.jwt.claim.sub', du::text, true);

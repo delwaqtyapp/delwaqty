@@ -1,4 +1,4 @@
--- Rollback for migration 923: recreate the six policies exactly as they were.
+-- Rollback for migration 942: recreate the six policies exactly as they were.
 -- Re-runnable.
 --
 -- Wrapped in one transaction on purpose: a rollback that fails halfway

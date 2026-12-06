@@ -1,4 +1,4 @@
--- Run after 923 (and 922). Everything is rolled back.
+-- Run after 942 (and 941). Everything is rolled back.
 -- Fixtures: a zero-grant region admin (A), an admin with an explicit
 -- OFFER_CREATE grant (B), a member who owns the folders (M), a merchant in the
 -- admin's region, a complaint M filed, and a chat room M is in.
@@ -54,17 +54,17 @@ BEGIN
   INSERT INTO storage.objects(bucket_id, name) VALUES ('profiles','avatars/'||v_m||'/804.jpg');
   EXECUTE 'RESET ROLE';
   ASSERT (SELECT count(*) FROM storage.objects WHERE bucket_id='profiles' AND name='avatars/'||v_m||'/804.jpg') = 1,
-    '923 FAIL: the folder owner could not write their own profile object';
+    '942 FAIL: the folder owner could not write their own profile object';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
     INSERT INTO storage.objects(bucket_id, name) VALUES ('profiles','avatars/'||v_m||'/planted.jpg');
-    RAISE EXCEPTION '923 FAIL: a zero-grant admin inserted a profile object into a member folder';
+    RAISE EXCEPTION '942 FAIL: a zero-grant admin inserted a profile object into a member folder';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   UPDATE storage.objects SET name = name WHERE bucket_id='profiles' AND name='avatars/'||v_m||'/804.jpg';
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  ASSERT v_n = 0, '923 FAIL: a zero-grant admin updated a member profile object';
+  ASSERT v_n = 0, '942 FAIL: a zero-grant admin updated a member profile object';
   EXECUTE 'RESET ROLE';
   -- prod blocks DELETE on the storage tables, so the delete policy is asserted
   -- from its definition: the admin helper is gone and the owner predicate stays.
@@ -74,19 +74,19 @@ BEGIN
        AND policyname IN ('profiles_delete_owner','profiles_insert_owner','profiles_update_owner',
                           'complaints_insert_owner','chat_attachments_insert_participant')
        AND (coalesce(qual,'') || coalesce(with_check,'')) LIKE '%_storage_doc_admin_scope%'
-  ), '923 FAIL: a storage policy still admits the admin helper';
+  ), '942 FAIL: a storage policy still admits the admin helper';
   ASSERT NOT EXISTS (
     SELECT 1 FROM pg_policies
      WHERE schemaname='storage' AND tablename='objects'
        AND policyname IN ('profiles_delete_owner','profiles_insert_owner','profiles_update_owner',
                           'complaints_insert_owner','chat_attachments_insert_participant')
        AND (coalesce(qual,'') || coalesce(with_check,'')) LIKE '%has_permission%'
-  ), '923 FAIL: a storage policy still asks has_permission';
+  ), '942 FAIL: a storage policy still asks has_permission';
   ASSERT (SELECT count(*) FROM pg_policies
            WHERE schemaname='storage' AND tablename='objects'
              AND policyname IN ('profiles_delete_owner','profiles_insert_owner','profiles_update_owner',
                                 'complaints_insert_owner','chat_attachments_insert_participant')) = 5,
-    '923 FAIL: a narrowed storage policy is missing';
+    '942 FAIL: a narrowed storage policy is missing';
 
   -- T2 complaints bucket
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_m,'role','authenticated')::text, true);
@@ -97,7 +97,7 @@ BEGIN
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
     INSERT INTO storage.objects(bucket_id, name) VALUES ('complaints','80400000-0000-4000-8000-0000000000f3/planted.jpg');
-    RAISE EXCEPTION '923 FAIL: a zero-grant admin inserted a complaint object';
+    RAISE EXCEPTION '942 FAIL: a zero-grant admin inserted a complaint object';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
@@ -111,7 +111,7 @@ BEGIN
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
     INSERT INTO storage.objects(bucket_id, name) VALUES ('chat_attachments','80400000-0000-4000-8000-0000000000f4/planted.jpg');
-    RAISE EXCEPTION '923 FAIL: a zero-grant admin inserted a chat attachment';
+    RAISE EXCEPTION '942 FAIL: a zero-grant admin inserted a chat attachment';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
@@ -122,15 +122,15 @@ BEGIN
   BEGIN
     INSERT INTO public.offers(merchant_id, title, discount_type, discount_value)
     VALUES ('80400000-0000-4000-8000-0000000000f1','804 admin offer','percentage',90);
-    RAISE EXCEPTION '923 FAIL: a zero-grant admin inserted an offer';
+    RAISE EXCEPTION '942 FAIL: a zero-grant admin inserted an offer';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   UPDATE public.offers SET discount_value = 99 WHERE id = v_offer;
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  ASSERT v_n = 0, '923 FAIL: a zero-grant admin updated an offer';
+  ASSERT v_n = 0, '942 FAIL: a zero-grant admin updated an offer';
   DELETE FROM public.offers WHERE id = v_offer;
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  ASSERT v_n = 0, '923 FAIL: a zero-grant admin deleted an offer';
+  ASSERT v_n = 0, '942 FAIL: a zero-grant admin deleted an offer';
   EXECUTE 'RESET ROLE';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_b,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
@@ -143,7 +143,7 @@ BEGIN
   VALUES ('80400000-0000-4000-8000-0000000000f1','804 owner offer','percentage',30);
   EXECUTE 'RESET ROLE';
   ASSERT (SELECT count(*) FROM public.offers WHERE merchant_id='80400000-0000-4000-8000-0000000000f1') = 3,
-    '923 FAIL: the owner or the explicitly granted admin could not insert an offer';
+    '942 FAIL: the owner or the explicitly granted admin could not insert an offer';
 END $$;
 
 ROLLBACK;

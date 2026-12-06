@@ -1,4 +1,4 @@
--- Migration 923: the storage and policy writes that admitted a default-right
+-- Migration 942: the storage and policy writes that admitted a default-right
 -- admin (2026-12-05 audit, RLS half of the default-matrix sweep).
 --
 -- Five storage.objects policies admitted any admin holding MEMBER_MODERATE,
@@ -12,7 +12,7 @@
 -- PostgREST, and offers carry prices. It now admits the owner, or an admin
 -- with an explicit OFFER_CREATE grant covering the merchant's region.
 --
--- Requires 922: public._has_explicit_grant is defined there.
+-- Requires 941: public._has_explicit_grant is defined there.
 --
 -- LIVE PRE-IMAGE, md5(qual|with_check):
 --   chat_attachments_insert_participant      3d900fb95b40019a66adffa15a1c28aa
@@ -31,7 +31,7 @@ BEGIN
     RETURN;
   END IF;
   IF to_regprocedure('public._has_explicit_grant(uuid,text,uuid)') IS NULL THEN
-    RAISE EXCEPTION '923 abort: apply 922 first (_has_explicit_grant is missing)';
+    RAISE EXCEPTION '942 abort: apply 941 first (_has_explicit_grant is missing)';
   END IF;
   SELECT md5(coalesce(qual,'') || '|' || coalesce(with_check,'')) INTO v_md5 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='chat_attachments_insert_participant';
   IF v_md5 IS DISTINCT FROM '3d900fb95b40019a66adffa15a1c28aa' THEN v_bad := v_bad || 'chat_attachments_insert_participant; '; END IF;
@@ -46,7 +46,7 @@ BEGIN
   SELECT md5(coalesce(qual,'') || '|' || coalesce(with_check,'')) INTO v_md5 FROM pg_policies WHERE schemaname='public' AND tablename='offers' AND policyname='offers admin manage';
   IF v_md5 IS DISTINCT FROM '352cb16d0a34356c814e17ce1812b4c6' THEN v_bad := v_bad || 'offers admin manage; '; END IF;
   IF v_bad <> '' THEN
-    RAISE EXCEPTION '923 abort: policy pre-image drift, re-pin first: %', v_bad;
+    RAISE EXCEPTION '942 abort: policy pre-image drift, re-pin first: %', v_bad;
   END IF;
 END
 $gate$;

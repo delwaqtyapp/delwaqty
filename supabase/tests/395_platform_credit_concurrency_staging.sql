@@ -148,10 +148,15 @@ end $$;
 select 'PASS: same-key race -> single order/spend/stock decrement/coupon redemption; diff-key race -> balance spent exactly once' as race_result;
 
 -- == cleanup ==
+-- Every delete is scoped to the two fixture customers as well as the key prefix.
+-- A prefix alone reaches any row anyone wrote with that prefix, which is not the
+-- same thing as removing this fixture's rows.
 delete from public.notifications where data->>'order_id' in
-  (select id::text from public.orders where idempotency_key like 'zz-race-%');
+  (select id::text from public.orders where idempotency_key like 'zz-race-%'
+     and user_id in ('face0000-0000-4000-8000-0000000000c2','face0000-0000-4000-8000-0000000000c3'));
 delete from public.platform_subsidies where order_id in
-  (select id from public.orders where idempotency_key like 'zz-race-%');
+  (select id from public.orders where idempotency_key like 'zz-race-%'
+     and user_id in ('face0000-0000-4000-8000-0000000000c2','face0000-0000-4000-8000-0000000000c3'));
 delete from public.platform_credit_ledger where user_id in
   ('face0000-0000-4000-8000-0000000000c2','face0000-0000-4000-8000-0000000000c3');
 delete from public.platform_credit_accounts where user_id in
@@ -166,8 +171,10 @@ delete from public.coupon_redemptions where user_id in
   ('face0000-0000-4000-8000-0000000000c2','face0000-0000-4000-8000-0000000000c3');
 delete from public.coupons where code='ZZ-RACE5';
 delete from public.order_items where order_id in
-  (select id from public.orders where idempotency_key like 'zz-race-%');
-delete from public.orders where idempotency_key like 'zz-race-%';
+  (select id from public.orders where idempotency_key like 'zz-race-%'
+     and user_id in ('face0000-0000-4000-8000-0000000000c2','face0000-0000-4000-8000-0000000000c3'));
+delete from public.orders where idempotency_key like 'zz-race-%'
+  and user_id in ('face0000-0000-4000-8000-0000000000c2','face0000-0000-4000-8000-0000000000c3');
 delete from public.products where id in ('face0000-0000-4000-8000-000000000061','face0000-0000-4000-8000-000000000062');
 delete from public.merchants where id='face0000-0000-4000-8000-000000000051';
 delete from auth.users where email like 'zz-race-%@example.invalid';

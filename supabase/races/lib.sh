@@ -232,6 +232,14 @@ race_cleanup() {
     | psql "$DB" -X -q -1 -v ON_ERROR_STOP=1 -v run_id="$RUN_ID" -f - 2>&1 )"
   rc=$?
   printf '%s\n' "$out" > "$LOG/$3.out"
+  # An orphaned marker is a failed run's leftovers, cleaned up deliberately. It is
+  # named and it fails the step once: a run that walked past a stale marker would be
+  # reporting success over state it did not establish.
+  if printf '%s\n' "$out" | grep -q 'MARKER ORPHANED'; then
+    printf '%s\n' "$out" | grep 'MARKER ORPHANED' | sed 's/^/  /'
+    echo "  MARKER ORPHANED: a previous run's fixtures were left behind and are being removed; that run did not finish"
+    FAILED=$((FAILED + 1))
+  fi
   if [ "$rc" -ne 0 ]; then
     echo "  CLEANUP FAILED: $3 did not remove the fixtures, so the database is not in the state this run started from"
     printf '%s\n' "$out" | tail -15 | sed 's/^/    /'

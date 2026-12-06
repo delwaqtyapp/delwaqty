@@ -52,7 +52,11 @@ begin
     '428 race log table already exists; aborting (fresh-only)';
 end $$;
 create table public.zz_sugg_race_log(
-  denied boolean, waited_seconds numeric, run_marker text not null);
+  denied boolean, waited_seconds numeric, run_marker text not null,
+  -- When the run that wrote the marker started. Without it a marker that outlived
+  -- its run is indistinguishable from one whose run is still going, so cleanup can
+  -- neither trust it nor reclaim it.
+  started_at timestamptz not null default clock_timestamp());
 revoke all on public.zz_sugg_race_log from public, anon, authenticated;
 insert into public.zz_sugg_race_log(denied, waited_seconds, run_marker)
 values (null, null, 'zz-sugg-race:setup:' || coalesce(nullif(current_setting('race.run_id', true), ''), 'manual'));
@@ -117,14 +121,31 @@ begin
 end $$;
 
 -- == cleanup ==
--- One transaction; the ownership marker is verified BEFORE any DELETE or
--- DROP, so a foreign or stale table aborts the cleanup untouched.
+-- One transaction; the ownership marker is verified BEFORE any DELETE or DROP, so a
+-- table this run cannot account for aborts the cleanup untouched.
+--
+-- A marker whose run id is not this run's is an orphan: the run that wrote it is
+-- gone, and what it left behind is a failed run's state, not a live one. Refusing to
+-- clean it left the operator to reset the database by hand; cleaning it silently
+-- would make a stale marker look like a completed run. So it is named, with the run
+-- id and its age, and the runner fails the step once - and then the rows are removed,
+-- because the next run has to be able to start.
 begin;
 do $$
+declare
+  v_owner   text := 'zz-sugg-race:setup:' || coalesce(nullif(current_setting('race.run_id', true), ''), 'manual');
+  v_marker  text;
+  v_started timestamptz;
 begin
-  assert exists(select 1 from public.zz_sugg_race_log
-    where run_marker = 'zz-sugg-race:setup:' || coalesce(nullif(current_setting('race.run_id', true), ''), 'manual')),
-    '428 race cleanup: this run owns no marker row; refusing to touch anything';
+  select run_marker, started_at into v_marker, v_started
+    from public.zz_sugg_race_log where run_marker like 'zz-sugg-race:setup:%'
+    order by started_at limit 1;
+  assert v_marker is not null,
+    '428 race cleanup: no marker row, so nothing says what this table is; refusing to touch anything';
+  if v_marker <> v_owner then
+    raise warning 'MARKER ORPHANED run=% age_seconds=%',
+      v_marker, round(extract(epoch from clock_timestamp() - v_started));
+  end if;
 end $$;
 delete from public.suggestions s using auth.users u
  where s.user_id = u.id

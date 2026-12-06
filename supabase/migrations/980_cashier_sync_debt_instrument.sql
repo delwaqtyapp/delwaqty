@@ -65,6 +65,25 @@ END
 $guard$;
 
 -- ─── 1. the payment row records how it was paid (953 owns these; see the header) ─
+-- The pins are checked BEFORE this file changes anything, and that order is the point:
+-- cashier_policy_pin_drift() hashes column privileges, so adding a column here makes
+-- pos_debt_ledger drift, and a check placed after the ALTER cannot tell its own change
+-- from a drift that was already there - it would exempt the one table it exists to
+-- protect and re-pin a change nobody reviewed.
+DO $pin980pre$
+DECLARE
+  v_drift text;
+BEGIN
+  SELECT string_agg(format('%s (pinned %s, now %s)', t, p.pin, public._cashier_policy_set_md5(t)), ', ')
+    INTO v_drift
+    FROM public.cashier_policy_pin_drift() t
+    LEFT JOIN public.cashier_policy_pins p ON p.table_name = t;
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION '980: the cashier policy pins had already drifted before this migration ran (%), so re-pinning pos_debt_ledger here would bless a change this file did not make', v_drift;
+  END IF;
+END
+$pin980pre$;
+
 ALTER TABLE public.pos_debt_ledger
   ADD COLUMN IF NOT EXISTS method text,
   ADD COLUMN IF NOT EXISTS transfer_ref text;
@@ -84,17 +103,33 @@ $chk980$;
 DO $pin980$
 DECLARE
   v_other text;
+  v_pin   text;
+  v_rows  integer;
 BEGIN
-  SELECT string_agg(t, ', ') INTO v_other
-    FROM public.cashier_policy_pin_drift() t WHERE t <> 'pos_debt_ledger';
+  SELECT string_agg(format('%s (pinned %s, now %s)', t, p.pin, public._cashier_policy_set_md5(t)), ', ')
+    INTO v_other
+    FROM public.cashier_policy_pin_drift() t
+    LEFT JOIN public.cashier_policy_pins p ON p.table_name = t
+   WHERE t <> 'pos_debt_ledger';
   IF v_other IS NOT NULL THEN
     RAISE EXCEPTION '980: the policy pins drifted for %, which this migration does not touch', v_other;
   END IF;
+
+  -- The re-pin proves itself: an UPDATE that matches no row changes nothing and says
+  -- nothing, and the drift check would then report the table this file was meant to fix.
+  v_pin := public._cashier_policy_set_md5('pos_debt_ledger');
+  UPDATE public.cashier_policy_pins
+     SET pin = v_pin, pinned_at = now()
+   WHERE table_name = 'pos_debt_ledger';
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 1 THEN
+    RAISE EXCEPTION '980: the re-pin of pos_debt_ledger touched % row(s) of cashier_policy_pins, expected exactly 1 (stored pin %, computed %)',
+      v_rows,
+      (SELECT pin FROM public.cashier_policy_pins WHERE table_name = 'pos_debt_ledger'),
+      v_pin;
+  END IF;
 END
 $pin980$;
-UPDATE public.cashier_policy_pins
-   SET pin = public._cashier_policy_set_md5('pos_debt_ledger'), pinned_at = now()
- WHERE table_name = 'pos_debt_ledger';
 
 -- ─── 2. the sync arm records the instrument ──────────────────────────────────
 -- The whole body is restated, as every rewrite of this function in the tree has been:

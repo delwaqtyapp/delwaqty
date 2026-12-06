@@ -247,6 +247,44 @@ BEGIN
   RAISE NOTICE '908: admin_settle_from_insurance notifies the captain the ledger charged';
 END $do$;
 
+-- ── (d) a debit notice only when something was debited ─────────────────────
+-- Both callers tell the captain "X was deducted from your insurance" whatever
+-- the consume returned. A captain whose cover is already committed to other
+-- orders is charged nothing, and a notice that says he was charged anyway costs
+-- the wallet screen its credibility: the next real deduction is the one he
+-- argues about. So the notice is guarded by the amount the payout actually took,
+-- and the body already states that amount.
+--
+-- VALUES (v_d_user, ...) becomes SELECT v_d_user, ... WHERE v_consumed > 0: the
+-- statement and its wording stay exactly as shipped, only the condition is
+-- added. The patch is anchored on ASCII only, so it does not depend on the
+-- message text, and it refuses rather than half-applying if the statement moved.
+DO $do$
+DECLARE
+  v_fn text;
+  v_def text; v_pos int; v_rest text; v_end int; v_out text; v_shift int;
+BEGIN
+  FOREACH v_fn IN ARRAY ARRAY['public.merchant_stop_remittance(uuid,numeric,text,text)',
+                              'public.admin_settle_from_insurance(uuid,text)'] LOOP
+    v_def := pg_get_functiondef(v_fn::regprocedure);
+    v_pos := position('VALUES (v_d_user,' in v_def);
+    IF v_pos = 0 THEN
+      RAISE EXCEPTION '908: the debit notice in % no longer starts with VALUES (v_d_user, ...). Nothing has been changed by this attempt', v_fn;
+    END IF;
+    v_rest := substr(v_def, v_pos);
+    v_end := position(', true);' in v_rest);
+    IF v_end = 0 THEN
+      RAISE EXCEPTION '908: the debit notice in % has no ", true);" to end it. Nothing has been changed by this attempt', v_fn;
+    END IF;
+    v_shift := length('SELECT v_d_user,') - length('VALUES (v_d_user,');
+    v_out := overlay(v_def placing 'SELECT v_d_user,' from v_pos for length('VALUES (v_d_user,'));
+    v_out := overlay(v_out placing ', true WHERE v_consumed > 0;'
+                      from v_pos + v_end - 1 + v_shift for length(', true);'));
+    EXECUTE v_out;
+    RAISE NOTICE '908: % only tells a captain what it actually took', v_fn;
+  END LOOP;
+END $do$;
+
 -- ── postcheck: the payout resolves the payer where the money is taken ──────
 DO $do$
 DECLARE
@@ -291,5 +329,10 @@ BEGIN
   END IF;
   IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '908 postcheck: admin_settle_from_insurance still notifies the obligation''s captain of a debit';
+  END IF;
+  -- and neither caller announces a deduction the payout did not make
+  IF position('WHERE v_consumed > 0' in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure)) = 0
+     OR position('WHERE v_consumed > 0' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '908 postcheck: a caller can still announce a deduction that never happened';
   END IF;
 END $do$;

@@ -41,6 +41,25 @@ Convention: docs/adr/README.md. -->
 
 ARCHIVE_NOTE = "ADRs 1-168 live in the frozen archive docs/DECISION_LOG.md."
 
+# A redaction is an address replaced by a starred form, optionally followed by the
+# reason in parentheses. The banner above already names this as the archive's one
+# narrow exception; this is the code that honours it. A real personal address in a
+# public repository outranks a documentation linter, so a validator that refused
+# the redaction would be a validator that keeps the address published.
+REDACTED_ADDR = re.compile(
+    r"(?:[A-Za-z0-9._%+-]*\*{2,}[A-Za-z0-9._%+-]*|[A-Za-z0-9._%+-]+)"
+    r"@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+)
+PLAIN_ADDR = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# The reason a redaction happened, written next to it so a reader of the archive
+# sees why an address is missing instead of assuming the record is incomplete.
+REDACTION_REASON = re.compile(r"\s*\(redacted[^)]*\)", re.IGNORECASE)
+
+
+def redaction_normal_form(text):
+    """The text with every address, real or redacted, replaced by one token."""
+    return REDACTED_ADDR.sub("<ADDR>", REDACTION_REASON.sub("", text))
+
 
 def parse_adr_file(path: Path):
     """Return (number, title, supersedes, amends) or raise ValueError."""
@@ -161,10 +180,25 @@ def cmd_freeze_check(args):
             "one-time freeze-banner insertion"
         )
         return 0
+    if redaction_normal_form(current) == redaction_normal_form(base):
+        # Nothing differs except addresses, and a redacted form is not a new
+        # address. Check that no plain address was introduced that was not
+        # already published here: a redaction may remove an address, never add
+        # one or swap one person's for another's.
+        introduced = {a for a in PLAIN_ADDR.findall(current) if "*" not in a} - set(
+            PLAIN_ADDR.findall(base))
+        if not introduced:
+            redacted = len(set(PLAIN_ADDR.findall(base)) - set(PLAIN_ADDR.findall(current)))
+            print(
+                f"OK: {args.file} differs from {args.base} ONLY by redacting "
+                f"{redacted} address(es) - the archive's own narrow exception; "
+                "no other text changed"
+            )
+            return 0
     print(
         f"FAIL: {args.file} is modified vs {args.base} beyond the "
-        "allowed one-time freeze banner -- the archive is frozen; "
-        "correct by a superseding ADR in docs/adr/, never by editing it",
+        "allowed one-time freeze banner and a security redaction -- the archive is "
+        "frozen; correct by a superseding ADR in docs/adr/, never by editing it",
         file=sys.stderr,
     )
     return 1

@@ -91,6 +91,14 @@ Not in the chain:
 - `434_whatsapp_otp_number.sql`: SUPERSEDED, archived at
   `supabase/superseded/`. Never apply; apply 443 instead.
 
+## Numbering
+
+A migration number is assigned at merge, not in the pull request. Before picking
+one, read `docs/migration-number-ledger.md`, and let
+`tool/check_migration_numbers.py --open-prs` be the authority: a number free on
+master is invisible in every other branch, which is how seven numbers came to be
+claimed twice at once.
+
 ## Staging
 
 Staging (`adcgqoccrgauqdoplsgg`) has 434 applied (verified 2026-11-25;

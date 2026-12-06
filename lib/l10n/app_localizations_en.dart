@@ -12880,4 +12880,114 @@ class AppLocalizationsEn extends AppLocalizations {
   String pswitchMoneyHeldRightNowEgp(String p1, String p2) {
     return 'Money held right now: $p1 EGP in $p2 accounts';
   }
+
+  @override
+  String get denialCardTitle => 'Denied permissions';
+
+  @override
+  String get denialCardEmpty => 'No permission is denied to this admin.';
+
+  @override
+  String get denialDeny => 'Deny a permission';
+
+  @override
+  String get denialDenyTitle => 'Deny a permission';
+
+  @override
+  String get denialDenied => 'Permission denied.';
+
+  @override
+  String get denialLift => 'Lift';
+
+  @override
+  String get denialLiftTitle => 'Lift a denial';
+
+  @override
+  String denialLiftBody(String permission) {
+    return 'The denial of $permission for this admin will be lifted. Continue?';
+  }
+
+  @override
+  String get denialLifted => 'Denial lifted.';
+
+  @override
+  String get denialReasonLabel => 'Reason';
+
+  @override
+  String get denialReasonHelper =>
+      'Write why, so the decision can be understood later';
+
+  @override
+  String get denialPermissionLabel => 'Permission';
+
+  @override
+  String get denialReplaced =>
+      'A newer denial exists for the same permission. Review it and lift again.';
+
+  @override
+  String get denialNotIdentified =>
+      'The denial you are lifting is not identified. Open the screen again.';
+
+  @override
+  String get denialOwnerCannotBeDenied =>
+      'A permission cannot be denied to the owner.';
+
+  @override
+  String get denialUnknownPermission => 'That permission does not exist.';
+
+  @override
+  String get appointmentCardTitle => 'Appointment rights';
+
+  @override
+  String get appointmentCardEmpty => 'This admin holds no appointment rights.';
+
+  @override
+  String get appointmentGrant => 'Grant a right';
+
+  @override
+  String get appointmentGrantTitle => 'Grant an appointment right';
+
+  @override
+  String get appointmentGranted => 'Right granted.';
+
+  @override
+  String get appointmentRevokePathMissing =>
+      'This server cannot take an appointment right back yet, so granting one would be irreversible. Update the server first.';
+
+  @override
+  String get appointmentRevoke => 'Revoke';
+
+  @override
+  String get appointmentRevokeTitle => 'Revoke an appointment right';
+
+  @override
+  String appointmentRevokeBody(String permission, String region) {
+    return 'The right to $permission for $region will be revoked from this admin. Continue?';
+  }
+
+  @override
+  String get appointmentRevoked => 'Right revoked.';
+
+  @override
+  String get appointmentAllRegions => 'Every region';
+
+  @override
+  String get appointmentUnknownRegion => 'Unknown region';
+
+  @override
+  String get appointmentGrantChanged =>
+      'That grant was replaced since you opened it. The list has been refreshed; check it before revoking again.';
+
+  @override
+  String get ownerCheckFailed =>
+      'Could not check whether this is the owner account.';
+
+  @override
+  String get appointmentChooseRegion => 'Choose a region';
+
+  @override
+  String get appointmentRightLabel => 'Right';
+
+  @override
+  String get appointmentNoSuchRight => 'That right is already gone.';
 }

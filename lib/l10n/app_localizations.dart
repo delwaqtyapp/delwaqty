@@ -13151,7 +13151,7 @@ abstract class AppLocalizations {
   /// No description provided for @walletPaymentFailed.
   ///
   /// In en, this message translates to:
-  /// **'Insufficient wallet balance'**
+  /// **'Insufficient wallet balance, top up first'**
   String get walletPaymentFailed;
 
   /// No description provided for @paymentCash.
@@ -23741,6 +23741,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Money held right now: {p1} EGP in {p2} accounts'**
   String pswitchMoneyHeldRightNowEgp(String p1, String p2);
+
+  /// No description provided for @denialCardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Denied permissions'**
+  String get denialCardTitle;
+
+  /// No description provided for @denialCardEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No permission is denied to this admin.'**
+  String get denialCardEmpty;
+
+  /// No description provided for @denialDeny.
+  ///
+  /// In en, this message translates to:
+  /// **'Deny a permission'**
+  String get denialDeny;
+
+  /// No description provided for @denialDenyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Deny a permission'**
+  String get denialDenyTitle;
+
+  /// No description provided for @denialDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission denied.'**
+  String get denialDenied;
+
+  /// No description provided for @denialLift.
+  ///
+  /// In en, this message translates to:
+  /// **'Lift'**
+  String get denialLift;
+
+  /// No description provided for @denialLiftTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Lift a denial'**
+  String get denialLiftTitle;
+
+  /// No description provided for @denialLiftBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The denial of {permission} for this admin will be lifted. Continue?'**
+  String denialLiftBody(String permission);
+
+  /// No description provided for @denialLifted.
+  ///
+  /// In en, this message translates to:
+  /// **'Denial lifted.'**
+  String get denialLifted;
+
+  /// No description provided for @denialReasonLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get denialReasonLabel;
+
+  /// No description provided for @denialReasonHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Write why, so the decision can be understood later'**
+  String get denialReasonHelper;
+
+  /// No description provided for @denialPermissionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission'**
+  String get denialPermissionLabel;
+
+  /// No description provided for @denialReplaced.
+  ///
+  /// In en, this message translates to:
+  /// **'A newer denial exists for the same permission. Review it and lift again.'**
+  String get denialReplaced;
+
+  /// No description provided for @denialNotIdentified.
+  ///
+  /// In en, this message translates to:
+  /// **'The denial you are lifting is not identified. Open the screen again.'**
+  String get denialNotIdentified;
+
+  /// No description provided for @denialOwnerCannotBeDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'A permission cannot be denied to the owner.'**
+  String get denialOwnerCannotBeDenied;
+
+  /// No description provided for @denialUnknownPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'That permission does not exist.'**
+  String get denialUnknownPermission;
+
+  /// No description provided for @appointmentCardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Appointment rights'**
+  String get appointmentCardTitle;
+
+  /// No description provided for @appointmentCardEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'This admin holds no appointment rights.'**
+  String get appointmentCardEmpty;
+
+  /// No description provided for @appointmentGrant.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant a right'**
+  String get appointmentGrant;
+
+  /// No description provided for @appointmentGrantTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant an appointment right'**
+  String get appointmentGrantTitle;
+
+  /// No description provided for @appointmentGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Right granted.'**
+  String get appointmentGranted;
+
+  /// No description provided for @appointmentRevokePathMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This server cannot take an appointment right back yet, so granting one would be irreversible. Update the server first.'**
+  String get appointmentRevokePathMissing;
+
+  /// No description provided for @appointmentRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke'**
+  String get appointmentRevoke;
+
+  /// No description provided for @appointmentRevokeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke an appointment right'**
+  String get appointmentRevokeTitle;
+
+  /// No description provided for @appointmentRevokeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The right to {permission} for {region} will be revoked from this admin. Continue?'**
+  String appointmentRevokeBody(String permission, String region);
+
+  /// No description provided for @appointmentRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Right revoked.'**
+  String get appointmentRevoked;
+
+  /// No description provided for @appointmentAllRegions.
+  ///
+  /// In en, this message translates to:
+  /// **'Every region'**
+  String get appointmentAllRegions;
+
+  /// No description provided for @appointmentUnknownRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown region'**
+  String get appointmentUnknownRegion;
+
+  /// No description provided for @appointmentGrantChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'That grant was replaced since you opened it. The list has been refreshed; check it before revoking again.'**
+  String get appointmentGrantChanged;
+
+  /// No description provided for @ownerCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check whether this is the owner account.'**
+  String get ownerCheckFailed;
+
+  /// No description provided for @appointmentChooseRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a region'**
+  String get appointmentChooseRegion;
+
+  /// No description provided for @appointmentRightLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Right'**
+  String get appointmentRightLabel;
+
+  /// No description provided for @appointmentNoSuchRight.
+  ///
+  /// In en, this message translates to:
+  /// **'That right is already gone.'**
+  String get appointmentNoSuchRight;
 }
 
 class _AppLocalizationsDelegate

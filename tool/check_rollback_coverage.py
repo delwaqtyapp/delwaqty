@@ -13,6 +13,20 @@ history predates the rule and a gate over all of it would block every DB
 change. Add a migration here when its rollback is written, and this keeps it
 honest from then on.
 
+That opt-in is the weakness, and it is worth naming: three names were enforced
+while twenty-two of the twenty-four migrations numbered 860 or above carried a
+rollback that nothing checked. A migration merged after this gate existed could
+still ship with no rollback at all, and #854 nearly did - it holds
+923_otp_requester_keyed, which is not in ENFORCED, so its CI had nothing to say
+about a rollback that does not exist.
+
+PENDING is how a name gets enforced before its migration lands. The migration is
+not in this tree yet, so there is nothing to compare, and failing the build for
+that would only make master red until the pull request merges. The entry is
+checked the moment the file appears, with no edit to this file, which is the
+point: enforcement starts when the thing it enforces exists, not when someone
+remembers to move a line.
+
 What is compared, per migration:
   - every function it creates (CREATE [OR REPLACE] FUNCTION public.x)
   - every trigger it creates (CREATE TRIGGER t)
@@ -42,6 +56,14 @@ ENFORCED = [
     '854_captain_open_obligations',
     '887_admin_review_withdrawal_region',
 ]
+
+# Enforced from the moment the migration appears in this tree, without an edit
+# here. Each value is the pull request or allocation holding the migration, and
+# it is required: an entry that never lands is exactly the silent no-op this
+# whole gate exists to catch, so every one of them says who is holding it.
+PENDING = {
+    '923_otp_requester_keyed': 'open PR #854 (security reviewer allocation 923)',
+}
 
 CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)
 CREATE_TRG = re.compile(r'CREATE\s+TRIGGER\s+([a-z0-9_]+)[\s\S]{0,600}?\bON\s+public\.([a-z0-9_]+)', re.I)
@@ -127,9 +149,18 @@ def check(stem: str) -> list:
 
 
 def main(argv):
-    targets = argv[1:] or ENFORCED
+    explicit = argv[1:]
+    targets = explicit or (ENFORCED + sorted(PENDING))
     failures = []
     for stem in targets:
+        # A pending name whose migration is not here yet has nothing to compare.
+        # Say that out loud rather than counting it as coverage: "no output" and
+        # "checked and complete" must never look the same.
+        if not explicit and stem in PENDING and not (MIG / f'{stem}.sql').exists():
+            print(f'{stem}: not in this tree yet, enforced when it lands - {PENDING[stem]}')
+            continue
+        if stem in PENDING:
+            print(f'{stem}: it is in this tree now - move it from PENDING to ENFORCED')
         gaps = check(stem)
         if gaps:
             failures.extend(gaps)

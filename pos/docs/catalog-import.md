@@ -159,7 +159,14 @@ type to be known (item 4 of the build order).
 The same columns go the other way: an export writes the shop's current catalogue as a file of
 this shape, `item_id` filled. That is what makes a catalogue portable between tills, and it is
 what gives a barcode-less product an identity a rename cannot take away (see Matching). The
-import is what this contract fixes; the export is the pair it needs.
+import is what this contract fixes; the export is the pair it needs, and it ships as its own
+change immediately after the runner.
+
+The export is a gate, not a convenience. Until it exists, a shop can import once and must not
+re-import a file in which a keyless product was renamed - nothing in that file identifies the
+product it is meant to update, so the row lands as `new` and the shop ends up with two. That
+sentence belongs in the shop-facing instructions for as long as the export is missing, and it
+comes out the day the export ships.
 
 ## Selling by weight, and why the contract carries `unit`
 
@@ -183,5 +190,7 @@ medicines stays off.
 2. **selling by weight** - unit + fractional quantity on the sale line, exact money;
 3. the product model extension in the cashier (`image_url`, `category`, `unit`, decimal stock);
 4. the import runner: parse, validate, preview, apply;
-5. pictures to storage and the catalogue push, which needs the merchant type;
-6. pharmacy fields server-side, once a number exists.
+5. **the export** - the same columns back out with `item_id` filled, as its own change, and a
+   gate on telling any shop it can re-import a file (see What it writes);
+6. pictures to storage and the catalogue push, which needs the merchant type;
+7. pharmacy fields server-side, once a number exists.

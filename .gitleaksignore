@@ -27,8 +27,12 @@
 # fails.
 #
 # This is a baseline, not an allowlist: it names specific findings at specific
-# commits. A new finding anywhere - including a new occurrence of one of these values
-# in a new commit - is still reported and still fails the scan.
+# commits, so a finding at a commit that is not listed here is reported.
+#
+# Two values are exempted by value rather than by commit, in .gitleaks.toml: the
+# publishable anon key and the 415/623 fixture names. Both are named exactly, one
+# value at a time, so a new occurrence of one of those is not reported - and a new
+# value that merely resembles one, such as m415 followed by anything, is reported.
 08effbbfdb2706a7d9ed0ea12198d29c81875fe5:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
 091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/customer/main.dart.js:gcp-api-key:11309
 091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/customer/main.dart.js:jwt:193870

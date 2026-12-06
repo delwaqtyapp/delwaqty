@@ -596,28 +596,57 @@ echo
 echo "== mismatch: a handoff whose captain differs from its obligation's"
 reset_fixture 2 on
 mismatch_order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at LIMIT 1")
-psql_db -c "UPDATE direct_handoffs SET driver_id = gen_random_uuid() WHERE order_id = '$mismatch_order';" >/dev/null \
+psql_db -c "UPDATE direct_handoffs SET driver_id = gen_random_uuid(), state = 'merchant_confirmed',
+                                    merchant_confirmed_at = now()
+             WHERE order_id = '$mismatch_order';" >/dev/null \
   || fail_case "could not build the mismatch fixture"
-# the merchant is a party to this handoff, so this is the caller who is owed the
-# detail: the ids are how he learns which captain the row disagrees about
 psql_db -c "UPDATE harness_ctx SET uid = '$MER_USER';" >/dev/null
 old_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_old('$mismatch_order', 0);" 2>&1)
-new_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
 case "$old_out" in
   *"names captain"*) echo "   old sequence: refuses" ;;
   *) echo "   old sequence: proceeds, releases the handoff's captain, and never looks" ;;
 esac
+# The merchant is a party to this handoff and the one whose screen shows the
+# refusal, so the words are for him: a sentence that says what happened and what
+# to do, and no ids.
+before_acct=$(psql_db -c "SELECT balance || '/' || reserved FROM driver_insurance_accounts WHERE driver_id = '$DRV'")
+before_held=$(psql_db -c "SELECT count(*) FROM driver_insurance_reservations WHERE status = 'held'")
+before_open=$(psql_db -c "SELECT count(*) FROM driver_obligations WHERE kind = 'goods' AND status = 'open'")
+new_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
 case "$new_out" in
-  *"names captain"*) echo "   new sequence: refuses with the order and both captains" ;;
-  *) echo "   new sequence: DOES NOT REFUSE"; FAIL=1 ;;
+  *CAPTAIN_CHANGED*"different captain than the one who confirmed the handover"*)
+    echo "   a changed captain: refused in words the merchant can act on" ;;
+  *"names captain"*) echo "   a changed captain: still answers with the internal message"; FAIL=1 ;;
+  *) echo "   a changed captain: unexpected output: $new_out"; FAIL=1 ;;
 esac
-# and a caller who is not a party hears nothing. The refusal names the handoff and
-# both captains, and it runs before the body's own participant check, so before
-# this fix a stranger holding an order id was told what he was refused.
+case "$new_out" in
+  *"$mismatch_order"*) echo "   the refusal puts the order id on the merchant's screen"; FAIL=1 ;;
+esac
+# a handoff under complaint is the other reason, and the merchant is told so
+psql_db -c "UPDATE direct_handoffs SET state = 'complaint' WHERE order_id = '$mismatch_order';" >/dev/null
+complaint_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
+case "$complaint_out" in
+  *COMPLAINT_OPEN*"open complaint"*) echo "   a handoff under complaint: the merchant is told the complaint is why" ;;
+  *) echo "   a handoff under complaint: unexpected output: $complaint_out"; FAIL=1 ;;
+esac
+# and neither refusal moved a penny
+psql_db -c "UPDATE harness_ctx SET uid = '$MER_USER';" >/dev/null
+after_acct=$(psql_db -c "SELECT balance || '/' || reserved FROM driver_insurance_accounts WHERE driver_id = '$DRV'")
+after_held=$(psql_db -c "SELECT count(*) FROM driver_insurance_reservations WHERE status = 'held'")
+after_open=$(psql_db -c "SELECT count(*) FROM driver_obligations WHERE kind = 'goods' AND status = 'open'")
+if [ "$before_acct" != "$after_acct" ] || [ "$before_held" != "$after_held" ] || [ "$before_open" != "$after_open" ]; then
+  echo "   a refused confirmation moved money: account $before_acct -> $after_acct, held $before_held -> $after_held, open $before_open -> $after_open"
+  FAIL=1
+fi
+echo "   both refusals: nothing charged, the hold and the obligation untouched"
+# and a caller who is not a party hears none of it - the same NOT_FOUND a handoff
+# that does not exist gives - so the words never reach a stranger holding an id.
+# The refusal runs before the body's own participant check, so this is the case
+# that would leak if the words came first.
 psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null
 leak_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
 case "$leak_out" in
-  *"names captain"*) echo "   non-party caller: LEAKS the handoff id and both captains"; FAIL=1 ;;
+  *COMPLAINT_OPEN*|*CAPTAIN_CHANGED*) echo "   non-party caller: LEAKS the reason and the words"; FAIL=1 ;;
   *NOT_FOUND*) echo "   non-party caller: NOT_FOUND, the same answer a handoff that does not exist gives" ;;
   *) echo "   non-party caller: unexpected output: $leak_out"; FAIL=1 ;;
 esac
@@ -637,7 +666,7 @@ psql_db -c "DELETE FROM driver_obligations WHERE order_id = '$direct_order';" >/
   || fail_case "could not build the direct-order fixture"
 direct_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$direct_order', 0);" 2>&1)
 case "$direct_out" in
-  *"names captain"*) echo "   new sequence: REFUSES a handoff that has no goods obligation"; FAIL=1 ;;
+  *CAPTAIN_CHANGED*|*COMPLAINT_OPEN*|*"names captain"*) echo "   new sequence: REFUSES a handoff that has no goods obligation"; FAIL=1 ;;
   *"handoff done"*) echo "   new sequence: proceeds, there is nothing to release" ;;
   *) echo "   new sequence: unexpected output: $direct_out"; FAIL=1 ;;
 esac

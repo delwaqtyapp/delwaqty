@@ -191,21 +191,31 @@ DECLARE
           AND o.driver_id IS DISTINCT FROM h.driver_id) THEN
     -- Who hears what. This refusal runs before the body's own participant check,
     -- because the account has to be taken before the handoff row and the check
-    -- needs the row. The message names the handoff and both captains, which is
-    -- information about a handoff the caller may have no part in: a caller who
-    -- is not a party gets the answer the body gives one - the same NOT_FOUND it
-    -- returns when the row does not exist at all - so "not yours" and "not
-    -- there" are indistinguishable, and the ids stay with the people they belong
-    -- to. A party still gets the ids, because a party is who has to fix it.
+    -- needs the row. A caller who is not a party gets the answer the body gives
+    -- when the row does not exist at all - the same NOT_FOUND - so "not yours"
+    -- and "not there" stay indistinguishable.
     IF NOT (EXISTS (SELECT 1 FROM public.merchants m4
                      WHERE m4.id = h.merchant_id AND m4.owner_user_id = auth.uid())
          OR EXISTS (SELECT 1 FROM public.drivers d4
                      WHERE d4.id = h.driver_id AND d4.user_id = auth.uid())) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
     END IF;
-    RAISE EXCEPTION '904: handoff % names captain %, its goods obligation names a different one (%), so the account this call locks is not the account it would release', p_order_id, h.driver_id,
-      (SELECT o.driver_id FROM public.driver_obligations o
-        WHERE o.order_id = p_order_id AND o.kind = 'goods' AND o.driver_id IS NOT NULL LIMIT 1);
+    -- A party gets a line he can read. A merchant whose order will not complete
+    -- is standing in front of a customer: a constraint name or a pair of uuids
+    -- tells him nothing he can do, so he retries, calls support, and is told
+    -- nothing there either. Two reasons, two codes, and neither message carries
+    -- an id.
+    --   complaint: the captain who handed the order over is disputing it, and
+    --   that handover stays with him (907's trigger refuses to move a handoff in
+    --   complaint to the next captain), so the merchant is told who closes it.
+    --   anything else: the order and its handover name different captains, which
+    --   support has to put right before this order can complete.
+    IF h.state = 'complaint' THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'COMPLAINT_OPEN',
+        'message', 'This order cannot be completed yet. The captain who handed it over has an open complaint about it, so the handover stays with him until support closes the complaint. Nothing has been charged.');
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'code', 'CAPTAIN_CHANGED',
+      'message', 'This order was handed to a different captain than the one who confirmed the handover, so this confirmation cannot complete it. Nothing has been charged. Contact support so the order and its handover name the same captain.');
   END IF;
   -- 904:END$q$;
 BEGIN
@@ -272,6 +282,12 @@ BEGIN
   END IF;
   IF position('public.driver_insurance_accounts a' in v_def) > position('SELECT * INTO h FROM public.direct_handoffs' in v_def) THEN
     RAISE EXCEPTION '904 postcheck: confirm_handoff still takes the handoff row before the account';
+  END IF;
+  -- The refusal a merchant meets when the order and its handover name different
+  -- captains has to keep saying why. A later edit that turns it back into a bare
+  -- exception passes every other check in this file and takes the words away.
+  IF position('COMPLAINT_OPEN' in v_def) = 0 OR position('CAPTAIN_CHANGED' in v_def) = 0 THEN
+    RAISE EXCEPTION '904 postcheck: the captain-mismatch refusal no longer tells the caller why';
   END IF;
 
   -- Apply-time data check, not the guard. The standing guard is inside

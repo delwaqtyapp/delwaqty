@@ -20,7 +20,7 @@
 -- No top-level BEGIN/COMMIT. DDL is top-level.
 --
 -- Numbering note: 982's header and 981's header call the table drop 969 and this file 983
--- in a different order. The current numbers are 983 = this file, 984 = the table drop and
+-- in a different order. The current numbers are 983 = this file, 989 = the table drop and
 -- the Dart read repoint.
 
 -- ===================== 0. the kinds the live writers actually emit =====================
@@ -427,7 +427,7 @@ $admin_upsert_product$;
 -- disagreement is not something to average away or to write to a log table nobody opens:
 -- it is a row the merchant sees on the board and closes himself.
 --
--- The rows live here, not in product_inventory, so they survive 984 dropping that table.
+-- The rows live here, not in product_inventory, so they survive 989 dropping that table.
 CREATE TABLE IF NOT EXISTS public.pos_stock_reconcile (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   merchant_id uuid NOT NULL REFERENCES public.merchants(id) ON DELETE CASCADE,
@@ -474,7 +474,7 @@ DECLARE
   r record;
 BEGIN
   IF to_regclass('public.product_inventory') IS NULL THEN
-    RAISE NOTICE '983: product_inventory is gone (984 already ran); snapshot skipped';
+    RAISE NOTICE '983: product_inventory is gone (989 already ran); snapshot skipped';
     RETURN;
   END IF;
 

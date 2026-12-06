@@ -57,6 +57,21 @@ decides: a precondition (to_regprocedure(...), IF EXISTS) is the rollback asking
 whether there is anything to restore, and counts; any other condition is a
 restore that happens sometimes, which is reported as a gap.
 
+Three readings that look like coverage and are not, each of them a mistake this
+file made before it was corrected here:
+
+  * A trigger is not a function. DROP TRIGGER is not a function removal, so the
+    function-only removal view never contains it; a trigger is read from the
+    rollback directly, by name.
+  * A DROP TABLE inside a single-literal EXECUTE is a drop. 876 removes both of
+    its tables that way, and reading only plain SQL reported them as gaps.
+  * A capture table is not an orphan. 880 writes its pre-state into a table
+    before it revokes anything, its rollback reads that table to know what to put
+    back, and it refuses to run without it. Such a table is left for the migration
+    to manage, and only when all three of these hold: this migration creates it,
+    the rollback reads rows from it rather than mentioning its name, and the run
+    prints the table and the statement it was read from.
+
 The check prints what each conclusion rests on - which statement removed or
 restored the object, or that nothing did - so a pass can be read, not just
 believed. Columns added to pre-existing tables are deliberately not compared:
@@ -645,6 +660,31 @@ def execute_restores(rb: str):
     return found
 
 
+def capture_read(name: str, rb: str):
+    """The statement that reads rows out of the table, or None.
+
+    A name is not a read. `WHERE c.relname = 'admin_permission_denials'` and a
+    comment both mention the table and neither knows what is in it. What makes a
+    table a capture table is the rollback reading the rows it saved: a SELECT that
+    selects from it, or an INSERT, UPDATE or DELETE against it.
+    """
+    # The reference has to be a real relation reference, so a position inside a
+    # string literal does not count: a catalogue query saying
+    # WHERE c.relname = 'public.x' mentions the table and reads nothing from it.
+    mask = _quoted_mask(rb)
+    read_re = re.compile(
+        r'\b(?:FROM|JOIN|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:ONLY\s+)?public\.'
+        + re.escape(name) + r'\b', re.I)
+    for m in read_re.finditer(rb):
+        if mask[m.start()]:
+            continue
+        start = rb.rfind(';', 0, m.start()) + 1
+        end = rb.find(';', m.end())
+        statement = ' '.join(rb[start:end if end != -1 else len(rb)].split())
+        return rb.count('\n', 0, m.start()) + 1, statement
+    return None
+
+
 def unreadable_executes(rb: str):
     """EXECUTE statements whose effect this file cannot follow, with their line."""
     _readable, unreadable = dynamic_ddl(rb)
@@ -717,20 +757,31 @@ def coverage(stem: str):
         if table_removed(name, rb, dropped):
             notes.append(f'table {name} dropped or renamed')
             continue
-        # A capture table is one the rollback reads to know what to restore:
-        # 880 writes the pre-state into one before it revokes anything, and its
+        # A capture table is one the rollback reads as its restore source: 880
+        # writes the pre-state into one before it revokes anything, and its
         # rollback refuses to run without it, on purpose and twice - it refuses
         # when the table is absent, and it is re-runnable because the table is
         # still there. Dropping it to satisfy this check would delete the only
-        # record of what to put back and break the second run, so the migration
-        # owns its lifecycle and the check says so instead of passing silently.
-        read = re.search(r'\b(?:FROM|JOIN)\s+(?:ONLY\s+)?public\.' + re.escape(name) + r'\b', rb, re.I)
+        # record of what to put back and break the second run.
+        #
+        # Three conditions, all of them checked here and printed on every run:
+        #   1. this migration creates the table. True by construction - this loop
+        #      walks CREATE TABLE statements out of the migration and nothing else,
+        #      so a table another migration created never reaches this branch.
+        #   2. the rollback reads rows from it, rather than mentioning the name.
+        #      A read is a statement that selects from the table or writes to it;
+        #      a name inside a catalogue predicate or a string is not a read.
+        #   3. the run says which table and which statement. A carve-out nobody
+        #      can see on the output is an exemption with a nicer name.
+        read = capture_read(name, rb)
         if read:
-            line = rb.count('\n', 0, read.start()) + 1
-            notes.append(f'table {name} is a capture table the rollback reads at line {line} '
-                         f'to know what to restore; it is left for the migration to manage')
+            line, statement = read
+            notes.append(f'table {name} is a capture table this migration creates: the '
+                         f'rollback reads it at line {line} as its restore source '
+                         f'(`{_short(statement)}`), so it is left for the migration to manage')
             continue
-        gaps.append(f'{stem}: table {name} is created and never dropped')
+        gaps.append(f'{stem}: table {name} is created and never dropped, and the rollback '
+                    f'does not read it as a restore source')
     unscheduled = set(UNSCHEDULE.findall(rb)) | set(UNSCHEDULE_BY_ID.findall(rb))
     for job in sorted(set(CREATE_CRON.findall(mig))):
         if job in unscheduled:

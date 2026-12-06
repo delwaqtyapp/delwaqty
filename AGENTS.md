@@ -23,7 +23,7 @@ Four rules. They apply to every agent, every check and every report in this repo
 
 2. **A guard that has never refused anything is not a guard.** Before a check counts, feed it something it must catch and show it catching it. If no mutation can be produced that fails it, say the check is unproven rather than that it passes.
 
-3. **Absence is a failure.** A required check that never reports, a job that skips, a workflow that has never run, a migration with no rollback file, an archive that was never written: worse than red, because red is visible. When reporting on a guard, say whether it ran, not only whether it passed.
+3. **Absence is a failure.** A required check that never reports, a required job that skips with no declared reason, a workflow that has never run, a migration with no rollback file, an archive that was never written: worse than red, because red is visible. A job that is deliberately left out of an event is not absence when the workflow declares that omission where the job is defined, and a skip nobody declared still is. When reporting on a guard, say whether it ran, not only whether it passed.
 
 4. **The verifier reads the artefact, not the author's explanation.** Two readers of the same summary make the same mistake. Read the code, the database, the rendered pixels, the job log.
 

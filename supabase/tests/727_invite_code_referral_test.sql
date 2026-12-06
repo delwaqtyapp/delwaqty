@@ -14,6 +14,7 @@
 --   G. kill-switch: flag off -> eligible false and the fee is not waived;
 --      flag back on restores the benefit.
 --   H. RLS: an invitee cannot read another inviter's referral rows.
+--   I. the waiver is still inside the create_order body that 788 installed.
 BEGIN;
 CREATE TEMP TABLE t727 AS SELECT gen_random_uuid() AS owner_id,
   gen_random_uuid() AS inviter_id, gen_random_uuid() AS invitee1_id,
@@ -134,7 +135,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   -- ── D. create_order waives the fee (real checkout) ──────────────────
   SELECT public.create_order(t.m_id,
     jsonb_build_array(jsonb_build_object('product_id', t.p_id, 'quantity', 1)),
-    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-waive-1')
+    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-waive-1', null, 'Test Recipient', '+201012345678')
     INTO v_res;
   ASSERT (v_res->>'ok')::boolean, '727D: eligible checkout must succeed';
   ASSERT (v_res->>'delivery_fee')::numeric = 0, '727D: fee must be waived';
@@ -147,7 +148,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   -- Second order in the same ISO week pays the full fee.
   SELECT public.create_order(t.m_id,
     jsonb_build_array(jsonb_build_object('product_id', t.p_id, 'quantity', 1)),
-    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-waive-2')
+    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-waive-2', null, 'Test Recipient', '+201012345678')
     INTO v_res;
   ASSERT (v_res->>'delivery_fee')::numeric = 20, '727D: second order same week pays full fee';
   ASSERT (v_res->>'total_amount')::numeric = 120, '727D: second order total is goods + fee';
@@ -158,7 +159,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.plain_id, 'role', 'authenticated')::text, true);
   SELECT public.create_order(t.m_id,
     jsonb_build_array(jsonb_build_object('product_id', t.p_id, 'quantity', 1)),
-    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-plain-1')
+    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-plain-1', null, 'Test Recipient', '+201012345678')
     INTO v_res;
   ASSERT (v_res->>'delivery_fee')::numeric = 20, '727D: non-inviter pays full fee';
   SELECT count(*) INTO v_n FROM public.referral_free_deliveries WHERE inviter_id = t.plain_id;
@@ -175,7 +176,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727G: flag off -> not eligible';
   SELECT public.create_order(t.m_id,
     jsonb_build_array(jsonb_build_object('product_id', t.p_id, 'quantity', 1)),
-    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-flagoff-1')
+    'Test address', 30.0, 31.0, 'cash', null, null, 'zz727-flagoff-1', null, 'Test Recipient', '+201012345678')
     INTO v_res;
   ASSERT (v_res->>'delivery_fee')::numeric = 20, '727G: flag off -> fee not waived';
   PERFORM set_config('role', 'service_role', true);
@@ -289,5 +290,33 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   ASSERT (v->>'invite_count')::int = 1, '727F: inviter5 has one invitee';
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727F: past 50 is never eligible';
 END $$;
+-- ── I. the patch must survive the migration that rebuilds the body ──────
+-- 788 (delivery recipient contact) drops the ten-argument create_order and
+-- installs a twelve-argument body built by string surgery on the patched
+-- source. If this block did not ride along, the waiver would be installed in
+-- nothing, and every assertion above would still pass - section D proves the
+-- fee arithmetic, not that the code doing it is still in the function. So read
+-- the body that is actually installed once every migration has run.
+DO $i727$
+DECLARE
+  v_def text;
+BEGIN
+  SELECT pg_get_functiondef(
+           'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure)
+    INTO v_def;
+  ASSERT v_def IS NOT NULL, '727I: the twelve-argument create_order is missing';
+  ASSERT position('727: referral free weekly delivery' in v_def) > 0,
+    '727I: the waiver block is not in the installed create_order body';
+  ASSERT position('referral_weekly_free_available' in v_def) > 0,
+    '727I: the waiver call is not in the installed create_order body';
+  ASSERT position('v_referral_free' in v_def) > 0,
+    '727I: the waiver flag is not in the installed create_order body';
+  ASSERT position('referral_free_deliveries' in v_def) > 0,
+    '727I: the usage insert is not in the installed create_order body';
+  ASSERT position('RECIPIENT_PHONE_REQUIRED' in v_def) > 0,
+    '727I: 788s recipient guard is missing - this assertion would be meaningless without it';
+END
+$i727$;
+
 SELECT 'PASS727: invite-code referral' result;
 ROLLBACK;

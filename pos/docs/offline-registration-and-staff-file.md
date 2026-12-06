@@ -12,7 +12,7 @@ the passwords, and it is the one where the answer changes the security model.
 
 ## What exists today, so the tradeoff is real
 
-- **The roster is cached, the secrets are not.** `cashier_sync_pull` returns the shop's
+- **The roster is cached, the secrets are not.** `cashier_staff_pull` returns the shop's
   staff with roles and flags and no secrets at all (`StaffRoster` says so in its own
   words). Sign-in goes to the server (`cashier-staff-login`). So today **offline sign-in
   does not work**: with no network there is nothing on the device to check a password
@@ -52,13 +52,30 @@ still asks the server.
   an owner session with the password the attacker chose, locally, with no server involved -
   and the outbox that session fills syncs to the platform as that owner. That is not a
   local nuisance, it is money attributed to the wrong person.
-- **The fix, and it is the one this design uses:** the verifier set carries an **HMAC keyed
-  from `DeviceCredential`** - a secret already sealed on this PC and already known to the
-  server - and a set whose MAC does not check is refused rather than used. A replacement
-  sealed by another process cannot produce the MAC, so the substitution fails even though
-  the decryption succeeds. Server-signing the set is the fallback if `DeviceCredential` is
-  not available at the moment the verifiers are read; it costs a round trip on a path that
-  exists to work without one, which is why it is second.
+- **What the MAC does, and what it does not.** The verifier set carries an **HMAC keyed from
+  `DeviceCredential`** - a secret already sealed on this PC and already known to the server -
+  and a set whose MAC does not check is refused rather than used. That raises the bar: a
+  process wanting to substitute a set must also find and unprotect a second secret. It is
+  **not an integrity boundary**, and an earlier draft of this document was wrong to say a
+  replacement "cannot produce the MAC". `DeviceCredential` sits in the same DPAPI user scope
+  as the verifiers, so a process running as this Windows user unprotects both and signs a
+  substituted set itself. The MAC is defence in depth, not proof. Only a key this process
+  cannot obtain is proof, which is what a server-signed verifier set would be; it costs a
+  round trip on a path that exists to work without one, so it is named as the upgrade rather
+  than the default.
+- **The residual risk, accepted rather than papered over.** Against a process running as this
+  Windows user, the till cannot tell a genuine verifier set from a substituted one. What that
+  costs: whoever can run code as that user opens an owner session with a password of their
+  choosing, and the outbox that session fills syncs to the platform as the owner. The device
+  licence is what makes reaching that position expensive, and it is the same boundary
+  `LocalProtector` already documents - not a new one invented here.
+- **An old verifier set can be put back (residual risk).** The MAC says where a set came from,
+  not that it is current. A process that saves a valid set before an employee's password reset
+  can restore it afterwards and the old password signs in offline again, and a local counter
+  or generation rolls back the same way. The only anchor that would narrow this is server-held
+  - a generation stamped into the set and checked at the next sync - and even that leaves the
+  window between the reset and that sync uncovered. This document records the limit rather
+  than claiming a mechanism closes it.
 
 ### Option B - one portable file protected by a shop password (what he described)
 
@@ -103,9 +120,36 @@ Creating a shop with no network means the shop exists only on that PC until it i
   stop queueing, they stay on the device and only on the device, and the till says so.
   "Nothing is lost" is only honest for as long as the queue is still taking sales.
 - **A claim window.** An unclaimed shop that never reaches the platform is a shop whose
-  money is invisible to its owner. There is a visible banner and a deadline of 14 days,
-  after which the till keeps selling but says, on every receipt and on the close screen,
-  that the shop is not linked and its sales are no longer queuing for sync.
+  money is invisible to its owner. There is a visible banner and a deadline of 14 days, after
+  which the till keeps selling and says, on every receipt and on the close screen, that the
+  shop is not linked yet.
+- **Post-deadline sales still queue and still sync.** A sale that happened is a sale. What the
+  window changes is what the till *promises*, not what it records: the sales are kept and they
+  sync when the shop is claimed. This revises the earlier wording of decided item 2, which said
+  sales stop queueing at day 14; they do not, and the till stops saying they are on their way
+  rather than stopping the queue.
+- **A shop created with no network must be able to enrol a device credential before it can
+  sign anyone in.** That is a requirement, and today there is no path at all:
+  `DeviceRegistrar` issues a credential only from an online owner registration that names a
+  merchant (`DeviceRegistrar.cs:92`) and saves it only after the server answers (line 122),
+  so a network failure writes nothing. An unclaimed shop therefore has no credential, and
+  every rule above that keys the verifier MAC from it leaves that shop either unprotected or
+  unable to sign anyone in - which is the exact opposite of what offline sign-in is for. The
+  enrolment step has to exist as a documented step with its place in the order: it happens
+  **before the claim**, in an authenticated session, and the server checks at claim time that
+  the credential it is handed was enrolled for the merchant being claimed.
+- **The clock's hard stop does not close the claim window.** `ServerClockGuard` stops offline
+  use after `HardStopDays` - five by default, configurable up to 120
+  (`ServerClockGuard.cs:16,175`) - and that clock is not the claim window and must not be used
+  as one. A shop in good standing that has not been revoked keeps selling however long it has
+  been offline. There is no subscription here, so the hard stop protects no revenue; its only
+  legitimate jobs are a device that was explicitly revoked server-side, and a clock that moved
+  backwards to dodge that revocation. A village till that stops taking money on day five
+  because the internet was down is the worst outcome this product can produce - worse than a
+  stale price or a duplicate sync. So the claim window never blocks selling, the hard stop
+  blocks only on revocation or a backwards clock, and when it does block the till says which
+  of the two it is. A till that refuses a sale with no explanation is the same as a broken
+  till.
 - **Claiming is the moment an unowned outbox becomes real money**, so it is the moment that
   needs binding: the claim carries the **device credential**, the server checks that the
   credential belongs to the merchant being claimed, and it **remaps the local ids to the
@@ -124,14 +168,21 @@ Creating a shop with no network means the shop exists only on that PC until it i
    DPAPI path; the portable, shop-password-protected export exists only for moving the
    till or recovering from a dead PC. **B is not built at all until A works**, and it is
    never the daily path.
-2. **Claim window: 14 days.** A shop registered offline that is not claimed in 14 days
-   keeps selling locally, but its sales stop queuing for sync, and the till says so
-   plainly on the screen and on the receipt. It never silently stops syncing - a shop
-   that thinks it is syncing and is not is worse than one that knows.
+2. **Claim window: 14 days, and it never stops a sale.** A shop registered offline that is
+   not claimed in 14 days keeps selling and its sales keep queueing; what changes at day 14 is
+   that the till stops promising they are on their way, on the screen and on the receipt. It
+   never silently stops syncing - a shop that thinks it is syncing and is not is worse than
+   one that knows. The clock's hard stop is a separate clock: it blocks only on a server-side
+   revocation or a backwards clock, never on the claim window.
 3. **The owner may reset an employee's password offline.** Every offline reset is written
    to a device log with who did it and when, and that log goes up with the next sync.
    Reset, and leave a trail.
-4. **The server's hash wins, and the session says it was reset.** After an offline reset,
+4. **An offline reset must reach the server.** The reset changes the local verifier; the
+   server still holds the previous password until it is told, so until it is told the
+   employee's **new** password fails online. That has to be visible rather than mysterious:
+   the reset is queued like any other op, and a sign-in that fails online because a reset is
+   still pending says so by name instead of reading as a wrong password.
+5. **The server's hash wins, and the session says it was reset.** After an offline reset,
    the next online sign-in takes the server's password as the truth and re-seals the local
    verifier from it. Every op queued from a session that followed an offline reset is
    **marked**, so the server can see which sales came from one. An owner who can reset an

@@ -120,7 +120,11 @@ A rollback is proven only through `scripts/run_rollback.sh`, because plain psql 
 
 The runner applies the file with `ON_ERROR_STOP=1` and `--single-transaction`, so a raise aborts the whole file and nothing commits, and it fails the run on an `ERROR` line even when psql exits 0.
 
-**Running a rollback by hand is unsupported.** No rollback file carries its own `BEGIN`/`COMMIT` any more, so a file applied by hand outside the runner has no all-or-nothing behaviour at all: the first error leaves the statements before it applied and the ones after it skipped. The runner is the only supported path, and it is the only one that refuses the files that would defeat it.
+**Running a rollback by hand is unsupported.** No rollback file carries its own `BEGIN`/`COMMIT`, so a file applied by hand outside the runner has no all-or-nothing behaviour at all.
+
+Plain psql does not stop at the error either: unless `ON_ERROR_STOP` is set it runs the statements after a failed one, and it exits **0** for a script that contained an error. Checked on 14.13 - a file whose first statement raises still ran the `CREATE` and `INSERT` below it, and psql reported success. So a hand run of a rollback whose guard refuses can apply the DDL under the guard and still look like it worked. A rollback that continues after an error is worse than one that stops, because the one that stops tells you where you are.
+
+Any scripted rollback needs `ON_ERROR_STOP=1`. On its own it stops psql at the first error and makes it exit 3, but it does not make the file atomic: without `--single-transaction` the statements before the error have already committed. The runner sets both, which is why it is the only supported path, and it is the only one that refuses the files that would defeat it.
 
 Before connecting it refuses:
 - a path that resolves outside `supabase/rollback`, including `../` and a symlink pointing out, or a file that is not `.sql`;

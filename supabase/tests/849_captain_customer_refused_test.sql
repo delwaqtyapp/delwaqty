@@ -46,6 +46,13 @@ BEGIN
            (r2, d1, o2, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r3, d1, o3, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r4, d1, o4, 'inTrip', 30.0, 31.0, 30.1, 31.1);
+  -- the captain is at the door: the arrival check is what decides whether
+  -- the fee is paid at report time or held for review
+  INSERT INTO public.driver_locations(driver_id, latitude, longitude, updated_at)
+    VALUES (d1, 30.1, 31.1, now())
+  ON CONFLICT (driver_id) DO UPDATE
+    SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
+        updated_at = EXCLUDED.updated_at;
   -- The customer scanned the dropoff code on o3: that delivery happened. The
   -- codes are issued by the rides insert trigger when the captain is assigned,
   -- so the scan stamps the row that already exists instead of creating one.

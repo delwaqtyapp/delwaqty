@@ -64,6 +64,13 @@ BEGIN
                            pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
     VALUES (r1, d1, o1, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r2, d1, o2, 'inTrip', 30.0, 31.0, 30.1, 31.1);
+  -- the captain is at the door: the arrival check is what decides whether
+  -- the fee is paid at report time or held for review
+  INSERT INTO public.driver_locations(driver_id, latitude, longitude, updated_at)
+    VALUES (d1, 30.1, 31.1, now())
+  ON CONFLICT (driver_id) DO UPDATE
+    SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
+        updated_at = EXCLUDED.updated_at;
   v_step := 'direct payment';
   INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state)
     VALUES (o1, m1, 'instapay', 'review fixture', 'paid_marked');

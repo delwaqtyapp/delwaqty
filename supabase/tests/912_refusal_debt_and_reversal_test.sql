@@ -21,7 +21,7 @@
 --
 -- Run after migration 912. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(62);
+SELECT plan(69);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -125,6 +125,13 @@ BEGIN
            (r_reject, d1, o_reject, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r_mreject, d1, o_mreject, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r_settle, d1, o_settle, 'inTrip', 30.0, 31.0, 30.1, 31.1);
+  -- the captain is at the door: the arrival check is what decides whether
+  -- the fee is paid at report time or held for review
+  INSERT INTO public.driver_locations(driver_id, latitude, longitude, updated_at)
+    VALUES (d1, 30.1, 31.1, now())
+  ON CONFLICT (driver_id) DO UPDATE
+    SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
+        updated_at = EXCLUDED.updated_at;
 
   v_step := 'fixture table';
   INSERT INTO _t912 VALUES (cap, cu, oth, fin, own, mow, m1, m2, d1,
@@ -475,6 +482,31 @@ SELECT is((SELECT count(*) FROM public.driver_earnings e, _t912 t
 SELECT is((SELECT c.amount::text FROM public.platform_borne_refusal_costs c, _t912 t
             WHERE c.order_id = t.o_paidshort),
   '15.00', 'the platform carries that fee on the named line');
+
+-- ── the arrival check: a payment guard, in both directions ───────────────
+SELECT is(public._refusal_fee_at_door((SELECT d1 FROM _t912), (SELECT r_paid FROM _t912)) ->> 'at_door',
+  'true', 'a fresh fix at the dropoff point is the door');
+SELECT lives_ok($t$
+DO $f$ BEGIN
+  UPDATE public.driver_locations SET updated_at = now() - interval '10 minutes' WHERE driver_id = (SELECT d1 FROM _t912);
+END $f$;
+$t$, 'the fix goes stale');
+SELECT is(public._refusal_fee_at_door((SELECT d1 FROM _t912), (SELECT r_paid FROM _t912)) ->> 'at_door',
+  'false', 'a stale fix holds the fee instead of paying it');
+SELECT lives_ok($t$
+DO $f$ BEGIN
+  UPDATE public.driver_locations SET latitude = 30.15, updated_at = now() WHERE driver_id = (SELECT d1 FROM _t912);
+END $f$;
+$t$, 'the fix is five kilometres away');
+SELECT is(public._refusal_fee_at_door((SELECT d1 FROM _t912), (SELECT r_paid FROM _t912)) ->> 'at_door',
+  'false', 'a fix far from the door holds the fee instead of paying it');
+SELECT lives_ok($t$
+DO $f$ BEGIN
+  DELETE FROM public.driver_locations WHERE driver_id = (SELECT d1 FROM _t912);
+END $f$;
+$t$, 'the fix disappears entirely');
+SELECT is(public._refusal_fee_at_door((SELECT d1 FROM _t912), (SELECT r_paid FROM _t912)) ->> 'at_door',
+  'false', 'no fix at all is never read as a pass');
 
 SELECT * FROM finish();
 ROLLBACK;

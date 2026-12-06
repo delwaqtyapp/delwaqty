@@ -109,6 +109,25 @@
 --   ledger says happened. Clamping at zero would hide money the platform is
 --   owed, so nothing here clamps.
 --
+-- THE ARRIVAL CHECK IS A PAYMENT GUARD, NOT AN ACCUSATION
+--   The captain's fee is pay for the trip, so the trip is checked once, at report
+--   time: his last location fix must be fresh and within
+--   platform_settings.refusal_arrival_radius_m of the ride's dropoff point. The
+--   refusal itself ALWAYS STANDS - a customer who refused must never be
+--   un-refused by a GPS problem, and a captain is never turned away at the door
+--   by software. What the check decides is money: at the door the fee is paid as
+--   it always was; missing, stale or too far, the fee is HELD on the incident for
+--   an admin to release or drop after reading the trip.
+--   Nothing here tells the customer anything about the hold, and nothing here
+--   accuses anyone: the only reader of refusal_fee_held is an admin. A hold is
+--   visible and countable on purpose - a silent non-payment would look exactly
+--   like a bug, and a hold nobody can see is a fee lost quietly.
+--   An absent dropoff point on the ride is the same as an absent fix: held, never
+--   paid, because an absent location must never read as a pass.
+--   The distance is the flat-earth approximation below rather than
+--   public.haversine_km, so this file adds no dependency on a helper another
+--   migration owns; at 150 m its error is centimetres.
+
 -- THE PHOTO IS EVIDENCE, NOT A GATE
 --   The captain photographing the sealed order before handing it over is real
 --   work and it is not built: what exists (531) is complete_delivery_no_code, a
@@ -483,11 +502,21 @@ ALTER TABLE public.delivery_incidents ADD CONSTRAINT delivery_incidents_status_c
 -- Constrained, because a free-text reason cannot decide money. Nullable,
 -- because a refusal recorded before the app asks for a reason must still be
 -- recordable - and it then owes nothing.
+ALTER TABLE public.platform_settings
+  ADD COLUMN IF NOT EXISTS refusal_arrival_radius_m numeric NOT NULL DEFAULT 150,
+  ADD COLUMN IF NOT EXISTS refusal_location_max_age_s integer NOT NULL DEFAULT 120;
+COMMENT ON COLUMN public.platform_settings.refusal_arrival_radius_m IS
+  '912: how close the captain''s last fix must be to the ride''s dropoff point for the refusal fee to be paid at report time. A technical check, not a fee, and adjustable.';
+COMMENT ON COLUMN public.platform_settings.refusal_location_max_age_s IS
+  '912: how old that fix may be, in seconds. Older, missing, or a ride with no dropoff point holds the fee for review instead of paying it.';
+
 ALTER TABLE public.delivery_incidents
   ADD COLUMN IF NOT EXISTS refusal_reason_code text,
   ADD COLUMN IF NOT EXISTS refusal_photo_path text,
   ADD COLUMN IF NOT EXISTS merchant_disputed_at timestamptz,
-  ADD COLUMN IF NOT EXISTS merchant_dispute_note text;
+  ADD COLUMN IF NOT EXISTS merchant_dispute_note text,
+  ADD COLUMN IF NOT EXISTS refusal_fee_held boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS refusal_fee_held_reason text;
 
 ALTER TABLE public.delivery_incidents DROP CONSTRAINT IF EXISTS delivery_incidents_refusal_reason_check;
 ALTER TABLE public.delivery_incidents ADD CONSTRAINT delivery_incidents_refusal_reason_check
@@ -501,6 +530,64 @@ ALTER TABLE public.financial_permissions ADD CONSTRAINT financial_permissions_pe
   CHECK (permission = ANY (ARRAY['approve_wallet_funding','reject_wallet_funding','view_funding_requests',
     'manage_receiving_accounts','view_financial_transactions','adjust_wallet_balance','review_refund',
     'reverse_captain_compensation','settle_customer_debt','write_off_customer_debt']));
+
+-- ─────────── was he at the door? one question, one function ───────────────
+-- Split out so the answer can be asserted directly: a test moves the fix and
+-- asks, without inventing an order for every case.
+CREATE OR REPLACE FUNCTION public._refusal_fee_at_door(p_driver uuid, p_ride uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_radius numeric := 150;
+  v_max_age integer := 120;
+  v_fix timestamptz;
+  v_lat double precision;
+  v_lon double precision;
+  v_dlat double precision;
+  v_dlon double precision;
+  v_dist double precision;
+BEGIN
+  SELECT coalesce(s.refusal_arrival_radius_m, 150), coalesce(s.refusal_location_max_age_s, 120)
+    INTO v_radius, v_max_age
+    FROM public.platform_settings s WHERE s.id = 'default';
+  v_radius := coalesce(v_radius, 150);
+  v_max_age := coalesce(v_max_age, 120);
+
+  SELECT r.dropoff_latitude::double precision, r.dropoff_longitude::double precision
+    INTO v_dlat, v_dlon
+    FROM public.rides r WHERE r.id = p_ride;
+  IF v_dlat IS NULL OR v_dlon IS NULL THEN
+    RETURN jsonb_build_object('at_door', false,
+      'reason', 'the trip has no dropoff point to measure against');
+  END IF;
+
+  SELECT l.updated_at, l.latitude::double precision, l.longitude::double precision
+    INTO v_fix, v_lat, v_lon
+    FROM public.driver_locations l WHERE l.driver_id = p_driver;
+  IF v_fix IS NULL THEN
+    RETURN jsonb_build_object('at_door', false,
+      'reason', 'no location fix on record for the captain');
+  END IF;
+  IF v_fix < now() - make_interval(secs => v_max_age) THEN
+    RETURN jsonb_build_object('at_door', false,
+      'reason', 'the last fix was ' || round(extract(epoch FROM now() - v_fix))::text || ' seconds old');
+  END IF;
+
+  v_dist := 111320.0 * sqrt(
+    power(v_lat - v_dlat, 2)
+    + power((v_lon - v_dlon) * cos(radians(v_dlat)), 2));
+  IF v_dist <= v_radius THEN
+    RETURN jsonb_build_object('at_door', true, 'distance_m', round(v_dist));
+  END IF;
+  RETURN jsonb_build_object('at_door', false, 'distance_m', round(v_dist),
+    'reason', 'the last fix was ' || round(v_dist)::text || ' m from the dropoff point (limit '
+              || round(v_radius)::text || ' m)');
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._refusal_fee_at_door(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
 -- ─────────── the captain says why, in the same call that closes it ────────
 -- 849's body, unchanged except that it now records the reason. Replaced rather
@@ -531,6 +618,8 @@ DECLARE
   v_incident uuid;
   v_credit jsonb;
   v_existing uuid;
+  v_door jsonb;
+  v_at_door boolean := false;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
@@ -670,12 +759,22 @@ BEGIN
   -- The captain is paid the fee by the platform, and it is a ledger row so the
   -- cost can be totalled: SUM(amount) over this type is what the platform bore.
   -- Unconditional on the reason: the fee pays for the trip he made.
-  IF v_fee > 0 THEN
+  -- The refusal stands either way; the fee is what the trip has to earn.
+  v_door := public._refusal_fee_at_door(v_driver, v_ride);
+  v_at_door := coalesce((v_door ->> 'at_door')::boolean, false);
+  IF v_fee > 0 AND v_at_door THEN
     INSERT INTO public.driver_earnings
       (driver_id, ride_id, order_id, type, amount, currency, description)
     VALUES (v_driver, v_ride, p_order_id, 'cancellation_compensation', v_fee, 'EGP',
             'Platform-borne trip compensation: the customer did not take the delivery (order '
             || left(p_order_id::text, 8) || ')');
+  ELSIF v_fee > 0 THEN
+    -- Held, not refused and not paid. An admin releases or drops it after
+    -- reading the trip; the customer is told nothing about it.
+    UPDATE public.delivery_incidents
+       SET refusal_fee_held = true,
+           refusal_fee_held_reason = left(coalesce(v_door ->> 'reason', 'not at the door'), 300)
+     WHERE id = v_incident;
   END IF;
 
   RETURN jsonb_build_object(
@@ -686,6 +785,8 @@ BEGIN
     'refunded', case when v_paid then v_refund else 0 end,
     'delivery_fee_kept', case when v_paid and not v_merchant_fault then v_fee else 0 end,
     'captain_compensation', v_fee,
+    'captain_fee_paid', (v_fee > 0 AND v_at_door),
+    'captain_fee_held', (v_fee > 0 AND NOT v_at_door),
     'driver_id', v_driver);
 END;
 $function$;
@@ -697,6 +798,83 @@ GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text, tex
 -- status is the whole lifecycle: open (blocking), settled (an admin saw the
 -- transfer), written_off (an admin forgave it), void (the refusal was rejected,
 -- so there was never a debt).
+-- ─────────── an admin reads a held fee and releases it ────────────────────
+CREATE OR REPLACE FUNCTION public.admin_release_held_refusal_fee(p_incident_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_inc public.delivery_incidents%rowtype;
+  v_order public.orders%rowtype;
+  v_ride uuid;
+  v_driver uuid;
+  v_fee numeric;
+  v_exists integer;
+BEGIN
+  IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'reverse_captain_compensation') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  SELECT * INTO v_inc FROM public.delivery_incidents WHERE id = p_incident_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  IF v_inc.kind <> 'customer_refused' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_REFUSAL', 'kind', v_inc.kind);
+  END IF;
+  IF NOT v_inc.refusal_fee_held THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_HELD');
+  END IF;
+
+  SELECT * INTO v_order FROM public.orders WHERE id = v_inc.order_id;
+  v_driver := v_order.driver_id;
+  IF v_driver IS NULL THEN
+    -- the finalizer clears orders.driver_id; the incident still names who
+    -- reported it, and that reporter is the captain of this trip
+    SELECT d.id INTO v_driver FROM public.drivers d WHERE d.user_id = v_inc.reporter_user_id;
+  END IF;
+  SELECT r.id INTO v_ride FROM public.rides r WHERE r.order_id = v_inc.order_id
+   ORDER BY r.created_at DESC LIMIT 1;
+  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
+  IF v_driver IS NULL OR v_ride IS NULL OR v_fee <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTHING_TO_PAY',
+                              'driver', v_driver IS NOT NULL, 'ride', v_ride IS NOT NULL, 'fee', v_fee);
+  END IF;
+
+  -- The same unique (order, type) the report path relies on: a release after the
+  -- fee was already paid is a duplicate, not a second payment.
+  SELECT count(*) INTO v_exists FROM public.driver_earnings e
+   WHERE e.order_id = v_inc.order_id AND e.type = 'cancellation_compensation';
+  IF v_exists > 0 THEN
+    UPDATE public.delivery_incidents
+       SET refusal_fee_held = false,
+           refusal_fee_held_reason = left(coalesce(refusal_fee_held_reason, '') || ' | released: the fee was already on the ledger', 300)
+     WHERE id = p_incident_id;
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_PAID', 'duplicate', true);
+  END IF;
+
+  INSERT INTO public.driver_earnings
+    (driver_id, ride_id, order_id, type, amount, currency, description)
+  VALUES (v_driver, v_ride, v_inc.order_id, 'cancellation_compensation', v_fee, 'EGP',
+          'Released after review: the refusal stands and the trip is paid (order '
+          || left(v_inc.order_id::text, 8) || ')');
+
+  UPDATE public.delivery_incidents
+     SET refusal_fee_held = false,
+         refusal_fee_held_reason = left(coalesce(refusal_fee_held_reason, '') || ' | released by review', 300)
+   WHERE id = p_incident_id;
+
+  PERFORM public.write_audit('REFUSAL_FEE_RELEASED', 'delivery_incidents', p_incident_id::text,
+    jsonb_build_object('order_id', v_inc.order_id, 'driver_id', v_driver, 'amount', v_fee));
+
+  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'amount', v_fee, 'driver_id', v_driver);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.admin_release_held_refusal_fee(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_release_held_refusal_fee(uuid) TO authenticated;
+
 CREATE TABLE IF NOT EXISTS public.customer_delivery_debts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
@@ -1019,9 +1197,12 @@ BEGIN
     'transfer_pending', v_transfer_pending,
     'message_ar', CASE WHEN v_count > 0
       THEN format('عندك رسوم توصيل مستحقة بقيمة %s جنيه على %s طلب. دي مستحقة للكابتن عن المشوار اللي عمله، مش غرامة. كلّم الدعم من التطبيق من زرار «الدعم» اللي في حسابك، وهما هيساعدوك تسددها. لحد ما تتسدد، الطلبات الجديدة عليها حجز.', v_total, v_count)
-           || CASE WHEN v_transfer_pending
-                THEN ' لو انت حولت للتاجر، لسه ما أكدش استلام التحويل. لو ما أكدش في المهلة، الطلب بيتحول للدعم ويراجعه.'
-                ELSE '' END
+           -- A direct customer-to-merchant transfer is switched off by the
+           -- owner's rule, so the block message does not describe one. If a
+           -- pending direct payment is ever recorded, transfer_pending still
+           -- says so in the payload for whoever reads it, and the sentence above
+           -- already points the customer at support, which is the only path
+           -- that can settle it.
       ELSE NULL END);
 END;
 $function$;

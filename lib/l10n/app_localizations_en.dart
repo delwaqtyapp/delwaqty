@@ -11294,6 +11294,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get walletOwed => 'You owe the platform';
 
   @override
+  String get walletAvailable => 'Available';
+
+  @override
+  String get walletAvailableUnknown => 'Not available yet';
+
+  @override
+  String get walletDues => 'You owe';
+
+  @override
+  String walletDuesLine(String amount) {
+    return 'You owe $amount';
+  }
+
+  @override
+  String get walletDuesUnknown => 'Not final yet';
+
+  @override
+  String get walletCompensations => 'Compensations';
+
+  @override
+  String get walletPrepaidCredit => 'Prepaid credit';
+
+  @override
   String get walletCredit => 'Your credit';
 
   @override

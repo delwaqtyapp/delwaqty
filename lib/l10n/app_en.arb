@@ -4209,6 +4209,13 @@
   "adminOwnerOnly": "Only the account owner can do this for now.",
   "walletTitle": "Commission",
   "walletOwed": "You owe the platform",
+  "walletAvailable": "Available",
+  "walletAvailableUnknown": "Not available yet",
+  "walletDues": "You owe",
+  "walletDuesLine": "You owe {amount}",
+  "walletDuesUnknown": "Not final yet",
+  "walletCompensations": "Compensations",
+  "walletPrepaidCredit": "Prepaid credit",
   "walletCredit": "Your credit",
   "walletSettled": "Account is clear",
   "walletStateGrace": "Pay within the grace period to keep taking orders.",
@@ -4304,6 +4311,13 @@
     }
   },
   "@walletDebtCap": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "@walletDuesLine": {
     "placeholders": {
       "amount": {
         "type": "String"

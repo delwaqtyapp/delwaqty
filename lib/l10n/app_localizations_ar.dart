@@ -11185,6 +11185,29 @@ class AppLocalizationsAr extends AppLocalizations {
   String get walletOwed => 'عليك للمنصة';
 
   @override
+  String get walletAvailable => 'المتاح';
+
+  @override
+  String get walletAvailableUnknown => 'مش متاح دلوقتي';
+
+  @override
+  String get walletDues => 'اللي عليك';
+
+  @override
+  String walletDuesLine(String amount) {
+    return 'اللي عليك $amount';
+  }
+
+  @override
+  String get walletDuesUnknown => 'لسه مش نهائي';
+
+  @override
+  String get walletCompensations => 'تعويضات';
+
+  @override
+  String get walletPrepaidCredit => 'رصيد مدفوع مقدمًا';
+
+  @override
   String get walletCredit => 'رصيدك';
 
   @override

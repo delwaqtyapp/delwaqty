@@ -23,8 +23,8 @@ BEGIN
     ON CONFLICT(id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (adm,u4,true);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (adm,v_root,'descendants');
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES
-    (m1,u1,'417-a','grocery'),(m2a,u2,'417-b1','grocery'),(m2b,u2,'417-b2','grocery'),(m3,u3,'417-c','grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES
+    (m1,u1,'417-a','grocery',30.0444,31.2357),(m2a,u2,'417-b1','grocery',30.0444,31.2357),(m2b,u2,'417-b2','grocery',30.0444,31.2357),(m3,u3,'417-c','grocery',30.0444,31.2357);
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,description) VALUES
     (m1,'credit',500,'417 fixture'),(m2a,'credit',200,'417 fixture'),(m3,'credit',100,'417 fixture');
 

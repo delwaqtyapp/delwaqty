@@ -10,7 +10,7 @@ DECLARE
   r1 jsonb; r2 jsonb; r3 jsonb; n int;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (o,o::text||'@example.invalid'),(c,c::text||'@example.invalid');
-  INSERT INTO public.merchants(id, owner_user_id, name, status) VALUES (m, o, 'zz567', 'active');
+  INSERT INTO public.merchants(id, owner_user_id, name, status,latitude,longitude) VALUES (m, o, 'zz567', 'active',30.0444,31.2357);
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status,
       payment_method, subtotal, total_amount)
     VALUES (ord, c, m, 'pending', 'pending', 'cash', 100, 120);

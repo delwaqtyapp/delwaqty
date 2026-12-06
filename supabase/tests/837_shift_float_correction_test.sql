@@ -22,8 +22,8 @@ DECLARE
   v_r jsonb; v_shift uuid; v_shift2 uuid; v_f numeric; v_n int;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (v_owner, 'z837.owner@example.invalid');
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
-    VALUES (v_m, 'z837-shop', v_owner, 'food', 'active');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude)
+    VALUES (v_m, 'z837-shop', v_owner, 'food', 'active',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
     VALUES (v_m, '837-K1', 'core_monthly', true, 'active', 3);
   PERFORM set_config('request.jwt.claims',

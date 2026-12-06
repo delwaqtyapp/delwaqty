@@ -90,7 +90,7 @@ BEGIN
   -- ── C: pos_create_sale with NO merchant rule raises, no sale row ──
   INSERT INTO auth.users(id,email) VALUES (u1,u1::text||'@x.i');
   INSERT INTO public.users(id,email,role) VALUES (u1,u1::text||'@x.i','merchant') ON CONFLICT(id) DO NOTHING;
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (m1,u1,'596-C','grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (m1,u1,'596-C','grocery',30.0444,31.2357);
   INSERT INTO public.products(id,name,price,merchant_id,stock_quantity) VALUES (pr1,'596 item',5,m1,10);
   INSERT INTO public.cashier_licenses(merchant_id,license_key,plan,status,grace_days)
     VALUES (m1,'596-K1','trial','active',7);
@@ -115,7 +115,7 @@ BEGIN
   -- ── D: pos_create_sale with an explicit 0% rule succeeds, no commission row ──
   INSERT INTO auth.users(id,email) VALUES (u2,u2::text||'@x.i');
   INSERT INTO public.users(id,email,role) VALUES (u2,u2::text||'@x.i','merchant') ON CONFLICT(id) DO NOTHING;
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (m2,u2,'596-D','grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (m2,u2,'596-D','grocery',30.0444,31.2357);
   INSERT INTO public.products(id,name,price,merchant_id,stock_quantity) VALUES (pr2,'596 item',5,m2,10);
   -- 691: pos_create_sale now requires an eligible cashier license; without
   -- this row the unguarded sale below would raise CASHIER_LICENSE_REQUIRED
@@ -166,7 +166,7 @@ BEGIN
   -- ── F: cashier_sync_push with a rule records the commission, flags nothing ──
   INSERT INTO auth.users(id,email) VALUES (u3,u3::text||'@x.i');
   INSERT INTO public.users(id,email,role) VALUES (u3,u3::text||'@x.i','merchant') ON CONFLICT(id) DO NOTHING;
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (m3,u3,'596-F','grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (m3,u3,'596-F','grocery',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id,license_key,plan,status,grace_days)
     VALUES (m3,'596-K3','trial','active',7);
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active,description)

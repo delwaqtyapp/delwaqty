@@ -18,8 +18,8 @@ BEGIN
   UPDATE public.users SET full_name = 'Z Owner'    WHERE id = v_owner;
   UPDATE public.users SET full_name = 'Z Cashier'  WHERE id = v_cashier;
   UPDATE public.users SET full_name = 'Z Outsider' WHERE id = v_outsider;
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status, phone, address, logo_url)
-    VALUES (v_m,'z669-shop',v_owner,'food','active','01000000000','z669 street','https://x/z669.png');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status, phone, address, logo_url,latitude,longitude)
+    VALUES (v_m,'z669-shop',v_owner,'food','active','01000000000','z669 street','https://x/z669.png',30.0444,31.2357);
   INSERT INTO public.branches(id, merchant_id, name, is_primary) VALUES (v_b1,v_m,'z669-b1',true);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, grace_days)
     VALUES (v_m,'669-K1','core_monthly','active',3);

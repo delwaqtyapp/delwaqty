@@ -36,8 +36,8 @@ BEGIN
   INSERT INTO public.users(id,email,role,full_name,phone)
     SELECT x, x::text||'@example.invalid', 'customer', 'Fixture '||left(x::text,4), '+2010003'||lpad((row_number() over ())::text,5,'0')
     FROM unnest(ARRAY[c,du,dx,mo,pu]) x ON CONFLICT(id) DO NOTHING;
-  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
-    VALUES (m1, mo, '604 Fixture', 15, 20, 'active', true), (m2, mo, '604 Fixture B', 15, 20, 'active', true);
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude)
+    VALUES (m1, mo, '604 Fixture', 15, 20, 'active', true,30.0444,31.2357), (m2, mo, '604 Fixture B', 15, 20, 'active', true,30.0444,31.2357);
   INSERT INTO public.branches(id, merchant_id, name, is_primary)
     VALUES (br1, m1, '604 Branch 1', true), (br2, m1, '604 Branch 2', false);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)

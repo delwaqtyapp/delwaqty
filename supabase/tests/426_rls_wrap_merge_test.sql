@@ -40,10 +40,10 @@ BEGIN
   INSERT INTO public.regions(id,code,country_code,name_ar,type,is_active) VALUES (gen_random_uuid(),'426R','EG','426','city',true);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) SELECT ad, id, 'descendants' FROM public.regions WHERE code='426R';
   INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (ad,'ORDER_VIEW'),(ad,'ORDER_MANAGE');
-  INSERT INTO public.merchants(id,name,owner_user_id,type,status,is_open) VALUES (m1,'426 M1',mo,'restaurant','active',true);
+  INSERT INTO public.merchants(id,name,owner_user_id,type,status,is_open,latitude,longitude) VALUES (m1,'426 M1',mo,'restaurant','active',true,30.0444,31.2357);
   -- legacy merchant: the merchant ROW id IS the user id (exercises the
   -- m.id = auth.uid() branch of _is_merchant_owner_only)
-  INSERT INTO public.merchants(id,name,owner_user_id,type,status,is_open) VALUES (lg,'426 LEG',mo,'restaurant','active',true);
+  INSERT INTO public.merchants(id,name,owner_user_id,type,status,is_open,latitude,longitude) VALUES (lg,'426 LEG',mo,'restaurant','active',true,30.0444,31.2357);
   INSERT INTO public.orders(id,user_id,merchant_id,status,dispatch_status,payment_status,payment_method,subtotal,total_amount,delivery_fee,delivery_latitude,delivery_longitude)
     VALUES (o1,ca,m1,'delivering','ACCEPTED','unpaid','cash',100,120,20,30.426,31.426),
            (o2,ca,lg,'delivering','ACCEPTED','unpaid','cash',100,120,20,30.426,31.426);

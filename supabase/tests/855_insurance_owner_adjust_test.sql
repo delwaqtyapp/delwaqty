@@ -52,8 +52,8 @@ BEGIN
            '+2010853'||lpad((row_number() over ())::text,5,'0')
       FROM unnest(ARRAY[ow,mu,du,du2,cu,zu]) x ON CONFLICT(id) DO NOTHING;
   UPDATE public.users SET role='owner' WHERE id=ow;
-  INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order)
-    VALUES (m1, mu, '853 shop', 'active', true, 20, 20);
+  INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order,latitude,longitude)
+    VALUES (m1, mu, '853 shop', 'active', true, 20, 20,30.0444,31.2357);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (d1, du, '853 captain','approved',true,true,true, ARRAY['parcel']::text[], 15, 20);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)

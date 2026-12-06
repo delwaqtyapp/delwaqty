@@ -8,7 +8,7 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (rider,rider::text||'@x.invalid'),(dr_u,dr_u::text||'@x.invalid'),(ow,ow::text||'@x.invalid'),(st,st::text||'@x.invalid');
   UPDATE public.users SET full_name='Rider Name', phone='01000000001' WHERE id=rider;
-  INSERT INTO public.merchants(id,owner_user_id,name,address,status) VALUES (m,ow,'M','Cairo','active');
+  INSERT INTO public.merchants(id,owner_user_id,name,address,status,latitude,longitude) VALUES (m,ow,'M','Cairo','active',30.0444,31.2357);
   INSERT INTO public.merchant_staff(merchant_id,user_id,is_active,username,full_name,role) VALUES (m,st,true,'st_'||left(st::text,8),'Staff One','branch_manager');
   INSERT INTO public.drivers(id,user_id,full_name) VALUES (dr,dr_u,'f577');
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,subtotal,total_amount,delivery_fee,delivery_latitude,delivery_longitude)

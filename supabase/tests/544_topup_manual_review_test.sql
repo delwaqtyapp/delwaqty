@@ -20,10 +20,10 @@ FROM unnest(ARRAY[
 ]) x ON CONFLICT(id) DO NOTHING;
 UPDATE public.users SET role = 'owner' WHERE id IN (
   'a4400000-0000-4000-8000-000000000001'::uuid, 'a4400000-0000-4000-8000-000000000002'::uuid);
-INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open) VALUES
-  ('a4400000-0000-4000-8000-000000000011', 'a4400000-0000-4000-8000-000000000003', 'Topup One', 15, 20, 'active', true),
-  ('a4400000-0000-4000-8000-000000000012', 'a4400000-0000-4000-8000-000000000002', 'Topup Two', 15, 20, 'active', true),
-  ('a4400000-0000-4000-8000-000000000013', 'a4400000-0000-4000-8000-000000000004', 'Topup Three', 15, 20, 'active', true);
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude) VALUES
+  ('a4400000-0000-4000-8000-000000000011', 'a4400000-0000-4000-8000-000000000003', 'Topup One', 15, 20, 'active', true,30.0444,31.2357),
+  ('a4400000-0000-4000-8000-000000000012', 'a4400000-0000-4000-8000-000000000002', 'Topup Two', 15, 20, 'active', true,30.0444,31.2357),
+  ('a4400000-0000-4000-8000-000000000013', 'a4400000-0000-4000-8000-000000000004', 'Topup Three', 15, 20, 'active', true,30.0444,31.2357);
 INSERT INTO public.merchant_commission_topups(id, merchant_id, amount, requested_by)
 VALUES ('a4400000-0000-4000-8000-000000000021', 'a4400000-0000-4000-8000-000000000012', 50,
         'a4400000-0000-4000-8000-000000000002');

@@ -12,7 +12,7 @@ BEGIN
   INSERT INTO auth.users(id,email) VALUES (u,u::text||'@x.i'),(other,other::text||'@x.i'),(prober,prober::text||'@x.i');
   INSERT INTO public.users(id,email,role) VALUES (u,u::text||'@x.i','merchant'),(other,other::text||'@x.i','merchant'),(prober,prober::text||'@x.i','customer')
     ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role;
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (m,u,'454 shop','grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (m,u,'454 shop','grocery',30.0444,31.2357);
 
   PERFORM set_config('role','authenticated',true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', u)::text, true);

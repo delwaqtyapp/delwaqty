@@ -25,8 +25,8 @@ from (values ((select owner from zz447), 'owner'),
              ((select manager from zz447), 'manager')) as x(u, n)
 on conflict (id) do update set username = excluded.username, account_status = 'active';
 
-insert into public.merchants(id, name, owner_user_id, type, status) values
-  ((select shop from zz447), 'zz447-cafe', (select owner from zz447), 'cafe', 'active');
+insert into public.merchants(id, name, owner_user_id, type, status,latitude,longitude) values
+  ((select shop from zz447), 'zz447-cafe', (select owner from zz447), 'cafe', 'active',30.0444,31.2357);
 insert into public.branches(id, merchant_id, name, is_primary) values
   ((select branch1 from zz447), (select shop from zz447), 'zz447-b1', true);
 -- stock NULL: unlimited, so the cap (not stock) is what refuses big qty

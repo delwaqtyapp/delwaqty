@@ -31,7 +31,7 @@ BEGIN
   UPDATE public.users SET role = 'owner' WHERE id = ow;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad, ow, true);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad, root, 'descendants');
-  INSERT INTO public.merchants(id, owner_user_id, name, status) VALUES (mid, mu, 'Fixture Merchant', 'active');
+  INSERT INTO public.merchants(id, owner_user_id, name, status,latitude,longitude) VALUES (mid, mu, 'Fixture Merchant', 'active',30.0444,31.2357);
   INSERT INTO public.products(id, merchant_id, name, price) VALUES (pid, mid, 'Fixture Product', 5);
 
   -- view-only admin: every write is refused

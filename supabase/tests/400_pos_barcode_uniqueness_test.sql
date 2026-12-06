@@ -10,9 +10,8 @@ select o2,'zz-test-400-owner2@example.invalid','{"full_name":"zz-test-400-o2","u
 -- admin-approved flow would (role update, plus the storefront for merchants).
 update public.users u set role=a.raw_user_meta_data->>'user_type', user_type=a.raw_user_meta_data->>'user_type', verification_status='approved'
   from auth.users a where a.id=u.id and a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type' in ('merchant','provider','driver');
-insert into public.merchants(owner_user_id,name,email,phone,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating)
-  select a.id,coalesce(nullif(a.raw_user_meta_data->>'full_name',''),'User'),coalesce(a.email,''),null,'restaurant','active',true,15,0,30,5.0
-  from auth.users a where a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type'='merchant'
+insert into public.merchants(owner_user_id,name,email,phone,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating,latitude,longitude)
+  select a.id,coalesce(nullif(a.raw_user_meta_data->>'full_name',''),'User'),coalesce(a.email,''),null,'restaurant','active',true,15,0,30,5.0,30.0444,31.2357 from auth.users a where a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type'='merchant'
   and not exists (select 1 from public.merchants m where m.owner_user_id=a.id);
 update _t400 set m1=(select id from merchants where owner_user_id=o1),m2=(select id from merchants where owner_user_id=o2);
 do $test$

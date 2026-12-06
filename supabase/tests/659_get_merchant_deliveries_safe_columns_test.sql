@@ -34,9 +34,9 @@ BEGIN
     (rider_u, rider_u::text||'@x.invalid');
   INSERT INTO public.trusted_contacts(id,user_id,name,phone)
   VALUES (contact, rider_u, 'zz659 contact', '01000000659');
-  INSERT INTO public.merchants(id,owner_user_id,name,status,is_open) VALUES
-    (m,  owner_u, 'zz659-owned',   'active', true),
-    (m2, other_u, 'zz659-other',   'active', true);
+  INSERT INTO public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude) VALUES
+    (m,  owner_u, 'zz659-owned',   'active', true,30.0444,31.2357),
+    (m2, other_u, 'zz659-other',   'active', true,30.0444,31.2357);
   INSERT INTO public.rides(id,rider_id,merchant_id,ride_type,service_type,status,fare,currency,
                            recipient_name,recipient_phone,pickup_otp,driver_phone,
                            items_summary,dropoff_address,pickup_address,

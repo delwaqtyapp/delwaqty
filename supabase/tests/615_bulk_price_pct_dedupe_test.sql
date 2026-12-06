@@ -10,7 +10,7 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (u,u::text||'@example.invalid');
   INSERT INTO public.users(id,email,role) VALUES (u,u::text||'@example.invalid','merchant') ON CONFLICT(id) DO NOTHING;
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (m,u,'615 shop','grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (m,u,'615 shop','grocery',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id,license_key,plan,status,grace_days,pro)
     VALUES (m,'615-K1','core_annual','active',7,true);
   INSERT INTO public.products(id,merchant_id,name,price,is_available) VALUES

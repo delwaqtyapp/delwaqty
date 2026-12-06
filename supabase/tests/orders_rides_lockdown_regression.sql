@@ -19,8 +19,8 @@ BEGIN
   INSERT INTO public.users(id,email) VALUES
     (c,c::text||'@example.invalid'),(mo,mo::text||'@example.invalid')
     ON CONFLICT(id) DO NOTHING;
-  INSERT INTO public.merchants(id, owner_user_id, name)
-    VALUES (m, mo, 'Lockdown Fixture');
+  INSERT INTO public.merchants(id, owner_user_id, name,latitude,longitude)
+    VALUES (m, mo, 'Lockdown Fixture',30.0444,31.2357);
   INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, total_amount)
     VALUES (o, c, m, 'confirmed', 100, 120);
 

@@ -57,8 +57,8 @@ from (values ((select owner from zz448), 'owner'),
              ((select provider_user from zz448), 'provider')) as x(u, n)
 on conflict (id) do update set username = excluded.username, account_status = 'active';
 
-insert into public.merchants(id, name, owner_user_id, type, status) values
-  ((select shop from zz448), 'zz448-cafe', (select owner from zz448), 'cafe', 'active');
+insert into public.merchants(id, name, owner_user_id, type, status,latitude,longitude) values
+  ((select shop from zz448), 'zz448-cafe', (select owner from zz448), 'cafe', 'active',30.0444,31.2357);
 insert into public.branches(id, merchant_id, name, is_primary) values
   ((select branch1 from zz448), (select shop from zz448), 'zz448-b1', true);
 insert into public.products(id, merchant_id, name, name_ar, price, stock_quantity) values
@@ -363,8 +363,8 @@ BEGIN
 
   -- anon writes are refused (RLS-free proof: privilege error, not 0 rows)
   BEGIN
-    INSERT INTO public.merchants(id, name, type, status)
-    VALUES (gen_random_uuid(), 'zz448-anon', 'cafe', 'active');
+    INSERT INTO public.merchants(id, name, type, status,latitude,longitude)
+    VALUES (gen_random_uuid(), 'zz448-anon', 'cafe', 'active',30.0444,31.2357);
     RAISE EXCEPTION 'zz448 sentinel: anon inserted merchants';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
             WHEN raise_exception THEN

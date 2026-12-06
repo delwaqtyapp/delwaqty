@@ -25,9 +25,9 @@ from (values ((select owner from zz446), 'owner'),
              ((select outsider from zz446), 'outsider')) as x(u, n)
 on conflict (id) do update set username = excluded.username, account_status = 'active';
 
-insert into public.merchants(id, name, owner_user_id, type, status) values
-  ((select cafe from zz446), 'zz446-cafe', (select owner from zz446), 'cafe', 'active'),
-  ((select restaurant from zz446), 'zz446-rest', (select owner from zz446), 'restaurant', 'active');
+insert into public.merchants(id, name, owner_user_id, type, status,latitude,longitude) values
+  ((select cafe from zz446), 'zz446-cafe', (select owner from zz446), 'cafe', 'active',30.0444,31.2357),
+  ((select restaurant from zz446), 'zz446-rest', (select owner from zz446), 'restaurant', 'active',30.0444,31.2357);
 insert into public.branches(id, merchant_id, name, is_primary) values
   ((select branch1 from zz446), (select cafe from zz446), 'zz446-b1', true);
 -- the owner's OWN product: preset removal must never touch it

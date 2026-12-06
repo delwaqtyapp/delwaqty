@@ -13,9 +13,9 @@ DECLARE
   v_raised text;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (v_owner, 'z635.owner@example.invalid');
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES
-    (v_m,  'z635-shop',  v_owner, 'food', 'active'),
-    (v_m2, 'z635-shop2', v_owner, 'food', 'active');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude) VALUES
+    (v_m,  'z635-shop',  v_owner, 'food', 'active',30.0444,31.2357),
+    (v_m2, 'z635-shop2', v_owner, 'food', 'active',30.0444,31.2357);
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   PERFORM set_config('request.jwt.claims',
                      json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);

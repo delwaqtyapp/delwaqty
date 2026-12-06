@@ -13,7 +13,7 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (u,u::text||'@x.i');
   INSERT INTO public.users(id,email,role) VALUES (u,u::text||'@x.i','merchant') ON CONFLICT(id) DO NOTHING;
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (m,u,'420','grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (m,u,'420','grocery',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, grace_days)
   VALUES (m,'420-K1','trial','active',7);
   PERFORM set_config('role','authenticated',true);
@@ -107,7 +107,7 @@ BEGIN
   BEGIN
     INSERT INTO auth.users(id,email) VALUES (u2,u2::text||'@x.i');
     INSERT INTO public.users(id,email,role) VALUES (u2,u2::text||'@x.i','merchant') ON CONFLICT(id) DO NOTHING;
-    INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (m2,u2,'420b','grocery');
+    INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (m2,u2,'420b','grocery',30.0444,31.2357);
     INSERT INTO public.pos_customers(id,merchant_id,name) VALUES (foreign_cust,m2,'Someone else');
     SELECT (SELECT count(*) FROM public.pos_sales WHERE merchant_id=m),
            (SELECT count(*) FROM public.pos_sale_payments p JOIN public.pos_sales s2 ON s2.id=p.sale_id WHERE s2.merchant_id=m),

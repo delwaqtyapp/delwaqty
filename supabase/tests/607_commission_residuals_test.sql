@@ -43,9 +43,9 @@ BEGIN
     SELECT x, x::text||'@example.invalid', 'customer' FROM unnest(ARRAY[o,c,s,mo,mm,mh,mn]) x
     ON CONFLICT(id) DO NOTHING;
   UPDATE public.users SET role='owner' WHERE id=o;
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES
-    (m1,mo, '607-A','grocery'), (m2,mm, '607-B','restaurant'),
-    (m3,mh, '607-C','grocery'), (m4,mn, '607-D','grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES
+    (m1,mo, '607-A','grocery',30.0444,31.2357), (m2,mm, '607-B','restaurant',30.0444,31.2357),
+    (m3,mh, '607-C','grocery',30.0444,31.2357), (m4,mn, '607-D','grocery',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id,license_key,plan,status,grace_days)
     VALUES (m1, '607-K1','trial','active',7);
   -- No matching rule for our fixtures: deactivate the seeded defaults in-transaction.

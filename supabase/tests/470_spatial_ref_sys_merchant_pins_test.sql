@@ -3,7 +3,7 @@ BEGIN;
 INSERT INTO auth.users(id,email) VALUES ('fb047000-0000-4000-8000-000000000001','zz470-owner@example.invalid');
 INSERT INTO public.users(id,email,role,user_type,verification_status) VALUES
 ('fb047000-0000-4000-8000-000000000001','zz470-owner@example.invalid','customer','merchant','approved') ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role,user_type=EXCLUDED.user_type,verification_status=EXCLUDED.verification_status;
-INSERT INTO public.merchants(id,name,owner_user_id) VALUES ('fb047000-0000-4000-8000-000000000002','zz470-shop','fb047000-0000-4000-8000-000000000001');
+INSERT INTO public.merchants(id,name,owner_user_id,latitude,longitude) VALUES ('fb047000-0000-4000-8000-000000000002','zz470-shop','fb047000-0000-4000-8000-000000000001',30.0444,31.2357);
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','fb047000-0000-4000-8000-000000000001',true);
 DO $$

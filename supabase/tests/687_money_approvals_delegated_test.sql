@@ -103,8 +103,8 @@ BEGIN
     (a2, 'FINANCIAL_SETTLEMENT_APPROVE', r1c, o),
     (a2, 'FINANCIAL_WALLET_MANAGE', r1c, o);
   -- a3 holds nothing.
-  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
-    VALUES (m1, c1, 't687 shop', 15, 20, 'active', true);
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude)
+    VALUES (m1, c1, 't687 shop', 15, 20, 'active', true,30.0444,31.2357);
   INSERT INTO public.topup_requests(id, account_id, region_id, amount, currency, status, payment_method, transfer_reference) VALUES
     (req1, c1, r1, 100, 'EGP', 'pending', 'vodafone_cash', 't687-1'),
     (req2, c1, r1, 50, 'EGP', 'pending', 'vodafone_cash', 't687-2'),

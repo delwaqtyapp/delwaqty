@@ -7,7 +7,7 @@ DECLARE
   r uuid := gen_random_uuid(); j jsonb;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[c,m,du,x]) z;
-  INSERT INTO public.merchants(id,owner_user_id,name,status,type) VALUES (mid,m,'zz-594-merchant','pending','restaurant');
+  INSERT INTO public.merchants(id,owner_user_id,name,status,type,latitude,longitude) VALUES (mid,m,'zz-594-merchant','pending','restaurant',30.0444,31.2357);
   INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status) VALUES (dr,du,'zz-594-driver',true,true,'verified');
   INSERT INTO public.orders(id,user_id,merchant_id,status,subtotal,total_amount) VALUES (o,c,mid,'pending',100,120),(o2,c,mid,'pending',50,60);
   INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,payment_status,payment_method,fare,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)

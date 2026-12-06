@@ -7,7 +7,7 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (o,o::text||'@example.invalid'),(s,s::text||'@example.invalid'),(c,c::text||'@example.invalid');
-  INSERT INTO public.merchants(id, owner_user_id, name, status) VALUES (m, o, 'zz563', 'active');
+  INSERT INTO public.merchants(id, owner_user_id, name, status,latitude,longitude) VALUES (m, o, 'zz563', 'active',30.0444,31.2357);
   INSERT INTO public.products(id, merchant_id, name, price) VALUES (p, m, 'zz563', 5);
   INSERT INTO public.product_inventory(product_id, merchant_id, stock_quantity)
     VALUES (p, m, 7) ON CONFLICT (product_id) DO UPDATE SET stock_quantity = 7;

@@ -30,8 +30,8 @@ BEGIN
     SELECT x, x::text||'@example.invalid', 'customer', 'Handoff Fixture',
            '+2010009'||lpad((row_number() over ())::text,5,'0')
       FROM unnest(ARRAY[c,mo,du]) x ON CONFLICT(id) DO NOTHING;
-  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
-    VALUES (m1, mo, 'Handoff Fixture Shop', 20, 20, 'active', true);
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude)
+    VALUES (m1, mo, 'Handoff Fixture Shop', 20, 20, 'active', true,30.0444,31.2357);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (dr, du, 'Handoff Fixture Captain','approved',true,true,true, ARRAY['parcel']::text[], 15, 20);
 

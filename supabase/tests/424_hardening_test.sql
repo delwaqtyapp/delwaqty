@@ -25,10 +25,10 @@ BEGIN
     ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role;
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (d1,u1,'424 D1','approved',true,true,true,ARRAY['parcel']::text[],15,20);
-  INSERT INTO public.merchants(id,name,owner_user_id,type,status,is_open) VALUES
-    (m,'424 M',mu,'restaurant','active',true),
-    (ma,'424 MA',ua,'grocery','active',true),
-    (mb,'424 MB',ub,'grocery','active',true);
+  INSERT INTO public.merchants(id,name,owner_user_id,type,status,is_open,latitude,longitude) VALUES
+    (m,'424 M',mu,'restaurant','active',true,30.0444,31.2357),
+    (ma,'424 MA',ua,'grocery','active',true,30.0444,31.2357),
+    (mb,'424 MB',ub,'grocery','active',true,30.0444,31.2357);
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,subtotal,total_amount,delivery_fee,delivery_latitude,delivery_longitude)
     VALUES (o1,c,m,d1,'delivering','unpaid','cash',100,120,20,30.001,31.001);
   INSERT INTO public.rides(id,rider_id,driver_id,order_id,status,payment_status,payment_method,fare,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)

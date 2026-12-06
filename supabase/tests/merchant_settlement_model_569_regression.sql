@@ -7,10 +7,10 @@ DECLARE
   r jsonb;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (ow,ow::text||'@example.invalid'),(ot,ot::text||'@example.invalid');
-  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open, settlement_model) VALUES
-    (m1, ow, 'f569 one', 15, 20, 'active', true, 'platform'),
-    (m2, ow, 'f569 two', 15, 20, 'active', true, 'platform'),
-    (m3, ot, 'f569 other', 15, 20, 'active', true, 'platform');
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open, settlement_model,latitude,longitude) VALUES
+    (m1, ow, 'f569 one', 15, 20, 'active', true, 'platform',30.0444,31.2357),
+    (m2, ow, 'f569 two', 15, 20, 'active', true, 'platform',30.0444,31.2357),
+    (m3, ot, 'f569 other', 15, 20, 'active', true, 'platform',30.0444,31.2357);
   INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount) VALUES (m2, 'credit', 40);
 
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);

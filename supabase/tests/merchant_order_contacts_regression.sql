@@ -22,8 +22,8 @@ BEGIN
   -- auth sync trigger pre-creates users rows; set contact fields explicitly
   UPDATE public.users SET full_name='Fixture Customer', phone='01000000001' WHERE id=c;
   UPDATE public.users SET role='merchant' WHERE id IN (o, o2);
-  INSERT INTO public.merchants(id, owner_user_id, name)
-    VALUES (mer, o, 'Contact Store A'), (mer2, o2, 'Contact Store B');
+  INSERT INTO public.merchants(id, owner_user_id, name,latitude,longitude)
+    VALUES (mer, o, 'Contact Store A',30.0444,31.2357), (mer2, o2, 'Contact Store B',30.0444,31.2357);
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status,
       payment_method, subtotal, total_amount)
     VALUES (ord, c, mer, 'pending', 'pending', 'cash', 50, 65);

@@ -11,8 +11,8 @@ INSERT INTO public.regions(id,code,type,name_ar,name_en) SELECT region_a,'ZZ592A
 INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) SELECT admin_id,owner_id,true FROM t592;
 INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) SELECT admin_id,region_a,'self' FROM t592;
 INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) SELECT admin_id,'MERCHANT_EDIT',owner_id FROM t592;
-INSERT INTO public.merchants(id,owner_user_id,name,email,phone,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating)
-SELECT m_id,plain_id,'zz592','zz592m@example.invalid','000','grocery','active',true,15,0,30,5 FROM t592;
+INSERT INTO public.merchants(id,owner_user_id,name,email,phone,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating,latitude,longitude)
+SELECT m_id,plain_id,'zz592','zz592m@example.invalid','000','grocery','active',true,15,0,30,5,30.0444,31.2357 FROM t592;
 GRANT SELECT ON t592 TO authenticated;
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; BEGIN

@@ -53,8 +53,8 @@ BEGIN
   ON CONFLICT (id) DO UPDATE SET role = excluded.role,
                                  account_status = excluded.account_status;
 
-  INSERT INTO public.merchants(id, owner_user_id, name, type, status)
-    VALUES (mer, own, '690 test shop', 'restaurant', 'active');
+  INSERT INTO public.merchants(id, owner_user_id, name, type, status,latitude,longitude)
+    VALUES (mer, own, '690 test shop', 'restaurant', 'active',30.0444,31.2357);
 
   -- 691: the shop needs an eligible cashier license to sell once 691 is
   -- applied; without it cases A/D/G would raise CASHIER_LICENSE_REQUIRED

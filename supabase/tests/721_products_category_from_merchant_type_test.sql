@@ -19,9 +19,9 @@ DECLARE
   p_back1 uuid := gen_random_uuid();
   p_back2 uuid := gen_random_uuid();
 BEGIN
-  INSERT INTO public.merchants(id, name, type, status) VALUES
-    (m_food, 'zz721-food', 'food', 'active'),
-    (m_cafe, 'zz721-cafe', 'cafe', 'active');
+  INSERT INTO public.merchants(id, name, type, status,latitude,longitude) VALUES
+    (m_food, 'zz721-food', 'food', 'active',30.0444,31.2357),
+    (m_cafe, 'zz721-cafe', 'cafe', 'active',30.0444,31.2357);
 
   -- (1) NULL category inherits the merchant type.
   INSERT INTO public.products(id, merchant_id, name, price, category) VALUES

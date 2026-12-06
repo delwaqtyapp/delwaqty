@@ -20,7 +20,7 @@ BEGIN
     ON CONFLICT(id) DO NOTHING;
   UPDATE public.users SET role='admin' WHERE id=adm;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (adm, o, true);
-  INSERT INTO public.merchants(id, owner_user_id, name) VALUES (mer, o, 'Rev Fixture'), (mer2, o, 'Rev Fixture 2');
+  INSERT INTO public.merchants(id, owner_user_id, name,latitude,longitude) VALUES (mer, o, 'Rev Fixture',30.0444,31.2357), (mer2, o, 'Rev Fixture 2',30.0444,31.2357);
   INSERT INTO public.reviews(id, user_id, merchant_id, rating, comment)
     VALUES (rev, c, mer, 1, 'fixture one'), (rev2, c, mer2, 5, 'fixture two');
 

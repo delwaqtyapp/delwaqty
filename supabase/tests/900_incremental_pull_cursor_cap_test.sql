@@ -27,8 +27,8 @@ DECLARE
   bad text[] := '{}';
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z900.owner@example.invalid');
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
-    VALUES (mer, 'z900-shop', own, 'food', 'active');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude)
+    VALUES (mer, 'z900-shop', own, 'food', 'active',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
     VALUES (mer, '900-K1', 'core_monthly', true, 'active', 3);
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available, updated_at)
@@ -59,8 +59,8 @@ BEGIN
   -- into now() - and a write that was in flight and commits after this pull is then
   -- behind the cursor, with the till persisting an ok cursor and never seeing it. Same
   -- failure as E, from the other side.
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
-    VALUES (mer2, 'z900-empty', own, 'food', 'active');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude)
+    VALUES (mer2, 'z900-empty', own, 'food', 'active',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
     VALUES (mer2, '900-K2', 'core_monthly', true, 'active', 3);
   r := public.cashier_sync_pull(mer2, NULL, NULL, NULL);

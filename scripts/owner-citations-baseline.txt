@@ -138,3 +138,8 @@ supabase/migrations/853_platform_switches_and_insurance_complete.sql	b92030ee315
 supabase/migrations/861_driver_block_reason.sql	0e35232a89fc	1	71: holds; the platform is the bookkeeper, not the banker (owner ruling 2026-12-05, 9:18).
 supabase/migrations/872_id_card_approval_grants_badge.sql	abbccd4b841b	1	34: through any path. After: exactly a customer whose ID card an owner approved,
 supabase/migrations/879_driver_obligations_code_hidden.sql	a7882ed68626	1	38: scheduling an automatic suspension of captains is an owner decision, not a side effect of
+supabase/migrations/892_service_reviews_public_grants.sql	497cf14e18b2	1	31: policy - into the approved baseline, and cashier_policy_pin_drift() would stop
+supabase/migrations/896_delivery_code_settlement.sql	f0d096c161df	1	3: Owner decision 2026-12-06 00:34: keep the QR working, and add the six-digit
+supabase/migrations/907_insurance_reassign_ledger_and_release.sql	73fab7239587	1	486: collected the cash. The owner decided on 2026-12-06 06:10 (option B): the
+supabase/migrations/907_insurance_reassign_ledger_and_release.sql	9f15c7bff278	1	511: The obligation follows the cash (owner decision, 06:10): an obligation that
+supabase/migrations/910_704_repair_align_prod.sql	496827cb29e5	1	41: * Prod data is DEMO data (owner clarification 2026-12-02). Existing

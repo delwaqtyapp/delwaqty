@@ -42,7 +42,10 @@ BEGIN
   EXCEPTION WHEN check_violation THEN v_ok := true;
   END;
   ASSERT v_ok, '598: negative used_count was accepted';
-  INSERT INTO public.coupons(code, discount_type, discount_value, minimum_order, maximum_discount, usage_limit)
-  VALUES ('Z598OK1','percentage',100,0,50,10), ('Z598OK2','fixed',0.5,NULL,NULL,NULL);
+  -- These two rows test the value checks only and have no shop, so they name the
+  -- platform as the funder: 800 requires a merchant-funded coupon to name its
+  -- merchant, and a coupon with no merchant and no funder is no longer a valid row.
+  INSERT INTO public.coupons(code, discount_type, discount_value, minimum_order, maximum_discount, usage_limit, funded_by)
+  VALUES ('Z598OK1','percentage',100,0,50,10,'platform'), ('Z598OK2','fixed',0.5,NULL,NULL,NULL,'platform');
 END $$;
 ROLLBACK;

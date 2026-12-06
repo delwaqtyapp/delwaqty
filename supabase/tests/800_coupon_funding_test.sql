@@ -3,7 +3,9 @@
 BEGIN;
 SELECT plan(8);
 
-SELECT lives_ok($setup$
+-- The fixture is not a behaviour test: it is a plain DO so a broken fixture
+-- fails the file here, loudly, instead of spending one of the plan slots on
+-- proving that an insert inserted.
 DO $do$
 DECLARE
   ow uuid := gen_random_uuid();
@@ -33,7 +35,6 @@ BEGIN
   CREATE TEMP TABLE _800_fx (k text PRIMARY KEY, v uuid);
   INSERT INTO _800_fx VALUES ('c',c),('mu',mu),('du',du),('m1',m1),('d1',d1);
 END $do$;
-$setup$, '800 SETUP');
 
 -- t1: a merchant-funded coupon prices the commission off the discounted goods,
 -- and the captain owes only the goods money he actually collected.
@@ -180,18 +181,20 @@ BEGIN
 END $do$;
 $t5$, '800 funded_by is set for both kinds of coupon');
 
--- t6: a preview screen can call apply_coupon, anon still cannot.
+-- t6: 218's revoke on apply_coupon still stands for both API roles. The body
+-- increments the coupon's used_count for whoever calls it, with no order behind
+-- the call, so it is a burn path and nobody but the service role may reach it.
 SELECT lives_ok($t6$
 DO $do$
 BEGIN
-  IF NOT has_function_privilege('authenticated','public.apply_coupon(text,numeric)','EXECUTE') THEN
-    RAISE EXCEPTION '800: authenticated cannot execute apply_coupon';
+  IF has_function_privilege('authenticated','public.apply_coupon(text,numeric)','EXECUTE') THEN
+    RAISE EXCEPTION '800: authenticated can execute apply_coupon, which burns a coupon';
   END IF;
   IF has_function_privilege('anon','public.apply_coupon(text,numeric)','EXECUTE') THEN
     RAISE EXCEPTION '800: anon can execute apply_coupon';
   END IF;
 END $do$;
-$t6$, '800 apply_coupon is callable by authenticated and not by anon');
+$t6$, '800 apply_coupon stays unreachable for authenticated and anon');
 
 -- t7: the expiry code is not doubled.
 SELECT lives_ok($t7$

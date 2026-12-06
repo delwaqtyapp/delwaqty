@@ -8,9 +8,12 @@
 -- * a platform-funded coupon leaves the shop short by the coupon value with
 --   nobody owing it - the platform stops booking the discount it paid;
 -- * an expired coupon is reported as COUPON_COUPON_EXPIRED again;
--- * a preview screen can no longer call apply_coupon (218's revoke returns).
 --
 -- WHAT IT DOES NOT DO:
+-- * it does not touch apply_coupon's grants, in either direction. 800 never
+--   opens them: 218's revoke keeps the function out of reach for authenticated
+--   and anon, because its body burns a coupon's used_count for whoever calls
+--   it. There is therefore nothing here to put back;
 -- * it does not re-settle anything already settled. Past orders keep the money
 --   that actually moved;
 -- * it keeps the merchant_cash_ledger kind check that accepts 'platform_coupon':
@@ -23,10 +26,7 @@
 --
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
 
--- ─── 1. apply_coupon goes back to being unreachable ──────────────────────
-REVOKE ALL ON FUNCTION public.apply_coupon(text, numeric) FROM PUBLIC, anon, authenticated;
-
--- ─── 2. the expiry prefix goes back ──────────────────────────────────────
+-- ─── 1. the expiry prefix goes back ──────────────────────────────────────
 DO $rb_expiry$
 DECLARE
   v_def text; v_sig regprocedure; v_n integer;
@@ -59,7 +59,7 @@ BEGIN
 END
 $rb_expiry$;
 
--- ─── 3. the QR-scan split goes back ──────────────────────────────────────
+-- ─── 2. the QR-scan split goes back ──────────────────────────────────────
 DO $rb_scan$
 DECLARE v_def text;
   v_r3 constant text := $q$DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric; v_m_base numeric;$q$;
@@ -104,7 +104,7 @@ BEGIN
 END
 $rb_scan$;
 
--- ─── 4b. the earnings gate goes back ─────────────────────────────────────
+-- ─── 3b. the earnings gate goes back ─────────────────────────────────────
 DO $rb_gate$
 DECLARE v_def text;
   v_r constant text := $q$  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - COALESCE(o.discount, 0) - v_credit, 0) > 0 THEN$q$;
@@ -122,7 +122,7 @@ BEGIN
 END
 $rb_gate$;
 
--- ─── 4. the captain goods base goes back ─────────────────────────────────
+-- ─── 3. the captain goods base goes back ─────────────────────────────────
 DO $rb_goods$
 DECLARE v_def text;
   v_r constant text := $q$        -- 800: a coupon is money someone already took off the bill.
@@ -143,7 +143,7 @@ BEGIN
 END
 $rb_goods$;
 
--- ─── 5. the merchant commission base goes back ───────────────────────────
+-- ─── 4. the merchant commission base goes back ───────────────────────────
 DO $rb_base$
 DECLARE v_def text; v_hits integer; v_ind text; v_r text; v_a text;
 BEGIN
@@ -187,14 +187,14 @@ BEGIN
 END
 $rb_base$;
 
--- ─── 6. the objects 800 added ────────────────────────────────────────────
+-- ─── 5. the objects 800 added ────────────────────────────────────────────
 DROP FUNCTION IF EXISTS public._order_platform_coupon(uuid);
 
 ALTER TABLE public.coupons DROP CONSTRAINT IF EXISTS coupons_funded_by_matches_merchant;
 ALTER TABLE public.coupons DROP CONSTRAINT IF EXISTS coupons_funded_by_check;
 ALTER TABLE public.coupons DROP COLUMN IF EXISTS funded_by;
 
--- ─── 7. postchecks ───────────────────────────────────────────────────────
+-- ─── 6. postchecks ───────────────────────────────────────────────────────
 DO $rb_post$
 DECLARE v_n integer; v_def text;
 BEGIN
@@ -213,9 +213,6 @@ BEGIN
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
   IF position('800:' in v_def) > 0 THEN
     RAISE EXCEPTION '800 rollback postcheck: _749_post_remittance_commissions still carries the 800 patch';
-  END IF;
-  IF has_function_privilege('authenticated','public.apply_coupon(text,numeric)','EXECUTE') THEN
-    RAISE EXCEPTION '800 rollback postcheck: authenticated can still call apply_coupon';
   END IF;
 END
 $rb_post$;

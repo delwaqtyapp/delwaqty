@@ -28,12 +28,16 @@
 -- the shop it belongs to, and drives the settlement off it.
 --
 -- It carries 772's settlement changes (see the PR body for which parts of 772
--- this replaces and which it keeps) and two smaller repairs on the same path:
+-- this replaces and which it keeps) and one smaller repair on the same path:
 --   * an expired coupon reached the app as COUPON_COUPON_EXPIRED, because
 --     create_order raised 'COUPON_%' around a reason that already began
 --     'coupon_';
---   * apply_coupon was revoked from authenticated by 218, so a preview screen
---     could not call it at all.
+--
+-- apply_coupon stays revoked from every API role, exactly as 218 left it. Its
+-- body increments the coupon's used_count for whoever calls it, with no order
+-- behind the call, so it is a burn path and not a preview. A read-only preview
+-- function is the right shape if a preview screen is ever built, and it gets
+-- written and granted with that screen, not before it.
 --
 -- Stacks on 749: the functions patched below are created there. No top-level
 -- BEGIN/COMMIT.
@@ -299,13 +303,6 @@ BEGIN
 END
 $expiry$;
 
--- ─── 8. a preview screen can call apply_coupon ───────────────────────────
--- 218 took EXECUTE away from every API role. The function is SECURITY DEFINER
--- and only ever redeems for auth.uid(), so authenticated can have it back.
--- anon stays locked out.
-REVOKE ALL ON FUNCTION public.apply_coupon(text, numeric) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.apply_coupon(text, numeric) TO authenticated;
-
 -- ─── 9. postchecks ───────────────────────────────────────────────────────
 DO $post$
 DECLARE v_n integer; v_def text;
@@ -365,8 +362,8 @@ BEGIN
     RAISE EXCEPTION '800 postcheck: create_order still doubles the coupon prefix';
   END IF;
 
-  IF NOT has_function_privilege('authenticated', 'public.apply_coupon(text,numeric)', 'EXECUTE') THEN
-    RAISE EXCEPTION '800 postcheck: authenticated still cannot call apply_coupon';
+  IF has_function_privilege('authenticated', 'public.apply_coupon(text,numeric)', 'EXECUTE') THEN
+    RAISE EXCEPTION '800 postcheck: authenticated can call apply_coupon, which burns a coupon';
   END IF;
   IF has_function_privilege('anon', 'public.apply_coupon(text,numeric)', 'EXECUTE') THEN
     RAISE EXCEPTION '800 postcheck: anon can call apply_coupon';

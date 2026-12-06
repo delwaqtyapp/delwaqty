@@ -10,6 +10,11 @@ DECLARE
   v_ceiling numeric; v_amount numeric; v_days integer; v_debt numeric; v_warn_pct numeric;
   v_due text; v_body text; n integer; bad integer; r record;
 BEGIN
+  -- 882's currency CHECK makes a non-EGP obligation impossible in a new row. These fixtures need one:
+  -- they exist to prove that a message renders each obligation in its own currency. So the constraint
+  -- is dropped inside this transaction, which rolls back with everything else, and the rows placed
+  -- here are the ones the messages still have to render if they exist.
+  ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_currency_egp;
   INSERT INTO auth.users(id,email) VALUES
     (ucap,ucap::text||'@example.invalid'),(ubig,ubig::text||'@example.invalid'),
     (ucash,ucash::text||'@example.invalid'),(ureact,ureact::text||'@example.invalid'),

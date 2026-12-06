@@ -318,6 +318,71 @@ def _quoted_mask(text: str):
     return mask
 
 
+def _literal_spans(text: str):
+    """(start, end) for every single-quoted literal, quotes included."""
+    spans, i, n = [], 0, len(text)
+    while i < n:
+        if text[i] != "'":
+            i += 1
+            continue
+        j = i + 1
+        while j < n:
+            if text[j] == "'" and j + 1 < n and text[j + 1] == "'":
+                j += 2
+                continue
+            if text[j] == "'":
+                break
+            j += 1
+        end = min(j + 1, n)
+        spans.append((i, end))
+        i = end
+    return spans
+
+
+def code_view(sql: str) -> str:
+    """The text with quoted literals blanked, except where a literal is executed.
+
+    A DROP FUNCTION inside a string is a message, a comment, or a row of data; it
+    removes nothing. The mirror of the ALTER FUNCTION hole: there a mention counted
+    as an action, here text that never runs counts as one. So a literal's contents
+    are blanked before any statement is scanned - except a literal that is the
+    argument of an EXECUTE, because that one is the statement that runs.
+
+    Newlines inside a blanked literal are kept so every reported line number still
+    points at the same place. Dollar-quoted bodies are left alone: a DO $b$ ... $b$
+    body is code.
+    """
+    spans = _literal_spans(sql)
+    # Ranges of EXECUTE statements, found outside literals.
+    executes, i, n = [], 0, len(sql)
+    while i < n:
+        span = next((sp for sp in spans if sp[0] <= i < sp[1]), None)
+        if span:
+            i = span[1]
+            continue
+        m = re.compile(r'\bEXECUTE\b', re.I).match(sql, i)
+        if m:
+            executes.append((m.start(), _statement_end(sql, m.end())))
+            i = m.end()
+            continue
+        i += 1
+    out = list(sql)
+    for start, end in spans:
+        if any(a <= start < b for a, b in executes):
+            # The statement that runs: keep its text, drop the quotes around it, so
+            # a scan sees the DDL and not the punctuation. The inner quotes of an
+            # escaped '' stay, because there they are data.
+            if out[start] != '\n':
+                out[start] = ' '
+            if end - 1 > start and out[end - 1] != '\n':
+                out[end - 1] = ' '
+            continue
+        for k in range(start, end):
+            if out[k] != '\n':
+                out[k] = ' '
+    return ''.join(out)
+
+
 def _statement_end(text: str, i: int) -> int:
     """Index of the ';' ending the statement that starts at i, or len(text)."""
     n = len(text)
@@ -493,7 +558,7 @@ def dropped_tables(rb: str) -> set:
     caller appends here.
     """
     found = set()
-    for statement in DROP_TABLE.findall(rb):
+    for statement in DROP_TABLE.findall(code_view(rb)):
         for part in statement.split(','):
             m = RELATION.search(part.strip())
             if m:
@@ -594,13 +659,14 @@ ALTER_REMOVES = re.compile(r'^\s*(?:RENAME\s+TO|SET\s+SCHEMA)\b', re.I)
 
 def removal_signatures(rb: str) -> set:
     """Every (name, argument types) the rollback drops, renames or re-creates."""
+    code = code_view(rb)
     found = set()
-    for name, args in function_decls(rb, ("drop", "create")):
+    for name, args in function_decls(code, ("drop", "create")):
         found.add((name.lower(), signature(args)))
-    for name, args, tail in function_decls(rb, ("alter",), with_tail=True):
+    for name, args, tail in function_decls(code, ("alter",), with_tail=True):
         if ALTER_REMOVES.match(tail or ""):
             found.add((name.lower(), signature(args)))
-    for name in NOARG_DROP.findall(rb):
+    for name in NOARG_DROP.findall(code):
         found.add((name.lower(), ''))
     return found
 
@@ -614,7 +680,8 @@ def removal_view(rb: str) -> str:
     and never dropped it passed. Coverage is now a statement that drops, renames
     or re-creates the function, which is the only thing that changes it.
     """
-    return ';\n'.join(st for st in statements(rb) if REMOVAL_STATEMENT.search(st))
+    code = code_view(rb)
+    return ';\n'.join(st for st in statements(code) if REMOVAL_STATEMENT.search(st))
 
 
 RENAME_TABLE = re.compile(
@@ -632,7 +699,8 @@ def table_renames(rb: str) -> dict:
     bound to the new name, so a verdict of "removed" has to say what it was removed
     from and be right about it.
     """
-    return {m.group(1).lower(): m.group(2).lower() for m in RENAME_TABLE.finditer(rb)}
+    return {m.group(1).lower(): m.group(2).lower()
+            for m in RENAME_TABLE.finditer(code_view(rb))}
 
 
 def table_removed(name: str, rb: str, dropped=None) -> bool:
@@ -739,7 +807,11 @@ def execute_restores(rb: str):
             steps.append((m.start(), "exec", m))
         for _pos, kind, m in sorted(steps, key=lambda x: x[0]):
             if kind == "read":
-                bindings[m.group(1).lower()] = (m.group(2).lower(), signature(m.group(3)), "")
+                read_cond = _enclosing_if(body, m.start())
+                if read_cond is not None and PRECONDITION.search(read_cond):
+                    read_cond = None
+                bindings[m.group(1).lower()] = (
+                    m.group(2).lower(), signature(m.group(3)), "", read_cond)
                 continue
             if kind == "copy":
                 src = m.group(2).lower()
@@ -749,13 +821,19 @@ def execute_restores(rb: str):
             var = m.group(1).lower()
             if var not in bindings:
                 continue
-            name, sig, note = bindings[var]
+            name, sig, note, read_cond = bindings[var]
             end = _statement_end(body, m.end())
             statement = ' '.join(body[m.start():end].split())
             line = rb.count('\n', 0, base + m.start()) + 1
             cond = _enclosing_if(body, m.start())
             if cond is not None and PRECONDITION.search(cond):
                 cond = None
+            # The read decides too. `IF <anything else> THEN v := pg_get_functiondef(...)
+            # END IF; EXECUTE v;` executes a variable that may never have been set -
+            # an unconditional-looking restore that only happens sometimes.
+            if cond is None and read_cond is not None:
+                cond = read_cond
+                statement += f" (read only when: {read_cond})"
             found[(name, sig)] = (line, statement + (f" {note}" if note else ""), cond)
         # A parameter list edited by replace() names a different function, and
         # only the drop of the pre-edit signature proves that is what happened.
@@ -763,7 +841,7 @@ def execute_restores(rb: str):
             var = m.group(1).lower()
             if var not in bindings:
                 continue
-            name, sig, _note = bindings[var]
+            name, sig, _note, _read_cond = bindings[var]
             if (name, sig) not in drops:
                 continue
             parts = [a for a in (x.strip() for x in sig.split(',')) if a]

@@ -1,6 +1,10 @@
 -- Rollback for 969: drop the combined RPC. The 592 and 673 RPCs were never
 -- touched, so the dialog (reverted with this PR) goes back to calling both.
 --
+-- DO NOT RUN while a build whose dialog calls this function is still live: the
+-- caller check below sees only database functions, not deployed Dart clients, so
+-- every save would fail with no fallback. Retire or revert that build first.
+--
 -- House rule: before dropping a function, look for anything whose body still
 -- names it. DROP FUNCTION succeeds silently when a caller remains, because
 -- pg_proc.prosrc records no dependency. If a caller is found, this rollback

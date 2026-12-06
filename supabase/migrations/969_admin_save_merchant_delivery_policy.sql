@@ -47,8 +47,9 @@ BEGIN
   -- helper. Name the signature that exists.
   IF to_regprocedure('public.admin_has_permission(text,uuid)') IS NULL
      OR to_regprocedure('public._admin_write_scope(uuid)') IS NULL
-     OR to_regprocedure('public._merchant_region_id(uuid)') IS NULL THEN
-    RAISE EXCEPTION '969 abort: a gate helper is missing (expected admin_has_permission(text,uuid), _admin_write_scope(uuid), _merchant_region_id(uuid))';
+     OR to_regprocedure('public._merchant_region_id(uuid)') IS NULL
+     OR to_regprocedure('public.admin_has_row_permission(text,uuid,uuid)') IS NULL THEN
+    RAISE EXCEPTION '969 abort: a gate helper is missing (expected admin_has_permission(text,uuid), _admin_write_scope(uuid), _merchant_region_id(uuid), admin_has_row_permission(text,uuid,uuid))';
   END IF;
 END
 $pre969$;
@@ -97,7 +98,11 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Merchant not found';
   END IF;
-  IF NOT public._admin_write_scope(public._merchant_region_id(p_merchant_id)) THEN
+  -- Same shape as the live 592 body after 652/655: write scope AND the row-level
+  -- permission for the store's region. 673's type setter had only the scope; the
+  -- combined save takes the stricter of the two for both halves.
+  IF NOT (public._admin_write_scope(public._merchant_region_id(p_merchant_id))
+          AND public.admin_has_row_permission('MERCHANT_EDIT', public._merchant_region_id(p_merchant_id))) THEN
     RAISE EXCEPTION 'Outside authorized region';
   END IF;
 

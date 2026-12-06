@@ -525,15 +525,19 @@ DECLARE
   v_owner text;
   v_callee regprocedure;
   v_count integer := 0;
-  v_missing text[] := '{}';
+  v_missing text[];
 BEGIN
+  -- One owner at a time, and only the tree that owner's own scheduled function reaches. The gate and
+  -- the escalation sweep need not share an owner, and an owner is not required to execute a function
+  -- its own timer never calls.
   FOR v_owner IN
     SELECT DISTINCT pg_get_userbyid(proowner)
       FROM pg_proc
      WHERE oid IN ('public._obligation_sweeps_daily()'::regprocedure,
                    'public._settlement_escalation_sweep()'::regprocedure)
   LOOP
-    -- Everything the timer path reaches, found by walking the bodies instead of by memory. A written
+    v_missing := '{}';
+    -- Everything that function reaches, found by walking the bodies instead of by memory. A written
     -- list is how _enforce_member_status, _settlement_settings and the money formatter stayed
     -- ungranted: the sweep owner runs each one, and a role that is neither postgres nor service_role
     -- would die on the first it touched - at 03:00, with nothing going red. The walk finds the next
@@ -543,6 +547,7 @@ BEGIN
         SELECT p.oid FROM pg_proc p
          WHERE p.oid IN ('public._obligation_sweeps_daily()'::regprocedure,
                          'public._settlement_escalation_sweep()'::regprocedure)
+           AND pg_get_userbyid(p.proowner) = v_owner
         UNION
         SELECT q.oid FROM reach r2
           JOIN pg_proc p2 ON p2.oid = r2.oid
@@ -563,11 +568,11 @@ BEGIN
         END IF;
       END;
     END LOOP;
+    IF cardinality(v_missing) > 0 THEN
+      RAISE EXCEPTION '882: % owns a timer-called function but cannot execute %, and this migration does not own it to grant it. Apply the tree as the role that owns both, or grant it by hand.', v_owner, array_to_string(v_missing, ' | ');
+    END IF;
     v_count := v_count + 1;
   END LOOP;
-  IF cardinality(v_missing) > 0 THEN
-    RAISE EXCEPTION '882: % owns a timer-called function but cannot execute %, and this migration does not own it to grant it. Apply the tree as the role that owns both, or grant it by hand.', v_owner, array_to_string(v_missing, ' | ');
-  END IF;
   RETURN v_count;
 END;
 $function$;

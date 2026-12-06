@@ -135,7 +135,11 @@ BEGIN
   ASSERT v_body='مديونتك دلوقتي '||public._fmt_money(v_debt,'EGP')||' من حد '||
                 public._fmt_money(v_ceiling,'EGP')||'. ورّد الكاش قبل ما توصل للحد عشان تفضل تستقبل طلبات.',
     '883: the cash warning reads: '||COALESCE(v_body,'<none>');
-  SELECT body INTO v_body FROM public.notifications WHERE user_id=uown AND type='settlement_warn_admin';
+  -- The owner copy is selected for Captain C, not for whichever qualifying captain came first: the
+  -- sweep writes one for every captain over the band, and a second one in the fixture would decide
+  -- this assertion.
+  SELECT body INTO v_body FROM public.notifications
+   WHERE user_id=uown AND type='settlement_warn_admin' AND data->>'driver_id' = dcash::text;
   ASSERT v_body='Cash: '||public._fmt_money(v_debt,'EGP')||' من '||public._fmt_money(v_ceiling,'EGP')||'.',
     '883: the owner cash warning reads: '||COALESCE(v_body,'<none>');
 

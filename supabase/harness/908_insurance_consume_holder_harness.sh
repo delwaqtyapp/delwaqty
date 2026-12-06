@@ -220,6 +220,32 @@ echo "== 908 harness: $NEWDB"
 make_stubs
 install_pre_908
 
+# 907 rewrites merchant_stop_remittance into a five-argument body plus a
+# four-argument wrapper, and 907 runs before 908 in the chain, so in CI the
+# function 908 patches is the five-argument one. That is not visible here unless
+# it is built, which is how a green harness sat beside a red pipeline: the patch
+# anchored on the four-argument body, and on the real chain that body is a
+# one-line wrapper. SIM_907_MSR=1 installs the shape 907 leaves behind, and the
+# same arms then run against it.
+if [ "${SIM_907_MSR:-0}" = "1" ]; then
+  psql_db >/dev/null <<'SQL' || fail_case "could not build the five-argument merchant_stop_remittance 907 leaves behind"
+DO $sim$
+DECLARE v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure);
+  v_def := replace(v_def,
+    'FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)',
+    'FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text, p_expected_driver_id uuid)');
+  EXECUTE v_def;
+  EXECUTE 'CREATE OR REPLACE FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)
+   RETURNS jsonb LANGUAGE sql SECURITY DEFINER
+   SET search_path TO ''public'', ''pg_temp''
+  AS $w$ SELECT public.merchant_stop_remittance(p_obligation_id, p_actual_amount, p_reason, p_mode, NULL::uuid) $w$';
+END $sim$;
+SQL
+  echo "-- merchant_stop_remittance is in the five-argument form 907 leaves behind (SIM_907_MSR=1)"
+fi
+
 # ── ARM 0: the defect, before the fix ─────────────────────────────────────
 reset_fixture
 psql_db -c "SELECT public._driver_insurance_consume('$A','$O1',300);" >/dev/null

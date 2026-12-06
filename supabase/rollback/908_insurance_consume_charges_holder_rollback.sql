@@ -128,6 +128,9 @@ REVOKE ALL ON FUNCTION public._driver_insurance_consume(uuid, uuid, numeric) FRO
 -- ── the two callers' debit notice goes back to the obligation's captain ────
 DO $do$
 DECLARE
+  v_msr text := CASE WHEN to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL
+                     THEN 'public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'
+                     ELSE 'public.merchant_stop_remittance(uuid,numeric,text,text)' END;
   v_def text;
   v_new text := '  SELECT user_id INTO v_d_user FROM public.drivers
    WHERE id = COALESCE((SELECT l.driver_id FROM public.driver_insurance_ledger l
@@ -136,7 +139,7 @@ DECLARE
   v_old text := '  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;';
   v_n int;
 BEGIN
-  v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure);
+  v_def := pg_get_functiondef(v_msr::regprocedure);
   v_n := (length(v_def) - length(replace(v_def, v_new, ''))) / length(v_new);
   IF v_n <> 1 THEN
     RAISE EXCEPTION '908 rollback: the payer block in merchant_stop_remittance appears % times, expected exactly once. Nothing has been changed by this attempt', v_n;
@@ -154,10 +157,13 @@ END $do$;
 -- ── and the debit notices go back to being unconditional ──────────────────
 DO $do$
 DECLARE
+  v_msr text := CASE WHEN to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL
+                     THEN 'public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'
+                     ELSE 'public.merchant_stop_remittance(uuid,numeric,text,text)' END;
   v_fn text;
   v_def text; v_pos int; v_rest text; v_end int; v_out text; v_shift int;
 BEGIN
-  FOREACH v_fn IN ARRAY ARRAY['public.merchant_stop_remittance(uuid,numeric,text,text)',
+  FOREACH v_fn IN ARRAY ARRAY[v_msr,
                               'public.admin_settle_from_insurance(uuid,text)'] LOOP
     v_def := pg_get_functiondef(v_fn::regprocedure);
     v_pos := position('SELECT v_d_user,' in v_def);
@@ -182,6 +188,9 @@ DROP FUNCTION IF EXISTS public._driver_insurance_payer(uuid);
 
 DO $do$
 DECLARE
+  v_msr text := CASE WHEN to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL
+                     THEN 'public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'
+                     ELSE 'public.merchant_stop_remittance(uuid,numeric,text,text)' END;
   v_src text;
 BEGIN
   v_src := pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure);
@@ -202,11 +211,11 @@ BEGIN
   IF to_regprocedure('public._driver_insurance_payer(uuid)') IS NOT NULL THEN
     RAISE EXCEPTION '908 rollback postcheck: the payer rule is still installed';
   END IF;
-  IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure)) > 0
+  IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef(v_msr::regprocedure)) > 0
      OR position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '908 rollback postcheck: a caller still reads the payout row for its notice, so the debit notice was not put back';
   END IF;
-  IF position('WHERE v_consumed > 0' in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure)) > 0
+  IF position('WHERE v_consumed > 0' in pg_get_functiondef(v_msr::regprocedure)) > 0
      OR position('WHERE v_consumed > 0' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '908 rollback postcheck: a caller still guards its debit notice, so the notice was not put back';
   END IF;

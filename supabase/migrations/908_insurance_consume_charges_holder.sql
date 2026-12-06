@@ -222,6 +222,9 @@ REVOKE ALL ON FUNCTION public._driver_insurance_consume(uuid, uuid, numeric) FRO
 -- row, so it falls back to the obligation's captain, which is who paid cash.
 DO $do$
 DECLARE
+  v_msr text := CASE WHEN to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL
+                     THEN 'public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'
+                     ELSE 'public.merchant_stop_remittance(uuid,numeric,text,text)' END;
   v_def text;
   v_old text := '  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;';
   v_new text := '  SELECT user_id INTO v_d_user FROM public.drivers
@@ -230,7 +233,7 @@ DECLARE
                          ORDER BY l.id DESC LIMIT 1), ob.driver_id);';
   v_n int;
 BEGIN
-  v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure);
+  v_def := pg_get_functiondef(v_msr::regprocedure);
   v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
   IF v_n <> 1 THEN
     RAISE EXCEPTION '908: the debit-notice anchor in merchant_stop_remittance appears % times, expected exactly once. Nothing has been changed by this attempt', v_n;
@@ -261,10 +264,13 @@ END $do$;
 -- message text, and it refuses rather than half-applying if the statement moved.
 DO $do$
 DECLARE
+  v_msr text := CASE WHEN to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL
+                     THEN 'public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'
+                     ELSE 'public.merchant_stop_remittance(uuid,numeric,text,text)' END;
   v_fn text;
   v_def text; v_pos int; v_rest text; v_end int; v_out text; v_shift int;
 BEGIN
-  FOREACH v_fn IN ARRAY ARRAY['public.merchant_stop_remittance(uuid,numeric,text,text)',
+  FOREACH v_fn IN ARRAY ARRAY[v_msr,
                               'public.admin_settle_from_insurance(uuid,text)'] LOOP
     v_def := pg_get_functiondef(v_fn::regprocedure);
     v_pos := position('VALUES (v_d_user,' in v_def);
@@ -288,6 +294,9 @@ END $do$;
 -- ── postcheck: the payout resolves the payer where the money is taken ──────
 DO $do$
 DECLARE
+  v_msr text := CASE WHEN to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL
+                     THEN 'public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'
+                     ELSE 'public.merchant_stop_remittance(uuid,numeric,text,text)' END;
   v_src text;
   v_body text;
   v_payer text;
@@ -324,14 +333,14 @@ BEGIN
     RAISE EXCEPTION '908 postcheck: the payout body does not take both accounts in one order by driver id';
   END IF;
 
-  IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure)) = 0 THEN
+  IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef(v_msr::regprocedure)) = 0 THEN
     RAISE EXCEPTION '908 postcheck: merchant_stop_remittance still notifies the obligation''s captain of a debit';
   END IF;
   IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '908 postcheck: admin_settle_from_insurance still notifies the obligation''s captain of a debit';
   END IF;
   -- and neither caller announces a deduction the payout did not make
-  IF position('WHERE v_consumed > 0' in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure)) = 0
+  IF position('WHERE v_consumed > 0' in pg_get_functiondef(v_msr::regprocedure)) = 0
      OR position('WHERE v_consumed > 0' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '908 postcheck: a caller can still announce a deduction that never happened';
   END IF;

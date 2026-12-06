@@ -147,7 +147,14 @@ BEGIN
   SELECT (public.driver_insurance_overview()->>'balance')::numeric INTO v_bal;
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   ASSERT v_bal = 500, 'the refund must restore the balance, got '||v_bal;
-  SELECT count(*) INTO n FROM public.driver_insurance_ledger WHERE driver_id = d1 AND kind = 'adjust' AND amount = 120;
+  -- The refund's ledger row is read the way the app reads it too: the captain's
+  -- own ledger comes from driver_insurance_overview(), which is the only path
+  -- authenticated has to these rows (749 revokes the table itself).
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  SELECT count(*) INTO n
+    FROM jsonb_array_elements(public.driver_insurance_overview()->'ledger') e
+   WHERE e->>'kind' = 'adjust' AND (e->>'amount')::numeric = 120;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   ASSERT n = 1, 'the refund must write one adjust ledger row, found '||n;
   PERFORM set_config('role','none',true);
   SELECT count(*) INTO n FROM public.insurance_adjustments WHERE idem_key = 'key-920-refund-2';

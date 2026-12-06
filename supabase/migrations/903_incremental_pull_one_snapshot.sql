@@ -81,27 +81,29 @@ BEGIN
   -- till past a product it never received.
   -- ">=" not ">": a row whose updated_at equals the cursor is sent again rather than
   -- skipped; the till upserts, so a repeat costs nothing and a skip is a stale price.
-  WITH picked AS (
-    SELECT p.id, p.name, p.name_ar, p.price, p.stock_quantity, p.reorder_level,
-           p.barcode, p.updated_at
-      FROM public.products p
-     WHERE p.merchant_id = p_merchant_id
-       AND COALESCE(p.is_available, true)
-       AND (v_boundary IS NULL OR p.updated_at >= v_boundary))
-  SELECT COALESCE(jsonb_agg(jsonb_build_object(
-           'id', id, 'name', name, 'name_ar', name_ar, 'price', price,
-           'stock', stock_quantity, 'reorder_level', reorder_level, 'barcode', barcode,
-           'updated_at', updated_at)), '[]'::jsonb),
-         max(updated_at)
-    INTO v_products, v_products_max
-    FROM picked;
 
   -- What the till must STOP selling: a hard delete leaves no row behind, so the
   -- tombstone trigger is the only report of it; a product the owner switched off
   -- (is_available = false) still exists but must leave the shelf. Both go in the same
   -- list, because to the till they are one instruction: drop it.
   -- Same boundary as the product list above, deliberately (see the comment there).
-  WITH gone AS (
+  -- ONE statement for both lists, deliberately. Two statements run on two snapshots,
+  -- and a product that is unavailable at the first and available again at the second is
+  -- then in NEITHER list: the product read ran before it came back, and the removal read
+  -- no longer sees it as removed. The cursor still advances (another row in either list
+  -- carries a later stamp), so the till does not learn the product came back until the
+  -- 30-day retention reset - a shop selling from a catalogue that says sold out for a
+  -- month. Both CTEs below are read by ONE SELECT, so they share one snapshot.
+  WITH picked AS (
+
+    SELECT p.id, p.name, p.name_ar, p.price, p.stock_quantity, p.reorder_level,
+           p.barcode, p.updated_at
+      FROM public.products p
+     WHERE p.merchant_id = p_merchant_id
+       AND COALESCE(p.is_available, true)
+       AND (v_boundary IS NULL OR p.updated_at >= v_boundary)
+  ), gone AS (
+
     SELECT t.product_id AS id, t.deleted_at AS gone_at
       FROM public.pos_product_tombstones t
      WHERE t.merchant_id = p_merchant_id
@@ -111,11 +113,16 @@ BEGIN
       FROM public.products p
      WHERE p.merchant_id = p_merchant_id
        AND NOT COALESCE(p.is_available, true)
-       AND (v_boundary IS NULL OR p.updated_at >= v_boundary))
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', id, 'deleted_at', gone_at)), '[]'::jsonb),
-         max(gone_at)
-    INTO v_products_deleted, v_gone_max
-    FROM gone;
+       AND (v_boundary IS NULL OR p.updated_at >= v_boundary)
+  )
+  SELECT (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+             'id', id, 'name', name, 'name_ar', name_ar, 'price', price,
+             'stock', stock_quantity, 'reorder_level', reorder_level, 'barcode', barcode,
+             'updated_at', updated_at)), '[]'::jsonb) FROM picked),
+         (SELECT max(updated_at) FROM picked),
+         (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', id, 'deleted_at', gone_at)), '[]'::jsonb) FROM gone),
+         (SELECT max(gone_at) FROM gone)
+    INTO v_products, v_products_max, v_products_deleted, v_gone_max;
 
   -- The outgoing cursor: the newest instant this response actually delivered, from
   -- either list. GREATEST ignores NULLs, so a full pull (boundary NULL) with an
@@ -195,6 +202,16 @@ COMMENT ON FUNCTION public.cashier_sync_pull(uuid, timestamptz, timestamptz, big
   '903: products and removals are read in one statement, so a product that returns cannot stay invisible until the 30-day reset.';
 
 
--- The post-check that the two lists come from one statement arrives with the next commit:
--- this head installs 900's body unchanged on purpose, so the pin in the test file fails and
--- the failure is the proof that the pin bites.
+
+DO $chk$
+BEGIN
+  ASSERT EXISTS (SELECT 1 FROM pg_proc p
+                  WHERE p.oid = 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)'::regprocedure
+                    AND pg_get_functiondef(p.oid) LIKE '%INTO v_products, v_products_max, v_products_deleted, v_gone_max%'),
+    'cashier_sync_pull must read products and removals in one statement, or a product that returns is invisible for the reset window (903 post)';
+  ASSERT NOT EXISTS (SELECT 1 FROM pg_proc p
+                  WHERE p.oid = 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)'::regprocedure
+                    AND pg_get_functiondef(p.oid) LIKE '%INTO v_products_deleted, v_gone_max%'),
+    '903 post: the removal list is still read by its own statement, so the two lists are back on two snapshots';
+END
+$chk$;

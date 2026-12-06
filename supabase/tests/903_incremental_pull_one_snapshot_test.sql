@@ -33,7 +33,7 @@ BEGIN
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available, updated_at)
     VALUES (live, mer, 'z903-live', 10, 100, true, now() - interval '1 hour');
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available, updated_at)
-    VALUES (off, mer, 'z903-off', 20, 5, false, now() - interval '30 minutes');
+    VALUES (off, mer, 'z903-off', 20, 5, false, now() - interval '2 hours');
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', own, 'role', 'authenticated')::text, true);
 
@@ -59,6 +59,11 @@ BEGIN
 
   -- C: an incremental pull carries only what changed, out of the same one statement.
   PERFORM public.set_stock_absolute(live, 7, NULL);
+  -- set_stock_absolute writes stock_quantity but not updated_at (898, which makes the
+  -- products trigger maintain it, is not on master yet), so the stock write stamps its own
+  -- time here: a stock change that carries no new timestamp is not a change the pull can
+  -- see, on either body.
+  UPDATE public.products SET updated_at = now() WHERE id = live;
   r := public.cashier_sync_pull(mer, cur, NULL, NULL);
   SELECT count(*) INTO n_live FROM jsonb_array_elements(r->'products') x
    WHERE (x->>'id')::uuid = live AND (x->>'stock')::numeric = 7;

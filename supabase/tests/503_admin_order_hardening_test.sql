@@ -1,5 +1,7 @@
 -- 503 pgTAP: admin order hardening — permission gates + sensitive guard.
--- STAGING ONLY. Rolls everything back.
+-- Written as a STAGING ONLY file, run by hand against a staging database. It now
+-- runs in CI against a database built by the migration chain, so the names it
+-- asserts have to be the names the chain creates. Rolls everything back.
 BEGIN;
 CREATE TEMP TABLE t503 AS SELECT gen_random_uuid() AS owner_id,
   gen_random_uuid() AS customer_id, gen_random_uuid() AS merchant_id,
@@ -25,8 +27,11 @@ DO $$ BEGIN
   ASSERT position('ORDER_CANCEL' in
     (SELECT prosrc FROM pg_proc WHERE oid = 'public.update_order_status(uuid,text)'::regprocedure)) > 0,
     '503: cancelling must require ORDER_CANCEL';
-  ASSERT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'orders_guard_sensitive'),
-    '503: orders_guard_sensitive trigger must exist';
+  -- The trigger is trg_orders_guard_sensitive: created at 000_baseline.sql:19480 and
+  -- never renamed. 556 re-created the function it calls, not the trigger. An
+  -- unprefixed orders_guard_sensitive trigger never existed on this chain.
+  ASSERT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_orders_guard_sensitive'),
+    '503: trg_orders_guard_sensitive trigger must exist';
 END $$;
 -- A plain customer (not owner, not admin) cannot move someone else's order.
 SET LOCAL ROLE authenticated;

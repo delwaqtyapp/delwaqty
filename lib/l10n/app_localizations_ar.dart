@@ -12788,8 +12788,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get appointmentRevokeTitle => 'سحب حق تعيين';
 
   @override
-  String appointmentRevokeBody(String permission) {
-    return 'هيتم سحب $permission من الأدمن ده. متأكد؟';
+  String appointmentRevokeBody(String permission, String region) {
+    return 'هيتم سحب $permission على $region من الأدمن ده. متأكد؟';
   }
 
   @override
@@ -12797,6 +12797,12 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get appointmentAllRegions => 'كل المناطق';
+
+  @override
+  String get appointmentUnknownRegion => 'منطقة غير معروفة';
+
+  @override
+  String get ownerCheckFailed => 'مش عارفين نتأكد إن ده حساب المالك.';
 
   @override
   String get appointmentChooseRegion => 'اختار منطقة';

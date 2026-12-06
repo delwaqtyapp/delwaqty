@@ -12942,8 +12942,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appointmentRevokeTitle => 'Revoke an appointment right';
 
   @override
-  String appointmentRevokeBody(String permission) {
-    return 'The right to $permission will be revoked from this admin. Continue?';
+  String appointmentRevokeBody(String permission, String region) {
+    return 'The right to $permission for $region will be revoked from this admin. Continue?';
   }
 
   @override
@@ -12951,6 +12951,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appointmentAllRegions => 'Every region';
+
+  @override
+  String get appointmentUnknownRegion => 'Unknown region';
+
+  @override
+  String get ownerCheckFailed =>
+      'Could not check whether this is the owner account.';
 
   @override
   String get appointmentChooseRegion => 'Choose a region';

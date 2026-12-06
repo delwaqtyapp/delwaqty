@@ -6,17 +6,17 @@ import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_pi
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_denials_section.dart'
     show viewerIsOwnerProvider;
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/shared/widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// The appointment rights this admin holds. 744's policy lets the owner read
 /// every row and an admin read his own, so the same query serves both; the
 /// card itself only renders for the owner.
 final adminAppointmentRightsProvider = FutureProvider.autoDispose
     .family<List<AdminAppointmentRight>, String>((ref, adminId) async {
-      final client = Supabase.instance.client;
+      final client = ref.watch(supabaseClientProvider);
       final rows = await client
           .from('admin_appointment_grants')
           .select('permission, region_id, granted_at')
@@ -37,12 +37,19 @@ final adminAppointmentRightsProvider = FutureProvider.autoDispose
           .from('regions')
           .select('id, name_ar, name_en')
           .inFilter('id', ids.toList());
-      final names = <String, String>{
+      // Both names are kept: which one is shown depends on the language the
+      // card is rendered in, and that can change after the fetch.
+      final names = <String, Map<String, dynamic>>{
         for (final row in regions as List)
-          (row as Map<String, dynamic>)['id'] as String:
-              ((row['name_en'] ?? row['name_ar']) as String),
+          (row as Map<String, dynamic>)['id'] as String: row,
       };
-      return [for (final right in rights) right.named(names[right.regionId])];
+      return [
+        for (final right in rights)
+          right.withRegionNames(
+            nameAr: names[right.regionId]?['name_ar'] as String?,
+            nameEn: names[right.regionId]?['name_en'] as String?,
+          ),
+      ];
     });
 
 /// Grant or revoke the right to appoint, for one admin.
@@ -88,24 +95,34 @@ class _AppointmentRightsSectionState
     final result = await _GrantAppointmentRightDialog.show(context);
     if (result == null || !mounted) return;
     await _run(
-      () => Supabase.instance.client.rpc(
-        'grant_appointment_right',
-        params: grantAppointmentRightParams(
-          adminId: widget.memberId,
-          permission: result.code,
-          regionId: result.regionId,
-        ),
-      ),
+      () => ref
+          .read(supabaseClientProvider)
+          .rpc(
+            'grant_appointment_right',
+            params: grantAppointmentRightParams(
+              adminId: widget.memberId,
+              permission: result.code,
+              regionId: result.regionId,
+            ),
+          ),
       l10n.appointmentGranted,
     );
   }
 
   Future<void> _revoke(AdminAppointmentRight right) async {
     final l10n = AppLocalizations.of(context);
+    // The confirmation names the region for the same reason the row does: an
+    // unscoped right and the one scoped to Cairo are different rows, and the
+    // owner is about to remove one of them.
+    final region = right.label(
+      Localizations.localeOf(context).languageCode,
+      allRegions: l10n.appointmentAllRegions,
+      unknownRegion: l10n.appointmentUnknownRegion,
+    );
     final ok = await ConfirmDialog.show(
       context,
       title: l10n.appointmentRevokeTitle,
-      message: l10n.appointmentRevokeBody(right.permission),
+      message: l10n.appointmentRevokeBody(right.permission, region),
       confirmLabel: l10n.appointmentRevoke,
       isDestructive: true,
     );
@@ -113,13 +130,15 @@ class _AppointmentRightsSectionState
     // The region is part of the identity of the row: revoking the unscoped
     // right and revoking the one scoped to Cairo are different decisions.
     await _run(
-      () => Supabase.instance.client.rpc(
-        'revoke_appointment_right',
-        params: revokeAppointmentRightParams(
-          adminId: widget.memberId,
-          right: right,
-        ),
-      ),
+      () => ref
+          .read(supabaseClientProvider)
+          .rpc(
+            'revoke_appointment_right',
+            params: revokeAppointmentRightParams(
+              adminId: widget.memberId,
+              right: right,
+            ),
+          ),
       l10n.appointmentRevoked,
     );
   }
@@ -130,6 +149,7 @@ class _AppointmentRightsSectionState
     final owner = ref.watch(viewerIsOwnerProvider);
     if ((owner.asData?.value ?? false) != true) return const SizedBox.shrink();
     final rights = ref.watch(adminAppointmentRightsProvider(widget.memberId));
+    final language = Localizations.localeOf(context).languageCode;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Padding(
@@ -176,7 +196,11 @@ class _AppointmentRightsSectionState
                         title: Text(r.permission),
                         subtitle: Text(
                           [
-                            r.regionName ?? l10n.appointmentAllRegions,
+                            r.label(
+                              language,
+                              allRegions: l10n.appointmentAllRegions,
+                              unknownRegion: l10n.appointmentUnknownRegion,
+                            ),
                             MaterialLocalizations.of(context)
                                 .formatMediumDate(r.grantedAt),
                           ].join(' · '),

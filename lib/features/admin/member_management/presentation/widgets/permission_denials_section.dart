@@ -1,13 +1,13 @@
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
-import 'package:delwaqty/core/auth/platform_capabilities.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/admin/member_management/domain/admin_write_payloads.dart';
+import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/shared/widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// One denial row, as 876 keeps it: one row per (admin, permission), and the
 /// row is replaced - with a new `denied_at` - when the same permission is
@@ -36,7 +36,8 @@ class AdminPermissionDenial {
 /// screens; this card only renders for the owner.
 final adminDenialsProvider = FutureProvider.autoDispose
     .family<List<AdminPermissionDenial>, String>((ref, adminId) async {
-      final rows = await Supabase.instance.client
+      final client = ref.watch(supabaseClientProvider);
+      final rows = await client
           .from('admin_permission_denials')
           .select('permission, reason, denied_at')
           .eq('admin_id', adminId)
@@ -51,10 +52,19 @@ final adminDenialsProvider = FutureProvider.autoDispose
 /// the database (876 raises 'forbidden: owner only'), so the card stays hidden
 /// rather than offering a button that is certain to be refused.
 final viewerIsOwnerProvider = FutureProvider.autoDispose<bool>((ref) async {
-  final client = Supabase.instance.client;
+  final client = ref.watch(supabaseClientProvider);
   final uid = client.auth.currentUser?.id;
   if (uid == null) return false;
-  return isOwnerByRole(client, uid);
+  // Deliberately not `isOwnerByRole`: that helper turns a failed query into
+  // `false`, which is the same answer as "this is not the owner" and would be
+  // cached as a confirmed result. A failure has to stay a failure so the card
+  // can offer the lookup again; the card is still closed while it is unknown.
+  final row = await client
+      .from('users')
+      .select('role')
+      .eq('id', uid)
+      .maybeSingle();
+  return row != null && row['role'] == 'owner';
 });
 
 /// Deny one permission to one admin, and lift it again.
@@ -105,10 +115,22 @@ class _PermissionDenialsSectionState
     try {
       await call();
       ref.invalidate(adminDenialsProvider(widget.memberId));
+      // A denial changes the effective set the capability editor reads. That
+      // provider is not autoDispose, so leaving it alone keeps showing a
+      // permission as held after it was denied, until something else reloads.
+      ref.invalidate(adminPermissionsProvider(widget.memberId));
       if (!mounted) return;
       context.showAppSnackBar(success);
     } catch (e) {
       if (!mounted) return;
+      final text = appErrorDetail(e);
+      // A conflict means the row this screen is holding is not the row the
+      // server has. Re-read it before offering the next decision, rather than
+      // showing a stale row that the next attempt will fail on again.
+      if (text.contains('DENIAL_REPLACED') ||
+          text.contains('DENIAL_NOT_IDENTIFIED')) {
+        ref.invalidate(adminDenialsProvider(widget.memberId));
+      }
       context.showAppSnackBar(_failure(l10n, e), isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -125,14 +147,16 @@ class _PermissionDenialsSectionState
     );
     if (result == null || !mounted) return;
     await _run(
-      () => Supabase.instance.client.rpc(
-        'owner_deny_admin_permission',
-        params: denyPermissionParams(
-          adminId: widget.memberId,
-          permission: result.code,
-          reason: result.reason,
-        ),
-      ),
+      () => ref
+          .read(supabaseClientProvider)
+          .rpc(
+            'owner_deny_admin_permission',
+            params: denyPermissionParams(
+              adminId: widget.memberId,
+              permission: result.code,
+              reason: result.reason,
+            ),
+          ),
       l10n.denialDenied,
     );
   }
@@ -156,15 +180,17 @@ class _PermissionDenialsSectionState
     // The denial the owner was shown is named by its timestamp, so a denial
     // made after this screen rendered is not the one this request clears.
     await _run(
-      () => Supabase.instance.client.rpc(
-        'owner_lift_admin_permission_denial',
-        params: liftDenialParams(
-          adminId: widget.memberId,
-          permission: denial.permission,
-          reason: result.reason,
-          deniedAt: denial.deniedAt,
-        ),
-      ),
+      () => ref
+          .read(supabaseClientProvider)
+          .rpc(
+            'owner_lift_admin_permission_denial',
+            params: liftDenialParams(
+              adminId: widget.memberId,
+              permission: denial.permission,
+              reason: result.reason,
+              deniedAt: denial.deniedAt,
+            ),
+          ),
       l10n.denialLifted,
     );
   }
@@ -173,6 +199,22 @@ class _PermissionDenialsSectionState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final owner = ref.watch(viewerIsOwnerProvider);
+    if (owner.hasError) {
+      // A failed lookup is not the answer "not the owner". The card stays
+      // closed either way, but this gives the owner a way back instead of
+      // silently losing both cards until the drawer is reopened.
+      return Card(
+        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: ListTile(
+          leading: const Icon(Icons.error_outline, size: 20),
+          title: Text(l10n.ownerCheckFailed),
+          trailing: TextButton(
+            onPressed: () => ref.invalidate(viewerIsOwnerProvider),
+            child: Text(l10n.retry),
+          ),
+        ),
+      );
+    }
     if ((owner.asData?.value ?? false) != true) return const SizedBox.shrink();
     final denials = ref.watch(adminDenialsProvider(widget.memberId));
     return Card(

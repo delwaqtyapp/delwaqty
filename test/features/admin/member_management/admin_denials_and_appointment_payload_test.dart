@@ -115,5 +115,51 @@ void main() {
       expect(unscoped.containsKey('p_region_id'), isTrue);
       expect(unscoped['p_region_id'], isNull);
     });
+
+    test('a right with a region id but no region name is never shown as every '
+        'region', () {
+      const all = 'Every region';
+      const unknown = 'Unknown region';
+
+      final unscoped = AdminAppointmentRight(
+        permission: 'ADMIN_CREATE',
+        grantedAt: DateTime.utc(2026, 12, 1),
+      );
+      expect(
+        unscoped.label('ar', allRegions: all, unknownRegion: unknown),
+        all,
+      );
+
+      // the name follows the interface language, chosen at render time
+      final scoped = AdminAppointmentRight(
+        permission: 'ADMIN_CREATE',
+        grantedAt: DateTime.utc(2026, 12, 1),
+        regionId: 'region-cairo',
+      ).withRegionNames(nameAr: 'القاهرة', nameEn: 'Cairo');
+      expect(
+        scoped.label('ar', allRegions: all, unknownRegion: unknown),
+        'القاهرة',
+      );
+      expect(
+        scoped.label('en', allRegions: all, unknownRegion: unknown),
+        'Cairo',
+      );
+
+      // 744 keeps no foreign key on region_id: a deleted region leaves a
+      // scoped right with nothing to name, and it is not an all-regions right
+      final orphan = AdminAppointmentRight(
+        permission: 'ADMIN_CREATE',
+        grantedAt: DateTime.utc(2026, 12, 1),
+        regionId: 'region-deleted',
+      );
+      expect(
+        orphan.label('en', allRegions: all, unknownRegion: unknown),
+        unknown,
+      );
+      expect(
+        orphan.label('ar', allRegions: all, unknownRegion: unknown),
+        unknown,
+      );
+    });
   });
 }

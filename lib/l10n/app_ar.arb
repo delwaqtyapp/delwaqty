@@ -5191,9 +5191,11 @@
   "appointmentGranted": "الحق اتمنح",
   "appointmentRevoke": "اسحب",
   "appointmentRevokeTitle": "سحب حق تعيين",
-  "appointmentRevokeBody": "هيتم سحب {permission} من الأدمن ده. متأكد؟",
+  "appointmentRevokeBody": "هيتم سحب {permission} على {region} من الأدمن ده. متأكد؟",
   "appointmentRevoked": "الحق اتسحب",
   "appointmentAllRegions": "كل المناطق",
+  "appointmentUnknownRegion": "منطقة غير معروفة",
+  "ownerCheckFailed": "مش عارفين نتأكد إن ده حساب المالك.",
   "appointmentChooseRegion": "اختار منطقة",
   "appointmentRightLabel": "الحق",
   "appointmentNoSuchRight": "الحق ده مش موجود خلاص"

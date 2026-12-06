@@ -13,20 +13,47 @@ class AdminAppointmentRight {
     required this.permission,
     required this.grantedAt,
     this.regionId,
-    this.regionName,
+    this.regionNameAr,
+    this.regionNameEn,
   });
 
   final String permission;
   final DateTime grantedAt;
   final String? regionId;
-  final String? regionName;
+  final String? regionNameAr;
+  final String? regionNameEn;
 
-  AdminAppointmentRight named(String? name) => AdminAppointmentRight(
-    permission: permission,
-    grantedAt: grantedAt,
-    regionId: regionId,
-    regionName: name,
-  );
+  AdminAppointmentRight withRegionNames({String? nameAr, String? nameEn}) =>
+      AdminAppointmentRight(
+        permission: permission,
+        grantedAt: grantedAt,
+        regionId: regionId,
+        regionNameAr: nameAr,
+        regionNameEn: nameEn,
+      );
+
+  /// How this right reads to a person.
+  ///
+  /// A row with no region reaches every region. A row with a region id and no
+  /// name is a different thing: 744 keeps no foreign key on `region_id`, so a
+  /// deleted region leaves a right that is scoped to somewhere we can no longer
+  /// name. Calling that "every region" would show the owner the opposite of
+  /// what the row does, and the revoke that follows would remove the wrong
+  /// thing in his mind.
+  ///
+  /// The name is chosen at render time from both names, so the label follows
+  /// the interface language rather than the language the row was fetched in.
+  String label(
+    String language, {
+    required String allRegions,
+    required String unknownRegion,
+  }) {
+    if (regionId == null) return allRegions;
+    final name = language == 'ar'
+        ? (regionNameAr ?? regionNameEn)
+        : (regionNameEn ?? regionNameAr);
+    return name ?? unknownRegion;
+  }
 
   static AdminAppointmentRight fromMap(Map<String, dynamic> row) =>
       AdminAppointmentRight(

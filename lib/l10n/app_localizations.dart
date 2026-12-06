@@ -23853,8 +23853,8 @@ abstract class AppLocalizations {
   /// No description provided for @appointmentRevokeBody.
   ///
   /// In en, this message translates to:
-  /// **'The right to {permission} will be revoked from this admin. Continue?'**
-  String appointmentRevokeBody(String permission);
+  /// **'The right to {permission} for {region} will be revoked from this admin. Continue?'**
+  String appointmentRevokeBody(String permission, String region);
 
   /// No description provided for @appointmentRevoked.
   ///
@@ -23867,6 +23867,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Every region'**
   String get appointmentAllRegions;
+
+  /// No description provided for @appointmentUnknownRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown region'**
+  String get appointmentUnknownRegion;
+
+  /// No description provided for @ownerCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check whether this is the owner account.'**
+  String get ownerCheckFailed;
 
   /// No description provided for @appointmentChooseRegion.
   ///

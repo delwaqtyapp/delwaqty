@@ -13,7 +13,7 @@ DECLARE
   v_to   int;
 
   v_qr_decl_b constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
-  v_ob_ids uuid[]; v_ob_id uuid;$q$;
+  v_ob_row_ids uuid[]; v_ob_row_id uuid;$q$;
   v_qr_decl_a constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;$q$;
   v_qr_loop_b constant text := $q$  -- The whole open set is locked in one statement before the first
   -- insurance lock. The scan takes the captain's account with every order it
@@ -21,12 +21,12 @@ DECLARE
   -- account while it waited for an order another settlement held: 40P01, at
   -- 51 open obligations and above (the fetch batch is 50). See this file's
   -- header and the harness beside it.
-  SELECT array_agg(s.id) INTO v_ob_ids FROM (
+  SELECT array_agg(s.id) INTO v_ob_row_ids FROM (
     SELECT id FROM public.driver_obligations
      WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
      ORDER BY due_at ASC, created_at ASC FOR UPDATE) s;
-  FOREACH v_ob_id IN ARRAY COALESCE(v_ob_ids, ARRAY[]::uuid[]) LOOP
-    SELECT * INTO ob FROM public.driver_obligations WHERE id = v_ob_id;$q$;
+  FOREACH v_ob_row_id IN ARRAY COALESCE(v_ob_row_ids, ARRAY[]::uuid[]) LOOP
+    SELECT * INTO ob FROM public.driver_obligations WHERE id = v_ob_row_id;$q$;
   v_qr_loop_a constant text := $q$  FOR ob IN SELECT * FROM public.driver_obligations
              WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
              ORDER BY due_at ASC, created_at ASC FOR UPDATE LOOP$q$;
@@ -54,7 +54,7 @@ DECLARE
 BEGIN
   -- ── 1. the scan back to the loop ─────────────────────────────────────────
   v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
-  IF position('array_agg(s.id) INTO v_ob_ids' in v_def) = 0 THEN
+  IF position('array_agg(s.id) INTO v_ob_row_ids' in v_def) = 0 THEN
     RAISE NOTICE '904 rollback: the scan is already the loop 749 shipped';
   ELSE
     -- The account lock 904 added before the loop is cut by its markers, not
@@ -109,10 +109,10 @@ BEGIN
   IF position('FOR ob IN SELECT * FROM public.driver_obligations' in v_def) = 0 THEN
     RAISE EXCEPTION '904 rollback postcheck: the scan has no FOR ... FOR UPDATE loop';
   END IF;
-  IF position('array_agg(s.id) INTO v_ob_ids' in v_def) > 0 THEN
+  IF position('array_agg(s.id) INTO v_ob_row_ids' in v_def) > 0 THEN
     RAISE EXCEPTION '904 rollback postcheck: the scan still locks its set in one statement';
   END IF;
-  IF position('v_ob_ids uuid[]' in v_def) > 0 THEN
+  IF position('v_ob_row_ids uuid[]' in v_def) > 0 THEN
     RAISE EXCEPTION '904 rollback postcheck: the scan still declares the set variables';
   END IF;
   IF position('904:ACCOUNT:START' in v_def) > 0 THEN

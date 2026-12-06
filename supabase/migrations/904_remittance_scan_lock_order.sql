@@ -80,7 +80,7 @@ DECLARE
   -- 749's declarations line: the loop becomes a FOREACH over a locked set
   v_qr_decl_a constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;$q$;
   v_qr_decl_b constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
-  v_ob_ids uuid[]; v_ob_id uuid;$q$;
+  v_ob_row_ids uuid[]; v_ob_row_id uuid;$q$;
 
   -- 749's loop header
   v_qr_loop_a constant text := $q$  FOR ob IN SELECT * FROM public.driver_obligations
@@ -92,7 +92,7 @@ DECLARE
   -- account while it waited for an order another settlement held: 40P01, at
   -- 51 open obligations and above (the fetch batch is 50). See this file's
   -- header and the harness beside it.
-  SELECT array_agg(s.id) INTO v_ob_ids FROM (
+  SELECT array_agg(s.id) INTO v_ob_row_ids FROM (
     SELECT id FROM public.driver_obligations
      WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
      ORDER BY due_at ASC, created_at ASC FOR UPDATE) s;
@@ -105,7 +105,7 @@ DECLARE
   -- wallet from the first order to the last. The release inside the loop then
   -- finds the row already held. The rollback cuts this span by its markers
   -- rather than carrying a copy of it.
-  -- The set is read again here rather than compared with v_ob_ids: that array
+  -- The set is read again here rather than compared with v_ob_row_ids: that array
   -- holds the obligations' row ids and a reservation names the order, so
   -- comparing the two matches nothing and the lock is silently skipped - the
   -- failure this arm caught. The rows are already locked by the statement above,
@@ -118,8 +118,8 @@ DECLARE
                     AND o.kind = 'goods' AND o.status = 'open' AND r.status = 'held')
      FOR UPDATE;
   -- 904:ACCOUNT:END
-  FOREACH v_ob_id IN ARRAY COALESCE(v_ob_ids, ARRAY[]::uuid[]) LOOP
-    SELECT * INTO ob FROM public.driver_obligations WHERE id = v_ob_id;$q$;
+  FOREACH v_ob_row_id IN ARRAY COALESCE(v_ob_row_ids, ARRAY[]::uuid[]) LOOP
+    SELECT * INTO ob FROM public.driver_obligations WHERE id = v_ob_row_id;$q$;
 
   -- The loop's tail: the token must have been applied in full before the call
   -- reports success.
@@ -215,7 +215,7 @@ DECLARE
 BEGIN
   -- ── 1. the scan ──────────────────────────────────────────────────────────
   v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
-  IF position('v_ob_ids uuid[]' in v_def) > 0 THEN
+  IF position('v_ob_row_ids uuid[]' in v_def) > 0 THEN
     RAISE NOTICE '904: the scan already locks its set first';
   ELSE
     IF position(v_qr_decl_a in v_def) = 0 THEN
@@ -232,7 +232,7 @@ BEGIN
     v_new := replace(v_new, v_qr_full_a, v_qr_full_b);
     -- the replacement must be in the body exactly once, and the account lock
     -- must come after the set lock, or the install refuses
-    IF (length(v_new) - length(replace(v_new, 'FOREACH v_ob_id IN ARRAY', ''))) / length('FOREACH v_ob_id IN ARRAY') <> 1 THEN
+    IF (length(v_new) - length(replace(v_new, 'FOREACH v_ob_row_id IN ARRAY', ''))) / length('FOREACH v_ob_row_id IN ARRAY') <> 1 THEN
       RAISE EXCEPTION '904: the scan patch did not land exactly once; nothing has been changed by this attempt';
     END IF;
     EXECUTE v_new;
@@ -297,10 +297,10 @@ $c$;
 
   -- ── postcheck: read both bodies back and assert the order ────────────────
   v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
-  IF position('array_agg(s.id) INTO v_ob_ids' in v_def) = 0 THEN
+  IF position('array_agg(s.id) INTO v_ob_row_ids' in v_def) = 0 THEN
     RAISE EXCEPTION '904 postcheck: the scan does not lock its set in one statement';
   END IF;
-  IF position('array_agg(s.id) INTO v_ob_ids' in v_def) > position('_driver_insurance_release' in v_def) THEN
+  IF position('array_agg(s.id) INTO v_ob_row_ids' in v_def) > position('_driver_insurance_release' in v_def) THEN
     RAISE EXCEPTION '904 postcheck: the scan still takes the account before it locks its set';
   END IF;
   IF position('FOR UPDATE LOOP' in v_def) > 0 THEN

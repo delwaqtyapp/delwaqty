@@ -72,14 +72,17 @@ BEGIN
   INSERT INTO public.user_region_preferences(user_id,region_id,source)
   VALUES (v_member,v_gov,'manual'),(v_member2,v_gov2,'manual');
 
+  -- 965: each row carries the region the earning happened in. The last one has
+  -- none, so it is the unassigned bucket rather than anybody's regional total.
   INSERT INTO public.platform_commissions
     (member_id,reference_type,reference_id,gross_amount,commission_rate,
-     commission_amount,net_amount,currency,status)
+     commission_amount,net_amount,currency,status,region_id)
   VALUES
-    (v_member,'order',    gen_random_uuid(), 100,10, 10,  90,'EGP','settled'),
-    (v_member,'order',    gen_random_uuid(), 200,10, 20, 180,'EGP','computed'),
-    (v_member,'pos_sale', gen_random_uuid(), 400,10, 40, 360,'EGP','reversed'),
-    (v_member2,'order',   gen_random_uuid(),1000,10,100, 900,'EGP','settled');
+    (v_member, 'order',    gen_random_uuid(), 100,10, 10,  90,'EGP','settled', v_gov),
+    (v_member, 'order',    gen_random_uuid(), 200,10, 20, 180,'EGP','computed',v_gov),
+    (v_member, 'pos_sale', gen_random_uuid(), 400,10, 40, 360,'EGP','reversed',v_gov),
+    (v_member2,'order',    gen_random_uuid(),1000,10,100, 900,'EGP','settled', v_gov2),
+    (v_member2,'pos_sale', gen_random_uuid(), 500,10, 50, 450,'EGP','computed',NULL);
 
   -- The fixture has to be able to reach the function at all, and the two gates
   -- that can refuse it are is_admin() and the self-or-owner check. Asserting them
@@ -166,7 +169,10 @@ BEGIN
   -- The owner's own card is platform-wide, and still excludes reversed.
   v_p := public.get_admin_profile(v_owner::text||'@example.invalid');
   IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM 130 THEN
-    RAISE EXCEPTION '963: the owner card is %, expected 130 (every region, reversed excluded)', v_p->>'total_earnings';
+    RAISE EXCEPTION '963: the owner card is %, expected 130 (every assigned region, reversed excluded)', v_p->>'total_earnings';
+  END IF;
+  IF (v_p->>'earnings_unassigned')::numeric IS DISTINCT FROM 50 THEN
+    RAISE EXCEPTION '963: the owner card reports earnings_unassigned %, expected 50', v_p->>'earnings_unassigned';
   END IF;
 
   -- And on the unrestricted scope the two surfaces still agree. A second scope is
@@ -174,12 +180,15 @@ BEGIN
   -- resolve differently: the profile uses the subject's regions, the summary the
   -- caller's, and they coincide here only because this is the self-view.
   v_sum := public.platform_commission_summary();
-  IF (v_sum->>'total_commission')::numeric IS DISTINCT FROM 130 THEN
-    RAISE EXCEPTION '963: as the owner, platform_commission_summary reports total_commission %, expected 130', v_sum->>'total_commission';
+  -- 180 = 130 assigned plus the 50 that belongs to no region. The platform total
+  -- is the whole of the platform's commission, including the part no region owns.
+  IF (v_sum->>'total_commission')::numeric IS DISTINCT FROM 180 THEN
+    RAISE EXCEPTION '963: as the owner, platform_commission_summary reports total_commission %, expected 180 (130 assigned plus 50 unassigned)', v_sum->>'total_commission';
   END IF;
-  IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM (v_sum->>'total_commission')::numeric THEN
-    RAISE EXCEPTION '963: on the owner card the profile says % and the summary says % - two surfaces, two totals, one figure',
-      v_p->>'total_earnings', v_sum->>'total_commission';
+  IF (v_p->>'total_earnings')::numeric + (v_p->>'earnings_unassigned')::numeric
+     IS DISTINCT FROM (v_sum->>'total_commission')::numeric THEN
+    RAISE EXCEPTION '963: on the owner card the profile says % assigned plus % unassigned and the summary says % - two surfaces, two totals, one figure',
+      v_p->>'total_earnings', v_p->>'earnings_unassigned', v_sum->>'total_commission';
   END IF;
 
   -- An active admin with no assignment reads 0, never the platform-wide number.

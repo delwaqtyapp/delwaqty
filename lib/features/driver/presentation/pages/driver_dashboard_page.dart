@@ -13,6 +13,7 @@ import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_profile.dart';
 import 'package:delwaqty/features/driver/domain/entities/vehicle.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_performance.dart';
+import 'package:delwaqty/features/driver/domain/entities/driver_wallet_summary.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
@@ -31,6 +32,14 @@ final _performanceProvider = FutureProvider.family<DriverPerformance, String>((
   final repo = ref.watch(driverRepositoryProvider);
   return repo.getPerformance(driverId);
 });
+
+/// 851: the wallet the server computes, kept apart from the performance read so
+/// a wallet failure cannot take the trips and rating down with it.
+final _walletSummaryProvider =
+    FutureProvider.family<DriverWalletSummary, String>((ref, driverId) async {
+      final repo = ref.watch(driverRepositoryProvider);
+      return repo.getWalletSummary(driverId);
+    });
 
 class DriverDashboardPage extends ConsumerWidget {
   const DriverDashboardPage({super.key});
@@ -91,6 +100,26 @@ class DriverDashboardPage extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(driverProfileProvider(userId));
+          // The pull has to re-read everything it shows, not only the profile:
+          // the wallet and today's totals used to stay on the figures they
+          // loaded at launch, which teaches a captain that a stale number is
+          // current. Awaited so the spinner stays until the new figures are
+          // in; a failed read is each card's state to report, never an
+          // exception thrown out of the indicator.
+          try {
+            final profile = await ref.read(
+              driverProfileProvider(userId).future,
+            );
+            if (profile == null) return;
+            ref.invalidate(_performanceProvider(profile.id));
+            ref.invalidate(_walletSummaryProvider(profile.id));
+            await Future.wait([
+              ref.read(_performanceProvider(profile.id).future),
+              ref.read(_walletSummaryProvider(profile.id).future),
+            ]);
+          } catch (_) {
+            return;
+          }
         },
         child: profileAsync.when(
           data: (profile) {
@@ -172,6 +201,7 @@ class DriverDashboardPage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final performanceAsync = ref.watch(_performanceProvider(profile.id));
+    final walletAsync = ref.watch(_walletSummaryProvider(profile.id));
 
     return ListView(
       padding: EdgeInsets.fromLTRB(
@@ -203,7 +233,7 @@ class DriverDashboardPage extends ConsumerWidget {
             children: [
               AnimatedFadeIn(
                 delay: const Duration(milliseconds: 100),
-                child: _EarningsOverviewCard(performance: perf),
+                child: DriverWalletCard(performance: perf, wallet: walletAsync),
               ),
               const SizedBox(height: 12),
               AnimatedFadeIn(
@@ -460,14 +490,25 @@ class _TodayEarningsHero extends StatelessWidget {
   }
 }
 
-class _EarningsOverviewCard extends StatelessWidget {
-  const _EarningsOverviewCard({required this.performance});
+/// The captain's wallet card: المتاح from 851, اللي عليك when he owes it, and
+/// the period totals the card carried before. Public so a test can render it
+/// for a seeded account whose earnings sum is not what he can take.
+class DriverWalletCard extends StatelessWidget {
+  const DriverWalletCard({required this.performance, required this.wallet});
   final DriverPerformance performance;
+
+  /// 851's read: what he can take once the commission he owes is off it. The
+  /// AsyncValue, not its value, because "still loading" and "the server would
+  /// not say" are different statements and only one of them is true at a time.
+  final AsyncValue<DriverWalletSummary> wallet;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final w = wallet.value;
+    // First load only: a refresh keeps the number it already showed.
+    final loading = wallet.isLoading && !wallet.hasValue;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -480,6 +521,9 @@ class _EarningsOverviewCard extends StatelessWidget {
           // Labelled "Available balance" (not "Wallet"): period tiles show
           // GROSS earnings, this card shows the withdrawable remainder,
           // and identical labels read as a contradiction (UI batch 15).
+          // The number is 851's available (withdrawable minus commission owed),
+          // not get_driver_performance.balance, which is the sum of his
+          // earnings rows and knows nothing about the debt.
           Text(
             l10n.availableBalance,
             style: theme.textTheme.titleMedium?.copyWith(
@@ -487,15 +531,61 @@ class _EarningsOverviewCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          Text(
-            l10n.amountWithCurrency(
-              performance.balance.toStringAsFixed(2),
-              l10n.currencySymbol,
+          if (loading)
+            // A placeholder, not "not available yet": the request is still in
+            // flight and the honest answer is that we do not know *yet*.
+            Container(
+              key: const ValueKey('wallet-headline-loading'),
+              width: 140,
+              height: 32,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: AppSpacing.borderRadiusSm,
+              ),
+            )
+          else
+            Text(
+              w?.available == null
+                  ? l10n.walletAvailableUnknown
+                  : l10n.amountWithCurrency(
+                      w!.available!.toStringAsFixed(2),
+                      l10n.currencySymbol,
+                    ),
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
             ),
-            style: theme.textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.bold,
+          if (w != null && (!w.duesKnown || w.owesPlatform)) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 18,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    // duesKnown false is not "owes nothing": it is "the
+                    // commission on a delivered order has not landed yet".
+                    w.duesKnown
+                        ? l10n.walletDuesLine(
+                            l10n.amountWithCurrency(
+                              w.dues.toStringAsFixed(2),
+                              l10n.currencySymbol,
+                            ),
+                          )
+                        : '${l10n.walletDues}: ${l10n.walletDuesUnknown}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [

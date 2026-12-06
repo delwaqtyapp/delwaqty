@@ -9426,6 +9426,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get payoutErrorForbidden => 'You don\'t have permission to do this.';
 
   @override
+  String get payoutRegionNeeded => 'Set your location first, then request your payout.';
+
+  @override
+  String get payoutSetLocation => 'Set location';
+
+  @override
+  String get payoutRegionSaved => 'Location saved. Request your payout again.';
+
+  @override
   String get adminPayoutRequests => 'Payout requests';
 
   @override

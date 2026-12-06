@@ -17714,6 +17714,24 @@ abstract class AppLocalizations {
   /// **'You don\'t have permission to do this.'**
   String get payoutErrorForbidden;
 
+  /// No description provided for @payoutRegionNeeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Set your location first, then request your payout.'**
+  String get payoutRegionNeeded;
+
+  /// No description provided for @payoutSetLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Set location'**
+  String get payoutSetLocation;
+
+  /// No description provided for @payoutRegionSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Location saved. Request your payout again.'**
+  String get payoutRegionSaved;
+
   /// No description provided for @adminPayoutRequests.
   ///
   /// In en, this message translates to:

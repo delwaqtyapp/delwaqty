@@ -23,9 +23,10 @@ DO $r876_has_permission$
 DECLARE
   v_def text;
   v_deny constant text := $D$  -- 876: an explicit denial takes the code away, whatever would have given it.
-  -- It is checked before the grant so that a broken invariant fails closed. /* 876 */
-  IF EXISTS (SELECT 1 FROM public.admin_permission_denials d
-              WHERE d.admin_id = v_actor AND d.permission = p_permission) THEN
+  -- Checked before the grant so a broken invariant fails closed, and asked of
+  -- public._admin_denied so this predicate and the three other grant-path
+  -- predicates read the denial the same way. /* 876 */
+  IF public._admin_denied(v_actor, p_permission) THEN
     RETURN false;
   END IF;
 
@@ -44,7 +45,8 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.has_permission(text,uuid,uuid)'));
   IF position('876' in v_def) > 0
      OR position('_admin_role_permissions_for' in v_def) > 0
-     OR position('admin_permission_denials' in v_def) > 0 THEN
+     OR position('admin_permission_denials' in v_def) > 0
+     OR position('_admin_denied' in v_def) > 0 THEN
     RAISE EXCEPTION '876 rollback refused: has_permission still carries the 876 body after the restore, so nothing was dropped';
   END IF;
 END $r876_has_permission$;
@@ -271,6 +273,64 @@ $q2$, '');
   END IF;
 END $r876_exec_deactivate$;
 
+-- The four grant-path predicates: remove the denial arm added by the migration,
+-- then refuse if the body still carries it. Same shape as the restores above.
+DO $r876_grant_predicates$
+DECLARE
+  v_def text;
+  v_oid oid;
+  v_pairs text[][] := ARRAY[
+    ['_has_explicit_grant', $D$  -- 876: an owner denial takes the code away here too. /* 876 */
+  IF public._admin_denied(p_actor, p_permission) THEN
+    RETURN false;
+  END IF;
+
+$D$],
+    ['_exec_requires_grant', $D$  -- 876: an owner denial is refused before the grant is read. /* 876 */
+  IF public._admin_denied(p_actor, p_permission) THEN
+    RAISE EXCEPTION 'Not authorized: % has been denied to you', p_permission
+      USING ERRCODE = '42501';
+  END IF;
+
+$D$],
+    ['_can_grant_verified_badge', $D$    OR (NOT public._admin_denied(p_uid, 'VERIFICATION_GRANT') /* 876 */
+        AND public._is_active_admin_uid(p_uid)$D$],
+    ['_can_review_applications', $D$     AND NOT public._admin_denied(auth.uid(), 'MEMBER_MODERATE') /* 876 */
+     AND (public._is_owner_uid(auth.uid())$D$]
+  ];
+  v_orig text[];
+  i integer;
+BEGIN
+  -- The first two inserts sit BEFORE their anchor, which is still in the body,
+  -- so removing the insert is the whole restore. The last two replaced their
+  -- anchor in place and have to be put back.
+  v_orig := ARRAY[
+    '',
+    '',
+    '    OR (public._is_active_admin_uid(p_uid)',
+    '     AND (public._is_owner_uid(auth.uid())'
+  ];
+  FOR i IN 1..array_length(v_pairs, 1) LOOP
+    v_oid := to_regprocedure('public.' || v_pairs[i][1] || CASE v_pairs[i][1]
+               WHEN '_has_explicit_grant' THEN '(uuid,text,uuid)'
+               WHEN '_exec_requires_grant' THEN '(uuid,text,uuid)'
+               ELSE '(uuid)' END);
+    IF v_oid IS NULL THEN
+      CONTINUE;
+    END IF;
+    v_def := pg_get_functiondef(v_oid);
+    IF position(v_pairs[i][2] in v_def) = 0 THEN
+      CONTINUE;
+    END IF;
+    v_def := replace(v_def, v_pairs[i][2], v_orig[i]);
+    EXECUTE v_def;
+    v_def := pg_get_functiondef(v_oid);
+    IF position('_admin_denied' in v_def) > 0 THEN
+      RAISE EXCEPTION '876 rollback refused: % still carries the denial arm after the restore, so nothing was dropped', v_pairs[i][1];
+    END IF;
+  END LOOP;
+END $r876_grant_predicates$;
+
 -- The drops run inside one block, after the checks, for the reason in the
 -- header: a raise does not stop the next statement when this file runs without
 -- ON_ERROR_STOP, so a check that only raises would still let the DROP lines
@@ -288,6 +348,7 @@ DECLARE
     to_regprocedure('public.owner_assign_admin_role(uuid,text,text)'),
     to_regprocedure('public._admin_role_permissions_for(uuid)'),
     to_regprocedure('public._admin_record_readable(uuid)'),
+    to_regprocedure('public._admin_denied(uuid,text)'),
     to_regprocedure('public._admin_role_level(text)'),
     to_regprocedure('public._level_default_permissions(text)')];
 BEGIN
@@ -300,9 +361,13 @@ BEGIN
     JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public'
      AND p.prokind = 'f'
-     AND p.oid <> ALL (v_doomed)
+     -- array_remove: a doomed function that is already gone makes its OID NULL,
+     -- and oid <> ALL with a NULL in the array is NULL, which would drop the row
+     -- from this check instead of keeping it. A re-run rollback must still guard.
+     AND p.oid <> ALL (array_remove(v_doomed, NULL))
      AND (
        pg_get_functiondef(p.oid) ~ '(_level_default_permissions|_admin_role_level|_admin_role_permissions_for)[[:space:]]*\('
+       OR pg_get_functiondef(p.oid) ~ '(_admin_denied)[[:space:]]*\('
        OR pg_get_functiondef(p.oid) ~ '\madmin_permission_denials\M'
        OR pg_get_functiondef(p.oid) ~ '\madmin_role_assignments\M'
      );
@@ -316,6 +381,9 @@ BEGIN
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_assign_admin_role(uuid, text, text)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._admin_role_permissions_for(uuid)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._admin_role_level(text)';
+  -- before the table: its body is LANGUAGE sql, so PostgreSQL recorded a
+  -- dependency on admin_permission_denials at creation and would refuse the drop.
+  EXECUTE 'DROP FUNCTION IF EXISTS public._admin_denied(uuid, text)';
   EXECUTE 'DROP TABLE IF EXISTS public.admin_permission_denials';
   EXECUTE 'DROP TABLE IF EXISTS public.admin_role_assignments';
   -- after both tables, so the policies that call it are gone with them

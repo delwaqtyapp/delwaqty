@@ -428,6 +428,30 @@ BEGIN
   END IF;
 END $m876_get_admin_permissions_roles$;
 
+-- --------------------- one reading of "denied" ----------------------------
+-- The owner's denial has to be consulted by every predicate that can authorize,
+-- not only by has_permission. A denial that lives in one function while another
+-- predicate authorizes beside it is advisory: start_live_share authorizes on
+-- public._has_explicit_grant alone, so an admin denied MEMBER_VIEW_LOCATION
+-- still minted a live-share token (PR 739 review). The four grant-path
+-- predicates now ask this one function, so the question is answered once.
+CREATE OR REPLACE FUNCTION public._admin_denied(p_admin_id uuid, p_permission text)
+RETURNS boolean
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $f$
+  SELECT p_admin_id IS NOT NULL
+     AND p_permission IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.admin_permission_denials d
+                  WHERE d.admin_id = p_admin_id AND d.permission = p_permission);
+$f$;
+
+-- Internal predicate, same rule as _has_explicit_grant: no client grant. Every
+-- caller is a SECURITY DEFINER body running as the owner.
+REVOKE ALL ON FUNCTION public._admin_denied(uuid,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._admin_denied(uuid,text) TO service_role;
+
 -- --------------------------------- has_permission: denial before grant --
 
 DO $m876_has_permission$
@@ -435,9 +459,10 @@ DECLARE
   v_def text;
   v_anchor constant text := $A$  -- Explicit grant check$A$;
   v_insert constant text := $I$  -- 876: an explicit denial takes the code away, whatever would have given it.
-  -- It is checked before the grant so that a broken invariant fails closed. /* 876 */
-  IF EXISTS (SELECT 1 FROM public.admin_permission_denials d
-              WHERE d.admin_id = v_actor AND d.permission = p_permission) THEN
+  -- Checked before the grant so a broken invariant fails closed, and asked of
+  -- public._admin_denied so this predicate and the three other grant-path
+  -- predicates read the denial the same way. /* 876 */
+  IF public._admin_denied(v_actor, p_permission) THEN
     RETURN false;
   END IF;
 
@@ -776,3 +801,106 @@ BEGIN
   END IF;
 END
 $m876_exec_deactivate$;
+
+-- ============ the denial lives in every predicate that can authorize =========
+--
+-- PR 739 review, Major: a denial that only has_permission honours is advisory.
+-- These four predicates are the whole set that can authorize off stored grants
+-- without asking has_permission - checked from the live bodies, not from
+-- comments. Each patch is anchored, idempotent and postchecked in the same shape
+-- as the review-round patches above.
+
+DO $m876_has_explicit_grant$
+DECLARE
+  v_def text;
+  v_anchor constant text := $A$  RETURN EXISTS (
+    SELECT 1 FROM public.admin_permission_grants g$A$;
+  v_insert constant text := $I$  -- 876: an owner denial takes the code away here too. /* 876 */
+  IF public._admin_denied(p_actor, p_permission) THEN
+    RETURN false;
+  END IF;
+
+  RETURN EXISTS (
+    SELECT 1 FROM public.admin_permission_grants g$I$;
+BEGIN
+  v_def := pg_get_functiondef(to_regprocedure('public._has_explicit_grant(uuid,text,uuid)'));
+  IF position('/* 876 */' in v_def) > 0 THEN
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+    RAISE EXCEPTION '876 aborted: _has_explicit_grant anchor not found exactly once';
+  END IF;
+  EXECUTE replace(v_def, v_anchor, v_insert);
+  v_def := pg_get_functiondef(to_regprocedure('public._has_explicit_grant(uuid,text,uuid)'));
+  IF position('/* 876 */' in v_def) = 0 OR position('_admin_denied' in v_def) = 0 THEN
+    RAISE EXCEPTION '876 postcheck failed for _has_explicit_grant';
+  END IF;
+END $m876_has_explicit_grant$;
+
+DO $m876_exec_requires_grant$
+DECLARE
+  v_def text;
+  v_anchor constant text := $A$  -- the explicit grant is the only source; the default matrix does not count$A$;
+  v_insert constant text := $I$  -- 876: an owner denial is refused before the grant is read. /* 876 */
+  IF public._admin_denied(p_actor, p_permission) THEN
+    RAISE EXCEPTION 'Not authorized: % has been denied to you', p_permission
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- the explicit grant is the only source; the default matrix does not count$I$;
+BEGIN
+  v_def := pg_get_functiondef(to_regprocedure('public._exec_requires_grant(uuid,text,uuid)'));
+  IF position('/* 876 */' in v_def) > 0 THEN
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+    RAISE EXCEPTION '876 aborted: _exec_requires_grant anchor not found exactly once';
+  END IF;
+  EXECUTE replace(v_def, v_anchor, v_insert);
+  v_def := pg_get_functiondef(to_regprocedure('public._exec_requires_grant(uuid,text,uuid)'));
+  IF position('/* 876 */' in v_def) = 0 OR position('_admin_denied' in v_def) = 0 THEN
+    RAISE EXCEPTION '876 postcheck failed for _exec_requires_grant';
+  END IF;
+END $m876_exec_requires_grant$;
+
+DO $m876_can_grant_verified_badge$
+DECLARE
+  v_def text;
+  v_anchor constant text := $A$    OR (public._is_active_admin_uid(p_uid)$A$;
+  v_insert constant text := $I$    OR (NOT public._admin_denied(p_uid, 'VERIFICATION_GRANT') /* 876 */
+        AND public._is_active_admin_uid(p_uid)$I$;
+BEGIN
+  v_def := pg_get_functiondef(to_regprocedure('public._can_grant_verified_badge(uuid)'));
+  IF position('/* 876 */' in v_def) > 0 THEN
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+    RAISE EXCEPTION '876 aborted: _can_grant_verified_badge anchor not found exactly once';
+  END IF;
+  EXECUTE replace(v_def, v_anchor, v_insert);
+  v_def := pg_get_functiondef(to_regprocedure('public._can_grant_verified_badge(uuid)'));
+  IF position('/* 876 */' in v_def) = 0 OR position('_admin_denied' in v_def) = 0 THEN
+    RAISE EXCEPTION '876 postcheck failed for _can_grant_verified_badge';
+  END IF;
+END $m876_can_grant_verified_badge$;
+
+DO $m876_can_review_applications$
+DECLARE
+  v_def text;
+  v_anchor constant text := $A$     AND (public._is_owner_uid(auth.uid())$A$;
+  v_insert constant text := $I$     AND NOT public._admin_denied(auth.uid(), 'MEMBER_MODERATE') /* 876 */
+     AND (public._is_owner_uid(auth.uid())$I$;
+BEGIN
+  v_def := pg_get_functiondef(to_regprocedure('public._can_review_applications(uuid)'));
+  IF position('/* 876 */' in v_def) > 0 THEN
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+    RAISE EXCEPTION '876 aborted: _can_review_applications anchor not found exactly once';
+  END IF;
+  EXECUTE replace(v_def, v_anchor, v_insert);
+  v_def := pg_get_functiondef(to_regprocedure('public._can_review_applications(uuid)'));
+  IF position('/* 876 */' in v_def) = 0 OR position('_admin_denied' in v_def) = 0 THEN
+    RAISE EXCEPTION '876 postcheck failed for _can_review_applications';
+  END IF;
+END $m876_can_review_applications$;

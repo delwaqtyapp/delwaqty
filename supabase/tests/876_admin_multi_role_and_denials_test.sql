@@ -14,10 +14,11 @@
 -- the idempotent branch and 19 fails: the re-grant reports success and leaves
 -- the code denied. Drop the role-assignment cleanup from either lifecycle path
 -- and 24 or 27 fails. Widen either SELECT policy back to USING (true) and 28 or
--- 29 fails.
+-- 29 fails. Drop the denial arm from _has_explicit_grant and 37 fails: the
+-- denied admin's retained grant row authorizes again.
 BEGIN;
 
-SELECT plan(33);
+SELECT plan(38);
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -260,6 +261,48 @@ SELECT is(public._default_admin_permissions_for('00000000-0000-4000-8000-0000000
           public._level_default_permissions(
             public._admin_level_uid('00000000-0000-4000-8000-0000000000c1')),
           '876 the per-admin set is the level set, not a second copy');
+
+-- ---- the denial reaches the predicates that authorize beside has_permission --
+-- A denial that only has_permission honours is advisory. start_live_share
+-- authorizes on public._has_explicit_grant alone, so a denied admin still minted
+-- a live-share token (PR 739 review). These assertions pin the shared predicate
+-- and the arm it feeds into every grant-path authorizer.
+SELECT is(public._admin_denied('00000000-0000-4000-8000-0000000000c2', 'MEMBER_MODERATE'), true,
+          '876 the denial predicate answers for a denied admin');
+
+SELECT is(public._admin_denied('00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN'), false,
+          '876 and answers false for a code he was not denied');
+
+SELECT is(public._has_explicit_grant('00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN',
+                                     '00000000-0000-4000-8000-0000000000e1'), true,
+          '876 the grant predicate still allows a code that was granted and not denied');
+
+-- The grant row is written directly, the way a hand grant would have left it, so
+-- the only thing that can refuse the call is the denial.
+INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+VALUES ('00000000-0000-4000-8000-0000000000c2', 'MEMBER_MODERATE', NULL,
+        '00000000-0000-4000-8000-000000000001');
+
+SELECT is(public._has_explicit_grant('00000000-0000-4000-8000-0000000000c2', 'MEMBER_MODERATE',
+                                     '00000000-0000-4000-8000-0000000000e1'), false,
+          '876 a denied code is refused by the grant predicate although the grant row exists');
+
+-- The tree, not a comment: every function that can authorize off the grant table
+-- either asks the denial predicate or asks has_permission, which asks it.
+SELECT is(
+  (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), ARRAY[]::text[])
+     FROM pg_proc p
+     JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.prokind = 'f'
+      AND position('admin_permission_grants' in pg_get_functiondef(p.oid)) > 0
+      AND position('_admin_denied' in pg_get_functiondef(p.oid)) = 0
+      AND position('has_permission' in pg_get_functiondef(p.oid)) = 0
+      AND p.proname IN ('_has_explicit_grant', '_exec_requires_grant',
+                        '_can_grant_verified_badge', '_can_review_applications',
+                        'admin_has_row_permission')),
+  ARRAY[]::text[],
+  '876 every grant-path authorizer consults the denial predicate, so none authorizes beside it');
 
 SELECT * FROM finish();
 ROLLBACK;

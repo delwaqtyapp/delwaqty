@@ -293,7 +293,11 @@ BEGIN
     (SELECT f.v FROM _749_fx f WHERE f.k='d1'),'ready','pending','cash',100,15,115);
   -- order_insurance_cover is a read: with the switch off the honest answer is
   -- ok:true, applies:false, and 925 must not have changed that.
-  PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='c')::text,true);
+  -- The caller has to be someone order_insurance_cover recognises: its first
+  -- gate is merchant owner OR the driver OR a country admin, and everyone else
+  -- gets NOT_FOUND (853:477-480). Called as the customer, this assertion was
+  -- testing that gate, not the switch, and it failed for that reason.
+  PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='mu')::text,true);
   PERFORM set_config('role','authenticated',true);
   v := public.order_insurance_cover(o);
   PERFORM set_config('role','none',true);

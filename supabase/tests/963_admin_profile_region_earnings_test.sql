@@ -71,8 +71,25 @@ BEGIN
     (v_member,'pos_sale', gen_random_uuid(), 400,10, 40, 360,'EGP','reversed'),
     (v_member2,'order',   gen_random_uuid(),1000,10,100, 900,'EGP','settled');
 
-  -- The helper and the wrapper it replaced agree for the same admin.
+  -- The fixture has to be able to reach the function at all, and the two gates
+  -- that can refuse it are is_admin() and the self-or-owner check. Asserting them
+  -- here names the state when they fail; without this, a refused call surfaces as
+  -- 'Not authorized' from inside get_admin_profile with nothing to say which gate
+  -- raised it or what the caller looked like.
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin::text)::text, true);
+  IF auth.uid() IS DISTINCT FROM v_admin THEN
+    RAISE EXCEPTION '963 fixture: auth.uid() is %, expected the admin % (request.jwt.claim.sub=%, request.jwt.claims=%)',
+      auth.uid(), v_admin, current_setting('request.jwt.claim.sub', true), current_setting('request.jwt.claims', true);
+  END IF;
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION '963 fixture: is_admin() is false for %, whose users row is % and whose active admin_management rows number %',
+      v_admin,
+      (SELECT role || '/' || coalesce(user_type, '-') FROM public.users WHERE id = v_admin),
+      (SELECT count(*) FROM public.admin_management WHERE admin_id = v_admin AND is_active);
+  END IF;
+
+  -- The helper and the wrapper it replaced agree for the same admin.
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin::text)::text, true);
   v_scope := public._user_effective_regions(v_admin, NULL);
   v_kpi := public._kpi_effective_regions(NULL);

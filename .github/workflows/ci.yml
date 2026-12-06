@@ -591,7 +591,13 @@ jobs:
           # printing a terminal marker built from its own number:
           #   RAISE NOTICE '968: all assertions passed';
           # The number is taken from the file's own name, so the marker proves the
-          # file ran its assertions and not that someone copied a string. This run
+          # file ran its assertions and not that someone copied a string. The
+          # marker is only ever consulted for a file that printed no failing line:
+          # a marker printed next to a "not ok" would be a marker that lies in the
+          # one case where the log is being read. A file that wants a marker that
+          # cannot outrun its own assertions should count them and gate the notice
+          # on the count - print "only N of M assertions ran - the marker would be
+          # a lie" and raise instead. This run
           # reports the count; it does not fail on it yet, because roughly 200
           # files predate the rule and turning it into a red build today would
           # block every merge for a defect nobody can fix in one pass. The flip is

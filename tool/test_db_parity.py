@@ -142,6 +142,66 @@ class MoneyDocumentTest(unittest.TestCase):
         self.assertEqual(known[("money-a", escaped)], ("nobody", ""),
                          "a pipe in the subject must not reach the owner field")
 
+    def test_a_commented_out_create_does_not_own_a_function(self):
+        text = "-- CREATE OR REPLACE FUNCTION public.ghost() returns void\n-- as $$ select 1 $$;\n"
+        self.assertNotIn("ghost", parity.CREATE.findall(parity.strip_sql_comments(text)))
+        # ...while the same words in real SQL still do.
+        live = "CREATE OR REPLACE FUNCTION public.ghost() returns void as $$ select 1 $$;"
+        self.assertIn("ghost", parity.CREATE.findall(parity.strip_sql_comments(live)))
+
+    def test_a_create_inside_a_string_or_body_does_not_own_a_function(self):
+        text = ("insert into t(sql) values ('CREATE OR REPLACE FUNCTION public.ghost()');\n"
+                "create or replace function public.real() returns void as $$\n"
+                "begin perform 'CREATE OR REPLACE FUNCTION public.ghost()'; end $$;\n")
+        names = parity.CREATE.findall(parity.strip_sql_comments(text))
+        self.assertIn("real", names)
+        self.assertNotIn("ghost", names)
+
+    def test_a_header_that_wraps_across_lines_is_read(self):
+        # 803 writes _has_explicit_grant this way, and a line-based pattern read
+        # the wrapped header as "no migration creates it".
+        text = ("CREATE OR REPLACE FUNCTION public.wrapped(\n"
+                "  p_actor uuid,\n  p_permission text\n) returns boolean\n"
+                "LANGUAGE sql\nAS $function$\n  select true\n$function$;\n")
+        self.assertEqual(parity.definitions(text)[0][0], "wrapped")
+        self.assertIn("select true", parity.definitions(text)[0][1])
+
+    def test_every_revision_of_a_function_is_kept(self):
+        # A function built by a patch has revisions across several migrations, and
+        # matching only the newest one reported lag as drift.
+        import hashlib
+        first = "CREATE OR REPLACE FUNCTION public.multi() returns int as $a$ select 1 $a$;"
+        second = "CREATE OR REPLACE FUNCTION public.multi() returns int as $a$ select 2 $a$;"
+        bodies = [parity.definitions(t)[0][1] for t in (first, second)]
+        self.assertEqual(len(set(hashlib.md5(b.encode()).hexdigest() for b in bodies)), 2)
+
+    def test_a_lag_is_explained_as_a_lag(self):
+        import hashlib
+        newest = hashlib.md5(b" select 2 ").hexdigest()
+        older = hashlib.md5(b" select 1 ").hexdigest()
+        a = {"f()": newest}
+        b = {"f()": older}
+        category, why = parity.explain(
+            "body-diff", "f()  staging=" + parity.fingerprint(newest) + " prod=" + parity.fingerprint(older),
+            a, b, "staging", "prod", {"f": [("658_x.sql", older), ("803_x.sql", newest)]})
+        self.assertEqual(category, "behind")
+        self.assertIn("803_x.sql", why)
+
+    def test_a_body_no_file_produces_is_named_as_such(self):
+        a = {"f()": "a" * 32}
+        b = {"f()": "b" * 32}
+        category, why = parity.explain(
+            "body-diff", "f()  staging=" + parity.fingerprint("a" * 32) + " prod=" + parity.fingerprint("b" * 32),
+            a, b, "staging", "prod", {"f": [("803_x.sql", "c" * 32)]})
+        self.assertEqual(category, "unproduced")
+        self.assertIn("no migration produces", why)
+
+    def test_the_summary_says_what_the_findings_are(self):
+        line = parity.summarise({"unproduced": ["x", "y"], "unowned": ["z"]})
+        self.assertIn("3 new finding", line)
+        self.assertIn("unowned", line)
+        self.assertIn("applied by hand", line)
+
 
 if __name__ == "__main__":
     unittest.main()

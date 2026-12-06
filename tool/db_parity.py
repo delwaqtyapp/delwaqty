@@ -215,16 +215,127 @@ def ext_names(path: str | None) -> set[str]:
     return {n.strip() for n in doc.split("\n") if n.strip()}
 
 
-CREATE = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([a-z_][a-z0-9_]*)", re.I)
+CREATE = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?\"?([a-z_][a-z0-9_]*)\"?", re.I)
 RENAME = re.compile(r"RENAME\s+TO\s+(?:public\.)?\"?([a-z_][a-z0-9_]*)\"?", re.I)
+DEF_HEAD = re.compile(
+    r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+"
+    r"(?:(?:\"[a-z_][\w$]*\"|[a-z_][\w$]*)\.)?\"?([a-z_][\w$]*)\"?\s*\(", re.I)
+AS_TAG = re.compile(r"\bAS\s+\$([A-Za-z_][\w]*)\$", re.I)
 
 
-def chain_names(repo: str) -> set[str]:
-    """Function names any migration on any ref creates, replaces or renames to."""
+def strip_sql_comments(text: str) -> str:
+    """The SQL with comments removed, string and dollar-quoted bodies kept.
+
+    A commented-out `-- CREATE OR REPLACE FUNCTION public.x(...)` owns nothing,
+    and neither does the same words inside a string. Counting either would let
+    the provenance check call a hand-applied function owned - it reads a real
+    name and answers a slightly different question, which is the defect this
+    whole file exists to catch.
+    """
+    out, i, n = [], 0, len(text)
+    quote = None
+    tag = None
+    while i < n:
+        ch = text[i]
+        if tag is not None:
+            if text.startswith("$" + tag + "$", i):
+                out.append("$" + tag + "$")
+                i += len(tag) + 2
+                tag = None
+                continue
+            # Nor is a function body: a CREATE inside one is a string argument
+            # to dynamic SQL, not a migration step.
+            out.append(" ")
+            i += 1
+            continue
+        if quote is not None:
+            if ch == quote:
+                if i + 1 < n and text[i + 1] == quote:
+                    out.append(" ")
+                    i += 2
+                    continue
+                quote = None
+                out.append(ch)
+                i += 1
+                continue
+            # A string is not code: the words inside it own nothing.
+            out.append(" ")
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "$":
+            match = re.match(r"\$([A-Za-z_][\w]*)\$", text[i:])
+            if match:
+                tag = match.group(1)
+                out.append(match.group(0))
+                i += match.end()
+                continue
+        if text.startswith("--", i):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def definitions(text: str) -> list[tuple[str, str]]:
+    """(function name, body) for every CREATE [OR REPLACE] FUNCTION in a migration.
+
+    The header may wrap across lines - `CREATE OR REPLACE FUNCTION
+    public._has_explicit_grant(` with the arguments on the next line is a real
+    example in this chain - so the arguments are read by bracket matching, not
+    by a line pattern. A line pattern missed that function entirely, and the
+    miss was read as "no migration creates it".
+    """
+    out = []
+    for match in DEF_HEAD.finditer(text):
+        i, depth, quote = match.end() - 1, 0, None
+        while i < len(text):
+            ch = text[i]
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        tag = AS_TAG.search(text, i)
+        if not tag:
+            continue
+        closing = text.find("$" + tag.group(1) + "$", tag.end())
+        if closing < 0:
+            continue
+        out.append((match.group(1), text[tag.end():closing]))
+    return out
+
+
+def chain_index(repo: str) -> tuple[set[str], dict[str, list[tuple[str, str]]]]:
+    """(names any migration creates, {name: [(migration file, md5 of its body)]}).
+
+    Both come from the same pass because they answer the two halves of the same
+    question: who owns this function, and which body did the chain last write.
+    Without the second half a body difference can only be reported, never
+    explained - and an unexplained difference is what a person needs told apart
+    from a database that is simply behind.
+    """
     def git(*args: str) -> str:
         return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=True).stdout
 
-    blobs: set[str] = set()
+    files: dict[str, str] = {}
     for ref in git("for-each-ref", "--format=%(refname)").splitlines():
         ref = ref.strip()
         if not ref:
@@ -234,13 +345,66 @@ def chain_names(repo: str) -> set[str]:
             if path.startswith("supabase/migrations/") and path.endswith(".sql"):
                 parts = meta.split()
                 if len(parts) >= 3:
-                    blobs.add(parts[2])
+                    files.setdefault(parts[2], path.rsplit("/", 1)[-1])
     names: set[str] = set()
-    for sha in blobs:
+    bodies: dict[str, list[tuple[str, str]]] = {}
+    for sha, filename in files.items():
         text = git("cat-file", "blob", sha)
-        names.update(CREATE.findall(text))
-        names.update(RENAME.findall(text))
-    return names
+        code = strip_sql_comments(text)
+        names.update(CREATE.findall(code))
+        names.update(RENAME.findall(code))
+        for name, body in definitions(text):
+            digest = hashlib.md5(body.encode("utf-8")).hexdigest()
+            entry = (filename, digest)
+            if entry not in bodies.setdefault(name, []):
+                bodies[name].append(entry)
+    return names, bodies
+
+
+def chain_names(repo: str) -> set[str]:
+    """Function names any migration on any ref creates, replaces or renames to."""
+    return chain_index(repo)[0]
+
+
+def explain(check: str, subject: str, a: dict[str, str], b: dict[str, str],
+            an: str, bn: str, chain_bodies: dict[str, list[tuple[str, str]]]) -> tuple[str, str]:
+    """(category, what this finding means) for one finding.
+
+    A count is not a report: "new 5" reads like five of one thing, and these are
+    three production bodies no migration produces and two staging bodies nobody
+    wrote down. The category groups them; the sentence says which database runs
+    what.
+    """
+    sig = subject.split("  ")[0]
+    name = fname(sig)
+    versions = chain_bodies.get(name, [])
+
+    def side(db: dict[str, str], label: str) -> tuple[str, str]:
+        digest = db.get(sig)
+        if digest is None:
+            return ("missing", f"{label} has no such function")
+        hits = [filename for filename, body in versions if body == digest]
+        if hits:
+            return ("behind", f"{label} runs the {hits[-1]} body")
+        return ("unproduced", f"{label} runs a body no migration produces")
+
+    if check == "body-diff":
+        a_cat, a_msg = side(a, an)
+        b_cat, b_msg = side(b, bn)
+        if a_cat == "unproduced" or b_cat == "unproduced":
+            return ("unproduced", f"{a_msg}; {b_msg}")
+        return ("behind", f"{a_msg}; {b_msg}")
+    if check.startswith("only-on-"):
+        label = check[len("only-on-"):]
+        db = a if label == an else b
+        other = bn if label == an else an
+        cat, msg = side(db, label)
+        if cat == "unproduced":
+            return ("unproduced", f"{msg}; {other} has no such function")
+        return ("behind", f"{msg}; {other} has no such function, so {other} is behind")
+    if check.startswith("unowned-"):
+        return ("unowned", f"no migration creates {name}: applied by hand, so nothing will roll it back")
+    return ("other", check)
 
 
 def fingerprint(body: str) -> str:
@@ -398,6 +562,28 @@ def write_baseline(rows: list[tuple[str, str]]) -> None:
     BASELINE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+CATEGORY_WORDS = {
+    "behind": "one database runs an older revision of the chain and the other runs a newer one",
+    "unproduced": "a database runs a body no migration FILE produces - a migration that "
+                  "patches the function in place produces one this tool cannot see (replay would)",
+    "unowned": "no migration creates the function: it was applied by hand",
+    "missing": "a database has no such function",
+    "other": "unclassified",
+}
+
+
+def summarise(groups: dict[str, list[str]]) -> str:
+    """One line that says what the findings are, not how many there are.
+
+    "new 5" reads like five of one thing. These are different problems with
+    different fixes, and the count alone lets someone triage them as small.
+    """
+    total = sum(len(v) for v in groups.values())
+    parts = [f"{len(v)} {name} ({CATEGORY_WORDS.get(name, 'unclassified')})"
+             for name, v in sorted(groups.items())]
+    return f"{total} new finding(s): " + "; ".join(parts)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--a", help="inventory JSON for database A (functions + registry in one file is not supported; see --a-registry)")
@@ -430,7 +616,7 @@ def main() -> int:
     ra = read_inventory(args.a_reg, "reg") if args.a_reg else {}
     rb = read_inventory(args.b_reg, "reg") if args.b_reg else {}
     ext = ext_names(args.a_ext) | ext_names(args.b_ext)
-    chain = chain_names(args.repo)
+    chain, chain_bodies = chain_index(args.repo)
 
     rows = findings(a, b, args.a_name, args.b_name, ext, chain, {}, {})
     # MONEY is per database, not a comparison: each side's invariant is its own.
@@ -477,8 +663,13 @@ def main() -> int:
             print(f"  {check} {subject}")
     if new:
         print("\nNEW findings - these fail the check:", file=sys.stderr)
+        groups: dict[str, list[str]] = {}
         for check, subject in new:
-            print(f"  {check:24s} {subject}", file=sys.stderr)
+            category, why = explain(check, subject, a, b, args.a_name, args.b_name, chain_bodies)
+            groups.setdefault(category, []).append(why)
+            print(f"  {check:16s} {subject}", file=sys.stderr)
+            print(f"  {'':16s} {why}", file=sys.stderr)
+        print("\n  " + summarise(groups), file=sys.stderr)
         return 1
     return 0
 

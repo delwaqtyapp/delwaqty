@@ -86,6 +86,8 @@ Several `DO` blocks are one transaction only if something wrapped them. The runn
 
 Write the file as one `DO` block and do not depend on how it is invoked. One block is atomic for the statements inside it, under the runner and under plain psql alike; `ON_ERROR_STOP` alone does not make it atomic, it only stops at the first error, with everything before it already committed. Do not wrap it in `BEGIN`/`COMMIT` instead: these files are run with psql `\i` from inside a transaction, by the tests and possibly by an operator, and a `COMMIT` in the file would end the caller's transaction and commit their work. This is not a corner case - 39 files in `supabase/rollback` are more than one `DO` block today.
 
+A rollback restores first and drops last. A file that drops a function and then patches a body has committed its drops by the time the patch fails, so a failed rollback leaves the system with less than it started with - and a rollback fails at the moment you most need the system intact. Its postcheck proves the pre-state came back, not that some desired end state is present: those are different claims, and only the first says the rollback worked. If a rollback cannot be made safe from its own file - because a later migration's patch has to be undone before it can run - it refuses loudly and names the file that has to run first, rather than half-succeeding.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules

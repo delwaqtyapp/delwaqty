@@ -32,10 +32,12 @@ CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, 
                          o_damaged uuid, o_none uuid, o_invalid uuid, o_debt uuid,
                          o_reject uuid, o_mreject uuid, o_settle uuid);
 GRANT SELECT ON _t912 TO anon, authenticated;
+-- The fixture records which step died and why, in the test's own title: the CI log
+-- cuts a failing line at about 120 characters and drops the died: diagnostic.
+CREATE TEMP TABLE _t912_fxerr (step text, msg text);
 
-SELECT lives_ok($t$
-DO $f$
-DECLARE cap uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+DO $fx$
+DECLARE v_step text := 'declare'; cap uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
         oth uuid := gen_random_uuid(); fin uuid := gen_random_uuid();
         own uuid := gen_random_uuid(); mow uuid := gen_random_uuid();
         m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid();
@@ -53,6 +55,7 @@ DECLARE cap uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
         o_reject uuid := gen_random_uuid(); o_mreject uuid := gen_random_uuid();
         o_settle uuid := gen_random_uuid();
 BEGIN
+  v_step := 'users';
   INSERT INTO public.users(id, email, full_name, role) VALUES
     (cap, cap::text||'@example.invalid', 'Refusal Captain', 'driver'),
     (cu,  cu::text||'@example.invalid',  'Refusing Customer', 'customer'),
@@ -62,16 +65,20 @@ BEGIN
     (mow, mow::text||'@example.invalid', 'Shop Owner', 'merchant')
     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 
+  v_step := 'financial_permissions';
   INSERT INTO public.financial_permissions (user_id, permission, granted_by) VALUES
     (fin, 'reverse_captain_compensation', own),
     (fin, 'settle_customer_debt', own),
     (fin, 'write_off_customer_debt', own);
 
+  v_step := 'merchants';
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
     VALUES (m1, mow, 'Refusal Shop', 15, 20, 'active', true),
            (m2, own, 'Second Shop', 15, 20, 'active', true);
+  v_step := 'drivers';
   INSERT INTO public.drivers(id, user_id, full_name) VALUES (d1, cap, 'Refusal Captain');
 
+  v_step := 'orders';
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal,
                             delivery_fee, total_amount, payment_status)
     VALUES (o_paid,     cu, m1, d1, 'delivering', 10, 15, 25, 'paid'),
@@ -86,6 +93,7 @@ BEGIN
            (o_mreject,  cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
            (o_settle,   cu, m1, d1, 'delivering', 10, 15, 25, 'pending');
 
+  v_step := 'rides';
   INSERT INTO public.rides(id, driver_id, order_id, status,
                            pickup_latitude, pickup_longitude,
                            dropoff_latitude, dropoff_longitude)
@@ -101,14 +109,19 @@ BEGIN
            (r_mreject, d1, o_mreject, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r_settle, d1, o_settle, 'inTrip', 30.0, 31.0, 30.1, 31.1);
 
+  v_step := 'fixture table';
   INSERT INTO _t912 VALUES (cap, cu, oth, fin, own, mow, m1, m2, d1,
     r_paid, r_short, r_paidshort, r_wrong, r_damaged, r_none, r_invalid, r_debt,
     r_reject, r_mreject, r_settle,
     o_paid, o_short, o_paidshort, o_wrong, o_damaged, o_none, o_invalid, o_debt,
     o_reject, o_mreject, o_settle);
+EXCEPTION WHEN OTHERS THEN
+  INSERT INTO _t912_fxerr VALUES (v_step, SQLSTATE || ' ' || SQLERRM);
 END
-$f$;
-$t$, 'fixture: captain, customer, two shops, an owner, a finance admin and eleven delivering orders');
+$fx$;
+SELECT ok(NOT EXISTS (SELECT 1 FROM _t912_fxerr),
+  'fixture: ' || COALESCE((SELECT 'died at ' || step || ': ' || left(msg, 70) FROM _t912_fxerr LIMIT 1),
+                          'captain, customer, two shops, owner, finance admin, eleven orders'));
 
 -- a helper: report a refusal as the captain, with a reason when given
 CREATE OR REPLACE FUNCTION pg_temp.t912_report(p_order uuid, p_note text, p_reason text)

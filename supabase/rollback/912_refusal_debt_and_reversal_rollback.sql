@@ -305,12 +305,13 @@ BEGIN
   -- balance. History stays whole, and the balance is what it was without them.
   FOR v_merchant, v_refusal IN
     -- Net still uncancelled: the refusal rows plus any cancelling rows an earlier
-    -- run of this file already posted (recognised by their reason prefix), so a
-    -- second run finds zero and posts nothing.
+    -- run of this file already posted, and the reversing rows a re-apply posted
+    -- ('912 reapply:'), recognised by their reason prefix, so a second run finds
+    -- zero and posts nothing, and a rollback after a re-apply cancels again.
     SELECT l.merchant_id, SUM(l.amount)
       FROM public.merchant_commission_ledger l
      WHERE l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal')
-        OR (l.kind = 'adjust' AND l.reason LIKE '912 rollback:%')
+        OR (l.kind = 'adjust' AND (l.reason LIKE '912 rollback:%' OR l.reason LIKE '912 reapply:%'))
      GROUP BY l.merchant_id
     HAVING SUM(l.amount) <> 0
        AND bool_or(l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal'))

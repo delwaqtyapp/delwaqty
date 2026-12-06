@@ -96,6 +96,12 @@
 --     created. On a database at canonical 704 every one of them was 704's, so
 --     the rollback leaves all of them standing; on a database where 910 created
 --     them it removes them and does not recreate a view the database never had.
+--
+--     Absent is not false. A marker written before this record existed has NULL
+--     in those six fields, which means unknown, and unknown means this rollback
+--     does not drop. It says so with a NOTICE rather than deciding quietly. The
+--     asymmetry is deliberate: a leftover index is a cleanup, a dropped index
+--     on production is an outage.
 -- No top-level BEGIN/COMMIT (migration_txn_lint.sh).
 -- ORDER MATTERS: products_public depends on product_selling_units
 -- (its selling_units subquery), so the view must be dropped BEFORE
@@ -119,7 +125,9 @@ DECLARE
   v_had boolean;
 BEGIN
   SELECT had_rpc INTO v_had FROM public.migration_910_marker WHERE id;
-  IF NOT coalesce(v_had, false) THEN
+  IF v_had IS NULL THEN
+    RAISE NOTICE '910 rollback: the marker predates the object record, so the RPC is left standing';
+  ELSIF NOT v_had THEN
     EXECUTE 'DROP FUNCTION IF EXISTS public.get_my_product_units(uuid)';
   END IF;
 END $rpc$;
@@ -138,7 +146,9 @@ DECLARE
   v_had boolean;
 BEGIN
   SELECT had_policy INTO v_had FROM public.migration_910_marker WHERE id;
-  IF NOT coalesce(v_had, false) THEN
+  IF v_had IS NULL THEN
+    RAISE NOTICE '910 rollback: the marker predates the object record, so the policy is left standing';
+  ELSIF NOT v_had THEN
     EXECUTE 'DROP POLICY IF EXISTS product_selling_units_owner_manage
                ON public.product_selling_units';
   END IF;
@@ -161,6 +171,10 @@ DECLARE
   i     text;
 BEGIN
   SELECT had_psu_indexes INTO v_had FROM public.migration_910_marker WHERE id;
+  IF v_had IS NULL THEN
+    RAISE NOTICE '910 rollback: the marker predates the object record, so the indexes are left standing';
+    RETURN;
+  END IF;
   FOREACH i IN ARRAY ARRAY['uq_product_selling_units_default',
                            'uq_product_selling_units_bundle_piece',
                            'uq_product_selling_units_carton',
@@ -169,7 +183,7 @@ BEGIN
                            'uq_product_selling_units_money',
                            'uq_product_selling_units_weight',
                            'idx_product_selling_units_product'] LOOP
-    IF NOT (i = ANY (coalesce(v_had, '{}'::text[]))) THEN
+    IF NOT (i = ANY (v_had)) THEN
       EXECUTE format('DROP INDEX IF EXISTS public.%I', i);
     END IF;
   END LOOP;
@@ -184,11 +198,15 @@ DECLARE
   k     text;
 BEGIN
   SELECT had_psu_constraints INTO v_had FROM public.migration_910_marker WHERE id;
+  IF v_had IS NULL THEN
+    RAISE NOTICE '910 rollback: the marker predates the object record, so the constraints are left standing';
+    RETURN;
+  END IF;
   FOREACH k IN ARRAY ARRAY['product_selling_units_money_ladder_chk',
                            'product_selling_units_weight_ladder_chk',
                            'product_selling_units_unit_kind_chk',
                            'product_selling_units_kind_value_chk'] LOOP
-    IF NOT (k = ANY (coalesce(v_had, '{}'::text[]))) THEN
+    IF NOT (k = ANY (v_had)) THEN
       EXECUTE format('ALTER TABLE public.product_selling_units
                         DROP CONSTRAINT IF EXISTS %I', k);
     END IF;
@@ -256,7 +274,12 @@ DECLARE
   v_had boolean;
 BEGIN
   SELECT had_products_public INTO v_had FROM public.migration_910_marker WHERE id;
-  IF NOT coalesce(v_had, false) THEN
+  -- Recorded absent: 910 created it, so the drop above already removed it and
+  -- recreating it here would leave an object the rollback exists to remove.
+  -- Recorded present, or unknown because the marker predates the record: put
+  -- the known-good 449 view back, because leaving the database without a view
+  -- is the loss this rollback is trying to avoid.
+  IF v_had IS FALSE THEN
     RAISE NOTICE '910 rollback: products_public did not exist before 910, so it is not recreated';
     RETURN;
   END IF;
@@ -289,7 +312,7 @@ DECLARE
   v_had boolean;
 BEGIN
   SELECT had_product_images_public INTO v_had FROM public.migration_910_marker WHERE id;
-  IF coalesce(v_had, false)
+  IF v_had IS NOT FALSE
      AND to_regclass('public.product_images_public') IS NULL
      AND to_regclass('public.product_images') IS NOT NULL THEN
     EXECUTE $v$

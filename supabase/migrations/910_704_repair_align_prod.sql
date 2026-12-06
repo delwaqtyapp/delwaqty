@@ -112,23 +112,35 @@ CREATE TABLE IF NOT EXISTS public.migration_910_marker (
   -- the RPC and the views, so on a database that already carried them 910
   -- created none of them. Recording which were there is the same rule the
   -- columns already follow: the rollback drops only what 910 created.
-  had_psu_indexes text[] NOT NULL DEFAULT '{}',
-  had_psu_constraints text[] NOT NULL DEFAULT '{}',
-  had_policy boolean NOT NULL DEFAULT false,
-  had_rpc boolean NOT NULL DEFAULT false,
-  had_products_public boolean NOT NULL DEFAULT false,
-  had_product_images_public boolean NOT NULL DEFAULT false
+  --
+  -- These six are deliberately NULLABLE with NO default, and the difference
+  -- between absent and false is the whole point:
+  --   NULL       the record is absent - a marker written before this file
+  --              recorded these objects. Unknown, so the rollback does not
+  --              drop: a leftover object is a cleanup, a dropped one is an
+  --              outage.
+  --   '{}'/false recorded: none of them was there, so 910 created them all
+  --              and the rollback removes them.
+  --   array/true recorded: these were there, and the rollback leaves them.
+  -- A default of '{}'/false would make every pre-existing marker claim 910
+  -- created all sixteen, which is the defect this record exists to close.
+  had_psu_indexes text[],
+  had_psu_constraints text[],
+  had_policy boolean,
+  had_rpc boolean,
+  had_products_public boolean,
+  had_product_images_public boolean
 );
--- A marker written by an earlier version of this file keeps the defaults,
--- which say "910 created all of it" - the behaviour those rows were written
--- under, and the safe direction: drop what the record cannot vouch for.
+-- A marker written before this file has no object record, and these ALTERs
+-- leave it NULL rather than filling it in: NULL means unknown, and unknown
+-- means the rollback keeps its hands off.
 ALTER TABLE public.migration_910_marker
-  ADD COLUMN IF NOT EXISTS had_psu_indexes text[] NOT NULL DEFAULT '{}',
-  ADD COLUMN IF NOT EXISTS had_psu_constraints text[] NOT NULL DEFAULT '{}',
-  ADD COLUMN IF NOT EXISTS had_policy boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS had_rpc boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS had_products_public boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS had_product_images_public boolean NOT NULL DEFAULT false;
+  ADD COLUMN IF NOT EXISTS had_psu_indexes text[],
+  ADD COLUMN IF NOT EXISTS had_psu_constraints text[],
+  ADD COLUMN IF NOT EXISTS had_policy boolean,
+  ADD COLUMN IF NOT EXISTS had_rpc boolean,
+  ADD COLUMN IF NOT EXISTS had_products_public boolean,
+  ADD COLUMN IF NOT EXISTS had_product_images_public boolean;
 ALTER TABLE public.migration_910_marker ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.migration_910_marker FROM PUBLIC, anon, authenticated;
 

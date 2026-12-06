@@ -20,7 +20,7 @@
 -- migration by its repo path. Everything below rolls back.
 
 BEGIN;
-SELECT plan(62);
+SELECT plan(68);
 
 CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
 
@@ -505,6 +505,60 @@ SELECT is(to_regclass('public.products_public') IS NULL, true,
   'and does not recreate a view the database never had');
 
 ROLLBACK TO SAVEPOINT r910c;
+
+-- 13. A marker written before the object record existed: the six fields are
+--     absent, which is not the same as false. Unknown means the rollback keeps
+--     its hands off every one of them - leaving something behind is a cleanup,
+--     removing something that was already there is an outage.
+UPDATE public.migration_910_marker
+   SET had_psu_indexes = NULL, had_psu_constraints = NULL,
+       had_policy = NULL, had_rpc = NULL,
+       had_products_public = NULL, had_product_images_public = NULL
+ WHERE id;
+SAVEPOINT r910d;
+\i supabase/rollback/910_704_repair_align_prod_rollback.sql
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_indexes
+    WHERE schemaname = 'public'
+      AND indexname IN ('uq_product_selling_units_default',
+                        'uq_product_selling_units_bundle_piece',
+                        'uq_product_selling_units_carton',
+                        'uq_product_selling_units_liter',
+                        'uq_product_selling_units_pack',
+                        'uq_product_selling_units_money',
+                        'uq_product_selling_units_weight',
+                        'idx_product_selling_units_product')), 8,
+  'an absent object record leaves the eight indexes standing, because absent is unknown');
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_constraint
+    WHERE conrelid = 'public.product_selling_units'::regclass
+      AND conname IN ('product_selling_units_money_ladder_chk',
+                      'product_selling_units_weight_ladder_chk',
+                      'product_selling_units_unit_kind_chk',
+                      'product_selling_units_kind_value_chk')), 4,
+  'and the four constraints');
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'product_selling_units'
+      AND policyname = 'product_selling_units_owner_manage'), 1,
+  'and the policy');
+
+SELECT is(
+  (SELECT count(*)::int FROM pg_proc p
+     JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = 'get_my_product_units'), 1,
+  'and the RPC');
+
+SELECT is(to_regclass('public.products_public') IS NOT NULL, true,
+  'and restores products_public, because a database without a view is the loss');
+
+SELECT is(to_regclass('public.product_images_public') IS NOT NULL, true,
+  'and product_images_public with it');
+
+ROLLBACK TO SAVEPOINT r910d;
 
 -- The guard has to agree with the apply about what 910 changed. This database
 -- is the partial shape: the apply backed up and repaired it, so the guard must

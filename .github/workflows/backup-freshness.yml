@@ -1,0 +1,147 @@
+name: Backup freshness
+
+# The alarm that does not depend on the thing it alarms about.
+#
+# Why this is its own workflow and not a step in the dump: an alarm inside the
+# dump workflow is silent exactly when the dump workflow is broken, which is the
+# failure it exists to catch. Seven nights of skipped runs and then one failed
+# run produced no signal at all, because the only thing watching the backup was
+# the backup.
+#
+# What it asks: is there a dump object in the bucket younger than 26 hours. Not
+# "did a run succeed" - a run can succeed without writing anything, and the
+# bucket is what a restore actually reads. 26 rather than 24 so a late nightly
+# run is not a false alarm.
+#
+# It fails closed. No credential means it cannot answer, and a check that cannot
+# answer is red with the reason, never green with an assumption. It will be red
+# until the R2 values exist, and that red is the honest state: nobody can verify
+# a backup that is not being written.
+
+on:
+  schedule:
+    - cron: '43 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: backup-freshness
+  cancel-in-progress: false
+
+jobs:
+  freshness:
+    name: a dump younger than 26 hours exists in the bucket
+    environment: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask the bucket how old the newest dump is
+        id: ask
+        env:
+          R2_KEY: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
+          BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
+          MAX_AGE_HOURS: "26"
+        run: |
+          set -euo pipefail
+          # Every exit from this step writes RESULT and REASON first, because the
+          # alarm step reads them and a step that dies without them must still be
+          # reportable.
+          fail() {
+            echo "REASON=$1" >> "$GITHUB_ENV"
+            echo "RESULT=false" >> "$GITHUB_ENV"
+            echo "::error::$1"
+            exit 1
+          }
+          missing=()
+          [ -z "${R2_KEY:-}" ] && missing+=("environment secret R2_ACCESS_KEY_ID")
+          [ -z "${R2_SECRET:-}" ] && missing+=("environment secret R2_SECRET_ACCESS_KEY")
+          [ -z "${R2_ACCOUNT:-}" ] && missing+=("environment secret R2_ACCOUNT_ID")
+          [ -z "${BUCKET:-}" ] && missing+=("repository variable R2_BACKUP_BUCKET")
+          if [ ${#missing[@]} -gt 0 ]; then
+            fail "cannot verify the backup: missing $(IFS=', '; echo "${missing[*]}"). This check fails closed on purpose - a check that cannot answer is red, not green."
+          fi
+          ENDPOINT="https://${R2_ACCOUNT}.r2.cloudflarestorage.com"
+          LISTING=$(aws --endpoint-url "$ENDPOINT" s3api list-objects-v2 \
+            --bucket "$BUCKET" --prefix db/prod/ --output json 2>&1) || \
+            fail "cannot verify the backup: listing the bucket failed ($LISTING)"
+          NEWEST=$(printf '%s' "$LISTING" | jq -r '
+            [ (.Contents // [])[] | select(.Key | endswith(".dump.enc")) ]
+            | sort_by(.LastModified) | last // empty | "\(.Key) \(.LastModified)"')
+          if [ -z "$NEWEST" ]; then
+            fail "cannot verify the backup: there is no object ending in .dump.enc under db/prod/ in the bucket at all"
+          fi
+          KEY=${NEWEST% *}
+          WHEN=${NEWEST#* }
+          AGE_H=$(( ( $(date -u +%s) - $(date -u -d "$WHEN" +%s) ) / 3600 ))
+          echo "newest dump: $KEY at $WHEN, ${AGE_H}h old (limit ${MAX_AGE_HOURS}h)"
+          if [ "$AGE_H" -ge "$MAX_AGE_HOURS" ]; then
+            fail "the newest dump is ${AGE_H}h old (${KEY}, written $WHEN), at or past the ${MAX_AGE_HOURS}h limit"
+          fi
+          echo "REASON=the newest dump is ${AGE_H}h old (${KEY})" >> "$GITHUB_ENV"
+          echo "RESULT=true" >> "$GITHUB_ENV"
+          {
+            echo "### Backup freshness"
+            echo ""
+            echo "- newest object: \`${KEY}\`"
+            echo "- written: ${WHEN} (${AGE_H}h ago, limit ${MAX_AGE_HOURS}h)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Raise or clear the alarm
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.api_url }}/repos/${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ env.RESULT }}
+          REASON: ${{ env.REASON }}
+          ALARM_LABEL: backup-freshness
+          ALARM_TITLE: "No fresh production dump in the bucket"
+        run: |
+          set -euo pipefail
+          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json")
+          curl -sS -o /dev/null "${auth[@]}" -X POST "$API/labels" \
+            -d "{\"name\":\"${ALARM_LABEL}\",\"color\":\"b60205\",\"description\":\"Raised by the backup checks, closed when one passes\"}" || true
+          FOUND=$(curl -sS "${auth[@]}" "$API/issues?labels=${ALARM_LABEL}&state=all&per_page=100")
+          NUM=$(printf '%s' "$FOUND" | jq -r '[.[] | select(.pull_request == null)] | first | .number // empty')
+          STATE=""
+          if [ -n "$NUM" ]; then
+            STATE=$(printf '%s' "$FOUND" | jq -r --arg n "$NUM" '.[] | select((.number|tostring)==$n) | .state' | head -1)
+          fi
+          # An empty RESULT means the check step never reached its decision - the
+          # runner died, the step was cancelled, the file was not written. That is
+          # not a pass, and it is not a "no": it is a check that did not answer.
+          if [ "${RESULT:-}" = "true" ]; then
+            if [ -n "$NUM" ] && [ "$STATE" = "open" ]; then
+              curl -sS -o /dev/null "${auth[@]}" -X POST "$API/issues/$NUM/comments" \
+                -d "$(jq -n --arg b "A fresh dump exists again: ${REASON}. $RUN_URL. Closing." '{body:$b}')"
+              curl -sS -o /dev/null "${auth[@]}" -X PATCH "$API/issues/$NUM" -d '{"state":"closed"}'
+              echo "fresh dump verified; alarm #$NUM closed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "fresh dump verified; no alarm to close" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
+          if [ -z "${REASON:-}" ]; then
+            REASON="the check did not finish, so nothing was verified"
+          fi
+          if [ -n "$NUM" ]; then
+            curl -sS -o /dev/null "${auth[@]}" -X POST "$API/issues/$NUM/comments" \
+              -d "$(jq -n --arg b "Still not verified: ${REASON}. $RUN_URL" '{body:$b}')"
+            if [ "$STATE" != "open" ]; then
+              curl -sS -o /dev/null "${auth[@]}" -X PATCH "$API/issues/$NUM" -d '{"state":"open"}'
+            fi
+          else
+            curl -sS -o /dev/null "${auth[@]}" -X POST "$API/issues" \
+              -d "$(jq -n --arg t "$ALARM_TITLE" --arg l "$ALARM_LABEL" --arg b "No fresh production dump could be verified: ${REASON}.
+
+          This check asks the bucket, not the workflow, whether a dump younger than 26 hours exists. It runs on its own schedule so that a broken dump workflow cannot silence it. It is red whenever it cannot answer, including while the R2 credentials do not exist: that is the honest state, not a false alarm.
+
+          Run: $RUN_URL" '{title:$t, body:$b, labels:[$l]}')"
+          fi
+          echo "::error::no fresh dump verified: ${REASON}"
+          exit 1

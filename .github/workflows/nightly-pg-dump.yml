@@ -62,7 +62,12 @@ permissions:
 jobs:
   dump:
     name: pg_dump prod (encrypted, to R2)
-    if: vars.BACKUP_ENABLED == 'true'
+    # No `if:` here, deliberately. A job-level condition on the variable made the
+    # whole run vanish when BACKUP_ENABLED was not "true", and GitHub sends no
+    # notification for a skipped run: seven nights passed with no backup and no
+    # signal of any kind. The variable is read inside the first step instead, and
+    # a disabled backup is a red run that says it is disabled. A backup switched
+    # off has to be visible as a state, not absent as a silence.
     environment: backup
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -71,6 +76,7 @@ jobs:
         # Names what is missing instead of failing somewhere later with a shell
         # error. A backup that cannot run must say why in one line.
         env:
+          ENABLED: ${{ vars.BACKUP_ENABLED }}
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
           R2_KEY: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -78,6 +84,15 @@ jobs:
           R2_ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
           BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
         run: |
+          set -euo pipefail
+          # The switch first, and loudly. This is the state that was invisible for
+          # seven nights: the job was skipped, the run was green by omission, and
+          # nothing anywhere said "there is no backup".
+          if [ "$ENABLED" != "true" ]; then
+            printf '::error::the nightly backup is DISABLED: repository variable BACKUP_ENABLED is "%s", not "true", so nothing was dumped. This run is red on purpose - a backup that is switched off must be a state you can see, not a run that never happened.\n' "${ENABLED:-unset}"
+            echo "DISABLED_REASON=BACKUP_ENABLED is \"${ENABLED:-unset}\", not \"true\"" >> "$GITHUB_ENV"
+            exit 1
+          fi
           missing=()
           [ -z "$DB_URL" ] && missing+=("environment secret SUPABASE_DB_URL")
           [ -z "$PASSPHRASE" ] && missing+=("environment secret BACKUP_PASSPHRASE")
@@ -90,9 +105,32 @@ jobs:
             exit 1
           fi
       - name: Install postgresql-client 17 and openssl
+        # The key is verified by fingerprint before apt is allowed to trust it.
+        # A key fetched over TLS from the vendor's host is probably fine; a key
+        # fetched and then trusted because of where it came from is a trust
+        # decision made by a URL, and TLS proves the transport, not the key.
+        #
+        # Fingerprint from https://www.postgresql.org/download/linux/debian/,
+        # which publishes the same value for ACCC4CF8. Checked against the file
+        # itself with gpg --show-keys, so a swapped key at that URL is caught
+        # here rather than trusted.
+        #
+        # Armored (.asc) and installed at a signed-by path, so the key is trusted
+        # for the postgresql repository only. In trusted.gpg.d it would be
+        # trusted for every repository on the machine, which is a larger grant
+        # than this needs.
         run: |
-          sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
-          wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
+          set -euo pipefail
+          EXPECTED_KEY_FPR=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          wget -qO /tmp/pgdg.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          GOT_KEY_FPR=$(gpg --show-keys --with-colons /tmp/pgdg.asc | awk -F: '/^fpr:/{print $10; exit}')
+          if [ "$GOT_KEY_FPR" != "$EXPECTED_KEY_FPR" ]; then
+            echo "::error::the PostgreSQL apt key has fingerprint ${GOT_KEY_FPR:-none}, expected $EXPECTED_KEY_FPR. Refusing to install packages from a repository key that is not the one postgresql.org publishes."
+            exit 1
+          fi
+          sudo install -d -m 0755 /usr/share/keyrings
+          sudo install -m 0644 /tmp/pgdg.asc /usr/share/keyrings/pgdg.asc
+          sudo sh -c 'echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-17 openssl
       - name: Dump and encrypt
@@ -183,12 +221,85 @@ jobs:
           echo "backup object: ${PREFIX}/prod_${STAMP}.dump.enc (sha256 ${LOCAL:0:16}...)" >> "$GITHUB_STEP_SUMMARY"
       - name: Report what was backed up
         if: always()
+        env:
+          ENABLED: ${{ vars.BACKUP_ENABLED }}
         run: |
           {
             echo "### Nightly prod dump"
             echo ""
+            echo "- BACKUP_ENABLED: \`${ENABLED:-unset}\`"
+            if [ -n "${DISABLED_REASON:-}" ]; then
+              echo "- **nothing was dumped**: ${DISABLED_REASON}"
+            fi
             echo "- object: \`${STAMP:-none}\`"
             echo "- destination: R2 bucket, prefix \`db/prod/\` (versioned, off-project)"
             echo "- encryption: aes-256-cbc, pbkdf2 600000, passphrase in the \`backup\` environment"
             echo "- restore check: \`backup-restore-check.yml\`, monthly, against this prefix"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The alarm. A job rather than a step in the dump job, because a step in the
+  # dump job is skipped exactly when that job dies before reaching it - and it
+  # does not depend on GitHub's own failure email, which lands in an inbox and is
+  # gone by morning. One issue, updated in place, closed by the first dump that
+  # succeeds.
+  alarm:
+    name: backup alarm (one issue, not an inbox)
+    needs: dump
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Raise or clear the alarm
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.api_url }}/repos/${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.dump.result }}
+          ALARM_LABEL: backup-alarm
+          ALARM_TITLE: "The nightly production dump is not running"
+        run: |
+          set -euo pipefail
+          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json")
+          # One issue, found by a label this workflow creates and only it uses. A
+          # title is a string anyone can type; a label is a handle.
+          curl -sS -o /dev/null "${auth[@]}" -X POST "$API/labels" \
+            -d "{\"name\":\"${ALARM_LABEL}\",\"color\":\"b60205\",\"description\":\"Raised by the backup checks, closed when one passes\"}" || true
+          FOUND=$(curl -sS "${auth[@]}" "$API/issues?labels=${ALARM_LABEL}&state=all&per_page=100")
+          NUM=$(printf '%s' "$FOUND" | jq -r '[.[] | select(.pull_request == null)] | first | .number // empty')
+          STATE=""
+          if [ -n "$NUM" ]; then
+            STATE=$(printf '%s' "$FOUND" | jq -r --arg n "$NUM" '.[] | select((.number|tostring)==$n) | .state' | head -1)
+          fi
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$NUM" ] && [ "$STATE" = "open" ]; then
+              curl -sS -o /dev/null "${auth[@]}" -X POST "$API/issues/$NUM/comments" \
+                -d "$(jq -n --arg b "A dump succeeded: $RUN_URL. Closing." '{body:$b}')"
+              curl -sS -o /dev/null "${auth[@]}" -X PATCH "$API/issues/$NUM" -d '{"state":"closed"}'
+              echo "the dump succeeded; alarm #$NUM closed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "the dump succeeded; no alarm to close" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
+          if [ -n "$NUM" ]; then
+            curl -sS -o /dev/null "${auth[@]}" -X POST "$API/issues/$NUM/comments" \
+              -d "$(jq -n --arg b "Still failing: the \`dump\` job finished **$RESULT** in $RUN_URL" '{body:$b}')"
+            if [ "$STATE" != "open" ]; then
+              curl -sS -o /dev/null "${auth[@]}" -X PATCH "$API/issues/$NUM" -d '{"state":"open"}'
+            fi
+          else
+            curl -sS -o /dev/null "${auth[@]}" -X POST "$API/issues" \
+              -d "$(jq -n --arg t "$ALARM_TITLE" --arg l "$ALARM_LABEL" --arg b "The nightly production dump did not produce a backup: the \`dump\` job finished **$RESULT** in $RUN_URL.
+
+          What to look at, in order:
+          1. The job log, from the first step that did not succeed.
+          2. \`BACKUP_ENABLED\` - if it is not \`true\`, the run says so and is red on purpose.
+          3. The \`backup\` environment's secrets and \`R2_BACKUP_BUCKET\`.
+
+          This issue stays open until a dump succeeds. There is only ever one of it." '{title:$t, body:$b, labels:[$l]}')"
+          fi
+          echo "::error::the nightly dump did not produce a backup; the alarm issue is updated"
+          exit 1

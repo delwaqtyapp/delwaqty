@@ -14,29 +14,20 @@
 -- ships off, so a first install has suspended nobody; but if the owner turned it on and captains were
 -- suspended, dropping the recovery function while their holds stayed set would leave them suspended
 -- with nothing left that could ever lift them - a rollback that keeps the punishment and removes the
--- cure. So every settlement hold is cleared and the account status of exactly those members is
--- recomputed by the function the Ops path uses, BEFORE the recovery function is dropped. A member
--- held by a live sanction stays held, because the recompute reads sanctions, not this column.
+-- cure. A member held by a live sanction stays held, because the recompute reads sanctions, not this
+-- column.
+--
+-- The ORDER matters: unschedule, then drop the functions, then lift, and the lift is the last thing
+-- this file does. Lifting first left the timer running between the lift and the unschedule, so a fire
+-- in that window could suspend a captain again after he had been released. With the gate dropped and
+-- the job unscheduled before the lift, nothing in this schema can issue a new hold, and putting the
+-- lift last keeps the gap between releasing and committing as small as it can be. A fire that is
+-- already running in another session is the one case this cannot close; it is bounded by the job's
+-- own runtime.
 -- Note for later: once 897 lands, _enforce_member_status() also derives a settlement floor from open
 -- debt, so on a tree where 897 is applied this recompute re-suspends a captain who still owes. That
 -- is 897's decision to make, not this rollback's; the rollback does the honest thing for the tree it
 -- ships with.
-DO $lift$
-DECLARE
-  r RECORD;
-BEGIN
-  FOR r IN UPDATE public.drivers
-              SET settlement_suspended_until = NULL
-            WHERE settlement_suspended_until IS NOT NULL
-           RETURNING user_id
-  LOOP
-    IF r.user_id IS NOT NULL THEN
-      PERFORM public._enforce_member_status(r.user_id);
-    END IF;
-  END LOOP;
-END;
-$lift$;
-
 DO $cron$
 BEGIN
   PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'settlement-obligation-sweeps';
@@ -215,3 +206,22 @@ BEGIN
 END;
 $function$
 ;
+
+-- The lift, last, for the ordering reason in the header.
+DO $lift$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN UPDATE public.drivers
+              SET settlement_suspended_until = NULL
+            WHERE settlement_suspended_until IS NOT NULL
+           RETURNING user_id
+  LOOP
+    IF r.user_id IS NOT NULL THEN
+      PERFORM public._enforce_member_status(r.user_id);
+    END IF;
+  END LOOP;
+END;
+$lift$;
+
+

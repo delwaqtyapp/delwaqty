@@ -8,11 +8,12 @@ DECLARE
   urecov uuid:=gen_random_uuid(); usanctioned uuid:=gen_random_uuid();
   uover uuid:=gen_random_uuid(); uwarn uuid:=gen_random_uuid();
   ulive uuid:=gen_random_uuid(); uiso uuid:=gen_random_uuid(); urem uuid:=gen_random_uuid();
+  umix uuid:=gen_random_uuid(); upure uuid:=gen_random_uuid();
   dcap uuid; dbroke uuid; drecov uuid; dsanctioned uuid; dover uuid; dwarn uuid;
-  dlive uuid; diso uuid; drem uuid; r_live uuid; o_rem uuid;
+  dlive uuid; diso uuid; drem uuid; dmix uuid; dpure uuid; r_live uuid; o_rem uuid;
   o_soon uuid; o_late uuid; o_big uuid;
   n int; n_before int; cnt int; jobs int; sched text; cmd text; body text; r record;
-  cairo_hour int; other_hour int; blocked boolean; flagval text;
+  cairo_hour int; other_hour int; blocked boolean; flagval text; v_amt numeric;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (ucap,ucap::text||'@example.invalid'),(ubroke,ubroke::text||'@example.invalid'),
@@ -256,6 +257,10 @@ BEGIN
    VALUES (dlive,'commission',999999999,'platform','open',now()-interval '48 hours');
   INSERT INTO public.rides(driver_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
    VALUES (dlive,'inTrip',30.0,31.2,30.1,31.3) RETURNING id INTO r_live;
+  -- He has to be online and available for the offline assertion below to mean anything: a captain
+  -- who was never online is already 'offline' by column default, so leaving him that way would make
+  -- the assertion pass whatever the suspension does.
+  UPDATE public.drivers SET status='online', is_online=true WHERE id=dlive;
   cnt := public._obligation_sweeps_daily();
   SELECT count(*) INTO n FROM public.drivers WHERE id=dlive AND settlement_suspended_until IS NOT NULL;
   ASSERT n=0, '882: a captain holding a live ride was suspended mid-delivery';
@@ -270,8 +275,45 @@ BEGIN
   ASSERT n=1, '882: the suspension was never applied after the ride closed';
   SELECT count(*) INTO n FROM public.users WHERE id=ulive AND account_status='suspended';
   ASSERT n=1, '882: the account was not suspended after the ride closed';
+  -- And he is taken off the dispatch pool, not just flagged in this column. accept_ride_request
+  -- reads drv.status, not is_online, so a suspension that leaves status='online' leaves him
+  -- assignable.
+  SELECT count(*) INTO n FROM public.drivers WHERE id=dlive AND status='offline';
+  ASSERT n=1, '882: the suspended captain is still status=''online'' and can be given a new ride';
+  SELECT count(*) INTO n FROM public.drivers WHERE id=dlive AND is_online=false;
+  ASSERT n=1, '882: the suspended captain is still flagged online';
 
-  -- 7c. a failure downstream of a recovery cannot take the recovery back. The reminder sweep is
+  -- 7c. the suspension threshold is an EGP figure, so the sum that meets it counts EGP only.
+  --     The two amounts are derived from the threshold the function actually reads, not written in,
+  --     so this stays a test of the currency rule if the owner moves the threshold: 0.6 of it in
+  --     EGP plus 0.6 of it in SAR adds up to 1.2 thresholds if you ignore the currency, which is
+  --     over the line, while in EGP he owes 0.6 of it, which is not. The control captain owes 1.2
+  --     thresholds in EGP and must still be suspended, so a pass here proves the rung still fires
+  --     rather than that it went quiet. Both are overdue 48 hours, so nothing but the currency
+  --     separates them.
+  SELECT COALESCE(s.settlement_suspension_amount, 1500) INTO v_amt FROM public._settlement_settings() s;
+  INSERT INTO auth.users(id,email) VALUES
+    (umix,umix::text||'@example.invalid'),(upure,upure::text||'@example.invalid');
+  INSERT INTO public.users(id,email,role,role_key) VALUES
+    (umix,umix::text||'@example.invalid','delivery',NULL),
+    (upure,upure::text||'@example.invalid','delivery',NULL);
+  INSERT INTO public.drivers(user_id,full_name) VALUES (umix,'Mixed 882') RETURNING id INTO dmix;
+  INSERT INTO public.drivers(user_id,full_name) VALUES (upure,'Pure 882') RETURNING id INTO dpure;
+  INSERT INTO public.driver_obligations(driver_id,kind,amount,currency,owed_to,status,due_at) VALUES
+    (dmix,'commission',round(v_amt*0.6,2),'EGP','platform','open',now()-interval '48 hours'),
+    (dmix,'commission',round(v_amt*0.6,2),'SAR','platform','open',now()-interval '48 hours'),
+    (dpure,'commission',round(v_amt*1.2,2),'EGP','platform','open',now()-interval '48 hours');
+  cnt := public._obligation_sweeps_daily();
+  SELECT count(*) INTO n FROM public.drivers WHERE id=dmix AND settlement_suspended_until IS NOT NULL;
+  ASSERT n=0, '882: a captain owing 0.6 thresholds in EGP and 0.6 in SAR was suspended - the sum added the two currencies';
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id=umix AND type='settlement_suspension';
+  ASSERT n=0, '882: a captain under the threshold in EGP was told he was suspended, '||n||' notice(s)';
+  SELECT count(*) INTO n FROM public.drivers WHERE id=dpure AND settlement_suspended_until > now();
+  ASSERT n=1, '882: a captain owing 1.2 thresholds in EGP was not suspended, so the mixed-currency case proves nothing';
+  SELECT count(*) INTO n FROM public.drivers WHERE id=dpure AND status='offline';
+  ASSERT n=1, '882: the suspended captain is still status=''online''';
+
+  -- 7d. a failure downstream of a recovery cannot take the recovery back. The reminder sweep is
   --     made to fail on one captain's obligation; the recovery in the same fire must still commit,
   --     and the run must return instead of raising.
   INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,status,due_at)

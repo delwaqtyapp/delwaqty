@@ -88,6 +88,38 @@ namespace Delwaqty.Pos.Core.Sync
             }
         }
 
+        /// <summary>The row for one payment of one sale, or null when nothing was
+        /// ever recorded for it — a post-sale proof starts from here, so the
+        /// dialog can show what is already on record instead of guessing.</summary>
+        public Entry TryGet(string opId, int paymentIndex)
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT op_id, payment_index, method, amount_piastres, transfer_ref, proof_local, proof_server, created_at" +
+                    " FROM payment_meta WHERE op_id = $op AND payment_index = $i;";
+                cmd.Parameters.AddWithValue("$op", opId ?? "");
+                cmd.Parameters.AddWithValue("$i", paymentIndex);
+                using (var r = cmd.ExecuteReader())
+                    return r.Read() ? Read(r) : null;
+            }
+        }
+
+        private static Entry Read(SqliteDataReader r)
+        {
+            return new Entry
+            {
+                OpId = r.GetString(0),
+                Index = r.GetInt32(1),
+                Method = r.GetString(2),
+                Amount = r.GetInt64(3) / 100m,
+                TransferRef = r.IsDBNull(4) ? null : r.GetString(4),
+                ProofLocal = r.IsDBNull(5) ? null : r.GetString(5),
+                ProofServer = r.IsDBNull(6) ? null : r.GetString(6),
+                Created = DateTimeOffset.TryParse(r.GetString(7), out var c) ? c : DateTimeOffset.UtcNow,
+            };
+        }
+
         /// <summary>Rows still waiting for the server, oldest first.</summary>
         public List<Entry> Pending(int limit)
         {
@@ -101,17 +133,7 @@ namespace Delwaqty.Pos.Core.Sync
                 using (var r = cmd.ExecuteReader())
                 {
                     while (r.Read())
-                        list.Add(new Entry
-                        {
-                            OpId = r.GetString(0),
-                            Index = r.GetInt32(1),
-                            Method = r.GetString(2),
-                            Amount = r.GetInt64(3) / 100m,
-                            TransferRef = r.IsDBNull(4) ? null : r.GetString(4),
-                            ProofLocal = r.IsDBNull(5) ? null : r.GetString(5),
-                            ProofServer = r.IsDBNull(6) ? null : r.GetString(6),
-                            Created = DateTimeOffset.TryParse(r.GetString(7), out var c) ? c : DateTimeOffset.UtcNow,
-                        });
+                        list.Add(Read(r));
                 }
             }
             return list;

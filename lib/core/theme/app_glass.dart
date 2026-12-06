@@ -32,10 +32,18 @@ abstract final class AppGlass {
       : const Color(0x248B5CF6); // brandViolet 14%
 
   /// Fill for a card placed directly over photography, so the photo reads.
+  ///
+  /// Light can stay thin because dark text over a bright photo is safe: white
+  /// 72% over the daylight sky measures 15.3:1 against onSurface. Dark cannot:
+  /// a 10% violet fill leaves the card as bright as the photo it sits on, and
+  /// the dark theme's light text then measures 2.17:1 over the sky and 1.42:1
+  /// over the horizon glow. The dark fill is therefore a warm dark scrim at
+  /// 65%, which measures 8.45:1 and 6.54:1 over the same two points. 55% was
+  /// measured at 6.55:1 and 4.78:1 - a pass that one palette change ends.
   static Color fillOverImage(Brightness brightness) =>
       brightness == Brightness.light
       ? const Color(0xB8FFFFFF) // white 72%
-      : const Color(0x1A8B5CF6); // brandViolet 10%
+      : const Color(0xA61A1228); // warm dark 65%
 
   /// Fill for sheets and dialogs: denser, because they carry the text.
   static Color fillPanel(Brightness brightness) =>

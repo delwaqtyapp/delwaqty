@@ -11,6 +11,7 @@ BEGIN;
 DO $$
 DECLARE
   adm uuid := gen_random_uuid();
+  sup uuid := gen_random_uuid();
   u1  uuid := gen_random_uuid();
   d1  uuid := gen_random_uuid();
   ob  uuid := gen_random_uuid();
@@ -20,12 +21,14 @@ DECLARE
   v jsonb; v_caught boolean; n integer; v_row record;
   v_status text; v_due timestamptz; v_esc timestamptz; v_disp timestamptz; v_body text;
 BEGIN
-  INSERT INTO auth.users(id,email) VALUES (adm, 'adm@example.invalid'), (u1, 'u1@example.invalid');
+  INSERT INTO auth.users(id,email)
+    VALUES (adm, 'adm@example.invalid'), (sup, 'sup@example.invalid'), (u1, 'u1@example.invalid');
   -- The auth insert fires handle_new_user, which already writes both profiles,
   -- so a plain INSERT here collides on users_pkey before the first assertion.
   -- An upsert is right either way: it sets the role the test needs and it works
   -- on a database where the trigger is the only writer.
-  INSERT INTO public.users(id,email,role) VALUES (adm,'adm@example.invalid','admin'), (u1,'u1@example.invalid','customer')
+  INSERT INTO public.users(id,email,role)
+    VALUES (adm,'adm@example.invalid','admin'), (sup,'sup@example.invalid','admin'), (u1,'u1@example.invalid','customer')
     ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, role = EXCLUDED.role;
   INSERT INTO public.drivers(id,user_id,full_name,phone) VALUES (d1,u1,'927 captain','+201000000927');
   -- A users.role of 'admin' is not what _is_country_admin_uid checks: it wants an
@@ -34,7 +37,11 @@ BEGIN
   -- does not exist, and this one aborted at the first admin queue call.
   INSERT INTO public.regions(id, code, parent_region_id, type, name_ar)
     VALUES (rg, '927-root', NULL, 'country', '927 root');
-  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (adm, adm, true);
+  -- A supervisor is a second, different admin: baseline 000:173 refuses
+  -- admin_id = supervisor_id, and a fixture that makes the admin his own
+  -- supervisor both violates that and makes any hierarchy assertion here mean
+  -- nothing. The stub used to accept it because it carried no such check.
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (adm, sup, true);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (adm, rg, 'descendants');
   INSERT INTO public.driver_obligations(id,driver_id,amount,owed_to,due_at,status)
     VALUES (ob,  d1, 250,  'platform', now() - interval '3 days', 'open'),

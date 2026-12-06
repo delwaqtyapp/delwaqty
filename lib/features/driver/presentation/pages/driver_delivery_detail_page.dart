@@ -701,10 +701,6 @@ class _DriverDeliveryDetailPageState
                             },
                       child: Text(l10n.podNoCode),
                     ),
-                  // The customer will not take the delivery: the captain is
-                  // the only person at the door, so the report is his. The
-                  // server records it, keeps the fee with the customer and pays
-                  // the captain the fee; nothing here decides any of that.
                   // 896 shipped the six-digit code and the QR with no screen to
                   // pull them from. A refusal claim has to prove the captain
                   // pulled the code while the order was still with the customer,
@@ -742,6 +738,10 @@ class _DriverDeliveryDetailPageState
                       icon: const Icon(Icons.qr_code_2),
                       label: const Text('سحب كود العميل'),
                     ),
+                  // The customer will not take the delivery: the captain is
+                  // the only person at the door, so the report is his. The
+                  // server records it, keeps the fee with the customer and pays
+                  // the captain the fee; nothing here decides any of that.
                   if (status == 'inTrip')
                     CustomerRefusedButton(
                       busy: _busy,

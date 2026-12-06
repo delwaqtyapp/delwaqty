@@ -353,9 +353,11 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                       ),
                       child: ListTile(
                         title: Text(
-                          a.method == 'instapay'
-                              ? l.walletAccountInstapay
-                              : l.walletAccountVodafone,
+                          switch (a.method) {
+                            'instapay' => l.walletAccountInstapay,
+                            'bank_transfer' => l.bankTransfer,
+                            _ => l.walletAccountVodafone,
+                          },
                         ),
                         subtitle: Text(
                           isolateLtr(

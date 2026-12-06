@@ -400,7 +400,9 @@ class DirectPaymentsApi {
         .where(
           (a) =>
               a.identifier.isNotEmpty &&
-              (a.method == 'instapay' || a.method == 'vodafone_cash'),
+              (a.method == 'instapay' ||
+                  a.method == 'vodafone_cash' ||
+                  a.method == 'bank_transfer'),
         )
         .toList(growable: false);
   }

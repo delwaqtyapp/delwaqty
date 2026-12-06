@@ -9276,9 +9276,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refundStatusSettledCash => 'Paid to you in cash:';
 
   @override
-  String get refundOwedCash => 'We owe you, and it is paid in cash:';
-
-  @override
   String get refundErrorAlready =>
       'A refund request already exists for this order.';
 

@@ -32,6 +32,25 @@ String refundReasonLabel(AppLocalizations l10n, String code) => switch (code) {
   _ => l10n.refundReasonOther,
 };
 
+/// The one line a customer sees for a refund request.
+///
+/// Only two statuses say money is owed: `approved` (the review credited it) and
+/// `settled_cash` (the handover was recorded). `pending` is a decision nobody has
+/// made yet - showing it as money owed promises a customer something no one
+/// approved - and any status this build does not know reads the same way, never
+/// as a refusal.
+String refundStatusText(AppLocalizations l10n, RefundRequest r) {
+  final value = r.approvedAmount ?? r.amount;
+  final amount = value.toStringAsFixed(2);
+  return switch (r.status) {
+    'approved' => '${l10n.refundStatusApproved} $amount',
+    'settled_cash' => '${l10n.refundStatusSettledCash} $amount',
+    'rejected' =>
+      '${l10n.refundStatusRejected}${(r.reviewNote ?? '').isEmpty ? '' : ': ${r.reviewNote}'}',
+    _ => l10n.refundStatusPending,
+  };
+}
+
 String refundErrorText(AppLocalizations l10n, Object e) {
   final code = e is RefundException ? e.code : '';
   return switch (code) {
@@ -147,20 +166,7 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
         ?.value;
     final lines = <Widget>[];
     if (latest != null) {
-      // Every status the server can return has a branch of its own. The default
-      // is "under review", never "rejected": a status this build does not know
-      // is not a refusal, and telling a customer his refund was rejected when it
-      // was paid would be the worst possible reading of an unknown value.
-      final amount =
-          (latest.approvedAmount ?? latest.amount).toStringAsFixed(2);
-      final text = switch (latest.status) {
-        'pending' => '${l10n.refundOwedCash} $amount',
-        'approved' => '${l10n.refundStatusApproved} $amount',
-        'settled_cash' => '${l10n.refundStatusSettledCash} $amount',
-        'rejected' =>
-          '${l10n.refundStatusRejected}${(latest.reviewNote ?? '').isEmpty ? '' : ': ${latest.reviewNote}'}',
-        _ => l10n.refundStatusPending,
-      };
+      final text = refundStatusText(l10n, latest);
       lines.add(
         Card(
           child: ListTile(

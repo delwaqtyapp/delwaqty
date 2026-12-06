@@ -3425,7 +3425,6 @@
   "refundStatusApproved": "Refund approved:",
   "refundStatusRejected": "Refund request rejected",
   "refundStatusSettledCash": "Paid to you in cash:",
-  "refundOwedCash": "We owe you, and it is paid in cash:",
   "refundErrorAlready": "A refund request already exists for this order.",
   "refundErrorWindow": "The 14-day refund window has passed.",
   "refundErrorNotEligible": "This order is not eligible for a refund.",

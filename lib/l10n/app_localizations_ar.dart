@@ -9193,9 +9193,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get refundStatusSettledCash => 'اتصرف ليك نقدًا:';
 
   @override
-  String get refundOwedCash => 'مستحق ليك وهيتصرف نقدًا:';
-
-  @override
   String get refundErrorAlready => 'يوجد طلب استرداد لهذا الطلب بالفعل.';
 
   @override

@@ -9324,6 +9324,17 @@ class AppLocalizationsAr extends AppLocalizations {
   String get payoutErrorBalance => 'المبلغ أكبر من رصيدك المتاح.';
 
   @override
+  String get payoutErrorNothingAvailable =>
+      'مفيش مبلغ متاح للسحب دلوقتي. الرصيد المتاح بيبقى الصافي بعد العمولة المستحقة.';
+
+  @override
+  String get payoutTransferReference => 'رقم التحويل البنكي';
+
+  @override
+  String get payoutTransferReferenceRequired =>
+      'اكتب رقم التحويل البنكي قبل ما تسجل الدفع.';
+
+  @override
   String get payoutErrorPending => 'لديك طلب سحب قيد المراجعة بالفعل.';
 
   @override

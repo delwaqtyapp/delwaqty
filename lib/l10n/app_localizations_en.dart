@@ -9413,6 +9413,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'The amount is more than your available balance.';
 
   @override
+  String get payoutErrorNothingAvailable =>
+      'There is nothing available to withdraw. Available is the net after the commission you owe.';
+
+  @override
+  String get payoutTransferReference => 'Bank transfer reference';
+
+  @override
+  String get payoutTransferReferenceRequired =>
+      'Enter the bank transfer reference before recording the payment.';
+
+  @override
   String get payoutErrorPending => 'You already have a pending payout request.';
 
   @override

@@ -17684,6 +17684,24 @@ abstract class AppLocalizations {
   /// **'Approved'**
   String get payoutStatusApproved;
 
+  /// No description provided for @payoutErrorNothingAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'There is nothing available to withdraw. Available is the net after the commission you owe.'**
+  String get payoutErrorNothingAvailable;
+
+  /// No description provided for @payoutTransferReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Bank transfer reference'**
+  String get payoutTransferReference;
+
+  /// No description provided for @payoutTransferReferenceRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the bank transfer reference before recording the payment.'**
+  String get payoutTransferReferenceRequired;
+
   /// No description provided for @payoutErrorBalance.
   ///
   /// In en, this message translates to:

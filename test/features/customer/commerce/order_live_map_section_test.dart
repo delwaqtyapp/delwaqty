@@ -17,21 +17,23 @@ void main() {
     expect(shouldShowLiveMap(RideStatus.cancelled, hasDriver: true), isFalse);
   });
 
-  Ride ride(RideStatus st) => Ride(
-    id: 'r1',
-    riderId: 'u',
-    driverId: 'd',
-    driverName: 'Ahmed',
-    pickupLatitude: 30,
-    pickupLongitude: 31,
-    pickupAddress: 'a',
-    dropoffLatitude: 30.1,
-    dropoffLongitude: 31.1,
-    dropoffAddress: 'b',
-    status: st,
-    estimatedMinutes: 12,
-    createdAt: DateTime(2026),
-  );
+  Ride ride(RideStatus st, {String driverId = 'd', String? driverPhone}) =>
+      Ride(
+        id: 'r1',
+        riderId: 'u',
+        driverId: driverId,
+        driverName: 'Ahmed',
+        driverPhone: driverPhone,
+        pickupLatitude: 30,
+        pickupLongitude: 31,
+        pickupAddress: 'a',
+        dropoffLatitude: 30.1,
+        dropoffLongitude: 31.1,
+        dropoffAddress: 'b',
+        status: st,
+        estimatedMinutes: 12,
+        createdAt: DateTime(2026),
+      );
 
   Future<void> pump(
     WidgetTester tester, {
@@ -96,5 +98,56 @@ void main() {
     expect(find.byType(Card), findsOneWidget);
     expect(find.textContaining('≈12'), findsOneWidget);
     expect(find.textContaining('~'), findsNothing);
+  });
+
+  testWidgets('hidden when the lookup and the trip disagree on the driver', (
+    tester,
+  ) async {
+    // Reassignment: the lookup already reports the new captain while the
+    // trip poll still holds the previous one. The section must withhold
+    // the captain — showing the card would let the customer call the
+    // WRONG person.
+    await pump(
+      tester,
+      linked: const OrderDeliveryRide(
+        id: 'r1',
+        status: 'inTrip',
+        driverId: 'd-new',
+      ),
+      r: ride(RideStatus.inTrip, driverId: 'd'),
+    );
+    expect(find.byType(Card), findsNothing);
+    expect(find.textContaining('Ahmed'), findsNothing);
+  });
+
+  testWidgets('hidden when the lookup has no driver even if a trip exists', (
+    tester,
+  ) async {
+    // The lookup reports no driver at all: the section stays hidden even
+    // though the trip stream carries a captain.
+    await pump(
+      tester,
+      linked: const OrderDeliveryRide(id: 'r1', status: 'searching'),
+      r: ride(RideStatus.inTrip, driverId: 'd'),
+    );
+    expect(find.byType(Card), findsNothing);
+    expect(find.textContaining('Ahmed'), findsNothing);
+  });
+
+  testWidgets('shows the driver card when the lookup and the trip agree', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      linked: const OrderDeliveryRide(
+        id: 'r1',
+        status: 'inTrip',
+        driverId: 'd',
+      ),
+      r: ride(RideStatus.inTrip, driverId: 'd', driverPhone: '01000000000'),
+    );
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.textContaining('Ahmed'), findsOneWidget);
+    expect(find.byIcon(Icons.phone_rounded), findsOneWidget);
   });
 }

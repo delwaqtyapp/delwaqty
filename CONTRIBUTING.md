@@ -30,6 +30,27 @@ sprint N: <description>
 - Keep description under 72 characters
 - Reference issues: `sprint 5: add login (#42)`
 
+### Commits made by an agent carry a trailer
+
+Every commit an agent makes ends with a git trailer naming that agent, in
+standard trailer format:
+
+```
+Agent: ui-fixer
+```
+
+Every commit in this repo is authored as "Elsayed Mohamed", because all the
+agents work through one GitHub account, so nothing in the history says which
+person or agent produced a commit. On 2026-12-06 three separate questions - a
+closed PR, two merges and ten direct pushes - had to be answered by reading
+agent transcripts and inferring, which is luck and effort rather than a record.
+A trailer sits in the commit object, survives rebase and merge, and lets the
+merge guard name who did what.
+
+Separate accounts or signed commits would answer the same question better, and
+that is a decision for the repo owner. The trailer costs nothing and does not
+wait on it.
+
 ## Pull Request Process
 
 1. **Create branch** from the real `master` head, not from a local ref that may
@@ -102,12 +123,14 @@ sprint N: <description>
 For any object's current behaviour, find the **highest-numbered migration that
 contains the object's full definition**, read that, then apply every later edit
 to it in order. Not "the highest migration that mentions it": 788 only edits
-`create_order` in one statement, while its full definition is 221, so an agent
-that stops at 788 has one statement and none of the body. Not the first file
-that looks canonical, and never `000_baseline`.
+`create_order` in one statement, while its full definition is 526, so an agent
+that stops at 788 has one statement and none of the body, and an agent that
+starts at 221 is reading a version without the busy-store check. Not the first
+file that looks canonical, and never `000_baseline`.
 
 The baseline is not master. Three reviews got this wrong in one night: one read
-221 for `create_order` when 623 is live, one restated the baseline's
+221 for `create_order` when 526 already carried the busy-store check, one
+restated the baseline's
 `driver_documents_*` storage policies when 405 had already replaced their bare
 `is_admin()` bypass with a region and permission gate, and one trusted a header
 that claimed an idempotency the file did not have. In the storage case the
@@ -117,10 +140,16 @@ every active admin got read and delete on drivers' identity papers.
 Two commands answer it:
 
 ```bash
-# the full definition: the highest-numbered file that DEFINES the object
-git grep -n "FUNCTION public.create_order" -- supabase/migrations | tail -5
-# then every later edit to it, oldest first
-git log --reverse --format='%h %s' -- supabase/migrations | grep -i create_order
+# the full definition: the highest-numbered file that DEFINES the object.
+# Match the definition, not every mention of the name - a generic grep puts
+# comments, callers and tests in the list, and `tail -5` then hides the file
+# that actually defines it.
+git grep -nE "CREATE (OR REPLACE )?FUNCTION public\.create_order" -- supabase/migrations | tail -5
+
+# then every later edit to it, in numeric order, by searching the migration
+# CONTENTS. Not the commit subjects: 672, 673 and 788 all edit create_order and
+# none of their subject lines say so, so a log search reports no edits at all.
+git grep -l "create_order" -- supabase/migrations | sed 's#.*/##' | sort -n
 
 # storage policies: search for the POLICY NAME, not for the table it sits on.
 # A policy keeps its name when only its predicate changes, and searching for

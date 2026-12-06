@@ -127,6 +127,21 @@ BEGIN
   SELECT driver_id, status INTO v_prev, v_prev_status
     FROM public.driver_insurance_reservations WHERE order_id = p_order;
   IF v_prev IS NOT NULL AND v_prev <> p_driver AND v_prev_status = 'held' THEN
+    -- 907(e): the pair ordered by driver id, the same three lines the consume body
+    -- takes. The release below locks the previous holder's account and the SELECT
+    -- after it takes the new holder's, so the pair went in call order; two
+    -- reassignments in opposite directions between the same two captains took it
+    -- in opposite order and one died with 40P01 in driver_insurance_accounts.
+    -- Both rows are created first so there is something to order.
+    INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (v_prev) ON CONFLICT (driver_id) DO NOTHING;
+    INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
+    IF v_prev < p_driver THEN
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_prev FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+    ELSE
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_prev FOR UPDATE;
+    END IF;
     PERFORM public._driver_insurance_release(v_prev, p_order);
   END IF;
   INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
@@ -190,6 +205,21 @@ BEGIN
   SELECT driver_id, status INTO v_prev, v_prev_status
     FROM public.driver_insurance_reservations WHERE order_id = p_order;
   IF v_prev IS NOT NULL AND v_prev <> p_driver AND v_prev_status = 'held' THEN
+    -- 907(e): the pair ordered by driver id, the same three lines the consume body
+    -- takes. The release below locks the previous holder's account and the SELECT
+    -- after it takes the new holder's, so the pair went in call order; two
+    -- reassignments in opposite directions between the same two captains took it
+    -- in opposite order and one died with 40P01 in driver_insurance_accounts.
+    -- Both rows are created first so there is something to order.
+    INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (v_prev) ON CONFLICT (driver_id) DO NOTHING;
+    INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
+    IF v_prev < p_driver THEN
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_prev FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+    ELSE
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_prev FOR UPDATE;
+    END IF;
     PERFORM public._driver_insurance_release(v_prev, p_order);
   END IF;
   INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;

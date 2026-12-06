@@ -136,7 +136,10 @@ jobs:
           USERS=$($PSQL -c "select count(*) from auth.users")
           WANT_MIG=$(python3 -c "import json;print(json.load(open('newest.meta.json'))['migrations'])")
           WANT_TABLES=$(python3 -c "import json;print(json.load(open('newest.meta.json'))['public_tables'])")
-          WANT_USERS=$(python3 -c "import json;print(json.load(open('newest.meta.json'))['users'])")
+          # null means the backup role could not read auth.users when the dump
+          # was taken. That is not zero users: the check below cannot run, and it
+          # says so rather than comparing against a number nobody measured.
+          WANT_USERS=$(python3 -c "import json;v=json.load(open('newest.meta.json')).get('users');print('' if v is None else v)")
           echo "restored: migrations=$MIG tables=$TABLES users=$USERS"
           echo "dump said: migrations=$WANT_MIG tables=$WANT_TABLES users=$WANT_USERS"
           fail=0
@@ -145,7 +148,9 @@ jobs:
           # auth.users can legitimately move between the dump and the restore;
           # a restore that is off by a whole order of magnitude is the failure
           # this is looking for.
-          if [ "$USERS" -eq 0 ] && [ "$WANT_USERS" -gt 0 ]; then
+          if [ -z "$WANT_USERS" ]; then
+            echo "::warning::the dump carries no auth.users count, so the user-count check did not run. The dump is not proven complete until the auth.users CSV exists."
+          elif [ "$USERS" -eq 0 ] && [ "$WANT_USERS" -gt 0 ]; then
             echo "::error::restored auth.users is empty but the dump recorded $WANT_USERS"; fail=1
           fi
           [ "$fail" = 0 ]

@@ -35,6 +35,21 @@ name: Nightly prod dump (encrypted, off-project)
 # publications and extensions; those are re-created from the migrations or
 # re-uploaded. Ownership is dropped (--no-owner) but privileges are kept, so a
 # restore keeps the ACL hardening.
+#
+# The dump is only valid from a runner. A developer machine cannot prove it:
+# 205 tables over the pooler times out there after 112 seconds, measured, so a
+# local run that finishes or fails says nothing about whether this works. The
+# proof run is a manual dispatch of this workflow on a runner, recorded in the
+# run book with its three checks - the dump completes and is non-zero, the
+# auth.users CSV row count equals production's, and the restore check passes
+# against a throwaway Postgres. Do not call a local run a proof.
+#
+# The auth schema is not in the pg_dump. The backup role cannot read it at all:
+# USAGE on auth is owned by supabase_admin and cannot be granted by postgres, so
+# `GRANT USAGE ON SCHEMA auth` returns success with no effect - measured, not
+# assumed. auth.users is exported separately, and whether that export needs a
+# different credential depends on which role SUPABASE_DB_URL connects as. Until
+# that is settled the CSV step reports it as missing rather than pretending.
 
 on:
   schedule:
@@ -89,16 +104,28 @@ jobs:
           umask 077
           STAMP=$(date -u +%Y%m%dT%H%M%SZ)
           PLAIN="${RUNNER_TEMP}/prod_${STAMP}.dump"
+          # No --schema=auth: the backup role cannot read it, and asking would
+          # fail the whole dump rather than the part that is unreadable.
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --no-owner \
-            --schema=public --schema=supabase_migrations --schema=auth --file="$PLAIN"
+            --schema=public --schema=supabase_migrations --file="$PLAIN"
           # What a restore can be checked against afterwards, recorded from the
           # database the dump was taken from rather than from the dump itself.
+          # auth.users is counted separately and may be unreadable. The count is
+          # null rather than zero in that case: "no users" and "cannot see the
+          # table" must never look the same in a file a restore is checked
+          # against.
+          USERS=$(/usr/lib/postgresql/17/bin/psql "$DB_URL" -X -q -At -c "select count(*) from auth.users" 2>/dev/null || echo "")
+          if [ -z "$USERS" ]; then
+            echo "::warning::auth.users is not readable over SUPABASE_DB_URL, so the dump carries no user count. The auth.users CSV is MISSING for this run and the backup is not proven complete until it exists."
+            USERS=null
+          fi
+          echo "USERS=$USERS" >> "$GITHUB_ENV"
           /usr/lib/postgresql/17/bin/psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=1 -c "
             select json_build_object(
               'stamp', '$STAMP',
               'migrations', (select count(*) from supabase_migrations.schema_migrations),
               'public_tables', (select count(*) from information_schema.tables where table_schema='public'),
-              'users', (select count(*) from auth.users)
+              'users', $USERS
             );" > "prod_${STAMP}.meta.json"
           /usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN" | wc -l
           # Symmetric, with a passphrase that the restore workflow can read from

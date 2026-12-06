@@ -28,8 +28,10 @@
 --   creation paths (resolve_my_merchant, decide_work_request,
 --   _provision_business_target) rely on that. The rule is about the live state,
 --   not about existence.
---   Three branches when a shop becomes active (and only when the platform or a
---   non-client actor is the one making it active - see finding 1 above):
+--   WHY a shop is created 'pending' rather than live, and what that costs a
+--   provider-side preview, is argued in 975_admin_activate_merchant.sql's header.
+--   Three branches when a shop becomes active - that is, when an INSERT makes it
+--   live, or an UPDATE moves it from any other status to 'active':
 --     1. the pin resolves to a region            -> finance_region_id = it
 --     2. the pin resolves to nothing             -> finance_region_id = the
 --        COUNTRY region, and the shop appears in the discrepancy view marked
@@ -147,7 +149,8 @@
 -- NUMBER
 --   968. 954-957 main's, 958 the deliveries revoke (now 966), 959/960 the
 --   renumbers of audit-gates-837-838's 941/942, 961 claimed by #917, 967-970
---   claimed, 971 the skipped-migration ACLs. Next free after this: 972.
+--   claimed, 971 the skipped-migration ACLs. Next free after this: 977
+--   (972-976 are claimed: 972 money chain, 973 insurance, 974 #890, 975/976 mine).
 
 
 -- ---------- Preflight: the live bodies must be the bodies this rewrites ------

@@ -1109,7 +1109,6 @@ BEGIN
   PERFORM public.write_audit('REFUSAL_REJECTED', 'delivery_incidents', p_incident_id::text,
     jsonb_build_object('order_id', v_inc.order_id, 'reason', v_reason,
                        'refusal_reason_code', v_inc.refusal_reason_code,
-                       'captain_reversed', false,
                        'platform_borne', v_platform_borne,
                        'platform_borne_amount', CASE WHEN v_platform_borne THEN v_comp.amount ELSE 0 END,
                        'debt_voided', v_debt_voided > 0,
@@ -1119,7 +1118,6 @@ BEGIN
                        'fee_debt_created', false));
 
   RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', 'rejected',
-                            'reversed', false,
                             'platform_borne', v_platform_borne,
                             'platform_borne_amount', CASE WHEN v_platform_borne THEN v_comp.amount ELSE 0 END,
                             'debt_voided', v_debt_voided > 0,

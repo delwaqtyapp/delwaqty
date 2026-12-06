@@ -950,10 +950,12 @@ class _GuestAvatar extends StatelessWidget {
   }
 }
 
-/// Forward chevron that points the way the user reads: left in RTL
-/// (Arabic) — a right-pointing chevron reads as "back" — and right in LTR.
-/// [Icons.chevron_right_rounded] does not mirror itself, so the direction
-/// is picked from [Directionality] instead of hardcoding one side.
+/// Forward chevron that points the way the user reads: right in LTR,
+/// left in RTL. [Icons.chevron_right_rounded] mirrors itself in RTL
+/// (matchTextDirection: true in the SDK), so one icon serves both
+/// directions — no [Directionality] switch is needed. The previous
+/// switch picked chevron_left in RTL, which mirrors to point right:
+/// backwards.
 /// Same size and muted colour as the chevron it replaces, so rows look
 /// unchanged apart from the direction.
 class _ForwardChevron extends StatelessWidget {
@@ -961,10 +963,9 @@ class _ForwardChevron extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     return ExcludeSemantics(
       child: Icon(
-        isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+        Icons.chevron_right_rounded,
         size: 20,
         color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
       ),

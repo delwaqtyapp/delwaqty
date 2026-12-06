@@ -58,8 +58,12 @@ DECLARE
   END IF;
   v_mr := (v_mres->>'rate')::numeric;$q$;
   v_a_ret constant text := $q$    'merchant_rate', v_mr, 'merchant_commission', v_mc);$q$;
+  -- The level travels with the debit, not with the call. The poster's wallet
+  -- post is idempotent per (order, kind), so a replay prices nothing and takes
+  -- nothing; recording a level for it would label the original charge with a
+  -- resolution that never produced it (review on #760, the preserved-row case).
   v_r_ret constant text := $q$    'merchant_rate', v_mr, 'merchant_commission', v_mc,
-    'merchant_level', v_mres->>'level');$q$;
+    'merchant_level', CASE WHEN v_mw IS NOT NULL THEN v_mres->>'level' END);$q$;
 BEGIN
   IF to_regprocedure('public._commission_rate_resolution(text,uuid,uuid,uuid,text)') IS NULL THEN
     RAISE NOTICE '895: no resolver on this environment; the level column stays NULL';
@@ -148,8 +152,8 @@ BEGIN
     ELSIF position(v_msg_req in v_post) = 0 THEN
       v_bad := array_append(v_bad, 'the posting function refuses a missing merchant rate with a different message than _require_commission_rate');
     END IF;
-    IF position('merchant_level' in v_post) = 0 THEN
-      v_bad := array_append(v_bad, 'the posting function does not return the level it used');
+    IF position('CASE WHEN v_mw IS NOT NULL THEN v_mres->>''level'' END' in v_post) = 0 THEN
+      v_bad := array_append(v_bad, 'the posting function reports a level even when it priced nothing');
     END IF;
     IF position('resolution_level = v_post->>''merchant_level''' in v_settle) = 0 THEN
       v_bad := array_append(v_bad, 'the settlement does not record the level the posting call used');

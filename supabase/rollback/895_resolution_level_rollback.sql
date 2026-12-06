@@ -46,7 +46,7 @@ DECLARE
   v_mr := (v_mres->>'rate')::numeric;$q$;
   v_a_rate constant text := $q$  v_mr := public._require_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
   v_r_ret constant text := $q$    'merchant_rate', v_mr, 'merchant_commission', v_mc,
-    'merchant_level', v_mres->>'level');$q$;
+    'merchant_level', CASE WHEN v_mw IS NOT NULL THEN v_mres->>'level' END);$q$;
   v_a_ret constant text := $q$    'merchant_rate', v_mr, 'merchant_commission', v_mc);$q$;
 BEGIN
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);

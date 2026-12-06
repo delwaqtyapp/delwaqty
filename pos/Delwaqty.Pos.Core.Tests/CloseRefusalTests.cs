@@ -49,6 +49,11 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Equal("rpc:daily_close", res.Rejected[0].Type);
                 Assert.Equal("SHIFT_NOT_OPEN", res.Rejected[0].Reason);
                 Assert.Equal(1, store.RejectedCount());
+                // NOT a refusal. cashier_daily_close matches closed_at IS NULL, so a close
+                // the server already applied and whose reply was lost answers exactly the
+                // same SHIFT_NOT_OPEN. The row says unconfirmed, and the owner is sent to
+                // the shift log instead of being told his cash close failed.
+                Assert.Equal(PushRejection.KindUnconfirmed, store.Rejected(10)[0].Kind);
                 Assert.DoesNotContain(store.Pending(10), o => o.OpId == closeA.OpId);
                 // A refusal the server repeats is not a failure and is not retried.
                 Assert.Equal(0, res.Failed);

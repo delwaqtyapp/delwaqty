@@ -60,6 +60,13 @@ jobs:
           # "lib/..." with octal escapes, no anchored regex below matches it, and the
           # detector then answers about a path it never saw. adr-convention.yml already
           # reads paths this way; this is the same fix in the same shape.
+          #
+          # The rule, for anyone adding a filter here: any git output piped into a
+          # text filter must be NUL-delimited, because a quoted path matches nothing
+          # and a filter that matches nothing reads as a pass. Three lanes hit this
+          # class in one night - a vendor pin check, the vendor directory scan, and
+          # this detector, where the consequence was four APK builds silently skipped
+          # for a Dart file whose name had a non-ASCII character in it.
           files=$(git -c core.quotePath=false diff --name-only -z "origin/$BASE_REF...HEAD" | tr '\0' '\n')
           echo "$files"
           # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its

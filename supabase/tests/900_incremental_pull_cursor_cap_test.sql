@@ -20,6 +20,7 @@ DECLARE
   own uuid := gen_random_uuid();
   mer uuid := gen_random_uuid();
   p1 uuid := gen_random_uuid();
+  mer2 uuid := gen_random_uuid();
   cur timestamptz;
   r jsonb;
   seen int;
@@ -51,6 +52,21 @@ BEGIN
    WHERE (x->>'id')::uuid = p1 AND (x->>'stock')::numeric = 2;
   IF seen <> 1 THEN
     bad := array_append(bad, '900: a row stamped in the future hid a later stock change from the pull');
+  END IF;
+
+  -- F: an EMPTY, cursorless pull publishes no cursor at all. The cap is a LEAST, and
+  -- LEAST ignores NULLs, so without a guard it turns "there was nothing to resume from"
+  -- into now() - and a write that was in flight and commits after this pull is then
+  -- behind the cursor, with the till persisting an ok cursor and never seeing it. Same
+  -- failure as E, from the other side.
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+    VALUES (mer2, 'z900-empty', own, 'food', 'active');
+  INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
+    VALUES (mer2, '900-K2', 'core_monthly', true, 'active', 3);
+  r := public.cashier_sync_pull(mer2, NULL, NULL, NULL);
+  ASSERT r->>'ok' = 'true', '900 F setup: the empty pull failed';
+  IF (r->'cursor'->>'products_since') IS NOT NULL THEN
+    bad := array_append(bad, 'F: an empty cursorless pull invented a cursor: ' || (r->'cursor'->>'products_since'));
   END IF;
 
   IF coalesce(array_length(bad, 1), 0) > 0 THEN

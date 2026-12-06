@@ -53,9 +53,9 @@ BEGIN
            (o4,c,m1,'915 Fixture',NULL,'ready',    'pending','cash',100,20,120,'999888');
   INSERT INTO public.rides(id,rider_id,driver_id,order_id,status,payment_status,payment_method,fare,
                             pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
-    VALUES (r1,c,dr, o1,'in_progress','pending','cash',20,30.0,31.0,30.1,31.1),
-           (r2,c,dr2,o2,'in_progress','pending','cash',20,30.0,31.0,30.1,31.1),
-           (r3,c,dr, o3,'in_progress','pending','cash',20,30.0,31.0,30.1,31.1),
+    VALUES (r1,c,dr, o1,'inTrip','pending','cash',20,30.0,31.0,30.1,31.1),
+           (r2,c,dr2,o2,'inTrip','pending','cash',20,30.0,31.0,30.1,31.1),
+           (r3,c,dr, o3,'inTrip','pending','cash',20,30.0,31.0,30.1,31.1),
            (r4,c,NULL,o4,'searching','pending','cash',20,30.0,31.0,30.1,31.1);
   -- The real delivery path writes the goods obligation; a fixture that
   -- hand-writes it tests its own insert. 708 withholds a cash order's

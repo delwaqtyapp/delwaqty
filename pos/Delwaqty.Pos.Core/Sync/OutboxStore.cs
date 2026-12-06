@@ -75,7 +75,16 @@ namespace Delwaqty.Pos.Core.Sync
                     " kind TEXT NOT NULL," +
                     " local_id TEXT NOT NULL," +
                     " server_id TEXT NOT NULL," +
-                    " PRIMARY KEY (kind, local_id));";
+                    " PRIMARY KEY (kind, local_id));" +
+                    // One durable counter for this till's own ordering. Two events on one
+                    // machine - a pull request and a refusal, say - cannot be ordered by the
+                    // wall clock, which steps backward, and a per-process reading does not
+                    // survive a restart. This does both: it lives in the same file as the
+                    // outbox and only ever goes up.
+                    "CREATE TABLE IF NOT EXISTS sync_seq (" +
+                    " id INTEGER PRIMARY KEY CHECK (id = 1)," +
+                    " value INTEGER NOT NULL);" +
+                    "INSERT OR IGNORE INTO sync_seq (id, value) VALUES (1, 0);";
                 cmd.ExecuteNonQuery();
             }
             EnsureRejectedColumns();
@@ -110,19 +119,25 @@ namespace Delwaqty.Pos.Core.Sync
         /// </summary>
         private void EnsureRejectedColumns()
         {
-            var have = false;
+            var have = new HashSet<string>(StringComparer.Ordinal);
             using (var cmd = Cmd())
             {
                 cmd.CommandText = "PRAGMA table_info(outbox);";
                 using (var r = cmd.ExecuteReader())
-                    while (r.Read())
-                        if (Convert.ToString(r.GetValue(1)) == "rejected_at") have = true;
+                    while (r.Read()) have.Add(Convert.ToString(r.GetValue(1)));
             }
-            if (have) return;
+            var sql = "";
+            if (!have.Contains("rejected_at")) sql += "ALTER TABLE outbox ADD COLUMN rejected_at TEXT;";
+            if (!have.Contains("rejected_reason")) sql += "ALTER TABLE outbox ADD COLUMN rejected_reason TEXT;";
+            // The order value and the kind of answer. Rows written before these columns
+            // existed keep NULL in both, which reads as "an answer whose order is unknown":
+            // older than any pull request, never newer.
+            if (!have.Contains("rejected_seq")) sql += "ALTER TABLE outbox ADD COLUMN rejected_seq INTEGER;";
+            if (!have.Contains("rejected_kind")) sql += "ALTER TABLE outbox ADD COLUMN rejected_kind TEXT;";
+            if (sql.Length == 0) return;
             using (var cmd = Cmd())
             {
-                cmd.CommandText = "ALTER TABLE outbox ADD COLUMN rejected_at TEXT;" +
-                                  "ALTER TABLE outbox ADD COLUMN rejected_reason TEXT;";
+                cmd.CommandText = sql;
                 cmd.ExecuteNonQuery();
             }
         }
@@ -178,6 +193,96 @@ namespace Delwaqty.Pos.Core.Sync
             {
                 cmd.CommandText = "SELECT COUNT(*) FROM outbox WHERE op_id = $id AND synced = 0;";
                 cmd.Parameters.AddWithValue("$id", opId);
+                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            }
+        }
+
+        /// <summary>
+        /// True when this device has ever queued a close for the shift, whether it is
+        /// still waiting or already acknowledged. The server keeps reporting a shift as
+        /// open until the close lands, so a pull response captured before the close can
+        /// arrive after it and would otherwise re-adopt a shift the cashier has closed.
+        /// A synced close is still a row here: synced rows are never deleted.
+        ///
+        /// The payload carries the LOCAL shift id until the shift_open op syncs and the
+        /// sync engine swaps in the server id, so a close queued offline is matched
+        /// through the id map as well.
+        /// </summary>
+        /// <summary>
+        /// A shift opening this till queued that the server has not acknowledged yet.
+        /// Until the push response is applied there is no local->server id for it, so
+        /// nothing in the outbox can be matched against a server shift id - and the
+        /// server's open shift may be this very shift, already closed locally.
+        /// </summary>
+        public bool HasPendingShiftOpen()
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT COUNT(*) FROM outbox WHERE type = 'shift_open'" +
+                    " AND synced = 0 AND rejected_at IS NULL;";
+                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            }
+        }
+
+        /// <summary>
+        /// The next value of this till's durable order counter. A pull request takes one
+        /// before it goes out and a refusal takes one when it is recorded, so "was this
+        /// refusal recorded after that request?" is a comparison of integers. The wall
+        /// clock cannot reorder them and a restart cannot reset them.
+        /// </summary>
+        public long NextSyncSeq()
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "UPDATE sync_seq SET value = value + 1 WHERE id = 1;";
+                cmd.ExecuteNonQuery();
+            }
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "SELECT value FROM sync_seq WHERE id = 1;";
+                return Convert.ToInt64(cmd.ExecuteScalar());
+            }
+        }
+
+        /// <summary>
+        /// The order value of the last close this till queued that the server answered for
+        /// good, or null when none has been. A refusal recorded after a pull was requested
+        /// carries a higher value than that request, so the pull's word about the shift is
+        /// the older fact. Rows written before the counter existed carry no value and are
+        /// treated as older than any request.
+        /// </summary>
+        public long? LastRejectedCloseSeq()
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT MAX(rejected_seq) FROM outbox WHERE type = 'rpc:daily_close'" +
+                    " AND rejected_at IS NOT NULL;";
+                var v = cmd.ExecuteScalar();
+                if (v == null || v == DBNull.Value) return null;
+                return Convert.ToInt64(v);
+            }
+        }
+
+        public bool HasCloseOpFor(string shiftId)
+        {
+            if (string.IsNullOrWhiteSpace(shiftId)) return false;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT COUNT(*) FROM outbox o" +
+                    " WHERE o.type = $t" +
+                    // A close the server refused for good never happened: the server's
+                    // own word about that shift wins, so the till may adopt it back.
+                    "   AND o.rejected_at IS NULL" +
+                    "   AND (o.payload LIKE $p" +
+                    "        OR EXISTS (SELECT 1 FROM id_map m" +
+                    "                     WHERE m.kind = 'shift' AND m.server_id = $s" +
+                    "                       AND o.payload LIKE '%' || m.local_id || '%'));";
+                cmd.Parameters.AddWithValue("$t", ShiftAdoption.DailyCloseOpType);
+                cmd.Parameters.AddWithValue("$p", "%" + shiftId + "%");
+                cmd.Parameters.AddWithValue("$s", shiftId);
                 return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
             }
         }
@@ -264,12 +369,34 @@ namespace Delwaqty.Pos.Core.Sync
         /// </summary>
         public void MarkRejected(string opId, string reason, DateTimeOffset whenUtc)
         {
+            Mark(opId, reason, whenUtc, PushRejection.KindRefused);
+        }
+
+        /// <summary>
+        /// The server answered for good, but its answer cannot say whether the write landed:
+        /// a close that comes back SHIFT_NOT_OPEN is exactly what a close the server already
+        /// applied looks like once its reply is lost. The op still leaves the retry queue -
+        /// the server repeats that answer - but it is recorded as unconfirmed rather than
+        /// refused, and the till asks the owner to check the shift log instead of telling him
+        /// the close failed.
+        /// </summary>
+        public void MarkUnconfirmed(string opId, string reason, DateTimeOffset whenUtc)
+        {
+            Mark(opId, reason, whenUtc, PushRejection.KindUnconfirmed);
+        }
+
+        private void Mark(string opId, string reason, DateTimeOffset whenUtc, string kind)
+        {
+            var seq = NextSyncSeq();
             using (var cmd = Cmd())
             {
                 cmd.CommandText =
-                    "UPDATE outbox SET rejected_at = $t, rejected_reason = $r WHERE op_id = $id AND synced = 0;";
+                    "UPDATE outbox SET rejected_at = $t, rejected_reason = $r, rejected_seq = $q," +
+                    " rejected_kind = $k WHERE op_id = $id AND synced = 0;";
                 cmd.Parameters.AddWithValue("$t", whenUtc.UtcDateTime.ToString("o"));
                 cmd.Parameters.AddWithValue("$r", reason ?? "UNKNOWN");
+                cmd.Parameters.AddWithValue("$q", seq);
+                cmd.Parameters.AddWithValue("$k", kind);
                 cmd.Parameters.AddWithValue("$id", opId);
                 cmd.ExecuteNonQuery();
             }
@@ -291,7 +418,7 @@ namespace Delwaqty.Pos.Core.Sync
             using (var cmd = Cmd())
             {
                 cmd.CommandText =
-                    "SELECT op_id, type, rejected_reason, rejected_at FROM outbox" +
+                    "SELECT op_id, type, rejected_reason, rejected_at, rejected_kind FROM outbox" +
                     " WHERE synced = 0 AND rejected_at IS NOT NULL ORDER BY rejected_at DESC LIMIT $lim;";
                 cmd.Parameters.AddWithValue("$lim", limit);
                 using (var r = cmd.ExecuteReader())
@@ -304,6 +431,7 @@ namespace Delwaqty.Pos.Core.Sync
                             Type = r.GetString(1),
                             Reason = r.IsDBNull(2) ? null : r.GetString(2),
                             At = r.IsDBNull(3) ? (DateTimeOffset?)null : DateTimeOffset.Parse(r.GetString(3)),
+                            Kind = r.IsDBNull(4) ? PushRejection.KindRefused : r.GetString(4),
                         });
                     }
                 }
@@ -351,5 +479,8 @@ namespace Delwaqty.Pos.Core.Sync
         public string Type;
         public string Reason;
         public DateTimeOffset? At;
+        /// <summary>PushRejection.KindRefused or KindUnconfirmed. The answer left the queue
+        /// either way; only a refusal is a statement that the write did not land.</summary>
+        public string Kind;
     }
 }

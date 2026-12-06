@@ -47,28 +47,42 @@ DO $guard$
 DECLARE
   v_src text;
 BEGIN
-  ASSERT to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)') IS NOT NULL,
-    '953 precondition failed: the nine-argument pos_create_sale is missing';
+  -- Every check here is a RAISE, not an ASSERT. plpgsql.check_asserts is a
+  -- session setting, so an ASSERT-based guard is a guard the applier can switch
+  -- off - and a precondition that can be disabled is not a precondition. Same
+  -- reason the rollback uses RAISE.
+  IF to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)') IS NULL THEN
+    RAISE EXCEPTION '953 precondition failed: the nine-argument pos_create_sale is missing';
+  END IF;
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'));
-  ASSERT md5(v_src) = 'ffef6bf2063d073e09680c9252699930',
-    '953 precondition failed: pos_create_sale is not 945''s body (md5 ' || md5(v_src) || '), so this is not the base 953 was written against';
-  ASSERT to_regclass('public.pos_customers') IS NOT NULL,
-    '953 precondition failed: pos_customers is missing';
-  ASSERT to_regclass('public.pos_debt_ledger') IS NOT NULL,
-    '953 precondition failed: pos_debt_ledger is missing';
-  ASSERT to_regclass('public.pos_sale_payments') IS NOT NULL,
-    '953 precondition failed: pos_sale_payments is missing (340)';
-  ASSERT to_regclass('public.pos_customer_balances') IS NOT NULL,
-    '953 precondition failed: pos_customer_balances is missing (929)';
-  ASSERT to_regprocedure('public._pos_void_core(uuid,text,uuid)') IS NOT NULL,
-    '953 precondition failed: _pos_void_core is missing (442)';
-  ASSERT to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)') IS NOT NULL,
-    '953 precondition failed: _pos_return_commission is missing (856)';
-  ASSERT EXISTS (SELECT 1 FROM pg_constraint
+  IF md5(v_src) <> 'ffef6bf2063d073e09680c9252699930' THEN
+    RAISE EXCEPTION '953 precondition failed: pos_create_sale is not 945''s body (md5 %), so this is not the base 953 was written against', md5(v_src);
+  END IF;
+  IF to_regclass('public.pos_customers') IS NULL THEN
+    RAISE EXCEPTION '953 precondition failed: pos_customers is missing';
+  END IF;
+  IF to_regclass('public.pos_debt_ledger') IS NULL THEN
+    RAISE EXCEPTION '953 precondition failed: pos_debt_ledger is missing';
+  END IF;
+  IF to_regclass('public.pos_sale_payments') IS NULL THEN
+    RAISE EXCEPTION '953 precondition failed: pos_sale_payments is missing (340)';
+  END IF;
+  IF to_regprocedure('public._pos_void_core(uuid,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '953 precondition failed: _pos_void_core is missing (442)';
+  END IF;
+  IF to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)') IS NULL THEN
+    RAISE EXCEPTION '953 precondition failed: _pos_return_commission is missing (856)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conname = 'platform_commissions_status_check'
-                    AND conrelid = 'public.platform_commissions'::regclass),
-    '953 precondition failed: platform_commissions_status_check is missing';
+                    AND conrelid = 'public.platform_commissions'::regclass) THEN
+    RAISE EXCEPTION '953 precondition failed: platform_commissions_status_check is missing';
+  END IF;
+  -- Deliberately NOT a precondition: pos_customer_balances (929). 953's functions
+  -- never read that view - the sale writes pos_debt_ledger and 929 derives the view
+  -- from the same ledger - so requiring it would only order this migration behind
+  -- another pull request's merge for no gain.
 END
 $guard$;
 
@@ -79,9 +93,24 @@ $guard$;
 -- the change is stated in the PR body as well as here.
 ALTER TABLE public.platform_commissions
   DROP CONSTRAINT IF EXISTS platform_commissions_status_check;
+-- NOT VALID first, then VALIDATE: adding the constraint directly takes an ACCESS
+-- EXCLUSIVE lock and scans the whole table while the till is writing. NOT VALID
+-- takes the same lock for an instant and enforces the new value on every row from
+-- that moment; VALIDATE then checks the existing rows under SHARE UPDATE EXCLUSIVE,
+-- which does not block inserts or updates.
 ALTER TABLE public.platform_commissions
   ADD CONSTRAINT platform_commissions_status_check
-  CHECK (status = ANY (ARRAY['computed'::text, 'settled'::text, 'reversed'::text, 'deferred'::text]));
+  CHECK (status = ANY (ARRAY['computed'::text, 'settled'::text, 'reversed'::text, 'deferred'::text])) NOT VALID;
+ALTER TABLE public.platform_commissions
+  VALIDATE CONSTRAINT platform_commissions_status_check;
+
+-- 953: the sale carries the customer it was sold to. Without this column the
+-- return path cannot tell which debt a credit sale belongs to, so a return of a
+-- credit sale would take the cash-refund branch and leave the debt standing: the
+-- shop pays the customer back and the customer keeps the goods. The column is the
+-- root of that, not a convenience.
+ALTER TABLE public.pos_sales
+  ADD COLUMN IF NOT EXISTS customer_id uuid REFERENCES public.pos_customers(id) ON DELETE RESTRICT;
 
 -- ─── 2. the sale accepts credit ──────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.pos_create_sale(p_merchant_id uuid, p_items jsonb, p_discount numeric DEFAULT 0, p_payment_method text DEFAULT 'cash'::text, p_customer_name text DEFAULT NULL::text, p_notes text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text, p_cash_tendered numeric DEFAULT NULL, p_transfer_ref text DEFAULT NULL, p_customer_id uuid DEFAULT NULL)
@@ -157,9 +186,13 @@ BEGIN
     IF p_customer_id IS NULL THEN
       RAISE EXCEPTION 'DEFERRED_NEEDS_CUSTOMER';
     END IF;
+    -- Ownership only, and deliberately not is_active: whether the customer can
+    -- still be charged is mutable state, and it is checked below, after the replay
+    -- lookup. A till that lost its acknowledgement and retries after the owner has
+    -- deactivated the customer must get its committed sale back, not a refusal.
     IF NOT EXISTS (
       SELECT 1 FROM public.pos_customers c
-       WHERE c.id = p_customer_id AND c.merchant_id = p_merchant_id AND c.is_active
+       WHERE c.id = p_customer_id AND c.merchant_id = p_merchant_id
     ) THEN
       RAISE EXCEPTION 'CUSTOMER_NOT_FOUND';
     END IF;
@@ -206,6 +239,17 @@ BEGIN
           'transfer_ref', s.transfer_ref)
         FROM public.pos_sales s WHERE s.id = v_existing);
     END IF;
+  END IF;
+
+  -- 953: a NEW credit sale must be against a customer this shop can still charge.
+  -- This sits after the replay lookup on purpose: a replay is not a new sale, and
+  -- re-validating mutable state on a sale that is already recorded would turn a
+  -- lost acknowledgement into a refusal for a sale that exists.
+  IF p_payment_method = 'deferred' AND NOT EXISTS (
+    SELECT 1 FROM public.pos_customers c
+     WHERE c.id = p_customer_id AND c.is_active
+  ) THEN
+    RAISE EXCEPTION 'CUSTOMER_INACTIVE';
   END IF;
 
   IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array'
@@ -277,11 +321,12 @@ BEGIN
   INSERT INTO public.pos_sales
     (merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
      payment_method, customer_name, notes, idempotency_key,
-     cash_tendered, cash_change, transfer_ref)
+     cash_tendered, cash_change, transfer_ref, customer_id)
   VALUES
     (p_merchant_id, v_uid, v_lines, v_subtotal, v_discount, v_total,
      p_payment_method, NULLIF(btrim(COALESCE(p_customer_name, '')), ''),
-     p_notes, p_idempotency_key, v_tendered, v_change, v_ref)
+     p_notes, p_idempotency_key, v_tendered, v_change, v_ref,
+     CASE WHEN p_payment_method = 'deferred' THEN p_customer_id END)
   RETURNING id INTO v_sale_id;
 
   -- 953: the split-payment detail 340 created and nothing wrote. One row for
@@ -480,6 +525,7 @@ DECLARE
   v_pc public.platform_commissions%ROWTYPE;
   v_g numeric;
   v_c numeric;
+  v_credit boolean;
 BEGIN
   SELECT * INTO v_pc FROM public.platform_commissions
    WHERE reference_type = 'pos_sale' AND reference_id = p_sale_id FOR UPDATE;
@@ -487,6 +533,12 @@ BEGIN
   IF v_pc.status = 'settled' THEN RETURN 'settled'; END IF;
   -- a row reversed for another reason (not by a full return of this sale) is not ours to touch
   IF v_pc.status = 'reversed' AND NOT (p_returned_before >= p_total AND p_total > 0) THEN RETURN 'reversed'; END IF;
+  -- 953: was this sale sold on credit? Undoing a full return must put the
+  -- commission back where the money is: a credit sale's commission goes back to
+  -- 'deferred', not to 'computed', because the debt was never collected. Restoring
+  -- 'computed' would make it payable on money the shop has not received.
+  v_credit := (SELECT COALESCE(s.payment_method = 'deferred', false)
+                 FROM public.pos_sales s WHERE s.id = p_sale_id);
   v_g := GREATEST(p_total - p_returned_after, 0);
   v_c := public.calculate_commission(v_g, v_pc.commission_rate);
   UPDATE public.platform_commissions
@@ -497,10 +549,12 @@ BEGIN
          -- this the ELSE branch would make it payable the moment a line came back,
          -- before the shop had collected a pound of the debt.
          status = CASE WHEN p_returned_after >= p_total THEN 'reversed'
-                       WHEN v_pc.status = 'deferred' THEN 'deferred'
+                       WHEN v_pc.status = 'deferred' OR v_credit THEN 'deferred'
                        ELSE 'computed' END
    WHERE id = v_pc.id;
-  RETURN CASE WHEN p_returned_after >= p_total THEN 'reversed' ELSE 'computed' END;
+  RETURN CASE WHEN p_returned_after >= p_total THEN 'reversed'
+              WHEN v_pc.status = 'deferred' OR v_credit THEN 'deferred'
+              ELSE 'computed' END;
 END;
 $function$;
 -- ─── 5. the commission summary shows the deferred bucket ─────────────────────
@@ -514,7 +568,7 @@ CREATE OR REPLACE FUNCTION public.platform_commission_summary(p_from timestamp w
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   v_member_id uuid;
@@ -568,48 +622,76 @@ DO $post$
 DECLARE
   v_src text;
 BEGIN
-  ASSERT to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)') IS NULL,
-    '953 postcheck: the nine-argument pos_create_sale is still there, so existing callers keep the body that refuses deferred';
-  ASSERT to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)') IS NOT NULL,
-    '953 postcheck: the ten-argument pos_create_sale is missing';
+  -- RAISE, not ASSERT, for the same reason as the preconditions: a postcheck that a
+  -- session setting can switch off is not a postcheck.
+  --
+  -- No md5 pin on the bodies this file installs. A pin that compares a body to a
+  -- constant in the same file only proves the file matches itself; it catches nothing
+  -- that a marker does not, and it turns every edit into a chore that invites
+  -- "just update the hash". The preconditions keep their md5 because 945's body is
+  -- external to this file.
+  IF to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '953 postcheck: the nine-argument pos_create_sale is still there, so existing callers keep the body that refuses deferred';
+  END IF;
+  IF to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '953 postcheck: the ten-argument pos_create_sale is missing';
+  END IF;
 
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'));
-  ASSERT md5(v_src) = 'b4baae0007ae5cb86593d17bc2886a1b',
-    '953 postcheck: installed sale body md5 ' || md5(v_src) || ' is not the reviewed body b4baae0007ae5cb86593d17bc2886a1b';
-  ASSERT position('DEFERRED_NEEDS_CUSTOMER' in v_src) > 0,
-    '953 postcheck: the deferred customer check did not land';
-  ASSERT position('pos_sale_payments' in v_src) > 0,
-    '953 postcheck: the payments insert did not land';
-  ASSERT position('pos_debt_ledger' in v_src) > 0,
-    '953 postcheck: the debt charge did not land';
-  ASSERT position('''deferred''' in v_src) > 0,
-    '953 postcheck: nothing writes the deferred commission state';
+  IF position('DEFERRED_NEEDS_CUSTOMER' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the deferred customer check did not land';
+  END IF;
+  IF position('CUSTOMER_INACTIVE' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the inactive-customer check did not land';
+  END IF;
+  IF position('pos_sale_payments' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the payments insert did not land';
+  END IF;
+  IF position('pos_debt_ledger' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the debt charge did not land';
+  END IF;
+  IF position('customer_id' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the sale does not record its customer';
+  END IF;
+  IF position('''deferred''' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: nothing writes the deferred commission state';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'pos_sales'
+                    AND column_name = 'customer_id') THEN
+    RAISE EXCEPTION '953 postcheck: pos_sales.customer_id is missing, so a credit sale cannot be traced back to its debt';
+  END IF;
 
   v_src := (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)'));
-  ASSERT md5(v_src) = '319578e31f06001d2b74e3f938afc427',
-    '953 postcheck: installed void body md5 ' || md5(v_src) || ' is not the reviewed body 319578e31f06001d2b74e3f938afc427';
-  ASSERT position('status IN (''computed'', ''deferred'')' in v_src) > 0,
-    '953 postcheck: the void does not reverse a deferred commission';
+  IF position('status IN (''computed'', ''deferred'')' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the void does not reverse a deferred commission';
+  END IF;
 
   v_src := (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)'));
-  ASSERT md5(v_src) = '61934df896612327b3b32f9cc964c429',
-    '953 postcheck: installed return-commission body md5 ' || md5(v_src) || ' is not the reviewed body 61934df896612327b3b32f9cc964c429';
-  ASSERT position('v_pc.status = ''deferred''' in v_src) > 0,
-    '953 postcheck: a partial return would still flip a deferred commission to computed';
+  IF position('v_credit' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: a return would still make a credit sale''s commission payable';
+  END IF;
 
-  ASSERT EXISTS (
+  IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
      WHERE conname = 'platform_commissions_status_check'
        AND conrelid = 'public.platform_commissions'::regclass
-       AND pg_get_constraintdef(oid) LIKE '%deferred%'),
-    '953 postcheck: the status check does not allow deferred';
+       AND convalidated
+       AND pg_get_constraintdef(oid) LIKE '%deferred%') THEN
+    RAISE EXCEPTION '953 postcheck: the status check does not allow deferred, or is still NOT VALID';
+  END IF;
 
   v_src := (SELECT prosrc FROM pg_proc
              WHERE oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)'));
-  ASSERT md5(v_src) = 'eebdc8983917c1d7e048d8fa0e2b81bf',
-    '953 postcheck: installed commission-summary body md5 ' || md5(v_src) || ' is not the reviewed body eebdc8983917c1d7e048d8fa0e2b81bf';
-  ASSERT position('deferred_commission' in v_src) > 0,
-    '953 postcheck: the deferred bucket did not land in the commission summary';
+  IF position('deferred_commission' in v_src) = 0 THEN
+    RAISE EXCEPTION '953 postcheck: the deferred bucket did not land in the commission summary';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p, unnest(p.proconfig) AS c
+                  WHERE p.oid = to_regprocedure('public.platform_commission_summary(timestamptz,timestamptz)')
+                    AND c LIKE 'search_path=%pg_temp%') THEN
+    RAISE EXCEPTION '953 postcheck: the summary does not pin pg_temp';
+  END IF;
 END
 $post$;

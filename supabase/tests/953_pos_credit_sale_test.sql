@@ -33,23 +33,43 @@
 --      platform does not keep commission on a sale that no longer exists;
 --   F. a partly-returned credit sale keeps its commission deferred instead of
 --      flipping it to computed, which would make it payable before the shop has
---      collected a pound of the debt.
+--      collected a pound of the debt, and undoing that return puts it back to
+--      deferred rather than computed;
+--   G. a lost-ack replay still answers after the customer has been deactivated, and a
+--      NEW credit sale to that customer is refused. Authorisation first, mutable state
+--      second.
+--
+-- This test depends on 945 (the nine-argument sale body) and on nothing else outside
+-- the cashier core: no 929 view, no other pull request's object.
 
 BEGIN;
 
-CREATE TEMPORARY TABLE _t953(o1 uuid, o2 uuid, m1 uuid, m2 uuid);
-INSERT INTO _t953 VALUES(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid());
+CREATE TEMPORARY TABLE _t953(o1 uuid, o2 uuid, o3 uuid, m1 uuid, m2 uuid);
+INSERT INTO _t953 VALUES(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid());
 INSERT INTO auth.users(id,email,raw_user_meta_data)
 SELECT o1,'zz-test-953-owner1@example.invalid','{"full_name":"zz-test-953-o1","user_type":"merchant"}'::jsonb FROM _t953;
 INSERT INTO auth.users(id,email,raw_user_meta_data)
 SELECT o2,'zz-test-953-owner2@example.invalid','{"full_name":"zz-test-953-o2","user_type":"merchant"}'::jsonb FROM _t953;
 UPDATE public.users u SET role=a.raw_user_meta_data->>'user_type', user_type=a.raw_user_meta_data->>'user_type', verification_status='approved'
   FROM auth.users a WHERE a.id=u.id AND a.email LIKE 'zz-test-953-%@example.invalid' AND a.raw_user_meta_data->>'user_type' IN ('merchant','provider','driver');
+-- the platform owner: has_permission answers true for users.role = 'owner', which is
+-- what the commission summary needs. Asserting a summary as a persona that could not
+-- open it in production is a test that measures nothing.
+INSERT INTO auth.users(id,email,raw_user_meta_data)
+SELECT o3,'zz-test-953-platform-owner@example.invalid','{"full_name":"zz-test-953-owner-user","user_type":"owner"}'::jsonb FROM _t953;
+UPDATE public.users u SET role='owner', user_type='owner', verification_status='approved'
+  FROM auth.users a WHERE a.id=u.id AND a.email='zz-test-953-platform-owner@example.invalid';
 INSERT INTO public.merchants(owner_user_id,name,email,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating)
   SELECT a.id,'zz-test-953 shop',coalesce(a.email,''),'grocery','active',true,15,0,30,5.0
   FROM auth.users a WHERE a.email LIKE 'zz-test-953-%@example.invalid' AND a.raw_user_meta_data->>'user_type'='merchant'
   AND NOT EXISTS (SELECT 1 FROM public.merchants m WHERE m.owner_user_id=a.id);
 UPDATE _t953 SET m1=(SELECT id FROM merchants WHERE owner_user_id=o1), m2=(SELECT id FROM merchants WHERE owner_user_id=o2);
+-- a real cashier license for both shops. Without these the entitlement gate (471/612)
+-- refuses the very first sale and the test only passes because a harness stub said
+-- yes - which would make every assertion below a statement about the stub.
+INSERT INTO public.cashier_licenses(merchant_id, status, expires_at)
+SELECT m, 'active', NULL FROM (SELECT m1 AS m FROM _t953 UNION ALL SELECT m2 FROM _t953) x
+WHERE NOT EXISTS (SELECT 1 FROM public.cashier_licenses l WHERE l.merchant_id = x.m);
 
 DO $test$
 DECLARE
@@ -82,8 +102,13 @@ BEGIN
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'deferred',
     '953 A: the commission must be deferred, not payable, got ' || coalesce(v_status,'none');
-  SELECT balance INTO v_bal FROM public.pos_customer_balances WHERE id = c1;
+  -- the debt, read from the ledger itself rather than from 929's view: 953 does not
+  -- depend on that view and neither does its test.
+  SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount ELSE -d.amount END),0) INTO v_bal
+    FROM public.pos_debt_ledger d WHERE d.customer_id = c1 AND d.merchant_id = m1;
   ASSERT v_bal = 30, '953 A: the customer must owe 30, got ' || coalesce(v_bal::text,'null');
+  ASSERT (SELECT s.customer_id FROM public.pos_sales s WHERE s.id = v_sale) = c1,
+    '953 A: the sale must record its customer, or a return cannot find the debt';
 
   -- B. the replay
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',3)),
@@ -94,7 +119,8 @@ BEGIN
     '953 B: a replay must not write a second charge';
   ASSERT (SELECT count(*) FROM public.pos_sale_payments p WHERE p.sale_id = v_sale) = 1,
     '953 B: a replay must not write a second payments row';
-  SELECT balance INTO v_bal FROM public.pos_customer_balances WHERE id = c1;
+  SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount ELSE -d.amount END),0) INTO v_bal
+    FROM public.pos_debt_ledger d WHERE d.customer_id = c1 AND d.merchant_id = m1;
   ASSERT v_bal = 30, '953 B: the debt must still be 30 after the replay, got ' || coalesce(v_bal::text,'null');
 
   -- C. another shop's customer
@@ -132,7 +158,8 @@ BEGIN
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'reversed',
     '953 E: voiding an uncollected credit sale must reverse its deferred commission, got ' || coalesce(v_status,'none');
-  SELECT balance INTO v_bal FROM public.pos_customer_balances WHERE id = c1;
+  SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount ELSE -d.amount END),0) INTO v_bal
+    FROM public.pos_debt_ledger d WHERE d.customer_id = c1 AND d.merchant_id = m1;
   ASSERT v_bal = 0, '953 E: the void must reverse the charge, got ' || coalesce(v_bal::text,'null');
 
   -- F. a partial return keeps the commission deferred
@@ -150,9 +177,33 @@ BEGIN
   ASSERT v_status = 'reversed',
     '953 F: a fully-returned credit sale must be reversed, got ' || coalesce(v_status,'none');
 
-  -- and the summary shows the deferred bucket without moving the total's meaning
+  -- G. a lost-ack replay of a credit sale still answers after the customer is
+  -- deactivated: authorization first, mutable state second. Without the ordering this
+  -- returns CUSTOMER_NOT_FOUND for a sale that exists and has already charged a debt.
+  SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
+    0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-6', NULL, NULL, c1) INTO r;
+  v_sale := (r->>'sale_id')::uuid;
+  UPDATE public.pos_customers SET is_active = false WHERE id = c1;
+  SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
+    0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-6', NULL, NULL, c1) INTO r;
+  ASSERT (r->>'idempotent')::boolean IS TRUE AND (r->>'sale_id')::uuid = v_sale,
+    '953 G: a replay after the customer was deactivated must return the recorded sale';
+  v_err := NULL;
+  BEGIN
+    PERFORM public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',1)),
+      0, 'deferred', 'zz-953 owes', NULL, 'zz-953-key-7', NULL, NULL, c1);
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err = 'CUSTOMER_INACTIVE',
+    '953 G: a NEW credit sale to a deactivated customer must be refused, got ' || coalesce(v_err,'no error');
+  UPDATE public.pos_customers SET is_active = true WHERE id = c1;
+
+  -- and the summary shows the deferred bucket without moving the total's meaning,
+  -- asked as the platform owner because that is who can open it in production
+  PERFORM set_config('request.jwt.claim.sub', (SELECT o3::text FROM _t953), true);
   ASSERT (public.platform_commission_summary(NULL, NULL) ? 'deferred_commission'),
     '953: the commission summary must carry a deferred_commission key';
+  PERFORM set_config('request.jwt.claim.sub', o1::text, true);
 END
 $test$;
 

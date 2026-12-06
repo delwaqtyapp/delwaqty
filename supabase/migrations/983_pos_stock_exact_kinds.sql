@@ -464,7 +464,7 @@ CREATE POLICY pos_stock_reconcile_read ON public.pos_stock_reconcile FOR SELECT 
 
 -- Snapshot and repair. Safe to run twice: the snapshot conflicts on (merchant, product),
 -- and the repair only touches products that are tracked at zero, which after the first run
--- is none of them. Safe after 984: with product_inventory gone the whole block is a no-op,
+-- is none of them. Safe after 989: with product_inventory gone the whole block is a no-op,
 -- and nothing else here reads that table.
 DO $r983$
 DECLARE

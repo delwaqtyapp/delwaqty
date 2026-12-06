@@ -1,4 +1,10 @@
--- 984_pos_stock_drop_product_inventory.sql
+-- 989_pos_stock_drop_product_inventory.sql
+--
+-- Do not apply this migration to a database serving an app build older than merchant app
+-- c35dd392. That build is the first that stops reading product_inventory and calls
+-- cashier_inventory_board instead; every older build still on a merchant's phone throws
+-- PGRST205 on the inventory screen the moment this table is gone.
+
 -- The second copy of stock is gone, and the merchant screen reads the board.
 --
 -- 982 stopped every server writer of product_inventory; 983 snapshotted the products it
@@ -16,16 +22,16 @@
 
 -- ===================== 0. the guards =====================
 
-DO $g984$
+DO $g989$
 DECLARE
   v_left text;
 BEGIN
   IF to_regclass('public.pos_stock_reconcile') IS NULL THEN
-    RAISE EXCEPTION '984: pos_stock_reconcile is missing - 983 must run before the copy is dropped';
+    RAISE EXCEPTION '989: pos_stock_reconcile is missing - 983 must run before the copy is dropped';
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM public.pos_stock_backfill_log WHERE note LIKE '983:%') THEN
-    RAISE EXCEPTION '984: 983 recorded no reconcile snapshot - refusing to drop a table whose disagreements would go with it';
+    RAISE EXCEPTION '989: 983 recorded no reconcile snapshot - refusing to drop a table whose disagreements would go with it';
   END IF;
 
   SELECT string_agg(p.proname, ', ' ORDER BY p.proname) INTO v_left
@@ -34,10 +40,10 @@ BEGIN
    WHERE n.nspname = 'public'
      AND p.prosrc ILIKE '%product_inventory%';
   IF v_left IS NOT NULL THEN
-    RAISE EXCEPTION '984: these functions still name product_inventory: %', v_left;
+    RAISE EXCEPTION '989: these functions still name product_inventory: %', v_left;
   END IF;
 END
-$g984$;
+$g989$;
 
 -- ===================== 1. the threshold he already saw =====================
 
@@ -62,13 +68,13 @@ DELETE FROM public.cashier_policy_pins WHERE table_name = 'product_inventory';
 
 DROP TABLE IF EXISTS public.product_inventory;
 
-DO $d984$
+DO $d989$
 DECLARE v_after text;
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_after FROM public.cashier_policy_pin_drift() d;
   ASSERT v_after IS NULL,
-    '984: 471 policy pin drift after dropping the copy: ' || coalesce(v_after, '(none)');
+    '989: 471 policy pin drift after dropping the copy: ' || coalesce(v_after, '(none)');
 END
-$d984$;
+$d989$;
 
 NOTIFY pgrst, 'reload schema';

@@ -120,6 +120,15 @@ jobs:
           # same lie as a check that never looked, one step later.
           api() {
             method=$1; url=$2; body=${3:-}
+            # A body that starts with a dash is a curl flag a call site meant for
+            # curl, not a payload - `api PATCH "$url" -d '{"state":"closed"}'`
+            # sends the two characters "-d" as the body and leaves the JSON
+            # unused. The request then changes nothing, and if the API answers 2xx
+            # to it this helper reports a state change that did not happen, which
+            # is the same lie it exists to prevent, one layer in. Refuse it.
+            case "$body" in
+              -*) echo "::error::api $method $url was given a flag as its body ('$body'): the payload goes in the third argument, not in curl's -d" >&2; return 1 ;;
+            esac
             out=$(mktemp)
             if [ -n "$body" ]; then
               code=$(curl -sS -o "$out" -w '%{http_code}' "${auth[@]}" -X "$method" "$url" -d "$body") || code=000
@@ -163,7 +172,7 @@ jobs:
             if [ -n "$NUM" ] && [ "$STATE" = "open" ]; then
               api POST "$API/issues/$NUM/comments" \
                 "$(jq -n --arg b "A fresh dump exists again: ${REASON}. $RUN_URL. Closing." '{body:$b}')"
-              api PATCH "$API/issues/$NUM" -d '{"state":"closed"}'
+              api PATCH "$API/issues/$NUM" '{"state":"closed"}'
               echo "fresh dump verified; alarm #$NUM closed" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "fresh dump verified; no alarm to close" >> "$GITHUB_STEP_SUMMARY"
@@ -177,7 +186,7 @@ jobs:
             api POST "$API/issues/$NUM/comments" \
               "$(jq -n --arg b "Still not verified: ${REASON}. $RUN_URL" '{body:$b}')"
             if [ "$STATE" != "open" ]; then
-              api PATCH "$API/issues/$NUM" -d '{"state":"open"}'
+              api PATCH "$API/issues/$NUM" '{"state":"open"}'
             fi
           else
             api POST "$API/issues" \

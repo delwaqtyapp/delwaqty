@@ -359,6 +359,42 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  l10n:
+    name: Localizations match the generator
+    # The generated localizations are checked in, so a hand-edited
+    # app_localizations_*.dart compiles, passes every other check and ships. Two
+    # PRs this morning carried hand-written generated files and both had to say
+    # "the generator check is still owed by someone with a toolchain" in the body.
+    # This is that check: generate, then fail if the tree moved.
+    #
+    # Its own job rather than a step in Analyze: if the checked-in files turn out
+    # not to be reproducible with the pinned Flutter version, that is a fact about
+    # the tree that should be visible on one badge, not a reason the whole analyze
+    # gate is red for every PR.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Say which generator this is
+        run: flutter --version
+      - name: Generate
+        run: flutter gen-l10n
+      - name: Fail if the generator would have written something else
+        run: |
+          if ! git diff --quiet -- lib/l10n/; then
+            echo "::error::lib/l10n/ differs from what flutter gen-l10n emits with Flutter $FLUTTER_VERSION."
+            echo "Run 'flutter gen-l10n' and commit the result; do not hand-edit generated files."
+            git --no-pager diff --stat -- lib/l10n/
+            git --no-pager diff -- lib/l10n/ | head -200
+            exit 1
+          fi
+          echo "lib/l10n/ is exactly what the generator emits."
+
   pgtap-rls:
     # The job name is historical and kept on purpose: it is a required check on
     # master, and renaming it here would leave branch protection waiting for a

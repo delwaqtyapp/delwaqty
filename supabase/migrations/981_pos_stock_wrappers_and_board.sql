@@ -34,7 +34,7 @@ BEGIN
   -- A delta is a restock when it is positive and a sale-shaped removal when it is
   -- negative. The ledger says which, and the batch is chosen by the same rule every
   -- other writer uses.
-  v_res := public.pos_stock_apply(
+  v_res := public._pos_stock_apply_internal(
              p_merchant_id => v_merchant,
              p_product_id  => p_product_id,
              p_op          => CASE WHEN p_delta >= 0 THEN 'restock' ELSE 'sale' END,
@@ -76,7 +76,7 @@ BEGIN
      WHERE id = p_product_id;
   END IF;
 
-  v_res := public.pos_stock_apply(
+  v_res := public._pos_stock_apply_internal(
              p_merchant_id => v_merchant,
              p_product_id  => p_product_id,
              p_op          => 'count',

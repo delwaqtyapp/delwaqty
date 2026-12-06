@@ -16,6 +16,13 @@ namespace Delwaqty.Pos.Core.Sync
         private readonly bool _ownsConnection;
         internal SqliteTransaction Tx;
 
+        /// <summary>
+        /// Serializes order-value allocation. The pull path calls NextSyncSeq on the UI
+        /// thread and the refusal path reaches it through MarkRejected/MarkUnconfirmed on a
+        /// thread-pool continuation, both on this one connection.
+        /// </summary>
+        private readonly object _seqLock = new object();
+
         /// <summary>Transfer references and pictures waiting to reach the server (670).</summary>
         public readonly PaymentMetaStore PaymentMeta;
 
@@ -233,15 +240,17 @@ namespace Delwaqty.Pos.Core.Sync
         /// </summary>
         public long NextSyncSeq()
         {
-            using (var cmd = Cmd())
+            // ONE statement that increments and returns the new value, under the lock. Read
+            // then write in two calls let two callers share a value - one increments, the
+            // other increments and reads, the first then reads the same number - and two
+            // events sharing a value is exactly the order this counter exists to keep.
+            lock (_seqLock)
             {
-                cmd.CommandText = "UPDATE sync_seq SET value = value + 1 WHERE id = 1;";
-                cmd.ExecuteNonQuery();
-            }
-            using (var cmd = Cmd())
-            {
-                cmd.CommandText = "SELECT value FROM sync_seq WHERE id = 1;";
-                return Convert.ToInt64(cmd.ExecuteScalar());
+                using (var cmd = Cmd())
+                {
+                    cmd.CommandText = "UPDATE sync_seq SET value = value + 1 WHERE id = 1 RETURNING value;";
+                    return Convert.ToInt64(cmd.ExecuteScalar());
+                }
             }
         }
 
@@ -257,7 +266,12 @@ namespace Delwaqty.Pos.Core.Sync
             using (var cmd = Cmd())
             {
                 cmd.CommandText =
-                    "SELECT MAX(rejected_seq) FROM outbox WHERE type = 'rpc:daily_close'" +
+                    // COALESCE, not plain MAX: a close refused before this column existed
+                    // carries NULL, and a NULL-only set would make this return null - which
+                    // reads as "no refusal" and lets a caller with no order value (zero)
+                    // adopt the shift. Legacy refusals count as zero, so zero stays blocked
+                    // and any real request (which is at least 1) keeps its behaviour.
+                    "SELECT MAX(COALESCE(rejected_seq, 0)) FROM outbox WHERE type = 'rpc:daily_close'" +
                     " AND rejected_at IS NOT NULL;";
                 var v = cmd.ExecuteScalar();
                 if (v == null || v == DBNull.Value) return null;

@@ -24,10 +24,14 @@ BEGIN
     VALUES (mer, o, 'm415 Store', 15, 20,'active',true);
   INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
     VALUES (pr1, mer, 'Item A', 50, true, 10);
+  -- No merchant and no funded_by used to be a valid row. 800 makes the funder
+  -- explicit and requires it to agree with merchant_id, so a coupon with no shop
+  -- has to name the platform as the payer. These rows test the redeem cap and the
+  -- minimum, not the funding.
   INSERT INTO public.coupons(id, code, discount_type, discount_value, minimum_order,
-      maximum_discount, usage_limit, used_count, merchant_id, is_active)
-    VALUES (cpA, 'M415LIM2', 'percentage', 10, 0, NULL, 2, 0, NULL, true),
-           (cpB, 'M415MIN500', 'percentage', 10, 500, NULL, NULL, 0, NULL, true);
+      maximum_discount, usage_limit, used_count, merchant_id, is_active, funded_by)
+    VALUES (cpA, 'M415LIM2', 'percentage', 10, 0, NULL, 2, 0, NULL, true, 'platform'),
+           (cpB, 'M415MIN500', 'percentage', 10, 500, NULL, NULL, 0, NULL, true, 'platform');
 
   -- ── redeem_coupon: self-only, cap, duplicate compensation ────────────────
   PERFORM set_config('role','authenticated',true);

@@ -88,6 +88,22 @@ Master takes merges only from agents that respect the rule, and nothing in the r
 
 So if you hold a token for this account, you are inside the convention. That is the whole mechanism: everyone who can merge has agreed not to. A merge you did not expect is worth reporting rather than assuming it was someone else's - on 2026-12-06 a merge landed three hours early, and the only thing that caught it was someone noticing, within four minutes, that nobody had announced it.
 
+### Every merge commit says who merged it
+
+The repository cannot attribute a merge to anyone. Every actor pushes and merges as the same account, and Muse confirmed a merge is not recoverable from the repository at all: the reflog is not published, the API reports the account rather than the agent, and no workflow can see who called it. Separate identities would be the real fix; separate accounts are not happening, so this is the free version.
+
+So the merge commit body ends with a trailer naming the lane that merged it:
+
+```
+Merged-by: fixer
+Merged-by: muse
+Merged-by: <lane>
+```
+
+It costs nothing, the merge API takes a custom message (`commit_message`), and it makes the history answerable a month later. A squash merge carries it in the squash commit body. A merge made in the web UI needs the message edited before confirming, because the default body is the pull request title and nothing else.
+
+The trailer is a claim by whoever wrote it, not proof: it is worth exactly what the convention is worth, which is that everyone holding a token has agreed to it. It is still the only record there is, so a merge commit without one is worth asking about.
+
 ### After a merge, the branch is closed
 
 A merged PR's branch is closed: a push to it still succeeds and still reports the new head, and the commit lands nowhere. Ask the forge before you push, not after:

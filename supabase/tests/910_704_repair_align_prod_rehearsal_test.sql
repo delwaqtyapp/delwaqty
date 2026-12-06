@@ -20,7 +20,7 @@
 -- migration by its repo path. Everything below rolls back.
 
 BEGIN;
-SELECT plan(19);
+SELECT plan(20);
 
 CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
 
@@ -61,7 +61,20 @@ ALTER TABLE public.products
   ADD COLUMN IF NOT EXISTS selling_unit_allows_kg boolean,
   ADD COLUMN IF NOT EXISTS selling_unit_allows_piece boolean;
 
--- 3. Fixtures: one merchant, 15 products, 15 selling units, one per product.
+-- 3. Clear the marker the CI chain wrote. The chain applied 910 before this
+--    file ran, so public.migration_910_marker already records the repo shape
+--    (had_label_en = false). Prod, which this test simulates, has no marker at
+--    all: 910 has not run there. Without this the run below hits ON CONFLICT DO
+--    NOTHING, keeps the chain's record, and the guard refuses for a database
+--    that is not the one under test.
+DO $mk$
+BEGIN
+  IF to_regclass('public.migration_910_marker') IS NOT NULL THEN
+    DELETE FROM public.migration_910_marker;
+  END IF;
+END $mk$;
+
+-- 4. Fixtures: one merchant, 15 products, 15 selling units, one per product.
 DO $fx$
 DECLARE
   v_u  uuid := gen_random_uuid();
@@ -99,10 +112,10 @@ BEGIN
     SELECT v_en[i], v_ar[i] FROM generate_series(1, 15) i;
 END $fx$;
 
--- 4. Run the real migration, unmodified, against prod's shape.
+-- 5. Run the real migration, unmodified, against prod's shape.
 \i supabase/migrations/910_704_repair_align_prod.sql
 
--- 5. What the copy branch has to have done.
+-- 6. What the copy branch has to have done.
 SELECT ok(to_regclass('public.product_selling_units_910_backup') IS NOT NULL,
   'the backup table exists after 910 runs on prod shape');
 
@@ -121,8 +134,10 @@ SELECT is(
   (SELECT array_agg(md5(label_ar) ORDER BY md5(label_ar)) FROM _r910_expected),
   'every label_ar value is byte-identical in the backup');
 
-SELECT is((SELECT count(*)::int FROM public.products_910_unit_columns_backup), 15,
-  'products backup holds one row per product (15)');
+SELECT is(
+  (SELECT count(*)::int FROM public.products_910_unit_columns_backup),
+  (SELECT count(*)::int FROM public.products),
+  'the products backup holds one row per source product');
 
 SELECT is((SELECT count(*)::int FROM public.products_910_unit_columns_backup
             WHERE selling_unit_default = 'piece'), 15,
@@ -152,8 +167,18 @@ SELECT is(
       AND column_name IN ('base_unit_kind','min_money_amount','stock_grams')), 3,
   'the three repo products columns are present');
 
-SELECT is((SELECT count(*)::int FROM public.products WHERE base_unit_kind = 'piece'), 15,
-  'selling_unit_default was mapped into base_unit_kind, not lost');
+SELECT is(
+  (SELECT count(*)::int FROM public.products p
+     JOIN public.products_910_unit_columns_backup b ON b.id = p.id
+    WHERE b.selling_unit_default = 'piece'
+      AND p.base_unit_kind IS DISTINCT FROM 'piece'), 0,
+  'every selling_unit_default of piece mapped to base_unit_kind piece');
+
+SELECT is(
+  (SELECT count(*)::int FROM public.products p
+     JOIN public.merchants m ON m.id = p.merchant_id
+    WHERE m.name = 'R910-REHEARSAL' AND p.base_unit_kind = 'piece'), 15,
+  'all 15 fixture products kept a base_unit_kind');
 
 SELECT is((SELECT count(*)::int FROM public.product_selling_units), 15,
   'all 15 rows survive the repair on prod shape');
@@ -184,7 +209,9 @@ SELECT is((SELECT count(*)::int FROM public.product_selling_units_910_backup), 1
 
 SELECT is(
   (SELECT (SELECT count(*)::int FROM public.product_selling_units)
-        + (SELECT count(*)::int FROM public.products)), 30,
+        + (SELECT count(*)::int FROM public.products)),
+  (SELECT (SELECT count(*)::int FROM public.product_selling_units_910_backup)
+        + (SELECT count(*)::int FROM public.products_910_unit_columns_backup)),
   'second run changes no row counts');
 
 SELECT is((SELECT had_label_en FROM public.migration_910_marker), true,

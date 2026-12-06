@@ -23,6 +23,22 @@
 -- apps read it and 853's sync is written around it. It cannot be flipped
 -- directly any more: it is derived, and set_platform_feature says so.
 --
+--
+-- WHAT THIS REPLACES, AND WHAT WAS FOLDED IN. This file re-emits seven 853
+-- functions whole: the two sync triggers, _platform_feature_holdings,
+-- set_platform_feature, _trg_insurance_topup_needs_feature,
+-- merchant_insurance_overview and merchant_accept_order_shortfall. On master each
+-- of them exists only in 853. The one pending patch to any of them is 916, which
+-- renames the owner-only refusal in set_platform_feature, and it is folded in
+-- here: the body below carries PLATFORM_FEATURE_OWNER_ONLY with SQLSTATE 42501,
+-- and the test asserts that code on both new keys. The money-chain PRs (#812,
+-- #811, #827) touch 907, 908, 909 and 913 and none of them edits these functions.
+--
+-- This header exists because a whole-body replacement silently reverts every
+-- patch another migration made to the same function, and nothing goes red: both
+-- changes are individually correct. 877 re-emitting _driver_insurance_release
+-- would have reverted 907. Check this list again before editing a function here.
+--
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
 -- ─── the second flag ──────────────────────────────────────────────────────

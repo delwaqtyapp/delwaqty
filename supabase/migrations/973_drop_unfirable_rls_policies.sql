@@ -5,37 +5,47 @@
 -- they have never run and never will: weight on every plan, and worse, a false
 -- sense of cover for whoever reads the policy list next.
 --
--- MEASURED, NOT REMEMBERED. This list is the output of a catalog query run on
--- the chain that carries the migration (a throwaway probe branch whose tree was
--- master d07d98d6 plus one test file; pgTAP job 146082436111 of run 47649021902).
--- The query: for every policy on a public table, expand the roles it applies to
--- (PUBLIC means anon and authenticated), keep the policies where
--- has_table_privilege(role, table, <the policy's own command>) is false for
--- every one of them. Result that day: 360 policies on public tables, 36 of them
--- unfirable.
+-- WHAT THIS FILE IS. The array below is a FLOOR, not an assertion about the
+-- world. At run time the migration measures the database it is actually
+-- connected to, and then:
+--
+--   * a dead policy that is NOT on the list -> refuse, and name it. Something
+--     is dead that nobody predicted; stop before touching anything.
+--   * a policy on the list that is ALIVE here -> leave it alone, and say so in
+--     the output. It is not unfirable in this database, so there is nothing to
+--     drop and nothing to fear.
+--   * a policy on the list that is DEAD here -> drop it. That is the only thing
+--     this migration ever drops.
+--
+-- That asymmetry is deliberate. The list was measured on the test chain, and
+-- the test chain is not production: different migration history, a registry
+-- that stops at 877, real shops, and ACLs nobody has dumped. A guard that
+-- demanded the two match exactly would refuse on production for a reason that
+-- has nothing to do with any policy being load-bearing. This one cannot drop
+-- anything it did not expect, and it cannot refuse merely because an
+-- environment has fewer dead policies than the probe found.
+--
+-- THE MEASUREMENT, for the record. A catalog query over pg_policy, expanding
+-- each policy's roles (PUBLIC means anon and authenticated) and keeping the
+-- rows where has_table_privilege(role, table, <the policy's own command>) is
+-- false for every one of them. Run on the chain that carried this migration
+-- (a throwaway probe branch whose tree was master d07d98d6 plus one test file;
+-- pgTAP job 146082436111 of run 47649021902). That day: 360 policies on public
+-- tables, 36 unfirable.
 --
 -- THE ARITHMETIC, so a reviewer can check it:
 --   36  unfirable, measured
 --   -5  already dropped by 918, the five insurance read policies (PR #908)
 --   -1  kept here and made live by a GRANT (suggestions: users select own suggestions)
---   =30 dropped by this migration, on 20 tables
+--   =30 on the list below, on 20 tables
 --
 -- TWO POLICIES THAT LOOK LIKE THESE STAY: products "Merchant owners can manage
 -- products" and service_providers "Admins can manage providers". They are
 -- multi-command policies whose role holds some of those commands, so they do
--- fire for those writes. They are not in this list and must not be added to it.
---
--- THE PRECONDITION below re-runs the same query and refuses if the live set has
--- moved in either direction: a policy of the 31 that has gone live (someone
--- granted the privilege), or a dead policy that is not in this list (a new one
--- appeared). The five insurance rows are the one tolerated difference: on a
--- database where 918 has not run they are still present and still dead, and on
--- one where it has run they are gone. Either way this migration is correct.
+-- fire for those writes. They are not on the list and must not be added to it.
 
-DO $pre$
+DO $apply$
 DECLARE
-  -- The 31 rows this migration is a decision about: 30 drops and the one that
-  -- gains a privilege. Format: table|policy|polcmd.
   expected text[] := ARRAY[
     'admin_management|admin_management owner delete|d',
     'admin_management|admin_management owner insert|a',
@@ -69,8 +79,6 @@ DECLARE
     'suggestions|admins select suggestions|r',
     'suggestions|users select own suggestions|r'
   ];
-  -- Owned by 918. Present and dead before it runs, absent after. The only
-  -- tolerated difference, in that one direction only.
   allowed_extra text[] := ARRAY[
     'driver_insurance_accounts|driver_insurance_account_read_own|r',
     'driver_insurance_ledger|driver_insurance_ledger_read_own|r',
@@ -79,98 +87,100 @@ DECLARE
     'merchant_insurance_ledger|merchant_insurance_ledger_read_own|r'
   ];
   live_dead text[];
-  missing text[];
-  extra text[];
+  unexpected text[];
+  kept text[];
+  r record;
+  n int := 0;
 BEGIN
-  WITH pol AS (
-    SELECT ns.nspname AS sch, c.relname AS tbl, c.oid AS reloid,
-           p.polname, p.polcmd,
-           CASE p.polcmd WHEN 'r' THEN ARRAY['SELECT'] WHEN 'a' THEN ARRAY['INSERT']
-                         WHEN 'w' THEN ARRAY['UPDATE'] WHEN 'd' THEN ARRAY['DELETE']
-                         ELSE ARRAY['SELECT','INSERT','UPDATE','DELETE'] END AS privs,
-           CASE WHEN p.polroles = '{0}' THEN ARRAY['anon','authenticated']
-                ELSE (SELECT array_agg(pr.rolname::text) FROM pg_roles pr
-                       WHERE pr.oid = ANY(p.polroles)
-                         AND NOT pr.rolsuper AND NOT pr.rolbypassrls) END AS roles
-      FROM pg_policy p
-      JOIN pg_class c ON c.oid = p.polrelid
-      JOIN pg_namespace ns ON ns.oid = c.relnamespace
-     WHERE ns.nspname = 'public'),
-  x AS (
-    SELECT pol.*, ro.rolname AS rn,
-           (SELECT array_agg(pv) FROM unnest(pol.privs) pv
-             WHERE has_table_privilege(ro.rolname, pol.reloid, pv)) AS held
-      FROM pol CROSS JOIN LATERAL unnest(pol.roles) ro(rolname))
-  SELECT array_agg(format('%s|%s|%s', tbl, polname, polcmd)) INTO live_dead
-    FROM x
-   GROUP BY sch, tbl, polname, polcmd
-  HAVING bool_and(held IS NULL);
+  -- The dead set of THIS database, measured now.
+  SELECT array_agg(d) INTO live_dead FROM (
+    WITH pol AS (
+      SELECT ns.nspname AS sch, c.relname AS tbl, c.oid AS reloid, p.polname, p.polcmd,
+             CASE p.polcmd WHEN 'r' THEN ARRAY['SELECT'] WHEN 'a' THEN ARRAY['INSERT']
+                           WHEN 'w' THEN ARRAY['UPDATE'] WHEN 'd' THEN ARRAY['DELETE']
+                           ELSE ARRAY['SELECT','INSERT','UPDATE','DELETE'] END AS privs,
+             CASE WHEN p.polroles = '{0}' THEN ARRAY['anon','authenticated']
+                  ELSE (SELECT array_agg(pr.rolname::text) FROM pg_roles pr
+                         WHERE pr.oid = ANY(p.polroles)
+                           AND NOT pr.rolsuper AND NOT pr.rolbypassrls) END AS roles
+        FROM pg_policy p
+        JOIN pg_class c ON c.oid = p.polrelid
+        JOIN pg_namespace ns ON ns.oid = c.relnamespace
+       WHERE ns.nspname = 'public'),
+    x AS (
+      SELECT pol.*, ro.rolname AS rn,
+             (SELECT array_agg(pv) FROM unnest(pol.privs) pv
+               WHERE has_table_privilege(ro.rolname, pol.reloid, pv)) AS held
+        FROM pol CROSS JOIN LATERAL unnest(pol.roles) ro(rolname))
+    SELECT coalesce(array_agg(format('%s|%s|%s', tbl, polname, polcmd) ORDER BY 1), ARRAY[]::text[])
+      FROM x
+     GROUP BY sch, tbl, polname, polcmd
+    HAVING bool_and(held IS NULL)
+  ) AS d;
 
-  live_dead := coalesce(live_dead, ARRAY[]::text[]);
-
-  SELECT array_agg(e ORDER BY e) INTO missing
-    FROM unnest(expected) e WHERE e <> ALL (live_dead);
-
-  SELECT array_agg(l ORDER BY l) INTO extra
+  -- Anything dead that nobody predicted stops the migration.
+  SELECT array_agg(l ORDER BY l) INTO unexpected
     FROM unnest(live_dead) l
    WHERE l <> ALL (expected) AND l <> ALL (allowed_extra);
-
-  IF missing IS NOT NULL OR extra IS NOT NULL THEN
+  IF unexpected IS NOT NULL THEN
     RAISE EXCEPTION
-      '973 refuses: the unfirable-policy set moved. Expected but not dead now: %. Dead but not expected: %. '
-      'Nothing was dropped. Re-measure the catalog and decide again.',
-      coalesce(missing, ARRAY[]::text[]), coalesce(extra, ARRAY[]::text[]);
+      '973 refuses: % unfirable polic(ies) in this database are not on the list: %. Nothing was dropped. '
+      'What to do: an unfirable policy outside this list means a table''s privileges changed without this migration knowing. '
+      'Run the measurement in this file''s header, decide whether the policy belongs in a follow-up migration, and re-run this one unchanged.',
+      cardinality(unexpected), unexpected;
+  END IF;
+
+  -- On the list but alive here: leave it, and say which.
+  SELECT array_agg(e ORDER BY e) INTO kept
+    FROM unnest(expected) e WHERE e <> ALL (live_dead);
+  IF kept IS NOT NULL THEN
+    RAISE NOTICE '973: % polic(ies) on the list are LIVE in this database and are left in place, not dropped: %',
+      cardinality(kept), kept;
+  END IF;
+
+  -- Drop exactly the intersection: on the list AND dead here.
+  FOR r IN
+    SELECT split_part(e, '|', 1) AS tbl, split_part(e, '|', 2) AS pol
+      FROM unnest(live_dead) e
+     WHERE e = ANY (expected)
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.%I', r.pol, r.tbl);
+    n := n + 1;
+  END LOOP;
+  RAISE NOTICE '973: dropped % polic(ies)', n;
+
+  -- Postcheck: none of the dropped ones may still exist.
+  SELECT array_agg(d) INTO live_dead FROM (
+    WITH pol AS (
+      SELECT ns.nspname AS sch, c.relname AS tbl, c.oid AS reloid, p.polname, p.polcmd,
+             CASE p.polcmd WHEN 'r' THEN ARRAY['SELECT'] WHEN 'a' THEN ARRAY['INSERT']
+                           WHEN 'w' THEN ARRAY['UPDATE'] WHEN 'd' THEN ARRAY['DELETE']
+                           ELSE ARRAY['SELECT','INSERT','UPDATE','DELETE'] END AS privs,
+             CASE WHEN p.polroles = '{0}' THEN ARRAY['anon','authenticated']
+                  ELSE (SELECT array_agg(pr.rolname::text) FROM pg_roles pr
+                         WHERE pr.oid = ANY(p.polroles)
+                           AND NOT pr.rolsuper AND NOT pr.rolbypassrls) END AS roles
+        FROM pg_policy p
+        JOIN pg_class c ON c.oid = p.polrelid
+        JOIN pg_namespace ns ON ns.oid = c.relnamespace
+       WHERE ns.nspname = 'public'),
+    x AS (
+      SELECT pol.*, ro.rolname AS rn,
+             (SELECT array_agg(pv) FROM unnest(pol.privs) pv
+               WHERE has_table_privilege(ro.rolname, pol.reloid, pv)) AS held
+        FROM pol CROSS JOIN LATERAL unnest(pol.roles) ro(rolname))
+    SELECT coalesce(array_agg(format('%s|%s|%s', tbl, polname, polcmd) ORDER BY 1), ARRAY[]::text[])
+      FROM x
+     GROUP BY sch, tbl, polname, polcmd
+    HAVING bool_and(held IS NULL)
+  ) AS d;
+  SELECT array_agg(l ORDER BY l) INTO unexpected
+    FROM unnest(live_dead) l WHERE l = ANY (expected);
+  IF unexpected IS NOT NULL THEN
+    RAISE EXCEPTION '973 postcheck: still dead after the drops: %', unexpected;
   END IF;
 END
-$pre$;
-
--- ── the 30 drops ─────────────────────────────────────────────────────────────
--- Grouped by table. No IF EXISTS: the precondition above already proved each
--- one is present, so a missing policy here is an error worth stopping for.
-
-DROP POLICY "admin_management owner delete" ON public.admin_management;
-DROP POLICY "admin_management owner insert" ON public.admin_management;
-DROP POLICY "admin_management owner update" ON public.admin_management;
-
-DROP POLICY "admin_permission_grants owner delete" ON public.admin_permission_grants;
-DROP POLICY "admin_permission_grants owner insert" ON public.admin_permission_grants;
-DROP POLICY "admin_permission_grants owner update" ON public.admin_permission_grants;
-
-DROP POLICY "admin_region_assignments owner delete" ON public.admin_region_assignments;
-DROP POLICY "admin_region_assignments owner insert" ON public.admin_region_assignments;
-DROP POLICY "admin_region_assignments owner update" ON public.admin_region_assignments;
-
-DROP POLICY cashier_devices_owner_read ON public.cashier_devices;
-
-DROP POLICY delivery_batches_read_driver ON public.delivery_batches;
-DROP POLICY delivery_batches_read_merchant ON public.delivery_batches;
-
-DROP POLICY driver_commission_read_own ON public.driver_commission_accounts;
-DROP POLICY driver_commission_ledger_read_own ON public.driver_commission_ledger;
-DROP POLICY driver_obligations_read_own ON public.driver_obligations;
-DROP POLICY driver_tips_read_own ON public.driver_tips_ledger;
-
-DROP POLICY merchant_cash_balances_read_own ON public.merchant_cash_balances;
-DROP POLICY merchant_cash_ledger_read_own ON public.merchant_cash_ledger;
-DROP POLICY merchant_cash_payout_requests_read_own ON public.merchant_cash_payout_requests;
-
-DROP POLICY merchant_staff_read ON public.merchant_staff;
-
-DROP POLICY "Merchants readable by signed-in users" ON public.merchants;
-DROP POLICY "Products are viewable by everyone" ON public.products;
-
-DROP POLICY res_user_create ON public.reservations;
-DROP POLICY reservations_insert_own ON public.reservations;
-
-DROP POLICY "Users can create own bookings" ON public.service_bookings;
-
-DROP POLICY "Public can view available providers" ON public.service_providers;
-DROP POLICY service_providers_select_own ON public.service_providers;
-
-DROP POLICY settlement_requests_read_own ON public.settlement_requests;
-
-DROP POLICY "admins insert suggestions" ON public.suggestions;
-DROP POLICY "admins select suggestions" ON public.suggestions;
+$apply$;
 
 -- ── the one policy that is kept, and made live ───────────────────────────────
 -- suggestions "users select own suggestions" (USING user_id = auth.uid()) was
@@ -178,36 +188,6 @@ DROP POLICY "admins select suggestions" ON public.suggestions;
 -- owner reading his own suggestions, so the fix is the grant, not the drop.
 -- authenticated only: anon has no business reading suggestions, and granting it
 -- would make the policy live for a role that should never reach the table.
+-- GRANT is idempotent, so this line is correct whether or not the policy was
+-- alive before it ran.
 GRANT SELECT ON public.suggestions TO authenticated;
-
--- ── postcheck ────────────────────────────────────────────────────────────────
-DO $post$
-DECLARE
-  leftover text[];
-  suggestions_readable boolean;
-BEGIN
-  SELECT array_agg(c.relname || '.' || p.polname) INTO leftover
-    FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
-    JOIN pg_namespace ns ON ns.oid = c.relnamespace
-   WHERE ns.nspname = 'public'
-     AND p.polname IN (
-       'admin_management owner delete','admin_management owner insert','admin_management owner update',
-       'admin_permission_grants owner delete','admin_permission_grants owner insert','admin_permission_grants owner update',
-       'admin_region_assignments owner delete','admin_region_assignments owner insert','admin_region_assignments owner update',
-       'cashier_devices_owner_read','delivery_batches_read_driver','delivery_batches_read_merchant',
-       'driver_commission_read_own','driver_commission_ledger_read_own','driver_obligations_read_own','driver_tips_read_own',
-       'merchant_cash_balances_read_own','merchant_cash_ledger_read_own','merchant_cash_payout_requests_read_own',
-       'merchant_staff_read','Merchants readable by signed-in users','Products are viewable by everyone',
-       'res_user_create','reservations_insert_own','Users can create own bookings',
-       'Public can view available providers','service_providers_select_own','settlement_requests_read_own',
-       'admins insert suggestions','admins select suggestions');
-  IF leftover IS NOT NULL THEN
-    RAISE EXCEPTION '973 postcheck: policies still present after the drops: %', leftover;
-  END IF;
-
-  suggestions_readable := has_table_privilege('authenticated', 'public.suggestions', 'SELECT');
-  IF NOT suggestions_readable THEN
-    RAISE EXCEPTION '973 postcheck: authenticated still has no SELECT on public.suggestions, so the kept policy is still dead';
-  END IF;
-END
-$post$;

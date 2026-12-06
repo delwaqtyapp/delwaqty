@@ -41,9 +41,14 @@ EXECUTE is a statement this file can read, so the text inside it is compared lik
 any other SQL. An EXECUTE built from a variable, a concatenation or
 format()/replace() output is not: the statement only exists at run time, so this
 file has found nothing about it. That is a gap with its own message naming the
-line, and no EXEMPT entry can excuse it, because an exemption would hide the
-unread statement instead of answering it. A check that cannot read a statement
-and a check that read it and found it missing must not look the same.
+line. A check that cannot read a statement and a check that read it and found it
+missing must not look the same.
+
+An EXEMPT entry answers that gap only through unreadable_execute, a claim from a
+closed set of kinds (UNREADABLE_KINDS) naming the exact lines it covers, one
+entry per construct found: {'count_read': [18]}. A kind that is not in the set is
+not a reason, and a claim whose lines no longer match the file's unreadable
+statements fails, so a statement added later cannot hide behind an old sentence.
 
 Usage:
     python3 tool/check_rollback_coverage.py [migration...]
@@ -77,7 +82,7 @@ PRE_RULE_REASON = 'no rollback file, written before the convention'
 EXEMPT = {
     '504_regions_names_sortkey': {
         'reason': 'rollback keeps the name-fix backup table as the record of what the fix changed',
-        'unreadable_execute': 'the one EXECUTE here is a format(...) INTO n count read, so nothing in it drops a table',
+        'unreadable_execute': {'count_read': [18]},
         'gaps': [
             'table regions_name_fix_backup is created and never dropped',
         ],
@@ -126,7 +131,7 @@ EXEMPT = {
     },
     '609_platform_review_residuals': {
         'reason': 'rollback keeps the pre-609 balance backup table',
-        'unreadable_execute': 'EXECUTE v_def re-applies a definition read from pg_get_functiondef and edited with replace(), so it cannot drop a table',
+        'unreadable_execute': {'function_definition_replay': [33, 52]},
         'gaps': [
             'table drivers_earnings_balance_609_backup is created and never dropped',
         ],
@@ -157,7 +162,7 @@ EXEMPT = {
     },
     '788_delivery_recipient_contact': {
         'reason': 'rollback keeps order_recipient_phones on purpose: it holds real recipient details written while 788 was live',
-        'unreadable_execute': 'EXECUTE v_new re-applies a definition read from pg_get_functiondef and edited with replace(), so it cannot drop a table',
+        'unreadable_execute': {'function_definition_replay': [59, 104, 183]},
         'gaps': [
             'table order_recipient_phones is created and never dropped',
         ],
@@ -174,7 +179,7 @@ EXEMPT = {
     },
     '880_acl_tightening': {
         'reason': 'rollback keeps the captured pre-880 ACL snapshot table',
-        'unreadable_execute': 'the EXECUTEs are format(...) REVOKE/GRANT loops over function privileges, so they cannot drop a table',
+        'unreadable_execute': {'privilege_loop': [97, 99, 109, 112]},
         'gaps': [
             'table _acl_tightening_880_prestate is created and never dropped',
         ],
@@ -468,23 +473,85 @@ def gated_stems() -> set:
                 and not (RB / f'{stem}_rollback.sql').exists()):
             continue
         gaps = check(stem)
-        if gaps:
-            entry = EXEMPT.get(stem, {})
-            if not [gap for gap in gaps if not excused_gap(stem, gap, entry)]:
-                continue
+        entry = EXEMPT.get(stem, {})
+        if entry_problems(stem, entry):
+            gated.add(stem)
+            continue
+        if gaps and not [gap for gap in gaps if not excused_gap(stem, gap, entry)]:
+            continue
         gated.add(stem)
     return gated
+
+
+# The closed set of unreadable EXECUTE shapes an EXEMPT entry may name. Each one
+# is a construct that has been read and cannot be parsed here, so an entry says
+# which construct it is and on which lines. A kind that is not in this table is
+# not a reason: free text would let a statement nobody looked at hide behind a
+# sentence written months earlier.
+UNREADABLE_KINDS = {
+    'count_read': 'format(...) INTO a variable: a read that cannot change a table',
+    'function_definition_replay': 'a body from pg_get_functiondef edited with replace(), re-applied to a function',
+    'privilege_loop': 'format(...) REVOKE/GRANT over function privileges',
+}
+
+_UNREADABLE_CACHE = {}
+
+
+def unreadable_lines(stem: str) -> set:
+    """The lines of a rollback that run an EXECUTE this file cannot read."""
+    if stem not in _UNREADABLE_CACHE:
+        rb_path = RB / f'{stem}_rollback.sql'
+        if not rb_path.exists():
+            _UNREADABLE_CACHE[stem] = set()
+        else:
+            _, unreadable = dynamic_ddl(strip_comments(rb_path.read_text()))
+            _UNREADABLE_CACHE[stem] = {line for line, _ in unreadable}
+    return _UNREADABLE_CACHE[stem]
+
+
+def entry_problems(stem: str, entry) -> list:
+    """What is wrong with an entry's unreadable_execute claim; empty when it holds.
+
+    The claim has to name exactly the lines that are unreadable. A statement added
+    on a line the claim does not name makes the two sets differ and the migration
+    fails with both sets printed, so a new statement cannot hide behind an old
+    reason. A line named but no longer unreadable fails the same way.
+    """
+    claim = entry.get('unreadable_execute')
+    if claim is None:
+        return []
+    if not isinstance(claim, dict):
+        return [f'{stem}: unreadable_execute must map a kind to line numbers, got '
+                f'{type(claim).__name__}; kinds are ' + ', '.join(sorted(UNREADABLE_KINDS))]
+    problems = []
+    named = set()
+    for kind, lines in claim.items():
+        if kind not in UNREADABLE_KINDS:
+            problems.append(f'{stem}: unknown unreadable_execute kind {kind!r}; kinds are '
+                            + ', '.join(sorted(UNREADABLE_KINDS)))
+            continue
+        if not isinstance(lines, list) or not all(isinstance(n, int) for n in lines):
+            problems.append(f'{stem}: unreadable_execute[{kind!r}] must be a list of line numbers')
+            continue
+        named.update(lines)
+    actual = unreadable_lines(stem)
+    if named != actual:
+        problems.append(
+            f'{stem}: the unreadable_execute claim names line(s) {sorted(named)} but the '
+            f"rollback's unreadable EXECUTE statements are at line(s) {sorted(actual)}; "
+            f'name each one with its kind, or make the statement readable')
+    return problems
 
 
 def excused_gap(stem: str, gap: str, entry) -> bool:
     """Is this gap answered by the migration's EXEMPT entry?
 
-    A gap carrying the unreadable-EXECUTE note is answered only by an entry that
-    also carries 'unreadable_execute', the reason those statements are safe to
-    leave unread. Without that key the note stands: an exemption written for a
+    A gap carrying the unreadable-EXECUTE note is answered only by a claim that
+    holds for this file. Without one, the note stands: an exemption written for a
     different gap must not quietly cover a statement this file could not read.
     """
-    if UNREADABLE_MARK in gap and not entry.get('unreadable_execute'):
+    if UNREADABLE_MARK in gap and ('unreadable_execute' not in entry
+                                   or entry_problems(stem, entry)):
         return False
     return gap_text(stem, gap) in set(entry.get('gaps', ()))
 
@@ -528,12 +595,16 @@ def main(argv):
         entry = EXEMPT.get(stem)
         if entry:
             used_exemptions.add(stem)
+            problems = entry_problems(stem, entry)
+            failures.extend(problems)
             remaining = [gap for gap in gaps if not excused_gap(stem, gap, entry)]
             if remaining:
                 failures.extend(remaining)
             else:
                 exempted += 1
             print(f'EXEMPT {stem}: {entry["reason"]}')
+            for problem in problems:
+                print(f'       FAILING: {problem}')
             for gap in gaps:
                 text = gap_text(stem, gap)
                 if excused_gap(stem, gap, entry):

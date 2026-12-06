@@ -13,6 +13,37 @@
 -- the table that are dropped after. A rollback that dropped the column first would
 -- leave a body reading a column that no longer exists.
 
+DO $rb979_guard$
+DECLARE
+  v_pending int;
+BEGIN
+  -- A waiver the platform has accepted and settlement has not yet recorded is the
+  -- one case where dropping the column destroys money rather than a log. The
+  -- order row would keep delivery_fee = 0 and lose the only record of the amount
+  -- the captain is owed, and settlement would then pay him nothing. So the
+  -- destructive step refuses while any such order exists. The marker for "settled"
+  -- is the promotion-cost row settlement writes, because it is written in the
+  -- same transaction as the earning.
+  IF to_regclass('public.platform_promotion_costs') IS NOT NULL THEN
+    SELECT count(*) INTO v_pending
+      FROM public.orders o
+     WHERE COALESCE(o.delivery_fee_waived, 0) > 0
+       AND NOT EXISTS (SELECT 1 FROM public.platform_promotion_costs c
+                        WHERE c.order_id = o.id AND c.kind = 'referral_free_delivery');
+    IF v_pending > 0 THEN
+      RAISE EXCEPTION '979 rollback: % order(s) carry a waived fee that settlement has not recorded yet. Dropping the column would erase the amount the captain is owed. Settle them first, or record them, then roll back.', v_pending;
+    END IF;
+  END IF;
+  -- And stop new waivers before the destructive step: a waiver written between
+  -- this check and the drop would be lost exactly the same way. 979 does not
+  -- change the switch, so this only refuses when someone else turned it on.
+  IF public.referral_free_delivery_enabled() THEN
+    RAISE EXCEPTION '979 rollback: referral free delivery is enabled. Turn it off and let in-flight checkouts finish before rolling back, or a waiver written during the rollback loses its amount.';
+  END IF;
+  RAISE NOTICE '979 rollback: guard passed, no unsettled waiver and the feature is off';
+END
+$rb979_guard$;
+
 DO $rb979_bodies$
 DECLARE
   v_co_oid oid := 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure;
@@ -28,6 +59,8 @@ DECLARE
   v_gross_979 text := E'  -- 979: a waived delivery is settled as if the fee had been collected, so the\n  -- captain''s earning and the commission on it match a normal order of the same fee.\n  v_gross := COALESCE(o.delivery_fee, 0) + COALESCE(o.delivery_fee_waived, 0);\n';
   v_gross_old text := E'  v_gross := COALESCE(o.delivery_fee, 0);\n';
   v_cost_979 text := E'\n  -- 979: the platform''s cost of the promotion, in one line that can be summed. The\n  -- captain was paid as if the fee had been collected; nobody collected it, so the\n  -- whole fee is the platform''s cost and it is not revenue.\n  IF COALESCE(o.delivery_fee_waived, 0) > 0 THEN\n    INSERT INTO public.platform_promotion_costs (order_id, kind, amount, currency)\n    VALUES (p_order_id, ''referral_free_delivery'', o.delivery_fee_waived, v_currency)\n    ON CONFLICT (order_id, kind) DO NOTHING;\n  END IF;\n';
+  v_cashbr_979 text := E'  -- 979: a waived delivery is not a collected-cash delivery. The captain took no\n  -- fee from the customer, so the commission cannot be deferred to a remittance\n  -- scan whose debit is computed from delivery_fee, which is 0 on this order. It\n  -- is taken in the earnings row instead, exactly as the non-cash branch does,\n  -- and the captain''s net is identical to a normal order of the same fee.\n  IF v_is_cash AND COALESCE(o.delivery_fee_waived, 0) = 0\n     AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN\n';
+  v_cashbr_old text := E'  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN\n';
   v_new text;
 BEGIN
   IF position('979' in v_co) = 0 AND position('979' in v_st) = 0 THEN
@@ -43,6 +76,7 @@ BEGIN
 
     v_new := replace(v_st, v_gross_979, v_gross_old);
     v_new := replace(v_new, v_cost_979, '');
+    v_new := replace(v_new, v_cashbr_979, v_cashbr_old);
     IF v_new = v_st THEN
       RAISE EXCEPTION '979 rollback: _record_order_settlement carries 979 markers but none of its anchors - a later migration patched on top, restore it first';
     END IF;
@@ -50,6 +84,34 @@ BEGIN
   END IF;
 END
 $rb979_bodies$;
+
+-- The other two bodies 979 patched, reversed the same way.
+DO $rb979_bodies2$
+DECLARE
+  v_wd text := pg_get_functiondef('public._driver_withdrawable_balance(uuid)'::regprocedure);
+  v_ap text := pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure);
+  v_wd_979 text := E'                           -- 979: the exclusion is the cash the captain is holding, not the\n                           -- payment method. A referral-waived delivery is a cash order whose\n                           -- fee was 0, so he collected nothing and the earning stays\n                           -- withdrawable.\n                           THEN CASE WHEN de.order_id IS NOT NULL\n                                     THEN LEAST(de.amount, COALESCE(o.delivery_fee, 0))\n                                     ELSE de.amount END\n                                ELSE 0 END), 0)\n';
+  v_wd_old text := E'                           THEN de.amount ELSE 0 END), 0)\n';
+  v_ap_979 text := E'         -- 979: on a referral-waived delivery the customer was promised no\n         -- delivery charge, so the agreed price does not go back onto the bill.\n         -- It replaces the waived amount instead, and the total is recomputed\n         -- without it.\n         delivery_fee = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0 THEN 0 ELSE v_fee END,\n         delivery_fee_waived = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                                    THEN v_fee ELSE COALESCE(o.delivery_fee_waived, 0) END,\n         total_amount = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                             THEN round(o.subtotal - COALESCE(o.discount, 0), 2)\n                             ELSE v_total END,\n';
+  v_ap_old text := E'         delivery_fee = v_fee,\n         total_amount = v_total,\n';
+  v_new text;
+BEGIN
+  IF position('979' in v_wd) > 0 THEN
+    v_new := replace(v_wd, v_wd_979, v_wd_old);
+    IF v_new = v_wd THEN
+      RAISE EXCEPTION '979 rollback: the withdrawable balance carries 979 markers but not its anchor - a later migration patched on top, restore it first';
+    END IF;
+    EXECUTE v_new;
+  END IF;
+  IF position('979' in v_ap) > 0 THEN
+    v_new := replace(v_ap, v_ap_979, v_ap_old);
+    IF v_new = v_ap THEN
+      RAISE EXCEPTION '979 rollback: delivery_price_accept carries 979 markers but not its anchor - a later migration patched on top, restore it first';
+    END IF;
+    EXECUTE v_new;
+  END IF;
+END
+$rb979_bodies2$;
 
 DROP TABLE IF EXISTS public.platform_promotion_costs;
 ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_delivery_fee_waived_non_negative;
@@ -75,6 +137,18 @@ BEGIN
   END IF;
   IF to_regclass('public.platform_promotion_costs') IS NOT NULL THEN
     RAISE EXCEPTION '979 rollback: platform_promotion_costs still exists';
+  END IF;
+  IF position('979' in pg_get_functiondef('public._driver_withdrawable_balance(uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '979 rollback: a 979 marker survived in _driver_withdrawable_balance';
+  END IF;
+  IF position('979' in pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '979 rollback: a 979 marker survived in delivery_price_accept';
+  END IF;
+  v_n := (length(pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure))
+          - length(replace(pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure),
+                           E'         delivery_fee = v_fee;\n', ''))) / length(E'         delivery_fee = v_fee;\n');
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '979 rollback: delivery_price_accept does not carry the agreed-price UPDATE exactly once (% times)', v_n;
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema='public' AND table_name='orders' AND column_name='delivery_fee_waived') THEN

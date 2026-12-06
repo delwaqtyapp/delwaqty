@@ -71,7 +71,11 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', '', true);
   UPDATE public.platform_settings SET referral_free_delivery_enabled = true WHERE id = 'default';
   UPDATE public.referral_waiver_arm SET armed = true, armed_at = now() WHERE id = 1;
-  PERFORM set_config('role', 'authenticated', true);
+  -- Back to the fixture role: the referrals and orders inserts below run against
+  -- tables with RLS on and no INSERT policy, so as `authenticated` they would be
+  -- refused before the test reached a checkout. The role is switched to the caller
+  -- only around the create_order calls, which is where the caller identity matters.
+  PERFORM set_config('role', 'none', true);
 
   -- One referral whose invitee ordered inside their first month: the inviter is
   -- eligible for one free delivery this ISO week.
@@ -122,7 +126,11 @@ BEGIN
   ASSERT v_fee = 20 AND v_waived_amt = 0, '979: a plain order records no waiver';
 
   -- ── settle both, the same captain, the same fee ───────────────────────
-  UPDATE public.orders SET status = 'delivered', driver_id = v_driver
+  -- cash_collected_at is set, because 708 makes _record_order_settlement return
+  -- without writing anything for a cash order whose cash has not been collected.
+  -- Leaving it NULL here would make every assertion below pass against rows that
+  -- were never written.
+  UPDATE public.orders SET status = 'delivered', driver_id = v_driver, cash_collected_at = now()
    WHERE id IN (v_waived_oid, v_plain_oid);
   PERFORM public._record_order_settlement(v_waived_oid);
   PERFORM public._record_order_settlement(v_plain_oid);
@@ -130,11 +138,25 @@ BEGIN
   SELECT amount INTO v_earn_w FROM public.driver_earnings WHERE order_id = v_waived_oid;
   SELECT amount INTO v_earn_p FROM public.driver_earnings WHERE order_id = v_plain_oid;
   v_expected := 20 - public.calculate_commission(20, 6);
-  ASSERT v_earn_p = v_expected, '979 fixture: the plain earning must be 20 less 6%, got ' || v_earn_p;
-  ASSERT v_earn_w = v_earn_p,
-    '979: the captain must earn the same on a waived order, got ' || coalesce(v_earn_w::text, 'NULL')
-    || ' against ' || v_earn_p;
+  -- The two earnings rows are deliberately different in FORM and identical in
+  -- what the captain takes home. On a plain cash order the row is GROSS and the
+  -- commission is collected at the remittance scan; on a waived order there is no
+  -- cash to scan, so the commission is taken in the row and the row is NET. What
+  -- must match is the captain's net: earned minus commission charged.
+  ASSERT v_earn_p = 20, '979 fixture: a plain cash order records the gross fee, got ' || v_earn_p;
+  ASSERT v_earn_w = v_expected,
+    '979: the captain''s net on a waived order must be the fee less 6%, got ' || coalesce(v_earn_w::text, 'NULL')
+    || ' against ' || v_expected;
   ASSERT v_earn_w > 0, '979: the captain must not work a waived delivery for nothing';
+
+  -- And he must be able to reach it. _driver_withdrawable_balance excludes the
+  -- cash a captain is holding, and a waived order's row still says 'cash' even
+  -- though he collected nothing. Before 979 that exclusion swallowed the whole
+  -- earning: he was paid on paper and could not withdraw a pound. The plain
+  -- order contributes nothing here, because its fee really is in his hand.
+  ASSERT public._driver_withdrawable_balance(v_driver) = v_expected,
+    '979: the captain must be able to withdraw the waived earning, got '
+    || public._driver_withdrawable_balance(v_driver) || ' against ' || v_expected;
 
   SELECT commission_amount INTO v_comm_w FROM public.platform_commissions
    WHERE reference_type = 'order_driver' AND reference_id = v_waived_oid;

@@ -24,6 +24,24 @@
 -- the same commission, and moves the platform's revenue by exactly the fee. The
 -- test asserts that on two real checkouts of the same shop.
 --
+-- WHY FOUR PATCHES AND NOT TWO. The first two make the captain earn the fee. They
+-- are not enough on their own, and the review on this PR is where that surfaced:
+--
+--   * _driver_withdrawable_balance subtracts every trip earning on a cash order,
+--     on the assumption that the captain is holding that cash. On a waived order
+--     he is holding nothing, so without a third patch he earns and cannot
+--     withdraw a pound.
+--   * the settlement's gross branch defers the commission to the remittance scan
+--     for a cash order whose goods obligation is above zero. That scan computes
+--     its debit from delivery_fee, which is 0 here, so the commission would never
+--     be collected and the captain would earn 20 instead of the 18.80 the same
+--     order pays without a waiver. A waived delivery therefore takes the
+--     non-cash branch and the commission is taken in the earnings row.
+--   * delivery_price_accept rewrites delivery_fee to the agreed price and leaves
+--     the waiver standing, so a waived 20 plus an agreed 30 would settle 50 where
+--     an unwaived order pays 30. The fourth patch makes the agreed price replace
+--     the waived amount instead of joining it.
+--
 -- WHY A COLUMN AND NOT A DERIVED VALUE. Nothing else on the order remembers the
 -- original fee. order_delivery_quotes is per quote, and 706 can rewrite
 -- orders.delivery_fee when a captain's quote is accepted, so a later read cannot
@@ -53,6 +71,11 @@ DECLARE
   v_usage text := E'      insert into public.referral_free_deliveries (inviter_id, order_id, week_start)\n      values (v_uid, v_order_id, date_trunc(''week'', now())::date);\n';
   v_gross text := E'  v_gross := COALESCE(o.delivery_fee, 0);\n';
   v_comm  text := E'  INSERT INTO public.platform_commissions\n    (member_id, reference_type, reference_id, gross_amount, commission_rate,\n     commission_amount, net_amount, currency, status)\n  VALUES (v_driver_uid, ''order_driver'', p_order_id, v_gross, v_rate, v_commission,\n          v_gross - v_commission, v_currency, ''computed'')\n  ON CONFLICT (reference_type, reference_id) DO NOTHING;\n';
+  v_wd_def text := pg_get_functiondef('public._driver_withdrawable_balance(uuid)'::regprocedure);
+  v_ap_def text := pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure);
+  v_cashbr text := E'  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN\n';
+  v_wd    text := E'                           THEN de.amount ELSE 0 END), 0)\n';
+  v_ap    text := E'         delivery_fee = v_fee,\n         total_amount = v_total,\n';
   v_n int;
   v_a record;
 BEGIN
@@ -67,7 +90,10 @@ BEGIN
       ('create_order waiver',     v_co_def, v_waive),
       ('create_order usage',      v_co_def, v_usage),
       ('settlement gross',        v_st_def, v_gross),
-      ('settlement commission',   v_st_def, v_comm)
+      ('settlement commission',   v_st_def, v_comm),
+      ('settlement cash branch',  v_st_def, v_cashbr),
+      ('withdrawable exclusion',  v_wd_def, v_wd),
+      ('accept price',            v_ap_def, v_ap)
     ) AS t(label, def, anchor)
   LOOP
     v_n := (length(v_a.def) - length(replace(v_a.def, v_a.anchor, ''))) / length(v_a.anchor);
@@ -98,8 +124,22 @@ ALTER TABLE public.orders
 DO $constraint979$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'orders_delivery_fee_waived_non_negative') THEN
+    -- NOT VALID first: adding a CHECK without it takes ACCESS EXCLUSIVE and
+    -- scans every order row, which blocks checkout reads and writes for the
+    -- length of the scan. NOT VALID takes the lock, enforces the constraint on
+    -- every new and updated row, and skips the scan. VALIDATE below does the
+    -- scan under SHARE UPDATE EXCLUSIVE, which does not block writes.
     ALTER TABLE public.orders
-      ADD CONSTRAINT orders_delivery_fee_waived_non_negative CHECK (delivery_fee_waived >= 0);
+      ADD CONSTRAINT orders_delivery_fee_waived_non_negative CHECK (delivery_fee_waived >= 0) NOT VALID;
+  END IF;
+END
+$constraint979$;
+
+DO $validate979$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint
+              WHERE conname = 'orders_delivery_fee_waived_non_negative' AND NOT convalidated) THEN
+    ALTER TABLE public.orders VALIDATE CONSTRAINT orders_delivery_fee_waived_non_negative;
   END IF;
 END
 $constraint979$;
@@ -167,6 +207,7 @@ DECLARE
   v_gross_new text := E'  -- 979: a waived delivery is settled as if the fee had been collected, so the\n  -- captain''s earning and the commission on it match a normal order of the same fee.\n  v_gross := COALESCE(o.delivery_fee, 0) + COALESCE(o.delivery_fee_waived, 0);\n';
   v_comm text := E'  INSERT INTO public.platform_commissions\n    (member_id, reference_type, reference_id, gross_amount, commission_rate,\n     commission_amount, net_amount, currency, status)\n  VALUES (v_driver_uid, ''order_driver'', p_order_id, v_gross, v_rate, v_commission,\n          v_gross - v_commission, v_currency, ''computed'')\n  ON CONFLICT (reference_type, reference_id) DO NOTHING;\n';
   v_comm_new text := E'  INSERT INTO public.platform_commissions\n    (member_id, reference_type, reference_id, gross_amount, commission_rate,\n     commission_amount, net_amount, currency, status)\n  VALUES (v_driver_uid, ''order_driver'', p_order_id, v_gross, v_rate, v_commission,\n          v_gross - v_commission, v_currency, ''computed'')\n  ON CONFLICT (reference_type, reference_id) DO NOTHING;\n\n  -- 979: the platform''s cost of the promotion, in one line that can be summed. The\n  -- captain was paid as if the fee had been collected; nobody collected it, so the\n  -- whole fee is the platform''s cost and it is not revenue.\n  IF COALESCE(o.delivery_fee_waived, 0) > 0 THEN\n    INSERT INTO public.platform_promotion_costs (order_id, kind, amount, currency)\n    VALUES (p_order_id, ''referral_free_delivery'', o.delivery_fee_waived, v_currency)\n    ON CONFLICT (order_id, kind) DO NOTHING;\n  END IF;\n';
+  v_cashbr_new text := E'  -- 979: a waived delivery is not a collected-cash delivery. The captain took no\n  -- fee from the customer, so the commission cannot be deferred to a remittance\n  -- scan whose debit is computed from delivery_fee, which is 0 on this order. It\n  -- is taken in the earnings row instead, exactly as the non-cash branch does,\n  -- and the captain''s net is identical to a normal order of the same fee.\n  IF v_is_cash AND COALESCE(o.delivery_fee_waived, 0) = 0\n     AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN\n';
   v_new text;
 BEGIN
   IF position('979' in v_def) > 0 THEN
@@ -175,6 +216,7 @@ BEGIN
   END IF;
   v_new := replace(v_def, v_gross, v_gross_new);
   v_new := replace(v_new, v_comm, v_comm_new);
+  v_new := replace(v_new, v_cashbr, v_cashbr_new);
   IF v_new = v_def THEN
     RAISE EXCEPTION '979: _record_order_settlement patch changed nothing';
   END IF;
@@ -185,6 +227,67 @@ BEGIN
   END IF;
 END
 $patch979_st$;
+
+-- ─── 4b. only the cash the captain is holding leaves the withdrawable balance ─
+-- _driver_withdrawable_balance subtracts every trip earning on a cash order,
+-- because on a normal cash order that fee is already in the captain's hand. On a
+-- referral-waived order the row still says payment_method = 'cash' but the fee
+-- was 0 and he collected nothing, so the subtraction would take the whole earning
+-- and leave him paid on paper with nothing to withdraw. The exclusion becomes the
+-- cash he actually collected - the order's delivery_fee, capped at the earning -
+-- which on a normal cash order is the whole earning, so nothing changes there. A
+-- ride has no waiver and keeps the old behaviour.
+DO $patch979_wd$
+DECLARE
+  v_oid oid := 'public._driver_withdrawable_balance(uuid)'::regprocedure;
+  v_def text := pg_get_functiondef(v_oid);
+  v_a text := E'                           THEN de.amount ELSE 0 END), 0)\n';
+  v_r text := E'                           -- 979: the exclusion is the cash the captain is holding, not the\n                           -- payment method. A referral-waived delivery is a cash order whose\n                           -- fee was 0, so he collected nothing and the earning stays\n                           -- withdrawable.\n                           THEN CASE WHEN de.order_id IS NOT NULL\n                                     THEN LEAST(de.amount, COALESCE(o.delivery_fee, 0))\n                                     ELSE de.amount END\n                                ELSE 0 END), 0)\n';
+  v_new text;
+BEGIN
+  IF position('979' in v_def) > 0 THEN
+    RAISE NOTICE '979: withdrawable balance already patched';
+    RETURN;
+  END IF;
+  v_new := replace(v_def, v_a, v_r);
+  IF v_new = v_def THEN
+    RAISE EXCEPTION '979: withdrawable balance patch changed nothing';
+  END IF;
+  EXECUTE v_new;
+  IF has_function_privilege('authenticated', v_oid, 'EXECUTE') THEN
+    RAISE EXCEPTION '979: _driver_withdrawable_balance became client-callable';
+  END IF;
+END
+$patch979_wd$;
+
+-- ─── 4c. an agreed price replaces the waived amount, it does not join it ──
+-- delivery_price_accept rewrites orders.delivery_fee to the agreed price. On a
+-- waived order that put the fee back on a bill the customer was promised was
+-- free, and left delivery_fee_waived standing, so settlement would have added
+-- both: a waived 20 plus an agreed 30 would pay the captain 50 where the same
+-- order without the waiver pays 30, and the platform would book 20 of promotion
+-- cost it never owed. Here the agreed price replaces the waived amount, the
+-- customer still pays no delivery, the captain earns the agreed price, and the
+-- promotion-cost row follows it because it is written from delivery_fee_waived.
+DO $patch979_ap$
+DECLARE
+  v_oid oid := 'public.delivery_price_accept(uuid)'::regprocedure;
+  v_def text := pg_get_functiondef(v_oid);
+  v_a text := E'         delivery_fee = v_fee,\n         total_amount = v_total,\n';
+  v_r text := E'         -- 979: on a referral-waived delivery the customer was promised no\n         -- delivery charge, so the agreed price does not go back onto the bill.\n         -- It replaces the waived amount instead, and the total is recomputed\n         -- without it.\n         delivery_fee = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0 THEN 0 ELSE v_fee END,\n         delivery_fee_waived = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                                    THEN v_fee ELSE COALESCE(o.delivery_fee_waived, 0) END,\n         total_amount = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                             THEN round(o.subtotal - COALESCE(o.discount, 0), 2)\n                             ELSE v_total END,\n';
+  v_new text;
+BEGIN
+  IF position('979' in v_def) > 0 THEN
+    RAISE NOTICE '979: delivery_price_accept already patched';
+    RETURN;
+  END IF;
+  v_new := replace(v_def, v_a, v_r);
+  IF v_new = v_def THEN
+    RAISE EXCEPTION '979: delivery_price_accept patch changed nothing';
+  END IF;
+  EXECUTE v_new;
+END
+$patch979_ap$;
 
 -- ─── 5. verify ────────────────────────────────────────────────────────────
 DO $verify979$
@@ -199,6 +302,17 @@ BEGIN
   IF position('COALESCE(o.delivery_fee_waived, 0)' in v_st) = 0
      OR position('platform_promotion_costs' in v_st) = 0 THEN
     RAISE EXCEPTION '979 verify: settlement does not pay from the waived fee';
+  END IF;
+  IF position('COALESCE(o.delivery_fee_waived, 0) = 0' in v_st) = 0 THEN
+    RAISE EXCEPTION '979 verify: settlement still treats a waived delivery as a collected-cash delivery, so the commission would be deferred to a scan that cannot collect it';
+  END IF;
+  IF position('LEAST(de.amount, COALESCE(o.delivery_fee, 0))' in
+              pg_get_functiondef('public._driver_withdrawable_balance(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '979 verify: the withdrawable balance still excludes the whole cash trip earning, so a waived delivery is paid on paper and cannot be withdrawn';
+  END IF;
+  IF position('delivery_fee_waived = CASE WHEN' in
+              pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '979 verify: an agreed price does not replace the waived amount, so settlement would add both';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema='public' AND table_name='orders'

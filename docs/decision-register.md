@@ -13,10 +13,12 @@ Times are Cairo time (EET), 2026.
 
 ---
 
-## 6 Dec 16:33. Wallet balances at cutover: NOT SETTLED until one count is confirmed
+## 6 Dec 16:33. Wallet balances at cutover: SETTLED, count recorded at 16:38
 - **Decision:** the customer wallet is retired before launch and accepts no new customer credits after the flag ships. No wallet table changes until this entry is settled. The treatment is: no customer holds money in the retired wallet at cutover, and any balance that exists is test data.
 - **Decided by:** Main, from facts already known. Recorded by the decision team. The owner was not asked.
-- **What this rests on: the count.** The count of nonzero customer wallet balances on production must be zero. That number is the reason, and nothing else is. Even a trial can hold a balance, so a closed trial does not settle it. It is context only: Main states that the platform has only run a closed family trial, and that was not verified. The count has not been recorded yet. Record it here as its own line with the date it was taken, and re-run it at cutover. Until then this decision is provisional.
+- **What this rests on: the count.** The count of nonzero customer wallet balances on production must be zero, and it is the reason for this decision. A closed trial does not settle it, because even a trial can hold a balance. The trial is context only: Main states the platform has only run a closed family trial, and that was not verified.
+- **Count, read live from production on 6 Dec at 16:38 EET:** the wallets table holds 10 rows, every balance exactly zero. The number of nonzero balances is 0 and the sum of balances is 0.00, so the customer-only figure is zero whatever the role split. Read by the lane that can read production, reported by Main. The condition is met, so the decision stands as written.
+- **Re-run at cutover.** The number is true as of 16:38 on 6 Dec. A wallet can receive money between now and cutover, so the condition is met, not abolished. Record the cutover count as a new entry that cites this one.
 - **If the count is not zero:** this is no wording problem. It means real people are owed real money by a wallet that is about to stop accepting credits. It goes to Main at once, and nothing about the wallet tables changes until those people are dealt with.
 - **Cost if wrong:** owed money that nobody notices. That is why the count is the gate.
 

@@ -4,10 +4,12 @@
 # actually holds. The pgTAP release test cannot do this: it proves release
 # still releases, and an ordering is the whole claim.
 #
-# It does not re-type the function. It extracts the body exactly as each
-# migration ships it — 749_settlement_fix.sql (reservation, then account) and
-# 877_insurance_release_lock_order.sql (account, then reservation) — applies it
-# to a throwaway database with stub driver_insurance_* tables, and runs:
+# It does not re-type the function. It extracts the body exactly as the tree
+# ships it - 749_settlement_fix.sql (reservation, then account) as the negative
+# control, and the newest migration that defines the function as the live body
+# (877_insurance_release_lock_order.sql today: account, then reservation) -
+# applies each to a throwaway database with stub driver_insurance_* tables, and
+# runs:
 #
 #   case1  749 body: the deadlock. Session A takes the account and stops at a
 #          gate. Session B calls the release: it takes the reservation first,
@@ -48,8 +50,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-MIG_OLD="$HERE/../migrations/749_settlement_fix.sql"
-MIG_NEW="$HERE/../migrations/877_insurance_release_lock_order.sql"
+MIG_DIR="$HERE/../migrations"
+MIG_OLD="$MIG_DIR/749_settlement_fix.sql"
 GATE_POLL_TENTHS=600   # how long to wait for an observed lock state: 60s
 
 DRV='11111111-1111-1111-1111-111111111111'
@@ -81,9 +83,44 @@ case "$HOST" in
   *) fail_safety "host must be exactly localhost, 127.0.0.1 or [::1], got: $HOST";;
 esac
 
-for f in "$MIG_OLD" "$MIG_NEW"; do
+for f in "$MIG_OLD"; do
   [ -r "$f" ] || fail_safety "migration not readable: $f"
 done
+
+# Which body is live? The highest-numbered migration that defines the function.
+# Pinning 877's file would keep passing after a later migration re-emits the
+# release, and a test that keeps passing against a superseded body is the
+# failure mode this harness exists to catch. Migrations apply in number order,
+# so the newest number that defines the function is the body that runs.
+newest_release_migration() {
+  local f base num best="" bestn=-1
+  for f in "$MIG_DIR"/*.sql; do
+    base="$(basename "$f")"
+    num="${base%%_*}"
+    case "$num" in ''|*[!0-9]*) continue;; esac
+    grep -q '^CREATE OR REPLACE FUNCTION public\._driver_insurance_release' "$f" || continue
+    if [ "$num" -gt "$bestn" ]; then bestn="$num"; best="$f"; fi
+  done
+  [ -n "$best" ] || return 1
+  printf '%s\n' "$best"
+}
+
+# A migration can also replace a body through pg_get_functiondef + replace +
+# EXECUTE (an anchor patch). This harness reads a CREATE body and cannot see a
+# body written that way, so it refuses instead of testing one that is no longer
+# the deployed one. Only a patch of THIS function counts: other migrations read
+# their own bodies that way and merely call the release.
+anchor_patch_after() { # migration number
+  local f base num
+  for f in "$MIG_DIR"/*.sql; do
+    base="$(basename "$f")"; num="${base%%_*}"
+    case "$num" in ''|*[!0-9]*) continue;; esac
+    [ "$num" -gt "$1" ] || continue
+    grep -q "pg_get_functiondef('public\._driver_insurance_release" "$f" || continue
+    printf '%s\n' "$f"; return 0
+  done
+  return 1
+}
 
 TMP="$(mktemp -d)"
 CREATED=()
@@ -260,6 +297,14 @@ run_case() { # label body_file adv_key
 
 make_stubs
 
+MIG_NEW="$(newest_release_migration)" \
+  || fail_case "no migration defines public._driver_insurance_release"
+NEW_NUM="$(basename "$MIG_NEW")"; NEW_NUM="${NEW_NUM%%_*}"
+if patched="$(anchor_patch_after "$NEW_NUM")"; then
+  fail_case "an anchor patch after migration $NEW_NUM touches _driver_insurance_release ($patched); this harness reads a CREATE body and would test a stale one"
+fi
+echo "release body under test: ${MIG_NEW#"$HERE/../"}"
+
 echo "== case1 (749 body: reservation then account)"
 extract_body "$MIG_OLD" "$TMP/body_749.sql"
 run_case case1 "$TMP/body_749.sql" 4242
@@ -284,7 +329,7 @@ case "$STATE" in
 esac
 echo "case1-deadlock: OK (release held the reservation, A closed the cycle, 40P01 on exactly one session, state consistent)"
 
-echo "== case2 (877 body: account then reservation)"
+echo "== case2 ($NEW_NUM body: account then reservation)"
 extract_body "$MIG_NEW" "$TMP/body_877.sql"
 run_case case2 "$TMP/body_877.sql" 4243
 echo "case2-session-a: exit $A_RC $(printf '%s' "$A_OUT" | tr '\n' ' ' | cut -c1-160)"
@@ -293,7 +338,7 @@ echo "case2-wait: release blocked without touching the reservation (probe $PROBE
 echo "case2-state: $STATE"
 
 [ "$PROBE" = "free" ] \
-  || fail_case "case2: the blocked release already held the reservation (probe $PROBE), so the 877 body is not account-first"
+  || fail_case "case2: the blocked release already held the reservation (probe $PROBE), so the live body is not account-first"
 if printf '%s%s' "$A_OUT" "$B_OUT" | grep -q '40P01'; then
   fail_case "case2: the 877 body still deadlocks"
 fi

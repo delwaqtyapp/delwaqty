@@ -16,7 +16,7 @@
 -- its first real run. If it fails, look at the fixture first.
 
 BEGIN;
-SELECT plan(14);
+SELECT plan(15);
 
 CREATE TEMP TABLE _t1003 (ow uuid, cu uuid, mu uuid, m1 uuid, o1 uuid, o2 uuid, r1 uuid, r2 uuid, t1 uuid);
 GRANT SELECT ON _t1003 TO anon, authenticated;
@@ -140,6 +140,9 @@ SELECT is((SELECT (r.settled_in_cash_at IS NOT NULL)::text || '/' || (r.settled_
 SELECT is((SELECT count(*)::int FROM public.activity_logs a, _t1003 t
             WHERE a.action = 'REFUND_SETTLED_IN_CASH' AND a.resource_id = t.r1::text),
   1, 'the settle writes its audit row');
+
+SELECT is((SELECT o.payment_status FROM public.orders o, _t1003 t WHERE o.id = t.o1),
+  'refunded', 'and the order finally says refunded, because the money went back');
 
 -- ── the status, not the amount, stops a second payment ─────────────────────
 INSERT INTO _t1003_out SELECT 'again', pg_temp.t1003_refund(

@@ -16,6 +16,11 @@
 -- it a record, and one admin RPC per table that performs the transition and writes
 -- an audit row.
 --
+-- IT IS ALSO WHERE THE ORDER FINALLY SAYS 'refunded'. A cancelled paid order keeps
+-- payment_status 'paid' while the money is only owed (978) or has left the
+-- merchant's insurance balance (977). The cash handover is the moment it went back
+-- to the customer, so this RPC flips the order then.
+--
 -- THE LIVE-PER-ORDER INDEX STAYS CORRECT. refund_requests_one_live_per_order is
 -- partial on status IN ('pending','approved'). A settled row leaves that set, so
 -- the order is free for a new obligation and no two live rows can exist. Do not
@@ -146,6 +151,13 @@ BEGIN
          reviewed_by = COALESCE(reviewed_by, v_uid),
          reviewed_at = COALESCE(reviewed_at, now())
    WHERE id = p_request_id;
+  -- 1003: the handover is the moment the customer's money went back, so the order
+  -- says 'refunded' now - not when the obligation was filed, and not when the
+  -- payout left the merchant's insurance balance.
+  UPDATE public.orders
+     SET payment_status = 'refunded', updated_at = now()
+   WHERE id = v_req.order_id AND payment_status = 'paid';
+
   INSERT INTO public.activity_logs (user_id, action, resource, resource_id, details)
   VALUES (v_uid::text, 'REFUND_SETTLED_IN_CASH', 'refund_requests', p_request_id::text,
           jsonb_build_object('order_id', v_req.order_id, 'user_id', v_req.user_id,

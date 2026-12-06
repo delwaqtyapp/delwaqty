@@ -587,21 +587,29 @@ jobs:
           detailed=0
           DETAIL_BUDGET=3
           # A file that exits 0 having asserted nothing reads exactly like a file
-          # that asserted everything and passed. A non-TAP file proves it ran by
-          # printing a terminal marker built from its own number:
+          # that asserted everything and passed. A non-TAP file can print a
+          # terminal marker built from its own number:
           #   RAISE NOTICE '968: all assertions passed';
-          # The number is taken from the file's own name, so the marker proves the
-          # file ran its assertions and not that someone copied a string. The
-          # marker is only ever consulted for a file that printed no failing line:
-          # a marker printed next to a "not ok" would be a marker that lies in the
-          # one case where the log is being read. A file that wants a marker that
-          # cannot outrun its own assertions should count them and gate the notice
-          # on the count - print "only N of M assertions ran - the marker would be
-          # a lie" and raise instead. This run
-          # reports the count; it does not fail on it yet, because roughly 200
-          # files predate the rule and turning it into a red build today would
-          # block every merge for a defect nobody can fix in one pass. The flip is
-          # one line: move no_evidence into the failing set once the count is zero.
+          # What that marker establishes is that a line matching the shape appeared
+          # in this file's log with this file's number in it. It is reported as
+          # "marker observed" for that reason, and it is never reported as proof
+          # that the assertions ran: the shape can be satisfied by any line
+          # anywhere in the combined psql output - a result row, a setup script, a
+          # notice copied from another file - and the checker validates the number,
+          # not the assertion path or its order. A file whose marker is meant to
+          # stand for its assertions has to make that true itself: count the
+          # assertions and gate the notice on the count, printing "only N of M
+          # assertions ran - the marker would be a lie" and raising otherwise.
+          # Only then does the marker mean the assertions ran, and only then may a
+          # reader treat it that way.
+          #
+          # The marker is consulted only for a file that printed no failing line: a
+          # marker printed next to a "not ok" would be a marker that lies in the one
+          # case where the log is being read. This run reports the count of markers
+          # observed; it does not fail on it yet, because roughly 200 files predate
+          # the rule and turning it into a red build today would block every merge
+          # for a defect nobody can fix in one pass. The flip is one line: move
+          # no_evidence into the failing set once the count is zero.
           no_evidence=()
           tapped=0
           marked=0
@@ -623,11 +631,18 @@ jobs:
           now_passing=()
           passed=0
           handed=0
-          # The marker table proves itself before it decides anything. A shape it
-          # no longer accepts reads as "no evidence" for every file that prints
-          # it, and a shape it accepts wrongly reads as evidence for a file that
-          # printed nothing; both are silent without this line.
-          python3 tool/check_pgtap_marker.py --self-test
+          # The marker table proves itself before it decides anything, and a
+          # self-test that fails stops the step. It used to run bare under the
+          # step's `set +e`, so a broken table downgraded every file that prints a
+          # marker to "no evidence" - or worse, accepted a shape it should refuse -
+          # and the run carried on with a parser nobody could trust. A parser
+          # failure is not a warning about the tree; it is this check being unable
+          # to decide anything, which is the one condition under which its
+          # verdicts must not be produced at all.
+          if ! python3 tool/check_pgtap_marker.py --self-test; then
+            echo "::error::the marker table failed its own self-test, so no marker decision in this run can be trusted: a shape it no longer accepts reads as 'no evidence' for every file that prints it, and a shape it accepts wrongly reads as evidence for a file that printed nothing."
+            exit 1
+          fi
           for f in "${run[@]}"; do
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
@@ -752,7 +767,7 @@ jobs:
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
-            echo "- passed: $passed (with a TAP result: $tapped, with a terminal marker: $marked, without evidence: ${#no_evidence[@]}), files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
+            echo "- passed: $passed (with a TAP result: $tapped, with a marker observed: $marked, without evidence: ${#no_evidence[@]}), files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then
               echo ""
@@ -761,7 +776,7 @@ jobs:
             fi
             if [ "${#no_evidence[@]}" -gt 0 ]; then
               echo ""
-              echo "**Passed without evidence** - exits 0, no TAP result, no terminal marker, so nothing here says the assertions ran"
+              echo "**Passed without evidence** - exits 0, no TAP result and no terminal marker observed, so nothing here says the assertions ran"
               printf -- '- %s\n' "${no_evidence[@]}"
             fi
             if [ "${#errored[@]}" -gt 0 ]; then
@@ -771,7 +786,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "${#no_evidence[@]}" -gt 0 ]; then
-            echo "::warning::${#no_evidence[@]} file(s) passed without evidence: they exit 0 and print neither a TAP result nor a terminal '<number>: all assertions passed' marker, so nothing in this log says their assertions ran"
+            echo "::warning::${#no_evidence[@]} file(s) passed without evidence: they exit 0 and print neither a TAP result nor a terminal '<number>: all assertions passed' marker observed in their own log, so nothing in this log says their assertions ran"
             printf 'NO-EVIDENCE %s\n' "${no_evidence[@]}" | head -20
           fi
           if [ "${#now_passing[@]}" -gt 0 ]; then

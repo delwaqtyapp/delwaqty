@@ -13,7 +13,7 @@ GRANT SELECT ON _t912r TO anon, authenticated;
 CREATE TEMP TABLE _t912r_err (step text, msg text);
 
 DO $fx$
-DECLARE v_step text := 'declare';
+DECLARE v_step text := 'declare'; v_reg uuid := gen_random_uuid();
   cap uuid := gen_random_uuid(); cu uuid := gen_random_uuid(); cu2 uuid := gen_random_uuid();
   fin uuid := gen_random_uuid(); own uuid := gen_random_uuid(); mow uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); d1 uuid := gen_random_uuid();
@@ -38,6 +38,17 @@ BEGIN
   v_step := 'financial_permissions';
   INSERT INTO public.financial_permissions (user_id, permission, granted_by) VALUES
     (fin, 'settle_customer_debt', own);
+
+  -- 361's _admin_scope_allows: is_admin() (675: admin_management row), then an assignment that
+  -- covers the customer's region (scope set explicitly: 860 made the default 'self'), and the
+  -- region on users AND on user_region_preferences. Without these fin gets a denial that looks like a bug.
+  v_step := 'finance admin scope';
+  INSERT INTO public.regions(id, code, name_ar, type) VALUES (v_reg, 'fx912-' || v_reg::text, 'منطقة اختبار', 'city');
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (fin, own, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by) VALUES (fin, v_reg, 'descendants', own);
+  UPDATE public.users SET region_id = v_reg WHERE id IN (cu, cu2);
+  INSERT INTO public.user_region_preferences(user_id, region_id, source)
+    SELECT g, v_reg, 'verified' FROM unnest(ARRAY[cu, cu2]) g;
   v_step := 'merchants';
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
     VALUES (m1, mow, 'Review Shop', 15, 20, 'active', true);

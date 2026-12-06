@@ -2,7 +2,7 @@
 -- Run after migrations 912 and 970. Everything rolls back. If the fixture dies, its title names the step.
 -- Not covered here: the rollback file (a test file cannot run it); the cycle-test stage runs it.
 BEGIN;
-SELECT plan(13);
+SELECT plan(14);
 
 CREATE TEMP TABLE _t970 (cu uuid, cu2 uuid, mow uuid, m1 uuid, o1 uuid, o2 uuid, d1 uuid, d2 uuid);
 GRANT SELECT ON _t970 TO anon, authenticated;
@@ -33,10 +33,16 @@ BEGIN
   v_step := 'debts';
   INSERT INTO public.customer_delivery_debts(id, user_id, order_id, amount) VALUES (d1, cu, o1, 15), (d2, cu, o2, 15);
   v_step := 'wallets';
+  -- 601 H4: _wallet_credit refuses unless the trusted-caller flag is on for the transaction.
+  PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
   PERFORM public._ensure_wallet(cu);
   PERFORM public._ensure_wallet(cu2);
   PERFORM public._wallet_credit(cu2, 100, 'fixture credit', 'credit', gen_random_uuid());
   PERFORM public._wallet_credit(cu, 10, 'fixture credit', 'credit', gen_random_uuid());
+  v_step := 'credits landed';
+  IF (SELECT balance FROM public.wallets WHERE user_id = cu) <> 10 OR (SELECT balance FROM public.wallets WHERE user_id = cu2) <> 100 THEN
+    RAISE EXCEPTION 'credits did not land';
+  END IF;
   v_step := 'fixture table';
   INSERT INTO _t970 VALUES (cu, cu2, mow, m1, o1, o2, d1, d2);
 EXCEPTION WHEN OTHERS THEN
@@ -76,7 +82,9 @@ SELECT ok(pg_temp.bal((SELECT cu FROM _t970)) = 10
   'a short balance changed nothing and the debt stays open');
 
 -- a covering balance does not clear it by itself
-SELECT public._wallet_credit((SELECT cu FROM _t970), 30, 'fixture credit', 'credit', gen_random_uuid());
+SELECT set_config('delwaqty.wallet_credit_internal', 'on', true);
+SELECT ok((public._wallet_credit((SELECT cu FROM _t970), 30, 'fixture credit', 'credit', gen_random_uuid()) ->> 'ok') = 'true' AND pg_temp.bal((SELECT cu FROM _t970)) = 40,
+  'fixture: the second credit landed (balance 40)');
 SELECT ok((SELECT status FROM public.customer_delivery_debts WHERE id = (SELECT d1 FROM _t970)) = 'open',
   'a balance that covers the debt does not clear it on its own');
 

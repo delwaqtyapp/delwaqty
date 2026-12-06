@@ -386,6 +386,12 @@ abstract class AppLocalizations {
   /// **'Delivery terms updated'**
   String get merchantDeliveryPolicySaved;
 
+  /// No description provided for @merchantDeliveryPolicyNoChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'No changes'**
+  String get merchantDeliveryPolicyNoChanges;
+
   /// No description provided for @merchantDeliveryPolicyFailed.
   ///
   /// In en, this message translates to:

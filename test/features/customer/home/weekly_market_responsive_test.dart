@@ -1,4 +1,4 @@
-// Responsive test for the weekly-market page + home section (migration 754).
+// Responsive test for the weekly-market page + home section (migration 756).
 // Mirrors home_page_responsive_test.dart: ProviderScope overrides, a
 // MaterialApp with the real localizations, a size loop, and FlutterError
 // trapping. The weeklyMarketOffersProvider is overridden with fixture data

@@ -26,23 +26,31 @@ name: Nightly prod dump (encrypted)
 #
 # Setup, in the repo Environment "backup" with deployment branches limited to
 # master:
-#   1. Create the read-only role:
+#   1. Create the read-only role, and let it read past row level security:
 #        CREATE ROLE backup LOGIN PASSWORD '<generated>';
 #        GRANT pg_read_all_data TO backup;
+#        ALTER ROLE backup BYPASSRLS;
+#      BYPASSRLS is not optional. public has 120 RLS-protected tables and the
+#      backup role owns none of them, so without it the role sees only the rows
+#      its policies allow - for a table with no policy, none at all. pg_dump
+#      runs with row_security off and aborts on the first such table, and on a
+#      server configured to let it through the archive is simply short of rows.
+#      The verification step below fails the job in either case.
 #   2. Put PGPASSWORD and BACKUP_PASSPHRASE in that environment as secrets.
 #   3. Put PGHOST, PGPORT, PGUSER, PGDATABASE in it as variables.
 #   4. Set repo variable BACKUP_ENABLED = true.
 #
 # Restore: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in prod_X.dump.enc
-# -out prod.dump, then pg_restore into a scratch database. The job decrypts its
+# -out prod.dump, then pg_restore --no-owner into a scratch database. The job decrypts its
 # own ciphertext once and compares the sha256 to the plaintext before it uploads,
 # so a passphrase that cannot decrypt is caught the same night, not at restore
 # time. Do one real test restore after the first run, before trusting the backup.
 #
 # NOT covered by this dump: Storage files (buckets), cron jobs, realtime
 # publications and extensions; those are re-created from the migrations or
-# re-uploaded. Ownership is dropped (--no-owner) but privileges are kept (no
-# --no-privileges), so a restore keeps the ACL hardening.
+# re-uploaded. The archive carries the production owners; pass --no-owner to
+# pg_restore so a scratch database without those roles still restores.
+# Privileges are kept (no --no-privileges), so a restore keeps the ACL hardening.
 on:
   schedule:
     - cron: '17 1 * * *'
@@ -92,7 +100,8 @@ jobs:
           sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
           wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-17
+          # The client for the dump, the server for the scratch restore that proves it.
+          sudo apt-get install -y -qq postgresql-client-17 postgresql-17
       - name: Dump and encrypt
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -112,7 +121,10 @@ jobs:
           # libpq reads PGHOST/PGPORT/PGUSER/PGDATABASE/PGPASSWORD/PGSSLMODE from
           # the environment; the URL, when set, overrides all of them.
           if [ -n "${DB_URL}" ]; then
+            # The URL alone selects the connection: a discrete PGPORT or PGHOST
+            # left in the environment would fill in any field the URL omits.
             set -- "$DB_URL"
+            unset PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD
           else
             set --
           fi
@@ -135,6 +147,68 @@ jobs:
           test ! -e "$PLAIN"
           test "$(ls prod_*.dump 2>/dev/null | wc -l)" = 0
           head -c 8 "$ENC" | od -An -tx1 | grep -q '53 61 6c 74 65 64 5f 5f'
+      - name: Prove the role reads every row, and the dump restores them
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          PGHOST: ${{ vars.PGHOST }}
+          PGPORT: ${{ vars.PGPORT }}
+          PGUSER: ${{ vars.PGUSER }}
+          PGDATABASE: ${{ vars.PGDATABASE }}
+          PGSSLMODE: require
+        run: |
+          set -euo pipefail
+          PGBIN=/usr/lib/postgresql/17/bin
+          # An RLS-protected table with no policy: the role either reads past row
+          # level security or reads nothing, so its row count is the whole test.
+          TABLE=public.admin_roles
+          if [ -n "${DB_URL}" ]; then
+            set -- "$DB_URL"
+            unset PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD PGSSLMODE
+          else
+            set --
+          fi
+          BYPASS=$("$PGBIN/psql" "$@" -Atc "select rolbypassrls from pg_roles where rolname = current_user")
+          if [ "$BYPASS" != "t" ]; then
+            echo "the backup role cannot read past row level security (rolbypassrls=${BYPASS:-unknown})" >&2
+            echo "fix: ALTER ROLE <backup role> BYPASSRLS;" >&2
+            exit 1
+          fi
+          LIVE=$("$PGBIN/psql" "$@" -Atc "select count(*) from ${TABLE}")
+          ENC=$(ls -1 prod_*.dump.enc | head -1)
+          PLAIN="${RUNNER_TEMP}/verify.dump"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+            -pass env:BACKUP_PASSPHRASE -in "$ENC" -out "$PLAIN"
+          "$PGBIN/initdb" -D "${RUNNER_TEMP}/pgdata" -A trust -U postgres >/dev/null
+          "$PGBIN/pg_ctl" -D "${RUNNER_TEMP}/pgdata" -w \
+            -o "-p 55432 -k ${RUNNER_TEMP}" -l "${RUNNER_TEMP}/pg.log" start
+          "$PGBIN/createdb" -h "${RUNNER_TEMP}" -p 55432 -U postgres scratch
+          # The table definition and then its rows. Post-data (indexes, foreign
+          # keys) is skipped: none of it is needed to count rows, and leaving it
+          # out keeps the restore free of objects this scratch cluster lacks.
+          "$PGBIN/pg_restore" -h "${RUNNER_TEMP}" -p 55432 -U postgres -d scratch \
+            --section=pre-data --table="$TABLE" "$PLAIN" >/dev/null 2>&1 || true
+          EXISTS=$("$PGBIN/psql" -h "${RUNNER_TEMP}" -p 55432 -U postgres -d scratch \
+            -Atc "select to_regclass('${TABLE}') is not null")
+          if [ "$EXISTS" != "t" ]; then
+            echo "the archive does not carry a definition for ${TABLE}; nothing to compare" >&2
+            exit 1
+          fi
+          "$PGBIN/pg_restore" -h "${RUNNER_TEMP}" -p 55432 -U postgres -d scratch \
+            --section=data --table="$TABLE" --exit-on-error "$PLAIN"
+          RESTORED=$("$PGBIN/psql" -h "${RUNNER_TEMP}" -p 55432 -U postgres -d scratch \
+            -Atc "select count(*) from ${TABLE}")
+          shred -u "$PLAIN" || rm -f "$PLAIN"
+          echo "${TABLE}: ${LIVE} row(s) live, ${RESTORED} row(s) in the restored dump"
+          if [ "$RESTORED" -eq 0 ]; then
+            echo "${TABLE} is empty in the restored dump, so the comparison proves nothing" >&2
+            exit 1
+          fi
+          if [ "$LIVE" != "$RESTORED" ]; then
+            echo "the restored dump does not hold every row: live=${LIVE} restored=${RESTORED}" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prod-dump-encrypted

@@ -45,7 +45,7 @@ namespace Delwaqty.Pos.Core.Tests
                     var open = OutboxPayloads.ShiftOpen(100m);
                     store.Enqueue(open);
                     store.Enqueue(OutboxPayloads.DailyClose(open.OpId, 100m)); // keyed on the local id
-                    Assert.False(ShiftAdoption.ShouldAdopt("srv-S", null, store));
+                    Assert.False(ShiftAdoption.ShouldAdopt("srv-S", null, store, DateTimeOffset.UtcNow));
                 }
             }
             finally { File.Delete(path); }
@@ -65,7 +65,7 @@ namespace Delwaqty.Pos.Core.Tests
                     store.Enqueue(open);
                     store.MarkSynced(open.OpId);
                     store.SetServerId("shift", open.OpId, "srv-own");
-                    Assert.True(ShiftAdoption.ShouldAdopt("srv-other", null, store));
+                    Assert.True(ShiftAdoption.ShouldAdopt("srv-other", null, store, DateTimeOffset.UtcNow));
                 }
             }
             finally { File.Delete(path); }
@@ -81,7 +81,65 @@ namespace Delwaqty.Pos.Core.Tests
                 {
                     var serverShift = Guid.NewGuid().ToString();
                     store.Enqueue(OutboxPayloads.DailyClose(serverShift, 100m));
-                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store));
+                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store, DateTimeOffset.UtcNow));
+                }
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
+        public void A_Rejected_Close_Does_Not_Veto_Adopting_The_Shift_The_Server_Still_Reports_Open()
+        {
+            // The server refused this close for good ("SHIFT_NOT_OPEN" on every retry):
+            // the close never happened, so the server's word about that shift wins and
+            // the till takes it back. Vetoing here would leave the cashier holding a
+            // shift the till cannot close and cannot replace.
+            var path = NewDbPath();
+            try
+            {
+                using (var store = new OutboxStore(path))
+                {
+                    var serverShift = Guid.NewGuid().ToString();
+                    var op = OutboxPayloads.DailyClose(serverShift, 100m);
+                    store.Enqueue(op);
+                    store.MarkRejected(op.OpId, "SHIFT_NOT_OPEN", DateTimeOffset.UtcNow);
+                    Assert.True(ShiftAdoption.ShouldAdopt(serverShift, null, store, DateTimeOffset.UtcNow));
+                }
+            }
+            finally { File.Delete(path); }
+        }
+
+
+        [Fact]
+        public void A_Close_Refused_After_The_Pull_Was_Requested_Blocks_That_Snapshot()
+        {
+            // The refusal is newer than the snapshot. A pull issued before the server
+            // answered SHIFT_NOT_OPEN may still list the shift as open, and that view is
+            // older than the refusal: adopting it puts the next sale on a shift the
+            // server has already closed, outside its close totals. The rejected row no
+            // longer vetoes adoption for good - a pull issued after the refusal must be
+            // free to adopt - so the ordering is what has to be checked.
+            var path = NewDbPath();
+            try
+            {
+                using (var store = new OutboxStore(path))
+                {
+                    var serverShift = Guid.NewGuid().ToString();
+                    var op = OutboxPayloads.DailyClose(serverShift, 100m);
+                    store.Enqueue(op);
+                    // Explicit and ordered, never two reads of the clock: two UtcNow
+                    // calls can return the same instant, and equality has to block.
+                    var refusedAt = DateTimeOffset.UtcNow;
+                    store.MarkRejected(op.OpId, PushRejection.ShiftNotOpen, refusedAt);
+
+                    // Requested before the refusal, and requested at the same instant as
+                    // it: both are older than or equal to the refusal, so both block.
+                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store, refusedAt.AddSeconds(-1)));
+                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store, refusedAt));
+
+                    // A pull issued after the refusal carries a view newer than the
+                    // refusal, so the server's word about the shift wins.
+                    Assert.True(ShiftAdoption.ShouldAdopt(serverShift, null, store, refusedAt.AddSeconds(1)));
                 }
             }
             finally { File.Delete(path); }
@@ -102,7 +160,7 @@ namespace Delwaqty.Pos.Core.Tests
                     var op = OutboxPayloads.DailyClose(serverShift, 100m);
                     store.Enqueue(op);
                     store.MarkSynced(op.OpId);
-                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store));
+                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store, DateTimeOffset.UtcNow));
                 }
             }
             finally { File.Delete(path); }
@@ -118,7 +176,7 @@ namespace Delwaqty.Pos.Core.Tests
                 {
                     store.Enqueue(OutboxPayloads.DailyClose(Guid.NewGuid().ToString(), 100m));
                     var other = Guid.NewGuid().ToString();
-                    Assert.True(ShiftAdoption.ShouldAdopt(other, null, store));
+                    Assert.True(ShiftAdoption.ShouldAdopt(other, null, store, DateTimeOffset.UtcNow));
                 }
             }
             finally { File.Delete(path); }
@@ -139,7 +197,7 @@ namespace Delwaqty.Pos.Core.Tests
                     var serverShift = Guid.NewGuid().ToString();
                     store.Enqueue(OutboxPayloads.DailyClose(localShift, 100m));
                     store.SetServerId("shift", localShift, serverShift);
-                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store));
+                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store, DateTimeOffset.UtcNow));
                 }
             }
             finally { File.Delete(path); }
@@ -153,11 +211,11 @@ namespace Delwaqty.Pos.Core.Tests
             {
                 using (var store = new OutboxStore(path))
                 {
-                    Assert.False(ShiftAdoption.ShouldAdopt(null, null, store));
-                    Assert.False(ShiftAdoption.ShouldAdopt("", null, store));
+                    Assert.False(ShiftAdoption.ShouldAdopt(null, null, store, DateTimeOffset.UtcNow));
+                    Assert.False(ShiftAdoption.ShouldAdopt("", null, store, DateTimeOffset.UtcNow));
                     Assert.False(ShiftAdoption.ShouldAdopt(Guid.NewGuid().ToString(),
-                        Guid.NewGuid().ToString(), store));
-                    Assert.True(ShiftAdoption.ShouldAdopt(Guid.NewGuid().ToString(), null, store));
+                        Guid.NewGuid().ToString(), store, DateTimeOffset.UtcNow));
+                    Assert.True(ShiftAdoption.ShouldAdopt(Guid.NewGuid().ToString(), null, store, DateTimeOffset.UtcNow));
                 }
             }
             finally { File.Delete(path); }

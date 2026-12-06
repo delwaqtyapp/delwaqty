@@ -19,6 +19,15 @@ namespace Delwaqty.Pos.Core.Sync
         /// <summary>856: a sale that has a return on it can never be voided.</summary>
         public const string SaleHasReturns = "SALE_HAS_RETURNS";
 
+        /// <summary>
+        /// The close of a shift the server does not have open. It answers this on every
+        /// attempt - the shift was closed from another device, or never reached the
+        /// server - so retrying can only repeat it. Left pending, this refusal also set
+        /// the shift boundary that keeps every later shift_open, and every sale of those
+        /// shifts, off the wire for the rest of the night.
+        /// </summary>
+        public const string ShiftNotOpen = "SHIFT_NOT_OPEN";
+
         public static bool IsTerminal(string opType, string reason)
         {
             if (string.IsNullOrEmpty(reason)) return false;
@@ -27,6 +36,11 @@ namespace Delwaqty.Pos.Core.Sync
             // so no number of retries will ever make it land.
             if (string.Equals(opType, "sale_void", StringComparison.Ordinal) &&
                 string.Equals(r, SaleHasReturns, StringComparison.Ordinal))
+                return true;
+            // A close for a shift the server does not have open: it has nothing to
+            // close, and no retry will change that.
+            if (string.Equals(opType, "rpc:daily_close", StringComparison.Ordinal) &&
+                string.Equals(r, ShiftNotOpen, StringComparison.Ordinal))
                 return true;
             return false;
         }
@@ -66,6 +80,14 @@ namespace Delwaqty.Pos.Core.Sync
         /// <summary>What the owner reads. Never the status code alone.</summary>
         public static string Arabic(string opType, string reason)
         {
+            // The close branch comes first on purpose: it is also terminal, and the
+            // sale-void text below would tell the owner about a return that does not
+            // exist on this op.
+            if (string.Equals(opType, "rpc:daily_close", StringComparison.Ordinal) &&
+                string.Equals((reason ?? "").Trim(), ShiftNotOpen, StringComparison.Ordinal))
+                return "الخادم لم يجد هذه الوردية مفتوحة عنده، فإغلاقها لن يُقبل مهما أُعيدت المحاولة، " +
+                       "وقد أُزيل من طابور المزامنة. الوردية نفسها لم تتغير على الخادم: راجعها في " +
+                       "سجل الورديات، ولو فيه فرق في النقدية سجّله.";
             if (IsTerminal(opType, reason))
                 return "الفاتورة عليها مرتجع، فلم يقبل الخادم إلغاءها. الأصناف والمبالغ المرتجعة في سجل المرتجعات: " +
                        "ألغِ المرتجع من هناك أولاً، وبعدها ينفع تلغي الفاتورة. الفاتورة نفسها لم تتغير على الخادم.";

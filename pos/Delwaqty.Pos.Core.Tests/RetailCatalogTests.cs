@@ -95,6 +95,11 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Equal(2, first.Products);
                 Assert.Equal(1, first.Customers);
                 Assert.Equal("s1", first.OpenShiftId);
+                // The float has to come with the id. A till that closed this shift
+                // locally cleared its own float when it queued the close, so an adoption
+                // that restores only the id reconciles against zero - a false short by
+                // the float - and the next close carries opening_float 0.
+                Assert.Equal(500m, first.OpenShiftFloat);
                 Assert.Equal(150.5m, first.CustomerList[0].Balance);
                 Assert.Equal(2, cache.Count());
 

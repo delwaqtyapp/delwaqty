@@ -325,8 +325,12 @@ SQL
 
 # A shell background job's pid is the psql client, not the server backend, so
 # every session names itself and the probes look the backend up by that name.
+# Both pg_stat_activity lookups are scoped to this run's database: the harness
+# may share a cluster with another database, and an application_name is not
+# unique across a cluster, so an unscoped lookup could read a session that is
+# not this run's and every probe below would be measuring the wrong backend.
 backend_pid() { # $1 = application_name
-  q -c "SELECT pid FROM pg_stat_activity WHERE application_name = '$1' LIMIT 1" 2>/dev/null
+  q -c "SELECT pid FROM pg_stat_activity WHERE application_name = '$1' AND datname = current_database() LIMIT 1" 2>/dev/null
 }
 
 wait_for() { # $1 = application_name, $2 = locktype, $3 = timeout tenths
@@ -402,7 +406,7 @@ run_case() { # $1 = migration|body, $2 = body file, $3 = case name, $4 = expect 
   # pg_sleep only notices a dead socket when it next writes, so it would hold
   # GATE_A for the whole sleep and this harness would hang instead of failing.
   # Terminate the backend, which drops its locks immediately.
-  q -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'h945_hold'" >/dev/null
+  q -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'h945_hold' AND datname = current_database()" >/dev/null
   wait "$HOLDER" 2>/dev/null
   wait "$A" 2>/dev/null
   wait_gone h945_a 300 || { kill "$A" "$B" 2>/dev/null; fail_case "$name: session A never committed"; }

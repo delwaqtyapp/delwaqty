@@ -64,6 +64,21 @@ BEGIN
     RAISE WARNING '908: guarantee payout on order % was called for captain %, whose hold belongs to captain % - charging the holder', p_order, p_driver, v_holder;
   END IF;
   INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (v_holder) ON CONFLICT (driver_id) DO NOTHING;
+  -- 907(e), carried into this body: the settlement that calls this also releases
+  -- the hold, and a transaction that holds one account while it asks for the
+  -- other is the shape that deadlocked - two settlements on two reassigned
+  -- orders, in opposite roles, one dying with 40P01. Both accounts are taken in
+  -- one order by driver id, before either is read.
+  IF p_driver IS NOT NULL AND p_driver <> v_holder THEN
+    INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
+    IF v_holder < p_driver THEN
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_holder FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+    ELSE
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_holder FOR UPDATE;
+    END IF;
+  END IF;
   SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = v_holder FOR UPDATE;
   -- The reservation for THIS order is read before the take is computed: the
   -- money it holds is this order's own and may be spent on this order.
@@ -161,5 +176,11 @@ BEGIN
   END IF;
   IF position('driver_id = v_holder FOR UPDATE' in v_body) = 0 THEN
     RAISE EXCEPTION '908 postcheck: the reservation is not re-read under lock against the resolved holder';
+  END IF;
+  -- 907(e) carried into this body: both accounts are taken in one order by
+  -- driver id before either is read, so a payout and the release that follows it
+  -- cannot take the pair in opposite order
+  IF position('v_holder < p_driver' in v_body) = 0 THEN
+    RAISE EXCEPTION '908 postcheck: the payout body does not take both accounts in one order by driver id';
   END IF;
 END $do$;

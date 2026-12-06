@@ -102,6 +102,20 @@ jobs:
       - name: Migration transaction lint
         run: bash tool/migration_txn_lint.sh
 
+      - name: Migration filenames the CLI will apply
+        # `supabase db start` applies a migration only when its filename matches
+        # <digits>_<name>.sql. Anything else it skips with one log line and the
+        # job still concludes success: master run 47603017949, job "pgTAP RLS
+        # negative tests", passed with two such lines in its log, so 424a and
+        # 424b have never run in a database this chain built. This run is the PR
+        # verdict and it names the file and the pattern rather than only saying
+        # something is wrong; the two jobs that start a database run the same
+        # script as their own first step, so neither builds one from a tree that
+        # would skip a file.
+        run: |
+          python3 tool/check_migration_filenames.py --self-test
+          python3 tool/check_migration_filenames.py
+
       - name: Rollback SQL parse check
         # 613, 614 and 615 shipped rollbacks ending `END $r;` instead of
         # `END $r$;`: Postgres 42601, so the safety net for three live money
@@ -376,6 +390,15 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.2.0
+      - name: Migration filenames the CLI will apply
+        # Before this job builds a database. `supabase db start` skips a migration
+        # whose filename does not match <digits>_<name>.sql, prints one line about
+        # it and exits 0, so the database this job tests could be missing a
+        # migration without the job saying so. The same script runs in analyze for
+        # the PR verdict; this copy is what keeps this job from building the
+        # database in the first place.
+        run: python3 tool/check_migration_filenames.py
+
       - name: Start local database
         # --debug is not decoration: without it a migration that RAISEs a notice
         # about what it changed writes into silence, and the log says nothing.

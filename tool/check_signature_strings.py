@@ -101,9 +101,14 @@ RENAME_RE = re.compile(
 )
 
 REF_RES = [
-    ("to_regprocedure", re.compile(r"to_regprocedure\(\s*'([^']+)'", re.IGNORECASE)),
+    # `\s*\(` and not `\(`: `to_regprocedure ('...')` is the same call, and a
+    # check that only reads the tight spelling misses the strings somebody wrote
+    # on a wrapped line.
+    ("to_regprocedure",
+     re.compile(r"to_regprocedure\s*\(\s*'([^']+)'", re.IGNORECASE)),
     ("has_function_privilege",
-     re.compile(r"has_function_privilege\(\s*[^,]+,\s*'([^']+)'", re.IGNORECASE)),
+     re.compile(r"has_function_privilege\s*\(\s*[^,]+,\s*'([^']+)'",
+                re.IGNORECASE)),
 ]
 
 # The end state of the schema is what the forward migrations build. Rollback
@@ -174,9 +179,44 @@ def _inside(spans, starts, pos):
 
 
 def split_args(argtext):
-    """Top-level argument list, ignoring commas inside parentheses."""
+    """Top-level argument list: commas inside parentheses or inside a quoted
+    literal do not separate arguments.
+
+    `f(p text DEFAULT 'x,y')` is one argument. Splitting on the comma inside the
+    default gives two, and the count the check then compares is wrong - which is
+    the same class of silent wrongness this whole check exists to catch.
+    """
     args, depth, cur = [], 0, ""
-    for ch in argtext:
+    i, n = 0, len(argtext)
+    while i < n:
+        ch = argtext[i]
+        if ch in "'\"":                      # quoted literal or identifier
+            quote = ch
+            cur += ch
+            i += 1
+            while i < n:
+                cur += argtext[i]
+                if argtext[i] == quote:
+                    if i + 1 < n and argtext[i + 1] == quote:   # '' escape
+                        cur += argtext[i + 1]
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "$":                        # dollar-quoted body
+            m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$", argtext[i:])
+            if m:
+                tag = m.group(0)
+                end = argtext.find(tag, i + len(tag))
+                if end == -1:
+                    cur += argtext[i:]
+                    i = n
+                    continue
+                cur += argtext[i:end + len(tag)]
+                i = end + len(tag)
+                continue
         if ch == "(":
             depth += 1
         elif ch == ")":
@@ -186,6 +226,7 @@ def split_args(argtext):
             cur = ""
         else:
             cur += ch
+        i += 1
     if cur.strip():
         args.append(cur)
     return [a.strip() for a in args if a.strip()]
@@ -513,18 +554,21 @@ def main():
         resolved = (nargs in live_counts
                     or (name, nargs) in local_definitions(ref["file"]))
 
-        if not resolved and ref.get("file_builds_sql"):
-            unverified.append(
-                f"{where}: {ref['text']} does not resolve against the definitions "
-                f"written in the tree, and this file builds SQL at run time, so "
-                f"the definition may be one of those")
-            continue
-
+        written = sorted({r["nargs"] for r in records.get(name, [])
+                          if r["nargs"] is not None})
         unknown_arity = any(r["nargs"] is None for r in records.get(name, []))
-        if not resolved and unknown_arity:
+        # Nothing to compare against: either the tree never writes the definition
+        # down, or it assembles the argument list from pieces. Both are reported,
+        # with the counts the tree does write, so a mismatch is visible even when
+        # it cannot be judged.
+        if not resolved and (unknown_arity or ref.get("file_builds_sql")):
+            why = ("assembles its argument list at run time"
+                   if unknown_arity else
+                   "builds SQL at run time")
             unverified.append(
-                f"{where}: {ref['text']} names a function this tree builds at "
-                f"runtime from pieces, so its argument count was not verified")
+                f"{where}: {ref['text']} names {nargs} argument(s); the tree "
+                f"writes {written or 'no count'} for {name} and this file {why}, "
+                f"so the count was not verified")
             continue
 
         if ref["use"] == "absence":
@@ -541,7 +585,8 @@ def main():
                     f"database it runs against.")
             else:
                 ever = records.get(name, [])
-                if any(r["nargs"] == nargs for r in ever):
+                if any(r["nargs"] == nargs for r in ever) or \
+                        (name, nargs) in local_definitions(ref["file"]):
                     absence_ok.append(where + " " + ref["text"])
                 else:
                     vacuous.append(where + " " + ref["text"])
@@ -561,42 +606,36 @@ def main():
                    and c["defaults_from"] <= nargs]
         if widened:
             c = widened[0]
-            add_defect(key, 
-                f"{where}: {ref['kind']} names {ref['text']}, but the only "
-                f"definition is {c['nargs']} argument(s) with a default from "
-                f"position {c['defaults_from'] + 1} ({c['file']}). A default does "
-                f"not create a shorter regprocedure: this string resolves to "
-                f"nothing at runtime. Name the arguments that exist.")
+            add_defect(key,
+                f"{where}: {ref['kind']} names {ref['text']} ({nargs} "
+                f"argument(s)), but the only definition is {c['nargs']} "
+                f"argument(s) with a default from position "
+                f"{c['defaults_from'] + 1} ({c['file']}). A default does not "
+                f"create a shorter regprocedure: this string resolves to nothing "
+                f"at runtime. Name the arguments that exist.")
             continue
-        if ref["use"] == "presence":
-            if final_defs.get(name):
-                counts = sorted({c["nargs"] for c in final_defs[name]
-                                 if c["nargs"] is not None})
-                add_defect(key, 
-                    f"{where}: presence check names {ref['text']}, but at that "
-                    f"point in the chain {name} has {sorted(live_counts)} "
-                    f"argument(s) (end of chain: {counts or 'not defined'}).")
-            else:
-                add_defect(key, 
+        if not final_defs.get(name):
+            if ref["use"] == "presence":
+                add_defect(key,
                     f"{where}: presence check names {ref['text']}, but no "
                     f"definition of {name} exists anywhere in the tree. This "
                     f"check has never been true, so the branch it guards has "
                     f"never run.")
+            else:
+                add_defect(key,
+                    f"{where}: call names {ref['text']}, but no definition of "
+                    f"{name} exists anywhere in the tree.")
             continue
-        if final_defs.get(name):
-            counts = sorted({c["nargs"] for c in final_defs[name]
-                             if c["nargs"] is not None})
-            add_defect(key, 
-                f"{where}: call names {ref['text']}, but at that point in the "
-                f"chain {name} has {sorted(live_counts)} argument(s) "
-                f"(end of chain: {counts or 'not defined'}).")
-        else:
-            add_defect(key, 
-                f"{where}: call names {ref['text']}, but no definition of {name} "
-                f"exists anywhere in the tree.")
+        # A name with definitions, none of which matches. The count is the
+        # finding, and it is always a finding: a string off by one argument must
+        # never read as resolved.
+        at_this_point = sorted(live_counts) or "not defined here"
+        add_defect(key,
+            f"{where}: {ref['kind']} names {ref['text']} ({nargs} argument(s)), "
+            f"but {name} has {at_this_point} argument(s) at that point in the "
+            f"chain and {written} over the whole tree. No definition has that "
+            f"count, so the string resolves to nothing at runtime.")
 
-    for d in defects:
-        print("signature guard: " + d, file=sys.stderr)
     for u in unverified:
         print("signature guard: note: " + u, file=sys.stderr)
     if absence_live:
@@ -615,15 +654,18 @@ def main():
         for v in vacuous:
             print("signature guard:   " + v, file=sys.stderr)
 
-    if defects:
-        print(f"signature guard: {len(defects)} defect(s) in {len(refs)} signature "
-              f"string(s)", file=sys.stderr)
-        return 1
-    print(f"signature guard: {len(refs)} signature string(s) over "
-          f"{len(final_defs)} defined function(s): no defects "
-          f"({len(absence_ok)} absence assertion(s) expected NULL, "
+    # The counter goes on every run, pass or fail: a check that prints nothing
+    # when it finds nothing cannot be told from a check that never ran.
+    print(f"signature guard: {len(defects)} of {len(refs)} signature string(s) "
+          f"do not resolve to a definition the tree builds "
+          f"({len(final_defs)} functions defined; {len(absence_ok)} absence "
+          f"assertion(s) expect NULL, {len(absence_live)} name a live function, "
           f"{len(vacuous)} vacuous, {len(unverified)} unverified, "
           f"{len(foreign)} in a schema the tree does not own)")
+    if defects:
+        for d in defects:
+            print("signature guard: " + d, file=sys.stderr)
+        return 1
     return 0
 
 

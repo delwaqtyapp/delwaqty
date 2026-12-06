@@ -101,7 +101,7 @@ check("corrected string passes", dict(TWO_ARG_THEN_THREE_ARG, **{
 SELECT ok(has_function_privilege('anon',
   'public.captain_report_customer_refused(uuid,text,text)', 'EXECUTE'));
 """,
-}), 0, "no defects")
+}), 0, "0 of 1 signature string(s)")
 
 # 4. a precondition inside the migration that creates the shorter form is true
 #    when that migration runs, even though a later one replaces it
@@ -113,9 +113,86 @@ DO $$ BEGIN
   END IF;
 END $$;
 """,
-}), 0, "no defects")
+}), 0, "0 of 1 signature string(s)")
 
-# 5. an unreadable tree must not read as a clean one
+# 5. a string naming MORE arguments than the definition has is a defect too, and
+#    the message has to say both counts: the first version of this check only
+#    explained the defaulted-argument direction and let the other one through as
+#    a generic mismatch
+check("extra-argument string", {
+    "supabase/migrations/001_orders.sql": """\
+CREATE OR REPLACE FUNCTION public.create_order(p_user uuid, p_items jsonb)
+RETURNS uuid LANGUAGE sql AS $$ SELECT gen_random_uuid() $$;
+""",
+    "supabase/tests/100_test.sql": """\
+DO $$ BEGIN
+  IF to_regprocedure('public.create_order(uuid,jsonb,text)') IS NULL THEN
+    RAISE EXCEPTION 'missing';
+  END IF;
+END $$;
+""",
+}, 1, "3 argument(s)")
+
+# 6. whitespace between the catalogue function and its parenthesis is the same
+#    call; a check that only reads the tight spelling misses it
+check("whitespace before the parenthesis", {
+    "supabase/migrations/001_orders.sql": """\
+CREATE OR REPLACE FUNCTION public.create_order(p_user uuid, p_items jsonb)
+RETURNS uuid LANGUAGE sql AS $$ SELECT gen_random_uuid() $$;
+""",
+    "supabase/tests/100_test.sql": """\
+DO $$ BEGIN
+  IF to_regprocedure
+       ('public.create_order(uuid,jsonb)') IS NULL THEN
+    RAISE EXCEPTION 'missing';
+  END IF;
+END $$;
+""",
+}, 0, "0 of 1 signature string(s)")
+
+# 7. a comma inside a quoted default does not separate arguments: reading it as
+#    a separator makes the definition look like three arguments and the correct
+#    string look wrong
+check("comma inside a quoted default", {
+    "supabase/migrations/001_label.sql": """\
+CREATE OR REPLACE FUNCTION public.set_label(p_id uuid, p_label text DEFAULT 'a,b')
+RETURNS void LANGUAGE sql AS $$ SELECT $$;
+""",
+    "supabase/tests/100_test.sql": """\
+DO $$ BEGIN
+  IF to_regprocedure('public.set_label(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION 'missing';
+  END IF;
+END $$;
+""",
+}, 0, "0 of 1 signature string(s)")
+
+# 8. a function declared with OUT parameters has no RETURNS clause. The first
+#    version's regex ran past the end of its argument list into the body and ate
+#    the next definition with it, which is how a function defined eight lines
+#    above the string that named it was reported as existing nowhere
+check("OUT-parameter function does not swallow the next definition", {
+    "supabase/migrations/001_wallet.sql": """\
+CREATE OR REPLACE FUNCTION public.resolve_account(
+  p_type text, p_id uuid, OUT o_type text, OUT o_id uuid)
+ LANGUAGE plpgsql AS $$
+BEGIN
+  o_type := p_type; o_id := p_id;
+END;
+$$;
+CREATE OR REPLACE FUNCTION public.my_wallet_summary(p_owner text, p_id uuid)
+RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$;
+""",
+    "supabase/tests/100_test.sql": """\
+DO $$ BEGIN
+  IF to_regprocedure('public.my_wallet_summary(text,uuid)') IS NULL THEN
+    RAISE EXCEPTION 'missing';
+  END IF;
+END $$;
+""",
+}, 0, "0 of 1 signature string(s)")
+
+# 9. an unreadable tree must not read as a clean one
 empty = tempfile.mkdtemp(prefix="sigguard-empty-")
 code, out = run(empty)
 if code != 2:
@@ -125,4 +202,4 @@ if failures:
     for f in failures:
         print("FAIL " + f, file=sys.stderr)
     sys.exit(1)
-print("signature guard self-test: 5 fixtures, all as expected")
+print("signature guard self-test: 9 fixtures, all as expected")

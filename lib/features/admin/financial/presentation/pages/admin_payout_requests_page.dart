@@ -2,11 +2,10 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
-import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_action_buttons.dart';
+import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_payout_request_card.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_reason_dialog.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
-import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 
@@ -307,139 +306,12 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
                         );
                       }
                       final r = _rows[i - 1];
-                      final status = r['status'] as String? ?? 'pending';
-                      final reason = r['rejection_reason'] as String?;
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                // FSI/PDI isolates keep the Arabic name and
-                                // the amount from reordering each other in
-                                // mixed-direction (EN) layouts.
-                                '\u2068${(r['merchant_name'] as String?) ?? ''}\u2069 - \u2068${l10n.amountWithCurrency((r['amount'] as num).toStringAsFixed(2), l10n.currencySymbol)}\u2069',
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${l10n.balance}: ${l10n.amountWithCurrency((r['merchant_balance'] as num).toStringAsFixed(2), l10n.currencySymbol)} · ${payoutStatusLabel(l10n, status)}',
-                              ),
-                              // region_unassigned: the shop has no finance
-                              // region, so admin_review_payout (968) refuses
-                              // every reviewer but the owner with
-                              // MERCHANT_NO_FINANCE_REGION, whatever the
-                              // admin's level. The row states the fact and the
-                              // consequence, and it is plain text: a Chip on a
-                              // money screen reads as something to tap, and
-                              // there is nothing here to tap.
-                              if (r['region_unassigned'] == true) ...[
-                                const SizedBox(height: 6),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Icon(
-                                      Icons.location_off_outlined,
-                                      size: 16,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .error,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            l10n.adminPayoutRegionUnassigned,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall
-                                                ?.copyWith(
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .error,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            l10n.adminPayoutRegionUnassignedConsequence,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall
-                                                ?.copyWith(
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .onSurfaceVariant,
-                                                ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                              if (reason != null && reason.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  reason,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error,
-                                      ),
-                                ),
-                              ],
-                              const SizedBox(height: 12),
-                              if (status == 'pending')
-                                AdminActionButtons(
-                                  buttons: [
-                                    OutlinedButton(
-                                      onPressed: () => _approve(r),
-                                      child: adminActionLabel(l10n.approve),
-                                    ),
-                                    OutlinedButton(
-                                      onPressed: () => _reject(r),
-                                      child: adminActionLabel(l10n.reject),
-                                    ),
-                                  ],
-                                )
-                              else if (status == 'approved')
-                                AdminActionButtons(
-                                  buttons: [
-                                    FilledButton(
-                                      onPressed: () => _markPaid(r),
-                                      child: adminActionLabel(
-                                        l10n.adminPayoutMarkPaid,
-                                      ),
-                                    ),
-                                    OutlinedButton(
-                                      onPressed: () => _reverse(r),
-                                      child: adminActionLabel(
-                                        l10n.adminPayoutReverse,
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              else if (status == 'paid')
-                                AdminActionButtons(
-                                  buttons: [
-                                    OutlinedButton(
-                                      onPressed: () => _reverse(r),
-                                      child: adminActionLabel(
-                                        l10n.adminPayoutReverse,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                            ],
-                          ),
-                        ),
+                      return AdminPayoutRequestCard(
+                        row: r,
+                        onApprove: () => _approve(r),
+                        onReject: () => _reject(r),
+                        onMarkPaid: () => _markPaid(r),
+                        onReverse: () => _reverse(r),
                       );
                     },
                   ),

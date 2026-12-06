@@ -43,6 +43,136 @@ BEGIN
 END
 $guard$;
 
+-- Put back what production had - but only where production is the database this is running on.
+-- 984's forward drop is a no-op on a database where 837 ran, so on staging the five-argument
+-- close never existed before 984 and must not exist after a rollback either: re-creating it
+-- there would put a returns-blind close back within reach of the five-key path, which is the
+-- bug 984 exists to remove, reintroduced on the rehearsal database. So ask the database which
+-- shape it had. The registry says it: production has 837 absent (its max is 877, with 849, 853
+-- and 877 present in the 830-880 range and 837 and 856 both missing), staging has 837 present.
+--
+-- Where 837 is absent this restores 631's five-argument body byte for byte, with 631's own
+-- grant pair: prosrc md5 cdf650311f7667ab2ec97fbe99ee38cf, length 4504 - the same pre-image 837
+-- pins and the same value measured on production. The body below is 631_cashier_sync_per_op_flags
+-- .sql's text, copied rather than retyped.
+--
+-- The CREATE sits inside EXECUTE so that the condition decides whether it runs at all. Its text
+-- is unchanged by that, and the post-guard below proves it: the body it installs still hashes to
+-- the pin.
+DO $restore5$
+BEGIN
+  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '837') THEN
+    RAISE NOTICE '984 rollback: 837 ran in this database, so the five-argument close never existed here and is not re-created - this database ends the rollback with one close';
+    RETURN;
+  END IF;
+  EXECUTE $ddl$
+CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric,
+  p_device_id uuid DEFAULT NULL, p_device_secret text DEFAULT NULL)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_shift record;
+  v_cash numeric; v_sales numeric; v_count integer;
+  v_q integer; v_q_list jsonb;   -- 631: quarantined ops in this shift
+  a public.cashier_actor_t;   -- 631
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  -- 631: the owner path is untouched (419's hard license raise included).
+  -- A staff actor closes the shift with can_close_shift, a live staff row,
+  -- an entitled shop and a verified device; cashier_license_check refuses
+  -- non-owners by design, so the entitlement rides on the actor instead.
+  -- Quarantined (perm_violation) sales are ordinary completed sales here,
+  -- so they count in the reconciliation and never block the close.
+  IF public._is_merchant_owner_only(p_merchant_id) THEN
+    -- 419: daily close is fully gated (not a recovery op).
+    PERFORM public.cashier_license_gate(p_merchant_id);
+  ELSE
+    a := public._cashier_actor(p_merchant_id, 'can_close_shift', p_device_id, p_device_secret,
+                               p_device_id IS NOT NULL);
+    IF a.device_id IS NULL THEN
+      RAISE EXCEPTION 'DEVICE_REQUIRED';
+    END IF;
+  END IF;
+  SELECT * INTO v_shift FROM public.pos_shifts
+   WHERE id = p_shift_id AND merchant_id = p_merchant_id AND closed_at IS NULL FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'reason', 'SHIFT_NOT_OPEN'); END IF;
+  SELECT COALESCE(sum(s.total_amount), 0), count(*) INTO v_sales, v_count
+    FROM public.pos_sales s WHERE s.shift_id = p_shift_id AND s.status = 'completed';
+  SELECT COALESCE(sum(p.amount), 0) INTO v_cash
+    FROM public.pos_sale_payments p JOIN public.pos_sales s ON s.id = p.sale_id
+   WHERE s.shift_id = p_shift_id AND s.status = 'completed' AND p.method = 'cash';
+  -- Sales synced from the web POS have no pos_sale_payments rows; count their
+  -- cash through the single payment_method column.
+  v_cash := v_cash + COALESCE((SELECT sum(s.total_amount) FROM public.pos_sales s
+    WHERE s.shift_id = p_shift_id AND s.status = 'completed' AND s.payment_method = 'cash'
+      AND NOT EXISTS (SELECT 1 FROM public.pos_sale_payments p WHERE p.sale_id = s.id)), 0);
+  -- 631: the quarantined line. A shift that accepted work the actor was not
+  -- permitted to do must say so on the close, not only in the audit log.
+  -- #1339: every quarantined op type that belongs to this shift counts, and the
+  -- count is the TRUE total - the 20-row detail list is only a sample.
+  WITH q AS (
+    SELECT 'shift_open'::text AS kind, p_shift_id::text AS id, s.opened_at AS at, s.perm_violation AS flags
+      FROM public.pos_shifts s
+     WHERE s.id = p_shift_id AND s.perm_violation IS NOT NULL
+    UNION ALL
+    SELECT 'sale', s.id::text, s.created_at, s.perm_violation
+      FROM public.pos_sales s
+     WHERE s.shift_id = p_shift_id AND s.perm_violation IS NOT NULL
+    UNION ALL
+    SELECT 'debt_payment', d.id::text, d.created_at, d.perm_violation
+      FROM public.pos_debt_ledger d
+     WHERE d.merchant_id = p_merchant_id AND d.perm_violation IS NOT NULL
+       AND d.created_at >= v_shift.opened_at
+    UNION ALL
+    SELECT 'insurance_sale', i.id::text, i.created_at, i.perm_violation
+      FROM public.pos_insurance_sales i
+     WHERE i.merchant_id = p_merchant_id AND i.perm_violation IS NOT NULL
+       AND i.created_at >= v_shift.opened_at
+    UNION ALL
+    SELECT 'customer', l.entity_id, l.created_at, l.details->'perm_violation'
+      FROM public.cashier_audit_log l
+     WHERE l.merchant_id = p_merchant_id AND l.action = 'sync.customer_quarantined'
+       AND l.created_at >= v_shift.opened_at
+  )
+  SELECT (SELECT count(*) FROM q),
+         COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.at DESC)
+                     FROM (SELECT * FROM q ORDER BY at DESC LIMIT 20) x), '[]'::jsonb)
+    INTO v_q, v_q_list;
+  UPDATE public.pos_shifts
+     SET closed_at = now(), closing_cash = p_closing_cash,
+         expected_cash = v_shift.opening_float + v_cash,
+         totals = jsonb_build_object('sales_total', v_sales, 'sale_count', v_count,
+                                     'cash_in', v_cash, 'opening_float', v_shift.opening_float,
+                                     'quarantined_count', v_q, 'quarantined', v_q_list)
+   WHERE id = p_shift_id;
+  RETURN jsonb_build_object('ok', true, 'expected_cash', v_shift.opening_float + v_cash,
+                            'sales_total', v_sales, 'sale_count', v_count,
+                            'quarantined_count', v_q, 'quarantined', v_q_list);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text) TO authenticated;
+$ddl$;
+END
+$restore5$;
+
+
+-- The six-argument close is 837's, and only a database where 837 ran ever had it. Where 837 is
+-- absent - production - 984 created it and there was nothing there before, so the rollback must
+-- drop it rather than restore a body that never existed on that database. Otherwise the rollback
+-- ends with two closes again: 631's restored five-argument one and 837's six-argument one that
+-- database never had. Where 837 ran, the six-argument close was there before 984 and goes back to
+-- 837's body.
+DO $restore6$
+BEGIN
+  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '837') THEN
+    EXECUTE $ddl$
 CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text, p_opening_float numeric DEFAULT NULL::numeric)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -144,6 +274,13 @@ BEGIN
                             'quarantined_count', v_q, 'quarantined', v_q_list);
 END;
 $function$;
+$ddl$;
+  ELSE
+    DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric);
+    RAISE NOTICE '984 rollback: 837 never ran here, so the six-argument close 984 created is dropped - this database returns to 631 single close';
+  END IF;
+END
+$restore6$;
 
 DROP TRIGGER pos_sales_block_void_returned ON public.pos_sales;
 DROP FUNCTION public._pos_block_void_returned();
@@ -168,9 +305,32 @@ DO $post$
 DECLARE
   v_src text;
 BEGIN
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
-  ASSERT md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315, '856 rollback post: cashier_daily_close body';
+  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '837') THEN
+    -- 837 ran here: this database had the six-argument close before 984, gets 837's body back, and
+    -- never had the five-argument one, so it must not gain it.
+    SELECT prosrc INTO v_src FROM pg_proc
+     WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
+    ASSERT md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315,
+      '984 rollback post: the six-argument close is not 837 body';
+    ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
+      '984 rollback post: 837 ran here, so the five-argument close must not exist - this database ends with one close';
+  ELSE
+    -- production: 631's five-argument close, and no six-argument one.
+    SELECT prosrc INTO v_src FROM pg_proc
+     WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
+    ASSERT md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504,
+      '984 rollback post: the five-argument close is not 631 body - production is not restored';
+    ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NULL,
+      '984 rollback post: 837 never ran here, so the six-argument close 984 created must be gone';
+  END IF;
   ASSERT to_regclass('public.pos_returns') IS NULL, '856 rollback post: pos_returns survived';
+  -- The ledger is the apply tool's, not this file's: no rollback in this repo writes
+  -- supabase_migrations (892's says so, and docs/migration-deployment.md, "Rolling back a
+  -- migration", says why). But the next pending-only deployment will not re-apply 984 while its
+  -- row is there, so the returns feature would never come back and nothing would say so. That step
+  -- is the operator's, printed loudly rather than taken - and printed only here, after every
+  -- assertion above has passed, because removing the row after a rollback that did not commit
+  -- leaves a half-applied state the applier cannot see.
+  RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the pre-984 shape and did NOT touch supabase_migrations.schema_migrations. The 984 row is still there, so the next pending-only deployment WILL NOT re-apply 984. Remove it before the next deployment if the returns feature should come back: DELETE FROM supabase_migrations.schema_migrations WHERE version = ''984''; and expect DELETE 1 - DELETE 0 means it was already gone, and someone should ask why. Confirm this rollback committed first: if the connection died at COMMIT, removing the row now leaves the returns objects behind and the next deployment will select 984 again.';
 END
 $post$;

@@ -567,6 +567,15 @@ END;
 $function$;
 
 
+-- Exactly one close. The five-argument close is 631's body; production has it, and 837's
+-- six-argument one never ran there. Left in place, two closes with different arithmetic would
+-- coexist on production and the POS's close-without-float path (five keys) would keep calling
+-- the one that subtracts no returns and writes pos_shifts.totals with no returns keys.
+-- Where 837 ran, the five-argument function is already absent and this is a no-op, so the
+-- idempotency claim is unchanged. No CASCADE: if anything did depend on it, the drop must fail
+-- loudly here rather than silently take the dependent with it.
+DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, text);
+
 CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text, p_opening_float numeric DEFAULT NULL::numeric)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -701,6 +710,8 @@ BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
   ASSERT md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_src) = 6462, '984 post: cashier_daily_close body';
+  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
+    '984 post: the five-argument close survived - two closes with different arithmetic';
   ASSERT NOT has_function_privilege('anon', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE'),
     '984 post: anon can return sales';
   ASSERT has_function_privilege('authenticated', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE'),

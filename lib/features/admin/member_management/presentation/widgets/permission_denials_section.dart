@@ -1,6 +1,7 @@
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 import 'package:delwaqty/core/auth/platform_capabilities.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/features/admin/member_management/domain/admin_write_payloads.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
@@ -127,11 +128,11 @@ class _PermissionDenialsSectionState
     await _run(
       () => Supabase.instance.client.rpc(
         'owner_deny_admin_permission',
-        params: {
-          'p_admin_id': widget.memberId,
-          'p_permission': result.code,
-          'p_reason': result.reason,
-        },
+        params: denyPermissionParams(
+          adminId: widget.memberId,
+          permission: result.code,
+          reason: result.reason,
+        ),
       ),
       l10n.denialDenied,
     );
@@ -158,12 +159,12 @@ class _PermissionDenialsSectionState
     await _run(
       () => Supabase.instance.client.rpc(
         'owner_lift_admin_permission_denial',
-        params: {
-          'p_admin_id': widget.memberId,
-          'p_permission': denial.permission,
-          'p_reason': result.reason,
-          'p_denied_at': denial.deniedAt.toUtc().toIso8601String(),
-        },
+        params: liftDenialParams(
+          adminId: widget.memberId,
+          permission: denial.permission,
+          reason: result.reason,
+          deniedAt: denial.deniedAt,
+        ),
       ),
       l10n.denialLifted,
     );

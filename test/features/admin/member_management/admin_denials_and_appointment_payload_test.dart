@@ -1,0 +1,117 @@
+import 'package:delwaqty/features/admin/member_management/domain/admin_write_payloads.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('deny', () {
+    test('sends exactly the three parameters 876 declares', () {
+      final params = denyPermissionParams(
+        adminId: 'admin-1',
+        permission: 'ORDER_CANCEL',
+        reason: '  cancels without telling the shop  ',
+      );
+      expect(params.keys.toSet(), {
+        'p_admin_id',
+        'p_permission',
+        'p_reason',
+      });
+      expect(params['p_admin_id'], 'admin-1');
+      expect(params['p_permission'], 'ORDER_CANCEL');
+      expect(params['p_reason'], 'cancels without telling the shop');
+    });
+
+    test('refuses a blank reason instead of sending a denial nobody can explain', () {
+      for (final blank in ['', '   ', '\n\t ']) {
+        expect(
+          () => denyPermissionParams(
+            adminId: 'admin-1',
+            permission: 'ORDER_CANCEL',
+            reason: blank,
+          ),
+          throwsArgumentError,
+          reason: 'reason was "$blank"',
+        );
+      }
+    });
+  });
+
+  group('lift', () {
+    test('carries denied_at as UTC ISO-8601, because it identifies the row', () {
+      // A local time with an offset: the payload must be the same instant in
+      // UTC, or the lift is compared against the wrong timestamp.
+      final local = DateTime.parse('2026-12-06T09:30:00+02:00').toLocal();
+      final params = liftDenialParams(
+        adminId: 'admin-1',
+        permission: 'MEMBER_BAN',
+        reason: 'the shop asked us to lift it',
+        deniedAt: local,
+      );
+      expect(params.keys.toSet(), {
+        'p_admin_id',
+        'p_permission',
+        'p_reason',
+        'p_denied_at',
+      });
+      expect(params['p_denied_at'], '2026-12-06T07:30:00.000Z');
+    });
+
+    test('refuses a blank reason', () {
+      expect(
+        () => liftDenialParams(
+          adminId: 'admin-1',
+          permission: 'MEMBER_BAN',
+          reason: ' ',
+          deniedAt: DateTime.utc(2026, 12, 6),
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('appointment rights', () {
+    test('grant sends an explicit null region for "every region"', () {
+      final params = grantAppointmentRightParams(
+        adminId: 'admin-1',
+        permission: 'ADMIN_CREATE',
+        regionId: null,
+      );
+      expect(params.keys.toSet(), {
+        'p_admin_id',
+        'p_permission',
+        'p_region_id',
+      });
+      expect(params.containsKey('p_region_id'), isTrue);
+      expect(params['p_region_id'], isNull);
+    });
+
+    test('grant sends the chosen region', () {
+      final params = grantAppointmentRightParams(
+        adminId: 'admin-1',
+        permission: 'ADMIN_ROLE_ASSIGN',
+        regionId: 'region-cairo',
+      );
+      expect(params['p_region_id'], 'region-cairo');
+    });
+
+    test('revoke names the region the row holds, not a screen selection', () {
+      final scoped = revokeAppointmentRightParams(
+        adminId: 'admin-1',
+        right: AdminAppointmentRight(
+          permission: 'ADMIN_CREATE',
+          grantedAt: DateTime.utc(2026, 12, 1),
+          regionId: 'region-giza',
+        ),
+      );
+      expect(scoped['p_region_id'], 'region-giza');
+
+      final unscoped = revokeAppointmentRightParams(
+        adminId: 'admin-1',
+        right: AdminAppointmentRight(
+          permission: 'ADMIN_CREATE',
+          grantedAt: DateTime.utc(2026, 12, 1),
+        ),
+      );
+      expect(unscoped.containsKey('p_region_id'), isTrue);
+      expect(unscoped['p_region_id'], isNull);
+    });
+  });
+}

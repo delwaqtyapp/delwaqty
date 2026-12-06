@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/features/admin/member_management/domain/admin_write_payloads.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_denials_section.dart'
@@ -8,36 +9,6 @@ import 'package:delwaqty/shared/widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-/// One row of 744's `admin_appointment_grants`: the right to appoint, held by
-/// one admin, optionally inside one region (NULL means every region).
-class AdminAppointmentRight {
-  const AdminAppointmentRight({
-    required this.permission,
-    required this.grantedAt,
-    this.regionId,
-    this.regionName,
-  });
-
-  final String permission;
-  final DateTime grantedAt;
-  final String? regionId;
-  final String? regionName;
-
-  AdminAppointmentRight named(String? name) => AdminAppointmentRight(
-    permission: permission,
-    grantedAt: grantedAt,
-    regionId: regionId,
-    regionName: name,
-  );
-
-  static AdminAppointmentRight fromMap(Map<String, dynamic> row) =>
-      AdminAppointmentRight(
-        permission: row['permission'] as String,
-        grantedAt: DateTime.parse(row['granted_at'] as String).toLocal(),
-        regionId: row['region_id'] as String?,
-      );
-}
 
 /// The appointment rights this admin holds. 744's policy lets the owner read
 /// every row and an admin read his own, so the same query serves both; the
@@ -122,11 +93,11 @@ class _AppointmentRightsSectionState
     await _run(
       () => Supabase.instance.client.rpc(
         'grant_appointment_right',
-        params: {
-          'p_admin_id': widget.memberId,
-          'p_permission': result.code,
-          'p_region_id': result.regionId,
-        },
+        params: grantAppointmentRightParams(
+          adminId: widget.memberId,
+          permission: result.code,
+          regionId: result.regionId,
+        ),
       ),
       l10n.appointmentGranted,
     );
@@ -147,11 +118,10 @@ class _AppointmentRightsSectionState
     await _run(
       () => Supabase.instance.client.rpc(
         'revoke_appointment_right',
-        params: {
-          'p_admin_id': widget.memberId,
-          'p_permission': right.permission,
-          'p_region_id': right.regionId,
-        },
+        params: revokeAppointmentRightParams(
+          adminId: widget.memberId,
+          right: right,
+        ),
       ),
       l10n.appointmentRevoked,
     );

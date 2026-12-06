@@ -12753,7 +12753,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get denialPermissionLabel => 'الصلاحية';
 
   @override
-  String get denialReplaced => 'فيه منع أحدث لنفس الصلاحية. راجعه وامنعه تاني';
+  String get denialReplaced =>
+      'فيه منع أحدث لنفس الصلاحية. افتح الشاشة تاني وحدد المنع الصح';
 
   @override
   String get denialNotIdentified =>

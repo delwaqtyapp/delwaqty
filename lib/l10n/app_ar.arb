@@ -5180,7 +5180,7 @@
   "denialReasonLabel": "السبب",
   "denialReasonHelper": "اكتب السبب، عشان القرار يتفهم بعدين",
   "denialPermissionLabel": "الصلاحية",
-  "denialReplaced": "فيه منع أحدث لنفس الصلاحية. راجعه وامنعه تاني",
+  "denialReplaced": "فيه منع أحدث لنفس الصلاحية. افتح الشاشة تاني وحدد المنع الصح",
   "denialNotIdentified": "المنع اللي بتحاول تلغيه مش محدد. افتح الشاشة تاني",
   "denialOwnerCannotBeDenied": "مش ممكن تمنع صلاحية عن المالك",
   "denialUnknownPermission": "الصلاحية دي مش موجودة",

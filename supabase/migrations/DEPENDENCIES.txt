@@ -28,6 +28,17 @@
 # recorded there and 851 is not applied at all (measured 2026-12-06). The hole is
 # a rebuild path, not a live exposure.
 #
+# Why 910 requires 471: 910's section H re-pins `products` in 471's policy-pin
+# table and then asserts that nothing drifts anywhere. It calls three objects 471
+# creates, none of them guarded: public.cashier_policy_pin_drift() (910:739 and
+# :757), public.cashier_policy_pins and public._cashier_policy_set_md5()
+# (910:747-748). On a target without 471 the batch dies at section H, roughly 700
+# lines in, after the column work - inside the applier's transaction, so nothing
+# is half applied, but nothing lands either. 910 does not declare 704: 910 exists
+# to reconcile prod's substituted 704, whose registry row cannot vouch for what
+# actually ran there, so requiring a row for 704 would refuse the one target 910
+# is for.
+#
 # Still to declare, and deliberately not guessed at here: the keeper's money set
 # after 978. `975 requires 968` is the first of those and is not written yet
 # because neither 968 nor 975 is a file in this directory - both are on branches
@@ -35,3 +46,4 @@
 # every run. It goes in with the change that lands them.
 
 851 requires 849
+910 requires 471

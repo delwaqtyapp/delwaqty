@@ -489,6 +489,16 @@ case "$out" in
 esac
 reconcile "arm 8b"
 echo "  arm 8b ok: no zero-value hold, nothing reserved, and the release on that order does not fail"
+echo
+echo "-- arm 8c: a delivered order can still hold cover"
+reset_fixture
+psql_db -c "UPDATE orders SET status = 'delivered', subtotal = 1000 WHERE id = '$O1';" >/dev/null \
+  || fail_case "arm 8c: could not set the order delivered"
+ok="$(psql_db -c "SELECT public._driver_insurance_reserve('$A', '$O1', 1000)::text;")"
+[ "$ok" = "true" ] || fail_case "arm 8c: a delivered order was refused a reservation ($ok), so the guard is a whitelist of statuses again"
+[ "$(reservation_status "$O1")" = "held" ] || fail_case "arm 8c: a delivered order holds no reservation"
+reconcile "arm 8c"
+echo "  arm 8c ok: a delivered order still holds cover, because its obligation is open until it is remitted"
 
 # ── ARM 9: the settle pair takes both accounts in one order ───────────────
 # merchant_stop_remittance consumes against the obligation's captain (749:2271)
@@ -536,6 +546,32 @@ ms=$((t1 - t0))
   || fail_case "arm 9: the second settlement did not wait (${ms}ms), so the two sessions never overlapped and this arm proves nothing"
 reconcile "arm 9"
 echo "  arm 9 ok: the second settlement waited ${ms}ms behind the first, both completed, no deadlock"
+
+echo
+echo "-- arm 10: a reassign re-keys the open obligation and its handoff (owner decision 06:10)"
+reset_fixture
+psql_db -c "
+  UPDATE orders SET subtotal = 1000 WHERE id IN ('$O1','$O2');
+  INSERT INTO driver_obligations (order_id, driver_id, kind, status, amount)
+    VALUES ('$O1','$A','goods','open',1000), ('$O2','$A','goods','settled',1000);
+  INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state)
+    VALUES ('$O1', gen_random_uuid(), '$A', 1000, 'pending'),
+           ('$O2', gen_random_uuid(), '$A', 1000, 'both_confirmed');" >/dev/null \
+  || fail_case "arm 10: could not build the fixture"
+# assigned first, then reassigned: a reassign needs a previous captain to move from
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id IN ('$O1','$O2');" >/dev/null \
+  || fail_case "arm 10: the first assignment failed"
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id IN ('$O1','$O2');" >/dev/null \
+  || fail_case "arm 10: the reassign failed"
+o1_ob=$(psql_db -c "SELECT driver_id FROM driver_obligations WHERE order_id = '$O1'")
+o1_hf=$(psql_db -c "SELECT driver_id FROM direct_handoffs WHERE order_id = '$O1'")
+o2_ob=$(psql_db -c "SELECT driver_id FROM driver_obligations WHERE order_id = '$O2'")
+o2_hf=$(psql_db -c "SELECT driver_id FROM direct_handoffs WHERE order_id = '$O2'")
+[ "$o1_ob" = "$B" ] || fail_case "arm 10: the open obligation still names $o1_ob, expected the captain who now holds the order"
+[ "$o1_hf" = "$B" ] || fail_case "arm 10: the handoff still names $o1_hf, so 904 would refuse the confirmation on a reassigned order"
+[ "$o2_ob" = "$A" ] || fail_case "arm 10: a settled obligation moved to $o2_ob; money that has moved stays where it is"
+[ "$o2_hf" = "$A" ] || fail_case "arm 10: a settled handoff moved to $o2_hf"
+echo "  arm 10 ok: the open obligation and its handoff follow the order; the settled pair stays"
 
 echo "ALL 907 ARMS PASSED"
 exit 0

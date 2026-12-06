@@ -313,6 +313,29 @@ BEGIN
   EXECUTE replace(v_def, v_new, v_old);
 END $batch907$;
 
+-- ── (f) the obligation stops following the order ───────────────────────────
+-- The span is marked in the body, so this file cuts it rather than carrying a
+-- copy that drifts the moment the migration changes.
+DO $rekey907$
+DECLARE
+  v_def text;
+  v_from int;
+  v_to int;
+BEGIN
+  v_def := pg_get_functiondef('public._trg_order_driver_insurance_reserve()'::regprocedure);
+  IF position('907:START' in v_def) = 0 THEN
+    RAISE NOTICE '907 rollback: the orders trigger does not re-key the obligation';
+    RETURN;
+  END IF;
+  v_from := position(E'\n  -- 907:START' in v_def);
+  v_to   := position('  -- 907:END' in v_def);
+  IF v_from = 0 OR v_to = 0 OR v_to < v_from THEN
+    RAISE EXCEPTION '907 rollback: the marked span is not in the orders trigger (start=%, end=%); nothing has been changed by this attempt', v_from, v_to;
+  END IF;
+  v_def := substr(v_def, 1, v_from - 1) || substr(v_def, v_to + length('  -- 907:END'));
+  EXECUTE v_def;
+END $rekey907$;
+
 -- ── postcheck: the pre-907 shape is back ──────────────────────────────────
 DO $do$
 DECLARE
@@ -345,5 +368,8 @@ BEGIN
   END IF;
   IF position('<> ''cancelled''' in pg_get_functiondef('public.driver_accept_batch(uuid)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '907 rollback postcheck: driver_accept_batch still skips cancelled orders';
+  END IF;
+  IF position('907:START' in pg_get_functiondef('public._trg_order_driver_insurance_reserve()'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: the orders trigger still re-keys the obligation';
   END IF;
 END $do$;

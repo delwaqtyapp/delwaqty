@@ -17,6 +17,7 @@ here to a write, and the transport it uses refuses one.
 import argparse
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -53,7 +54,8 @@ SELECT c.relname, con.conname, pg_get_constraintdef(con.oid)
 """
 
 INDEXES = """
-SELECT c.relname, ic.relname, pg_get_indexdef(i.indexrelid)
+SELECT c.relname AS table_name, ic.relname AS index_name,
+       pg_get_indexdef(i.indexrelid) AS definition
   FROM pg_index i
   JOIN pg_class c ON c.oid = i.indrelid
   JOIN pg_class ic ON ic.oid = i.indexrelid
@@ -86,7 +88,7 @@ SELECT c.relname, pg_get_viewdef(c.oid, true)
 FUNCTIONS = """
 SELECT p.proname, pg_get_functiondef(p.oid)
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
- WHERE n.nspname = %s AND p.proname = ANY(%s)
+ WHERE n.nspname = %s AND p.proname = ANY(%s) AND p.prokind = 'f'
  ORDER BY p.proname
 """
 
@@ -140,7 +142,7 @@ def rows_of(transport, schema, table):
     numbers as numbers, so the rehearsal database gets the same values.
     """
     rows = transport.read_only_rows(
-        "SELECT coalesce(json_agg(row_to_json(t)), '[]'::json) FROM "
+        "SELECT coalesce(json_agg(row_to_json(t)), '[]'::json)::text FROM "
         "(SELECT * FROM %s.%s) t" % (quote_ident(schema), quote_ident(table)))
     if not rows or not rows[0]:
         return []
@@ -151,7 +153,7 @@ def quote_ident(name):
     return '"' + name.replace('"', '""') + '"'
 
 
-def dump(transport, schema, tables, views, functions, out):
+def dump(transport, schema, tables, views, functions, out, with_rows=True):
     lines = []
     add = lines.append
     add("-- Shape dump from %s, schema %s." % (transport.target, schema))
@@ -183,7 +185,29 @@ def dump(transport, schema, tables, views, functions, out):
         add(");")
         add("")
 
-    for table, name, definition in transport.read_only_rows(CONSTRAINTS % (quote(schema), sql_array(tables))):
+    constraints = list(transport.read_only_rows(
+        CONSTRAINTS % (quote(schema), sql_array(tables))))
+
+    def constraint_order(item):
+        """Keys and unique constraints before the foreign keys that need them.
+
+        The catalog comes back ordered by table name, and product_selling_units
+        sorts before products, so its foreign key would be added before the
+        primary key it points at.
+        """
+        definition = item[2].upper()
+        return (0 if ("PRIMARY KEY" in definition or "UNIQUE" in definition) else 1,
+                item[0], item[1])
+
+    dumped = set(tables)
+    for table, name, definition in sorted(constraints, key=constraint_order):
+        referenced = re.search(r"REFERENCES\s+([A-Za-z0-9_.\"]+)", definition or "")
+        if referenced:
+            target = referenced.group(1).split(".")[-1].strip('"')
+            if target not in dumped:
+                add("-- skipped: %s.%s references %s, which is not in this dump"
+                    % (table, name, target))
+                continue
         add("ALTER TABLE %s.%s ADD CONSTRAINT %s %s;"
             % (quote_ident(schema), quote_ident(table), quote_ident(name), definition))
     add("")
@@ -215,6 +239,14 @@ def dump(transport, schema, tables, views, functions, out):
         add(statement + ";")
     add("")
 
+    for name, version in transport.read_only_rows(EXTENSIONS):
+        add("CREATE EXTENSION IF NOT EXISTS %s;" % quote_ident(name))
+    add("")
+
+    for table, name, definition in transport.read_only_rows(TRIGGERS % quote(schema)):
+        add("%s;" % definition)
+    add("")
+
     for name, definition in transport.read_only_rows(VIEWS % (quote(schema), sql_array(views))):
         add("DROP VIEW IF EXISTS %s.%s CASCADE;" % (quote_ident(schema), quote_ident(name)))
         add("CREATE VIEW %s.%s AS\n%s;" % (quote_ident(schema), quote_ident(name),
@@ -224,6 +256,16 @@ def dump(transport, schema, tables, views, functions, out):
     for name, definition in transport.read_only_rows(FUNCTIONS % (quote(schema), sql_array(functions))):
         add(definition.strip().rstrip(";") + ";")
         add("")
+
+    if not with_rows:
+        add("-- rows are not copied in a full schema dump; this is structure only")
+        text = "\n".join(lines) + "\n"
+        if out:
+            Path(out).write_text(text, encoding="utf-8")
+            print("wrote %s (%d bytes)" % (out, len(text)))
+        else:
+            print(text)
+        return 0
 
     for table in tables:
         if table not in by_table:
@@ -248,6 +290,34 @@ def dump(transport, schema, tables, views, functions, out):
     return 0
 
 
+ALL_TABLES = """
+SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = %s AND c.relkind = 'r' ORDER BY c.relname
+"""
+
+ALL_VIEWS = """
+SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = %s AND c.relkind = 'v' ORDER BY c.relname
+"""
+
+ALL_FUNCTIONS = """
+SELECT DISTINCT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname = %s AND p.prokind = 'f' ORDER BY p.proname
+"""
+
+EXTENSIONS = """
+SELECT extname, extversion FROM pg_extension ORDER BY extname
+"""
+
+TRIGGERS = """
+SELECT c.relname, t.tgname, pg_get_triggerdef(t.oid)
+  FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = %s AND NOT t.tgisinternal
+ ORDER BY c.relname, t.tgname
+"""
+
+
 def main(argv):
     applier = _applier()
     parser = argparse.ArgumentParser(
@@ -259,6 +329,8 @@ def main(argv):
     parser.add_argument("--views", default="", help="comma-separated")
     parser.add_argument("--functions", default="", help="comma-separated")
     parser.add_argument("--out", help="write here instead of stdout")
+    parser.add_argument("--all", action="store_true",
+                        help="every table, view and function in the schema, no rows")
     args = parser.parse_args(argv)
 
     def names(text):
@@ -267,6 +339,14 @@ def main(argv):
     try:
         transport = applier.transport_for(args.target)
         applier.prove_target(transport)
+        if args.all:
+            tables = [row[0] for row in transport.read_only_rows(ALL_TABLES % quote(args.schema))]
+            views = [row[0] for row in transport.read_only_rows(ALL_VIEWS % quote(args.schema))]
+            functions = [row[0] for row in transport.read_only_rows(ALL_FUNCTIONS % quote(args.schema))]
+            print("dumping %d table(s), %d view(s), %d function(s) from %s"
+                  % (len(tables), len(views), len(functions), args.schema), file=sys.stderr)
+            return dump(transport, args.schema, tables, views, functions, args.out,
+                        with_rows=False)
         return dump(transport, args.schema, names(args.tables), names(args.views),
                     names(args.functions), args.out)
     except applier.Refused as exc:

@@ -775,7 +775,8 @@ class _EstimatedArrivalSection extends StatelessWidget {
 /// delivery ride linked to this order (same providers as the live map).
 /// Nothing is hardcoded — no name, rating or photo is invented here. While
 /// no captain is assigned yet, it keeps the previous "assigned soon" state.
-/// Vehicle and call button disappear once the trip ends (Abqar 02:13 EET).
+/// The whole card disappears once the trip ends (Abqar 02:13 EET, name and
+/// photo included — the rule is not half-applied).
 class _DriverSection extends ConsumerWidget {
   const _DriverSection({required this.orderId});
 
@@ -799,11 +800,13 @@ class _DriverSection extends ConsumerWidget {
     // "assigned soon" state.
     final hasDriver = ride?.driverId != null;
     final driverName = ride?.driverName;
-    // After the trip ends the captain is gone: no vehicle, no call
-    // button. Same terminal-ride condition as the map's driver card
-    // (shouldShowLiveMap); the card itself stays, showing the name.
+    // The whole card disappears once the trip ends: name and photo go
+    // with the vehicle and the call button (Abqar 02:13 EET, completed
+    // 02:39 — the rule is not half-applied). Same terminal-ride
+    // condition as the map's driver card (shouldShowLiveMap).
     final tripEnded = ride?.status.isTerminal ?? false;
-    final vehicleLabel = ride == null || tripEnded
+    if (tripEnded) return const SizedBox.shrink();
+    final vehicleLabel = ride == null
         ? ''
         : [
             ride.vehicleType,
@@ -900,8 +903,7 @@ class _DriverSection extends ConsumerWidget {
                       ),
                     ),
                     if (ride?.driverPhone != null &&
-                        ride!.driverPhone!.isNotEmpty &&
-                        !tripEnded)
+                        ride!.driverPhone!.isNotEmpty)
                       FilledButton.icon(
                         onPressed: () async {
                           final uri = Uri.parse('tel:${ride.driverPhone!}');

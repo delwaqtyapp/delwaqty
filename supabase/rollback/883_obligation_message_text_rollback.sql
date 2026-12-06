@@ -1,7 +1,11 @@
 -- Rollback for 883: put the pre-883 message text back and drop the five helpers.
--- Text only. No data, no grants, no schedule, no switch: the bodies below are the 879, 830 and 882
--- bodies verbatim, so after this the rungs print a hardcoded 'جنيه' again, the cash warning goes
--- back to the trimmed to_char, and the ops complaint prints raw enums again.
+-- Text only. No data, no schedule, no switch: the bodies below are the 879, 830 and 882 bodies
+-- verbatim, so after this the rungs print a hardcoded 'جنيه' again, the cash warning goes back to the
+-- trimmed to_char, and the ops complaint prints raw enums again.
+-- Grants: the five helpers are dropped below, and a function's ACLs go with it, so the EXECUTE grants
+-- 883 made on them need no separate revoke. The one grant-side thing this file does restore is
+-- _settlement_grant_timer_callers(), back to 882's version, which knows only the settlement callees
+-- because the helper names it used to grant no longer exist at this point.
 -- The reactivation rung goes back into _settlement_expiry_recheck(), where 882 put it, with the
 -- pre-883 wording; the escalation sweep keeps calling it, so the recovery path is unchanged.
 -- If 882's switch is on, it stays on: rolling back the wording does not disarm the sweeps.
@@ -131,7 +135,19 @@ CREATE OR REPLACE FUNCTION public._settlement_suspend_captain(
 AS $function$
 DECLARE
   v_count integer := 0;
+  v_locked uuid;
 BEGIN
+  -- The driver row is locked BEFORE the ride check, and that order is the whole point. accept_ride_request()
+  -- takes the same row FOR UPDATE before it assigns anything, so the two serialise: if an acceptance is
+  -- in flight, this waits for it and then sees the ride and defers; if this holds the lock first, the
+  -- acceptance waits, and when it re-reads the row after the wait it finds the account offline. Checking
+  -- before taking the lock would leave a window where a ride is assigned between the check and the
+  -- suspension, which is the stranded-delivery bug again.
+  SELECT d.id INTO v_locked FROM public.drivers d WHERE d.id = p_driver_id FOR UPDATE;
+  IF v_locked IS NULL THEN
+    RETURN 0;
+  END IF;
+
   -- A captain holding a live ride is not suspended mid-delivery. 614's _driver_operational()
   -- blocks arrive, start and complete for a suspended account, and redispatch only re-offers rides
   -- that are still searching, so suspending here would strand the ride with the food already in the
@@ -144,8 +160,13 @@ BEGIN
     RETURN 0;
   END IF;
 
+  -- status goes to 'offline' as well as is_online: they are separate columns, and only status is what
+  -- accept_ride_request() reads (drv.status IS DISTINCT FROM 'online' -> driver_ineligible). Leaving
+  -- status alone let a suspended captain accept a new ride and then be unable to complete it, which is
+  -- the same stranded delivery one step earlier. The status trigger syncs is_online from it.
   UPDATE public.drivers
      SET settlement_suspended_until = now() + make_interval(days => p_days),
+         status = 'offline',
          is_online = false
    WHERE id = p_driver_id;
   UPDATE public.users
@@ -212,15 +233,20 @@ BEGIN
 
   FOR v_driver IN
     SELECT d.id AS driver_id, d.user_id AS driver_uid, d.settlement_suspended_until,
+           -- The threshold is an EGP figure and there is no FX source here, so the decision counts
+           -- EGP obligations only. Summing across currencies made 500 EGP and 500 SAR read as 1000,
+           -- which is a plausible wrong number rather than an error: a captain owing 500 EGP was
+           -- renewed as if he owed 1000. Obligations in another currency still exist and still show
+           -- in his messages; they do not move an EGP threshold until there is a rate to move it by.
            COALESCE((SELECT sum(o.amount) FROM public.driver_obligations o
                       WHERE o.driver_id = d.id AND o.status IN ('open','disputed')
-                        AND o.owed_to = 'platform'), 0) AS outstanding,
-           COALESCE((SELECT min(o.currency) FROM public.driver_obligations o
-                      WHERE o.driver_id = d.id AND o.status IN ('open','disputed')
-                        AND o.owed_to = 'platform'), 'EGP') AS currency
+                        AND o.owed_to = 'platform'
+                        AND COALESCE(o.currency, 'EGP') = 'EGP'), 0) AS outstanding,
+           'EGP'::text AS currency
       FROM public.drivers d
      WHERE d.settlement_suspended_until IS NOT NULL
        AND d.settlement_suspended_until <= now()
+     ORDER BY d.id
   LOOP
     IF v_driver.outstanding > v_amount THEN
       -- Still over the threshold. Extending the window is punishment, so it only happens when the
@@ -317,17 +343,22 @@ BEGIN
   -- 1b) Early cash warning (SPEC-17) lives in _cash_warning_sweep() so it can also run alone.
   v_count := v_count + public._cash_warning_sweep();
 
-  -- 2) Outstanding > suspension amount -> auto-suspend 5 days
+  -- 2) Outstanding > suspension amount -> auto-suspend 5 days. EGP only, for the reason spelled out
+  --    in _settlement_expiry_recheck(): an EGP threshold compared against a cross-currency sum is a
+  --    wrong number that looks right. Ordered by driver id so two sweeps that ever overlap take the
+  --    driver row locks in the same order and cannot deadlock.
   FOR v_driver IN
     SELECT o.driver_id, d.user_id AS driver_uid,
            sum(o.amount) FILTER (WHERE o.status IN ('open','disputed')) AS outstanding,
-           COALESCE(min(o.currency), 'EGP') AS currency
+           'EGP'::text AS currency
       FROM public.driver_obligations o
       JOIN public.drivers d ON d.id = o.driver_id
      WHERE o.status IN ('open','disputed')
        AND o.owed_to = 'platform'
+       AND COALESCE(o.currency, 'EGP') = 'EGP'
      GROUP BY o.driver_id, d.user_id
     HAVING sum(o.amount) FILTER (WHERE o.status IN ('open','disputed')) > v_amount
+     ORDER BY o.driver_id
   LOOP
     -- Skip if already suspended for settlement and still within the window
     IF EXISTS (
@@ -357,6 +388,37 @@ BEGIN
 END;
 $function$
 ;
+
+-- 882's version of the grant function, without the five helpers: after this file runs they are gone,
+-- and a grant function that names a dropped function would fail the next time anything called it.
+CREATE OR REPLACE FUNCTION public._settlement_grant_timer_callers()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_owner text;
+  v_count integer := 0;
+BEGIN
+  FOR v_owner IN
+    SELECT DISTINCT pg_get_userbyid(proowner)
+      FROM pg_proc
+     WHERE oid IN ('public._obligation_sweeps_daily()'::regprocedure,
+                   'public._settlement_escalation_sweep()'::regprocedure)
+  LOOP
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_expiry_recheck(boolean) TO %I', v_owner);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_suspend_captain(uuid, uuid, numeric, text, numeric, integer) TO %I', v_owner);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public._obligation_reminder_sweep() TO %I', v_owner);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_escalation_sweep() TO %I', v_owner);
+    v_count := v_count + 1;
+  END LOOP;
+  RETURN v_count;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._settlement_grant_timer_callers() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._settlement_grant_timer_callers() TO postgres, service_role;
 
 DROP FUNCTION IF EXISTS public._obligation_reason_ar(text, text);
 DROP FUNCTION IF EXISTS public._fmt_money(numeric, text);

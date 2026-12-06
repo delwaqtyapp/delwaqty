@@ -700,7 +700,7 @@ SELECT 1 FROM public.direct_handoffs WHERE order_id = '$mismatch_order' FOR UPDA
 SELECT pg_advisory_lock(904003);
 DO \$b\$ DECLARE i int; BEGIN
   FOR i IN 1..400 LOOP
-    IF EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 904004 AND granted) THEN RETURN; END IF;
+    IF EXISTS (SELECT 1 FROM harness_barrier WHERE name = 'mismatch_holder_release') THEN RETURN; END IF;
     PERFORM pg_sleep(0.05);
   END LOOP;
   RAISE EXCEPTION '904 harness: the settling call never released the holder';
@@ -715,8 +715,19 @@ for i in $(seq 1 200); do
 done
 [ "$took" = "1" ] || fail_case "the holder never took the handoff row"
 blocked_out=$(timeout 10 psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
-psql_db -c "SELECT pg_advisory_lock(904004);" >/dev/null
-wait "$holder" 2>/dev/null
+# the release is a committed row, not an advisory lock taken by a session that exits
+# immediately: a lock released before the holder looks is indistinguishable from one
+# never taken, and the holder then times out, which is the only evidence that the
+# probe read a window that had already closed
+psql_db -c "INSERT INTO harness_barrier (name) VALUES ('mismatch_holder_release') ON CONFLICT (name) DO NOTHING;" >/dev/null \
+  || fail_case "the holder could not be released, so this arm would decide by timing"
+# the holder's own failure must not be discarded: a holder that died released the
+# row, and the probe taken after that says nothing about the call being refused
+# before it queued
+if ! wait "$holder"; then
+  sed 's/^/      /' "$TMP/holder.out" | head -6
+  fail_case "the holder session failed while the refusal was checked; its output is above"
+fi
 case "$blocked_out" in
   *CAPTAIN_CHANGED*) echo "   handoff row held elsewhere: the refusal answered without waiting for it" ;;
   "") echo "   handoff row held elsewhere: the call WAITED for the row and was killed"; FAIL=1 ;;

@@ -121,6 +121,14 @@ BEGIN
     (m1,r1,'manual'),(m2,r2,'manual');
   INSERT INTO public.merchants(id,name,owner_user_id) VALUES
     (merch1,'M610 One',m1),(merch2,'M610 Two',m2),(merch3,'M610 Three',m3);
+  -- 968 moved the payout gate from the owner's member region to the shop's finance
+  -- region, so a fixture shop needs one. The regions above are hand-made and carry
+  -- no polygon, so a pin here cannot resolve to r1 or r2; this is the write
+  -- admin_set_merchant_finance_region makes, done directly as postgres (the
+  -- sensitive-fields guard refuses client-role writers only). merch3 stays
+  -- unassigned on purpose: it is the unplaced-shop case below.
+  UPDATE public.merchants SET finance_region_id = r1 WHERE id = merch1;
+  UPDATE public.merchants SET finance_region_id = r2 WHERE id = merch2;
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,currency,description,created_by) VALUES
     (merch1,'credit',100,'EGP','fixture',o),
     (merch2,'credit',100,'EGP','fixture',o),
@@ -248,7 +256,10 @@ BEGIN
   j := public.admin_review_payout(req2, true, NULL);
   IF j->>'code' <> 'REGION_FORBIDDEN' THEN RAISE EXCEPTION '610 M2: out-of-scope review must be REGION_FORBIDDEN, got %', j; END IF;
   j := public.admin_review_payout(req3, true, NULL);
-  IF j->>'code' <> 'REGION_UNKNOWN' THEN RAISE EXCEPTION '610 M2: unresolvable-region review must be REGION_UNKNOWN, got %', j; END IF;
+  -- 968: the unplaced refusal has its own code, distinct from the permission
+  -- refusal, and it says what the shop needs.
+  IF j->>'code' <> 'MERCHANT_NO_FINANCE_REGION' THEN RAISE EXCEPTION '610 M2: unplaced-shop review must be MERCHANT_NO_FINANCE_REGION, got %', j; END IF;
+  IF coalesce(j->>'message','') NOT LIKE '%pin%' THEN RAISE EXCEPTION '610 M2: the unplaced refusal must say the shop needs a pin, got %', j; END IF;
   -- the owner bypasses the gate.
   PERFORM pg_temp.as_user(o);
   j := public.admin_review_payout(req2, true, NULL);
@@ -260,8 +271,14 @@ BEGIN
     WHERE (x->>'merchant_id')::uuid = merch1;
   IF n <> 1 THEN RAISE EXCEPTION '610 M2: the list must show the r1 request, got %', j; END IF;
   SELECT count(*) INTO n FROM jsonb_array_elements(j->'requests') x
-    WHERE (x->>'merchant_id')::uuid IN (merch2, merch3);
-  IF n <> 0 THEN RAISE EXCEPTION '610 M2: the list must hide out-of-scope / region-less requests'; END IF;
+    WHERE (x->>'merchant_id')::uuid = merch2;
+  IF n <> 0 THEN RAISE EXCEPTION '610 M2: the list must hide an out-of-scope request, got %', j; END IF;
+  -- 968: an unplaced shop's request stays visible and is marked, because hiding a
+  -- money request means the first anyone hears of the defect is an operator
+  -- blocked at the last step.
+  SELECT count(*) INTO n FROM jsonb_array_elements(j->'requests') x
+    WHERE (x->>'merchant_id')::uuid = merch3 AND (x->>'region_unassigned')::boolean;
+  IF n <> 1 THEN RAISE EXCEPTION '610 M2: the list must show an unplaced shop''s request marked region_unassigned, got %', j; END IF;
   -- mark-paid is gated the same way (req2 is approved, by the owner above).
   j := public.admin_mark_payout_paid(req2, NULL);
   IF j->>'code' <> 'REGION_FORBIDDEN' THEN RAISE EXCEPTION '610 M2: out-of-scope mark-paid must be REGION_FORBIDDEN, got %', j; END IF;

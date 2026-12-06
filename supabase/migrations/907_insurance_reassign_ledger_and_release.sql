@@ -434,7 +434,13 @@ DECLARE
   v_n int;
 BEGIN
   v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
-  IF position('driver_insurance_reservations' in v_def) > 0 THEN
+  -- The skip tests the text this block writes, not the name of a table another
+  -- migration may legitimately start locking. 913 replaces this body whole and
+  -- locks driver_insurance_reservations in it, so a skip on that table name
+  -- returned without splicing and let the postcheck below pass on a body this
+  -- block never touched. Ordering: 907 runs before 913, which is the order that
+  -- makes 913's drift guard see this splice in the body it replaces.
+  IF position('rr.driver_id FROM public.driver_insurance_reservations rr' in v_def) > 0 THEN
     RAISE NOTICE '907: confirm_handoff already resolves the hold''s captain';
     RETURN;
   END IF;
@@ -535,7 +541,33 @@ DECLARE
       END IF;
     END IF;
   END IF;
-  -- 907:END$q$;
+  -- 907:END
+  -- 907:CYCLEB-START
+  -- Two reassignments in opposite directions between the same two captains
+  -- deadlocked on the dispatch path. Each transaction released the previous
+  -- captain's hold and then reserved for the new one, so A-to-B held A's account
+  -- and asked for B's while B-to-A held B's and asked for A's: one pair of rows
+  -- taken in two opposite orders, and one of the two transactions dying with
+  -- 40P01. Both accounts are taken here, before the release below, in one order
+  -- by driver id - the order 908's consume takes them in - so the second
+  -- reassignment waits for the first instead of deadlocking with it. A captain
+  -- with no account row gets one first, because a row that does not exist cannot
+  -- be locked; the reserve below would create it anyway.
+  IF TG_OP = 'UPDATE' AND OLD.driver_id IS NOT NULL AND NEW.driver_id IS NOT NULL
+     AND OLD.driver_id IS DISTINCT FROM NEW.driver_id THEN
+    IF OLD.driver_id < NEW.driver_id THEN
+      INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (OLD.driver_id) ON CONFLICT (driver_id) DO NOTHING;
+      INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (NEW.driver_id) ON CONFLICT (driver_id) DO NOTHING;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = OLD.driver_id FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = NEW.driver_id FOR UPDATE;
+    ELSE
+      INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (NEW.driver_id) ON CONFLICT (driver_id) DO NOTHING;
+      INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (OLD.driver_id) ON CONFLICT (driver_id) DO NOTHING;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = NEW.driver_id FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = OLD.driver_id FOR UPDATE;
+    END IF;
+  END IF;
+  -- 907:CYCLEB-END$q$;
   v_n int;
 BEGIN
   v_def := pg_get_functiondef('public._trg_order_driver_insurance_reserve()'::regprocedure);
@@ -587,6 +619,11 @@ BEGIN
   -- and changes the captain in the same statement is a complaint arriving with a move,
   -- and the record wins over the state machine rather than being rewritten by it.
   IF OLD.state = 'complaint' OR NEW.state = 'complaint' OR NEW.complaint_filed_by IS NOT NULL THEN
+    -- a confirmation belongs to the captain who gave it, and this row now names
+    -- another one; a complaint carries none by construction (the filer refuses a
+    -- row that has one), so this clears nothing in practice and closes the path
+    -- where a row acquired one another way
+    NEW.driver_confirmed_at := NULL;
     NEW.complaint_filed_by := COALESCE(NEW.complaint_filed_by, OLD.complaint_filed_by, OLD.driver_id);
     NEW.complaint_at := COALESCE(NEW.complaint_at, OLD.complaint_at, now());
     NEW.complaint_reason := COALESCE(NEW.complaint_reason, OLD.complaint_reason);
@@ -618,7 +655,10 @@ COMMENT ON COLUMN public.direct_handoffs.complaint_filed_by IS
 -- no way back to its filer and stays NULL rather than being guessed.
 UPDATE public.direct_handoffs
    SET complaint_filed_by = driver_id
- WHERE state = 'complaint' AND complaint_at IS NOT NULL AND complaint_filed_by IS NULL;
+ WHERE complaint_at IS NOT NULL AND complaint_filed_by IS NULL;
+-- Resolved complaints are backfilled too: the rate limit counts filed complaints
+-- inside a window, and a resolved one inside that window would otherwise be
+-- counted against nobody and let the same captain file more than the limit.
 
 -- The filer, unchanged except for what it records and what the rate limit counts.
 CREATE OR REPLACE FUNCTION public.driver_file_handoff_complaint(p_order_id uuid, p_reason text)
@@ -750,8 +790,10 @@ BEGIN
   END IF;
   -- the handoff hook passes the hold's captain
   v_src := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
-  IF position('driver_insurance_reservations' in v_src) = 0 THEN
-    RAISE EXCEPTION '907 postcheck: confirm_handoff still passes the handoff captain to the release';
+  -- the same specific text the splice writes: a body that merely mentions the
+  -- reservation table has not been through this block
+  IF position('rr.driver_id FROM public.driver_insurance_reservations rr' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: confirm_handoff does not resolve the hold''s captain in its release';
   END IF;
   -- both reserve bodies refuse an order that cannot hold a reservation
   v_src := pg_get_functiondef('public._driver_insurance_reserve(uuid,uuid,numeric)'::regprocedure);

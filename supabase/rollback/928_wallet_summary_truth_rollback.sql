@@ -96,14 +96,29 @@ SELECT 'merchant'::text AS account_type,
                   -- from the current rows, so a missing commission is unknown rather than
                   -- settled at zero. A rate cut must not turn a debit nobody posted into
                   -- a settled order.
+                  -- Only the GOVERNING row counts. _resolve_commission_rate reads
+                  -- individual, then governorate, then platform, so for a merchant
+                  -- that carries its own row a platform change is shadowed and cannot
+                  -- explain a missing commission. Testing all three rows made any
+                  -- platform-wide rate edit leave every order pending, which withheld
+                  -- a number for every merchant with an override - unknown is safer
+                  -- than wrong, but it is still wrong.
                   OR EXISTS (
-                        SELECT 1 FROM public.commission_rates cr
-                         WHERE cr.entity_type = 'merchant'
-                           AND ((cr.scope = 'individual' AND cr.entity_id = o.merchant_id)
-                             OR (cr.scope = 'governorate' AND cr.entity_id =
-                                   public._region_governorate_id(public._merchant_region(o.merchant_id)))
-                             OR (cr.scope = 'platform' AND cr.entity_id IS NULL))
-                           AND cr.set_at > o.created_at)
+                        SELECT 1 FROM (
+                          SELECT cr.set_at,
+                                 row_number() OVER (ORDER BY CASE cr.scope
+                                                              WHEN 'individual' THEN 1
+                                                              WHEN 'governorate' THEN 2
+                                                              ELSE 3 END) AS precedence
+                            FROM public.commission_rates cr
+                           WHERE cr.entity_type = 'merchant'
+                             AND ((cr.scope = 'individual' AND cr.entity_id = o.merchant_id)
+                               OR (cr.scope = 'governorate' AND cr.entity_id =
+                                     public._region_governorate_id(public._merchant_region(o.merchant_id)))
+                               OR (cr.scope = 'platform' AND cr.entity_id IS NULL))
+                        ) g
+                         WHERE g.precedence = 1
+                           AND g.set_at > o.created_at)
                   -- (c) or the customer paid the captain in cash and the captain has not
                   -- settled the goods obligation for this order with the merchant yet.
                   -- 749 writes that obligation at delivery (_record_order_settlement,

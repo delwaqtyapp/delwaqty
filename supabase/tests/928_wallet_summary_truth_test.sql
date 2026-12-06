@@ -87,6 +87,15 @@ BEGIN
            ('individual','merchant',m5,0,ow,now() - interval '2 days')
     ON CONFLICT DO NOTHING;
 
+  -- The platform row is seeded by 749 when the migrations run, which is AFTER the
+  -- orders below are created. Reading (b) would then fire for every order through a
+  -- row that governs none of them - each merchant here carries its own individual
+  -- row - so the fixture would be testing a shadowed change, not a governing one.
+  -- Move it back before the fixture's orders. The transaction rolls this back.
+  UPDATE public.commission_rates
+     SET set_at = now() - interval '3 days'
+   WHERE scope = 'platform' AND entity_type = 'merchant' AND entity_id IS NULL;
+
   -- o1: cash, settled at 0%, no commission row - _mwallet_post returns early on a
   --     zero amount and both ledgers forbid a zero row, so there is nothing to
   --     write. The captain has remitted the goods.

@@ -93,7 +93,18 @@ DECLARE
    WHERE a.driver_id = (SELECT o.driver_id FROM public.driver_obligations o
                          WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1)
      FOR UPDATE;
-  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
+  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
+  -- A handoff written before its goods obligation (533's direct-order trigger)
+  -- can name a different captain than the obligation that arrived later, if the
+  -- order was reassigned in between. The account locked above is the
+  -- obligation's captain; the release below targets the handoff's. Refuse
+  -- rather than release the wrong captain's hold, or none at all, in silence.
+  IF h.driver_id IS NOT NULL AND h.driver_id IS DISTINCT FROM
+     (SELECT o.driver_id FROM public.driver_obligations o
+       WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1) THEN
+    RAISE EXCEPTION '904: handoff % names captain %, its goods obligation names %, so the account this call locks is not the account it would release', p_order_id, h.driver_id,
+      (SELECT o.driver_id FROM public.driver_obligations o WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1);
+  END IF;$q$;
 BEGIN
   -- ── 1. the scan ──────────────────────────────────────────────────────────
   v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
@@ -153,12 +164,12 @@ BEGIN
     RAISE EXCEPTION '904 postcheck: confirm_handoff still takes the handoff row before the account';
   END IF;
 
-  -- The lock in confirm_handoff is taken for the obligation's driver, and the
-  -- release inside the hook uses the handoff row's driver. They are the same
-  -- captain for every handoff the platform produces (894's producer copies
-  -- orders.driver_id into both rows at creation and nothing updates either
-  -- column). If that ever stops being true the account locked here would not
-  -- be the account released there, so this refuses rather than assuming it.
+  -- Apply-time data check, not the guard. The standing guard is inside
+  -- confirm_handoff, which refuses on every call when a handoff's captain and
+  -- its goods obligation's captain disagree. This check answers the narrower
+  -- question the deploy needs: does that condition hold in THIS database, right
+  -- now, before the migration is recorded as applied. It cannot see rows
+  -- written after it runs, and it never runs again.
   SELECT count(*) INTO v_n
     FROM public.direct_handoffs h
     JOIN public.driver_obligations o

@@ -37,7 +37,18 @@ DECLARE
    WHERE a.driver_id = (SELECT o.driver_id FROM public.driver_obligations o
                          WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1)
      FOR UPDATE;
-  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
+  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
+  -- A handoff written before its goods obligation (533's direct-order trigger)
+  -- can name a different captain than the obligation that arrived later, if the
+  -- order was reassigned in between. The account locked above is the
+  -- obligation's captain; the release below targets the handoff's. Refuse
+  -- rather than release the wrong captain's hold, or none at all, in silence.
+  IF h.driver_id IS NOT NULL AND h.driver_id IS DISTINCT FROM
+     (SELECT o.driver_id FROM public.driver_obligations o
+       WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1) THEN
+    RAISE EXCEPTION '904: handoff % names captain %, its goods obligation names %, so the account this call locks is not the account it would release', p_order_id, h.driver_id,
+      (SELECT o.driver_id FROM public.driver_obligations o WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1);
+  END IF;$q$;
   v_hf_lock_a constant text := $q$  PERFORM 1 FROM public.driver_obligations
    WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
   SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;

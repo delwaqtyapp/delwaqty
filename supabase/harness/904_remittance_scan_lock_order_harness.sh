@@ -379,6 +379,24 @@ expect new 50 on  no
 expect new 51 on  no
 expect new 50 off no
 
+# ── the mismatch guard: a handoff naming a captain its obligation does not ──
+echo
+echo "== mismatch: a handoff whose captain differs from its obligation's"
+reset_fixture 2 on
+mismatch_order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at LIMIT 1")
+psql_db -c "UPDATE direct_handoffs SET driver_id = gen_random_uuid() WHERE order_id = '$mismatch_order';" >/dev/null \
+  || fail_case "could not build the mismatch fixture"
+old_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_old('$mismatch_order', 0);" 2>&1)
+new_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
+case "$old_out" in
+  *"names captain"*) echo "   old sequence: refuses" ;;
+  *) echo "   old sequence: proceeds, releases the handoff's captain, and never looks" ;;
+esac
+case "$new_out" in
+  *"names captain"*) echo "   new sequence: refuses with the order and both captains" ;;
+  *) echo "   new sequence: DOES NOT REFUSE"; FAIL=1 ;;
+esac
+
 # ── what the fixed scan costs: 200 open orders, no contention ──────────────
 echo
 echo "== scan duration at 200 open obligations, no other session (seconds)"

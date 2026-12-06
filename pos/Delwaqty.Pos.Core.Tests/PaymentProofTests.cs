@@ -286,5 +286,48 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Null(sale.AttachTransfer("instapay", null, "/tmp/proof.jpg"));
             Assert.Equal("/tmp/proof.jpg", sale.Payments.Last().ProofFile);
         }
+
+        [Fact]
+        public void TryGet_Returns_The_Saved_Row_Or_Null()
+        {
+            using (var store = new OutboxStore(DbPath))
+            {
+                Assert.Null(store.PaymentMeta.TryGet("op-x", 0));
+                store.PaymentMeta.Save("op-x", 1, "vodafone_cash", 40m, "1234567", null);
+                var row = store.PaymentMeta.TryGet("op-x", 1);
+                Assert.NotNull(row);
+                Assert.Equal("1234567", row.TransferRef);
+                Assert.Equal(40m, row.Amount);
+                Assert.Null(store.PaymentMeta.TryGet("op-x", 0));
+                Assert.Null(store.PaymentMeta.TryGet("op-y", 1));
+            }
+        }
+
+        [Fact]
+        public async Task A_PostSale_Proof_Flushes_Like_A_SaleTime_One()
+        {
+            // The cashier attaches the proof after the sale closed: the same
+            // queue, the same upload, the same RPC — the sale is already on
+            // the server, so the call lands on the first pass.
+            var file = Path.Combine(_dir, "late.jpg");
+            File.WriteAllBytes(file, new byte[] { 9, 9 });
+
+            var stub = new StubHandler().Ok("{}").Ok("{\"ok\":true}");
+            var rpc = new SyncClient("https://proj.supabase.co", "anon", new HttpClient(stub));
+            rpc.DeviceId = "d-1";
+            rpc.DeviceSecret = "s-1";
+
+            using (var store = new OutboxStore(DbPath))
+            {
+                store.PaymentMeta.Save("op-late", 0, "instapay", 60m, null, file);
+
+                var accepted = await PaymentProofSync.FlushAsync(rpc, store.PaymentMeta, "m-1");
+
+                Assert.Equal(1, accepted);
+                Assert.Empty(store.PaymentMeta.Pending(10));
+                Assert.Contains("m-1/op-late/proof-0.jpg", stub.Requests[1].Body);
+                Assert.Contains("\"p_payment_index\":0", stub.Requests[1].Body);
+            }
+        }
     }
 }

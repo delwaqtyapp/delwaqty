@@ -654,17 +654,22 @@ jobs:
             exit 1
           fi
       - name: Upload the per-file SQL test logs
-        # The job prints one line per quarantined file and a tail for the rest.
+        # The job prints one line per quarantined file and the tail for the rest.
         # Without the per-file logs, a line like "QUARANTINED x (STALE, owner y)
         # still failing" is the whole record of why, and the next person has to
-        # re-run the job by hand to read what psql actually said. This uploads
-        # the logs the step above wrote, on the only run where they matter.
+        # re-run the job by hand to read what psql actually said.
+        #
+        # always(), not failure(): a quarantined file failing as recorded is the
+        # expected state of this job and it exits 0, so the run whose logs are
+        # worth having is a green one. The first version of this step uploaded
+        # only on failure and produced nothing on the run that printed all 30
+        # quarantine lines.
         #
         # The repository is public, so an artifact is downloadable by any signed
         # in GitHub user until it expires. These logs are psql output against the
         # throwaway database this job builds from the migrations in the tree: no
         # production data, no secrets, nothing that is not already in the repo.
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pgtap-sql-test-logs

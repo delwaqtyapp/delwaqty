@@ -58,6 +58,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_debt public.customer_delivery_debts%rowtype;
   v_pay jsonb;
+  v_remaining integer := 0;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
@@ -73,6 +74,18 @@ BEGIN
   END IF;
   IF v_debt.status <> 'open' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATUS', 'status', v_debt.status);
+  END IF;
+
+  -- One event, one collection. If a direct transfer for this order is recorded
+  -- and not yet resolved, the fee may already be on its way; debiting the wallet
+  -- as well is exactly the double charge this flow exists to prevent. Nothing is
+  -- debited and the debt stays open until that transfer resolves.
+  IF EXISTS (SELECT 1 FROM public.order_direct_payments d
+              WHERE d.order_id = v_debt.order_id
+                AND d.state IN ('paid_marked', 'disputed')) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'TRANSFER_PENDING',
+                              'required', v_debt.amount,
+                              'message_ar', 'فيه تحويل مسجل على الطلب ده ولسه بيتأكد. استنى لحد ما يتحسم، وبعدها لو الرسوم لسه مطلوبة ادفعها من المحفظة.');
   END IF;
 
   v_pay := public.wallet_pay(v_uid, v_debt.amount,
@@ -99,10 +112,19 @@ BEGIN
                        'transaction_id', v_pay ->> 'transaction_id',
                        'duplicate', coalesce(v_pay ->> 'duplicate', 'false')));
 
+  -- Paying one debt does not open the app when another is still open: say what
+  -- is true now, not a reward.
+  SELECT count(*) INTO v_remaining
+    FROM public.customer_delivery_debts d
+   WHERE d.user_id = v_uid AND d.status = 'open';
+
   INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
   VALUES (v_uid, 'تم سداد رسوم التوصيل',
-          format('اتسددت رسوم التوصيل بقيمة %s جنيه على الطلب رقم %s من محفظتك. تقدر تعمل طلب جديد.',
-                 v_debt.amount, left(v_debt.order_id::text, 8)),
+          format('اتسددت رسوم التوصيل بقيمة %s جنيه على الطلب رقم %s من محفظتك.',
+                 v_debt.amount, left(v_debt.order_id::text, 8))
+          || CASE WHEN v_remaining = 0
+                  THEN ' تقدر تعمل طلب جديد.'
+                  ELSE format(' لسه عليك رسوم على %s طلب تاني.', v_remaining) END,
           'account',
           jsonb_build_object('event', 'delivery_debt_paid', 'order_id', v_debt.order_id,
                              'debt_id', v_debt.id, 'amount', v_debt.amount),

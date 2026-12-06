@@ -440,13 +440,23 @@ CREATE TABLE IF NOT EXISTS public.platform_borne_refusal_costs (
   refusal_reason_code text,
   reason text NOT NULL,
   recorded_by uuid NOT NULL,
-  recorded_at timestamptz NOT NULL DEFAULT now()
+  recorded_at timestamptz NOT NULL DEFAULT now(),
+  -- amount is GROSS: what the captain was actually paid, and it is never
+  -- reversed. customer_fee_offset is the part of that same fee the customer
+  -- bore, so the platform's NET cost of one rejected refusal is
+  -- amount - customer_fee_offset. A row read as amount alone overstates the
+  -- loss by exactly the money that came back from the customer.
+  customer_fee_treatment text NOT NULL DEFAULT 'unrecorded'
+    CHECK (customer_fee_treatment = ANY (ARRAY['customer_paid'::text, 'debt_voided'::text,
+                                               'debt_standing'::text, 'fee_refunded'::text,
+                                               'never_collected'::text, 'unrecorded'::text])),
+  customer_fee_offset numeric(12,2) NOT NULL DEFAULT 0 CHECK (customer_fee_offset >= 0)
 );
 ALTER TABLE public.platform_borne_refusal_costs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.platform_borne_refusal_costs FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT ON public.platform_borne_refusal_costs TO service_role;
 COMMENT ON TABLE public.platform_borne_refusal_costs IS
-  '912: the delivery fee the platform carries when a refusal is rejected. The captain keeps his fee (a guarantee, never reversed); this row is its cost.';
+  '912: the delivery fee the platform carries when a refusal is rejected. The captain keeps his fee (a guarantee, never reversed); this row is its cost. amount is gross, customer_fee_offset is what the customer bore, net = amount - customer_fee_offset.';
 
 -- ─────────── a refusal can be marked false, not only resolved ─────────────
 -- The table only ever held 'open' and 'resolved', so this cannot fail on real
@@ -882,11 +892,24 @@ CREATE OR REPLACE FUNCTION public._void_debt_on_direct_confirm()
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
+DECLARE
+  v_settled integer;
 BEGIN
+  -- If this fee was already settled another way, the transfer now being verified
+  -- is a SECOND collection of one fee. Voiding what is left would keep both
+  -- payments and hide the duplicate, so the verification is refused and a person
+  -- decides which of the two goes back. This is the rule the whole flow exists
+  -- for: one event, one collection.
+  SELECT count(*) INTO v_settled
+    FROM public.customer_delivery_debts d
+   WHERE d.order_id = NEW.order_id AND d.status = 'settled';
+  IF v_settled > 0 THEN
+    RAISE EXCEPTION 'DEBT_ALREADY_SETTLED: the delivery fee on order % was already settled, so verifying this transfer would collect it twice; refund the transfer or reverse the settlement, do not confirm it', NEW.order_id;
+  END IF;
   UPDATE public.customer_delivery_debts
      SET status = 'void',
          voided_at = now(),
-         void_reason = 'the shop confirmed the direct transfer, so the fee was collected'
+         void_reason = 'a direct transfer for this order was verified, so the fee was collected'
    WHERE order_id = NEW.order_id AND status = 'open';
   RETURN NULL;
 END;
@@ -896,6 +919,18 @@ DROP TRIGGER IF EXISTS trg_void_debt_on_direct_confirm ON public.order_direct_pa
 CREATE TRIGGER trg_void_debt_on_direct_confirm
   AFTER UPDATE OF state ON public.order_direct_payments
   FOR EACH ROW WHEN (NEW.state = 'confirmed' AND OLD.state IS DISTINCT FROM NEW.state)
+  EXECUTE FUNCTION public._void_debt_on_direct_confirm();
+
+-- A receipt recorded AFTER the fact - an admin entering a transfer he verified,
+-- on an order that was already cancelled - arrives as an INSERT, never as an
+-- update of a row that no longer exists. Without this the customer who had
+-- really paid stays blocked with his money in the platform's account, which is
+-- the worst state in this flow. The same function runs, so the same
+-- already-settled refusal applies.
+DROP TRIGGER IF EXISTS trg_void_debt_on_direct_confirm_insert ON public.order_direct_payments;
+CREATE TRIGGER trg_void_debt_on_direct_confirm_insert
+  AFTER INSERT ON public.order_direct_payments
+  FOR EACH ROW WHEN (NEW.state = 'confirmed')
   EXECUTE FUNCTION public._void_debt_on_direct_confirm();
 
 -- ─────────── an open debt refuses the next order, at the row ──────────────
@@ -930,7 +965,7 @@ BEGIN
    WHERE d.user_id = NEW.user_id AND d.status = 'open'
    ORDER BY d.created_at
    LIMIT 1;
-  RAISE EXCEPTION 'ORDER_BLOCKED_DELIVERY_DEBT: عندك رسوم توصيل مستحقة بقيمة % جنيه على % طلب. لازم تسددها الأول قبل ما تعمل طلب جديد (أقدم طلب: %). اشحن محفظتك من شاشة المحفظة، وبعد ما الدعم يراجع التحويل ويسوّي الرسوم تقدر تطلب تاني.',
+  RAISE EXCEPTION 'ORDER_BLOCKED_DELIVERY_DEBT: عندك رسوم توصيل مستحقة بقيمة % جنيه على % طلب (أقدم طلب: %). دي مستحقة للكابتن عن المشوار اللي عمله، مش غرامة. كلّم الدعم من التطبيق من زرار «الدعم» اللي في حسابك، وهما هيساعدوك تسددها. لحد ما تتسدد، الطلبات الجديدة عليها حجز.',
     v_total, v_count, left(v_oldest::text, 8);
 END;
 $function$;
@@ -983,7 +1018,7 @@ BEGIN
     'debts', v_debts,
     'transfer_pending', v_transfer_pending,
     'message_ar', CASE WHEN v_count > 0
-      THEN format('عندك رسوم توصيل مستحقة بقيمة %s جنيه على %s طلب. لازم تسددها الأول قبل ما تعمل طلب جديد. اشحن محفظتك من شاشة المحفظة، وبعد ما الدعم يراجع التحويل ويسوّي الرسوم تقدر تطلب تاني.', v_total, v_count)
+      THEN format('عندك رسوم توصيل مستحقة بقيمة %s جنيه على %s طلب. دي مستحقة للكابتن عن المشوار اللي عمله، مش غرامة. كلّم الدعم من التطبيق من زرار «الدعم» اللي في حسابك، وهما هيساعدوك تسددها. لحد ما تتسدد، الطلبات الجديدة عليها حجز.', v_total, v_count)
            || CASE WHEN v_transfer_pending
                 THEN ' لو انت حولت للتاجر، لسه ما أكدش استلام التحويل. لو ما أكدش في المهلة، الطلب بيتحول للدعم ويراجعه.'
                 ELSE '' END
@@ -992,6 +1027,14 @@ END;
 $function$;
 
 -- ─────────── an admin settles the debt against a transfer he saw ──────────
+-- THE CUSTOMER IS TOLD TO ASK SUPPORT, AND THAT IS THE PATH THAT EXISTS.
+--   The copy names the support button in his own profile, because that is a real
+--   screen on master (profile_page.dart -> /support) and the customer wallet
+--   screen is being removed from the customer app by 911. Telling him to top up
+--   a wallet he cannot open would be a dead end, and a dead end reads as a broken
+--   app. pay_my_delivery_debt (970) still exists for a customer who holds a
+--   refund balance and for whoever wires a screen later; it is not what the block
+--   message promises.
 CREATE OR REPLACE FUNCTION public.admin_settle_customer_debt(
   p_debt_id uuid,
   p_reference text DEFAULT NULL,
@@ -1006,6 +1049,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_debt public.customer_delivery_debts%rowtype;
   v_region uuid;
+  v_reference text := nullif(btrim(coalesce(p_reference, '')), '');
 BEGIN
   IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'settle_customer_debt') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
@@ -1034,18 +1078,29 @@ BEGIN
   -- The reference form is for money that is NOT in the wallet: an admin who saw a
   -- transfer made outside the app. Using it to settle a debt the wallet already
   -- holds is the admin making, by hand, the hole the paragraph above closes.
+  --
+  -- A settlement with no reference cannot be audited and cannot be reversed, so
+  -- it is indistinguishable from a write-off nobody authorised. The reference is
+  -- required, not defaulted and not trimmed into existence. This function does
+  -- not look at the order's status, on purpose: money that arrived for a refused
+  -- order still arrived after that order was cancelled, and that is the case the
+  -- customer is most likely to be stuck in.
+  IF v_reference IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'REFERENCE_REQUIRED',
+      'message', 'a settlement needs the reference of the transfer you verified; without one nobody can audit or reverse it, and it would be a write-off by another name');
+  END IF;
 
   UPDATE public.customer_delivery_debts
      SET status = 'settled',
          settled_at = now(),
          settled_by = v_uid,
-         settle_reference = nullif(btrim(coalesce(p_reference, '')), ''),
+         settle_reference = v_reference,
          settle_note = nullif(btrim(coalesce(p_note, '')), '')
    WHERE id = p_debt_id;
 
   PERFORM public.write_audit('CUSTOMER_DEBT_SETTLED', 'customer_delivery_debts', p_debt_id::text,
     jsonb_build_object('order_id', v_debt.order_id, 'user_id', v_debt.user_id,
-                       'amount', v_debt.amount, 'reference', p_reference,
+                       'amount', v_debt.amount, 'reference', v_reference,
                        'topup_request_id', p_topup_request_id));
 
   INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
@@ -1147,6 +1202,10 @@ DECLARE
   v_balance numeric;
   v_paid text;
   v_fee numeric := 0;
+  v_debt_settled integer := 0;
+  v_order_payment text;
+  v_fee_treatment text := 'unrecorded';
+  v_fee_offset numeric := 0;
 BEGIN
   IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'reverse_captain_compensation') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
@@ -1181,11 +1240,7 @@ BEGIN
    WHERE order_id = v_inc.order_id AND type = 'cancellation_compensation'
    LIMIT 1;
   IF v_comp.id IS NOT NULL THEN
-    INSERT INTO public.platform_borne_refusal_costs
-      (order_id, incident_id, driver_id, amount, currency, refusal_reason_code, reason, recorded_by)
-    VALUES (v_inc.order_id, p_incident_id, v_comp.driver_id, v_comp.amount, v_comp.currency,
-            v_inc.refusal_reason_code, v_reason, v_uid)
-    ON CONFLICT (order_id) DO NOTHING;
+    -- Written further down, after the customer's side of the same fee is known.
     v_platform_borne := true;
   END IF;
 
@@ -1199,6 +1254,12 @@ BEGIN
 
   INSERT INTO public.trip_events (ride_id, event_type, actor)
   VALUES (v_inc.ride_id, 'incident_rejected', 'support');
+
+  -- Whether the customer had already paid this fee another way, before the
+  -- rejection touches anything: the cost row has to say so.
+  SELECT count(*) INTO v_debt_settled
+    FROM public.customer_delivery_debts d
+   WHERE d.order_id = v_inc.order_id AND d.status = 'settled';
 
   -- The debt only existed because the refusal was believed. If it was not
   -- believed, the customer owes nothing for it.
@@ -1226,7 +1287,7 @@ BEGIN
   -- The merchant was charged the fee because the refusal was believed to be his
   -- fault. It was not, so the charge goes back, as its own ledger row on the same
   -- ledger and the same unique (order, kind).
-  SELECT o.merchant_id INTO v_merchant
+  SELECT o.merchant_id, o.payment_status INTO v_merchant, v_order_payment
     FROM public.orders o WHERE o.id = v_inc.order_id;
   IF v_merchant IS NOT NULL THEN
     SELECT l.amount INTO v_merchant_charge
@@ -1260,6 +1321,29 @@ BEGIN
   -- money on a household either. The platform carries the fee, on the named line
   -- above. This is a deliberate choice, not an omission.
 
+  -- The cost row last, so it can name what happened to the customer's side of
+  -- the same fee instead of reading as the platform's whole loss.
+  IF v_platform_borne THEN
+    IF v_debt_voided > 0 THEN
+      v_fee_treatment := 'debt_voided';
+    ELSIF v_debt_settled > 0 THEN
+      v_fee_treatment := 'customer_paid';
+      v_fee_offset := v_comp.amount;
+    ELSIF v_order_payment = 'refunded' THEN
+      v_fee_treatment := 'fee_refunded';
+    ELSE
+      v_fee_treatment := 'never_collected';
+    END IF;
+    INSERT INTO public.platform_borne_refusal_costs
+      (order_id, incident_id, driver_id, amount, currency, refusal_reason_code, reason,
+       recorded_by, customer_fee_treatment, customer_fee_offset)
+    VALUES (v_inc.order_id, p_incident_id, v_comp.driver_id, v_comp.amount, v_comp.currency,
+            v_inc.refusal_reason_code, v_reason, v_uid, v_fee_treatment, v_fee_offset)
+    ON CONFLICT (order_id) DO UPDATE
+      SET customer_fee_treatment = EXCLUDED.customer_fee_treatment,
+          customer_fee_offset = EXCLUDED.customer_fee_offset;
+  END IF;
+
   PERFORM public.write_audit('REFUSAL_REJECTED', 'delivery_incidents', p_incident_id::text,
     jsonb_build_object('order_id', v_inc.order_id, 'reason', v_reason,
                        'refusal_reason_code', v_inc.refusal_reason_code,
@@ -1269,7 +1353,9 @@ BEGIN
                        'merchant_reversed', v_merchant_reversed,
                        'merchant_reversed_amount',
                          CASE WHEN v_merchant_reversed THEN -v_merchant_charge ELSE 0 END,
-                       'fee_debt_created', false));
+                       'fee_debt_created', false,
+                       'customer_fee_treatment', v_fee_treatment,
+                       'customer_fee_offset', v_fee_offset));
 
   RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', 'rejected',
                             'platform_borne', v_platform_borne,

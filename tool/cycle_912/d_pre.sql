@@ -2,7 +2,9 @@
 -- helpers (d_real.sql: has_financial_permission, _admin_scope_allows, _is_active_admin_uid,
 -- is_admin, _admin_covers_region, _is_owner_uid). Stubbed: the tables (only the columns
 -- these functions read), auth.uid() (a session setting), write_audit.
-CREATE TABLE public.users(id uuid PRIMARY KEY, role text, region_id uuid);
+-- account_status is not decoration: _is_active_admin_uid requires 'active', so a
+-- fixture without it cannot tell an active admin from a restricted one.
+CREATE TABLE public.users(id uuid PRIMARY KEY, role text, region_id uuid, account_status text);
 CREATE TABLE public.regions(id uuid PRIMARY KEY, parent_region_id uuid);
 CREATE TABLE public.admin_management(admin_id uuid, is_active boolean);
 CREATE TABLE public.admin_region_assignments(admin_id uuid, region_id uuid, scope text DEFAULT 'descendants');

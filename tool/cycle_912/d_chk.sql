@@ -1,7 +1,8 @@
 DO $d$ DECLARE r jsonb; n int; BEGIN
  PERFORM set_config('t.uid','00000000-0000-0000-0000-0000000000a2',false);
  r := public.admin_list_disputed_refusal_fees();
- IF jsonb_array_length(r->'disputes') <> 0 THEN RAISE EXCEPTION 'listed before any dispute: %', r; END IF;
+ IF (r->>'ok') IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'list did not answer ok: %', r; END IF;
+ IF jsonb_array_length(r->'disputes') IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'listed before any dispute: %', r; END IF;
  PERFORM set_config('t.uid','00000000-0000-0000-0000-0000000000a1',false);
  IF (public.merchant_dispute_refusal_fee('00000000-0000-0000-0000-0000000000c1','not as described')->>'code') <> 'OK' THEN RAISE EXCEPTION 'dispute 1'; END IF;
  IF (public.merchant_dispute_refusal_fee('00000000-0000-0000-0000-0000000000c2')->>'code') <> 'OK' THEN RAISE EXCEPTION 'dispute 2'; END IF;
@@ -20,12 +21,12 @@ DO $d$ DECLARE r jsonb; n int; BEGIN
  -- the lists: each reviewer sees only his region; the owner sees both
  PERFORM set_config('t.uid','00000000-0000-0000-0000-0000000000a2',false);
  r := public.admin_list_disputed_refusal_fees();
- IF jsonb_array_length(r->'disputes') <> 1 OR (r->'disputes'->0->>'order_id') <> '00000000-0000-0000-0000-0000000000c1' OR (r->'disputes'->0->>'merchant_note') <> 'not as described' THEN RAISE EXCEPTION 'a2 list wrong: %', r; END IF;
+ IF (r->>'ok') IS DISTINCT FROM 'true' OR jsonb_array_length(r->'disputes') IS DISTINCT FROM 1 OR (r->'disputes'->0->>'order_id') IS DISTINCT FROM '00000000-0000-0000-0000-0000000000c1' OR (r->'disputes'->0->>'merchant_note') IS DISTINCT FROM 'not as described' THEN RAISE EXCEPTION 'a2 list wrong: %', r; END IF;
  PERFORM set_config('t.uid','00000000-0000-0000-0000-0000000000a6',false);
  r := public.admin_list_disputed_refusal_fees();
- IF jsonb_array_length(r->'disputes') <> 1 OR (r->'disputes'->0->>'order_id') <> '00000000-0000-0000-0000-0000000000c2' THEN RAISE EXCEPTION 'a6 list wrong: %', r; END IF;
+ IF (r->>'ok') IS DISTINCT FROM 'true' OR jsonb_array_length(r->'disputes') IS DISTINCT FROM 1 OR (r->'disputes'->0->>'order_id') IS DISTINCT FROM '00000000-0000-0000-0000-0000000000c2' THEN RAISE EXCEPTION 'a6 list wrong: %', r; END IF;
  PERFORM set_config('t.uid','00000000-0000-0000-0000-0000000000a0',false);
- IF jsonb_array_length(public.admin_list_disputed_refusal_fees()->'disputes') <> 2 THEN RAISE EXCEPTION 'owner should see both'; END IF;
+ IF jsonb_array_length(public.admin_list_disputed_refusal_fees()->'disputes') IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'owner should see both'; END IF;
  -- refused: an admin without the permission, a permission holder who is not an active admin, the shop owner
  PERFORM set_config('t.uid','00000000-0000-0000-0000-0000000000a5',false);
  IF (public.admin_list_disputed_refusal_fees()->>'code') <> 'FORBIDDEN' THEN RAISE EXCEPTION 'admin without the permission not refused'; END IF;
@@ -37,6 +38,6 @@ DO $d$ DECLARE r jsonb; n int; BEGIN
  -- a reversed charge drops off
  INSERT INTO merchant_commission_ledger(merchant_id,kind,order_id,amount) VALUES ('00000000-0000-0000-0000-0000000000b1','refusal_delivery_fee_reversal','00000000-0000-0000-0000-0000000000c1',15);
  PERFORM set_config('t.uid','00000000-0000-0000-0000-0000000000a2',false);
- IF jsonb_array_length(public.admin_list_disputed_refusal_fees()->'disputes') <> 0 THEN RAISE EXCEPTION 'reversed charge still listed'; END IF;
+ IF jsonb_array_length(public.admin_list_disputed_refusal_fees()->'disputes') IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'reversed charge still listed'; END IF;
  RAISE NOTICE 'dispute read path ok (real permission and scope helpers)';
 END $d$;

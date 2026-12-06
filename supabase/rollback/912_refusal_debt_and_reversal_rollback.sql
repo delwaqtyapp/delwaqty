@@ -45,6 +45,22 @@
 --
 -- No BEGIN/COMMIT: the applier wraps a rollback in its own transaction.
 
+-- 4. IT REFUSES TO RUN WHILE 970 IS STILL INSTALLED.
+--    912's block is what makes a debt mean something, but 970's
+--    pay_my_delivery_debt is what COLLECTS it. Rolling 912 back with 970 live
+--    would leave a customer able to pay a fee that no longer blocks anything and
+--    that nobody is reconciling, so the collector goes first and this file stops
+--    if it is still there. The debt table is deliberately left in place (the
+--    notice at the end counts the open rows); that is why the order matters.
+DO $rb970$
+BEGIN
+  IF to_regprocedure('public.pay_my_delivery_debt(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '912 rollback: pay_my_delivery_debt (970) still exists. Roll 970 back first, then 912; a live collector on a removed block debits customers for a fee nobody is tracking.';
+  END IF;
+END
+$rb970$;
+
+
 DROP TRIGGER IF EXISTS trg_orders_refuse_while_indebted ON public.orders;
 DROP TRIGGER IF EXISTS trg_capture_customer_refusal_debt ON public.orders;
 DROP TRIGGER IF EXISTS trg_void_debt_on_direct_confirm ON public.order_direct_payments;
@@ -447,3 +463,13 @@ BEGIN
   RAISE NOTICE '912 rollback: % merchant balance(s) rebuilt after removing refusal charges; % open customer debt(s) left in place and no longer enforced', v_rows, v_debts;
 END
 $rb912$;
+
+-- And it says so on the way out too, not only on the way in: if 970 came back
+-- while this ran, the collector is live again on a table nothing enforces.
+DO $rb970post$
+BEGIN
+  IF to_regprocedure('public.pay_my_delivery_debt(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '912 rollback: pay_my_delivery_debt (970) is present again; it must be rolled back before 912';
+  END IF;
+END
+$rb970post$;

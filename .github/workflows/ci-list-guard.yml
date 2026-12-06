@@ -21,6 +21,12 @@ on:
       - '.github/workflows/**'
       - 'tool/check_ci_lists.py'
       - 'tool/check_rollback_coverage.py'
+      # Deleting a rollback file is the move this job compares against the base,
+      # and an SQL-only PR that did it never ran the comparison: the coverage
+      # checker still ran, but the base-versus-head check is the one that notices
+      # a migration that was gated and no longer is.
+      - 'supabase/rollback/**'
+      - 'supabase/migrations/**'
 
 permissions:
   contents: read

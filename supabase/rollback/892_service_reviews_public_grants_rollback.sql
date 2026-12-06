@@ -23,6 +23,10 @@
 -- any other reason is refused rather than restored, and the before/after dump is
 -- printed for both.
 --
+-- The guard: 892 creates public._892_replay_guard(), which refuses a replay while
+-- its record tables exist. This file drops it in the same gated block that drops
+-- those tables, so a refused restore keeps the guard and its records together.
+--
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
 -- ─── precheck: nothing had drifted before this rollback ───────────────────
@@ -275,7 +279,12 @@ BEGIN
   DROP TABLE public._892_revoked;
   DROP TABLE public._892_pin_before;
   DROP TABLE IF EXISTS public._892_baseline;
-  RAISE NOTICE '892 rollback: restore complete, recovery records dropped';
+  -- The guard goes with the records it reads: with both tables absent it returns
+  -- immediately, so leaving it behind would be a function nothing can reach and
+  -- nothing removes. It stays whenever the restore above refused, because then the
+  -- records stay and the guard is what refuses a replay against them.
+  DROP FUNCTION IF EXISTS public._892_replay_guard();
+  RAISE NOTICE '892 rollback: restore complete, recovery records and the replay guard dropped';
 
   -- The migration ledger is the apply tool's, not this file's: no rollback in this
   -- repo writes schema_migrations (179 of them, checked), and

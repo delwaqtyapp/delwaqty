@@ -1113,12 +1113,17 @@ BEGIN
     UPDATE public.pos_debt_ledger SET sale_id = v_sale.id WHERE id = NEW.id;
   ELSE
     UPDATE public.pos_debt_ledger SET amount = v_take, sale_id = v_sale.id WHERE id = NEW.id;
+    -- The remainder is a COPY of the row with three fields changed, not a new row built
+    -- from the ones this function happens to know about. 442's shift close counts debt
+    -- receipts by l.shift_id, so a remainder that dropped it made the drawer read short
+    -- by exactly the split amount - which is how pgTAP caught this.
     INSERT INTO public.pos_debt_ledger
-      (merchant_id, customer_id, sale_id, client_op_id, kind, amount, method, transfer_ref, note, created_by)
-    VALUES
-      (NEW.merchant_id, NEW.customer_id, NULL,
-       md5('legacy-split:' || NEW.id::text)::uuid,
-       'payment', NEW.amount - v_take, NEW.method, NEW.transfer_ref, NEW.note, NEW.created_by)
+      (merchant_id, customer_id, sale_id, client_op_id, kind, amount,
+       method, transfer_ref, note, created_by, shift_id, created_offline_at)
+    SELECT l.merchant_id, l.customer_id, NULL, md5('legacy-split:' || l.id::text)::uuid,
+           l.kind, NEW.amount - v_take,
+           l.method, l.transfer_ref, l.note, l.created_by, l.shift_id, l.created_offline_at
+      FROM public.pos_debt_ledger l WHERE l.id = NEW.id
     ON CONFLICT (merchant_id, client_op_id) DO NOTHING;
   END IF;
 
@@ -1332,10 +1337,12 @@ BEGIN
         -- second run cannot split it twice
         UPDATE public.pos_debt_ledger SET amount = v_take, sale_id = v_sale.id WHERE id = v_leg.id;
         INSERT INTO public.pos_debt_ledger
-          (merchant_id, customer_id, sale_id, client_op_id, kind, amount, method, transfer_ref, note, created_by)
-        VALUES
-          (p_merchant_id, p_customer_id, NULL, md5('legacy-split:' || v_leg.id::text)::uuid,
-           'payment', v_leg.amount - v_take, NULL, NULL, NULL, NULL)
+          (merchant_id, customer_id, sale_id, client_op_id, kind, amount,
+           method, transfer_ref, note, created_by, shift_id, created_offline_at)
+        SELECT l.merchant_id, l.customer_id, NULL, md5('legacy-split:' || l.id::text)::uuid,
+               l.kind, v_leg.amount - v_take,
+               l.method, l.transfer_ref, l.note, l.created_by, l.shift_id, l.created_offline_at
+          FROM public.pos_debt_ledger l WHERE l.id = v_leg.id
         ON CONFLICT (merchant_id, client_op_id) DO NOTHING;
       END IF;
       v_sale.open_amt := v_sale.open_amt - v_take;

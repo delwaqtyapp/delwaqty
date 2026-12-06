@@ -45,9 +45,16 @@ BEGIN
   -- the settlement lookups return exactly what was edited
   ASSERT public.get_commission_rate('merchant','restaurant',m) = 4.5, '590: merchant rate not used';
   ASSERT public.get_commission_rate('driver',NULL,d) = 6, '590: driver rate not used';
-  -- the settlement function reads the same lookup
-  ASSERT (SELECT prosrc FROM pg_proc WHERE proname='_record_order_settlement' AND pronamespace='public'::regnamespace) ~ 'get_commission_rate\(''merchant''', '590: settlement no longer reads get_commission_rate(merchant)';
+  -- the settlement function reads the same lookup. 901 moved the merchant leg:
+  -- the settlement resolves by the shop row through the one resolver, because
+  -- get_commission_rate takes only a user id and would pick a shop for an owner
+  -- with two, while 749's poster debits the shop's own rate. The guard keeps its
+  -- teeth: the merchant leg must resolve by the shop row, the driver leg must
+  -- still go through the same single source (after 901 that reader delegates to
+  -- the resolver), and neither may read a commission table itself.
+  ASSERT (SELECT prosrc FROM pg_proc WHERE proname='_record_order_settlement' AND pronamespace='public'::regnamespace) ~ '_resolve_commission_rate\(''merchant'', o\.merchant_id', '590: settlement no longer resolves the merchant rate by the shop row';
   ASSERT (SELECT prosrc FROM pg_proc WHERE proname='_record_order_settlement' AND pronamespace='public'::regnamespace) ~ 'get_commission_rate\(''driver''', '590: settlement no longer reads get_commission_rate(driver)';
+  ASSERT (SELECT prosrc FROM pg_proc WHERE proname='_record_order_settlement' AND pronamespace='public'::regnamespace) !~ 'FROM public\.(commission_rates|commission_rules)', '590: settlement reads a commission table directly instead of the resolver';
 
   -- scheduled change: the current rate keeps applying until the start date (old code returned NULL here)
   SET LOCAL ROLE authenticated;

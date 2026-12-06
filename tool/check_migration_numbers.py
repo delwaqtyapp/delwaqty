@@ -127,11 +127,25 @@ def fetch_branches():
     """Fetch every branch of origin. Returns (ok, message)."""
     try:
         subprocess.check_output(
-            ["git", "fetch", "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*"],
+            # --prune: a deleted branch keeps its ref under refs/remotes/origin/
+            # without it, so a branch that was merged and deleted still holds its
+            # migration number here and still fails the check that the merge
+            # resolved. The answer would describe branches that no longer exist.
+            ["git", "fetch", "--no-tags", "--prune", "origin",
+             "+refs/heads/*:refs/remotes/origin/*"],
             text=True, stderr=subprocess.STDOUT)
         return True, "fetched every branch of origin"
     except subprocess.CalledProcessError as exc:
         return False, f"git fetch failed, so the ref list is what this clone already had:\n{exc.output}"
+
+
+def last_fetch_time():
+    """When this clone last fetched, from FETCH_HEAD. None when it cannot be known."""
+    try:
+        stamp = git("log", "-1", "--format=%cI", "FETCH_HEAD").strip()
+    except SystemExit:
+        return None
+    return stamp or None
 
 
 def list_refs():
@@ -206,6 +220,12 @@ def collect(refs, ls_tree=None):
                 continue
             blob, path = parts[2], parts[3]
             name = path.rsplit("/", 1)[-1]
+            # Only a .sql file in supabase/migrations is a migration. A numbered
+            # note next to it - 906_notes.txt - is not a holder of 906, and
+            # counting it either collides with the real 906 or pushes the next
+            # free number past a number nobody used.
+            if not name.endswith(".sql"):
+                continue
             key = number_key(name)
             if key is None:
                 continue
@@ -299,12 +319,12 @@ def next_free(holders, out=sys.stdout, refs=None, fetched_at=None, fetched=True)
         # Say what was seen, so "free" cannot be mistaken for "free everywhere".
         # A stale ref list answers "free" about a repository that no longer exists,
         # and the person acting on it has no way to tell.
-        when = fetched_at or "unknown time"
+        when = fetched_at or "unknown"
         if fetched:
-            print("read %d ref(s), fetched just now (%s UTC)" % (len(refs), when), file=out)
+            print("read %d ref(s), fetched just now (%s)" % (len(refs), when), file=out)
         else:
-            print("read %d ref(s) from this clone WITHOUT fetching (%s UTC): anything pushed "
-                  "since then is invisible here" % (len(refs), when), file=out)
+            print("read %d ref(s) from this clone WITHOUT fetching. Last fetch: %s. Anything "
+                  "pushed after that is invisible here." % (len(refs), when), file=out)
             print("NOT AN ANSWER: this number is what this clone knows, not what the repository "
                   "holds. Re-run without --no-fetch.", file=out)
             print("next free as this clone sees it: %d" % candidate, file=out)
@@ -414,10 +434,38 @@ def self_test():
     else:
         print("self-test ok: next free from an unrefreshed list fails instead of answering")
 
+    # A numbered note is not a holder of that number.
+    mixed = {
+        "refs/remotes/origin/b1": "100644 blob aaaa\tsupabase/migrations/906_notes.txt\n",
+        "refs/remotes/origin/b2": "100644 blob bbbb\tsupabase/migrations/906_x.sql\n",
+    }
+    holders, unreadable = collect(list(mixed), ls_tree=mixed.get)
+    with tempfile.TemporaryDirectory() as tmp:
+        got = across_refs(list(mixed), holders, unreadable, out=open(tmp + "/out", "w"))
+    numbers_held = [number for number, _ in holders]
+    if got != 0 or numbers_held != [906]:
+        failures += 1
+        print("self-test FAIL: a numbered .txt must not hold or collide on a number")
+    else:
+        print("self-test ok: a numbered .txt does not hold a migration number")
+
+    # An unknown last-fetch time must say unknown, not now.
+    holders, _ = collect(list(trees), ls_tree=trees.get)
+    with tempfile.TemporaryDirectory() as tmp:
+        sink = open(tmp + "/out", "w")
+        next_free(holders, out=sink, refs=list(trees), fetched_at=None, fetched=False)
+        sink.close()
+        text = open(tmp + "/out").read()
+    if "Last fetch: unknown" not in text:
+        failures += 1
+        print("self-test FAIL: an unknown fetch time must say unknown")
+    else:
+        print("self-test ok: an unknown fetch time says unknown")
+
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
-    print("self-test: %d cases ok" % (len(cases) + 6))
+    print("self-test: %d cases ok" % (len(cases) + 8))
     return 0
 
 
@@ -473,7 +521,13 @@ def main():
         refs = refs + head_refs
     holders, unreadable = collect(refs)
     if args.next_free:
-        status = next_free(holders, refs=refs, fetched_at=datetime.now(timezone.utc).strftime('%H:%M:%S'),
+        # The freshness boundary is when this clone last fetched, not when the
+        # command ran. Printing now() there claims a currency the ref list does
+        # not have: a branch that claimed a number an hour ago, before the last
+        # fetch, is invisible, and "since 09:02" says otherwise.
+        status = next_free(holders, refs=refs,
+                           fetched_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+                           if fetched else (last_fetch_time() or "unknown"),
                            fetched=fetched)
         if unreadable:
             print("migration number guard: %d ref(s) could not be read, so a number may be in "

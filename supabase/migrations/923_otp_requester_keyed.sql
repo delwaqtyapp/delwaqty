@@ -236,7 +236,7 @@ begin
         'resent', true);
     end if;
     return jsonb_build_object('ok', false, 'code', 'OTP_BUDGET',
-      'message_ar', 'الرسائل للرقم ده وصلت حدها النهاردة. جرّب تاني بعد شوية، أو استخدم آخر كود وصلك.');
+      'message_ar', 'الرسائل للرقم ده وصلت حدها دلوقتي. جرّب تاني بعد شوية، أو استخدم آخر كود وصلك.');
   end if;
 
   -- Platform cost cap: 1000 codes per rolling 24 hours in total, with the

@@ -3,7 +3,12 @@ on:
   push:
     branches: [master, 'release/**']
   pull_request:
-    branches: [master]
+    # Any base branch, not just master. A pull request into a stacked branch
+    # matched nothing here, so a stack could land with no CI on it at all and
+    # master's push run was the only gate - after the merge, which is not a
+    # gate. This repository is public, so the full matrix on a stacked PR costs
+    # runner time and no money. If the repository is ever made private, Actions
+    # minutes become a bill and this decision has to be revisited.
   # The four APK builds are the heaviest thing in this workflow and a pull
   # request does not need a shippable binary - tests and analyze are what a
   # PR has to prove. They run on master, on release branches, and on demand:
@@ -149,6 +154,12 @@ jobs:
         run: python3 -m unittest discover -s tool -p test_publish_development.py
       - name: Prune safety tests
         run: python3 -m unittest discover -s tool -p test_prune_development.py
+      - name: Mark the start of the test run
+        # The upload below must carry only what this run wrote. A marker taken
+        # here - after checkout, pub get and codegen, before any test runs -
+        # lets the failure step tell a file this run produced from one that was
+        # already sitting under a path that happens to match.
+        run: touch "$RUNNER_TEMP/golden-run-start"
       - name: Run tests with coverage
         run: flutter test --coverage
       - name: Upload coverage
@@ -156,6 +167,150 @@ jobs:
         with:
           name: coverage-report
           path: coverage/lcov.info
+      - name: Collect the golden failures
+        # A golden failure destroys its own evidence: the masterImage, testImage
+        # and maskedDiff are written under a failures/ directory and die with the
+        # runner, so a 30-44% diff across eight glass dialogs is a number nobody
+        # can look at.
+        #
+        # Two rules hold here. Rendered literally, never as Markdown: a path in
+        # this repo can be influenced by a contributor, and a summary a reviewer
+        # reads and trusts must not carry links or formatting they chose - so
+        # every path, directory included, is printed inside a fenced text block
+        # with backticks mapped to quotes. And selected by what this run wrote,
+        # not by where a file happens to live: the marker above decides that, so
+        # a checked-in or unrelated file under a matching path is not swept in.
+        #
+        # Everything staged is also what the summary lists, so the artifact and
+        # the summary cannot disagree.
+        if: failure()
+        run: |
+          # A run step is bash -e without pipefail, so a failing find inside a
+          # pipeline would exit through the last command and write a short list.
+          set -o pipefail
+          if [ -z "$RUNNER_TEMP" ]; then
+            echo "RUNNER_TEMP is not set; there is nowhere to stage the failure images." >&2
+            exit 1
+          fi
+          marker="$RUNNER_TEMP/golden-run-start"
+          stage="$RUNNER_TEMP/golden-failures"
+          if ! rm -rf "$stage" || ! mkdir -p "$stage"; then
+            {
+              echo "## Golden failures"
+              echo
+              echo "The staging directory could not be created, so nothing was listed and nothing was staged."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          {
+            echo "## Golden failures"
+            echo
+            if [ ! -f "$marker" ]; then
+              echo "The run marker is missing, so this run cannot say which files it wrote. Nothing listed, nothing staged."
+              exit 1
+            fi
+            dirs="$RUNNER_TEMP/failure-dirs"
+            if ! find test -type d -name failures -print0 > "$dirs" 2>/dev/null; then
+              echo "The search for failures/ directories failed. Nothing listed, nothing staged."
+              exit 1
+            fi
+            copied=0
+            skipped=0
+            renamed=0
+            renames="$RUNNER_TEMP/golden-renames"
+            : > "$renames"
+            while IFS= read -r -d '' d; do
+              files="$RUNNER_TEMP/failure-files"
+              if ! find "$d" -type f -newer "$marker" -print0 > "$files" 2>/dev/null; then
+                skipped=$((skipped + 1))
+                continue
+              fi
+              while IFS= read -r -d '' f; do
+                # upload-artifact rejects a file path containing any of
+                # : " < > | * ? or a control character, and it fails the whole
+                # upload rather than that one file - so a single golden whose
+                # test name contains a colon would take every failure image with
+                # it, and the step would look broken instead of the name being
+                # wrong. Stage a safe name, and say what was renamed.
+                safe="$(printf '%s' "$f" | tr ':"<>|*?' '________' | tr -d '\r\n')"
+                dest="$stage/$safe"
+                n=1
+                while [ -e "$dest" ]; do
+                  n=$((n + 1))
+                  dest="$stage/$safe~$n"
+                done
+                if install -D -m 0644 "$f" "$dest"; then
+                  copied=$((copied + 1))
+                  if [ "$dest" != "$stage/$f" ]; then
+                    renamed=$((renamed + 1))
+                    printf '%s -> %s\n' "$f" "${dest#"$stage"/}" >> "$renames"
+                  fi
+                else
+                  skipped=$((skipped + 1))
+                fi
+              done < "$files"
+            done < "$dirs"
+            if [ "$copied" -eq 0 ]; then
+              echo "No file under test/**/failures was written by this run, so the failure was not a golden or the golden wrote nothing."
+            else
+              # The same list travels inside the artifact as manifest.txt, so the
+              # artifact can say what it holds without the log or this summary.
+              # Built from the staged files before manifest.txt exists, so the
+              # manifest lists the images and not itself. The failure is caught
+              # here rather than left to exit through the last command of the
+              # pipeline: a short manifest would be worse than none.
+              if ! ( cd "$stage" && find . -type f -print0 | sort -z ) | tr '\0' '\n' | sed 's|^\./||' > "$RUNNER_TEMP/golden-manifest"; then
+                echo "The list of staged files could not be built, so this run wrote no manifest. The artifact holds the images but no list of them."
+                exit 1
+              fi
+              if [ -e "$stage/manifest.txt" ]; then
+                # A staged file already sits on the manifest's own name. Keep its
+                # bytes under the same ~1 suffix the collision scheme above uses,
+                # so the manifest never replaces a failure image.
+                mv "$stage/manifest.txt" "$stage/manifest.txt~1"
+                sed -i 's|^manifest\.txt$|manifest.txt~1|' "$RUNNER_TEMP/golden-manifest"
+                echo "manifest.txt was already a staged file; it was kept as manifest.txt~1."
+                echo
+              fi
+              install -D -m 0644 "$RUNNER_TEMP/golden-manifest" "$stage/manifest.txt"
+              echo "Files this run wrote under failures/ ($copied):"
+              echo
+              echo '```text'
+              tr '`' "'" < "$RUNNER_TEMP/golden-manifest"
+              echo '```'
+              echo
+              echo "manifest.txt inside the artifact lists these same $copied file(s)."
+            fi
+            if [ "$renamed" -ne 0 ]; then
+              echo
+              echo "$renamed file(s) were renamed to be uploadable; the original path is on the left:"
+              echo
+              echo '```text'
+              tr '`' "'" < "$renames"
+              echo '```'
+            fi
+            if [ "$skipped" -ne 0 ]; then
+              echo
+              echo "$skipped path(s) could not be listed or staged and are not in the artifact."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload golden failure images
+        # Only the staged copy: the files this run actually wrote, taken out of
+        # their failures/ directories. Selecting by directory alone under
+        # if: failure() could sweep in unrelated or checked-in files that sit
+        # under a matching path even when no golden ran.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: ${{ runner.temp }}/golden-failures
+          # Hidden files are excluded by default, and a golden whose file name
+          # starts with a dot would then be the one case the artifact is missing
+          # - in the run where it is the one that failed. This directory holds
+          # nothing but files this run staged, so there is nothing to hide from.
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
 
   gitleaks:
     name: Secret scan

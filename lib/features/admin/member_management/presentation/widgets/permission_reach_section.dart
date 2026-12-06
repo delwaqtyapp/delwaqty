@@ -2,7 +2,6 @@ import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 import 'package:delwaqty/core/auth/admin_permission_labels.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
-import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
 import 'package:delwaqty/features/admin/member_management/domain/permission_reach.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_denials_section.dart'
@@ -94,6 +93,43 @@ class _PermissionReachSectionState
     final picked = await _ReachPickerDialog.show(context);
     if (picked == null || !mounted) return;
     if (!_stillOn(memberId)) return;
+
+    final l10n = AppLocalizations.of(context);
+    final current = await _freshRowsFor(memberId, permission);
+    if (current == null || !mounted) return;
+    final holdsEverywhere = current.any((row) => row.isEverywhere);
+
+    if (holdsEverywhere && picked.regionId != null) {
+      // Adding a region to a code that applies everywhere is a replacement, and
+      // the two halves cannot be one call: 610 L9 makes a revoke with no region
+      // clear every row of the code, so granting first and revoking after would
+      // delete the row just written. The owner is told what the act costs
+      // before it runs, and the rows it was built from are checked again at
+      // commit.
+      final ok = await ConfirmDialog.show(
+        context,
+        title: l10n.adminRegionScopeTitle,
+        message: l10n.permissionReachReplaceEverywhere,
+        confirmLabel: l10n.confirm,
+        isDestructive: true,
+      );
+      if (!ok || !mounted) return;
+      if (!_stillOn(memberId)) return;
+      final again = await _freshRowsFor(memberId, permission);
+      if (again == null || !mounted) return;
+      if (reachSetChanged(snapshot: current, fresh: again)) {
+        ref.invalidate(memberPermissionReachesProvider(memberId));
+        context.showAppSnackBar(l10n.permissionReachChanged, isError: true);
+        return;
+      }
+      await _replaceEverywhereWithRegion(
+        memberId,
+        permission,
+        picked.regionId!,
+      );
+      return;
+    }
+
     await _write(
       () => ref
           .read(supabaseClientProvider)
@@ -108,6 +144,79 @@ class _PermissionReachSectionState
       permission: permission,
       memberId: memberId,
     );
+  }
+
+  /// Replace an everywhere grant with one region, in the only order 610 L9
+  /// allows, and put the everywhere grant back if the second half fails.
+  ///
+  /// The revoke has to go first: a revoke with no region deletes every row of
+  /// the code, including a region row written a moment earlier. That leaves a
+  /// window where the admin holds nothing, so a failed grant is compensated
+  /// immediately and the owner is told which of the three outcomes happened
+  /// rather than being left to find out.
+  Future<void> _replaceEverywhereWithRegion(
+    String memberId,
+    String permission,
+    String regionId,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final client = ref.read(supabaseClientProvider);
+    setState(() => _busyPermission = permission);
+    try {
+      await client.rpc(
+        'revoke_admin_permission',
+        params: {
+          'p_admin_id': memberId,
+          'p_permission': permission,
+          'p_region_id': null,
+        },
+      );
+      try {
+        await client.rpc(
+          'grant_admin_permission',
+          params: {
+            'p_admin_id': memberId,
+            'p_permission': permission,
+            'p_region_id': regionId,
+          },
+        );
+        if (!mounted) return;
+        context.showAppSnackBar(l10n.roleUpdated);
+      } catch (e) {
+        try {
+          await client.rpc(
+            'grant_admin_permission',
+            params: {
+              'p_admin_id': memberId,
+              'p_permission': permission,
+              'p_region_id': null,
+            },
+          );
+          if (mounted) {
+            context.showAppSnackBar(
+              l10n.permissionReachReplaceFailedRestored,
+              isError: true,
+            );
+          }
+        } catch (_) {
+          if (mounted) {
+            context.showAppSnackBar(
+              l10n.permissionReachReplaceFailedLost,
+              isError: true,
+            );
+          }
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      context.showAppSnackBar(adminActionErrorMessage(l10n, e), isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => _busyPermission = null);
+        ref.invalidate(memberPermissionReachesProvider(memberId));
+        ref.invalidate(adminPermissionsProvider(memberId));
+      }
+    }
   }
 
   /// Add a reach for any permission, not only one that already has a grant.

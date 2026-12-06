@@ -11948,6 +11948,18 @@ class AppLocalizationsAr extends AppLocalizations {
       'تغيّر العضو أثناء فتح النافذة، فلم يتغيّر شيء. افتحها مرة أخرى للعضو الذي تقصده.';
 
   @override
+  String get permissionReachReplaceEverywhere =>
+      'هذه الصلاحية سارية في كل مصر الآن. إضافة منطقة تستبدل ذلك: تبقى للمشرف في تلك المنطقة فقط، لا في كل مكان.';
+
+  @override
+  String get permissionReachReplaceFailedRestored =>
+      'فشل منح المنطقة، فأُعيد منح كل مصر. لم يتغيّر شيء.';
+
+  @override
+  String get permissionReachReplaceFailedLost =>
+      'فشل منح المنطقة وتعذّرت إعادة منح كل مصر. فقد هذا المشرف الصلاحية؛ امنحها له من جديد.';
+
+  @override
   String get permissionReachChanged =>
       'تغيّر منح هذا المشرف أثناء التأكيد، فلم يُحذف شيء. راجع القائمة وأكّد من جديد.';
 

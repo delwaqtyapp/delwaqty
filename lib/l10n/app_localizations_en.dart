@@ -12075,6 +12075,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'The member changed while this was open, so nothing was changed. Open it again for the member you meant.';
 
   @override
+  String get permissionReachReplaceEverywhere =>
+      'This permission currently applies everywhere. Adding a region replaces that: the admin keeps it in that region only, not everywhere.';
+
+  @override
+  String get permissionReachReplaceFailedRestored =>
+      'The region grant failed, so the everywhere grant was put back. Nothing changed.';
+
+  @override
+  String get permissionReachReplaceFailedLost =>
+      'The region grant failed and the everywhere grant could not be put back. This admin has lost the permission; give it again.';
+
+  @override
   String get permissionReachChanged =>
       'These grants changed while you were confirming, so nothing was removed. Check the list and confirm again.';
 

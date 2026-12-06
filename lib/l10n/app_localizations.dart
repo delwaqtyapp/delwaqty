@@ -22368,6 +22368,24 @@ abstract class AppLocalizations {
   /// **'The member changed while this was open, so nothing was changed. Open it again for the member you meant.'**
   String get permissionReachMemberChanged;
 
+  /// Confirmation before replacing an all-Egypt grant with a region-scoped one; the revoke clears every row of the code (610 L9), so the act is a replacement, not an addition.
+  ///
+  /// In en, this message translates to:
+  /// **'This permission currently applies everywhere. Adding a region replaces that: the admin keeps it in that region only, not everywhere.'**
+  String get permissionReachReplaceEverywhere;
+
+  /// The compensation succeeded after a failed replacement; the admin still holds what they held before.
+  ///
+  /// In en, this message translates to:
+  /// **'The region grant failed, so the everywhere grant was put back. Nothing changed.'**
+  String get permissionReachReplaceFailedRestored;
+
+  /// The compensation also failed: the admin holds nothing for that code and the owner has to act.
+  ///
+  /// In en, this message translates to:
+  /// **'The region grant failed and the everywhere grant could not be put back. This admin has lost the permission; give it again.'**
+  String get permissionReachReplaceFailedLost;
+
   /// Shown when the grant rows moved between the confirmation being built and the revoke being committed; the write is refused rather than deleting rows the owner never saw.
   ///
   /// In en, this message translates to:

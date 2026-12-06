@@ -594,6 +594,27 @@ jobs:
           now_passing=()
           passed=0
           handed=0
+          # Print what a failing file actually captured. The reason sits in the
+          # middle as often as at the end: a raised exception carries its message
+          # on the ERROR line and its payload on DETAIL/CONTEXT, and a pgTAP
+          # assertion carries its message on a "# ..." diagnostic line under the
+          # "not ok". Printing only a tail, or only the not ok lines, is how a run
+          # came back saying two files failed with nothing in the log to say why.
+          # The ceiling keeps one noisy file from burying the rest of the run; past
+          # it every verdict-bearing line is printed in full.
+          OUTPUT_CEILING=400
+          dump_output() {
+            local label=$1 file=$2 n
+            n=$(wc -l < "$file")
+            echo "    --- captured output of $label, $n lines ---"
+            if [ "$n" -le "$OUTPUT_CEILING" ]; then
+              sed 's/^/    /' "$file"
+            else
+              head -"$OUTPUT_CEILING" "$file" | sed 's/^/    /'
+              echo "    ... $((n - OUTPUT_CEILING)) more lines omitted, verdict-bearing lines follow in full ..."
+              grep -E '^[[:space:]]*not ok [0-9]+|^[[:space:]]*#|^ERROR:|^DETAIL:|^CONTEXT:|^HINT:|^psql:.*(ERROR|FATAL)' "$file" | sed 's/^/    /'
+            fi
+          }
           for f in "${run[@]}"; do
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
@@ -635,11 +656,12 @@ jobs:
             elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
               errored+=("$f")
               echo "ERROR $f (exit $rc)"
-              tail -6 "$out" | sed 's/^/    /'
+              dump_output "$f" "$out"
             elif [ "$bad" -eq 1 ]; then
               failed+=("$f")
               echo "FAIL  $f"
               grep -E '^[[:space:]]*not ok [0-9]+' "$out" | head -6 | sed 's/^/    /'
+              dump_output "$f" "$out"
             else
               passed=$((passed + 1))
             fi

@@ -15,11 +15,12 @@ That is the shape the fixtures use; widen TARGET if another table needs it.
 
 Usage:
     python3 tool/check_merchant_insert_arity.py [paths...]
+    A path may be a file, a directory (its *.sql files are checked) or a glob.
     (default: supabase/tests/*.sql)
 
 Exit codes:
     0  every checked insert matches its column list
-    1  at least one mismatch
+    1  at least one mismatch, or no file was checked at all
 """
 import glob
 import os
@@ -139,6 +140,107 @@ def stmt_end(s, rp):
     return len(s)
 
 
+
+
+def top_level_unions(s, start, end):
+    """Positions of UNION keywords at depth 0 within [start,end)."""
+    out = []
+    d, i = 0, start
+    while i < end:
+        c = s[i]
+        if c == "'":
+            i += 1
+            while i < end:
+                if s[i] == "'":
+                    if i + 1 < end and s[i + 1] == "'":
+                        i += 2
+                        continue
+                    break
+                i += 1
+        elif c == '(':
+            d += 1
+        elif c == ')':
+            d -= 1
+        elif d == 0 and re.match(r'(?i)\bunion\b', s[i:]) and (
+                i == 0 or not (s[i - 1].isalnum() or s[i - 1] == '_')):
+            out.append(i)
+            i += len('union')
+            mm = re.match(r'(?i)\s*all\b', s[i:])
+            if mm:
+                i += mm.end()
+            continue
+        i += 1
+    return out
+
+
+def last_select_before(s, start, pos):
+    """Position of the nearest top-level SELECT at or before pos."""
+    d, i, best = 0, start, -1
+    while i < pos:
+        c = s[i]
+        if c == "'":
+            i += 1
+            while i < pos:
+                if s[i] == "'":
+                    if i + 1 < pos and s[i + 1] == "'":
+                        i += 2
+                        continue
+                    break
+                i += 1
+        elif c == '(':
+            d += 1
+        elif c == ')':
+            d -= 1
+        elif d == 0 and re.match(r'(?i)\bselect\b', s[i:]) and (
+                i == 0 or not (s[i - 1].isalnum() or s[i - 1] == '_')):
+            best = i
+            i += len('select')
+            continue
+        i += 1
+    return best
+
+
+def check_bare_unions(s, end_of_stmt_start, end):
+    """Every branch of a top-level UNION must list the same number of columns.
+
+    This is the shape 673 and 393 shipped in the second attempt at the 968
+    fixture sweep: a UNION inside a plain INSERT whose later branches were
+    given two extra values. It parses; the database refuses it.
+    """
+    bad = []
+    unions = top_level_unions(s, end_of_stmt_start, end)
+    if not unions:
+        return bad
+    starts = []
+    first = last_select_before(s, end_of_stmt_start, unions[0])
+    if first < 0:
+        return bad
+    starts.append(first)
+    for u in unions:
+        nxt = last_select_before(s, u, end)  # nearest select before the next branch
+        starts.append(nxt)
+    # starts[0] is the first branch; each union is followed by its own select
+    bounds = []
+    for idx, st in enumerate(starts):
+        if st < 0:
+            continue
+        fin = unions[idx] if idx < len(unions) else end
+        bounds.append((st, fin))
+    counts = []
+    for a, b in bounds:
+        f = top_from(s, a, b)
+        if f < 0:
+            continue
+        counts.append((a, len(split_top(s[a:f]))))
+    if len(counts) < 2:
+        return bad
+    want = counts[0][1]
+    for a, n in counts[1:]:
+        if n != want:
+            bad.append((s[:a].count('\n') + 1, want, f'UNION branch has {n}'))
+    return bad
+
+
 def check_file(path):
     bad = []
     s = open(path, encoding='utf-8').read()
@@ -205,25 +307,45 @@ def check_file(path):
                 n = len(split_top(s[a:f]))
                 if n != nc:
                     bad.append((line_of(a), nc, f'SELECT branch has {n}'))
+    # bare UNIONs: any statement, not only an INSERT ... SELECT
+    d = 0
+    i = 0
+    start = 0
+    while i < len(s):
+        c = s[i]
+        if c == "'":
+            i += 1
+            while i < len(s):
+                if s[i] == "'":
+                    if i + 1 < len(s) and s[i + 1] == "'":
+                        i += 2
+                        continue
+                    break
+                i += 1
+        elif c == '(':
+            d += 1
+        elif c == ')':
+            d -= 1
+        elif c == ';' and d == 0:
+            bad.extend(check_bare_unions(s, start, i))
+            start = i + 1
+        i += 1
+    if start < len(s):
+        bad.extend(check_bare_unions(s, start, len(s)))
     return bad
 
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('-')]
-    if args:
-        files = []
-        for a in args:
-            if os.path.isdir(a):
-                # A directory used to be taken as a filename, match nothing, and
-                # print "0 file(s), 0 mismatch(es)" - a pass for a check that
-                # never ran. Expand it here, and let the zero-file guard below
-                # catch anything that still comes out empty.
-                files.extend(sorted(glob.glob(os.path.join(a, '*.sql'))))
-            elif any(ch in a for ch in '*?['):
-                files.extend(glob.glob(a))
-            else:
-                files.append(a)
-    else:
+    files = []
+    for a in args:
+        if os.path.isdir(a):
+            files.extend(sorted(glob.glob(os.path.join(a, '*.sql'))))
+        elif any(ch in a for ch in '*?['):
+            files.extend(sorted(glob.glob(a)))
+        else:
+            files.append(a)
+    if not args:
         files = sorted(glob.glob(os.path.join(ROOT, 'supabase/tests/*.sql')))
     total = 0
     checked = 0
@@ -234,12 +356,13 @@ def main():
         for line, nc, why in check_file(f):
             total += 1
             print(f'{f}:{line}: column list has {nc}, {why}')
+    # A run that checked no file proved nothing. Saying "0 mismatch(es)" and
+    # exiting 0 is how a checker like this goes quiet: a directory passed as an
+    # argument matched nothing, the loop skipped it, and the job went green with
+    # the suite unexamined. Zero files is a failure, not a pass.
     if checked == 0:
-        print(
-            'check_merchant_insert_arity: no .sql file was checked at all, so this '
-            'run proves nothing. Pass a path that exists.',
-            file=sys.stderr,
-        )
+        sys.stderr.write('check_merchant_insert_arity: no file was checked, so nothing '
+                         'was proved; treating that as a failure\n')
         return 1
     print(f'check_merchant_insert_arity: {checked} file(s), {total} mismatch(es)')
     return 1 if total else 0

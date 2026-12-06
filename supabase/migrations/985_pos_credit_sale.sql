@@ -133,6 +133,12 @@ ALTER TABLE public.platform_commissions
   CHECK (status = ANY (ARRAY['computed'::text, 'settled'::text, 'reversed'::text, 'deferred'::text])) NOT VALID;
 ALTER TABLE public.platform_commissions
   VALIDATE CONSTRAINT platform_commissions_status_check;
+-- The constraint carries 958's comment, and dropping it dropped the comment with it:
+-- pgTAP caught this on a fresh chain (958's test, "platform_commissions_status_check
+-- carries no comment"). The vocabulary is documented where a reader looks for it, so
+-- the comment goes back on with the fourth value named.
+COMMENT ON CONSTRAINT platform_commissions_status_check ON public.platform_commissions IS
+  'Admits computed, settled and reversed since 000_baseline:346, and deferred since 985 (a credit sale: the commission is real money that has not arrived yet). App readers call settled "fulfilled" and computed "pending" (488:29-31, 958): a reader filtering on either of those two strings matches nothing and reports zero.';
 
 -- 985: the sale records its customer in pos_sales.pos_customer_id, the column 340
 -- created (340_cashier_core.sql:13) and the one the return path already reads:
@@ -1029,6 +1035,12 @@ BEGIN
        AND convalidated
        AND pg_get_constraintdef(oid) LIKE '%deferred%') THEN
     RAISE EXCEPTION '985 postcheck: the status check does not allow deferred, or is still NOT VALID';
+  END IF;
+
+  IF (SELECT obj_description(oid, 'pg_constraint') FROM pg_constraint
+       WHERE conrelid = 'public.platform_commissions'::regclass
+         AND conname = 'platform_commissions_status_check') IS NULL THEN
+    RAISE EXCEPTION '985 postcheck: platform_commissions_status_check carries no comment - dropping the constraint dropped 958''s documentation of the status vocabulary';
   END IF;
 
   IF to_regprocedure('public.pos_record_debt_payment(uuid,uuid,numeric,text,text,text,text)') IS NULL THEN

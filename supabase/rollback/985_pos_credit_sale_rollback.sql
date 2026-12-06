@@ -128,6 +128,10 @@ BEGIN
   -- same lock, so a 'deferred' row cannot appear between the check and the change.
   EXECUTE 'ALTER TABLE public.platform_commissions DROP CONSTRAINT IF EXISTS platform_commissions_status_check';
   EXECUTE 'ALTER TABLE public.platform_commissions ADD CONSTRAINT platform_commissions_status_check CHECK (status = ANY (ARRAY[''computed''::text, ''settled''::text, ''reversed''::text]))';
+  -- 958's comment goes back on with the constraint: recreating it drops the comment,
+  -- and 958's test asserts the status vocabulary is documented.
+  EXECUTE 'COMMENT ON CONSTRAINT platform_commissions_status_check ON public.platform_commissions IS '
+       || quote_literal('Admits computed, settled and reversed since 000_baseline:346. App readers call settled "fulfilled" and computed "pending" (488:29-31, 958): a reader filtering on either of those two strings matches nothing and reports zero.');
 END
 $guard$;
 
@@ -634,6 +638,11 @@ BEGIN
                 AND conrelid = 'public.platform_commissions'::regclass
                 AND pg_get_constraintdef(oid) LIKE '%deferred%') THEN
     RAISE EXCEPTION '985 rollback: the status check still allows deferred';
+  END IF;
+  IF (SELECT obj_description(oid, 'pg_constraint') FROM pg_constraint
+       WHERE conrelid = 'public.platform_commissions'::regclass
+         AND conname = 'platform_commissions_status_check') IS NULL THEN
+    RAISE EXCEPTION '985 rollback: platform_commissions_status_check carries no comment, so 958''s documentation did not come back';
   END IF;
   IF EXISTS (SELECT 1 FROM public.platform_commissions WHERE status = 'deferred') THEN
     RAISE EXCEPTION '985 rollback: deferred commission rows survived the rollback, and the three-state check cannot hold them';

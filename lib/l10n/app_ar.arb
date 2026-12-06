@@ -3370,6 +3370,8 @@
   "adminPayoutRejected": "تم رفض طلب السحب",
   "payoutErrorMerchantUnsupported": "السحب غير مدعوم بعد للحسابات التي لديها أكثر من متجر أو بدون متجر.",
   "adminPayoutManualNote": "الموافقة تسجّل الخصم في حساب التاجر فقط. التحويل الفعلي (إنستاباي أو فودافون كاش أو نقداً) يتم يدوياً بواسطة الفريق.",
+  "adminPayoutRegionUnassigned": "بدون منطقة مالية",
+  "adminPayoutRegionUnassignedConsequence": "المتجر بلا موقع محدد، فلا يعتمد هذا الطلب إلا المالك حتى تُسجَّل إحداثيات المتجر.",
   "adminWithdrawalApproveBody": "وافق على هذا السحب. تم حجز المبلغ من رصيد الكابتن عند إنشاء الطلب.",
   "adminWithdrawalApproved": "تمت الموافقة على السحب",
   "adminWithdrawalRejected": "تم رفض السحب — وتمت إعادة المبلغ المحجوز إلى الكابتن",

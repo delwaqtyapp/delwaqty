@@ -1,0 +1,58 @@
+name: Signature guard
+
+# Every signature string in a test or migration - the text inside
+# to_regprocedure('...') and has_function_privilege(role,'...') - has to resolve
+# to a function the chain actually defines. Three defects in one day came from
+# strings nothing checked: 849 named a two-argument form a migration had
+# replaced, 969 named a one-argument form a DEFAULT never created.
+#
+# New file, new job: no existing job changes shape or timing.
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  signature-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The guard must be able to fail before it is trusted to pass.
+      - name: Prove the guard catches both known shapes
+        run: python3 tool/test_signature_guard.py
+
+      - name: Sweep signature strings
+        id: sweep
+        run: |
+          set +e
+          python3 tool/check_signature_strings.py --root . > /tmp/sig.out 2>&1
+          set -e
+          cat /tmp/sig.out
+          line=$(grep -oE '^signature guard: [0-9]+ of [0-9]+' /tmp/sig.out | head -1)
+          count=$(echo "$line" | grep -oE '[0-9]+' | head -1)
+          total=$(echo "$line" | grep -oE '[0-9]+' | tail -1)
+          count=${count:-0}
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Signature guard"
+            echo ""
+            echo "${count} of ${total:-0} signature string(s) do not resolve to a function the chain defines."
+            echo ""
+            echo "A string that silently stops matching shows up here as the total dropping."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Advisory until the tree is clean. This is a warning, not a pass: the
+      # step summary carries the number on every run, including zero, so the
+      # count cannot quietly stop being measured. Flip this step to a hard
+      # failure - and the sweep step to fail on a non-zero exit - once count is
+      # 0 on master.
+      - name: Report (advisory)
+        run: |
+          if [ "${{ steps.sweep.outputs.count }}" != "0" ]; then
+            echo "::warning::signature guard: ${{ steps.sweep.outputs.count }} signature string(s) do not resolve"
+          fi
+          exit 0

@@ -67,8 +67,11 @@ namespace Delwaqty.Pos.Core.Sales
             foreach (var l in sale.Lines)
             {
                 sb.AppendLine(TrimTo(l.Name, Width));
-                // 0.75 kg of meat has to read as a weight on the paper, not as "1".
-                var qtyText = l.UnitLabel.Length > 0 ? Fmt(l.Qty) + " " + l.UnitLabel : Fmt(l.Qty);
+                // 0.75 kg of meat has to read as a weight on the paper, not as "1" - and at
+                // the precision it was priced at. Money is "0.##", but a line priced from
+                // 0.333 kg printed as "0.33" beside a total priced from 0.333 does not add
+                // up on the paper, and the cashier cannot explain it to the customer.
+                var qtyText = l.UnitLabel.Length > 0 ? FmtQty(l.Qty) + " " + l.UnitLabel : FmtQty(l.Qty);
                 sb.AppendLine("   " + Pad("", qtyText, Fmt(l.UnitPrice), Fmt(l.Total)));
             }
             sb.AppendLine(Line('-'));
@@ -94,6 +97,15 @@ namespace Delwaqty.Pos.Core.Sales
         private static string Fmt(decimal v)
         {
             return v.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// A quantity, at the three decimals the sale line and pos_stock_moves are stored
+        /// with. Two decimals is right for money and wrong for a weight.
+        /// </summary>
+        private static string FmtQty(decimal v)
+        {
+            return v.ToString("0.###", CultureInfo.InvariantCulture);
         }
 
         private static string RowTotal(string label, decimal amount)

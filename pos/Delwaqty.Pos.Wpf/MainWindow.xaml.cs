@@ -377,7 +377,11 @@ namespace Delwaqty.Pos.Wpf
             var weight = SaleLine.IsWeightUnit(row.Unit);
             if (weight)
             {
-                var asked = InputDialog.AskAmount(this, "الوزن", "الوزن بالكيلو (مثال 0.75):", "1");
+                // The prompt has to name the product's own unit. It said kilograms for every
+                // weight, including a product priced per gram: a cashier following it types
+                // 0.75 for 750 g, and the line becomes 0.75 g at a per-gram price - a
+                // thousandfold undercharge on the one kind of line nobody rechecks.
+                var asked = InputDialog.AskAmount(this, "الوزن", WeightPrompt(row.Unit), "1");
                 if (!asked.HasValue || asked.Value <= 0) return;
                 qty = asked.Value;
             }
@@ -393,6 +397,16 @@ namespace Delwaqty.Pos.Wpf
             _sale.AddLine(line);
             _cart.Add(line);
             RefreshTotal();
+        }
+
+        /// <summary>The weight prompt in the unit the product is priced in.</summary>
+        private static string WeightPrompt(string unit)
+        {
+            switch ((unit ?? "").Trim().ToLowerInvariant())
+            {
+                case "g": return "الوزن بالجرام (مثال 750):";
+                default: return "الوزن بالكيلو (مثال 0.75):";
+            }
         }
 
         private void QuickLine_Click(object sender, RoutedEventArgs e)

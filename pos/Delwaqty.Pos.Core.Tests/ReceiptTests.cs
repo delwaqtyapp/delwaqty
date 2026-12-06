@@ -19,6 +19,22 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Receipt_Prints_A_Weight_At_The_Precision_It_Was_Priced_At()
+        {
+            // 0.333 kg at 340.55 is priced as 113.40. Printing "0.33" beside that total
+            // makes the receipt disagree with itself: 0.33 x 340.55 is 112.38.
+            var s = new SaleBuilder();
+            s.AddLine(new SaleLine { Name = "لحم بقري", Qty = 0.333m, UnitPrice = 340.55m, Unit = "kg" });
+            s.AddPayment("cash", 113.40m);
+            s.Close();
+
+            var text = ReceiptBuilder.Build(Ctx(), s);
+
+            Assert.Contains("0.333 كجم", text);
+            Assert.Contains("113.4", text);
+        }
+
+        [Fact]
         public void Receipt_Shows_Lines_Totals_And_Payments()
         {
             var s = new SaleBuilder();

@@ -2,8 +2,24 @@
 
 Honest list, so nobody finds them in front of a customer.
 
-- No refund flow. A whole sale can be voided (client `sale_void` op, local
-  `MarkVoided`), but there is no partial refund or return-to-customer flow.
+- Returns need the internet. A return is recorded on the server before any cash
+  leaves the drawer, so a return is refused at the till with an Arabic message
+  when there is no connection; nothing is queued and nothing is written. There
+  is no offline return.
+- A return is recorded against the open shift, and only the owner account can
+  record one today: staff sign-in is not wired into the till yet, so the server
+  answers "Not authorized" for a staff identity. The undo of a return works only
+  while the shift it was recorded in is still open.
+- A whole sale can still be voided (client `sale_void` op, local `MarkVoided`),
+  and a sale that has any return on it can no longer be voided.
+- A return on a sale whose platform commission was already settled goes through
+  and is flagged for the owner; the flag is a note in the returns list, not a
+  clawback.
+- The cash drawer is off by default and opens through the receipt printer's
+  cable (one ESC/POS pulse). No real shop has run it yet: the byte sequence and
+  the raw print path are the standard ones, but the first shop that switches it
+  on is the test. A failure only shows a yellow line and never stops a sale.
+  There is no USB drawer path.
 - No in-app update. A new cashier build is installed by hand over the old one.
 - Offline grace uses the local PC clock. Setting the clock back can extend the
   offline grace period until the next successful online license check.
@@ -16,11 +32,14 @@ Honest list, so nobody finds them in front of a customer.
   warns on start.
 - Windows runtime behavior has not yet been proven on a real PC. Run
   `windows-proof-checklist.md` once with test data before any real shop day.
-- Every 60 s the app pulls the full product and customer list (no
-  incremental pull yet). Fine for a test merchant; heavy for a large catalog.
-- A product deleted or hidden on the platform stays sellable on the PC until
-  the local cache is cleared, and the shown stock can jump back for up to a
-  minute after offline sales (the pull overwrites it with the server value).
+- The app polls for changes every 15 s (857): products and customers by their
+  updated_at, the debt ledger by its row id. A till that was off for more than
+  30 days comes back with a full pull instead of an empty one, and that first
+  poll is still the whole catalogue.
+- A product deleted on the platform leaves the PC within one poll, as a
+  tombstone (857); a product hidden on the platform leaves with the next pull
+  (858). The shown stock can still jump back for up to 15 s after an offline
+  sale, because the pull overwrites it with the server value.
 - Numbers sent as text by the server are parsed with the PC's culture; the
   server sends JSON numbers, so this is expected to be harmless, not tested on
   an Arabic-locale Windows PC.

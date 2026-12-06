@@ -15,6 +15,10 @@ insert into public.users(id,email,full_name,role,user_type,verification_status)
 select c,'zz673-c@example.invalid','zz673-c','customer','customer','approved' from zz673
 union all
 select c2,'zz673-c2@example.invalid','zz673-c2','customer','customer','approved' from zz673;
+update public.users set phone=v.phone
+  from (select id, '+2010' || lpad((row_number() over (order by email))::text,8,'0') as phone
+          from public.users where email like 'zz673-c%') v
+ where public.users.id=v.id;
 
 insert into public.merchants(id,name,status,is_open,latitude,longitude,delivery_fee,fulfillment_type)
 select ma,'zz673-store-a','active',true,0,0,15,'delivery' from zz673

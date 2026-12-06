@@ -1,0 +1,92 @@
+name: ADR convention
+
+# Enforces the one-file-per-ADR convention (DT-11, ADR-173):
+#  - docs/DECISION_LOG.md is a frozen archive (ADRs 1-168): no PR may
+#    modify it beyond the one-time freeze-banner insertion.
+#  - every docs/adr/ file is ADR-<n>.md, bare number, heading matches.
+# This workflow lives in its own file on purpose: it never touches the
+# contested .github/workflows/ci.yml, so it cannot collide with ci.yml
+# edits. It checks SHAPE only; ADR numbering is the Review Guard's
+# Gate 1 job (live master + open PRs), not CI's.
+#
+# It runs on EVERY pull request and always reports a conclusion. A job
+# behind a `paths:` filter never reports on the PRs that do not touch
+# those paths, so it can never be made a required status check without
+# freezing every other PR on "Expected" forever. The path decision lives
+# inside the job instead: the ADR shape steps run when ADR files changed,
+# the freeze check runs when docs/DECISION_LOG.md changed, and the job
+# passes with an explicit message when neither did. Same checks, same
+# strictness, but it always answers.
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push on the same PR cancels the older run of this shape check.
+  # Master pushes are not part of this workflow's trigger.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  adr-convention:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out which ADR files this PR touches
+        id: scope
+        run: |
+          set -euo pipefail
+          # One baseline for both checks: origin/master. The freeze check compares
+          # docs/DECISION_LOG.md against origin/master, so the scope decision uses
+          # the same ref. Two checks of the same thing against two different
+          # baselines is how a change passes one and fails the other with no
+          # explanation.
+          #
+          # The diff goes to a file, not a process substitution: a process
+          # substitution hides its exit status, so a diff that failed would leave
+          # both flags false and read as "nothing relevant changed" - and a guard
+          # that cannot tell "nothing to check" from "the check did not run" has
+          # to fail, not pass.
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          if ! git -c core.quotePath=false diff --name-only -z --no-renames \
+                 origin/master...HEAD > "$tmp"; then
+            echo "::error::git diff against origin/master failed, so the scope of this PR is unknown and this check cannot report a pass"
+            exit 1
+          fi
+          adr_files=false
+          decision_log=false
+          # -z, NUL-separated: a filename may contain a newline or a quote, and a
+          # line-based parse splits or quotes it into something else. --no-renames:
+          # a rename is reported as a delete plus an add, so renaming
+          # docs/DECISION_LOG.md still lists the path the freeze check protects.
+          while IFS= read -r -d '' path; do
+            # Printed literally: a path can be influenced by a contributor, and
+            # this output goes to a log people read and trust.
+            printf 'changed: %s\n' "$(printf '%s' "$path" | tr '\n\r' '??' | tr '`' "'")"
+            case "$path" in
+              docs/adr/*|tool/adr_tools.py|.github/workflows/adr-convention.yml) adr_files=true ;;
+              docs/DECISION_LOG.md) decision_log=true ;;
+            esac
+          done < "$tmp"
+          echo "adr_files=$adr_files" >> "$GITHUB_OUTPUT"
+          echo "decision_log=$decision_log" >> "$GITHUB_OUTPUT"
+      - name: Validate ADR filenames and headings
+        if: steps.scope.outputs.adr_files == 'true'
+        run: python3 tool/adr_tools.py validate --dir docs/adr
+
+      - name: Freeze check on the archive
+        if: steps.scope.outputs.decision_log == 'true'
+        run: python3 tool/adr_tools.py freeze-check --base origin/master --file docs/DECISION_LOG.md
+
+      - name: Index generator runs cleanly
+        if: steps.scope.outputs.adr_files == 'true'
+        run: python3 tool/adr_tools.py index --dir docs/adr > /dev/null
+
+      - name: Nothing ADR-related changed
+        if: steps.scope.outputs.adr_files != 'true' && steps.scope.outputs.decision_log != 'true'
+        run: |
+          echo "No docs/adr/, tool/adr_tools.py, workflow or docs/DECISION_LOG.md change in this PR."
+          echo "Shape and freeze checks do not apply. Reporting pass."

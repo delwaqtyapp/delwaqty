@@ -6896,7 +6896,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paymentWallet => 'Wallet';
 
   @override
-  String get walletPaymentFailed => 'Insufficient wallet balance';
+  String get walletPaymentFailed => 'Insufficient wallet balance, top up first';
 
   @override
   String get paymentCash => 'Cash';
@@ -7048,25 +7048,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'Deleting the merchant permanently removes all its products and reviews. Continue?';
 
+  @override
   String get demoShop => 'Demo shop';
 
+  @override
   String get markDemoShop => 'Mark as demo shop';
 
+  @override
   String get unmarkDemoShop => 'Unmark demo shop';
 
+  @override
   String get purgeDemoShop => 'Remove demo shop completely';
 
+  @override
   String get purgeDemoShopConfirm =>
       'This permanently deletes the shop and EVERYTHING under it: products, orders, rides, reviews, payouts and ledger rows. This cannot be undone. Type the shop name below to confirm.';
 
+  @override
   String get purgeDemoShopTypeName => 'Type the shop name';
 
+  @override
   String get demoShopPurged => 'Demo shop removed completely';
 
+  @override
   String get demoShopPurgeFailed => 'Could not remove the demo shop';
 
+  @override
   String get demoShopMarked => 'Marked as demo shop';
 
+  @override
   String get demoShopUnmarked => 'Demo mark removed';
 
   @override
@@ -8398,6 +8408,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your account cannot place orders right now';
 
   @override
+  String get checkoutRecipientPhoneRequired =>
+      'Add a phone number the captain can call, then try again';
+
+  @override
+  String get checkoutRecipientNameRequired =>
+      'Add the name of the person receiving the order, then try again';
+
+  @override
   String get checkoutItemOutOfStock => 'This item is out of stock';
 
   @override
@@ -8524,6 +8542,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get posErrInvalidQty => 'Invalid quantity for one of the items';
+
+  @override
+  String get posErrMerchantSuspended =>
+      'This shop is suspended — selling is stopped. Contact support.';
+
+  @override
+  String get posErrMerchantAccountSuspended =>
+      'The shop owner\'s account is suspended — selling is stopped. Contact support.';
+
+  @override
+  String get posErrLicenseRequired =>
+      'The cashier subscription is missing or expired — renew it to keep selling.';
+
+  @override
+  String get posCashReceived => 'Amount received (cash)';
+
+  @override
+  String get posChangeDue => 'Change due';
+
+  @override
+  String get posTenderedShort => 'The amount received is less than the total';
+
+  @override
+  String get posErrTenderedShort =>
+      'The amount received is less than the sale total';
+
+  @override
+  String get posTransferRef => 'Transfer reference';
+
+  @override
+  String get posErrTransferRef =>
+      'Enter the transfer reference (6 to 64 characters) so the transfer can be matched';
 
   @override
   String get posScanBarcode => 'Scan barcode';
@@ -12128,5 +12178,706 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acceptingDeliveries => 'You accept new deliveries';
 
   @override
-  String get notAcceptingDeliveries => "You don't accept new deliveries";
+  String get notAcceptingDeliveries => 'You don\'t accept new deliveries';
+
+  @override
+  String get driverApplicationTitle => 'Driver application';
+
+  @override
+  String get plateOnRegistration => 'Plate on the registration';
+
+  @override
+  String get plateOnProfile => 'Plate on the profile';
+
+  @override
+  String get plateMismatch =>
+      'The plate on the profile does not match the registration photo';
+
+  @override
+  String get duplicateIdentityBanner => 'Possible duplicate captain';
+
+  @override
+  String get duplicatePhoneMatches =>
+      'Another captain has the same phone number';
+
+  @override
+  String get duplicateNationalIdMatches =>
+      'Another captain has the same national ID';
+
+  @override
+  String get identityReviewTitle => 'Review identity';
+
+  @override
+  String get nationalIdHint => '14 digits, typed from the photo';
+
+  @override
+  String get nationalIdInvalid => 'The national ID must be 14 digits';
+
+  @override
+  String get nationalIdRequired =>
+      'Record the national ID number before approving';
+
+  @override
+  String get identityDocumentMissing => 'No identity document on file';
+
+  @override
+  String get duplicateNationalId =>
+      'This national ID already belongs to another captain';
+
+  @override
+  String get duplicateIdentity =>
+      'Another captain already has this phone or national ID';
+
+  @override
+  String get identityOnFile => 'Identity document';
+
+  @override
+  String get identityGraceUntil => 'Identity grace until';
+
+  @override
+  String get identitySuspended =>
+      'New offers are stopped until the identity is approved';
+
+  @override
+  String get backgroundCheckTitle => 'Background check';
+
+  @override
+  String get backgroundCheckNotChecked => 'Not checked';
+
+  @override
+  String get backgroundCheckInProgress => 'In progress';
+
+  @override
+  String get backgroundCheckClean => 'Checked - clear';
+
+  @override
+  String get backgroundCheckNotClean => 'Checked - not clear';
+
+  @override
+  String get backgroundCheckRecord => 'Record background check';
+
+  @override
+  String get backgroundCheckStatus => 'Result';
+
+  @override
+  String get backgroundCheckNote => 'Note';
+
+  @override
+  String get backgroundNoteMissing =>
+      'A note is required for a background check';
+
+  @override
+  String get rejectReasonMissing => 'A reason is required to reject';
+
+  @override
+  String get insuranceExpires => 'Expires';
+
+  @override
+  String get insuranceExpired => 'Insurance expired';
+
+  @override
+  String get readyToApproveHint =>
+      'The application is missing required documents';
+
+  @override
+  String get activeVehicleRequired => 'An active vehicle is required';
+
+  @override
+  String get driverNotFound => 'Captain not found';
+
+  @override
+  String get noPermission => 'You do not have permission for this';
+
+  @override
+  String get backgroundStatusInvalid => 'Pick a valid background check result';
+
+  @override
+  String get notRecorded => 'Not recorded';
+
+  @override
+  String get rereviewRequired => 'Needs re-review';
+
+  @override
+  String get expiryRequired => 'Set the document expiry before approving';
+
+  @override
+  String get plateShared => 'This plate is also on another captain\'s vehicle';
+
+  @override
+  String get documentExpiryMissing => 'No expiry set';
+
+  @override
+  String get offersOnHold =>
+      'Add a phone number or renew your document to turn offers back on';
+
+  @override
+  String get addPhoneNumber => 'Add phone number';
+
+  @override
+  String get renewDocument => 'Renew document';
+
+  @override
+  String get setExpiryDate => 'Set expiry';
+
+  @override
+  String get missingDocuments => 'Missing documents';
+
+  @override
+  String homeMoreCategories(int count) {
+    return '+$count';
+  }
+
+  @override
+  String get customerRefusedAction => 'Customer refused the delivery';
+
+  @override
+  String get customerRefusedTitle => 'Customer refused the delivery';
+
+  @override
+  String get customerRefusedBody =>
+      'The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.';
+
+  @override
+  String get customerRefusedNoteHint => 'Note (optional, up to 300 characters)';
+
+  @override
+  String get customerRefusedRecorded =>
+      'Recorded. The delivery fee is counted for you and the platform pays it.';
+
+  @override
+  String get customerRefusedAlready =>
+      'This refusal was already reported. Nothing else was done.';
+
+  @override
+  String get customerRefusedDeliveryProven =>
+      'The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.';
+
+  @override
+  String get customerRefusedFailed =>
+      'Could not record the refusal. Try again.';
+
+  @override
+  String get insInsuranceIsStoppedRightNow => 'Insurance is stopped right now.';
+
+  @override
+  String get insTheAmountIsNotValid => 'The amount is not valid.';
+
+  @override
+  String get insAddTheTransferScreenshotFirst =>
+      'Add the transfer screenshot first.';
+
+  @override
+  String get insTheTransferImageWasNot =>
+      'The transfer image was not accepted. Upload it again.';
+
+  @override
+  String get insTheAmountIsBelowThe =>
+      'The amount is below the minimum insurance.';
+
+  @override
+  String get insYouHaveTooManyTop =>
+      'You have too many top-up requests still under review. Wait until they finish.';
+
+  @override
+  String get insThereIsNoFreeBalance => 'There is no free balance to settle.';
+
+  @override
+  String get insYouAlreadyHaveASettlement =>
+      'You already have a settlement request under review.';
+
+  @override
+  String get insEnterTheAccountNumberThe =>
+      'Enter the account number the money should go to.';
+
+  @override
+  String get insTheTimeYouPickedHas =>
+      'The time you picked has already passed.';
+
+  @override
+  String get insTheHalfHourForEditing => 'The half hour for editing is over.';
+
+  @override
+  String get insThisOrderHasNoCaptain => 'This order has no captain yet.';
+
+  @override
+  String get insThisOrderIsInsideA =>
+      'This order is inside a batch. Accept it from the batch screen.';
+
+  @override
+  String get insNotAMerchant => 'This account is not a merchant.';
+
+  @override
+  String get insNotACaptain => 'This account is not a captain.';
+
+  @override
+  String get insTheOrderChangedRefreshThe =>
+      'The order changed. Refresh the screen.';
+
+  @override
+  String get insSomethingWentWrongTryAgain =>
+      'Something went wrong. Try again.';
+
+  @override
+  String get insCaptain => 'Captain';
+
+  @override
+  String get insMerchant => 'Merchant';
+
+  @override
+  String get insCancel => 'Cancel';
+
+  @override
+  String get insConfirm => 'Confirm';
+
+  @override
+  String get insInsuranceManagement => 'Insurance management';
+
+  @override
+  String get insTryAgain => 'Try again';
+
+  @override
+  String get insInsuranceIsOn => 'Insurance is on';
+
+  @override
+  String get insStoppedBalancesStillOut =>
+      'Insurance is stopped (balances can still be withdrawn through settlement)';
+
+  @override
+  String insCaptainsMoneyEgpMerchantsMoney(String p1, String p2) {
+    return 'Captains\' money: $p1 EGP · Merchants\' money: $p2 EGP';
+  }
+
+  @override
+  String get insTopUpRequests => 'Top-up requests';
+
+  @override
+  String get insOnlyTheOwnerCanApprove => 'Only the owner can approve top-ups.';
+
+  @override
+  String insPartyLine(String p1, String p2, String p3) {
+    return '$p1: $p2 · $p3 EGP';
+  }
+
+  @override
+  String insReferenceNumber(String p1) {
+    return 'Reference number: $p1';
+  }
+
+  @override
+  String get insTopUpApproved => 'Top-up approved.';
+
+  @override
+  String get insRejectTopUp => 'Reject top-up';
+
+  @override
+  String get insReason => 'Reason';
+
+  @override
+  String get insTopUpRejected => 'Top-up rejected.';
+
+  @override
+  String get insSettlementRequests => 'Settlement requests';
+
+  @override
+  String insAccountRequestedTime(String p1, String p2) {
+    return 'Account: $p1\nRequested time: $p2';
+  }
+
+  @override
+  String get insApproveSettlement => 'Approve settlement';
+
+  @override
+  String get insTransferTimeForExampleToday =>
+      'Transfer time (for example: today after the afternoon prayer)';
+
+  @override
+  String get insSettlementApproved => 'Settlement approved.';
+
+  @override
+  String get insPostponeSettlement => 'Postpone settlement';
+
+  @override
+  String get insReasonForPostponing => 'Reason for postponing';
+
+  @override
+  String get insSettlementPostponed => 'Settlement postponed.';
+
+  @override
+  String get insTransfersWaiting => 'Transfers waiting';
+
+  @override
+  String insAccountPromisedTime(String p1, String p2) {
+    return 'Account: $p1\nPromised time: $p2';
+  }
+
+  @override
+  String get insTransferRecorded => 'Transfer recorded.';
+
+  @override
+  String get insRejectTransfer => 'Reject transfer';
+
+  @override
+  String get insTransferRejected => 'Transfer rejected.';
+
+  @override
+  String get insOrdersWithoutFullCover14 =>
+      'Orders without full cover (14 days)';
+
+  @override
+  String insOrdersShortByEgp(String p1, String p2) {
+    return '$p1 orders · short by $p2 EGP';
+  }
+
+  @override
+  String get insCaptainInsurance => 'Captain insurance';
+
+  @override
+  String get insShopInsurance => 'Shop insurance';
+
+  @override
+  String get insInsurance => 'Insurance';
+
+  @override
+  String insBalanceEgp(String p1) {
+    return 'Balance $p1 EGP';
+  }
+
+  @override
+  String insStoppedYourBalanceIsEgp(String p1) {
+    return 'Stopped. Your balance is $p1 EGP and you can withdraw it';
+  }
+
+  @override
+  String insMoneyEgp(String p1) {
+    return '$p1 EGP';
+  }
+
+  @override
+  String get insTopUp => 'Top-up';
+
+  @override
+  String get insWithdrawal => 'Withdrawal';
+
+  @override
+  String get insHeldForAnOrder => 'Held for an order';
+
+  @override
+  String get insHoldReleased => 'Hold released';
+
+  @override
+  String get insGuaranteePaidToTheMerchant => 'Guarantee paid to the merchant';
+
+  @override
+  String get insRefundToACustomer => 'Refund to a customer';
+
+  @override
+  String get insSettlement => 'Settlement';
+
+  @override
+  String get insUnderReview => 'Under review';
+
+  @override
+  String get insApproved => 'Approved';
+
+  @override
+  String get insRejected => 'Rejected';
+
+  @override
+  String get insTransferred => 'Transferred';
+
+  @override
+  String get insPostponed => 'Postponed';
+
+  @override
+  String get insEnterAValidAmount => 'Enter a valid amount.';
+
+  @override
+  String get insAttachTheTransferImageFirst =>
+      'Attach the transfer image first.';
+
+  @override
+  String get insTheTopUpRequestWas =>
+      'The top-up request was sent. After review the balance goes up.';
+
+  @override
+  String get insSettlementRequestTitle => 'Settlement request';
+
+  @override
+  String insAmountLine(String p1) {
+    return 'Amount: $p1';
+  }
+
+  @override
+  String get insAccountNumberForTheTransfer =>
+      'Account number for the transfer';
+
+  @override
+  String get insNow => 'Now';
+
+  @override
+  String get insTomorrow => 'Tomorrow';
+
+  @override
+  String get insAnotherDay => 'Another day';
+
+  @override
+  String get insContinue => 'Continue';
+
+  @override
+  String get insConfirmTheNumber => 'Confirm the number';
+
+  @override
+  String insTheMoneyWillBeSent(String p1) {
+    return 'The money will be sent to exactly this number:\n$p1\nIs it correct?';
+  }
+
+  @override
+  String get insFinalConfirmation => 'Final confirmation';
+
+  @override
+  String insYouAreAskingToSettle(String p1) {
+    return 'You are asking to settle $p1. After the transfer you have a grace period to top up again, otherwise the account stops.';
+  }
+
+  @override
+  String get insTheSettlementRequestWasSent =>
+      'The settlement request was sent. You can edit the number within half an hour.';
+
+  @override
+  String get insNo => 'No';
+
+  @override
+  String get insYes => 'Yes';
+
+  @override
+  String get insEditAccountNumber => 'Edit account number';
+
+  @override
+  String get insSave => 'Save';
+
+  @override
+  String get insTheNumberWasUpdated => 'The number was updated.';
+
+  @override
+  String get insThisServiceIsNotAvailable =>
+      'This service is not available right now.';
+
+  @override
+  String get insStoppedBanner =>
+      'Insurance is stopped right now. Your money is safe and you can request a settlement to withdraw it. There is no top-up or new cover until it runs again.';
+
+  @override
+  String get insInsuranceBalance => 'Insurance balance';
+
+  @override
+  String insHeldForActiveOrders(String p1) {
+    return 'Held for active orders: $p1';
+  }
+
+  @override
+  String insFreeForNewOrders(String p1) {
+    return 'Free for new orders: $p1';
+  }
+
+  @override
+  String insMinimum(String p1) {
+    return 'Minimum: $p1';
+  }
+
+  @override
+  String get insBelowMinimumCaptain =>
+      'Your balance is below the minimum. Top up to take cash orders.';
+
+  @override
+  String get insBelowMinimumMerchant =>
+      'Your balance is below the minimum. Top up to keep insurance running.';
+
+  @override
+  String get insAfterTheLastSettlementThe =>
+      'After the last settlement the top-up grace period passed. Top up to the minimum.';
+
+  @override
+  String get insTopUpInsurance => 'Top up insurance';
+
+  @override
+  String get insInstapay => 'InstaPay';
+
+  @override
+  String get insVodafoneCash => 'Vodafone Cash';
+
+  @override
+  String get insSendTheAmountToOne =>
+      'Send the amount to one of these accounts and upload the transfer screenshot. The balance goes up after the owner reviews it.';
+
+  @override
+  String get insAmountEgp => 'Amount (EGP)';
+
+  @override
+  String get insReferenceNumberOptional => 'Reference number (optional)';
+
+  @override
+  String get insAddTheTransferScreenshot => 'Add the transfer screenshot';
+
+  @override
+  String insScreenshotAdded(String p1) {
+    return 'Screenshot added: $p1';
+  }
+
+  @override
+  String get insSendTheTopUpRequest => 'Send the top-up request';
+
+  @override
+  String get insWithdrawBalance => 'Withdraw balance';
+
+  @override
+  String get insYouCanRequestASettlement =>
+      'You can request a settlement of your free balance. The owner reviews it and sets the transfer time.';
+
+  @override
+  String get insRequestASettlement => 'Request a settlement';
+
+  @override
+  String insSettlementRequestAmount(String p1) {
+    return 'Settlement request $p1';
+  }
+
+  @override
+  String get insEditTheNumber => 'Edit the number';
+
+  @override
+  String get insTransfers => 'Transfers';
+
+  @override
+  String get insOrdersDeliveredToYouWithout =>
+      'Orders delivered to you without full cover';
+
+  @override
+  String insShortBy(String p1) {
+    return 'Short by $p1';
+  }
+
+  @override
+  String insFromGoodsValue(String p1, String p2) {
+    return 'From $p1 · $p2';
+  }
+
+  @override
+  String get insActivity => 'Activity';
+
+  @override
+  String get insNoActivityYet => 'No activity yet.';
+
+  @override
+  String get insAcceptedTheShortfallIsOn =>
+      'Accepted. The shortfall is on you if the captain delivers less.';
+
+  @override
+  String get insCaptainCoverIncomplete =>
+      'The captain\'s insurance does not cover the whole order';
+
+  @override
+  String insCoverLine(String p1, String p2, String p3) {
+    return 'Covers $p1 of $p2 EGP. Short by $p3 EGP.';
+  }
+
+  @override
+  String get insYouAcceptedThisDifference => 'You accepted this difference.';
+
+  @override
+  String get insAcceptAndCarryTheDifference =>
+      'Accept and carry the difference';
+
+  @override
+  String pswitchTurnOnQuestion(String p1) {
+    return 'Turn on $p1?';
+  }
+
+  @override
+  String pswitchStopQuestion(String p1) {
+    return 'Stop $p1?';
+  }
+
+  @override
+  String get pswitchReasonRequired => 'Reason (required)';
+
+  @override
+  String get pswitchTurnOnAction => 'Turn on';
+
+  @override
+  String get pswitchStopAction => 'Stop';
+
+  @override
+  String pswitchCaptainsHoldEgp(String p1, String p2) {
+    return '$p1 captains hold $p2 EGP';
+  }
+
+  @override
+  String pswitchMerchantsHoldEgp(String p1, String p2) {
+    return '$p1 merchants hold $p2 EGP';
+  }
+
+  @override
+  String get pswitchPeopleStillHoldMoneyInside =>
+      'People still hold money inside this service';
+
+  @override
+  String pswitchIfYouStopItTheir(String p1) {
+    return '$p1\n\nIf you stop it: their wallet disappears from their app and there is no top-up or new cover. Their money is not touched, and each of them can still open their wallet, request a settlement and withdraw their balance.\n\nContinue stopping it?';
+  }
+
+  @override
+  String get pswitchNoKeepItRunning => 'No, keep it running';
+
+  @override
+  String pswitchStopNamed(String p1) {
+    return 'Stop $p1';
+  }
+
+  @override
+  String pswitchTurnedOnDone(String p1) {
+    return '$p1 turned on';
+  }
+
+  @override
+  String pswitchStoppedDone(String p1) {
+    return '$p1 stopped';
+  }
+
+  @override
+  String get pswitchNothingChangedTryAgain => 'Nothing changed. Try again.';
+
+  @override
+  String pswitchLastChange(String p1, String p2) {
+    return 'Last change: $p1, $p2';
+  }
+
+  @override
+  String get pswitchPlatformSwitches => 'Platform switches';
+
+  @override
+  String get pswitchRefresh => 'Refresh';
+
+  @override
+  String get pswitchCouldNotLoadTheSwitches => 'Could not load the switches';
+
+  @override
+  String get pswitchOn => 'On';
+
+  @override
+  String get pswitchStopped => 'Stopped';
+
+  @override
+  String pswitchWhenOn(String p1) {
+    return 'When on: $p1';
+  }
+
+  @override
+  String pswitchWhenStopped(String p1) {
+    return 'When stopped: $p1';
+  }
+
+  @override
+  String pswitchMoneyHeldRightNowEgp(String p1, String p2) {
+    return 'Money held right now: $p1 EGP in $p2 accounts';
+  }
 }

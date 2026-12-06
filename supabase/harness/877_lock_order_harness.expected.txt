@@ -1,0 +1,24 @@
+case1-deadlock: OK (release held the reservation, A closed the cycle, 40P01 on exactly one session, state consistent)
+case2-block-then-complete: OK (release waited on the account first, then released, no deadlock)
+877 lock order: OK
+
+Notes:
+- case1's 40P01 lands on whichever backend runs the deadlock check: local
+  runs aborted the release, an earlier revision aborted the other session.
+  The harness therefore asserts "exactly one session carries 40P01", not
+  which one. The harm is the same either way: a caller doing nothing wrong is
+  aborted by a cycle that should not exist.
+- case2 tests the newest migration that defines the function, not 877's file
+  by name, so a later migration that re-emits the release is the body under
+  test. The run prints which file it picked. A later migration that replaces
+  the body through pg_get_functiondef (an anchor patch) cannot be read this
+  way, so the harness refuses rather than testing a stale body.
+- The order is asserted by a NOWAIT probe from a third connection while the
+  release is blocked, not by elapsed time. In case1 the probe on the
+  reservation row is REFUSED, which proves the blocked release holds the
+  reservation while it waits for the account (reservation first). In case2 the
+  probe is GRANTED, which proves the blocked release waits for the account
+  without touching the reservation (account first).
+- Nothing here asserts how long anything took. An earlier revision asserted
+  the release had waited at least 2500ms; it failed CI at 2238ms on a loaded
+  runner while the lock order was correct.

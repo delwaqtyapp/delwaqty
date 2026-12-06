@@ -86,7 +86,86 @@ namespace Delwaqty.Pos.Wpf
             }
 
             AccountContext.ShopProfile shop = null;
-            if (accounts.SignedIn) shop = RunBlocking(accounts.LoadShopAsync(), 10);
+            string shopError = null;
+            if (accounts.SignedIn)
+            {
+                // Two outcomes are NOT the same thing: "this account has no shop"
+                // (the standalone buyer, handled by the create-my-shop screen) and
+                // "the lookup did not answer". The second one used to look exactly
+                // like the first, so a till whose profile read was refused ran the
+                // whole day local-only with nobody the wiser.
+                var resolution = RunBlocking(accounts.ResolveShopAsync(), 10);
+                if (resolution == null)
+                    shopError = "انتهت مهلة قراءة بيانات المتجر";
+                else
+                {
+                    shop = resolution.Shop;
+                    shopError = resolution.Error;
+                }
+                // No shop yet: name it here, once (migration 796). Without this a
+                // new buyer stays a standalone account forever, which is the second
+                // road into silent local-only mode. "بعدين" is a real choice: the
+                // till opens, the badge says it is not linked, and this returns at
+                // the next launch.
+                if (shop == null && shopError == null && resolution != null && resolution.NoShop)
+                {
+                    // A shop this PC already created for this account is only being
+                    // asked for again because resolve_my_merchant cannot see it (it
+                    // answers nothing for a provider-role account with no approved
+                    // provider_business_profiles link). Read it back instead of
+                    // prompting: the profile RPC authorizes the caller, so a stale id
+                    // resolves to nothing and the prompt still happens.
+                    var remembered = accounts.RememberedCreatedShop();
+                    if (remembered != null)
+                    {
+                        var back = RunBlocking(accounts.LoadShopProfileAsync(remembered), 10);
+                        if (back != null && back.Resolved)
+                        {
+                            shop = back.Shop;
+                        }
+                        else if (back != null && (back.Error == null || back.Error == "PROFILE_NOT_READABLE"))
+                        {
+                            // The server answered and this account cannot have that
+                            // shop any more: the hint is dead, stop carrying it.
+                            accounts.ForgetCreatedShop();
+                        }
+                        else
+                        {
+                            // No answer at all (offline, timeout, refusal). The shop may
+                            // well exist, so do NOT ask for its name here: naming it
+                            // again would create a second one. Open unlinked and say so.
+                            shopError = back == null ? "انتهت مهلة قراءة بيانات المتجر" : back.Error;
+                        }
+                    }
+                }
+                if (shop == null && shopError == null && resolution != null && resolution.NoShop)
+                {
+                    var createShop = new CreateShopWindow(accounts);
+                    if (createShop.ShowDialog() == true)
+                    {
+                        // The id the server answered with, not a second resolve:
+                        // resolve_my_merchant returns nothing for a provider-role
+                        // account, and a shop that exists but cannot be resolved is
+                        // a till that runs local-only with no message.
+                        var again = RunBlocking(accounts.LoadShopProfileAsync(createShop.CreatedShopId), 10);
+                        if (again == null)
+                            shopError = "انتهت مهلة قراءة بيانات المتجر";
+                        else
+                        {
+                            shop = again.Shop;
+                            shopError = again.Error;
+                            if (shop != null) accounts.RememberCreatedShop(shop.Id);
+                        }
+                    }
+                }
+                if (shopError != null)
+                    // One plain line: the shop owner is the reader, not support. The
+                    // technical reason stays in the sync line and the badge.
+                    MessageBox.Show(
+                        "الجهاز مش متوصل بمتجرك دلوقتي، فالمبيعات بتتسجل هنا ومش بتترفع. " +
+                        "اقفل البرنامج وافتحه تاني وانت متصل بالإنترنت، ولو المشكلة فضلت كلّم الدعم.",
+                        "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
             // The till registers itself (or loads its stored credential) before anything
             // else: staff sessions need it, and the paper prints the till's own name. The
             // device and the receipt profile share ONE startup budget, so a slow or dead
@@ -144,7 +223,7 @@ namespace Delwaqty.Pos.Wpf
             // id and are published here on every merchant launch.
             if (shop != null) PublishLocalItems(accounts, shop, activation.ScopeDirFor(shop.Id));
 
-            var state = BuildAccountState(accounts, shop, activation);
+            var state = BuildAccountState(accounts, shop, activation, shopError);
             activation.AdoptAccountState(state);
 
             var main = new MainWindow(activation, state);
@@ -305,7 +384,7 @@ namespace Delwaqty.Pos.Wpf
         /// account instead of a typed license key.
         /// </summary>
         private static ActivationState BuildAccountState(AccountContext accounts, AccountContext.ShopProfile shop,
-            ActivationService activation)
+            ActivationService activation, string shopLinkError)
         {
             var sub = accounts.Subscription;
             var lifetime = sub != null && (sub.Lifetime || sub.IsOwnerExempt);
@@ -333,6 +412,7 @@ namespace Delwaqty.Pos.Wpf
                 ValidatedAtUtc = DateTimeOffset.UtcNow,
                 Flavor = PosConfig.BuildFlavor,
                 LocalOnly = shop == null,
+                ShopLinkError = shop == null ? shopLinkError : null,
             };
         }
 

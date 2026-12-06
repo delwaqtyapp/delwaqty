@@ -183,8 +183,8 @@ SELECT throws_ok($q$SELECT public.grant_admin_permission(
 
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000c2');
 
-SELECT not_ok(public.has_permission('MEMBER_WARN', NULL, NULL),
-              '876 and the denied code still does not work for him');
+SELECT ok(NOT public.has_permission('MEMBER_WARN', NULL, NULL),
+          '876 and the denied code still does not work for him');
 
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
 

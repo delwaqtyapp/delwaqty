@@ -815,8 +815,11 @@ do $$ declare t record; begin
   perform public._platform_credit_grant(t.c4, 30, null);
   -- 601: _wallet_credit is internal-only; this fixture seeds a balance the
   -- way a trusted caller (delay apology) would, so set the flag it sets.
+  -- 926: a credit has to name what it credits, or it cannot be deduplicated.
+  -- This fixture used to pass a NULL reference_id and leaned on the interface
+  -- permitting it; it now passes one, and the balance it seeds is unchanged.
   perform set_config('delwaqty.wallet_credit_internal', 'on', true);
-  perform public._wallet_credit(t.c4, 50, 'zz topup', 'topup', null);
+  perform public._wallet_credit(t.c4, 50, 'zz topup', 'topup', gen_random_uuid());
   perform set_config('delwaqty.wallet_credit_internal', 'off', true);
 end $$;
 

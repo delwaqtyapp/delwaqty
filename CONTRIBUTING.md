@@ -61,6 +61,16 @@ sprint N: <description>
 
 8. **Merge** after approval
 
+### After a merge, the branch is closed
+
+A merged PR's branch is closed: a push to it still succeeds and still reports the new head, and the commit lands nowhere. Ask the forge before you push, not after:
+
+```
+curl -s "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls/<number>" | jq -r '.merged'
+```
+
+`true` means stop. Branch off `master`, carry the change there, and say in the body what it is and why it is late. The push is the quiet one: it prints a new head, the PR page keeps showing the old one, and nothing warns you that the commit is stranded.
+
 ### Folding one branch into another
 
 Merge the other branch's **current tip**, never a remote-tracking ref you have not just fetched:

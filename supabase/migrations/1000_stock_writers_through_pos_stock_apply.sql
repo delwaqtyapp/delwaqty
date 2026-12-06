@@ -1,4 +1,4 @@
--- 968_stock_writers_through_pos_stock_apply.sql
+-- 1000_stock_writers_through_pos_stock_apply.sql
 -- The twelve writers walk through pos_stock_apply.
 --
 -- Migration 967 (PR #968) built the door: pos_stock_batches / pos_stock_levels
@@ -358,7 +358,7 @@ BEGIN
     RAISE EXCEPTION 'PRODUCT_UNAVAILABLE %', coalesce(v_product.name_ar, v_product.name);
   END IF;
   IF p_decrement_stock AND v_product.stock_quantity IS NOT NULL THEN
-    -- 968: the sale goes through pos_stock_apply (the single door). The product
+    -- 1000: the sale goes through pos_stock_apply (the single door). The product
     -- row is locked above (FOR UPDATE), so this check and the consume below are
     -- atomic: nothing can move this product's stock between them.
     IF v_product.stock_quantity < v_qty THEN
@@ -464,7 +464,7 @@ BEGIN
        WHERE m.sale_id = p_sale_id AND m.kind = 'sale' AND m.product_id IS NOT NULL
        GROUP BY m.product_id
     LOOP
-      -- 968: the restore goes through pos_stock_apply (the single door). It
+      -- 1000: the restore goes through pos_stock_apply (the single door). It
       -- writes the ledger row itself (kind 'void_restore', linked to this
       -- sale), so the manual INSERT is gone: keeping both would book the
       -- restore twice.
@@ -479,7 +479,7 @@ BEGIN
     -- line's stamped stock_applied (clamped) decrement, merchant-scoped,
     -- tracked stock only.
     FOR v_line IN SELECT * FROM jsonb_array_elements(v_sale.items) LOOP
-      -- 968: the restore goes through pos_stock_apply (the single door).
+      -- 1000: the restore goes through pos_stock_apply (the single door).
       PERFORM public.pos_stock_apply(
         p_merchant_id => v_sale.merchant_id,
         p_product_id => (v_line->>'product_id')::uuid,
@@ -535,7 +535,7 @@ begin
   end if;
 
   if p_restock and v_order.stock_decremented then
-    -- 968: the restock goes through pos_stock_apply (the single door), one
+    -- 1000: the restock goes through pos_stock_apply (the single door), one
     -- call per product, op 'return' with the cancel as the reason. This is
     -- the lane's door, not a second restock path: the units go back on the
     -- shelf in their batch, and the ledger says the cancel put them there.
@@ -671,7 +671,7 @@ BEGIN
      WHERE product_id = p_product_id
     RETURNING * INTO v_inv;
   END IF;
-  -- 968: products.stock_quantity is a total derived from the batch levels,
+  -- 1000: products.stock_quantity is a total derived from the batch levels,
   -- so it is set through pos_stock_apply (op 'count': the absolute total),
   -- not by copying the inventory row. An untracked product (NULL) cannot go
   -- through pos_stock_apply, so it is set directly and the 967 trigger opens
@@ -723,7 +723,7 @@ BEGIN
     low_stock_threshold = COALESCE(p_low_stock_threshold, product_inventory.low_stock_threshold),
     is_in_stock = EXCLUDED.is_in_stock
   RETURNING * INTO v_inv;
-  -- 968: see adjust_stock above — the absolute total goes through
+  -- 1000: see adjust_stock above — the absolute total goes through
   -- pos_stock_apply (op 'count'); an untracked product is set directly and
   -- the 967 trigger opens its first batch.
   SELECT stock_quantity INTO v_tracked FROM public.products WHERE id = p_product_id;
@@ -784,7 +784,7 @@ BEGIN
       RETURN jsonb_build_object('success', false, 'reason', 'product_not_found');
     END IF;
     v_product_id := p_id;
-    -- 968: the stock level is set through pos_stock_apply (op 'count': the
+    -- 1000: the stock level is set through pos_stock_apply (op 'count': the
     -- absolute total), not by writing the total directly. An untracked
     -- product (stock_quantity NULL) cannot go through pos_stock_apply, so it
     -- is set directly and the 967 trigger opens its first batch.
@@ -976,7 +976,7 @@ BEGIN
   FOR v_row IN SELECT * FROM jsonb_array_elements(v_plan) LOOP
     v_restore := 0;
     IF NULLIF(v_row->>'product_id', '') IS NOT NULL AND (v_row->>'restore')::numeric > 0 THEN
-      -- 968: the restore goes through pos_stock_apply (the single door). It
+      -- 1000: the restore goes through pos_stock_apply (the single door). It
       -- writes the ledger row itself (kind 'return', linked to this sale), so
       -- the manual INSERT is gone: keeping both would book the restore twice.
       v_res := public.pos_stock_apply(
@@ -1087,7 +1087,7 @@ BEGIN
     INSERT INTO public.pos_return_lines (return_id, sale_id, line_index, name, qty, amount, stock_restored)
     VALUES (v_id, v_line.sale_id, v_line.line_index, v_line.name, -v_line.qty, -v_line.amount, -v_line.stock_restored);
     IF v_line.stock_restored > 0 THEN
-      -- 968: the re-take goes through pos_stock_apply (the single door),
+      -- 1000: the re-take goes through pos_stock_apply (the single door),
       -- op 'sale'. The old manual row used kind 'return_undo', which migration
       -- 967 does not allow in the ledger; the undo is carried in the note.
       -- (The old code also floored the total at 0; the levels cannot go below
@@ -1443,7 +1443,7 @@ BEGIN
              FOR UPDATE OF p;
             IF v_prev_stock IS NOT NULL THEN
               v_applied := LEAST(v_prev_stock, v_qty);
-              -- 968: the decrement goes through pos_stock_apply (the single
+              -- 1000: the decrement goes through pos_stock_apply (the single
               -- door). It writes the ledger row itself (kind 'sale'), so the
               -- manual INSERT is gone: keeping both would book the sale twice.
               -- The stock_applied stamp on the line is kept: the void reads it,
@@ -1610,7 +1610,7 @@ BEGIN
       WHEN 'stock_count' THEN
         v_prod := (v_op->'payload'->>'product_id')::uuid;
         v_qty := (v_op->'payload'->>'counted')::numeric;
-        -- 968: the count goes through pos_stock_apply (the single door), op
+        -- 1000: the count goes through pos_stock_apply (the single door), op
         -- 'count' with the counted total. It writes the ledger row itself
         -- (kind 'count_adjustment') and is idempotent on the client op id, so
         -- the manual INSERT and the UPDATE are gone. An untracked product
@@ -1973,7 +1973,7 @@ BEGIN
   -- products.stock_quantity; the move records what was ACTUALLY applied
   -- and links to the sale for exact void restore (S3).
   FOR v_op IN SELECT value FROM jsonb_array_elements(v_stock_ops) LOOP
-    -- 968: the decrement goes through pos_stock_apply (the single door). The
+    -- 1000: the decrement goes through pos_stock_apply (the single door). The
     -- insufficient-stock check is kept, on the locked row, before the call:
     -- pos_stock_apply consumes what the levels hold and records a shortfall
     -- instead of raising, which would let a walk-in sale through with no

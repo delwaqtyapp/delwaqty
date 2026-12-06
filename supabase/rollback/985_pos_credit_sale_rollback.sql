@@ -4,6 +4,13 @@ BEGIN
 -- to three states, and the two functions 985 widened go back to their 945 / 442 / 856
 -- bodies verbatim.
 --
+-- WHY THE RETURN PATH COMES BACK AS 984's BODY AND NOT 856's: 984 is the migration that
+-- puts cashier_return_sale back on a database that never got 856, and it installs 856's
+-- text plus the round-to-3 stock restore. So the body this rollback must restore is
+-- e77f0ce7 (984's amended body). 1730a88e is 856's own text - what 984 installed before
+-- the amendment, and what a pin here would name if nobody had looked. Pinning 1730a88e
+-- refuses on every database, because 984 always runs first and what it leaves is e77f0ce7.
+--
 -- WHAT IT DOES WITH DEFERRED COMMISSIONS, and why it is not a refusal any more:
 --
 --   * Deferred and UNCOLLECTED - the rollback voids it (status 'reversed'), logging
@@ -717,7 +724,7 @@ BEGIN
     v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
+    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 3) - round(v_applied * v_cprev / v_q, 3);
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));
@@ -873,8 +880,8 @@ BEGIN
     RAISE EXCEPTION '985 rollback: the restored commission summary is not 958''s body';
   END IF;
 
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'))) <> '1730a88e5df0f21454a623acc9864d73' THEN
-    RAISE EXCEPTION '985 rollback: the restored return path is not 856''s body';
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'))) <> 'e77f0ce76939086abb28133bf7c2b3d0' THEN
+    RAISE EXCEPTION '985 rollback: the restored return path is not the body 984 installs (856''s, plus the round-to-3 restore correction)';
   END IF;
 END;
 

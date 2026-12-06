@@ -578,9 +578,9 @@ if grep -qi "deadlock detected" "$TMP/settle_a.out" "$TMP/settle_b.out"; then
 fi
 [ "$rca" = "0" ] || fail_case "arm 9: the first settlement failed: $(head -6 "$TMP/settle_a.out")"
 [ "$rcb" = "0" ] || fail_case "arm 9: the second settlement failed: $(head -6 "$TMP/settle_b.out")"
-ms=$((t1 - t0))
-[ "$ms" -ge 2000 ] \
-  || fail_case "arm 9: the second settlement did not wait (${ms}ms), so the two sessions never overlapped and this arm proves nothing"
+# no elapsed-time assertion here: t0 and t1 belong to arm 7's scan, so a
+# measurement taken now would be of that, and the overlap is already proved by
+# the observed block above and by both sessions' exit statuses
 reconcile "arm 9"
 echo "  arm 9 ok: the second settlement was seen waiting on the first, both completed, no deadlock"
 
@@ -661,7 +661,11 @@ r12=$(psql_db -c "SELECT driver_confirmed_at IS NOT NULL FROM direct_handoffs WH
 echo "  arm 12 red: without the trigger the first captain's confirmation stands under the new captain's name"
 psql_db -f "$MIG_907" >/dev/null || fail_case "arm 12: re-applying 907 to restore the trigger failed"
 # green: the same move with the trigger in place voids it
-psql_db -c "UPDATE direct_handoffs SET driver_id = '$A', driver_confirmed_at = now(), state = 'driver_confirmed' WHERE order_id = '$O1';" >/dev/null
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$A' WHERE order_id = '$O1';" >/dev/null
+psql_db -c "UPDATE direct_handoffs SET driver_confirmed_at = now(), state = 'driver_confirmed' WHERE order_id = '$O1';" >/dev/null
+pre12=$(psql_db -c "SELECT driver_id || '/' || (driver_confirmed_at IS NOT NULL) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$pre12" = "$A/true" ] \
+  || fail_case "arm 12: the confirmation is $pre12 before the move, so this arm would pass without the trigger clearing anything"
 psql_db -c "UPDATE direct_handoffs SET driver_id = '$B' WHERE order_id = '$O1';" >/dev/null
 g12=$(psql_db -c "SELECT driver_confirmed_at IS NULL FROM direct_handoffs WHERE order_id = '$O1'")
 [ "$g12" = "t" ] || fail_case "arm 12: the confirmation survived the change of captain"

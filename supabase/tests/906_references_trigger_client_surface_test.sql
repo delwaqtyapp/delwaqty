@@ -144,9 +144,13 @@ BEGIN
                    'products', 'reservations'];
   ASSERT v_pins IS NOT DISTINCT FROM v_wantp,
     '906: the pinned set changed: expected ' || v_wantp::text || ', found ' || coalesce(v_pins::text, '{}');
+  -- The function is called here the way the migrations call it, with its output
+  -- column named and aggregated. It returns SETOF text, so the column is named
+  -- after the function; a call site that gets that wrong fails in this suite
+  -- instead of in somebody's rollback.
   ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
     '906: a cashier policy pin drifted after the re-pin: '
-    || coalesce((SELECT string_agg(table_name, ', ') FROM public.cashier_policy_pin_drift()), '');
+    || coalesce((SELECT string_agg(d, ', ' ORDER BY d) FROM public.cashier_policy_pin_drift() AS d), '');
 
   -- ─── the recorded state, which is what makes the re-pin honest ──────────
   -- A pin may only have moved here if this migration moved the policy it
@@ -171,8 +175,16 @@ BEGIN
   -- learn the pre-change surface.
   ASSERT to_regclass('public._906_revoked') IS NOT NULL
      AND to_regclass('public._906_pin_before') IS NOT NULL
-     AND to_regclass('public._906_default_before') IS NOT NULL,
+     AND to_regclass('public._906_default_before') IS NOT NULL
+     AND to_regclass('public._906_surface_before') IS NOT NULL,
     '906: the record tables are missing; the rollback has nothing to restore from';
+
+  -- The surface proof is only as good as its coverage: every pinned table must
+  -- have a recorded surface, or the re-pin would have had nothing to compare
+  -- against and would have refused. An empty or partial record is a bug.
+  ASSERT (SELECT count(*) FROM public._906_surface_before) = cardinality(v_pins),
+    '906: recorded surfaces do not cover the pinned set: ' || (SELECT count(*) FROM public._906_surface_before)
+    || ' surfaces for ' || cardinality(v_pins) || ' pinned tables';
   ASSERT NOT has_table_privilege('anon', 'public._906_revoked', 'SELECT')
      AND NOT has_table_privilege('authenticated', 'public._906_revoked', 'SELECT')
      AND NOT has_table_privilege('service_role', 'public._906_revoked', 'SELECT')
@@ -181,7 +193,10 @@ BEGIN
      AND NOT has_table_privilege('service_role', 'public._906_pin_before', 'SELECT')
      AND NOT has_table_privilege('anon', 'public._906_default_before', 'SELECT')
      AND NOT has_table_privilege('authenticated', 'public._906_default_before', 'SELECT')
-     AND NOT has_table_privilege('service_role', 'public._906_default_before', 'SELECT'),
+     AND NOT has_table_privilege('service_role', 'public._906_default_before', 'SELECT')
+     AND NOT has_table_privilege('anon', 'public._906_surface_before', 'SELECT')
+     AND NOT has_table_privilege('authenticated', 'public._906_surface_before', 'SELECT')
+     AND NOT has_table_privilege('service_role', 'public._906_surface_before', 'SELECT'),
     '906: the record tables are readable by a client role';
 END $$;
 

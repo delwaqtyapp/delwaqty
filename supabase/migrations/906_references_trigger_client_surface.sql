@@ -55,7 +55,11 @@
 -- and writes only the pins its own revoke moved. A pin that moved for any other
 -- reason is refused rather than absorbed: writing it would make someone else's
 -- change the new baseline and cashier_policy_pin_drift() would stop reporting
--- it. The recorded rows are what the rollback restores, exactly.
+-- it. The proof is not "the relation is in the revoked record" - that only says
+-- the relation was touched - but the access surface: recorded before the revoke
+-- with REFERENCES and TRIGGER masked off, compared against the live surface
+-- after it, refusing with the differing entries printed. The recorded rows are
+-- what the rollback restores, exactly.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
@@ -64,13 +68,48 @@ DO $pre$
 DECLARE
   v_drift text;
 BEGIN
-  SELECT string_agg(table_name, ', ' ORDER BY table_name) INTO v_drift
-    FROM public.cashier_policy_pin_drift();
+  -- cashier_policy_pin_drift() returns SETOF text, so its output column is named
+  -- after the function: it has to be aliased before it can be aggregated.
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
+    FROM public.cashier_policy_pin_drift() AS d;
   ASSERT v_drift IS NULL,
     '906: a cashier policy pin had already drifted before this migration (' || v_drift
     || '); re-pinning it here would make someone else''s change the new baseline';
 END
 $pre$;
+
+-- ─── the surface this file proves, defined once ────────────────────────────
+-- The facts the 471 pin hash covers for a public table: every policy row, the
+-- RLS and force-RLS flags, and the anon/authenticated table and column
+-- privileges. $2 asks for the surface as it must read once REFERENCES and
+-- TRIGGER are gone for those two roles; column REFERENCES follows the table
+-- grant, so it is masked with it. Temp, because it exists only for this file.
+CREATE OR REPLACE FUNCTION pg_temp._906_surface(p_oid oid, p_mask boolean)
+RETURNS text[] LANGUAGE sql STABLE AS $q$
+  SELECT array_agg(x ORDER BY x) FROM (
+    SELECT 'priv:' || r || '.' || p || '=' ||
+           (CASE WHEN p_mask AND p IN ('REFERENCES', 'TRIGGER') THEN false
+                 ELSE has_table_privilege(r, p_oid, p) END)::text AS x
+      FROM unnest(ARRAY['anon', 'authenticated']) AS r,
+           unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) AS p
+    UNION ALL
+    SELECT 'col:' || r || '.' || a.attname || '.' || p || '=' ||
+           (CASE WHEN p_mask AND p = 'REFERENCES' THEN false
+                 ELSE has_column_privilege(r, p_oid, a.attnum, p) END)::text
+      FROM unnest(ARRAY['anon', 'authenticated']) AS r, pg_attribute a,
+           unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) AS p
+     WHERE a.attrelid = p_oid AND a.attnum > 0 AND NOT a.attisdropped
+    UNION ALL
+    SELECT 'pol:' || policyname || ':' || cmd || ':' || permissive || ':' || roles::text || ':' ||
+           coalesce(qual, '<null>') || ':' || coalesce(with_check, '<null>')
+      FROM pg_policies
+     WHERE schemaname = 'public'
+       AND tablename = (SELECT c.relname FROM pg_class c WHERE c.oid = p_oid)
+    UNION ALL
+    SELECT 'rls:' || relrowsecurity::text || ':' || relforcerowsecurity::text
+      FROM pg_class WHERE oid = p_oid
+  ) AS s
+$q$;
 
 -- ─── 0. record exactly what this migration is about to change ──────────────
 -- Three small tables, readable by nobody but the applier. They are what makes
@@ -80,6 +119,7 @@ $pre$;
 DROP TABLE IF EXISTS public._906_revoked;
 DROP TABLE IF EXISTS public._906_pin_before;
 DROP TABLE IF EXISTS public._906_default_before;
+DROP TABLE IF EXISTS public._906_surface_before;
 
 CREATE TABLE public._906_revoked (
   schema_name text NOT NULL,
@@ -97,6 +137,14 @@ CREATE TABLE public._906_pin_before (
 CREATE TABLE public._906_default_before (
   grantee    text PRIMARY KEY,
   privileges text[] NOT NULL
+);
+
+-- What each pinned table's access surface must read like once this file's revoke
+-- is the only thing that happened. Filled before the first revoke; the re-pin
+-- below refuses a pin whose live surface differs from it.
+CREATE TABLE public._906_surface_before (
+  table_name text PRIMARY KEY,
+  surface    text[] NOT NULL
 );
 
 INSERT INTO public._906_revoked (schema_name, relname, grantee)
@@ -130,6 +178,11 @@ SELECT g.rolname, array_agg(DISTINCT p.privilege_type ORDER BY p.privilege_type)
 REVOKE ALL ON public._906_revoked FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON public._906_pin_before FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON public._906_default_before FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON public._906_surface_before FROM PUBLIC, anon, authenticated, service_role;
+
+INSERT INTO public._906_surface_before (table_name, surface)
+SELECT p.table_name, pg_temp._906_surface(to_regclass(format('public.%I', p.table_name)), true)
+  FROM public.cashier_policy_pins p;
 
 -- ─── 1. the relations a migration can reach ────────────────────────────────
 -- public (owned by the applier) and supabase_functions (owned by
@@ -201,24 +254,60 @@ END
 $defaults$;
 
 -- ─── 3. re-take only the pins this migration moved, and prove it ───────────
+-- Being in _906_revoked is not evidence that what the database says now is what
+-- this file meant to leave: it only proves the relation was touched. So a pin
+-- that moved is re-taken only when the live surface equals the surface recorded
+-- before the revoke with REFERENCES and TRIGGER masked off - that is, when the
+-- revoke is the only difference. Anything else refuses, and prints the entries
+-- that differ so whoever reads it at 3am can see what changed without opening
+-- this diff.
 DO $pin$
 DECLARE
   r       record;
   v_live  text;
+  v_surf  text[];
+  v_delta text[];
   v_moved text[] := '{}';
   v_other text[] := '{}';
 BEGIN
-  FOR r IN SELECT table_name, pin FROM public.cashier_policy_pins ORDER BY table_name LOOP
+  FOR r IN SELECT p.table_name, p.pin, b.surface AS expected
+             FROM public.cashier_policy_pins p
+             LEFT JOIN public._906_surface_before b ON b.table_name = p.table_name
+            ORDER BY p.table_name
+  LOOP
     v_live := public._cashier_policy_set_md5(r.table_name);
     IF v_live IS DISTINCT FROM r.pin THEN
-      IF NOT EXISTS (SELECT 1 FROM public._906_revoked
-                      WHERE schema_name = 'public' AND relname = r.table_name) THEN
+      IF r.expected IS NULL THEN
+        -- pinned after this file recorded the surfaces: not this migration's move
         v_other := v_other || r.table_name;
       ELSE
+        v_surf := pg_temp._906_surface(to_regclass(format('public.%I', r.table_name)), false);
+        IF v_surf IS DISTINCT FROM r.expected THEN
+          -- Entries read key=value, except a policy or RLS line, which carries no
+          -- '=': those are compared whole and reported as present or absent.
+          WITH e AS (SELECT CASE WHEN position('=' in x) > 0 THEN split_part(x, '=', 1) ELSE x END AS k,
+                            CASE WHEN position('=' in x) > 0 THEN split_part(x, '=', 2) ELSE '(present)' END AS v
+                       FROM unnest(r.expected) AS x),
+               l AS (SELECT CASE WHEN position('=' in x) > 0 THEN split_part(x, '=', 1) ELSE x END AS k,
+                            CASE WHEN position('=' in x) > 0 THEN split_part(x, '=', 2) ELSE '(present)' END AS v
+                       FROM unnest(v_surf) AS x)
+          SELECT array_agg(format('%s: expected %s, live %s',
+                                  coalesce(e.k, l.k), coalesce(e.v, '(absent)'), coalesce(l.v, '(absent)'))
+                           ORDER BY coalesce(e.k, l.k))
+            INTO v_delta
+            FROM e FULL JOIN l USING (k)
+           WHERE e.v IS DISTINCT FROM l.v;
+
+          RAISE EXCEPTION E'906: the access surface of public.% moved in a way this revoke does not explain, so its pin is not re-taken.\n'
+            'recorded pin: %\nlive pin:     %\nwhat changed:\n  %',
+            r.table_name, r.pin, v_live, array_to_string(v_delta, E'\n  ');
+        END IF;
+
         UPDATE public.cashier_policy_pins SET pin = v_live, pinned_at = now()
          WHERE table_name = r.table_name;
         v_moved := v_moved || r.table_name;
-        RAISE NOTICE '906: re-pinned % from % to %', r.table_name, r.pin, v_live;
+        RAISE NOTICE '906: re-pinned % from % to % (surface delta proven to be the revoke)',
+          r.table_name, r.pin, v_live;
       END IF;
     END IF;
   END LOOP;

@@ -21,8 +21,9 @@ BEGIN
   IF to_regclass('public._906_pin_before') IS NULL THEN
     RAISE EXCEPTION '906 rollback: _906_pin_before is missing, so there is no recorded state to restore';
   END IF;
-  SELECT string_agg(table_name, ', ' ORDER BY table_name) INTO v_drift
-    FROM public.cashier_policy_pin_drift();
+  -- the function returns SETOF text: alias it before aggregating
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
+    FROM public.cashier_policy_pin_drift() AS d;
   ASSERT v_drift IS NULL,
     '906 rollback: a cashier policy pin had already drifted before this rollback (' || v_drift
     || '); restoring the recorded pins would hide that change';
@@ -98,8 +99,9 @@ BEGIN
   ASSERT v_missing IS NULL,
     '906 rollback: these recorded pairs did not get both privileges back: ' || coalesce(v_missing, '');
 
-  SELECT string_agg(table_name, ', ' ORDER BY table_name) INTO v_drift
-    FROM public.cashier_policy_pin_drift();
+  -- the function returns SETOF text: alias it before aggregating
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
+    FROM public.cashier_policy_pin_drift() AS d;
   ASSERT v_drift IS NULL,
     '906 rollback: a pin still drifts after the restore: ' || coalesce(v_drift, '');
 END
@@ -108,3 +110,4 @@ $chk$;
 DROP TABLE public._906_revoked;
 DROP TABLE public._906_pin_before;
 DROP TABLE public._906_default_before;
+DROP TABLE public._906_surface_before;

@@ -46,6 +46,7 @@ BEGIN
   IF (j2->>'duplicate')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'retry must be flagged duplicate, got %', j2; END IF;
   IF j2->>'transaction_id' <> j->>'transaction_id' THEN RAISE EXCEPTION 'retry must return the first transaction'; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
+  IF bal IS NULL THEN RAISE EXCEPTION 'wallet_topup_558_regression: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 100 THEN RAISE EXCEPTION 'retry must not credit again, balance %', bal; END IF;
   -- 601: the 4-arg overload now writes the canonical 'credit' type (was 'topup')
   SELECT count(*) INTO n FROM public.wallet_transactions WHERE user_id = u AND type = 'credit';
@@ -57,6 +58,7 @@ BEGIN
     RAISE EXCEPTION '4-arg same key with another amount must conflict, got %', j2;
   END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
+  IF bal IS NULL THEN RAISE EXCEPTION 'wallet_topup_558_regression: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 100 THEN RAISE EXCEPTION 'conflict must not move money, balance %', bal; END IF;
 
   -- a different key credits; no key always credits
@@ -65,6 +67,7 @@ BEGIN
   PERFORM public.wallet_topup(10, 'manual', NULL, NULL);
   PERFORM public.wallet_topup(10, 'manual', NULL, NULL);
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
+  IF bal IS NULL THEN RAISE EXCEPTION 'wallet_topup_558_regression: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 170 THEN RAISE EXCEPTION 'two keyless topups should both credit, balance %', bal; END IF;
 
   -- another user with the same key is independent
@@ -78,6 +81,7 @@ BEGIN
     RAISE EXCEPTION '5-arg retry must return the first result, got %', j2;
   END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
+  IF bal IS NULL THEN RAISE EXCEPTION 'wallet_topup_558_regression: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 195 THEN RAISE EXCEPTION '5-arg retry must not credit again, balance %', bal; END IF;
   SELECT count(*) INTO n FROM public.wallet_transactions WHERE user_id = u AND reference_id = ref;
   IF n <> 1 THEN RAISE EXCEPTION 'one row for the reference, got %', n; END IF;
@@ -88,6 +92,7 @@ BEGIN
     RAISE EXCEPTION '5-arg same reference with another amount must conflict, got %', j2;
   END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
+  IF bal IS NULL THEN RAISE EXCEPTION 'wallet_topup_558_regression: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 195 THEN RAISE EXCEPTION '5-arg conflict must not move money, balance %', bal; END IF;
 
   -- the unique index rejects a raw duplicate, and allows another type

@@ -282,6 +282,7 @@ BEGIN
     RAISE EXCEPTION '610 M4: _wallet_credit must write user_id, got %', v_text;
   END IF;
   SELECT balance INTO v_num FROM public.wallets WHERE user_id = c1;
+  IF v_num IS NULL THEN RAISE EXCEPTION '610_admin_sweep_leftovers: v_num came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF v_num <> 25.50 THEN RAISE EXCEPTION '610 M4: the credit must land on the wallet, got %', v_num; END IF;
 
   -- ===================== G. resolve_topup_receivers masks for admins =====================

@@ -171,6 +171,7 @@ BEGIN
      OR (SELECT rejection_reason FROM public.withdrawal_requests WHERE id = w2) <> 'bank details wrong' THEN
     RAISE EXCEPTION '601 H1: rejection not recorded'; END IF;
   SELECT earnings_balance INTO bal FROM public.drivers WHERE id = d1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the drivers row and the assertion below would have compared nothing'; END IF;
   IF bal <> 400 THEN RAISE EXCEPTION '601 H1: reject must return the hold, balance %', bal; END IF;
   SELECT count(*) INTO n FROM public.driver_earnings
     WHERE driver_id = d1 AND type = 'withdrawal' AND amount = 50;
@@ -244,6 +245,7 @@ BEGIN
   -- fails and processed_at IS NULL trips the check below.
   PERFORM pg_temp.as_user(c1);
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 75 THEN RAISE EXCEPTION '601 H3: wallet not credited, balance %', bal; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.wallet_transactions
                   WHERE id = tx AND user_id = c1 AND type = 'credit'
@@ -323,6 +325,7 @@ BEGIN
   IF (j2->>'duplicate')::boolean IS NOT TRUE OR j2->>'transaction_id' <> j->>'transaction_id' THEN
     RAISE EXCEPTION '601 H7: 5-arg topup with the 4-arg reference must duplicate, got %', j2; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 210 THEN RAISE EXCEPTION '601 H7: cross-overload topup credited twice, balance %', bal; END IF;
   -- 4-arg pay now writes the canonical 'debit' type ...
   j := public.wallet_pay(30, 'order', 'order', gen_random_uuid()::text);
@@ -337,6 +340,7 @@ BEGIN
   IF (j2->>'duplicate')::boolean IS NOT TRUE OR j2->>'transaction_id' <> j->>'transaction_id' THEN
     RAISE EXCEPTION '601 H7: 5-arg pay with the 4-arg reference must duplicate, got %', j2; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 180 THEN RAISE EXCEPTION '601 H7: cross-overload pay debited twice, balance %', bal; END IF;
   -- back to authenticated: the payout sections below run as the client role
   PERFORM set_config('role','authenticated',true);

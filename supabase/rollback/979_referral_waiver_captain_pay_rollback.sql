@@ -15,32 +15,32 @@
 
 DO $rb979_guard$
 DECLARE
-  v_pending int;
+  v_orders int; v_captains int; v_waived numeric; v_earned numeric;
 BEGIN
-  -- A waiver the platform has accepted and settlement has not yet recorded is the
-  -- one case where dropping the column destroys money rather than a log. The
-  -- order row would keep delivery_fee = 0 and lose the only record of the amount
-  -- the captain is owed, and settlement would then pay him nothing. So the
-  -- destructive step refuses while any such order exists. The marker for "settled"
-  -- is the promotion-cost row settlement writes, because it is written in the
-  -- same transaction as the earning.
-  IF to_regclass('public.platform_promotion_costs') IS NOT NULL THEN
-    SELECT count(*) INTO v_pending
+  -- Refuse by name when ANY order carries a waived fee, settled or not. Unsettled: dropping the
+  -- column erases the amount the captain is owed. Settled: the restored
+  -- _driver_withdrawable_balance subtracts the full earning of every cash order, and a waived
+  -- order is stored as cash, so each settled waived order would take its earning (18.80 on a 20
+  -- fee at 6%) off a captain who was already told it was his. A rollback never moves money to
+  -- repair that; the operator reconciles first, and this message sizes the job.
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'orders'
+                AND column_name = 'delivery_fee_waived') THEN
+    SELECT count(*), count(DISTINCT o.driver_id), COALESCE(sum(o.delivery_fee_waived), 0),
+           COALESCE(sum((SELECT sum(de.amount) FROM public.driver_earnings de WHERE de.order_id = o.id)), 0)
+      INTO v_orders, v_captains, v_waived, v_earned
       FROM public.orders o
-     WHERE COALESCE(o.delivery_fee_waived, 0) > 0
-       AND NOT EXISTS (SELECT 1 FROM public.platform_promotion_costs c
-                        WHERE c.order_id = o.id AND c.kind = 'referral_free_delivery');
-    IF v_pending > 0 THEN
-      RAISE EXCEPTION '979 rollback: % order(s) carry a waived fee that settlement has not recorded yet. Dropping the column would erase the amount the captain is owed. Settle them first, or record them, then roll back.', v_pending;
+     WHERE COALESCE(o.delivery_fee_waived, 0) > 0;
+    IF v_orders > 0 THEN
+      RAISE EXCEPTION '979 rollback refused: % order(s) carry a waived fee (% EGP waived in total) across % captain(s); % EGP of earnings on them would drop out of withdrawable balances or lose the amount owed. Reconcile those orders first. This file does not compensate balances.', v_orders, v_waived, v_captains, v_earned;
     END IF;
   END IF;
-  -- And stop new waivers before the destructive step: a waiver written between
-  -- this check and the drop would be lost exactly the same way. 979 does not
-  -- change the switch, so this only refuses when someone else turned it on.
+  -- And stop new waivers before the destructive step. 979 does not change the switch, so
+  -- this only refuses when someone else turned it on.
   IF public.referral_free_delivery_enabled() THEN
     RAISE EXCEPTION '979 rollback: referral free delivery is enabled. Turn it off and let in-flight checkouts finish before rolling back, or a waiver written during the rollback loses its amount.';
   END IF;
-  RAISE NOTICE '979 rollback: guard passed, no unsettled waiver and the feature is off';
+  RAISE NOTICE '979 rollback: guard passed, no order carries a waived fee and the feature is off';
 END
 $rb979_guard$;
 
@@ -94,6 +94,10 @@ DECLARE
   v_wd_old text := E'                           THEN de.amount ELSE 0 END), 0)\n';
   v_ap_979 text := E'         -- 979: on a referral-waived delivery the customer was promised no\n         -- delivery charge, so the agreed price does not go back onto the bill.\n         -- It replaces the waived amount instead, and the total is recomputed\n         -- without it.\n         delivery_fee = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0 THEN 0 ELSE v_fee END,\n         delivery_fee_waived = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                                    THEN v_fee ELSE COALESCE(o.delivery_fee_waived, 0) END,\n         total_amount = CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                             THEN round(o.subtotal - COALESCE(o.discount, 0), 2)\n                             ELSE v_total END,\n';
   v_ap_old text := E'         delivery_fee = v_fee,\n         total_amount = v_total,\n';
+  v_au_979 text := E'                                                -- 979: what the order row now stores, not the unwaived figures\n                                                ''delivery_fee'', CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0 THEN 0 ELSE v_fee END,\n                                                ''total_amount'', CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                                                                     THEN round(o.subtotal - COALESCE(o.discount, 0), 2)\n                                                                     ELSE v_total END));\n';
+  v_au_old text := E'                                                ''delivery_fee'', v_fee,\n                                                ''total_amount'', v_total));\n';
+  v_rt_979 text := E'                            ''delivery_fee'', CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0 THEN 0 ELSE v_fee END,\n                            ''total_amount'', CASE WHEN COALESCE(o.delivery_fee_waived, 0) > 0\n                                                 THEN round(o.subtotal - COALESCE(o.discount, 0), 2)\n                                                 ELSE v_total END);\n';
+  v_rt_old text := E'                            ''delivery_fee'', v_fee, ''total_amount'', v_total);\n';
   v_new text;
 BEGIN
   IF position('979' in v_wd) > 0 THEN
@@ -105,6 +109,8 @@ BEGIN
   END IF;
   IF position('979' in v_ap) > 0 THEN
     v_new := replace(v_ap, v_ap_979, v_ap_old);
+    v_new := replace(v_new, v_au_979, v_au_old);
+    v_new := replace(v_new, v_rt_979, v_rt_old);
     IF v_new = v_ap THEN
       RAISE EXCEPTION '979 rollback: delivery_price_accept carries 979 markers but not its anchor - a later migration patched on top, restore it first';
     END IF;
@@ -146,7 +152,7 @@ BEGIN
   END IF;
   v_n := (length(pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure))
           - length(replace(pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure),
-                           E'         delivery_fee = v_fee;\n', ''))) / length(E'         delivery_fee = v_fee;\n');
+                           E'         delivery_fee = v_fee,\n', ''))) / length(E'         delivery_fee = v_fee,\n');
   IF v_n <> 1 THEN
     RAISE EXCEPTION '979 rollback: delivery_price_accept does not carry the agreed-price UPDATE exactly once (% times)', v_n;
   END IF;

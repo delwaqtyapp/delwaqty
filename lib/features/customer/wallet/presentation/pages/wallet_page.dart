@@ -21,11 +21,11 @@ Color _primaryText(BuildContext context) =>
     ? AppColors.surfaceLight
     : AppColors.textPrimary;
 
-/// Muted text color: slate on light, soft translucent white on dark.
+/// Muted text color: the theme's muted token in both modes. The fixed
+/// slate (textMuted #6B7280) is 4.41:1 on the lavender tile — below the
+/// 4.5:1 floor — while onSurfaceVariant is ~8.5:1 light / ~9.5:1 dark.
 Color _mutedText(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-    ? AppColors.surfaceLight.withValues(alpha: 0.65)
-    : AppColors.textMuted;
+    Theme.of(context).colorScheme.onSurfaceVariant;
 
 class WalletPage extends ConsumerWidget {
   const WalletPage({super.key});

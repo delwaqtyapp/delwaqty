@@ -466,6 +466,25 @@ def mark_unjudged(repo, rows):
                 f"guard runs for real on the next push.\n\n"
                 f"This verdict is posted by the nightly sweep, which runs from `master`."
             )
+            # Revalidate immediately before publishing, for the same reason the
+            # withdrawal below re-reads: the base and head used for the lookups are
+            # a snapshot, and a retarget inside that window would put a failure on
+            # the head naming a base the pull request no longer has. Skipping is not
+            # a failure - the next sweep reconciles - but publishing it would be a
+            # wrong verdict, which is worse than a late one.
+            try:
+                again = api(f"/repos/{repo}/pulls/{number}")
+            except Exception as err:  # noqa: BLE001 - cannot confirm, so do not publish
+                print(f"FAIL: could not re-read #{number} before publishing: "
+                      f"{type(err).__name__}: {err}")
+                failed += 1
+                continue
+            if (again.get("state") != "open" or again["base"]["ref"] != base
+                    or again["head"]["sha"] != sha):
+                print(f"#{number} moved while this sweep was reading it (base {base} -> "
+                      f"{again['base']['ref']}, head {sha[:9]} -> {again['head']['sha'][:9]}); "
+                      f"not publishing a verdict about a base it no longer has")
+                continue
             try:
                 api(f"/repos/{repo}/check-runs", "POST", {
                     "name": GUARD_CHECK,
@@ -519,7 +538,11 @@ def mark_unjudged(repo, rows):
         try:
             earlier = api_maybe(f"/repos/{repo}/pulls/{number}/commits?per_page=5") or []
         except Exception as err:  # noqa: BLE001
+            # Counted, not swallowed: this list is how an obsolete verdict on an old
+            # head gets found, so a lookup that failed leaves a warning standing and
+            # the run must say so rather than exit zero with the failure still there.
             print(f"FAIL: could not list the commits of #{number}: {type(err).__name__}: {err}")
+            failed += 1
             earlier = []
         for commit in earlier:
             if not isinstance(commit, dict):
@@ -530,10 +553,28 @@ def mark_unjudged(repo, rows):
             try:
                 for run in our_verdicts(repo, old_sha):
                     parsed = parse_verdict_key(run.get("external_id"))
-                    if parsed and parsed[0] == number and run.get("conclusion") == "failure":
-                        retract(repo, run, "this pull request's head has moved on, so the "
-                                           "verdict belongs to a commit it no longer has")
-                        withdrawn += 1
+                    if not (parsed and parsed[0] == number
+                            and run.get("conclusion") == "failure"):
+                        continue
+                    # Re-read before withdrawing, for the reason step 2 re-reads: a
+                    # pull request can be retargeted back to the head this verdict
+                    # describes while this run is working, and then the verdict is
+                    # current again and withdrawing it takes away the only warning
+                    # the pull request has.
+                    try:
+                        now = api(f"/repos/{repo}/pulls/{number}")
+                    except Exception as err:  # noqa: BLE001 - cannot confirm, so leave it
+                        print(f"FAIL: could not re-read #{number} before withdrawing the "
+                              f"verdict on {old_sha[:9]}: {type(err).__name__}: {err}")
+                        failed += 1
+                        continue
+                    if now.get("state") == "open" and now["head"]["sha"] == parsed[2]:
+                        print(f"#{number} is back on {parsed[2][:9]}; leaving that verdict in "
+                              f"place, it describes the pull request again")
+                        continue
+                    retract(repo, run, "this pull request's head has moved on, so the "
+                                       "verdict belongs to a commit it no longer has")
+                    withdrawn += 1
             except Exception as err:  # noqa: BLE001
                 print(f"FAIL: could not reconcile the previous head {old_sha[:9]} of "
                       f"#{number}: {type(err).__name__}: {err}")
@@ -617,7 +658,20 @@ def sweep_rows(repo, dead_only=False, include_master=False):
                 # and a failure there would end the sweep before it wrote anything.
                 state, detail = "master", f"the base is {MASTER}"
             else:
-                state, detail = classify(prs_for_head(repo, base))
+                try:
+                    state, detail = classify(prs_for_head(repo, base))
+                    lookup_failed = False
+                except Exception as err:  # noqa: BLE001 - one unreadable branch is not the sweep
+                    # A lookup that failed is not an answer, and it is not a reason to
+                    # reconcile nothing: every other pull request is still judged, the
+                    # tracker still goes up, and the run goes red at the end. Before
+                    # this, a single 502 here returned before either half ran.
+                    print(f"FAIL: could not classify the base {base!r} of #{pr['number']}: "
+                          f"{type(err).__name__}: {err}")
+                    state = "unknown"
+                    detail = (f"the branch lookup failed ({type(err).__name__}); "
+                              f"not classified this run")
+                    lookup_failed = True
             if dead_only and state not in DEAD:
                 continue
             rows.append(
@@ -629,6 +683,7 @@ def sweep_rows(repo, dead_only=False, include_master=False):
                     "detail": detail,
                     "url": pr["html_url"],
                     "sha": pr["head"]["sha"],
+                    "lookup_failed": lookup_failed,
                 }
             )
         if len(open_prs) < 100:
@@ -700,11 +755,13 @@ def render_markdown(rows):
     if alive:
         lines += [
             f"**{len(alive)} on a branch that is still open.** A stack on another branch is a "
-            "merge-order decision, not a dead base - but it is also a pull request the per-PR check "
-            "**cannot judge**. GitHub reads a `pull_request_target` workflow from the pull request's "
-            "*base* branch, so where that branch predates `.github/workflows/pr-base-guard.yml` there "
-            "is no run at all: no pass, no failure, nothing. A branch cut from master after the guard "
-            "landed does carry it, and then the guard does run.",
+            "merge-order decision, not a dead base - but it is also a pull request whose per-PR "
+            "check this sweep cannot count on. GitHub reads a `pull_request_target` workflow from "
+            "the pull request's *base* branch, so a base that predates "
+            "`.github/workflows/pr-base-guard.yml` cannot start the guard, and a branch cut from "
+            "master after the guard landed does carry it and does run. Which of the two a given "
+            "pull request is, is not claimed here: the verdict pass reads it, leaves a real guard "
+            "result alone, and posts a failing verdict where there is none.",
             "",
             "| PR | base branch | the base's state |",
             "| --- | --- | --- |",
@@ -718,7 +775,8 @@ def render_markdown(rows):
             f"**{len(unknown)} on a branch this sweep cannot classify.** No pull request has ever "
             "had these branches as its head, so whether they are alive or dead is not established "
             "here. They are still not `master`, which is the only base that lands on `master`, and "
-            "the guard cannot judge them either for the same reason as the stack above.",
+            "whether the guard can start on them is not established here either, for the same "
+            "reason as the stack above.",
             "",
             "| PR | base branch | what is known |",
             "| --- | --- | --- |",
@@ -1383,6 +1441,65 @@ def self_test():
             failures += 1
             print(f"  SELF-TEST FAIL: withdrew a matching verdict: {back.calls}")
 
+        # The previous-head path has the same window as the old-base one: the pull
+        # request can return to the head a verdict describes while this run is
+        # working, and then that verdict is current again. The re-read has to happen
+        # before the withdrawal, not after it.
+        class BackToOldHead(Fake):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.pull_reads = 0
+
+            def __call__(self, path, method="GET", payload=None):
+                if "/pulls/" in path and not path.endswith("/commits"):
+                    self.pull_reads += 1
+                    if self.pull_reads > 1:
+                        self.pr = dict(self.pr, head={"sha": "b" * 40})
+                return super().__call__(path, method, payload)
+
+        back_old = BackToOldHead()
+        back_old.commits = [{"sha": "b" * 40}]
+
+        class BackToOldHeadApi(BackToOldHead):
+            def __call__(self, path, method="GET", payload=None):
+                if "/commits/" + "b" * 40 + "/check-runs" in path:
+                    self.calls.append((method, path, payload))
+                    return {"check_runs": [{"id": 56,
+                                            "external_id": verdict_key(71, "w1-old", "b" * 40),
+                                            "conclusion": "failure"}]}
+                return super().__call__(path, method, payload)
+
+        back_old = BackToOldHeadApi()
+        back_old.commits = [{"sha": "b" * 40}]
+        published, withdrawn, failed = run(back_old)
+        verdict_cases += 1
+        if not any(c[1].endswith("/check-runs/56") for c in back_old.patches()) and failed == 0:
+            print("  self-test ok: a pull request that returned to an old head keeps that "
+                  "head's verdict")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: withdrew a verdict the pull request is back on: "
+                  f"{back_old.calls}")
+
+        # A previous-head lookup that failed is a sweep failure, not a clean exit: the
+        # list is how an obsolete verdict gets found, so silence here leaves a warning
+        # standing and reports success.
+        class CommitsFail(Fake):
+            def __call__(self, path, method="GET", payload=None):
+                if re.search(r"/pulls/\d+/commits", path):
+                    self.calls.append((method, path, payload))
+                    raise RuntimeError("502 Bad Gateway")
+                return super().__call__(path, method, payload)
+
+        broken = CommitsFail()
+        published, withdrawn, failed = run(broken)
+        verdict_cases += 1
+        if failed >= 1:
+            print("  self-test ok: a failed previous-head lookup makes the sweep fail")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: a failed previous-head lookup exited clean: {broken.calls}")
+
     # Unknown is its own section, never counted as dead.
     body = render_markdown([
         {"number": 11, "title": "dead", "base": "w-dead", "state": "dead-merged",
@@ -1436,6 +1553,11 @@ def main():
                 # the same on the pull request; here they do not.
                 rows = sweep_rows(repo, dead_only=False, include_master=True)
                 tracker_rows = [row for row in rows if row["base"] != MASTER]
+                # The tracker goes up and the verdicts are reconciled either way; the
+                # run is red because a branch it could not read means the list is
+                # incomplete, and an incomplete list that reports success is the
+                # silence this whole check exists to break.
+                unclassified = [row["number"] for row in rows if row.get("lookup_failed")]
                 # The two halves are independent, and one failing must not stop the
                 # other: a tracker that could not be written is not a reason to skip
                 # the verdicts, and a verdict that could not be published is not a
@@ -1447,6 +1569,10 @@ def main():
                 except Exception as err:  # noqa: BLE001 - report it, then do the other half
                     print(f"FAIL: the tracking issue could not be written: "
                           f"{type(err).__name__}: {err}")
+                    code = 1
+                if unclassified:
+                    print(f"FAIL: {len(unclassified)} branch lookup(s) failed, so this list is "
+                          f"incomplete: {', '.join('#' + str(n) for n in unclassified)}")
                     code = 1
                 if args.mark_unjudged:
                     published, withdrawn, failed = mark_unjudged(repo, rows)

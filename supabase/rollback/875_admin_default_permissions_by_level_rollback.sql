@@ -1,6 +1,19 @@
 -- Rollback for 875: put the live bodies back to the flat default set and drop
 -- the level helpers. The flat list is what 651 shipped, so after this a village
 -- admin holds all 22 codes again.
+--
+-- ORDER: refuses while 884 is still applied. 884 drops
+-- public._default_admin_permissions(); every restore below puts a caller of it
+-- back, so running this first would leave a live body calling a function that is
+-- not there, and the file would print success. Undo 884 first, then 876, then
+-- this.
+DO $r875_after_884$
+BEGIN
+  IF to_regprocedure('public._default_admin_permissions()') IS NULL
+     AND to_regprocedure('public._level_default_permissions(text)') IS NOT NULL THEN
+    RAISE EXCEPTION '875 rollback refused: 884 is still applied, so the flat default list is gone and the callers this file restores would be left broken. Undo 884 first.';
+  END IF;
+END $r875_after_884$;
 
 DO $r875_has_permission$
 DECLARE

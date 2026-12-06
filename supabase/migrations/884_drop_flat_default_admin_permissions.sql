@@ -24,21 +24,21 @@
 --
 -- NO top-level BEGIN/COMMIT: the applier owns the transaction.
 
-DO $a0$
+-- Everything that can refuse runs inside the one block that drops: the ladder
+-- prerequisite, the scan for remaining callers, the drop and the re-read. A
+-- raise in one statement does not stop the next one when a runner continues
+-- after statement errors outside a transaction, so a prerequisite in a block of
+-- its own could reject the run and still let the drop happen. On a database
+-- where 876 was already rolled back that leaves neither the flat list nor the
+-- ladder, and 884's own rollback then refuses to restore what it removed.
+DO $a1$
+DECLARE
+  v_left text;
 BEGIN
   IF to_regprocedure('public._level_default_permissions(text)') IS NULL
      OR to_regprocedure('public._default_admin_permissions_for(uuid)') IS NULL THEN
     RAISE EXCEPTION '884 aborted: the ladder is missing, so the flat list is still the only source';
   END IF;
-END $a0$;
-
--- The drop runs inside the same block as the check that nothing still calls it:
--- a raise in one statement does not stop the next one, and this is the one
--- statement in the file that can break a live body.
-DO $a1$
-DECLARE
-  v_left text;
-BEGIN
   SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
     INTO v_left
     FROM pg_proc p

@@ -1,5 +1,14 @@
 -- Rollback for 884: put the flat list back exactly as 651 wrote it, with the
--- same grants. Nothing reads it, so this restores a function and no behaviour.
+-- same grants - including 651's explicit REVOKE from PUBLIC and anon. A restore
+-- that only grants leaves the default PUBLIC execute in place, so anon could
+-- call the list 651 deliberately closed. Nothing reads the function, so this
+-- restores a function and no behaviour.
+--
+-- UNDO ORDER: undo 884 first, then 876, then 875. 875's rollback puts the callers
+-- of this function back, so it must run while this function exists; 876's
+-- rollback removes the ladder this file refuses to restore without (below).
+-- 875's rollback carries the matching guard: it refuses while this function is
+-- missing, which is what makes the order enforced rather than remembered.
 --
 -- The restore runs inside the same block as the checks around it: a raise on its
 -- own does not stop the next statement when the file runs without ON_ERROR_STOP,
@@ -32,6 +41,7 @@ AS $function$
     'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW'
   ]::text[];
 $function$;$ddl$;
+  EXECUTE $ddl3$REVOKE ALL ON FUNCTION public._default_admin_permissions() FROM PUBLIC, anon;$ddl3$;
   EXECUTE $ddl2$GRANT EXECUTE ON FUNCTION public._default_admin_permissions() TO authenticated, service_role;$ddl2$;
   IF to_regprocedure('public._default_admin_permissions()') IS NULL THEN
     RAISE EXCEPTION 'r884 postcheck: the restore did not create the function';
@@ -46,5 +56,13 @@ $function$;$ddl$;
   END IF;
   IF NOT has_function_privilege('authenticated', 'public._default_admin_permissions()', 'EXECUTE') THEN
     RAISE EXCEPTION 'r884 postcheck: authenticated cannot execute the restored list';
+  END IF;
+  -- The restore has to put 651's boundary back, not just the function: PUBLIC
+  -- execute is the default for a new function, and anon inherits it. The role
+  -- exists on Supabase; the guard keeps the postcheck from failing for the wrong
+  -- reason on a database that has no anon role at all.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')
+     AND has_function_privilege('anon', 'public._default_admin_permissions()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'r884 postcheck: anon can execute the restored list, which 651 closed';
   END IF;
 END $r884$;

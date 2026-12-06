@@ -30,6 +30,9 @@ on:
 
 permissions:
   contents: read
+  # Reading open pull request heads, which is how a branch pushed from a fork
+  # becomes visible. Without it the scan sees only branches in this repository.
+  pull-requests: read
 
 jobs:
   numbers:
@@ -51,7 +54,7 @@ jobs:
         run: python3 tool/check_migration_numbers.py
 
   across-refs:
-    name: No number carries two different files on any branch
+    name: No number carries two different files on any branch or open pull request
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
@@ -65,7 +68,10 @@ jobs:
         run: python3 tool/check_migration_numbers.py --self-test
       # Informational and first, so the log always says what the numbers look
       # like even when the check below fails and stops the job.
+      # No --no-fetch here: fetch-depth 0 has every branch already, and a number
+      # read from a list that was not refreshed is the defect this job exists to
+      # catch. The command exits non-zero rather than answer from a stale list.
       - name: What is the next free number
-        run: python3 tool/check_migration_numbers.py --next-free --no-fetch
-      - name: Numbers across every branch
-        run: python3 tool/check_migration_numbers.py --across-refs
+        run: python3 tool/check_migration_numbers.py --next-free
+      - name: Numbers across every branch and open pull request
+        run: python3 tool/check_migration_numbers.py --across-refs --include-fork-heads

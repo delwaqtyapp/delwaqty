@@ -18,7 +18,9 @@ migrations under one number in filename order.
 
 import argparse
 from datetime import datetime, timezone
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -139,6 +141,51 @@ def list_refs():
             if line.strip() and not line.strip().endswith("/HEAD")]
 
 
+def repo_slug():
+    """owner/repo, from the environment CI sets or from origin's URL."""
+    slug = os.environ.get("GITHUB_REPOSITORY", "")
+    if slug:
+        return slug
+    try:
+        url = git("remote", "get-url", "origin").strip()
+    except SystemExit:
+        return ""
+    m = re.search(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?$", url)
+    return m.group(1) if m else ""
+
+
+def open_pull_head_refs(slug, out=sys.stdout):
+    """Fetch every open pull request's head as refs/pull/N/head. Returns (refs, reason).
+
+    A branch pushed from a fork has no branch ref in this repository, so a scan of
+    origin's branches cannot see it - and a fork is exactly where someone outside
+    the push access of this repo works. GitHub publishes each pull request's head
+    commit inside the base repository at refs/pull/N/head, which is the only ref
+    that reaches a fork's work.
+    """
+    if not shutil.which("gh"):
+        return None, "gh is not installed, so open pull request heads could not be listed"
+    try:
+        listed = subprocess.check_output(
+            ["gh", "api", "repos/%s/pulls?state=open&per_page=100" % slug,
+             "--jq", ".[].number"], text=True, stderr=subprocess.STDOUT)
+    except subprocess.CalledProcessError as exc:
+        return None, "listing open pull requests failed:\n%s" % exc.output
+    numbers = [line.strip() for line in listed.splitlines() if line.strip()]
+    if not numbers:
+        return [], ""
+    specs = ["+refs/pull/%s/head:refs/pull/%s/head" % (n, n) for n in numbers]
+    try:
+        subprocess.check_output(["git", "fetch", "--no-tags", "origin"] + specs,
+                                text=True, stderr=subprocess.STDOUT)
+    except subprocess.CalledProcessError as exc:
+        return None, "fetching pull request heads failed:\n%s" % exc.output
+    refs = ["refs/pull/%s/head" % n for n in numbers]
+    print("migration number guard: %d open pull request head(s) read, forks included (%s)"
+          % (len(refs), ", ".join("pull/" + n for n in numbers)), file=out)
+    return refs, ""
+
+
 def collect(refs, ls_tree=None):
     """Return (holders, unreadable).
 
@@ -167,17 +214,35 @@ def collect(refs, ls_tree=None):
 
 
 def short(ref):
+    if ref.startswith("refs/pull/"):
+        return "pull/" + ref[len("refs/pull/"):]
     return ref[len(ORIGIN_PREFIX):] if ref.startswith(ORIGIN_PREFIX) else ref
 
 
 def across_refs(refs, holders, unreadable, out=sys.stdout):
-    """Fail when one number carries different content on different refs."""
-    collisions, renames = [], []
+    """Fail only when two different files claim one number.
+
+    A revision is the same path with different bytes on a branch that is behind:
+    the branch carries an older body of a file master already has. Both branches
+    cannot land it, because it is one path, so nothing collides - and reporting it
+    would cry wolf on the normal case, which is most of the branches behind master
+    at any moment. A collision is two different paths claiming one number: both
+    files survive the merge, the chain applies two migrations under one number in
+    filename order, and the merge rule cannot settle it.
+
+    Same path, different bytes -> revision, warn.
+    Different paths, same bytes  -> a copy under two names, warn (one file will land).
+    Different paths, different bytes -> collision, fail.
+    """
+    collisions, renames, revisions = [], [], []
     for key, blobs in sorted(holders.items()):
-        if len(blobs) > 1:
+        names = {name for group in blobs.values() for _, name in group}
+        if len(names) > 1 and len(blobs) > 1:
             collisions.append((key, blobs))
-        elif len({name for group in blobs.values() for _, name in group}) > 1:
+        elif len(names) > 1:
             renames.append((key, blobs))
+        elif len(blobs) > 1:
+            revisions.append((key, blobs))
     print(ACROSS_REFS_NOTE, file=out)
     print("refs read: %d (%s)" % (len(refs), ", ".join(short(r) for r in refs[:6]) +
                                   (", ..." if len(refs) > 6 else "")), file=out)
@@ -186,6 +251,14 @@ def across_refs(refs, holders, unreadable, out=sys.stdout):
         for ref, reason in unreadable:
             print("  %s: %s" % (short(ref), reason), file=out)
         print(UNREADABLE_NOTE, file=out)
+    for key, blobs in revisions:
+        names = sorted({name for group in blobs.values() for _, name in group})
+        print("migration number guard: number %s is one file (%s) with %d revisions across refs - "
+              "a branch behind master, not a collision" % (render(key), ", ".join(names), len(blobs)),
+              file=out)
+        for blob, group in sorted(blobs.items()):
+            for ref, name in sorted(group):
+                print("  %s on %s (blob %s)" % (name, short(ref), blob[:10]), file=out)
     for key, blobs in renames:
         names = sorted({name for group in blobs.values() for _, name in group})
         print("migration number guard: number %s is the same file under %d names (%s) - a rename "
@@ -200,7 +273,8 @@ def across_refs(refs, holders, unreadable, out=sys.stdout):
         print("migration number guard: %d collision(s), %d unreadable ref(s)"
               % (len(collisions), len(unreadable)), file=out)
         return 1
-    print("migration number guard: ok, every number is free or held by one file", file=out)
+    print("migration number guard: ok, every number is held by one file; %d revision(s) and "
+          "%d rename(s) reported above and not failed" % (len(revisions), len(renames)), file=out)
     return 0
 
 
@@ -231,6 +305,10 @@ def next_free(holders, out=sys.stdout, refs=None, fetched_at=None, fetched=True)
         else:
             print("read %d ref(s) from this clone WITHOUT fetching (%s UTC): anything pushed "
                   "since then is invisible here" % (len(refs), when), file=out)
+            print("NOT AN ANSWER: this number is what this clone knows, not what the repository "
+                  "holds. Re-run without --no-fetch.", file=out)
+            print("next free as this clone sees it: %d" % candidate, file=out)
+            return 1
     print("next free migration number: %d" % candidate, file=out)
     print("highest in flight: %d. Take %d, and if it is still free when you merge, the merge rule "
           "moves it up again." % (max(numbers), candidate), file=out)
@@ -311,10 +389,35 @@ def self_test():
     else:
         print("self-test ok: next free skips numbers in flight")
 
+    # Same path, different bytes on a branch behind: a revision, not a collision.
+    rev = {
+        "refs/remotes/origin/master": "100644 blob aaaa\tsupabase/migrations/906_x.sql\n",
+        "refs/remotes/origin/behind": "100644 blob bbbb\tsupabase/migrations/906_x.sql\n",
+    }
+    holders, unreadable = collect(list(rev), ls_tree=rev.get)
+    with tempfile.TemporaryDirectory() as tmp:
+        got = across_refs(list(rev), holders, unreadable, out=open(tmp + "/out", "w"))
+        if got != 0:
+            failures += 1
+            print("self-test FAIL: one path with two revisions across refs must warn, not fail")
+        else:
+            print("self-test ok: one path with two revisions across refs warns")
+
+    # A stale list must refuse to give a number, not give one quietly.
+    holders, _ = collect(list(trees), ls_tree=trees.get)
+    with tempfile.TemporaryDirectory() as tmp:
+        got = next_free(holders, out=open(tmp + "/out", "w"), refs=list(trees),
+                        fetched_at="00:00:00", fetched=False)
+    if got != 1:
+        failures += 1
+        print("self-test FAIL: next free from an unrefreshed list must fail, not answer")
+    else:
+        print("self-test ok: next free from an unrefreshed list fails instead of answering")
+
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
-    print("self-test: %d cases ok" % (len(cases) + 4))
+    print("self-test: %d cases ok" % (len(cases) + 6))
     return 0
 
 
@@ -327,7 +430,10 @@ def main():
     parser.add_argument("--next-free", action="store_true",
                         help="print what holds each number in flight and the next free one")
     parser.add_argument("--no-fetch", action="store_true",
-                        help="use the refs this clone already has instead of fetching")
+                        help="use the refs this clone already has instead of fetching; the "
+                             "answer is not authoritative and the command exits non-zero")
+    parser.add_argument("--include-fork-heads", action="store_true",
+                        help="also read every open pull request's head, including forks")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
@@ -339,8 +445,13 @@ def main():
         print("migration number guard: " + message)
         fetched = ok
         if not ok:
-            print("migration number guard: a stale ref list is a partial answer; "
-                  "the numbers below are only as complete as this clone")
+            # The fix for answering from a stale list is not a louder warning; it
+            # is refusing to answer. A green check built on refs this clone
+            # happened to have is the same defect as a check that never ran.
+            print("migration number guard: refusing to report on a stale ref list. "
+                  "Fix the remote, or run with --no-fetch and read it as a local view, "
+                  "which also fails.")
+            return 1
     else:
         print("migration number guard: --no-fetch given, so this reads only the refs already in "
               "this clone. A branch pushed a minute ago is not in it.")
@@ -348,6 +459,18 @@ def main():
     if not refs:
         print("migration number guard: no origin branches found; run from a clone with a remote")
         return 1
+    if args.include_fork_heads:
+        slug = repo_slug()
+        if not slug:
+            print("migration number guard: cannot tell which repository this is, so open pull "
+                  "request heads were not read")
+            return 1
+        head_refs, reason = open_pull_head_refs(slug)
+        if head_refs is None:
+            print("migration number guard: refusing to answer without the pull request heads. "
+                  + reason)
+            return 1
+        refs = refs + head_refs
     holders, unreadable = collect(refs)
     if args.next_free:
         status = next_free(holders, refs=refs, fetched_at=datetime.now(timezone.utc).strftime('%H:%M:%S'),

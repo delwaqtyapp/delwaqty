@@ -62,6 +62,21 @@ jobs:
         with:
           version: 3.2.0
 
+      - name: Migration filenames the CLI will apply
+        # Before this job builds a database, for the same reason as the pgTAP job:
+        # `supabase db start` skips a non-conforming filename and exits 0. The step
+        # below moves files by their number, which would leave a skipped file
+        # sitting in the directory exactly as it found it.
+        #
+        # This reads the whole directory and refuses it before that staging step,
+        # so a bad filename anywhere in the tree stops the harness before it moves
+        # anything, including files the template would never have applied. That is
+        # deliberate, not a side effect: a tree carrying a migration the CLI will
+        # skip should not get to stage or test anything, and the failure names the
+        # file so the fix is obvious. Do not move this check below the staging
+        # step to let the rest of the harness run.
+        run: python3 tool/check_migration_filenames.py
+
       - name: Start local Supabase at migration 430
         run: |
           set -euo pipefail

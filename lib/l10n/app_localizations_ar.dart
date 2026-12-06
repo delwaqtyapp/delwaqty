@@ -12803,7 +12803,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get appointmentGrantChanged =>
-      'الحق ده اتغير من ساعة ما فتحته. القائمة اتحدثت، بص عليها قبل ما تسحب تاني.';
+      'حق التعيين ده اتغير من ساعة ما فتحته. القائمة اتحدثت، بص عليها قبل ما تسحب تاني.';
 
   @override
   String get ownerCheckFailed => 'مش عارفين نتأكد إن ده حساب المالك.';

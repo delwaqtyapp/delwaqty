@@ -5195,7 +5195,7 @@
   "appointmentRevoked": "الحق اتسحب",
   "appointmentAllRegions": "كل المناطق",
   "appointmentUnknownRegion": "منطقة غير معروفة",
-  "appointmentGrantChanged": "الحق ده اتغير من ساعة ما فتحته. القائمة اتحدثت، بص عليها قبل ما تسحب تاني.",
+  "appointmentGrantChanged": "حق التعيين ده اتغير من ساعة ما فتحته. القائمة اتحدثت، بص عليها قبل ما تسحب تاني.",
   "ownerCheckFailed": "مش عارفين نتأكد إن ده حساب المالك.",
   "appointmentChooseRegion": "اختار منطقة",
   "appointmentRightLabel": "الحق",

@@ -121,7 +121,7 @@ Use GitHub Issues with:
 
 ## Reading a CI job log
 
-Job logs are readable with the token this repository already uses. The endpoint does not return the log: it returns a 302 to a pre-signed Azure blob URL, and the signature is in the URL. That redirect is where every failure here comes from.
+Job logs are readable with the token this repository already uses: a classic PAT with the `repo` and `workflow` scopes (fine-grained equivalent: Contents read and Actions read). The endpoint does not return the log. It returns a 302 to a pre-signed Azure blob URL, and the signature is in the URL. That redirect is where every failure here comes from.
 
 | What the client does | What it gets |
 | --- | --- |
@@ -130,15 +130,24 @@ Job logs are readable with the token this repository already uses. The endpoint 
 | Sends the token, then fetches the redirect target with no `Authorization` header | **200**, the log |
 | Asks for the log of a job that started seconds ago | **404** `BlobNotFound` - the blob is not written yet, not forbidden |
 
-The third row is the recipe:
+The third row is the recipe. Both `curl` calls are checked, because neither failure announces itself: a first call that errors has no `Location` to follow, and a second call without `--fail` writes Azure's XML error document into `job.log` and exits 0 - an error page that reads like a log.
 
 ```bash
-loc=$(curl -sS -o /dev/null -D - -H "Authorization: Bearer $TOKEN" \
-  "https://api.github.com/repos/delwaqtyapp/delwaqty/actions/jobs/$JOB_ID/logs" \
-  | awk 'tolower($1)=="location:"{print $2}' | tr -d '\r')
-curl -sS "$loc" -o job.log      # no Authorization header: the URL is already signed
+headers=$(mktemp)
+status=$(curl -sS -o /dev/null -D "$headers" -w '%{http_code}' \
+  -H "Authorization: Bearer $TOKEN" \
+  "https://api.github.com/repos/delwaqtyapp/delwaqty/actions/jobs/$JOB_ID/logs")
+if [ "$status" != "302" ]; then
+  echo "no log redirect: HTTP $status" >&2      # 403: no token, or a job id this token cannot see
+  exit 1
+fi
+loc=$(awk 'tolower($1)=="location:"{print $2}' "$headers" | tr -d '\r')
+[ -n "$loc" ] || { echo "302 with no Location header" >&2; exit 1; }
+curl -sS --fail "$loc" -o job.log               # no Authorization header: the URL is already signed
 ```
 
-`curl -L` does the same thing correctly, because it drops custom headers when the redirect crosses hosts; `gh api .../logs` works too. A client that forwards the header across the redirect, or that sends no token at all, produces exactly the two errors above.
+`--fail` is not decoration: without it a 404 `BlobNotFound` body lands in `job.log` and `curl` exits 0.
+
+`curl -L` does the same thing correctly, because it does not forward a custom `Authorization` header to a different host on a redirect (it would with `--location-trusted`); `gh api .../logs` works too. A client that forwards the header across the redirect, or that sends no token at all, produces exactly the two errors above.
 
 Both errors read like a permissions problem and neither is one. The token is a classic PAT owned by the `delwaqtyapp` user with `repo` and `workflow` scopes and admin on this repository. Nothing needs to be granted for a log to be read; the request just has to be made in two steps.

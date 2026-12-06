@@ -1,5 +1,4 @@
 -- 963: get_admin_profile reports platform commission on the profile admin's own
--- effective regions, over the statuses that exist. Run after 963. Rolled back.
 --
 -- Fixture: a country with two governorates. One active admin is assigned to the
 -- first governorate, one active admin has no assignment, and one member sits in
@@ -9,6 +8,17 @@
 -- (the baseline body filters status = 'fulfilled', which nothing writes). After
 -- it, the governorate admin's card reads 30, the owner's own card reads 130, and
 -- the unassigned admin reads 0.
+-- What is real here and what is not: this file runs against the real
+-- get_admin_profile, _kpi_effective_regions, _user_in_regions, is_admin and
+-- _is_active_admin_uid from the migration chain. Nothing under test is stubbed.
+-- The one environment fact it depends on is how the caller's uid is presented.
+-- The harness stub for auth.uid() reads request.jwt.claim.sub; the platform's
+-- auth.uid() is not guaranteed to, and this file set only the legacy key. That
+-- is one way a caller who is an active admin can come back as is_admin() = false
+-- in CI, which is what 'Not authorized' at the top of get_admin_profile looks
+-- like. Every call below sets both keys, so the same caller is presented the
+-- same way in either environment.
+
 BEGIN;
 
 DO $$
@@ -63,6 +73,7 @@ BEGIN
 
   -- The helper and the wrapper it replaced agree for the same admin.
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin::text)::text, true);
   v_scope := public._user_effective_regions(v_admin, NULL);
   v_kpi := public._kpi_effective_regions(NULL);
   IF v_scope IS DISTINCT FROM v_kpi THEN
@@ -80,6 +91,7 @@ BEGIN
 
   -- The owner sees the same card scoped to that admin, not platform-wide.
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner::text)::text, true);
   v_p := public.get_admin_profile(v_admin::text||'@example.invalid');
   IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM 30 THEN
     RAISE EXCEPTION '963: the owner viewing the governorate admin sees %, expected 30', v_p->>'total_earnings';
@@ -99,6 +111,7 @@ BEGIN
 
   -- A non-admin, non-self caller is still refused.
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin::text)::text, true);
   BEGIN
     v_p := public.get_admin_profile(v_bare::text||'@example.invalid');
     RAISE EXCEPTION '963: an admin read another admin''s profile without being owner';

@@ -149,9 +149,14 @@ $function$;
 REVOKE ALL ON FUNCTION public._platform_feature_holdings(text) FROM PUBLIC, anon, authenticated;
 
 -- ─── flipping, with the derived key refused ───────────────────────────────
--- 853's RPC, unchanged except that the legacy row is refused: flipping it would
--- move the captain switch through a name that no longer owns it, and a reader
--- would have two ways to say the same thing.
+-- 853's RPC with two changes: the legacy row is refused, because flipping it
+-- would move the captain switch through a name that no longer owns it and a
+-- reader would have two ways to say the same thing; and the refusal carries
+-- 916's named code. 916 patches the guard by string replacement and its
+-- postcheck requires PLATFORM_FEATURE_OWNER_ONLY with no FORBIDDEN left in the
+-- body, so a wholesale replacement here that kept 853's line would silently undo
+-- 916 for every admin. 921 applies after 916 and carries its line; the test
+-- asserts an admin gets the named code from the two new keys.
 CREATE OR REPLACE FUNCTION public.set_platform_feature(p_key text, p_enabled boolean, p_reason text,
                                                        p_confirm_holdings boolean DEFAULT false)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -159,7 +164,9 @@ CREATE OR REPLACE FUNCTION public.set_platform_feature(p_key text, p_enabled boo
 AS $function$
 DECLARE f public.platform_features%ROWTYPE; v_h jsonb;
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'PLATFORM_FEATURE_OWNER_ONLY' USING ERRCODE = '42501';
+  END IF;
   IF p_key = 'insurance' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'DERIVED_KEY',
       'keys', jsonb_build_array('insurance_captain', 'insurance_merchant'));

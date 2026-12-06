@@ -54,9 +54,15 @@ BEGIN
   v_caught := false;
   BEGIN
     PERFORM public.set_platform_feature('insurance_captain', false, 'admin says off', true);
-  EXCEPTION WHEN OTHERS THEN v_caught := true;
+  EXCEPTION WHEN SQLSTATE '42501' THEN v_caught := true;
   END;
-  ASSERT v_caught, 'a country admin must not flip a switch';
+  ASSERT v_caught, 'a country admin must be refused with 42501 on the captain key';
+  v_caught := false;
+  BEGIN
+    PERFORM public.set_platform_feature('insurance_merchant', false, 'admin says off', true);
+  EXCEPTION WHEN SQLSTATE '42501' THEN v_caught := true;
+  END;
+  ASSERT v_caught, 'a country admin must be refused with 42501 on the merchant key';
   PERFORM set_config('role','none',true);
 
   -- ── 4. the captain switch moves the flag 749 reads, and only that ─────────

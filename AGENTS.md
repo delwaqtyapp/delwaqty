@@ -15,6 +15,22 @@ If any conflict exists between this file and the Constitution, **the Constitutio
 
 ---
 
+## 0. What counts as done
+
+Four rules. They apply to every agent, every check and every report in this repository.
+
+1. **A green check is not evidence.** A passing suite, a merged pull request, a skipped job and a written claim all mean something was attempted. Evidence is: the test executed and its output was read; the guard was observed refusing a mutation; the number was measured from the artefact rather than computed from a design; the row count was read from the restored database.
+
+2. **A guard that has never refused anything is not a guard.** Before a check counts, feed it something it must catch and show it catching it. If no mutation can be produced that fails it, say the check is unproven rather than that it passes.
+
+3. **Absence is a failure.** A required check that never reports, a job that skips, a workflow that has never run, a migration with no rollback file, an archive that was never written: worse than red, because red is visible. When reporting on a guard, say whether it ran, not only whether it passed.
+
+4. **The verifier reads the artefact, not the author's explanation.** Two readers of the same summary make the same mistake. Read the code, the database, the rendered pixels, the job log.
+
+Why these exist: on 2026-12-06 this repository had a branch guard that had run 208 times and never once checked anything, a nightly backup that had skipped seven times out of seven, 86 pgTAP files that had never executed, and a contrast test that measured its own scrim twice. None of them failed. All of them were absent.
+
+---
+
 ## 1. Pre-Development Protocol
 
 Before writing ANY code:

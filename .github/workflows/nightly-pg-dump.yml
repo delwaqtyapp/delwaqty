@@ -263,11 +263,45 @@ jobs:
         run: |
           set -euo pipefail
           auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json")
+          # Every mutation is checked, and the issue is only reported as opened or
+          # closed after the API said so. A request that was rejected is not a
+          # state change: an alarm that says "closed" on a failed update is the
+          # same lie as a check that never looked, one step later.
+          api() {
+            method=$1; url=$2; body=${3:-}
+            out=$(mktemp)
+            if [ -n "$body" ]; then
+              code=$(curl -sS -o "$out" -w '%{http_code}' "${auth[@]}" -X "$method" "$url" -d "$body") || code=000
+            else
+              code=$(curl -sS -o "$out" -w '%{http_code}' "${auth[@]}" -X "$method" "$url") || code=000
+            fi
+            if [ "${code:0:1}" != "2" ]; then
+              # stderr, because a caller may be reading this function's stdout
+              # into a variable: a reason captured into $FOUND is a red run with no
+              # reason on it.
+              echo "::error::the GitHub API answered ${code} to ${method} ${url}, so this step's state change did not happen: $(head -c 300 "$out")" >&2
+              rm -f "$out"
+              return 1
+            fi
+            # A successful GET prints what it read; a mutation prints nothing, so
+            # the log carries the state, not the JSON.
+            if [ "$method" = "GET" ]; then cat "$out"; fi
+            rm -f "$out"
+          }
           # One issue, found by a label this workflow creates and only it uses. A
           # title is a string anyone can type; a label is a handle.
-          curl -sS -o /dev/null "${auth[@]}" -X POST "$API/labels" \
-            -d "{\"name\":\"${ALARM_LABEL}\",\"color\":\"b60205\",\"description\":\"Raised by the backup checks, closed when one passes\"}" || true
-          FOUND=$(curl -sS "${auth[@]}" "$API/issues?labels=${ALARM_LABEL}&state=all&per_page=100")
+          # The label is a handle only this workflow uses; a title is a string
+          # anyone can type. 422 means it already exists, which is the normal case
+          # after the first run.
+          out=$(mktemp)
+          code=$(curl -sS -o "$out" -w '%{http_code}' "${auth[@]}" -X POST "$API/labels" \
+            -d "{\"name\":\"${ALARM_LABEL}\",\"color\":\"b60205\",\"description\":\"Raised by the backup checks, closed when one passes\"}") || code=000
+          case "$code" in
+            200|201|422) ;;
+            *) echo "::error::the GitHub API answered ${code} creating the ${ALARM_LABEL} label: $(head -c 300 "$out"). Without the label the alarm cannot be found, so no alarm state was recorded."; rm -f "$out"; exit 1 ;;
+          esac
+          rm -f "$out"
+          FOUND=$(api GET "$API/issues?labels=${ALARM_LABEL}&state=all&per_page=100")
           NUM=$(printf '%s' "$FOUND" | jq -r '[.[] | select(.pull_request == null)] | first | .number // empty')
           STATE=""
           if [ -n "$NUM" ]; then
@@ -275,9 +309,9 @@ jobs:
           fi
           if [ "$RESULT" = "success" ]; then
             if [ -n "$NUM" ] && [ "$STATE" = "open" ]; then
-              curl -sS -o /dev/null "${auth[@]}" -X POST "$API/issues/$NUM/comments" \
-                -d "$(jq -n --arg b "A dump succeeded: $RUN_URL. Closing." '{body:$b}')"
-              curl -sS -o /dev/null "${auth[@]}" -X PATCH "$API/issues/$NUM" -d '{"state":"closed"}'
+              api POST "$API/issues/$NUM/comments" \
+                "$(jq -n --arg b "A dump succeeded: $RUN_URL. Closing." '{body:$b}')"
+              api PATCH "$API/issues/$NUM" -d '{"state":"closed"}'
               echo "the dump succeeded; alarm #$NUM closed" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "the dump succeeded; no alarm to close" >> "$GITHUB_STEP_SUMMARY"
@@ -285,14 +319,14 @@ jobs:
             exit 0
           fi
           if [ -n "$NUM" ]; then
-            curl -sS -o /dev/null "${auth[@]}" -X POST "$API/issues/$NUM/comments" \
-              -d "$(jq -n --arg b "Still failing: the \`dump\` job finished **$RESULT** in $RUN_URL" '{body:$b}')"
+            api POST "$API/issues/$NUM/comments" \
+              "$(jq -n --arg b "Still failing: the \`dump\` job finished **$RESULT** in $RUN_URL" '{body:$b}')"
             if [ "$STATE" != "open" ]; then
-              curl -sS -o /dev/null "${auth[@]}" -X PATCH "$API/issues/$NUM" -d '{"state":"open"}'
+              api PATCH "$API/issues/$NUM" -d '{"state":"open"}'
             fi
           else
-            curl -sS -o /dev/null "${auth[@]}" -X POST "$API/issues" \
-              -d "$(jq -n --arg t "$ALARM_TITLE" --arg l "$ALARM_LABEL" --arg b "The nightly production dump did not produce a backup: the \`dump\` job finished **$RESULT** in $RUN_URL.
+            api POST "$API/issues" \
+              "$(jq -n --arg t "$ALARM_TITLE" --arg l "$ALARM_LABEL" --arg b "The nightly production dump did not produce a backup: the \`dump\` job finished **$RESULT** in $RUN_URL.
 
           What to look at, in order:
           1. The job log, from the first step that did not succeed.

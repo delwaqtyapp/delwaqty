@@ -1,19 +1,21 @@
--- 904: the remittance QR scan settles every open obligation at the shop, not
--- the first fetch's worth of them.
+-- 904: the remittance QR scan settles every open obligation at the shop, and
+-- leaves nothing open behind a spent token.
 --
--- Why 51. The scan's loop is `FOR ob IN SELECT ... FOR UPDATE LOOP`, and
--- PL/pgSQL fetches a cursor 50 rows at a time. With 50 open obligations there
--- is one fetch; with 51 there are two, and the second is where a scan that
--- read its set once, or that lost the tail of the set, shows itself: it answers
--- ok having settled 50 of 51 and leaves one obligation open behind a spent
--- token. The token below covers all 51 exactly, so a correct scan settles 5100
--- and a scan that stops at the first fetch settles 5000.
+-- The scan's loop is `FOR ob IN SELECT ... FOR UPDATE LOOP`, and with 51 open
+-- obligations it reaches a second fetch of its cursor. This fixture exists so
+-- that second fetch happens on every run: 51 goods obligations, one token
+-- covering all of them, and the assertions below read the whole post-state -
+-- the settled total, the settled row count, the open row count, the token, the
+-- insurance holds, the handoffs, and an idempotent second scan.
 --
--- What this file does not prove, plainly: it is one session, and the deadlock
--- the 904 fix is written for needs two. This fixture is green against the
--- pre-904 body and green after it. It is a regression against a partial
--- settlement, not a proof of the lock order; the two-session proof is a
--- separate change and is not here.
+-- 51 is not a threshold and this is not a proof of the deadlock. The deadlock
+-- the 904 fix is written for needs two transactions, and where it is reachable
+-- depends on the plan the planner picks for the loop's query rather than on a
+-- fetch size: the old body was measured deadlocking at 50 and at 51 and not at
+-- 2 or 3. One session cannot deadlock, so this file is green against the
+-- pre-904 body and green after it. It is a regression against a scan that
+-- settles part of the set and answers ok; the two-session proof belongs to the
+-- money chain, and a CI version of it is a separate change.
 BEGIN;
 DO $$
 DECLARE
@@ -67,7 +69,7 @@ BEGIN
 
   -- the assertion this file exists for: 51 settled, not the first 50.
   ASSERT (r->>'settled_total')::numeric = 5100,
-    '904: the scan settled ' || (r->>'settled_total') || ' of 5100 open - a scan that reads its set once settles 5000 and leaves one obligation open';
+    '904: the scan settled ' || (r->>'settled_total') || ' of 5100 open - the fixture had 51 goods obligations and the scan left some of them unsettled';
   ASSERT (r->>'cash_received')::numeric = (r->>'settled_total')::numeric,
     '904: the scan reports ' || (r->>'cash_received') || ' received and ' || (r->>'settled_total') || ' settled';
 

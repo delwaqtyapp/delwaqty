@@ -40,6 +40,7 @@ RB = ROOT / 'supabase' / 'rollback'
 ENFORCED = [
     '749_settlement_fix',
     '854_captain_open_obligations',
+    '887_admin_review_withdrawal_region',
     '899_decision_null_guards',
 ]
 

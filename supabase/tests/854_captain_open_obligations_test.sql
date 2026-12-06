@@ -83,9 +83,13 @@ BEGIN
            (ob_disp,d1,NULL,m1,'goods',70,'merchant','open',now()+interval '1 hour');
   UPDATE public.driver_obligations SET dispute_reason='854 fixture dispute' WHERE id = ob_disp;
 
-  -- the captain says he handed the cash over; the shop has not confirmed
-  INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state,driver_confirmed_at)
-    VALUES (o1,m1,d1,100,'driver_confirmed',now());
+  -- the captain says he handed the cash over; the shop has not confirmed.
+  -- The row itself is written by the producer 894 adds, which turns the goods
+  -- obligation above into the handoff the two sides confirm; writing it here as
+  -- well would be a second row for the same order. The fixture sets the state.
+  UPDATE public.direct_handoffs
+     SET state='driver_confirmed', driver_confirmed_at=now()
+   WHERE order_id = o1;
   -- both sides confirmed on another order
   INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state,driver_confirmed_at,merchant_confirmed_at)
     VALUES (o2,m2,d1,60,'both_confirmed',now(),now());

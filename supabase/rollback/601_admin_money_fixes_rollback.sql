@@ -6,7 +6,6 @@
 -- if any payout row still has status 'paid' or 'reversed': resolve those
 -- rows first).
 
-BEGIN;
 
 -- Drop the functions 601 added.
 DROP FUNCTION IF EXISTS public.admin_review_withdrawal(uuid, boolean, text);
@@ -698,6 +697,5 @@ BEGIN
                             'amount', v_amount, 'new_balance', v_credit -> 'new_balance');
 END $$;
 
-COMMIT;
 
 NOTIFY pgrst, 'reload schema';

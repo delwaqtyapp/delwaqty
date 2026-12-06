@@ -65,13 +65,25 @@ SELECT set_config('request.jwt.claim.sub','fb070000-0000-4000-8000-000000000003'
 DO $test$
 DECLARE n integer;
 BEGIN
-  ASSERT EXISTS(SELECT 1 FROM public.service_providers WHERE user_id=auth.uid()), 'self SELECT retained';
-  UPDATE public.service_providers SET description='zz407-profile-edit' WHERE user_id=auth.uid();
-  GET DIAGNOSTICS n = ROW_COUNT;
-  ASSERT n=1, 'legit self profile UPDATE retained';
-  DELETE FROM public.service_providers WHERE user_id=auth.uid();
-  GET DIAGNOSTICS n = ROW_COUNT;
-  ASSERT n=0, 'self DELETE must not remove provisioned row';
+  -- Migration 556 revoked all SELECT on service_providers from authenticated. Direct reads,
+  -- and any UPDATE or DELETE with a WHERE on the table, are now refused. These were
+  -- assertions that the access exists; they are denial tests now. The own row is read
+  -- and edited through the definer RPCs (448), not the base table.
+  BEGIN
+    PERFORM 1 FROM public.service_providers WHERE user_id=auth.uid();
+    RAISE EXCEPTION 'self SELECT on the base table succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.service_providers SET description='zz407-profile-edit' WHERE user_id=auth.uid();
+    RAISE EXCEPTION 'direct own-row UPDATE with WHERE succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM public.service_providers WHERE user_id=auth.uid();
+    RAISE EXCEPTION 'direct own-row DELETE succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   BEGIN
     INSERT INTO public.service_providers(user_id,name,category_type,is_verified,is_available,rating,rating_count,hourly_rate)
     VALUES(auth.uid(),'zz407-reinsert','plumbing',true,true,5,999,1);
@@ -86,9 +98,7 @@ BEGIN
   BEGIN
     UPDATE public.service_providers SET hourly_rate=1 WHERE user_id=auth.uid();
     RAISE EXCEPTION 'self pricing UPDATE succeeded';
-  EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM='self pricing UPDATE succeeded' THEN RAISE; END IF;
-    ASSERT SQLERRM='hourly_rate is managed by the admin RPCs', 'expected sensitive-fields pricing guard';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 END;
 $test$;

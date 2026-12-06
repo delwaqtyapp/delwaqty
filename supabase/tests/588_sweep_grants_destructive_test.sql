@@ -10,12 +10,27 @@ begin
     assert has_function_privilege('service_role', r, 'execute'), 'T1 service_role lost '||r;
   end loop;
   -- T4 revoked set
-  for r in select p.oid::regprocedure from pg_proc p where p.pronamespace='public'::regnamespace and (p.proname in ('_user_verified_badge','service_provider_effective_pricing') or (p.proname='is_admin' and p.pronargs=1)) loop
+  for r in select p.oid::regprocedure from pg_proc p where p.pronamespace='public'::regnamespace and (p.proname in ('_user_verified_badge','service_provider_effective_pricing')) loop
     assert not has_function_privilege('anon', r, 'execute'), 'T4 anon executes '||r;
     assert has_function_privilege('authenticated', r, 'execute'), 'T4 authenticated lost '||r;
   end loop;
+  -- 880 narrowed three helpers. is_admin(uuid), is_supervisor_of and
+  -- _is_global_admin_uid are predicates whose callers all run as their owner
+  -- (SECURITY DEFINER) or as service_role, so no client role keeps EXECUTE.
+  -- is_admin() with no argument is a different function and is untouched.
+  for r in select p.oid::regprocedure from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('is_admin','is_supervisor_of','_is_global_admin_uid') and p.pronargs > 0 loop
+    assert not has_function_privilege('anon', r, 'execute'), '880 anon executes '||r;
+    assert not has_function_privilege('authenticated', r, 'execute'), '880 authenticated still executes '||r;
+    assert has_function_privilege('service_role', r, 'execute'), '880 service_role lost '||r;
+  end loop;
+  -- 880 revoked the PUBLIC grant on _storage_doc_admin_scope. anon held it only
+  -- through PUBLIC and no policy on that bucket is granted to anon, so the
+  -- refusal is the assertion now. authenticated keeps it: the four
+  -- driver_documents policies and identity_documents_admin_scoped_read call it.
+  assert not has_function_privilege('anon', 'public._storage_doc_admin_scope(uuid,text)', 'execute'), '880 anon still executes _storage_doc_admin_scope';
+  assert has_function_privilege('authenticated', 'public._storage_doc_admin_scope(uuid,text)', 'execute'), '880 authenticated lost _storage_doc_admin_scope';
   -- T4 kept on purpose (guest browsing policies)
-  for r in select p.oid::regprocedure from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('_merchant_is_active','is_merchant_owner','_owns_merchant_row','_provider_is_owner','_storage_doc_admin_scope','auth_methods','request_whatsapp_otp','whatsapp_otp_status','campaign_published_for_storage') loop
+  for r in select p.oid::regprocedure from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('_merchant_is_active','is_merchant_owner','_owns_merchant_row','_provider_is_owner','auth_methods','request_whatsapp_otp','whatsapp_otp_status','campaign_published_for_storage') loop
     assert has_function_privilege('anon', r, 'execute'), 'anon must keep '||r;
   end loop;
   -- T3a
@@ -59,7 +74,9 @@ begin
   exception when insufficient_privilege then null; end;
   -- fire every function guest policies call, directly (does not depend on seeded rows): no error allowed
   perform public._provider_is_owner(gen_random_uuid());
-  perform public._storage_doc_admin_scope(gen_random_uuid(), 'ORDER_VIEW');
+  -- 880 revoked anon's access to this one (it came through PUBLIC), so the
+  -- guest path no longer fires it; the refusal is what is asserted now.
+  begin perform public._storage_doc_admin_scope(gen_random_uuid(), 'ORDER_VIEW'); assert false, 'anon _storage_doc_admin_scope'; exception when insufficient_privilege then null; end;
   perform public._merchant_is_active(gen_random_uuid());
   perform public.is_merchant_owner(gen_random_uuid());
   perform public._owns_merchant_row(gen_random_uuid());

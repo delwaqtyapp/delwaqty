@@ -188,7 +188,7 @@ CREATE OR REPLACE FUNCTION public.platform_commission_summary(p_from timestamp w
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   v_member_id uuid;

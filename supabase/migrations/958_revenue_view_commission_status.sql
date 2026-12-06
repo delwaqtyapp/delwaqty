@@ -80,11 +80,22 @@
 -- another user. That is its own change, with its own decision about what an
 -- owner may see of another admin's revenue; it is not folded in here.
 --
+-- ATTRIBUTES, because a CREATE OR REPLACE resets every SET clause to whatever
+-- the statement carries. 550:88 altered platform_commission_summary's
+-- search_path to 'public, pg_temp' after 488 created it with 'public'. Copying
+-- 488's attribute here would undo 550 and turn
+-- tests/550_definer_search_path_test.sql red, which is how this was caught. This
+-- file and its rollback therefore carry 'public, pg_temp' for that function, and
+-- the rollback restores the body 958 found together with that attribute: the
+-- state 550 left behind, not the state 488 left behind. The other two functions
+-- already carried pg_temp in 383. No other ALTER touches these three: grants are
+-- untouched because CREATE OR REPLACE preserves ACLs.
+--
 -- Guards: full-body CREATE OR REPLACE on all three, each refusing a body that is
 -- neither the pinned current one nor this migration's own, so a re-run is a
 -- no-op and a body that moved since is refused instead of silently overwritten.
--- The CREATE statements are the originals with only those filters changed, so
--- parameter names, defaults and attributes are untouched.
+-- The CREATE statements are the originals with only those filters changed;
+-- ATTRIBUTES below records the one attribute that had to move with them.
 -- Rollback: supabase/rollback/958_revenue_view_commission_status_rollback.sql
 -- restores all three byte for byte and postchecks their pins.
 -- Test: supabase/tests/958_revenue_view_commission_status_test.sql.
@@ -256,7 +267,7 @@ CREATE OR REPLACE FUNCTION public.platform_commission_summary(p_from timestamp w
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   v_member_id uuid;

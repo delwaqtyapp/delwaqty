@@ -25,9 +25,13 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', u::text, true);
   PERFORM set_config('role','authenticated',true);
 
-  -- 1. OTP table: no read, no insert for clients.
-  SELECT count(*) INTO v_count FROM public.whatsapp_otp_verifications;
-  IF v_count <> 0 THEN RAISE EXCEPTION 'client can read OTP rows'; END IF;
+  -- 1. OTP table: no read, no insert for clients. The denial is the assertion;
+  -- the unguarded read raised 42501 before the file reached it.
+  v_blocked := false;
+  BEGIN
+    SELECT count(*) INTO v_count FROM public.whatsapp_otp_verifications;
+  EXCEPTION WHEN insufficient_privilege THEN v_blocked := true; END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'client can read OTP rows'; END IF;
   v_blocked := false;
   BEGIN
     INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, expires_at)

@@ -1051,7 +1051,9 @@ class _AssignAdminFromMembersSheetState
     for (final e in kAdminPermissionGroups.entries)
       if (!kConfirmPermissionGroups.contains(e.key))
         for (final c in e.value)
-          if (isOwner || !isOwnerOnlyPermission(c)) c,
+          if (!adminPermissionGatesNothing(c) &&
+              (isOwner || !isOwnerOnlyPermission(c)))
+            c,
   };
 
   Future<void> _searchMembers(String query) async {

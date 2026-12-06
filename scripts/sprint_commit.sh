@@ -10,6 +10,10 @@ NEXT_SPRINT=$((LAST_SPRINT + 1))
 
 # Get description from argument or prompt
 DESCRIPTION="${1:-}"
+# Optional agent name (second argument, or $AGENT): agent commits must
+# carry an `Agent: <name>` trailer (CONTRIBUTING). Without it the helper
+# writes a trailer-less commit that cannot merge.
+AGENT="${2:-${AGENT:-}}"
 if [ -z "$DESCRIPTION" ]; then
     echo "Last sprint: $LAST_SPRINT"
     echo "Next sprint: $NEXT_SPRINT"
@@ -49,6 +53,11 @@ echo ""
 
 # Create commit message
 COMMIT_MSG="sprint $NEXT_SPRINT: $DESCRIPTION"
+if [ -n "$AGENT" ]; then
+    COMMIT_MSG="$COMMIT_MSG
+
+Agent: $AGENT"
+fi
 echo "Commit message: $COMMIT_MSG"
 read -rp "Confirm commit? (Y/n) " CONFIRM
 if [[ "$CONFIRM" =~ ^[Nn]$ ]]; then

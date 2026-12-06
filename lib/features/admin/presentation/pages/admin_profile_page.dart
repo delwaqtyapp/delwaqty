@@ -172,7 +172,14 @@ class _AdminProfilePageState extends ConsumerState<AdminProfilePage> {
   }
 
   Widget _buildEarningsSection(AppLocalizations l10n, ColorScheme cs) {
-    final earnings = (_profile!['total_earnings'] as num?)?.toDouble() ?? 0.0;
+    // A null figure and a zero figure are two different facts and must not render
+    // the same. Null means this caller was not cleared to see platform revenue
+    // (revenue_visible says which); zero means the revenue was visible and there
+    // was nothing to show. Coalescing null to 0.0 rendered "not cleared" as
+    // "earned nothing", which is a statement about the business rather than about
+    // the caller's permission.
+    final revenueVisible = _profile!['revenue_visible'] as bool? ?? false;
+    final earnings = (_profile!['total_earnings'] as num?)?.toDouble();
 
     return Card(
       child: Padding(
@@ -195,19 +202,27 @@ class _AdminProfilePageState extends ConsumerState<AdminProfilePage> {
             Center(
               child: Column(
                 children: [
-                  Text(
-                    '${earnings.toStringAsFixed(2)} EGP',
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.green,
+                  if (revenueVisible && earnings != null) ...[
+                    Text(
+                      '${earnings.toStringAsFixed(2)} EGP',
+                      style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.green,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    l10n.totalEarnings,
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: cs.onSurfaceVariant),
-                  ),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.totalEarnings,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ] else
+                    Text(
+                      l10n.noPermission,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
                 ],
               ),
             ),

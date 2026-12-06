@@ -17,6 +17,7 @@ DECLARE
   v_before text;
   v_after  text;
   v_perm   boolean;
+  i        integer;
   c_pre    constant text := $q$((driver_id IN ( SELECT drivers.id
    FROM drivers
   WHERE (drivers.user_id = auth.uid()))) OR _is_owner_uid(auth.uid()) OR admin_has_permission('DELIVERY_LOCATION_VIEW'::text, NULL::uuid) OR (EXISTS ( SELECT 1
@@ -37,7 +38,14 @@ BEGIN
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname='public' AND c.relname='driver_locations' AND p.polname='driver_locations_select';
-  ASSERT v_before = c_target, 'A0: staging policy not at expected target state. live=' || coalesce(v_before,'<null>') || ' expected=' || c_target;
+  -- DIAGNOSTIC (this branch only): the runner prints only the last 6 lines of a
+  -- failed file's psql output, so a long ASSERT message loses its beginning.
+  -- Emit the live text in numbered chunks that cannot be swallowed.
+  FOR i IN 1..ceil(length(coalesce(v_before,'')) / 120.0)::int LOOP
+    RAISE NOTICE '425LIVE %: %', lpad(i::text, 2, '0'),
+      substr(v_before, (i - 1) * 120 + 1, 120);
+  END LOOP;
+  ASSERT v_before = c_target, 'A0: staging policy not at expected target state';
 
   -- A1: no-op path - guard accepts the exact target state, no exception, no change
   v_msg := NULL;

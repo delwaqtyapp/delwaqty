@@ -58,14 +58,17 @@ file.
 
 ## Applied state on prod (measured 2026-12-06)
 
-All 18 migration files numbered 878 to 945 are unapplied, and the 17 never-landed
+All 20 migration files numbered 878 to 999 are unapplied, and the 17 never-landed
 files below that band are all under the high-water mark, so "the registry says
 applied" was never a safe assumption in either direction.
 
-"18 files" counts files in `supabase/migrations/` whose version falls in 878 to
-945 (879, 880, 885, 887, 892, 894, 896, 898, 900, 903, 905, 907, 909, 910, 917,
-941, 942, 945). The range spans 68 version numbers, but most were never used. 68
-is not a number of files to apply.
+"20 files" counts files in `supabase/migrations/` whose version falls in 878 to
+999 (879, 880, 885, 887, 892, 894, 896, 898, 900, 903, 905, 907, 909, 910, 917,
+929, 941, 942, 945, 966). The range spans 122 version numbers, but most were never
+used. 122 is not a number of files to apply. This count was taken from the tree on
+2026-12-06, and master moved that same day - 929 landed, and 966 arrived renumbered
+from 958 - so re-count with `git ls-tree origin/master --name-only
+supabase/migrations/` instead of trusting this list to still be complete.
 
 This section replaces the one dated 2026-11-25, which reported 338 applied
 versions and listed 438 through 443 as the pending chain. Both claims were
@@ -80,13 +83,20 @@ against the live body; otherwise the verdict rests on the registry version plus
 the object the file creates. Nothing was applied to produce this.
 
 Registry: 557 rows, `max(version::bigint)` = 877, nothing recorded between 878
-and 999. `master` holds files up to 945.
+and 999. `master` holds files up to 966.
+
+That gap is the expected shape, not drift. The registry is written by whatever
+applies a file to that database - the applier writes the row inside the same
+transaction as the file - so a database only holds rows for files that were
+applied to it. Prod's high-water is 877, so nothing numbered above 877 has ever
+run there, and the 878-to-999 band being empty is the registry doing its job. It
+also means the registry cannot tell you what master carries; only the tree can.
 
 | Band | Files on master | Recorded | Not recorded |
 |---|---|---|---|
 | 0 to 720 | 362 | 334 | 28 |
 | 721 to 876 | 35 | 7 | 28 |
-| 878 to 945 | 18 | 0 | 18, all unapplied |
+| 878 to 999 | 20 | 0 | 20, all unapplied |
 
 Versions 0 to 720: recorded means the registry holds the version. 438, 439, 440,
 441, 442 and 443 are all recorded, so none is pending and 443 is not to be

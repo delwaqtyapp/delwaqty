@@ -1,8 +1,9 @@
 -- Run after migration 885. Fixtures rolled back.
--- Proves the appointing hierarchy: nobody without ADMIN_ASSIGN, never a target at
--- the actor's own level or above (lateral and upward are the same refusal), never
--- outside the actor's own region, and the allowed case writes its audit row.
--- The owner keeps everything.
+-- Proves the appointing hierarchy: nobody without the action's own code, never a
+-- target at the actor's own level or above (lateral and upward are the same
+-- refusal), never outside the actor's own region, and the allowed case writes
+-- its audit row. The owner keeps everything. Creation stays owner-only: the
+-- two creation wrappers refuse every non-owner, grant or no grant (cases 5, 9).
 BEGIN;
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
@@ -115,12 +116,14 @@ BEGIN
       ||quote_literal(c2::text)||'::uuid, ''self'')',
     '885 cross-region', 'P0001', 'APPOINT_OUTSIDE_REGION');
 
-  -- 5. a second wrapper obeys the same gate: create_admin_account is not a way round it
+  -- 5. creation stays owner-only, full stop: vl holds ADMIN_CREATE, and the
+  --    grant still does not let him mint an admin. The owner-only guard refuses
+  --    before any gate runs.
   PERFORM pg_temp.as_uid(vl);
   PERFORM pg_temp.must_fail(
     'SELECT public.create_admin_account('||quote_literal(t1::text)||'::uuid, NULL, '
       ||quote_literal(v1::text)||'::uuid, ''self'')',
-    '885 create_admin_account', 'P0001', 'APPOINT_NOT_BELOW');
+    '885 create stays owner-only (ADMIN_CREATE granted)', '42501', 'forbidden: owner only');
 
   -- 6. allowed: the governorate admin appoints a center inside his governorate
   PERFORM pg_temp.as_uid(gz);
@@ -161,13 +164,13 @@ BEGIN
     RAISE EXCEPTION '885 not my subordinate: a refused appointment must not write the assignment';
   END IF;
 
-  -- 9. the gate asks the action's own code, not a generic one: cx holds
-  --    ADMIN_REGION_ASSIGN and still cannot create an admin.
+  -- 9. creation is owner-only from the other side too: cx holds
+  --    ADMIN_REGION_ASSIGN, and the creation wrapper still refuses owner-only.
   PERFORM pg_temp.as_uid(cx);
   PERFORM pg_temp.must_fail(
     'SELECT public.create_admin_account('||quote_literal(t1::text)||'::uuid, NULL, '
       ||quote_literal(v1::text)||'::uuid, ''self'')',
-    '885 wrong code', '42501', 'APPOINT_NO_PERMISSION');
+    '885 wrong code: region-assign is not creation', '42501', 'forbidden: owner only');
 
   RAISE NOTICE '885 appointment hierarchy: all assertions passed';
 END $$;

@@ -2,6 +2,9 @@
 -- Verifies: a non-owner admin cannot write the admin tables directly, cannot call any of the 14
 -- legacy admin mutators (all return 42501), cannot call the renamed _legacy_ bodies, still reads
 -- the tables, and the owner passes the gate.
+-- 885: the five wrappers it re-gated (region-assign x3, role-assign x2) deny a codeless
+-- admin with APPOINT_NO_PERMISSION; the creation wrappers and the rest still say
+-- 'forbidden: owner only'. The per-wrapper expectation lives in section 1.
 BEGIN;
 DO $$
 DECLARE
@@ -11,6 +14,7 @@ DECLARE
   r text := '';
   n int;
   f text;
+  v_expected text;
   calls text[] := ARRAY[
     $q$SELECT public.assign_admin_role('%A%'::uuid,'admin',null)$q$,
     $q$SELECT public.assign_admin_role('x@example.invalid','admin',null)$q$,
@@ -45,8 +49,17 @@ BEGIN
       RAISE EXCEPTION 'allowed: %', f;
     EXCEPTION WHEN insufficient_privilege THEN
       -- wrappers must fail on their own gate, not inside the legacy body; the _legacy_ call fails on EXECUTE privilege
-      IF f NOT LIKE '%_legacy_%' AND SQLERRM <> 'forbidden: owner only' THEN
-        RAISE EXCEPTION 'wrong denial for %: %', f, SQLERRM;
+      -- 885: the five appointing wrappers it re-gated refuse with APPOINT_NO_PERMISSION
+      -- (the action's own code is missing); creation and the rest stay owner-only.
+      IF f NOT LIKE '%_legacy_%' THEN
+        v_expected := CASE
+          WHEN f ~ 'assign_admin_region|admin_set_user_role|admin_apply_role_template'
+            THEN 'APPOINT_NO_PERMISSION'
+          ELSE 'forbidden: owner only'
+        END;
+        IF SQLERRM <> v_expected THEN
+          RAISE EXCEPTION 'wrong denial for %: %', f, SQLERRM;
+        END IF;
       END IF;
     END;
   END LOOP;

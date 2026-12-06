@@ -43,6 +43,19 @@ void main() {
     expect(server.difference(client), isEmpty, reason: 'codes with no chip');
   });
 
+  test('gates-nothing codes are real catalogue codes, each with a reason', () {
+    // 885: these codes still validate on the server but gate nothing, so the
+    // grant UI hides them. Pin the shape: a listed code, a real reason, and a
+    // code in this map that gains a guard fails the pin next to the migration
+    // that grants it - the entry gets deleted in the same change.
+    for (final e in kAdminPermissionGatesNothing.entries) {
+      expect(kAdminPermissionCodes, contains(e.key),
+          reason: '${e.key} is not in the catalogue any more - delete the entry');
+      expect(e.key, isNot(e.value));
+      expect(e.value.length, greaterThan(20), reason: 'a why, not a label');
+    }
+  });
+
   test('every code is listed once, in exactly one group', () {
     expect(kAdminPermissionCodes.length, kAdminPermissionCodes.toSet().length);
     for (final g in AdminPermissionGroup.values) {

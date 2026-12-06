@@ -1,5 +1,6 @@
--- 885 rollback: put the seven appointing wrappers back to 534's owner-only
--- shape, verbatim.
+-- 885 rollback: put the five appointing wrappers back to 534's owner-only
+-- shape, verbatim. The two creation wrappers are not here: 885 never changed
+-- them (creation stays owner-only), so there is nothing to restore.
 --
 -- Each restore runs inside one block with the check that the live body is the
 -- 885 one and the re-read that proves the gate is gone and the owner-only guard
@@ -12,70 +13,6 @@
 -- platform's own scope rule, and the rollback leaves it alone.)
 --
 -- NO top-level BEGIN/COMMIT: the applier owns the transaction.
-
-DO $r885a$
-DECLARE v_def text;
-BEGIN
-  IF to_regprocedure('public.create_admin_account(uuid,uuid,uuid,text)') IS NULL THEN
-    RAISE EXCEPTION 'r885a: public.create_admin_account(uuid,uuid,uuid,text) is missing, nothing restored';
-  END IF;
-  v_def := pg_get_functiondef('public.create_admin_account(uuid,uuid,uuid,text)'::regprocedure);
-  IF position('_assert_may_appoint' in v_def) = 0 THEN
-    RAISE EXCEPTION 'r885a: the live body does not carry the 885 gate, nothing restored';
-  END IF;
-  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.create_admin_account(p_user_id uuid, p_supervisor_id uuid DEFAULT NULL::uuid, p_region_id uuid DEFAULT NULL::uuid, p_scope text DEFAULT 'descendants'::text)
- RETURNS void
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
-    RAISE EXCEPTION 'forbidden: owner only' USING ERRCODE = '42501';
-  END IF;
-  PERFORM public._legacy_create_admin_account(p_user_id => p_user_id, p_supervisor_id => p_supervisor_id, p_region_id => p_region_id, p_scope => p_scope);
-END;
-$function$;$ddl$;
-  v_def := pg_get_functiondef('public.create_admin_account(uuid,uuid,uuid,text)'::regprocedure);
-  IF position('_assert_may_appoint' in v_def) > 0 THEN
-    RAISE EXCEPTION 'r885a postcheck: the gate is still in the restored body';
-  END IF;
-  IF position('forbidden: owner only' in v_def) = 0 THEN
-    RAISE EXCEPTION 'r885a postcheck: the owner-only guard did not come back';
-  END IF;
-END $r885a$;
-
-DO $r885b$
-DECLARE v_def text;
-BEGIN
-  IF to_regprocedure('public.admin_promote_and_configure_member(uuid,text,uuid,text[])') IS NULL THEN
-    RAISE EXCEPTION 'r885b: public.admin_promote_and_configure_member(uuid,text,uuid,text[]) is missing, nothing restored';
-  END IF;
-  v_def := pg_get_functiondef('public.admin_promote_and_configure_member(uuid,text,uuid,text[])'::regprocedure);
-  IF position('_assert_may_appoint' in v_def) = 0 THEN
-    RAISE EXCEPTION 'r885b: the live body does not carry the 885 gate, nothing restored';
-  END IF;
-  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.admin_promote_and_configure_member(p_member_id uuid, p_role text, p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
-    RAISE EXCEPTION 'forbidden: owner only' USING ERRCODE = '42501';
-  END IF;
-  RETURN public._legacy_admin_promote_and_configure_member(p_member_id => p_member_id, p_role => p_role, p_region_id => p_region_id, p_permissions => p_permissions);
-END;
-$function$;$ddl$;
-  v_def := pg_get_functiondef('public.admin_promote_and_configure_member(uuid,text,uuid,text[])'::regprocedure);
-  IF position('_assert_may_appoint' in v_def) > 0 THEN
-    RAISE EXCEPTION 'r885b postcheck: the gate is still in the restored body';
-  END IF;
-  IF position('forbidden: owner only' in v_def) = 0 THEN
-    RAISE EXCEPTION 'r885b postcheck: the owner-only guard did not come back';
-  END IF;
-END $r885b$;
 
 DO $r885c$
 DECLARE v_def text;

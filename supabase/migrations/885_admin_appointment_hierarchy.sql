@@ -4,15 +4,18 @@
 -- loosened it: create_admin_account, admin_promote_and_configure_member,
 -- admin_assign_region_by_id, assign_admin_region (both forms),
 -- admin_set_user_role and admin_apply_role_template each refuse everyone but the
--- owner before they reach the legacy body. The owner's rule for the admin
+-- owner before they reach the legacy body. 885 re-gates the five appointing
+-- wrappers; the two creation wrappers keep that guard (see CREATION below). The owner's rule for the admin
 -- hierarchy is top-down: an admin appoints beneath himself, never above himself
 -- and never sideways. Today that rule is not implemented anywhere, and the
 -- ADMIN_ASSIGN code that 651 lists gates nothing at all. 885 does not reach for
 -- it: the gate asks the code the action's own exec demands, so one action needs
 -- one grant.
 --
--- WHAT. One gate, called by all seven wrappers in place of the owner-only check:
---   * nobody signed in, or an admin without the action's own code - ADMIN_CREATE,
+-- WHAT. One gate, called by five wrappers in place of the owner-only check:
+-- admin_assign_region_by_id, assign_admin_region (both forms),
+-- admin_set_user_role and admin_apply_role_template.
+--   * nobody signed in, or an admin without the action's own code -
 --     ADMIN_REGION_ASSIGN or ADMIN_ROLE_ASSIGN, the same code 658 already demands
 --     inside the exec body - : 'APPOINT_NO_PERMISSION' (42501). One code per
 --     action: a second, coarser "may appoint" code would let the panel grant a
@@ -24,11 +27,22 @@
 --     (P0001). The scope test is public._region_in_scope, the same rule the rest
 --     of the platform uses, so 885 does not introduce a second reading of scope;
 --   * the owner passes all of it untouched.
+--
+-- CREATION STAYS OWNER-ONLY. The first draft of this migration gated
+-- create_admin_account and admin_promote_and_configure_member on ADMIN_CREATE,
+-- so an admin granted that code could mint admins. That is privilege
+-- escalation with an audit row: creation stays owner-only, full stop, and the
+-- two creation wrappers keep 534's guard untouched (875's test 17 refused to
+-- move, and it was right). Consequence: ADMIN_CREATE now gates nothing, the
+-- same shape as the ADMIN_ASSIGN finding; both are listed in
+-- lib/core/auth/admin_permission_catalog.dart (kAdminPermissionGatesNothing)
+-- and hidden from the grant screen.
 -- Every appointment that passes writes one audit row with the actor, the target,
 -- the target level and the region, before the legacy body runs.
 --
 -- WHO CAN REACH IT, BEFORE AND AFTER. Before: only the owner could call any of
--- these seven. After: the owner, plus an admin who holds the action's own code,
+-- these seven. After: the two creation wrappers are unchanged - still the owner
+-- alone. For the other five: the owner, plus an admin who holds the action's own code,
 -- whose own
 -- level is strictly above the target's, whose region scope covers the target's,
 -- AND whom the legacy body already accepts as the target's supervisor
@@ -162,9 +176,10 @@ $f$;
 REVOKE ALL ON FUNCTION public._assert_may_appoint(uuid, uuid, text, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._assert_may_appoint(uuid, uuid, text, uuid, text) TO service_role;
 
--- ------------------------------------------------------- the seven wrappers --
+-- ------------------------------------------------- the five appointing wrappers --
 -- Each keeps its body and its legacy call; only the guard changes, and it is
--- replaced exactly once per function or the migration aborts.
+-- replaced exactly once per function or the migration aborts. The two creation
+-- wrappers are checked below to still carry 534's owner-only guard.
 
 DO $b0$
 DECLARE
@@ -177,18 +192,6 @@ DECLARE
 BEGIN
   FOR r IN
     SELECT * FROM (VALUES
-      ('public.create_admin_account(uuid,uuid,uuid,text)',
-       $q$  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
-  END IF;
-  PERFORM public._assert_may_appoint(auth.uid(), p_user_id,
-    public._region_level(p_region_id), p_region_id, 'ADMIN_CREATE');$q$),
-      ('public.admin_promote_and_configure_member(uuid,text,uuid,text[])',
-       $q$  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
-  END IF;
-  PERFORM public._assert_may_appoint(auth.uid(), p_member_id,
-    public._region_level(p_region_id), p_region_id, 'ADMIN_CREATE');$q$),
       ('public.admin_assign_region_by_id(text,uuid,text)',
        $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
@@ -239,6 +242,20 @@ BEGIN
     EXECUTE replace(v_def, v_old, r.repl);
     IF position('_assert_may_appoint' in pg_get_functiondef(r.sig::regprocedure)) = 0 THEN
       RAISE EXCEPTION '885 postcheck: % did not take the gate', r.sig;
+    END IF;
+  END LOOP;
+  -- creation stays owner-only: both creation wrappers must still carry 534's
+  -- guard and no gate, or something else touched them and this migration stops.
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('public.create_admin_account(uuid,uuid,uuid,text)'),
+      ('public.admin_promote_and_configure_member(uuid,text,uuid,text[])')
+    ) AS t(sig)
+  LOOP
+    v_def := pg_get_functiondef(r.sig::regprocedure);
+    IF position('forbidden: owner only' in v_def) = 0
+       OR position('_assert_may_appoint' in v_def) > 0 THEN
+      RAISE EXCEPTION '885 postcheck: % no longer carries the owner-only guard', r.sig;
     END IF;
   END LOOP;
 END

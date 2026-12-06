@@ -19,11 +19,12 @@ void main() {
         'notifications',
         'profile',
         'orders',
-        'wallet',
         'my-complaints',
         'rewards',
       ]),
     );
+    // The customer wallet came off the app: no drawer entry, no route.
+    expect(ids, isNot(contains('wallet')));
     expect(ids, isNot(contains('search')));
     expect(ids, isNot(contains('home')));
   });

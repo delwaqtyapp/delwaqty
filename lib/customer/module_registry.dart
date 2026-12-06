@@ -9,7 +9,6 @@ import 'package:delwaqty/features/customer/profile/profile_module.dart';
 import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/restaurant/restaurant_module.dart';
-import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:delwaqty/features/customer/delivery/delivery_module.dart';
 import 'package:delwaqty/features/customer/search/search_module.dart';
 import 'package:delwaqty/features/customer/orders/orders_module.dart';
@@ -37,7 +36,6 @@ void registerAllModules() {
     NotificationsModule(),
     ProfileModule(),
     OrdersModule(),
-    WalletModule(),
     DeliveryTrackingModule(),
     ComplaintsModule(),
     SuggestionsModule(),

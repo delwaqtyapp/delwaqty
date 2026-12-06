@@ -8,9 +8,11 @@ void main() {
         NotificationChannels.isAllowed('/orders', context: AppContext.customer),
         isTrue,
       );
+      // The customer app has no wallet screen any more, so a notification
+      // must not be allowed to land there.
       expect(
         NotificationChannels.isAllowed('/wallet', context: AppContext.customer),
-        isTrue,
+        isFalse,
       );
       expect(
         NotificationChannels.isAllowed(

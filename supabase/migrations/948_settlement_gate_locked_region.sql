@@ -58,6 +58,40 @@
 -- does not see locks taken by functions these call, nor locks inside trigger
 -- bodies.
 --
+-- THE USERS ROW IS TAKEN IN TWO MODES, AND NO PATH TAKES BOTH
+-- The seven resolvers below take this row FOR SHARE. Eight functions elsewhere in
+-- the tree take it FOR UPDATE: decide_user_verification (803), decide_work_request
+-- (525), owner_assign_admin_role (876), provider_submit_verification and
+-- reapply_verification (000_baseline), set_verified_badge (611),
+-- submit_area_admin_request and submit_work_request (555). A SHARE holder and an
+-- UPDATE holder on one row block each other, so two paths that took one and then
+-- the other could deadlock on it.
+--
+-- None does. Over the public.* calls in every function body in
+-- supabase/migrations, no path from any of the eight reaches any of the seven, and
+-- no path from any of the seven reaches any of the eight: the seven call only
+-- _ops_scope_region, _driver_region and _merchant_region, none of which locks this
+-- table. The seven gates were checked the same way, not just the resolvers, and no
+-- gate reaches one of the eight either. The two sets are disjoint at the
+-- call-graph level, so an order between them cannot arise today.
+--
+-- The scan is textual. It reads the function bodies in supabase/migrations and the
+-- public.* calls inside them, so it does not see a lock taken through dynamic SQL,
+-- and it does not see a lock taken inside a trigger body. It is a statement about
+-- this tree as it stands, not a proof about every future one: a function that
+-- starts calling one of the eight from inside a settlement path is exactly the
+-- change that would make this paragraph wrong.
+--
+-- 855's owner_adjust_insurance_balance does not take this row at all: it takes one
+-- insurance account row FOR UPDATE, first and alone, and reads users.role
+-- unlocked. Where it meets a gate is that account row, and only one way round - a
+-- gate takes users FOR SHARE and then the account FOR UPDATE through the
+-- settlement path, and 855 never asks for the users row. So a settlement can wait
+-- behind an owner adjust, which is a cost, and cannot deadlock with it.
+-- platform_settings is locked by two functions in the tree,
+-- set_cancel_suspension_days and set_refusal_suspension_days, neither of them on a
+-- settlement path, so 855's ceiling lock has no counterpart either.
+--
 -- KNOWN GAPS, unchanged by this file
 --   * only the users row is protected: a change to the account's own driver or
 --     merchant row is not covered by this lock;

@@ -68,6 +68,9 @@ O1='11111111-0000-0000-0000-000000000001'
 O2='22222222-0000-0000-0000-000000000002'
 O3='33333333-0000-0000-0000-000000000003'
 O5='55555555-0000-0000-0000-000000000005'
+A_USER='aaaaaaaa-0000-0000-0000-0000000000a1'
+B_USER='bbbbbbbb-0000-0000-0000-0000000000b2'
+BATCH1='bbbbbbbb-0000-0000-0000-0000000000b1'
 GOODS=1000
 
 ADMIN_URL="${1:?usage: 907_insurance_reassign_harness.sh <admin-db-url>}"
@@ -84,6 +87,19 @@ esac
 case "$ADMIN_URL" in
   *\?*|*'&'*|*'#'*) fail_safety "URI query parameters and fragments are not allowed";;
 esac
+# The header above says the host must be localhost, and until now nothing checked
+# it: the first thing this script does with the URL is CREATE DATABASE on it. The
+# reset comes first, because an inherited PGHOSTADDR can send a URL that names
+# localhost somewhere else.
+for V in PGHOST PGHOSTADDR PGPORT PGUSER PGDATABASE PGSERVICE PGSERVICEFILE PGPASSFILE PGOPTIONS PGCONNECT_TIMEOUT PGSSLMODE PGTARGETSESSIONATTRS; do
+  unset "$V" || true
+done
+HOSTPORT="$(printf '%s' "$ADMIN_URL" | sed -E 's#^[a-zA-Z][a-zA-Z0-9+.-]*://([^/@]*@)?([^/]*)/.*$#\2#')"
+HOST="$(printf '%s' "$HOSTPORT" | sed -E 's/^(\[[0-9a-fA-F:]+\]|[^:]+)(:[0-9]+)?$/\1/')"
+case "$HOST" in
+  localhost|127.0.0.1|"[::1]") ;;
+  *) fail_safety "host must be exactly localhost, 127.0.0.1 or [::1], got: $HOST";;
+esac
 
 for f in "$MIG_749" "$MIG_877" "$MIG_907" "$MIG_ROLLBACK"; do
   [ -f "$f" ] || fail_safety "missing file: $f"
@@ -91,17 +107,41 @@ done
 
 TMP="$(mktemp -d)"
 NEWDB="harness907_$RANDOM$RANDOM"
+# Only a database this run created may be dropped: a name collision fails the
+# CREATE below, and the trap must not then drop a database that was already there.
+DB_CREATED=0
 cleanup() {
-  psql "$ADMIN_URL" -X -q -c "DROP DATABASE IF EXISTS \"$NEWDB\"" >/dev/null 2>&1 || true
+  if [ "$DB_CREATED" = "1" ]; then
+    # WITH (FORCE) disconnects anything still attached, so an interrupted run
+    # cannot leave the database behind under a name this script no longer tracks
+    psql "$ADMIN_URL" -X -q -c "DROP DATABASE IF EXISTS \"$NEWDB\" WITH (FORCE)" >/dev/null 2>&1 || true
+  fi
   rm -rf "$TMP"
 }
 trap cleanup EXIT
 
+# Never print a credential: the URL may carry a password and a CI log outlives the run.
+redact_url() { printf '%s' "$1" | sed -E 's#(://[^:/@]*):[^@]*@#\1:***@#'; }
 psql "$ADMIN_URL" -X -q -c "CREATE DATABASE \"$NEWDB\"" >/dev/null 2>&1 \
-  || fail_safety "could not create a throwaway database (needs CREATEDB on the admin URL)"
+  || fail_safety "could not create a throwaway database (needs CREATEDB on $(redact_url "$ADMIN_URL"))"
+DB_CREATED=1
 BASE_URL="$(printf '%s' "$ADMIN_URL" | sed -E 's#/[^/]*$##')"
 DSN="$BASE_URL/$NEWDB"
 psql_db() { psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
+
+# Wait for a lock that was observed, not for a second to pass.
+wait_for_account_lock() { # $1 = label
+  local i
+  for i in $(seq 1 400); do
+    if [ "$(psql_db -c "SELECT count(*) FROM pg_locks
+                          WHERE relation = 'public.driver_insurance_accounts'::regclass
+                            AND mode = 'RowShareLock' AND granted")" != "0" ]; then
+      return 0
+    fi
+    sleep 0.05
+  done
+  fail_case "$1: no session ever took an account row lock, so the case never contended"
+}
 
 extract_body() { # file fnname out
   awk -v fn="public.$2" '
@@ -120,8 +160,15 @@ CREATE TABLE insurance_settings (id int PRIMARY KEY, insurance_enabled boolean N
 INSERT INTO insurance_settings VALUES (1, true);
 CREATE FUNCTION public._insurance_enabled() RETURNS boolean LANGUAGE sql STABLE AS
   $$ SELECT COALESCE(insurance_enabled, false) FROM insurance_settings WHERE id = 1 $$;
-CREATE TABLE orders (id uuid PRIMARY KEY, driver_id uuid, batch_id uuid, payment_method text, merchant_id uuid);
-CREATE TABLE delivery_batches (id uuid PRIMARY KEY, insurance_warning_accepted boolean);
+CREATE SCHEMA auth;
+CREATE TABLE harness_ctx (uid uuid);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT uid FROM harness_ctx LIMIT 1 $$;
+CREATE TABLE drivers (id uuid PRIMARY KEY, user_id uuid);
+CREATE TABLE orders (id uuid PRIMARY KEY, driver_id uuid, batch_id uuid, payment_method text, merchant_id uuid,
+                     status text NOT NULL DEFAULT 'confirmed', subtotal numeric, delivery_code text,
+                     created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE delivery_batches (id uuid PRIMARY KEY, driver_id uuid, status text NOT NULL DEFAULT 'assigned',
+                               insurance_warning_accepted boolean);
 CREATE TABLE driver_obligations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id uuid NOT NULL, driver_id uuid NOT NULL,
   merchant_id uuid, kind text NOT NULL, status text NOT NULL, amount numeric NOT NULL,
@@ -152,8 +199,10 @@ CREATE TABLE driver_insurance_shortfall_events (
   order_id uuid NOT NULL, driver_id uuid, merchant_id uuid, arm text NOT NULL,
   is_batch boolean, batch_id uuid, goods_value numeric, available_at numeric, shortfall numeric);
 CREATE UNIQUE INDEX ON driver_insurance_shortfall_events (order_id, arm);
+-- the goods value per order when the fixture sets one, 1000 otherwise, so the
+-- arms written before this one keep their amounts
 CREATE FUNCTION public._order_goods_value(p_order uuid) RETURNS numeric LANGUAGE sql STABLE
-  AS $$ SELECT 1000::numeric $$;
+  AS $$ SELECT COALESCE((SELECT subtotal FROM orders WHERE id = p_order), 1000)::numeric $$;
 CREATE FUNCTION public._driver_insurance_available(p_driver uuid)
 RETURNS TABLE(o_balance numeric, o_reserved numeric, o_available numeric) LANGUAGE sql AS $$
   SELECT balance, reserved, balance - reserved FROM driver_insurance_accounts WHERE driver_id = p_driver $$;
@@ -179,7 +228,10 @@ install_pre_907() {
   extract_body "$MIG_749" _driver_insurance_consume "$TMP/consume_749.sql"
   extract_body "$MIG_749" _trg_order_driver_insurance_reserve "$TMP/trg_749.sql"
   extract_body "$MIG_877" _driver_insurance_release "$TMP/release_877.sql"
-  for f in reserve_749 capped_749 consume_749 trg_749 release_877; do
+  # driver_accept_batch as 749 ships it: arm 8 goes through the real loop, because
+  # the loop is the caller that walks a batch with no status filter.
+  extract_body "$MIG_749" driver_accept_batch "$TMP/batch_749.sql"
+  for f in reserve_749 capped_749 consume_749 trg_749 release_877 batch_749; do
     psql_db -f "$TMP/$f.sql" >/dev/null || fail_case "installing the pre-907 body $f failed"
   done
   psql_db -c "CREATE TRIGGER ab_order_driver_insurance_reserve
@@ -191,6 +243,9 @@ install_pre_907() {
 reset_fixture() {
   psql_db >/dev/null <<SQL || fail_case "fixture reset failed"
 DELETE FROM driver_insurance_ledger;
+DELETE FROM delivery_batches;
+DELETE FROM drivers;
+DELETE FROM harness_ctx;
 DELETE FROM driver_insurance_reservations;
 DELETE FROM driver_insurance_accounts;
 DELETE FROM driver_obligations;
@@ -200,6 +255,8 @@ INSERT INTO driver_insurance_accounts (driver_id, balance, reserved) VALUES
   ('$A', 5000, 0), ('$B', 5000, 0), ('$C', 5000, 0), ('$D', 300, 0);
 INSERT INTO orders (id, payment_method) VALUES
   ('$O1','cash'), ('$O2','cash'), ('$O3','cash'), ('$O5','cash');
+INSERT INTO drivers (id, user_id) VALUES ('$A', '$A_USER'), ('$B', '$B_USER');
+INSERT INTO harness_ctx VALUES ('$A_USER');
 SQL
 }
 
@@ -355,7 +412,7 @@ psql_db -c "INSERT INTO driver_insurance_reservations (driver_id, order_id, amou
     SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = '$O1' FOR UPDATE;
     COMMIT;" >"$TMP/lock_a.out" 2>&1 ) &
 a_pid=$!
-sleep 1
+wait_for_account_lock "arm 7"
 t0="$(date +%s%3N)"
 out="$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public._driver_insurance_release('$A','$O1')::text;" 2>&1)"
 rc=$?
@@ -367,6 +424,118 @@ ms=$((t1 - t0))
 [ "$ms" -ge 1500 ] || fail_case "arm 7: the release did not wait for the account lock (${ms}ms), so the lock order changed"
 reconcile "arm 7"
 echo "  arm 7 ok: the shipped body waited ${ms}ms behind the account lock, then released, no deadlock"
+
+# ── ARM 8: a cancelled order in a re-accepted batch gets no hold back ─────
+# Cancellation keeps batch_id (601:582 sets status and driver_id and nothing
+# else), releases the hold through the orders trigger, and leaves the batch
+# assigned. driver_accept_batch then walks every cash order in the batch with no
+# status filter (749:3141), so the released row of an order that can never be
+# delivered is reopened - and nothing will ever release it again, because the
+# only release a cancelled order had already ran. This arm goes through the real
+# loop, because the loop is the caller, and the guard is in the reserve path so
+# that any caller is covered.
+echo
+echo "-- arm 8: a cancelled order in a re-accepted batch"
+reset_fixture
+psql_db -c "
+  INSERT INTO delivery_batches (id, driver_id, status, insurance_warning_accepted)
+    VALUES ('$BATCH1', '$A', 'assigned', false);
+  UPDATE orders SET batch_id = '$BATCH1', subtotal = 1000, status = 'confirmed' WHERE id = '$O1';
+  UPDATE orders SET batch_id = '$BATCH1', subtotal = 1000, status = 'cancelled' WHERE id = '$O2';
+  INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status, released_at)
+    VALUES ('$A', '$O2', 1000, 'released', now());" >/dev/null \
+  || fail_case "arm 8: could not set up the batch"
+out="$(psql_db -c "SELECT public.driver_accept_batch('$BATCH1')::text;" 2>&1)"
+case "$out" in *'"ok": true'*) ;; *) fail_case "arm 8: driver_accept_batch did not accept the batch: $out";; esac
+o2_row="$(psql_db -c "SELECT status || ':' || amount::numeric(12,2)::text FROM driver_insurance_reservations WHERE order_id = '$O2'")"
+[ "$o2_row" = "released:1000.00" ] \
+  || fail_case "arm 8: the cancelled order's reservation is '$o2_row', expected released:1000.00 - a cancelled order must leave no held row, zero-valued or otherwise"
+[ "$(reserved_of "$A")" = "1000.00" ] \
+  || fail_case "arm 8: A reserved $(reserved_of "$A"), expected 1000.00 - only the live order in the batch"
+[ "$(ledger_kinds "$O2")" = "none" ] || fail_case "arm 8: the cancelled order has a ledger event: $(ledger_kinds "$O2")"
+[ "$(reservation_status "$O1")" = "held" ] || fail_case "arm 8: the live order in the same batch was not covered"
+reconcile "arm 8a"
+echo "  arm 8a ok: the cancelled order stays released, the live order in the same batch is covered"
+
+# 8b: the capped path with no cover left. A hold of zero is not a hold - the
+# replay guard reads it as covered, and the release that follows inserts -0 into
+# a ledger whose amount has CHECK (amount <> 0), so the failure lands days later
+# in a different flow, as a 23514 that names a constraint and nothing else.
+reset_fixture
+psql_db -c "
+  INSERT INTO delivery_batches (id, driver_id, status, insurance_warning_accepted)
+    VALUES ('$BATCH1', '$A', 'assigned', true);
+  UPDATE orders SET batch_id = '$BATCH1', subtotal = 1000, status = 'confirmed' WHERE id = '$O1';
+  UPDATE orders SET batch_id = '$BATCH1', subtotal = 1000, status = 'cancelled' WHERE id = '$O2';
+  INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status, released_at)
+    VALUES ('$A', '$O2', 1000, 'released', now());
+  -- A has cover, and all of it is already promised to O3
+  INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status)
+    VALUES ('$A', '$O3', 1000, 'held');
+  INSERT INTO driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+    VALUES ('$A', 'reserve', '$O3', 1000, 1000, 1000, 'fixture');
+  UPDATE driver_insurance_accounts SET balance = 1000, reserved = 1000 WHERE driver_id = '$A';" >/dev/null \
+  || fail_case "arm 8b: could not set up the fixture"
+out="$(psql_db -c "SELECT public.driver_accept_batch('$BATCH1')::text;" 2>&1)"
+case "$out" in *'"ok": true'*) ;; *) fail_case "arm 8b: driver_accept_batch did not accept the batch: $out";; esac
+rows="$(psql_db -c "SELECT COALESCE(string_agg(order_id::text || ':' || status || ':' || amount::text, ' ' ORDER BY order_id), 'none')
+                     FROM driver_insurance_reservations WHERE order_id IN ('$O1','$O2') AND status = 'held'")"
+[ "$rows" = "none" ] \
+  || fail_case "arm 8b: a held row was created with no cover behind it: $rows"
+[ "$(reserved_of "$A")" = "1000.00" ] || fail_case "arm 8b: A reserved $(reserved_of "$A"), expected the untouched 1000.00"
+out="$(psql_db -c "SELECT public._driver_insurance_release('$A','$O2')::text;" 2>&1)"
+case "$out" in
+  *23514*|*ERROR*) fail_case "arm 8b: releasing the cancelled order's row failed with: $out";;
+esac
+reconcile "arm 8b"
+echo "  arm 8b ok: no zero-value hold, nothing reserved, and the release on that order does not fail"
+
+# ── ARM 9: the settle pair takes both accounts in one order ───────────────
+# merchant_stop_remittance consumes against the obligation's captain (749:2271)
+# and then releases the hold by its holder (749:2299). After a reassign those are
+# two different accounts, so the transaction holds one and asks for the other;
+# two settlements on two reassigned orders, in opposite roles, deadlocked. The
+# fix resolves the holder first and takes both accounts in one canonical order by
+# driver id, so the second settlement waits instead of being aborted.
+echo
+echo "-- arm 9: two settlements on reassigned orders, opposite roles"
+reset_fixture
+psql_db -c "
+  INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES
+    ('$B','$O1',1000,'held'), ('$A','$O2',1000,'held');
+  INSERT INTO driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason) VALUES
+    ('$B','reserve','$O1',1000,5000,1000,'fixture'), ('$A','reserve','$O2',1000,5000,1000,'fixture');
+  UPDATE driver_insurance_accounts SET reserved = 1000 WHERE driver_id IN ('$A','$B');" >/dev/null \
+  || fail_case "arm 9: could not set up the two holds"
+settle() { # $1 = obligation captain, $2 = order
+  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 <<SQL
+BEGIN;
+SELECT public._driver_insurance_consume('$1','$2',500);
+SELECT pg_sleep(3);
+SELECT public._driver_insurance_release('$1','$2');
+COMMIT;
+SQL
+}
+settle "$A" "$O1" >"$TMP/settle_a.out" 2>&1 &
+a_pid=$!
+wait_for_account_lock "arm 9"
+t0="$(date +%s%3N)"
+settle "$B" "$O2" >"$TMP/settle_b.out" 2>&1
+rcb=$?
+t1="$(date +%s%3N)"
+wait "$a_pid"; rca=$?
+if grep -qi "deadlock detected" "$TMP/settle_a.out" "$TMP/settle_b.out"; then
+  sed 's/^/      /' "$TMP/settle_a.out" | head -10
+  sed 's/^/      /' "$TMP/settle_b.out" | head -10
+  fail_case "arm 9: the two settlements deadlocked - the accounts are taken in call order, not in one order"
+fi
+[ "$rca" = "0" ] || fail_case "arm 9: the first settlement failed: $(head -6 "$TMP/settle_a.out")"
+[ "$rcb" = "0" ] || fail_case "arm 9: the second settlement failed: $(head -6 "$TMP/settle_b.out")"
+ms=$((t1 - t0))
+[ "$ms" -ge 2000 ] \
+  || fail_case "arm 9: the second settlement did not wait (${ms}ms), so the two sessions never overlapped and this arm proves nothing"
+reconcile "arm 9"
+echo "  arm 9 ok: the second settlement waited ${ms}ms behind the first, both completed, no deadlock"
 
 echo "ALL 907 ARMS PASSED"
 exit 0

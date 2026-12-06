@@ -1,0 +1,163 @@
+-- Run after 968. Fixtures rolled back. pgTAP, 19 assertions, one ok per rule.
+--   A   the guard, the resolver and the three columns are installed
+--   B   an active shop cannot be INSERTed without both coordinates (23514)
+--   C   a pending shop with no coordinates is allowed, and still editable
+--   D   that pending shop cannot be pushed live without coordinates
+--   E   with coordinates it can go live, and the finance region is then set
+--   F   once live it cannot lose either coordinate
+--   G   the whole table satisfies the invariant
+--   H   a region-A owner with a region-B shop: the shop's finance region decides,
+--       and the owner's own preference disagrees - which is what makes it a test
+--   I   the resolver answers the shop, not the person
+--   J   a client write to finance_region_id is refused by the guard (P0001)
+--   K   the admin RPC refuses a caller who is not an admin
+--   L   moving the pin after the fact shows up as 'pin_moved', and does not re-scope
+--   M   re-running the demotion moves nothing
+--
+-- PRECONDITION: at least two rows in public.regions. The test refuses to run
+-- rather than passing vacuously on a one-region database.
+BEGIN;
+
+SELECT plan(19);
+
+-- Two distinct regions, taken from the table rather than invented.
+CREATE TEMP TABLE t968_regions AS
+SELECT (SELECT id FROM public.regions ORDER BY id LIMIT 1)          AS region_a,
+       (SELECT id FROM public.regions WHERE id <> (SELECT id FROM public.regions ORDER BY id LIMIT 1)
+         ORDER BY id LIMIT 1)                                       AS region_b;
+
+DO $pre$
+BEGIN
+  IF (SELECT region_b FROM t968_regions) IS NULL THEN
+    RAISE EXCEPTION '968 test: needs at least two rows in public.regions to prove the region split';
+  END IF;
+END $pre$;
+
+-- ---------------------------------------------------------------- A ---------
+SELECT ok(EXISTS (SELECT 1 FROM pg_trigger
+                   WHERE tgname = 'trg_merchants_require_coordinates' AND NOT tgisinternal),
+  '968A: trg_merchants_require_coordinates exists - without it every assertion below passes for the wrong reason');
+SELECT ok(to_regprocedure('public._merchant_finance_region(uuid)') IS NOT NULL,
+  '968A2: _merchant_finance_region(uuid) exists');
+SELECT ok((SELECT count(*) FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='merchants'
+              AND column_name IN ('finance_region_id','finance_region_set_at','finance_region_set_by')) = 3,
+  '968A3: merchants carries finance_region_id, finance_region_set_at and finance_region_set_by');
+
+-- ---------------------------------------------------------------- B ---------
+SELECT throws_ok(
+  $t$ INSERT INTO public.merchants (name, status) VALUES ('zz968 active no coords', 'active') $t$,
+  '23514', NULL,
+  '968B: an active shop with no coordinates is refused on INSERT');
+
+-- ---------------------------------------------------------------- C ---------
+CREATE TEMP TABLE t968_m (id uuid);
+SELECT lives_ok(
+  $t$ WITH ins AS (
+        INSERT INTO public.merchants (name, status) VALUES ('zz968 pending', 'pending') RETURNING id
+      ) INSERT INTO t968_m (id) SELECT id FROM ins $t$,
+  '968C: a pending shop with no coordinates is still allowed');
+SELECT lives_ok(
+  $t$ UPDATE public.merchants SET name = 'zz968 pending renamed' WHERE id = (SELECT id FROM t968_m) $t$,
+  '968C2: and it can still be edited while it is not live');
+
+-- ---------------------------------------------------------------- D ---------
+SELECT throws_ok(
+  $t$ UPDATE public.merchants SET status = 'active' WHERE id = (SELECT id FROM t968_m) $t$,
+  '23514', NULL,
+  '968D: a shop with no coordinates cannot be pushed to active');
+
+-- ---------------------------------------------------------------- E ---------
+SELECT lives_ok(
+  $t$ UPDATE public.merchants SET latitude = 30.0444, longitude = 31.2357, status = 'active'
+       WHERE id = (SELECT id FROM t968_m) $t$,
+  '968E: with coordinates the same shop can go live');
+SELECT ok((SELECT finance_region_id FROM public.merchants WHERE id = (SELECT id FROM t968_m)) IS NOT NULL,
+  '968E2: going live set finance_region_id - the platform computed it, nobody typed it');
+
+-- ---------------------------------------------------------------- F ---------
+SELECT throws_ok(
+  $t$ UPDATE public.merchants SET latitude = NULL WHERE id = (SELECT id FROM t968_m) $t$,
+  '23514', NULL,
+  '968F: a live shop cannot lose its latitude');
+SELECT throws_ok(
+  $t$ UPDATE public.merchants SET longitude = NULL WHERE id = (SELECT id FROM t968_m) $t$,
+  '23514', NULL,
+  '968F2: a live shop cannot lose its longitude');
+
+-- ---------------------------------------------------------------- G ---------
+SELECT ok((SELECT count(*) FROM public.merchants
+            WHERE status = 'active' AND (latitude IS NULL OR longitude IS NULL)) = 0,
+  '968G: no active shop in the table lacks coordinates');
+
+-- ---------------------------------------------------------------- H, I ------
+-- A person in region A owns a shop whose money is governed by region B. The two
+-- answers must disagree, and the shop must win.
+CREATE TEMP TABLE t968_owner AS
+SELECT gen_random_uuid() AS uid;
+INSERT INTO auth.users (id, email, raw_user_meta_data)
+  SELECT uid, 'zz968-owner@example.invalid', '{"user_type":"merchant"}'::jsonb FROM t968_owner;
+INSERT INTO public.users (id, email, full_name, role)
+  SELECT uid, 'zz968-owner@example.invalid', 'zz968 owner', 'merchant' FROM t968_owner;
+UPDATE public.users SET region_id = (SELECT region_a FROM t968_regions)
+ WHERE id = (SELECT uid FROM t968_owner);
+INSERT INTO public.user_region_preferences (user_id, region_id, source)
+  SELECT uid, (SELECT region_a FROM t968_regions), 'verified' FROM t968_owner;
+
+CREATE TEMP TABLE t968_shop AS
+SELECT gen_random_uuid() AS mid;
+INSERT INTO public.merchants (id, name, status, owner_user_id)
+  SELECT mid, 'zz968 split-region shop', 'pending', (SELECT uid FROM t968_owner) FROM t968_shop;
+-- The admin path, done here as postgres: the guard only refuses clients.
+UPDATE public.merchants SET finance_region_id = (SELECT region_b FROM t968_regions)
+ WHERE id = (SELECT mid FROM t968_shop);
+
+SELECT ok(public._merchant_region((SELECT mid FROM t968_shop)) = (SELECT region_b FROM t968_regions),
+  '968H: the shop resolver answers the shop''s finance region (B), not the owner''s (A)');
+SELECT ok(public._member_region_id((SELECT uid FROM t968_owner)) = (SELECT region_a FROM t968_regions),
+  '968H2: the owner''s preference really does say A - so H is a disagreement, not a coincidence');
+SELECT ok(public._merchant_finance_region((SELECT mid FROM t968_shop)) = (SELECT region_b FROM t968_regions),
+  '968I: _merchant_finance_region answers B');
+
+-- ---------------------------------------------------------------- J ---------
+-- As a client, the finance region is not writable: the guard raises P0001. An
+-- RLS refusal would be 42501, so the SQLSTATE distinguishes the guard from a policy.
+SELECT throws_ok(
+  $t$ SET LOCAL ROLE authenticated;
+      UPDATE public.merchants SET finance_region_id = (SELECT region_a FROM t968_regions)
+       WHERE id = (SELECT mid FROM t968_shop) $t$,
+  'P0001', NULL,
+  '968J: a client write to finance_region_id is refused by the guard');
+
+-- ---------------------------------------------------------------- K ---------
+-- With no admin JWT, auth.uid() is NULL, so the RPC must refuse.
+SELECT throws_ok(
+  $t$ SELECT public.admin_set_merchant_finance_region((SELECT mid FROM t968_shop),
+                                                      (SELECT region_a FROM t968_regions), 'zz968 test') $t$,
+  'P0001', NULL,
+  '968K: admin_set_merchant_finance_region refuses a caller who is not an admin');
+
+-- ---------------------------------------------------------------- L ---------
+-- Move the pin somewhere that resolves to a different region (or to nothing), and
+-- confirm the finance region did not follow it, and that the view says so.
+UPDATE public.merchants SET latitude = -33.8688, longitude = 151.2093
+ WHERE id = (SELECT mid FROM t968_shop);
+SELECT ok((SELECT finance_region_id FROM public.merchants WHERE id = (SELECT mid FROM t968_shop))
+            = (SELECT region_b FROM t968_regions),
+  '968L: moving the pin did not move the finance region');
+SELECT ok((SELECT kind FROM public.merchant_region_discrepancies WHERE merchant_id = (SELECT mid FROM t968_shop))
+            IN ('pin_moved','pin_outside_known_regions','country_level_only'),
+  '968L2: the disagreement is visible in merchant_region_discrepancies');
+
+-- ---------------------------------------------------------------- M ---------
+CREATE TEMP TABLE t968_moved AS
+  WITH moved AS (
+    UPDATE public.merchants SET status = 'pending'
+     WHERE status = 'active' AND (latitude IS NULL OR longitude IS NULL)
+    RETURNING 1
+  ) SELECT count(*) AS n FROM moved;
+SELECT ok((SELECT n FROM t968_moved) = 0,
+  '968M: re-running the demotion moves nothing - the data step is idempotent');
+
+SELECT * FROM finish();
+ROLLBACK;

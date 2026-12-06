@@ -141,12 +141,15 @@ BEGIN
   IF public.has_permission('PLATFORM_FEATURE_TOGGLE', NULL) THEN
     RAISE EXCEPTION '916 D: a country admin holds PLATFORM_FEATURE_TOGGLE by default';
   END IF;
+  -- the refusal is a property of the permission, not of the actor: the guard sits
+  -- before the actor-dependent checks, so a country admin and the owner get the same
+  -- named answer instead of one of them reaching a later rule first
   BEGIN
     PERFORM public.grant_admin_permission(ga, 'PLATFORM_FEATURE_TOGGLE', rg);
     RAISE EXCEPTION '916 D: PLATFORM_FEATURE_TOGGLE was granted to an admin';
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM NOT LIKE '%owner only permission%' THEN
-      RAISE EXCEPTION '916 D: granting it was refused with %, expected the owner-only refusal', SQLERRM;
+    IF SQLERRM <> 'PLATFORM_FEATURE_TOGGLE_IS_OWNERSHIP' THEN
+      RAISE EXCEPTION '916 D: granting it was refused with %, expected PLATFORM_FEATURE_TOGGLE_IS_OWNERSHIP', SQLERRM;
     END IF;
   END;
   PERFORM pg_temp.as_user(o);

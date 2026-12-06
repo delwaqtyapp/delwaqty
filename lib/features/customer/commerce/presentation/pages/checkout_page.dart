@@ -1576,22 +1576,28 @@ class _CheckoutActionBar extends StatelessWidget {
                     ),
                     child: Material(
                       type: MaterialType.transparency,
-                      child: InkWell(
-                        onTap: isPlacing ? null : onPlace,
-                        borderRadius: AppSpacing.borderRadiusButton,
-                        child: Center(
-                          child: isPlacing
-                              ? AppLoader.circular(
-                                  size: 20,
-                                  strokeWidth: 2,
-                                  color: AppColors.surfaceLight,
-                                )
-                              : Text(
-                                  l10n.placeOrder,
-                                  style: AppTextStyles.labelLarge.copyWith(
+                      // Button role for screen readers: the gradient
+                      // DecoratedBox + InkWell alone exposes no button.
+                      child: Semantics(
+                        button: true,
+                        enabled: !isPlacing,
+                        child: InkWell(
+                          onTap: isPlacing ? null : onPlace,
+                          borderRadius: AppSpacing.borderRadiusButton,
+                          child: Center(
+                            child: isPlacing
+                                ? AppLoader.circular(
+                                    size: 20,
+                                    strokeWidth: 2,
                                     color: AppColors.surfaceLight,
+                                  )
+                                : Text(
+                                    l10n.placeOrder,
+                                    style: AppTextStyles.labelLarge.copyWith(
+                                      color: AppColors.surfaceLight,
+                                    ),
                                   ),
-                                ),
+                          ),
                         ),
                       ),
                     ),

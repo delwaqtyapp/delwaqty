@@ -220,8 +220,25 @@ namespace Delwaqty.Pos.Core.Sync
                 db.Open();
                 using (var cmd = db.CreateCommand())
                 {
+                    // This opens the file directly, so a catalogue written before units
+                    // existed has no unit column: ask first instead of failing the whole
+                    // adoption sweep on "no such column: unit". The unit is read when it is
+                    // there, because adopting a local-only item must not turn a kilo of meat
+                    // into one piece.
+                    var hasUnit = false;
+                    using (var pragma = db.CreateCommand())
+                    {
+                        pragma.CommandText = "PRAGMA table_info(products);";
+                        using (var pr = pragma.ExecuteReader())
+                        {
+                            while (pr.Read())
+                                if (string.Equals(pr.GetString(1), "unit", StringComparison.OrdinalIgnoreCase))
+                                    hasUnit = true;
+                        }
+                    }
                     cmd.CommandText =
-                        "SELECT id, name, name_ar, price, stock, barcode FROM products;";
+                        "SELECT id, name, name_ar, price, stock, barcode" + (hasUnit ? ", unit" : "") +
+                        " FROM products;";
                     using (var r = cmd.ExecuteReader())
                     {
                         while (r.Read())
@@ -234,6 +251,7 @@ namespace Delwaqty.Pos.Core.Sync
                                 Price = r.IsDBNull(3) ? 0m : Convert.ToDecimal(r.GetDouble(3)),
                                 Stock = r.IsDBNull(4) ? (decimal?)null : Convert.ToDecimal(r.GetDouble(4)),
                                 Barcode = r.IsDBNull(5) ? null : r.GetString(5),
+                                Unit = hasUnit && !r.IsDBNull(6) ? r.GetString(6) : null,
                             });
                         }
                     }

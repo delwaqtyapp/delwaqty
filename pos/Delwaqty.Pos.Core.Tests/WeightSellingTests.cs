@@ -96,6 +96,26 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Every_reader_over_the_catalogue_returns_the_unit()
+        {
+            // Four queries feed the same reader, and one of them was left without the unit
+            // column: CI found it as an ordinal-8 read on an eight-column result. A product
+            // list that quietly loses the unit turns kilos into pieces, so each reader is
+            // exercised here rather than trusting that they were all edited together.
+            Directory.CreateDirectory(_dir);
+            using (var cache = new RetailCatalogCache(Path.Combine(_dir, "products.db")))
+            {
+                cache.Upsert(new RetailProduct { Id = "p1", Name = "beef", NameAr = "لحم بقري", Price = 340m, Unit = "kg" });
+
+                Assert.Equal("kg", cache.ById("p1").Unit);          // ById
+                Assert.Equal("kg", cache.All()[0].Unit);            // All
+                var hits = cache.Search("لحم", 10);                  // Search
+                Assert.Single(hits);
+                Assert.Equal("kg", hits[0].Product.Unit);
+            }
+        }
+
+        [Fact]
         public void A_catalogue_created_before_units_existed_gains_the_column_and_keeps_its_rows()
         {
             // The upgrade path that matters: a shop's existing products.db has no unit

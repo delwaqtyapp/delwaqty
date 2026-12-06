@@ -164,7 +164,7 @@ namespace Delwaqty.Pos.Core.Catalog
             using (var cmd = _db.CreateCommand())
             {
                 cmd.CommandText =
-                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at FROM products;";
+                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at, unit FROM products;";
                 using (var r = cmd.ExecuteReader())
                 {
                     while (r.Read()) list.Add(Read(r));

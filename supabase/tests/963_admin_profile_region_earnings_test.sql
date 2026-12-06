@@ -52,7 +52,16 @@ BEGIN
     (v_bare,v_bare::text||'@example.invalid','admin','admin'),
     (v_member,v_member::text||'@example.invalid','driver','driver'),
     (v_member2,v_member2::text||'@example.invalid','driver','driver')
-  ON CONFLICT(id) DO NOTHING;
+  -- ON CONFLICT DO NOTHING was the bug: inserting into auth.users fires
+  -- on_auth_user_created, which creates the public row as a customer, so the
+  -- insert below found a row, did nothing, and the fixture's "admin" stayed a
+  -- customer. is_admin() was false, get_admin_profile refused at its first gate,
+  -- and the failure surfaced as Not authorized with nothing to say why. The
+  -- update makes the fixture say what the user is instead of hoping the insert
+  -- wins.
+  ON CONFLICT(id) DO UPDATE SET role = EXCLUDED.role,
+                                user_type = EXCLUDED.user_type,
+                                email = EXCLUDED.email;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active)
   VALUES (v_admin,v_owner,true),(v_bare,v_owner,true);
 
@@ -126,9 +135,15 @@ BEGIN
     RAISE EXCEPTION '963: the unassigned admin card is %, expected 0', v_p->>'total_earnings';
   END IF;
 
-  -- A non-admin, non-self caller is still refused.
+  -- An admin who is not the owner and not the subject is still refused. Assert the
+  -- caller really is an admin first: without that, this case passes for the wrong
+  -- reason when the caller is not an admin at all, because both gates raise the
+  -- same 'Not authorized'.
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin::text)::text, true);
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION '963: the caller in the refusal case is not an admin, so a refusal here would prove nothing about the ownership gate';
+  END IF;
   BEGIN
     v_p := public.get_admin_profile(v_bare::text||'@example.invalid');
     RAISE EXCEPTION '963: an admin read another admin''s profile without being owner';

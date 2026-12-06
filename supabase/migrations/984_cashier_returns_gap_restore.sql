@@ -1,0 +1,713 @@
+-- 984: restore the returns feature that 856 never installed on production.
+--
+-- Production has no 856. Not a missing registry row - the objects are absent: public.pos_returns
+-- and public.pos_return_lines do not exist (42P01), _pos_return_commission and cashier_return_sale
+-- return nothing from pg_proc, and the registry has no 856 row while 877 is present. 856 was
+-- skipped and 877 applied over the gap. 985 requires these objects and refuses to run there.
+--
+-- A gap is a record problem, not an ordering problem, so this migration does NOT write an 856
+-- registry row. An 856 row now would say it ran in order when it did not, and the next reader
+-- would trust it. The gap stays a gap, documented here with its reason.
+--
+-- Content: 856's. On master, for every object in this gap the last definer IS 856 - nothing
+-- since has touched pos_returns, pos_return_lines, pos_return_flags, _pos_block_void_returned,
+-- _pos_line_value, _pos_line_net, _pos_return_commission, cashier_sale_returnable,
+-- cashier_return_sale, cashier_return_undo or cashier_returns_list, and cashier_daily_close was
+-- last defined by 856 among 340, 361, 419, 631, 837, 856. So "take the current master body" and
+-- "take 856's body" are the same text here, and this file is 856's text.
+--
+-- What is NOT 856's text: the statements around the bodies. Bodies are byte for byte - 985's
+-- rollback restores cashier_return_sale to md5 1730a88e5df0f21454a623acc9864d73, so a reworded
+-- copy here would make that rollback write a body that never existed on production. Only the
+-- statements are idempotent: CREATE TABLE/INDEX IF NOT EXISTS, CREATE OR REPLACE FUNCTION,
+-- drop-then-create for policies and triggers, and constraint blocks that no-op when the
+-- constraint is already the right one. On a database where 856 did run, every statement here is
+-- a no-op or a replace with identical text.
+--
+-- Order: after 877 (the highest migration production has applied over the gap) and before 985.
+-- No top-level BEGIN/COMMIT.
+--
+
+
+-- 856 dropped and re-added this check to allow 'return' and 'return_undo'. Done only when
+-- it does not already allow them: DROP + ADD takes ACCESS EXCLUSIVE on pos_stock_moves and
+-- revalidates it, and on a fresh build 856 has already done it.
+DO $stock_kinds$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.pos_stock_moves'::regclass
+       AND conname = 'pos_stock_moves_kind_check'
+       AND convalidated
+       AND pg_get_constraintdef(oid) LIKE '%return_undo%') THEN
+    ALTER TABLE public.pos_stock_moves DROP CONSTRAINT IF EXISTS pos_stock_moves_kind_check;
+    ALTER TABLE public.pos_stock_moves ADD CONSTRAINT pos_stock_moves_kind_check
+      CHECK (kind IN ('sale','restock','count_adjustment','return','dispense','void_restore','return_undo'));
+  END IF;
+END $stock_kinds$;
+
+CREATE TABLE IF NOT EXISTS public.pos_returns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  merchant_id uuid NOT NULL REFERENCES public.merchants(id),
+  number bigint NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('return','return_undo')),
+  sale_id uuid NOT NULL REFERENCES public.pos_sales(id),
+  shift_id uuid NOT NULL REFERENCES public.pos_shifts(id),
+  undoes_return_id uuid REFERENCES public.pos_returns(id),
+  client_op_id uuid NOT NULL,
+  reason text,
+  total_refund numeric(12,2) NOT NULL,
+  refund_cash numeric(12,2) NOT NULL,
+  refund_debt numeric(12,2) NOT NULL,
+  refund_other numeric(12,2) NOT NULL,
+  created_by uuid REFERENCES public.users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (merchant_id, client_op_id),
+  UNIQUE (merchant_id, number),
+  CHECK ((kind = 'return' AND total_refund > 0 AND undoes_return_id IS NULL)
+      OR (kind = 'return_undo' AND total_refund < 0 AND undoes_return_id IS NOT NULL)),
+  CHECK (total_refund = refund_cash + refund_debt + refund_other)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pos_returns_one_undo ON public.pos_returns (undoes_return_id) WHERE undoes_return_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS pos_returns_sale ON public.pos_returns (sale_id);
+CREATE INDEX IF NOT EXISTS pos_returns_shift ON public.pos_returns (shift_id);
+
+CREATE TABLE IF NOT EXISTS public.pos_return_lines (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  return_id uuid NOT NULL REFERENCES public.pos_returns(id),
+  sale_id uuid NOT NULL REFERENCES public.pos_sales(id),
+  line_index int NOT NULL CHECK (line_index >= 0),
+  name text,
+  qty numeric(12,3) NOT NULL CHECK (qty <> 0),
+  amount numeric(12,2) NOT NULL,
+  stock_restored numeric(12,3) NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS pos_return_lines_sale_line ON public.pos_return_lines (sale_id, line_index);
+
+CREATE TABLE IF NOT EXISTS public.pos_return_flags (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  merchant_id uuid NOT NULL REFERENCES public.merchants(id),
+  return_id uuid NOT NULL REFERENCES public.pos_returns(id),
+  kind text NOT NULL CHECK (kind IN ('commission_settled')),
+  message_ar text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  undone_at timestamptz
+);
+
+-- 565 regression: every pos_* foreign key needs a covering, non-partial index.
+-- TRAP, one line: pos_returns_one_undo is PARTIAL (WHERE undoes_return_id IS NOT
+-- NULL), so it does NOT satisfy the foreign-key index requirement - do not drop
+-- pos_returns_undoes because "there is already an index on that column".
+-- created_by, pos_return_lines.return_id and both pos_return_flags columns had none.
+CREATE INDEX IF NOT EXISTS pos_returns_created_by ON public.pos_returns (created_by);
+CREATE INDEX IF NOT EXISTS pos_returns_undoes ON public.pos_returns (undoes_return_id);
+CREATE INDEX IF NOT EXISTS pos_return_lines_return ON public.pos_return_lines (return_id);
+CREATE INDEX IF NOT EXISTS pos_return_flags_merchant ON public.pos_return_flags (merchant_id);
+CREATE INDEX IF NOT EXISTS pos_return_flags_return ON public.pos_return_flags (return_id);
+
+ALTER TABLE public.pos_returns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pos_return_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pos_return_flags ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS pos_returns_owner_read ON public.pos_returns;
+CREATE POLICY pos_returns_owner_read ON public.pos_returns FOR SELECT TO authenticated
+  USING (public.is_merchant_owner(merchant_id) OR public.is_admin());
+DROP POLICY IF EXISTS pos_return_lines_owner_read ON public.pos_return_lines;
+CREATE POLICY pos_return_lines_owner_read ON public.pos_return_lines FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.pos_returns r WHERE r.id = return_id
+                  AND (public.is_merchant_owner(r.merchant_id) OR public.is_admin())));
+DROP POLICY IF EXISTS pos_return_flags_owner_read ON public.pos_return_flags;
+CREATE POLICY pos_return_flags_owner_read ON public.pos_return_flags FOR SELECT TO authenticated
+  USING (public.is_merchant_owner(merchant_id) OR public.is_admin());
+REVOKE ALL ON public.pos_returns, public.pos_return_lines, public.pos_return_flags FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.pos_returns, public.pos_return_lines, public.pos_return_flags TO authenticated;
+
+-- A sale with live returns cannot be voided: the void would restore stock and
+-- reverse commission a second time.
+CREATE OR REPLACE FUNCTION public._pos_block_void_returned() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF COALESCE((SELECT sum(r.total_refund) FROM public.pos_returns r WHERE r.sale_id = NEW.id), 0) > 0 THEN
+    RAISE EXCEPTION 'SALE_HAS_RETURNS';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE EXECUTE ON FUNCTION public._pos_block_void_returned() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS pos_sales_block_void_returned ON public.pos_sales;
+CREATE TRIGGER pos_sales_block_void_returned
+  BEFORE UPDATE OF status ON public.pos_sales
+  FOR EACH ROW WHEN (NEW.status = 'voided' AND OLD.status IS DISTINCT FROM 'voided')
+  EXECUTE FUNCTION public._pos_block_void_returned();
+
+CREATE OR REPLACE FUNCTION public._pos_line_value(l jsonb) RETURNS numeric
+ LANGUAGE sql IMMUTABLE SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(NULLIF(l->>'line_total','')::numeric,
+                  COALESCE(NULLIF(l->>'qty','')::numeric, 0)
+                  * COALESCE(NULLIF(l->>'unit_price','')::numeric, NULLIF(l->>'price','')::numeric, 0));
+$function$;
+
+-- Net value of line p_idx (0-based) of a sale: its line total scaled by
+-- total/subtotal, rounded to 2 places; the last line takes the remainder so the
+-- lines sum to the sale total exactly.
+CREATE OR REPLACE FUNCTION public._pos_line_net(p_items jsonb, p_total numeric, p_idx int) RETURNS numeric
+ LANGUAGE plpgsql IMMUTABLE SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_n int := jsonb_array_length(p_items);
+  v_s numeric;
+  v_acc numeric := 0;
+  i int;
+BEGIN
+  IF p_idx < 0 OR p_idx >= v_n THEN RETURN NULL; END IF;
+  SELECT COALESCE(sum(public._pos_line_value(l)), 0) INTO v_s FROM jsonb_array_elements(p_items) l;
+  IF v_s <= 0 THEN RETURN 0; END IF;
+  IF p_idx < v_n - 1 THEN
+    RETURN round(public._pos_line_value(p_items -> p_idx) * p_total / v_s, 2);
+  END IF;
+  FOR i IN 0 .. v_n - 2 LOOP
+    v_acc := v_acc + round(public._pos_line_value(p_items -> i) * p_total / v_s, 2);
+  END LOOP;
+  RETURN GREATEST(p_total - v_acc, 0);
+END;
+$function$;
+REVOKE EXECUTE ON FUNCTION public._pos_line_value(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public._pos_line_net(jsonb, numeric, int) FROM PUBLIC, anon, authenticated;
+
+-- Recompute the platform commission row of a sale from the sale total minus the net
+-- returned amount. Returns the commission status the row ended in ('settled' = left alone).
+CREATE OR REPLACE FUNCTION public._pos_return_commission(p_sale_id uuid, p_total numeric, p_returned_before numeric, p_returned_after numeric)
+ RETURNS text
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_pc public.platform_commissions%ROWTYPE;
+  v_g numeric;
+  v_c numeric;
+BEGIN
+  SELECT * INTO v_pc FROM public.platform_commissions
+   WHERE reference_type = 'pos_sale' AND reference_id = p_sale_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'none'; END IF;
+  IF v_pc.status = 'settled' THEN RETURN 'settled'; END IF;
+  -- a row reversed for another reason (not by a full return of this sale) is not ours to touch
+  IF v_pc.status = 'reversed' AND NOT (p_returned_before >= p_total AND p_total > 0) THEN RETURN 'reversed'; END IF;
+  v_g := GREATEST(p_total - p_returned_after, 0);
+  v_c := public.calculate_commission(v_g, v_pc.commission_rate);
+  UPDATE public.platform_commissions
+     SET gross_amount = v_g,
+         commission_amount = v_c,
+         net_amount = v_g - v_c,
+         status = CASE WHEN p_returned_after >= p_total THEN 'reversed' ELSE 'computed' END
+   WHERE id = v_pc.id;
+  RETURN CASE WHEN p_returned_after >= p_total THEN 'reversed' ELSE 'computed' END;
+END;
+$function$;
+REVOKE EXECUTE ON FUNCTION public._pos_return_commission(uuid, numeric, numeric, numeric) FROM PUBLIC, anon, authenticated;
+
+-- What the till shows before a return: every line with how much is still returnable,
+-- and the sale's return history.
+CREATE OR REPLACE FUNCTION public.cashier_sale_returnable(p_merchant_id uuid, p_sale_ref text)
+ RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_sale public.pos_sales%ROWTYPE;
+  v_lines jsonb;
+  v_hist jsonb;
+BEGIN
+  -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
+  -- device-registered sale path are not shipped). This refusal is that gap, not a
+  -- permissions defect. Do NOT open it to a staff role to "fix" it: a return moves cash
+  -- out of the drawer, and it must stay owner-only until staff identities, devices and a
+  -- can_return permission exist end to end.
+  IF auth.uid() IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  SELECT * INTO v_sale FROM public.pos_sales
+   WHERE merchant_id = p_merchant_id AND (id::text = p_sale_ref OR idempotency_key = p_sale_ref)
+   ORDER BY (id::text = p_sale_ref) DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'SALE_NOT_FOUND'); END IF;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+           'line_index', t.i - 1,
+           'name', t.l->>'name',
+           'qty', (t.l->>'qty')::numeric,
+           'is_weight_based', COALESCE((t.l->>'is_weight_based')::boolean, false),
+           'net_total', public._pos_line_net(v_sale.items, v_sale.total_amount, t.i - 1),
+           'returned_qty', COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
+                                      WHERE rl.sale_id = v_sale.id AND rl.line_index = t.i - 1), 0),
+           'refundable_qty', (t.l->>'qty')::numeric - COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
+                                      WHERE rl.sale_id = v_sale.id AND rl.line_index = t.i - 1), 0)
+         ) ORDER BY t.i), '[]'::jsonb)
+    INTO v_lines
+    FROM jsonb_array_elements(v_sale.items) WITH ORDINALITY AS t(l, i);
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+           'return_id', r.id, 'number', r.number, 'kind', r.kind, 'total_refund', r.total_refund,
+           'created_at', r.created_at,
+           'undoable', (r.kind = 'return'
+                        AND NOT EXISTS (SELECT 1 FROM public.pos_returns u WHERE u.undoes_return_id = r.id)
+                        AND EXISTS (SELECT 1 FROM public.pos_shifts s WHERE s.id = r.shift_id AND s.closed_at IS NULL))
+         ) ORDER BY r.number), '[]'::jsonb)
+    INTO v_hist FROM public.pos_returns r WHERE r.sale_id = v_sale.id;
+  RETURN jsonb_build_object('ok', true, 'sale_id', v_sale.id, 'status', v_sale.status,
+    'total_amount', v_sale.total_amount, 'created_at', v_sale.created_at,
+    'payment_method', v_sale.payment_method,
+    'returned_total', COALESCE((SELECT sum(r.total_refund) FROM public.pos_returns r WHERE r.sale_id = v_sale.id), 0),
+    'lines', v_lines, 'returns', v_hist);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.cashier_return_sale(p_merchant_id uuid, p_sale_ref text, p_lines jsonb,
+                                           p_reason text DEFAULT NULL, p_client_op_id uuid DEFAULT NULL)
+ RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_merchant public.merchants%ROWTYPE;
+  v_sale public.pos_sales%ROWTYPE;
+  v_shift public.pos_shifts%ROWTYPE;
+  v_ex public.pos_returns%ROWTYPE;
+  v_id uuid := gen_random_uuid();
+  v_num bigint;
+  v_el jsonb; v_idx int; v_qty numeric; v_seen int[] := '{}';
+  v_item jsonb; v_q numeric; v_n numeric; v_cprev numeric; v_amt numeric;
+  v_applied numeric; v_restore numeric; v_prod uuid;
+  v_plan jsonb := '[]'::jsonb; v_row jsonb;
+  v_total numeric := 0;
+  v_t numeric; v_rprev numeric; v_rnew numeric;
+  v_cash_pay numeric := 0; v_def_pay numeric := 0; v_has_pay boolean;
+  v_cash numeric := 0; v_def numeric := 0; v_other numeric;
+  v_open_debt numeric := 0;
+  v_cstat text; v_flag boolean := false; v_comm numeric; v_msg text; v_pc_rate numeric;
+  v_remaining jsonb;
+BEGIN
+  -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
+  -- device-registered sale path are not shipped). This refusal is that gap, not a
+  -- permissions defect. Do NOT open it to a staff role to "fix" it: a return moves cash
+  -- out of the drawer, and it must stay owner-only until staff identities, devices and a
+  -- can_return permission exist end to end.
+  IF v_uid IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  PERFORM public.cashier_license_gate(p_merchant_id);
+  SELECT * INTO v_merchant FROM public.merchants WHERE id = p_merchant_id;
+  IF v_merchant.status IN ('suspended', 'rejected') OR EXISTS (
+       SELECT 1 FROM public.users u WHERE u.id = v_merchant.owner_user_id
+          AND u.account_status IN ('suspended', 'banned', 'deactivated')) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_SUSPENDED');
+  END IF;
+  IF p_client_op_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_OP'); END IF;
+
+  SELECT * INTO v_ex FROM public.pos_returns WHERE merchant_id = p_merchant_id AND client_op_id = p_client_op_id;
+  IF FOUND THEN
+    IF v_ex.kind <> 'return' THEN RETURN jsonb_build_object('ok', false, 'code', 'IDEMPOTENCY_CONFLICT'); END IF;
+    RETURN jsonb_build_object('ok', true, 'duplicate', true, 'return_id', v_ex.id, 'number', v_ex.number,
+      'sale_id', v_ex.sale_id, 'total_refund', v_ex.total_refund, 'refund_cash', v_ex.refund_cash,
+      'refund_debt', v_ex.refund_debt, 'refund_other', v_ex.refund_other);
+  END IF;
+
+  SELECT * INTO v_sale FROM public.pos_sales
+   WHERE merchant_id = p_merchant_id AND (id::text = p_sale_ref OR idempotency_key = p_sale_ref)
+   ORDER BY (id::text = p_sale_ref) DESC LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'SALE_NOT_FOUND'); END IF;
+  IF v_sale.status = 'voided' THEN RETURN jsonb_build_object('ok', false, 'code', 'SALE_VOIDED'); END IF;
+  IF p_lines IS NULL OR jsonb_typeof(p_lines) <> 'array' OR jsonb_array_length(p_lines) = 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTHING_TO_RETURN');
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_merchant_id::text, 856001));
+  SELECT * INTO v_shift FROM public.pos_shifts
+   WHERE merchant_id = p_merchant_id AND closed_at IS NULL ORDER BY opened_at DESC LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_OPEN_SHIFT'); END IF;
+
+  v_t := v_sale.total_amount;
+  SELECT COALESCE(sum(r.total_refund), 0) INTO v_rprev FROM public.pos_returns r WHERE r.sale_id = v_sale.id;
+
+  -- Validate and price every line first; nothing is written until all pass.
+  FOR v_el IN SELECT * FROM jsonb_array_elements(p_lines) LOOP
+    IF jsonb_typeof(v_el) <> 'object'
+       OR COALESCE(v_el->>'line_index', '') !~ '^[0-9]{1,6}$'
+       OR COALESCE(v_el->>'qty', '') !~ '^[0-9]{1,9}(\.[0-9]{1,3})?$' THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'INVALID_QTY');
+    END IF;
+    v_idx := (v_el->>'line_index')::int;
+    v_qty := (v_el->>'qty')::numeric;
+    IF v_idx = ANY (v_seen) THEN RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_LINE', 'line_index', v_idx); END IF;
+    v_seen := v_seen || v_idx;
+    IF v_idx >= jsonb_array_length(v_sale.items) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'LINE_NOT_FOUND', 'line_index', v_idx);
+    END IF;
+    v_item := v_sale.items -> v_idx;
+    v_q := COALESCE(NULLIF(v_item->>'qty', '')::numeric, 0);
+    IF v_q <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'LINE_NOT_FOUND', 'line_index', v_idx); END IF;
+    IF v_qty <= 0 OR (NOT COALESCE((v_item->>'is_weight_based')::boolean, false) AND v_qty <> trunc(v_qty)) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'INVALID_QTY', 'line_index', v_idx);
+    END IF;
+    SELECT COALESCE(sum(rl.qty), 0) INTO v_cprev FROM public.pos_return_lines rl
+     WHERE rl.sale_id = v_sale.id AND rl.line_index = v_idx;
+    IF v_qty > v_q - v_cprev THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'QTY_EXCEEDS_REFUNDABLE', 'line_index', v_idx,
+                                'refundable_qty', v_q - v_cprev);
+    END IF;
+    v_n := public._pos_line_net(v_sale.items, v_t, v_idx);
+    v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
+    v_prod := NULLIF(v_item->>'product_id', '')::uuid;
+    v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
+    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
+    v_total := v_total + v_amt;
+    v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
+                                            'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));
+  END LOOP;
+  IF v_total <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'ZERO_VALUE'); END IF;
+  v_rnew := v_rprev + v_total;
+
+  -- Split the refund by how the sale was paid, cumulatively so visits sum exactly.
+  SELECT COALESCE(sum(p.amount) FILTER (WHERE p.method = 'cash'), 0),
+         COALESCE(sum(p.amount) FILTER (WHERE p.method = 'deferred'), 0),
+         count(*) > 0
+    INTO v_cash_pay, v_def_pay, v_has_pay
+    FROM public.pos_sale_payments p WHERE p.sale_id = v_sale.id;
+  IF NOT v_has_pay THEN
+    v_cash_pay := CASE WHEN v_sale.payment_method = 'cash' THEN v_t ELSE 0 END;
+    v_def_pay := CASE WHEN v_sale.payment_method = 'deferred' THEN v_t ELSE 0 END;
+  END IF;
+  IF v_t > 0 THEN
+    v_cash := round(v_rnew * v_cash_pay / v_t, 2) - round(v_rprev * v_cash_pay / v_t, 2);
+    v_def := round(v_rnew * v_def_pay / v_t, 2) - round(v_rprev * v_def_pay / v_t, 2);
+  END IF;
+  IF v_def > 0 THEN
+    IF v_sale.pos_customer_id IS NOT NULL THEN
+      SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount WHEN 'reversal' THEN -d.amount ELSE 0 END), 0)
+        INTO v_open_debt FROM public.pos_debt_ledger d WHERE d.sale_id = v_sale.id;
+    END IF;
+    v_open_debt := GREATEST(v_open_debt, 0);
+    IF v_def > v_open_debt THEN
+      v_cash := v_cash + (v_def - v_open_debt);   -- debt already paid off: the customer is owed cash
+      v_def := v_open_debt;
+    END IF;
+  END IF;
+  v_other := v_total - v_cash - v_def;
+  IF v_other < 0 THEN v_cash := v_cash + v_other; v_other := 0; END IF;
+
+  SELECT COALESCE(max(r.number), 0) + 1 INTO v_num FROM public.pos_returns r WHERE r.merchant_id = p_merchant_id;
+  INSERT INTO public.pos_returns (id, merchant_id, number, kind, sale_id, shift_id, client_op_id, reason,
+                                  total_refund, refund_cash, refund_debt, refund_other, created_by)
+  VALUES (v_id, p_merchant_id, v_num, 'return', v_sale.id, v_shift.id, p_client_op_id,
+          NULLIF(btrim(coalesce(p_reason, '')), ''), v_total, v_cash, v_def, v_other, v_uid);
+
+  FOR v_row IN SELECT * FROM jsonb_array_elements(v_plan) LOOP
+    v_restore := 0;
+    IF NULLIF(v_row->>'product_id', '') IS NOT NULL AND (v_row->>'restore')::numeric > 0 THEN
+      UPDATE public.products SET stock_quantity = stock_quantity + (v_row->>'restore')::int, updated_at = now()
+       WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;
+      IF FOUND THEN
+        v_restore := (v_row->>'restore')::numeric;
+        INSERT INTO public.pos_stock_moves (merchant_id, product_id, kind, qty, note, created_by, sale_id)
+        VALUES (p_merchant_id, (v_row->>'product_id')::uuid, 'return', v_restore, 'مرتجع رقم ' || v_num, v_uid, v_sale.id);
+      END IF;
+    END IF;
+    INSERT INTO public.pos_return_lines (return_id, sale_id, line_index, name, qty, amount, stock_restored)
+    VALUES (v_id, v_sale.id, (v_row->>'line_index')::int, v_row->>'name', (v_row->>'qty')::numeric,
+            (v_row->>'amount')::numeric, v_restore);
+  END LOOP;
+
+  IF v_def > 0 THEN
+    INSERT INTO public.pos_debt_ledger (merchant_id, customer_id, sale_id, client_op_id, kind, amount, note, created_by)
+    VALUES (p_merchant_id, v_sale.pos_customer_id, v_sale.id, md5('return-debt:' || v_id::text)::uuid,
+            'reversal', v_def, 'مرتجع رقم ' || v_num, v_uid);
+  END IF;
+
+  v_cstat := public._pos_return_commission(v_sale.id, v_t, v_rprev, v_rnew);
+  IF v_cstat = 'settled' THEN
+    SELECT commission_rate INTO v_pc_rate FROM public.platform_commissions
+     WHERE reference_type = 'pos_sale' AND reference_id = v_sale.id;
+    v_comm := public.calculate_commission(v_total, v_pc_rate);
+    v_msg := 'مرتجع رقم ' || v_num || ' بقيمة ' || trim(trailing '.' from trim(trailing '0' from v_total::text))
+      || ' ج.م على عملية سبقت تسوية عمولتها مع المنصة. عمولة المنصة على هذا المبلغ ('
+      || trim(trailing '.' from trim(trailing '0' from v_comm::text))
+      || ' ج.م) خُصمت من قبل ولن تُرد تلقائياً. لا يترتب عليك أي مبلغ للمنصة بسبب هذا المرتجع. لاسترداد العمولة تواصل مع الدعم.';
+    INSERT INTO public.pos_return_flags (merchant_id, return_id, kind, message_ar)
+    VALUES (p_merchant_id, v_id, 'commission_settled', v_msg);
+    v_flag := true;
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('line_index', t.i - 1,
+           'refundable_qty', (t.l->>'qty')::numeric - COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
+                                WHERE rl.sale_id = v_sale.id AND rl.line_index = t.i - 1), 0)) ORDER BY t.i), '[]'::jsonb)
+    INTO v_remaining FROM jsonb_array_elements(v_sale.items) WITH ORDINALITY AS t(l, i);
+
+  RETURN jsonb_build_object('ok', true, 'return_id', v_id, 'number', v_num, 'sale_id', v_sale.id,
+    'shop_name', v_merchant.name, 'sale_created_at', v_sale.created_at, 'created_at', now(),
+    'reason', NULLIF(btrim(coalesce(p_reason, '')), ''),
+    'total_refund', v_total, 'refund_cash', v_cash, 'refund_debt', v_def, 'refund_other', v_other,
+    'lines', (SELECT jsonb_agg(jsonb_build_object('line_index', x->'line_index', 'name', x->'name',
+                'qty', x->'qty', 'amount', x->'amount')) FROM jsonb_array_elements(v_plan) x),
+    'remaining', v_remaining, 'commission_flag', v_flag,
+    'returned_total', v_rnew, 'sale_total', v_t);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.cashier_return_undo(p_merchant_id uuid, p_return_id uuid, p_client_op_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_r public.pos_returns%ROWTYPE;
+  v_ex public.pos_returns%ROWTYPE;
+  v_sale public.pos_sales%ROWTYPE;
+  v_shift public.pos_shifts%ROWTYPE;
+  v_id uuid := gen_random_uuid();
+  v_num bigint;
+  v_line record;
+  v_rbefore numeric; v_rafter numeric;
+BEGIN
+  -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
+  -- device-registered sale path are not shipped). This refusal is that gap, not a
+  -- permissions defect. Do NOT open it to a staff role to "fix" it: a return moves cash
+  -- out of the drawer, and it must stay owner-only until staff identities, devices and a
+  -- can_return permission exist end to end.
+  IF v_uid IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  PERFORM public.cashier_license_gate(p_merchant_id);
+  IF p_client_op_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_OP'); END IF;
+  SELECT * INTO v_ex FROM public.pos_returns WHERE merchant_id = p_merchant_id AND client_op_id = p_client_op_id;
+  IF FOUND THEN
+    IF v_ex.kind <> 'return_undo' OR v_ex.undoes_return_id IS DISTINCT FROM p_return_id THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'IDEMPOTENCY_CONFLICT');
+    END IF;
+    RETURN jsonb_build_object('ok', true, 'duplicate', true, 'return_id', v_ex.id, 'number', v_ex.number,
+      'undoes_return_id', v_ex.undoes_return_id, 'total_refund', v_ex.total_refund, 'refund_cash', v_ex.refund_cash);
+  END IF;
+  SELECT * INTO v_r FROM public.pos_returns WHERE id = p_return_id AND merchant_id = p_merchant_id FOR UPDATE;
+  IF NOT FOUND OR v_r.kind <> 'return' THEN RETURN jsonb_build_object('ok', false, 'code', 'RETURN_NOT_FOUND'); END IF;
+  IF EXISTS (SELECT 1 FROM public.pos_returns u WHERE u.undoes_return_id = v_r.id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_UNDONE');
+  END IF;
+  SELECT * INTO v_sale FROM public.pos_sales WHERE id = v_r.sale_id FOR UPDATE;
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_merchant_id::text, 856001));
+  SELECT * INTO v_shift FROM public.pos_shifts WHERE id = v_r.shift_id FOR UPDATE;
+  IF v_shift.closed_at IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UNDO_SHIFT_CLOSED');
+  END IF;
+
+  SELECT COALESCE(sum(r.total_refund), 0) INTO v_rbefore FROM public.pos_returns r WHERE r.sale_id = v_sale.id;
+  v_rafter := v_rbefore - v_r.total_refund;
+  SELECT COALESCE(max(r.number), 0) + 1 INTO v_num FROM public.pos_returns r WHERE r.merchant_id = p_merchant_id;
+  INSERT INTO public.pos_returns (id, merchant_id, number, kind, sale_id, shift_id, undoes_return_id, client_op_id, reason,
+                                  total_refund, refund_cash, refund_debt, refund_other, created_by)
+  VALUES (v_id, p_merchant_id, v_num, 'return_undo', v_r.sale_id, v_r.shift_id, v_r.id, p_client_op_id,
+          'إلغاء مرتجع رقم ' || v_r.number, -v_r.total_refund, -v_r.refund_cash, -v_r.refund_debt, -v_r.refund_other, v_uid);
+
+  FOR v_line IN SELECT * FROM public.pos_return_lines WHERE return_id = v_r.id ORDER BY id LOOP
+    INSERT INTO public.pos_return_lines (return_id, sale_id, line_index, name, qty, amount, stock_restored)
+    VALUES (v_id, v_line.sale_id, v_line.line_index, v_line.name, -v_line.qty, -v_line.amount, -v_line.stock_restored);
+    IF v_line.stock_restored > 0 THEN
+      UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity - v_line.stock_restored::int), updated_at = now()
+       WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL
+         AND p.id = NULLIF(v_sale.items -> v_line.line_index ->> 'product_id', '')::uuid;
+      IF FOUND THEN
+        INSERT INTO public.pos_stock_moves (merchant_id, product_id, kind, qty, note, created_by, sale_id)
+        VALUES (p_merchant_id, NULLIF(v_sale.items -> v_line.line_index ->> 'product_id', '')::uuid,
+                'return_undo', -v_line.stock_restored, 'إلغاء مرتجع رقم ' || v_r.number, v_uid, v_sale.id);
+      END IF;
+    END IF;
+  END LOOP;
+
+  IF v_r.refund_debt > 0 THEN
+    -- the debt the return took off comes back as an ordinary charge; the reversal row stays as history
+    INSERT INTO public.pos_debt_ledger (merchant_id, customer_id, sale_id, client_op_id, kind, amount, note, created_by)
+    VALUES (p_merchant_id, v_sale.pos_customer_id, v_sale.id, md5('return-undo-debt:' || v_r.id::text)::uuid,
+            'charge', v_r.refund_debt, 'إلغاء مرتجع رقم ' || v_r.number, v_uid);
+  END IF;
+
+  PERFORM public._pos_return_commission(v_sale.id, v_sale.total_amount, v_rbefore, v_rafter);
+  UPDATE public.pos_return_flags SET undone_at = now() WHERE return_id = v_r.id AND undone_at IS NULL;
+
+  RETURN jsonb_build_object('ok', true, 'return_id', v_id, 'number', v_num, 'undoes_return_id', v_r.id,
+    'total_refund', -v_r.total_refund, 'refund_cash', -v_r.refund_cash, 'refund_debt', -v_r.refund_debt,
+    'refund_other', -v_r.refund_other, 'returned_total', v_rafter, 'sale_total', v_sale.total_amount);
+END;
+$function$;
+
+-- The owner's returns list, newest first, with the plain-Arabic flag rows.
+CREATE OR REPLACE FUNCTION public.cashier_returns_list(p_merchant_id uuid, p_limit int DEFAULT 50)
+ RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
+  -- device-registered sale path are not shipped). This refusal is that gap, not a
+  -- permissions defect. Do NOT open it to a staff role to "fix" it: a return moves cash
+  -- out of the drawer, and it must stay owner-only until staff identities, devices and a
+  -- can_return permission exist end to end.
+  IF auth.uid() IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  RETURN jsonb_build_object('ok', true,
+    'open_shift_cash_returned', (SELECT COALESCE(sum(r.refund_cash), 0) FROM public.pos_returns r
+                                   JOIN public.pos_shifts s ON s.id = r.shift_id
+                                  WHERE s.merchant_id = p_merchant_id AND s.closed_at IS NULL),
+    'returns', COALESCE((
+    SELECT jsonb_agg(x ORDER BY (x->>'number')::bigint DESC) FROM (
+      SELECT jsonb_build_object(
+        'return_id', r.id, 'number', r.number, 'kind', r.kind, 'sale_id', r.sale_id, 'reason', r.reason,
+        'total_refund', r.total_refund, 'refund_cash', r.refund_cash, 'refund_debt', r.refund_debt,
+        'refund_other', r.refund_other, 'created_at', r.created_at,
+        'undoable', (r.kind = 'return'
+                     AND NOT EXISTS (SELECT 1 FROM public.pos_returns u WHERE u.undoes_return_id = r.id)
+                     AND EXISTS (SELECT 1 FROM public.pos_shifts s WHERE s.id = r.shift_id AND s.closed_at IS NULL)),
+        'flags', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', f.kind, 'message_ar', f.message_ar, 'undone_at', f.undone_at))
+                             FROM public.pos_return_flags f WHERE f.return_id = r.id), '[]'::jsonb)) AS x
+        FROM public.pos_returns r WHERE r.merchant_id = p_merchant_id
+       ORDER BY r.number DESC LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200)) q), '[]'::jsonb));
+END;
+$function$;
+
+
+CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text, p_opening_float numeric DEFAULT NULL::numeric)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_shift record;
+  v_cash numeric; v_sales numeric; v_count integer;
+  v_ret_cash numeric; v_ret_total numeric; v_ret_out numeric; v_ret_back numeric;   -- 856: money handed back for returns taken in this shift
+  v_q integer; v_q_list jsonb;   -- 631: quarantined ops in this shift
+  a public.cashier_actor_t;   -- 631
+  v_float_was numeric;   -- 837: the opening float the server held before this close corrected it
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  -- 631: the owner path is untouched (419's hard license raise included).
+  -- A staff actor closes the shift with can_close_shift, a live staff row,
+  -- an entitled shop and a verified device; cashier_license_check refuses
+  -- non-owners by design, so the entitlement rides on the actor instead.
+  -- Quarantined (perm_violation) sales are ordinary completed sales here,
+  -- so they count in the reconciliation and never block the close.
+  IF public._is_merchant_owner_only(p_merchant_id) THEN
+    -- 419: daily close is fully gated (not a recovery op).
+    PERFORM public.cashier_license_gate(p_merchant_id);
+  ELSE
+    a := public._cashier_actor(p_merchant_id, 'can_close_shift', p_device_id, p_device_secret,
+                               p_device_id IS NOT NULL);
+    IF a.device_id IS NULL THEN
+      RAISE EXCEPTION 'DEVICE_REQUIRED';
+    END IF;
+  END IF;
+  SELECT * INTO v_shift FROM public.pos_shifts
+   WHERE id = p_shift_id AND merchant_id = p_merchant_id AND closed_at IS NULL FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'reason', 'SHIFT_NOT_OPEN'); END IF;
+  -- 837: the till sends the drawer's starting cash as it holds it. A correction
+  -- made after the opening had already synced reaches the server only here, so
+  -- expected cash is computed on the figure the cashier actually worked with.
+  -- Negative or absent figures change nothing.
+  IF p_opening_float IS NOT NULL AND p_opening_float >= 0
+     AND round(p_opening_float, 2) IS DISTINCT FROM v_shift.opening_float THEN
+    v_float_was := v_shift.opening_float;
+    UPDATE public.pos_shifts SET opening_float = round(p_opening_float, 2) WHERE id = p_shift_id;
+    v_shift.opening_float := round(p_opening_float, 2);
+  END IF;
+  SELECT COALESCE(sum(s.total_amount), 0), count(*) INTO v_sales, v_count
+    FROM public.pos_sales s WHERE s.shift_id = p_shift_id AND s.status = 'completed';
+  SELECT COALESCE(sum(p.amount), 0) INTO v_cash
+    FROM public.pos_sale_payments p JOIN public.pos_sales s ON s.id = p.sale_id
+   WHERE s.shift_id = p_shift_id AND s.status = 'completed' AND p.method = 'cash';
+  -- Sales synced from the web POS have no pos_sale_payments rows; count their
+  -- cash through the single payment_method column.
+  v_cash := v_cash + COALESCE((SELECT sum(s.total_amount) FROM public.pos_sales s
+    WHERE s.shift_id = p_shift_id AND s.status = 'completed' AND s.payment_method = 'cash'
+      AND NOT EXISTS (SELECT 1 FROM public.pos_sale_payments p WHERE p.sale_id = s.id)), 0);
+  -- 856: returns taken in this shift hand cash back out of the drawer. An undone
+  -- return is its own negative row, so the sum nets to zero for it. A return of an
+  -- earlier day's sale counts here, in the shift that paid it out, not in the sale's.
+  SELECT COALESCE(sum(r.refund_cash), 0), COALESCE(sum(r.total_refund), 0),
+         COALESCE(sum(r.refund_cash) FILTER (WHERE r.kind = 'return'), 0),
+         COALESCE(-sum(r.refund_cash) FILTER (WHERE r.kind = 'return_undo'), 0)
+    INTO v_ret_cash, v_ret_total, v_ret_out, v_ret_back
+    FROM public.pos_returns r WHERE r.shift_id = p_shift_id;
+  -- 631: the quarantined line. A shift that accepted work the actor was not
+  -- permitted to do must say so on the close, not only in the audit log.
+  -- #1339: every quarantined op type that belongs to this shift counts, and the
+  -- count is the TRUE total - the 20-row detail list is only a sample.
+  WITH q AS (
+    SELECT 'shift_open'::text AS kind, p_shift_id::text AS id, s.opened_at AS at, s.perm_violation AS flags
+      FROM public.pos_shifts s
+     WHERE s.id = p_shift_id AND s.perm_violation IS NOT NULL
+    UNION ALL
+    SELECT 'sale', s.id::text, s.created_at, s.perm_violation
+      FROM public.pos_sales s
+     WHERE s.shift_id = p_shift_id AND s.perm_violation IS NOT NULL
+    UNION ALL
+    SELECT 'debt_payment', d.id::text, d.created_at, d.perm_violation
+      FROM public.pos_debt_ledger d
+     WHERE d.merchant_id = p_merchant_id AND d.perm_violation IS NOT NULL
+       AND d.created_at >= v_shift.opened_at
+    UNION ALL
+    SELECT 'insurance_sale', i.id::text, i.created_at, i.perm_violation
+      FROM public.pos_insurance_sales i
+     WHERE i.merchant_id = p_merchant_id AND i.perm_violation IS NOT NULL
+       AND i.created_at >= v_shift.opened_at
+    UNION ALL
+    SELECT 'customer', l.entity_id, l.created_at, l.details->'perm_violation'
+      FROM public.cashier_audit_log l
+     WHERE l.merchant_id = p_merchant_id AND l.action = 'sync.customer_quarantined'
+       AND l.created_at >= v_shift.opened_at
+  )
+  SELECT (SELECT count(*) FROM q),
+         COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.at DESC)
+                     FROM (SELECT * FROM q ORDER BY at DESC LIMIT 20) x), '[]'::jsonb)
+    INTO v_q, v_q_list;
+  UPDATE public.pos_shifts
+     SET closed_at = now(), closing_cash = p_closing_cash,
+         expected_cash = v_shift.opening_float + v_cash - v_ret_cash,
+         totals = jsonb_build_object('sales_total', v_sales, 'sale_count', v_count,
+                                     'cash_in', v_cash, 'returns_cash', v_ret_cash, 'returns_total', v_ret_total,
+                                     'returns_cash_out', v_ret_out, 'returns_cash_undone', v_ret_back,
+                                     'opening_float', v_shift.opening_float,
+                                     'opening_float_corrected_from', v_float_was,
+                                     'quarantined_count', v_q, 'quarantined', v_q_list)
+   WHERE id = p_shift_id;
+  RETURN jsonb_build_object('ok', true, 'expected_cash', v_shift.opening_float + v_cash - v_ret_cash,
+                            'returns_cash', v_ret_cash, 'returns_total', v_ret_total,
+                            'returns_cash_out', v_ret_out, 'returns_cash_undone', v_ret_back,
+                            'sales_total', v_sales, 'sale_count', v_count,
+                            'quarantined_count', v_q, 'quarantined', v_q_list);
+END;
+$function$;
+
+
+REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric) TO authenticated;
+REVOKE ALL ON FUNCTION public.cashier_sale_returnable(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cashier_sale_returnable(uuid, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.cashier_return_sale(uuid, text, jsonb, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cashier_return_sale(uuid, text, jsonb, text, uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.cashier_return_undo(uuid, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cashier_return_undo(uuid, uuid, uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.cashier_returns_list(uuid, int) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cashier_returns_list(uuid, int) TO authenticated;
+
+DO $post$
+DECLARE
+  v_src text;
+BEGIN
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
+  ASSERT md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_src) = 6462, '984 post: cashier_daily_close body';
+  ASSERT NOT has_function_privilege('anon', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE'),
+    '984 post: anon can return sales';
+  ASSERT has_function_privilege('authenticated', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE'),
+    '984 post: authenticated cannot return sales';
+  ASSERT NOT has_function_privilege('authenticated', 'public._pos_return_commission(uuid,numeric,numeric,numeric)', 'EXECUTE'),
+    '984 post: the commission helper is callable by authenticated';
+  ASSERT NOT has_table_privilege('authenticated', 'public.pos_returns', 'INSERT'),
+    '984 post: authenticated can write pos_returns directly';
+END
+$post$;

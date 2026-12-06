@@ -1,0 +1,194 @@
+# Migration deployment procedure
+
+How migrations reach an environment, and how to keep the history honest.
+All state claims below were verified read-only against the live
+management API on 2026-11-25.
+
+## Before applying anything: identify the environment
+
+Run read-only:
+
+    SELECT version FROM supabase_migrations.schema_migrations ORDER BY version;
+
+and classify:
+
+- **No `434` row** (prod: `bttnlkmwhorjamzemwda`): the standard pending
+  chain below applies.
+- **Has a `434` row** (staging: `adcgqoccrgauqdoplsgg`): 442 and 443
+  both abort there by design (442 pins the 393-era guard body, which
+  434 already replaced; 443 aborts on the existing
+  `whatsapp_otp_number` column). Do NOT force. The supported repair is
+  a rebuild from `000_baseline.sql` + the full chain (excluding
+  SUPERSEDED versions), since a 434-applied environment has diverged
+  from the canonical history anyway. See "Staging" below.
+
+## The applier: `tool/apply_migration.py`
+
+Production was advanced by `apply_one.py`, a file that was never in this
+repository. What it did was reconstructed from the database on 2026-12-06;
+`tool/apply_migration.py` is that behaviour with the guarantees the
+reconstruction could not show.
+
+### What the registry actually is
+
+    supabase_migrations.schema_migrations
+      version     text NOT NULL, PRIMARY KEY
+      statements  text[]
+      name        text
+
+Read from production on 2026-12-06: 557 rows, no duplicate versions, the
+primary key on `version`, and no column recording when or by whom a row was
+written. Two conventions sit in it:
+
+- the 295 rows backfilled by 212 use `version` = the whole file stem
+  (`001_initial_schema`) and `name` = the stem without its number;
+- the 262 rows from 357 upward use the CLI's shape: `version` = the number
+  alone (`877`), `name` = the whole stem (`877_insurance_release_lock_order`).
+
+240 rows carry the applied file text in `statements`, as a single element,
+byte for byte minus the file's trailing newline: 675 is stored as 9746 bytes
+with md5 `3934eac7e0e27642d9d6d57edc316225`, which is the repository file with
+its final newline removed. The 22 rows from 676 upward carry no `statements`,
+so for those there is nothing left to compare a file against.
+
+`max(version)` is not the high-water. As text, `877` sorts above `675` and
+below `945_x`, so the high-water has to be computed from the digits.
+
+### What it guarantees
+
+- One file, one transaction, with the registry row written inside it. The
+  INSERT is the last statement before COMMIT, so a schema change and its row
+  cannot disagree: a failure anywhere rolls both back, and a commit leaves
+  both. A half-applied migration is not a state this tool can produce.
+- The high-water and the already-recorded check are repeated inside the
+  transaction, not only before it, so two operators running at once cannot
+  both apply one version.
+- After any failure the tool asks the database whether the row landed instead
+  of inferring it from an exit code, and names one of three states: nothing
+  applied, applied and recorded, or outcome unknown because the database could
+  not be asked.
+
+### Usage
+
+    # Plan only. Reads the registry, prints what would happen, writes nothing.
+    tool/apply_migration.py --target postgresql://... supabase/migrations/878_x.sql
+
+    # Apply, restating the versions on purpose.
+    tool/apply_migration.py --target postgresql://... --apply --confirm 878 \
+      supabase/migrations/878_x.sql
+
+    # Same, through the management API, on a machine with no psql.
+    SUPABASE_ACCESS_TOKEN=... tool/apply_migration.py --target project:bttnlkmwhorjamzemwda \
+      --apply --confirm 878 supabase/migrations/878_x.sql
+
+    # Do the files still match the text recorded for them? Read-only, and the
+    # check that would have caught the substituted apply of 704.
+    tool/apply_migration.py --target ... --verify supabase/migrations/*.sql
+
+    tool/apply_migration.py --self-test
+
+There is no default target, no fallback to `DATABASE_URL` or
+`SUPABASE_DB_URL`, and no write without `--apply --confirm`. A run that ends
+without `--apply` is a plan. `--print-sql` shows the exact transaction.
+
+### What it refuses
+
+- a number at or below the recorded high-water. Production is at 877 while
+  master is at 945, so this is not a formality: it means a skipped migration
+  cannot be slipped in under the current history. A repair for a skipped
+  number is a new migration at the top, the way 910 is a renumbered 752;
+- a version already in the registry;
+- a file whose text differs from what is recorded for its version (`--verify`);
+- a file that is not the one on `origin/master`, or that differs from it in the
+  working tree, because applying an unmerged or edited file is how 704 reached
+  production with two expressions substituted;
+- a file with its own top-level BEGIN, COMMIT, ROLLBACK, END or ABORT, or with
+  a psql meta-command;
+- a target that does not name both a host and a database.
+
+### Before the first real use
+
+There is no restore point: the organisation is on the Free plan, the backups
+page is empty and no dump exists, so anything applied to production today
+cannot be undone. Take a dump first (`.github/workflows/nightly-pg-dump.yml` is
+written and disabled until its secrets exist) and restore it into a scratch
+database before applying anything.
+
+## Applying
+
+1. Apply pending files from `supabase/migrations/` in version order,
+   one at a time. `supabase/migrations/` never contains a superseded
+   version; archived superseded files live in `supabase/superseded/`
+   (see `SUPERSEDED.txt`).
+2. Every migration is self-guarding: preconditions (pinned md5s of the
+   live functions it replaces, column-absence checks) abort BEFORE any
+   mutation when the live state drifted. An abort means stop and
+   reconcile, never force.
+3. The apply tool records the version in `schema_migrations` in the same
+   transaction as the file (see "The applier" above); run that migration's
+   harness locally against a fresh clone when one exists.
+
+## Rolling back a migration
+
+Rollback files live in `supabase/rollback/`, one per migration. None of them
+writes `supabase_migrations.schema_migrations`: that table belongs to the apply
+tool, and a rollback that edited it would fight the tool for one migration while
+every other rollback stayed silent.
+
+The consequence is worth stating plainly. After a rollback the environment still
+records the version as applied, so the pending-only procedure above will not
+re-apply it, and the migration's effect never comes back on its own. The operator
+removes the version row before the next deployment. 892's rollback prints that step
+as an `ACTION REQUIRED` notice at the end, because a rollback that restores the
+schema and leaves the ledger saying "applied" looks like success and behaves like
+a silent reversal. The other rollback files print nothing, so their silence is not
+a statement that no ledger action is needed.
+
+If the ledger should ever be the rollback's, it is one change across every
+rollback plus a contract with the apply tool, never a special case inside one
+file.
+
+## Verified unapplied set on prod (2026-11-25)
+
+Reconciled version-by-version against `schema_migrations` (338 applied
+versions), not by maximum, because history has skipped migrations
+before (434 itself was skipped by prod).
+
+Pending release chain, in dependency order:
+
+    438 → 439 → 440 → 441 → 442 → 443
+
+- 438 (`service_category_alias_canonicalization`): independent.
+- 439 (`username_login_identifier`): case-insensitive username login.
+- 440 (`auth_login_identifier`): depends on 439 — its server-side
+  resolution replaces the client-side lookup flow 439 introduced.
+- 441 (`login_identifier_no_email`): depends on 440 — it changes
+  `auth_login_resolve_email`, which 440 creates.
+- 442 (`shop_staff_core`): after 441 (numeric chain order; no shared
+  objects). DARK, flag-gated; apply only on an explicit owner order.
+- 443 (`whatsapp_otp_number_rebased`): strictly after 442 — it pins
+  the 442 guard body and replaces it with one covering both
+  `feature_flags` and `whatsapp_otp_number`.
+
+Not in the chain:
+
+- `000_baseline.sql`: fresh-environment bootstrap only; never applied
+  to prod (prod's history starts at `001_initial_schema`).
+- `301_geo_seed_01` … `326_geo_seed_26`: idempotent (`ON CONFLICT DO
+  NOTHING`) region seeds generated FROM live prod (2026-11-21). Prod
+  never recorded them in `schema_migrations` but already carries the
+  data (`regions` = 6157 rows, verified 2026-11-25). Applying them is
+  a safe no-op; skipping them changes nothing. Excluded from the
+  release chain either way.
+- `434_whatsapp_otp_number.sql`: SUPERSEDED, archived at
+  `supabase/superseded/`. Never apply; apply 443 instead.
+
+## Staging
+
+Staging (`adcgqoccrgauqdoplsgg`) has 434 applied (verified 2026-11-25;
+its applied history is short and divergent — 22 versions). It is not a
+mirror of prod. Until it is rebuilt from `000_baseline.sql` + the full
+chain, it cannot take 442 or 443, and results from it do not represent
+the prod apply path. Rebuild when a faithful staging mirror is needed;
+there is no supported incremental repair for a 434-applied
+environment.

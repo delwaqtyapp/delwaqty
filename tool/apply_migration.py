@@ -1200,11 +1200,25 @@ def load_exceptions(path=None):
                 "%s:%d reads %r. One line per exception: `<target> <version> "
                 "<why it stands, and what ends it>`" % (path.name, number, line.strip()))
         target, version, reason = parts
+        reason = reason.strip()
+        # The header says a line without a stated end should be refused, so it is
+        # refused here. An exception is a licence to disagree with the registry;
+        # a licence with no expiry written into it is a permanent one.
+        if len(reason) < 40:
+            raise Refused(
+                "%s:%d excuses %s on %s in %d characters. Say why it stands and "
+                "what ends it" % (path.name, number, version, target, len(reason)))
+        if "ends when" not in reason.lower():
+            raise Refused(
+                "%s:%d excuses %s on %s without saying what ends it. Every "
+                "exception carries a sentence beginning 'Ends when ...', so the "
+                "next reader knows when it stops being true"
+                % (path.name, number, version, target))
         key = (target, version)
         if key in found:
             raise Refused("%s:%d excuses %s on %s a second time"
                           % (path.name, number, version, target))
-        found[key] = reason.strip()
+        found[key] = reason
     return found
 
 

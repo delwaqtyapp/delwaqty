@@ -862,11 +862,12 @@ namespace Delwaqty.Pos.Wpf
                 "  فرق: " + (result.Difference ?? 0).ToString("0.##") + "\n" +
                 "سيُقفل على الخادم عند الاتصال." +
                 // 856: the end of the day is where the owner reads what happened, so a
-                // write the server refused for good is counted here too, not only in a
-                // badge nobody opens.
+                // write the server answered for good is counted here too, not only in a
+                // badge nobody opens. "لم تُعَد المحاولة", not "رفضها الخادم": a close
+                // answered SHIFT_NOT_OPEN may have landed, and the detail line says so.
                 (_localDb.Outbox.RejectedCount() > 0
                     ? "\n" + _localDb.Outbox.RejectedCount() +
-                      " عملية رفضها الخادم ولم تُعَد المحاولة — راجع تفاصيل المزامنة."
+                      " عملية لم تُعَد المحاولة — راجع تفاصيل المزامنة."
                     : "");
             _currentShiftId = null;
             _serverShiftId = null;
@@ -1148,7 +1149,7 @@ namespace Delwaqty.Pos.Wpf
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
                     (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "") +
                     (_localDb.Outbox.RejectedCount() > 0
-                        ? "\nعمليات رفضها الخادم ولم تُعَد المحاولة: " + _localDb.Outbox.RejectedCount() +
+                        ? "\nعمليات لم تُعَد المحاولة: " + _localDb.Outbox.RejectedCount() +
                           " — " + PushRejection.Arabic(
                               _localDb.Outbox.Rejected(1)[0].Type, _localDb.Outbox.Rejected(1)[0].Reason)
                         : "");
@@ -1176,11 +1177,17 @@ namespace Delwaqty.Pos.Wpf
                 var cursor = _localDb.PullCursor.Read(_state.MerchantId);
                 var ledgerAfter = _ledgerFromStart ? (long?)null : cursor.LedgerAfter;
                 var productsSince = _productsFromStart ? null : cursor.ProductsSince;
+                // This till's order value at the moment the request goes out: the server's
+                // answer describes the shop as of this moment or later, never earlier. A
+                // durable counter, not the clock: a backward step must not make this pull
+                // look newer than a refusal recorded after it.
+                var requestedSeq = _localDb.Outbox.NextSyncSeq();
                 var pull = await _sync.Pull(_state.MerchantId, productsSince, cursor.CustomersSince, ledgerAfter);
                 // A full pull only when this request carried no product cursor. With a
                 // cursor the product list is a change set, so absence from it removes
                 // nothing; a deletion arrives as a tombstone instead (857).
                 var summary = PullApplier.Apply(pull, _products, _productsFromStart || cursor.IsEmpty);
+                summary.RequestedSeq = requestedSeq;
                 // The cursor moves ONLY on ok:true. A pull that failed, or that came back
                 // without an ok, leaves the old cursor in place, so the next poll asks for
                 // the same window again instead of skipping what it never applied.
@@ -1212,11 +1219,12 @@ namespace Delwaqty.Pos.Wpf
         /// A store that cannot be read refuses the adoption rather than allowing it: a
         /// shift wrongly reopened costs money, a shift not adopted costs one tap.
         /// </summary>
-        private bool ShouldAdoptServerShift(string serverOpenShiftId)
+        private bool ShouldAdoptServerShift(string serverOpenShiftId, long pullRequestedSeq)
         {
             try
             {
-                return ShiftAdoption.ShouldAdopt(serverOpenShiftId, _currentShiftId, _localDb.Outbox);
+                return ShiftAdoption.ShouldAdopt(serverOpenShiftId, _currentShiftId,
+                    _localDb.Outbox, pullRequestedSeq);
             }
             catch (Exception)
             {
@@ -1239,11 +1247,18 @@ namespace Delwaqty.Pos.Wpf
                 SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
             _customers = summary.CustomerList;
             CustomersGrid.ItemsSource = _customers;
-            if (ShouldAdoptServerShift(summary.OpenShiftId))
+            if (ShouldAdoptServerShift(summary.OpenShiftId, summary.RequestedSeq))
             {
-                // A shift opened on another device: adopt it locally.
+                // A shift opened on another device, or one this till closed and the server
+                // refused to close: adopt it locally.
                 _currentShiftId = summary.OpenShiftId;
                 _serverShiftId = summary.OpenShiftId;
+                // The float comes back with it. Closing a shift clears this till's float
+                // because the close carried it, so an adoption that restored only the ids
+                // would reconcile the drawer against zero - a false short by the float on
+                // the expected-cash line - and the next close would go out saying the
+                // drawer started empty. The server holds the figure in open_shift.
+                _currentFloat = summary.OpenShiftFloat ?? 0m;
                 SaveShiftState();
                 RefreshShiftUi();
             }
@@ -1499,10 +1514,11 @@ namespace Delwaqty.Pos.Wpf
             var lostProofs = _localDb.Outbox.PaymentMeta.UnuploadedProofCount();
             if (lostProofs > 0) SyncBadge.Text += " · إثبات غير مرفوع: " + lostProofs;
             if (_commissionMissingSales.Count > 0) SyncBadge.Text += " · عمولة ناقصة: " + _commissionMissingSales.Count;
-            // 856: an op the server refused for good is not "pending" — it will never
-            // upload — so it gets its own count instead of vanishing from the badge.
+            // 856: an op the server answered for good is not "pending" — it will never
+            // upload — so it gets its own count instead of vanishing from the badge. The
+            // label does not say "refused": one of these may be a close that landed.
             var rejected = _localDb.Outbox.RejectedCount();
-            if (rejected > 0) SyncBadge.Text += " · رفضها الخادم: " + rejected;
+            if (rejected > 0) SyncBadge.Text += " · تحتاج مراجعة: " + rejected;
             if (!_badgeHooked)
             {
                 _badgeHooked = true;

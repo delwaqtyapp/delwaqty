@@ -14,9 +14,22 @@ name: Dead base sweep
 #   dead base   - the base is already merged or closed. No further event will ever
 #                 fire for the PR, so the guard cannot run on it at all.
 #   live stack  - the base is still open, but GitHub reads a pull_request_target
-#                 workflow from the PR's *base* branch. Where that branch predates
-#                 .github/workflows/pr-base-guard.yml, the guard does not run, and a
-#                 check that never ran is indistinguishable from one that passed.
+#                 workflow from the PR's *base* branch. Where that branch carries no
+#                 copy of the guard, or carries one that cannot start, the guard does
+#                 not run, and a check that never ran is indistinguishable from one
+#                 that passed.
+#
+# The guard has two homes and the sweep reads both. It is at
+# .github/workflows/pr-base-guard-target.yml now and was at
+# .github/workflows/pr-base-guard.yml before 2026-12-06, when it was renamed to
+# escape a workflow registration stuck since 06:03:51Z. A long-lived branch cut
+# before the rename carries the old file and will never be given the new one, so a
+# sweep that knew one name would have called every such branch either guarded or
+# unguarded depending on which name it happened to know. It reads both, reports
+# which one it found, and distinguishes three states rather than two: the guard is
+# there and starts, the guard is there and cannot start, and there is no guard. The
+# middle one is the expensive one - the file is on the branch, so it reads as
+# fixed, and nothing runs - and it is the state the whole guard spent a day in.
 #
 # The second kind is why --mark-unjudged exists. For every pull request whose base
 # cannot start the guard, this run posts a failing check run under the guard's own

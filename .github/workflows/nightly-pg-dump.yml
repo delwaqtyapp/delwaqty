@@ -1,28 +1,41 @@
-name: Nightly prod dump (encrypted)
+name: Nightly prod dump (encrypted, off-project)
 
-# Nightly logical backup of the prod database. THIS REPOSITORY IS PUBLIC, and
-# workflow artifacts of a public repo are downloadable by any signed-in GitHub
-# user, so the dump is NEVER uploaded in plaintext: it is encrypted with `age`
-# to a public recipient key, the plaintext is deleted, and only the .age file
-# is uploaded (7-day retention). The private key stays offline with the owner.
+# Nightly logical backup of the prod database, written to Cloudflare R2.
 #
-# Disabled until the owner sets up (see docs in this header):
-#   1. Repo Environment "backup", deployment branches limited to master.
-#      Put the two secrets below in that environment, not in repo secrets.
-#   2. Environment secret SUPABASE_DB_URL: connection string of a DEDICATED
-#      read-only role (CREATE ROLE backup LOGIN PASSWORD '...'; GRANT
-#      pg_read_all_data TO backup;), pooler session mode, ending in
-#      ?sslmode=require
-#   3. Environment secret AGE_RECIPIENT: the age PUBLIC key (age1...), made
-#      with `age-keygen` on the owner's own device; the private key stays offline.
-#   4. Repo variable BACKUP_ENABLED = true
+# Why R2 and not a workflow artifact: this repository is PUBLIC, and artifacts
+# of a public repository are downloadable by any signed-in GitHub user. A dump
+# of production is customer PII and wallet balances; it must not sit anywhere
+# that anyone with a GitHub login can reach, encrypted or not. R2 is a different
+# account from the database's, so the copy is outside the blast radius of the
+# thing it backs up, and it is versioned, so a bad night does not overwrite a
+# good one.
 #
-# Restore: age -d -i key.txt prod_X.dump.age > prod.dump, then pg_restore into
-# a scratch database. Do one test restore right after the first run, before
-# trusting the backup. NOT covered by this dump: Storage files (buckets), cron
-# jobs, realtime publications and extensions; those are re-created from the
-# migrations or re-uploaded. Ownership is dropped (--no-owner) but privileges
-# are kept (no --no-privileges), so a restore keeps the ACL hardening.
+# Why a passphrase and not a public key: a private key held offline by one
+# person means a restore needs that person present, and a backup only one
+# person can open is a backup that stays closed. The passphrase lives in the
+# `backup` environment's secrets, so the monthly restore (backup-restore-check.yml)
+# runs without a human. One copy of it stays offline with the owner, because if
+# the GitHub account is lost the backups go with it.
+#
+# What has to exist before this runs (it is gated on the variable and says what
+# is missing rather than half-running):
+#   1. Repo Environment "backup", deployment branches limited to master, with
+#      these environment secrets:
+#        SUPABASE_DB_URL     connection string of a DEDICATED read-only role
+#                            (CREATE ROLE backup LOGIN PASSWORD '...';
+#                             GRANT pg_read_all_data TO backup;), pooler session
+#                            mode, ending in ?sslmode=require
+#        BACKUP_PASSPHRASE   the symmetric passphrase for the dump
+#        R2_ACCOUNT_ID       Cloudflare account id
+#        R2_ACCESS_KEY_ID    R2 token, the same one the key rotation issues
+#        R2_SECRET_ACCESS_KEY
+#   2. Repo variables: BACKUP_ENABLED = true, R2_BACKUP_BUCKET = <bucket name>
+#
+# NOT covered by this dump: Storage files (buckets), cron jobs, realtime
+# publications and extensions; those are re-created from the migrations or
+# re-uploaded. Ownership is dropped (--no-owner) but privileges are kept, so a
+# restore keeps the ACL hardening.
+
 on:
   schedule:
     - cron: '17 1 * * *'
@@ -33,32 +46,44 @@ permissions:
 
 jobs:
   dump:
-    name: pg_dump prod (encrypted)
+    name: pg_dump prod (encrypted, to R2)
     if: vars.BACKUP_ENABLED == 'true'
     environment: backup
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Require secrets
+      - name: Require secrets and variables
+        # Names what is missing instead of failing somewhere later with a shell
+        # error. A backup that cannot run must say why in one line.
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          R2_KEY: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
+          BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
         run: |
-          if [ -z "$DB_URL" ]; then echo "SUPABASE_DB_URL secret is not set" >&2; exit 1; fi
-          case "$AGE_RECIPIENT" in
-            age1*) ;;
-            *) echo "AGE_RECIPIENT secret missing or not an age public key; refusing to dump without encryption" >&2; exit 1 ;;
-          esac
-      - name: Install postgresql-client 17 and age
+          missing=()
+          [ -z "$DB_URL" ] && missing+=("environment secret SUPABASE_DB_URL")
+          [ -z "$PASSPHRASE" ] && missing+=("environment secret BACKUP_PASSPHRASE")
+          [ -z "$R2_KEY" ] && missing+=("environment secret R2_ACCESS_KEY_ID")
+          [ -z "$R2_SECRET" ] && missing+=("environment secret R2_SECRET_ACCESS_KEY")
+          [ -z "$R2_ACCOUNT" ] && missing+=("environment secret R2_ACCOUNT_ID")
+          [ -z "$BUCKET" ] && missing+=("repository variable R2_BACKUP_BUCKET")
+          if [ ${#missing[@]} -gt 0 ]; then
+            printf '::error::the backup cannot run; missing: %s\n' "$(IFS=', '; echo "${missing[*]}")"
+            exit 1
+          fi
+      - name: Install postgresql-client 17 and openssl
         run: |
           sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
           wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-17 age
+          sudo apt-get install -y -qq postgresql-client-17 openssl
       - name: Dump and encrypt
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
           umask 077
@@ -66,20 +91,72 @@ jobs:
           PLAIN="${RUNNER_TEMP}/prod_${STAMP}.dump"
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --no-owner \
             --schema=public --schema=supabase_migrations --schema=auth --file="$PLAIN"
+          # What a restore can be checked against afterwards, recorded from the
+          # database the dump was taken from rather than from the dump itself.
+          /usr/lib/postgresql/17/bin/psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=1 -c "
+            select json_build_object(
+              'stamp', '$STAMP',
+              'migrations', (select count(*) from supabase_migrations.schema_migrations),
+              'public_tables', (select count(*) from information_schema.tables where table_schema='public'),
+              'users', (select count(*) from auth.users)
+            );" > "prod_${STAMP}.meta.json"
           /usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN" | wc -l
-          age -r "$AGE_RECIPIENT" -o "prod_${STAMP}.dump.age" "$PLAIN"
+          # Symmetric, with a passphrase that the restore workflow can read from
+          # the same environment. -pbkdf2 and a high iteration count because this
+          # file will sit in object storage for a year.
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -salt \
+            -pass env:PASSPHRASE -in "$PLAIN" -out "prod_${STAMP}.dump.enc"
           shred -u "$PLAIN" || rm -f "$PLAIN"
-          sha256sum "prod_${STAMP}.dump.age" | tee "prod_${STAMP}.dump.age.sha256"
-          # Hard stop: the plaintext must be gone and only ciphertext may sit
-          # in the upload directory.
+          sha256sum "prod_${STAMP}.dump.enc" | tee "prod_${STAMP}.dump.enc.sha256"
+          # Hard stop: the plaintext must be gone and only ciphertext may sit in
+          # the upload directory.
           test ! -e "$PLAIN"
           test "$(ls prod_*.dump 2>/dev/null | wc -l)" = 0
-          head -c 22 "prod_${STAMP}.dump.age" | grep -q 'age-encryption.org'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: prod-dump-encrypted
-          path: |
-            prod_*.dump.age
-            prod_*.dump.age.sha256
-          retention-days: 7
-          if-no-files-found: error
+          # The file must not be readable as a dump: a wrong passphrase or a
+          # plaintext passthrough would show the pg_dump magic bytes.
+          if head -c 5 "prod_${STAMP}.dump.enc" | grep -q 'PGDMP'; then
+            echo "::error::the encrypted file starts with pg_dump's magic bytes; it is not encrypted"
+            exit 1
+          fi
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+      - name: Upload to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
+          BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
+          STAMP: ${{ env.STAMP }}
+        run: |
+          set -euo pipefail
+          ENDPOINT="https://${R2_ACCOUNT}.r2.cloudflarestorage.com"
+          # Date-partitioned so listing a month is a prefix, and so the restore
+          # job can find the newest without a full listing.
+          PREFIX="db/prod/$(date -u +%Y)/$(date -u +%m)"
+          for f in "prod_${STAMP}.dump.enc" "prod_${STAMP}.dump.enc.sha256" "prod_${STAMP}.meta.json"; do
+            aws --endpoint-url "$ENDPOINT" s3 cp "$f" "s3://${BUCKET}/${PREFIX}/${f}" --only-show-errors
+          done
+          # Prove it is there and the bytes are the bytes: the same file read
+          # back from the bucket is hashed and compared. An upload that reports
+          # success without a read-back is a claim, not a backup.
+          aws --endpoint-url "$ENDPOINT" s3 cp "s3://${BUCKET}/${PREFIX}/prod_${STAMP}.dump.enc" \
+            "${RUNNER_TEMP}/readback.enc" --only-show-errors
+          sha256sum -c "prod_${STAMP}.dump.enc.sha256" --ignore-missing >/dev/null
+          LOCAL=$(sha256sum "prod_${STAMP}.dump.enc" | cut -d' ' -f1)
+          REMOTE=$(sha256sum "${RUNNER_TEMP}/readback.enc" | cut -d' ' -f1)
+          if [ "$LOCAL" != "$REMOTE" ]; then
+            echo "::error::read-back from R2 does not match the uploaded ciphertext"
+            exit 1
+          fi
+          echo "backup object: ${PREFIX}/prod_${STAMP}.dump.enc (sha256 ${LOCAL:0:16}...)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Report what was backed up
+        if: always()
+        run: |
+          {
+            echo "### Nightly prod dump"
+            echo ""
+            echo "- object: \`${STAMP:-none}\`"
+            echo "- destination: R2 bucket, prefix \`db/prod/\` (versioned, off-project)"
+            echo "- encryption: aes-256-cbc, pbkdf2 600000, passphrase in the \`backup\` environment"
+            echo "- restore check: \`backup-restore-check.yml\`, monthly, against this prefix"
+          } >> "$GITHUB_STEP_SUMMARY"

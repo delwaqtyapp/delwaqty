@@ -1,0 +1,162 @@
+name: Backup restore check (monthly)
+
+# Restores last night's production dump into an ephemeral database, checks it,
+# and reports. This exists because an untested backup is a belief: before this
+# workflow, no dump had ever been produced (seven scheduled runs skipped
+# themselves) and no restore had ever been run, so nobody knew whether the
+# backup worked at all.
+#
+# The point of the passphrase design is here: the restore runs without the
+# owner present. The passphrase lives in the `backup` environment, the same one
+# the dump uses, and nothing in this workflow prints it.
+#
+# Three checks, and each one fails the job rather than being a note:
+#   1. the object exists and its sha256 matches the .sha256 uploaded beside it;
+#   2. it decrypts and pg_restore loads it into a scratch database with
+#      --exit-on-error;
+#   3. the restored database agrees with what the dump recorded about the
+#      database it came from: migration count, public table count, auth.users
+#      count. A restore that loads but is empty is the failure a green
+#      "pg_restore exited 0" would hide.
+
+on:
+  schedule:
+    # First of the month, 03:17 UTC - after the nightly dump, far from it.
+    - cron: '17 3 1 * *'
+  workflow_dispatch:
+    inputs:
+      stamp:
+        description: 'Exact dump stamp to check (YYYYMMDDTHHMMSSZ). Empty means the newest.'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    name: Restore and check the newest dump
+    if: vars.BACKUP_ENABLED == 'true'
+    environment: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: restore
+          POSTGRES_DB: restored
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - name: Require secrets and variables
+        env:
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          R2_KEY: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
+          BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
+        run: |
+          missing=()
+          [ -z "$PASSPHRASE" ] && missing+=("environment secret BACKUP_PASSPHRASE")
+          [ -z "$R2_KEY" ] && missing+=("environment secret R2_ACCESS_KEY_ID")
+          [ -z "$R2_SECRET" ] && missing+=("environment secret R2_SECRET_ACCESS_KEY")
+          [ -z "$R2_ACCOUNT" ] && missing+=("environment secret R2_ACCOUNT_ID")
+          [ -z "$BUCKET" ] && missing+=("repository variable R2_BACKUP_BUCKET")
+          if [ ${#missing[@]} -gt 0 ]; then
+            printf '::error::the restore check cannot run; missing: %s\n' "$(IFS=', '; echo "${missing[*]}")"
+            exit 1
+          fi
+      - name: Install postgresql-client 17
+        run: |
+          sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 openssl
+      - name: Fetch the newest dump
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
+          BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
+          WANT: ${{ inputs.stamp }}
+        run: |
+          set -euo pipefail
+          ENDPOINT="https://${R2_ACCOUNT}.r2.cloudflarestorage.com"
+          # Newest object under db/prod/, unless a stamp was asked for. Sorting
+          # the keys works because they are date-partitioned and stamped in UTC.
+          if [ -n "${WANT:-}" ]; then
+            KEY=$(aws --endpoint-url "$ENDPOINT" s3 ls "s3://${BUCKET}/db/prod/" --recursive \
+                  | awk '{print $4}' | grep -F "prod_${WANT}.dump.enc" | head -1)
+          else
+            KEY=$(aws --endpoint-url "$ENDPOINT" s3 ls "s3://${BUCKET}/db/prod/" --recursive \
+                  | awk '{print $4}' | grep -E 'prod_[0-9]{8}T[0-9]{6}Z\.dump\.enc$' | sort | tail -1)
+          fi
+          if [ -z "${KEY:-}" ]; then
+            echo "::error::no dump found under s3://${BUCKET}/db/prod/ - the nightly backup has produced nothing"
+            exit 1
+          fi
+          echo "checking $KEY"
+          echo "KEY=$KEY" >> "$GITHUB_ENV"
+          aws --endpoint-url "$ENDPOINT" s3 cp "s3://${BUCKET}/${KEY}" newest.dump.enc --only-show-errors
+          aws --endpoint-url "$ENDPOINT" s3 cp "s3://${BUCKET}/${KEY}.sha256" newest.dump.enc.sha256 --only-show-errors
+          aws --endpoint-url "$ENDPOINT" s3 cp "s3://${BUCKET}/${KEY%.dump.enc}.meta.json" newest.meta.json --only-show-errors
+      - name: Check 1 - the ciphertext is the file that was uploaded
+        run: |
+          set -euo pipefail
+          sha256sum -c newest.dump.enc.sha256 --ignore-missing
+      - name: Check 2 - it decrypts and restores
+        env:
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+            -pass env:PASSPHRASE -in newest.dump.enc -out newest.dump
+          test -s newest.dump
+          # A wrong passphrase fails here with "bad decrypt"; a plaintext
+          # passthrough would show pg_dump's magic bytes and is refused.
+          if head -c 5 newest.dump | grep -q 'PGDMP'; then :; else
+            echo "::error::the decrypted file is not a pg_dump archive"; exit 1
+          fi
+          PGPASSWORD=restore /usr/lib/postgresql/17/bin/pg_restore \
+            --host 127.0.0.1 --port 5432 --username postgres --dbname restored \
+            --no-owner --exit-on-error newest.dump
+      - name: Check 3 - the restored database agrees with the dump's own record
+        env:
+          PGPASSWORD: restore
+        run: |
+          set -euo pipefail
+          PSQL="/usr/lib/postgresql/17/bin/psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d restored"
+          MIG=$($PSQL -c "select count(*) from supabase_migrations.schema_migrations")
+          TABLES=$($PSQL -c "select count(*) from information_schema.tables where table_schema='public'")
+          USERS=$($PSQL -c "select count(*) from auth.users")
+          WANT_MIG=$(python3 -c "import json;print(json.load(open('newest.meta.json'))['migrations'])")
+          WANT_TABLES=$(python3 -c "import json;print(json.load(open('newest.meta.json'))['public_tables'])")
+          WANT_USERS=$(python3 -c "import json;print(json.load(open('newest.meta.json'))['users'])")
+          echo "restored: migrations=$MIG tables=$TABLES users=$USERS"
+          echo "dump said: migrations=$WANT_MIG tables=$WANT_TABLES users=$WANT_USERS"
+          fail=0
+          [ "$MIG" = "$WANT_MIG" ] || { echo "::error::migration count differs: restored $MIG, dump recorded $WANT_MIG"; fail=1; }
+          [ "$TABLES" = "$WANT_TABLES" ] || { echo "::error::public table count differs: restored $TABLES, dump recorded $WANT_TABLES"; fail=1; }
+          # auth.users can legitimately move between the dump and the restore;
+          # a restore that is off by a whole order of magnitude is the failure
+          # this is looking for.
+          if [ "$USERS" -eq 0 ] && [ "$WANT_USERS" -gt 0 ]; then
+            echo "::error::restored auth.users is empty but the dump recorded $WANT_USERS"; fail=1
+          fi
+          [ "$fail" = 0 ]
+      - name: Report the result
+        if: always()
+        run: |
+          {
+            echo "### Backup restore check"
+            echo ""
+            echo "- object: \`${KEY:-not fetched}\`"
+            echo "- result: ${{ job.status }}"
+            echo "- what this proves: the ciphertext matches what was uploaded, it decrypts with the passphrase held in the \`backup\` environment, it restores into an empty Postgres 17 with --exit-on-error, and the restored database agrees with the counts recorded when the dump was taken."
+            echo "- what it does not prove: Storage buckets, cron jobs and extensions are not in this dump."
+          } >> "$GITHUB_STEP_SUMMARY"

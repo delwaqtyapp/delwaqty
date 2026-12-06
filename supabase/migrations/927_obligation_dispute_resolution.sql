@@ -97,6 +97,17 @@ $function$;
 -- called rather than copied: two waives is how one of them drifts from the
 -- ledger the other writes.
 --
+-- WHAT THIS FILE DEPENDS ON, AND DOES NOT ITSELF PROVIDE. As of the baseline,
+-- admin_waive_obligation (000_baseline:4766) is a bare status flip: is_admin(),
+-- then UPDATE status = 'waived'. No region scoping, no financial approval, no
+-- ledger posting, no audit row, no notification. The money chain is giving it
+-- that contract in its own change, and this file keeps calling it unchanged so
+-- there is one waive and not two. Until that change is in the same release,
+-- do not merge this file and believe a pool receivable is being written off
+-- properly: through this path it would be cancelled by a status flip, exactly
+-- as admin_waive_obligation cancels any other obligation today. The waiver of a
+-- pool debt is only as good as the function this file delegates to.
+--
 -- The refusal is deliberately not instant. escalated_at and both reminder stamps
 -- are cleared and due_at moves at least 24 hours out, so a refused dispute costs
 -- the captain time and not a suspension: he walks reminder, complaint,

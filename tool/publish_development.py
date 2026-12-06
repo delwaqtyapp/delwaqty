@@ -48,29 +48,47 @@ def gh(*args, releases=False):
     return subprocess.check_output(['gh', *args], text=True, env=env).strip()
 
 
-def all_releases():
-    """Every release in the builds repo, drafts included, across every page.
+def release_by_tag(tag):
+    """One release, asked for by tag. None when it does not exist.
 
-    GitHub lists releases newest-first, 100 per page. This repo now creates one
-    release per build, so the list grows by one per publish and a single
-    per_page=100 read answers "does this release exist?" with a subset - a
-    subset that stops containing the release being looked for within days. The
-    caller then reads "not found", tries to create a release that already
-    exists, and channel publication stops. It found nothing, and nothing is not
-    the same as absent. An authenticated list includes drafts, which is what a
-    retry needs.
+    Listing releases and paging to find a tag is a lookup that fails on the day
+    the list is long, which is the day you need it. The API answers this
+    question directly, and a 404 is an answer: the release is not there.
     """
-    out = []
-    page = 1
-    while True:
-        chunk = json.loads(gh('api', f'repos/{RELEASE_REPO}/releases?per_page=100&page={page}',
-                              releases=True))
-        out.extend(chunk)
-        if len(chunk) < 100:
-            return out
-        page += 1
-        if page > 100:
-            raise SystemExit('Refusing to page past 10000 releases: pagination is looping')
+    try:
+        return json.loads(gh('api', f'repos/{RELEASE_REPO}/releases/tags/{tag}', releases=True))
+    except subprocess.CalledProcessError as exc:
+        output = (exc.output or '') if isinstance(exc.output, str) else ''
+        if 'Not Found' in output or 'HTTP 404' in output:
+            return None
+        raise SystemExit(f'could not look up release {tag}: {output.strip() or exc.returncode}')
+
+
+def artifact_marker(manifest, build):
+    """The machine-readable line in a build release that names its exact bytes.
+
+    A body is text anyone can edit; the digests are the files. A retry compares
+    this marker, not a sentence inside the notes, so "already published" means
+    the same artefacts, not the same words.
+    """
+    digests = ','.join(f"{name}={channel.get('sha256', '')}"
+                       for name, channel in sorted(manifest.get('channels', {}).items())
+                       if isinstance(channel, dict))
+    return f'<!-- build {build} artifacts: {digests} -->'
+
+
+def marker_of(release):
+    match = re.search(r'<!-- build \d+ artifacts: ([^>]*) -->', release.get('body') or '')
+    return match.group(1).strip() if match else None
+
+
+def published(release, tag, prerelease=False):
+    """Make a draft release visible. A draft is not published, and a report that
+    says success while the release is a draft is wrong in the only sense that
+    matters: nobody can see it."""
+    if release and release.get('draft'):
+        gh('release', 'edit', tag, '-R', RELEASE_REPO, '--draft=false', releases=True)
+        print(f'{tag} was a draft; published it.')
 
 
 def apksigner_path():
@@ -171,7 +189,8 @@ def build_release_notes(source_commit, build, manifest, development_url):
             continue
         lines.append(f"- {channel.get('apk') or name} ({name}): sha256 {channel.get('sha256', 'not recorded')}, "
                      f"built from {channel.get('sourceCommit') or 'commit not recorded'}")
-    lines += ['', f'Development release (what installed clients read): {development_url}']
+    lines += ['', f'Development release (what installed clients read): {development_url}',
+              '', artifact_marker(manifest, build)]
     return '\n'.join(lines)
 
 
@@ -183,9 +202,19 @@ def release_manifest(release):
                          '-H', 'Accept: application/octet-stream', releases=True))
 
 
-def require_current_master(sha):
-    if gh('api', f'repos/{REPO}/commits/master', '--jq', '.sha') != sha:
-        raise SystemExit('Refusing stale CI commit: master moved')
+def require_on_master(sha):
+    """The built commit must be on master. Master may have moved since.
+
+    This used to require the publishing run's own commit to BE master at run
+    time, which made a failed publish unpublishable later: master moves, the
+    retry is refused, and the per-build release can never be created. The
+    commit being published is the one the artefacts were built from, resolved
+    from the CI run, not from the branch as it stands now - so the question is
+    whether that commit is on master, not whether master has stayed still.
+    """
+    status = gh('api', f'repos/{REPO}/compare/{sha}...master', '--jq', '.status')
+    if status not in ('ahead', 'identical'):
+        raise SystemExit(f'Refusing to publish {sha}: it is not on master ({status})')
 
 
 def main():
@@ -208,7 +237,7 @@ def main():
             or any(value != 'success' for value in jobs.values())):
         raise SystemExit('Entire expected CI/CD run must be green')
     publisher_sha = os.environ['GITHUB_SHA']
-    require_current_master(publisher_sha)
+    require_on_master(run['headSha'])
     reuse = run['headSha'] != publisher_sha
     if reuse:
         if run['headSha'] != REUSE_SOURCE or args.run != '45059792149':
@@ -225,8 +254,7 @@ def main():
         raise SystemExit('Development versionName must stay 1.0.0')
     version, build = match[1], int(match[2])
     tag = 'development'
-    releases = all_releases()
-    release = next((r for r in releases if r['tag_name'] == tag), None)
+    release = release_by_tag(tag)
     latest = json.loads(gh('api', f'repos/{RELEASE_REPO}/releases/latest', releases=True))
     latest_manifest = release_manifest(latest)
     validate_floor(build, latest_manifest, allow_same=latest['tag_name'] == tag)
@@ -277,8 +305,11 @@ def main():
             if digest(check / apk.name) != digest(apk):
                 raise SystemExit(f'Round-trip checksum failed: {apk.name}')
             verify_apk(check / apk.name, executable)
-        # Recheck after downloads; a new master must get its own successful CI.
-        require_current_master(publisher_sha)
+        # No recheck of master here any more: this publishes the commit the
+        # artefacts were built from, so master moving during the run changes
+        # nothing about what is being published. The second check existed only
+        # to refuse a stale publish, which was the thing that made a retry
+        # impossible.
         gh('release', 'upload', tag, '-R', RELEASE_REPO, str(manifest_path), '--clobber',
            releases=True)
         gh('release', 'download', tag, '-R', RELEASE_REPO, '-p', 'versions.json',
@@ -295,7 +326,7 @@ def main():
         # publishes the same immutable bytes again and tries this step again. After
         # the body edit a retry would skip everything and the tag would never exist.
         per_build = build_tag(version, build)
-        tagged = next((r for r in all_releases() if r['tag_name'] == per_build), None)
+        tagged = release_by_tag(per_build)
         if tagged is None:
             development_url = json.loads(gh('release', 'view', tag, '-R', RELEASE_REPO,
                                             '--json', 'url', releases=True))['url']
@@ -304,10 +335,16 @@ def main():
                '--notes', build_release_notes(run['headSha'], build, manifest, development_url),
                releases=True)
             print(f'Tagged this build as {per_build}.')
-        elif f'Source commit: {run["headSha"]}' in (tagged.get('body') or ''):
-            print(f'{per_build} already names this commit; nothing to tag.')
         else:
-            raise SystemExit(f'{per_build} exists and names a different source commit')
+            # Compare the artefacts, not a sentence in the notes: a body can be
+            # edited by hand, the digests cannot.
+            expected = artifact_marker(manifest, build)
+            if marker_of(tagged) != expected.split('artifacts: ', 1)[1].rstrip(' -->'):
+                raise SystemExit(
+                    f'{per_build} exists and does not carry this build\'s artefact digests; '
+                    f'it names different bytes')
+            print(f'{per_build} already names these artefacts; nothing to tag.')
+            published(tagged, per_build, prerelease=True)
         gh('release', 'edit', tag, '-R', RELEASE_REPO, '--draft=false',
            '--prerelease=false', '--latest', '--title', 'Development build',
            '--notes',

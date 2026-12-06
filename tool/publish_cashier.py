@@ -42,28 +42,41 @@ def gh(*args):
     return subprocess.check_output(['gh', *args], text=True).strip()
 
 
-def all_releases():
-    """Every release in the builds repo, drafts included, across every page.
+def release_by_tag(tag):
+    """One release, asked for by tag. None when it does not exist.
 
-    GitHub lists releases newest-first, 100 per page. This repo now creates one
-    release per build, so the list grows by one per publish and a single
-    per_page=100 read answers "does this release exist?" with a subset - a
-    subset that stops containing the release being looked for within days. The
-    caller then reads "not found", tries to create a release that already
-    exists, and channel publication stops. It found nothing, and nothing is not
-    the same as absent. An authenticated list includes drafts, which is what a
-    retry needs.
+    Listing releases and paging to find a tag is a lookup that fails on the day
+    the list is long, which is the day you need it. A 404 is an answer.
     """
-    out = []
-    page = 1
-    while True:
-        chunk = json.loads(gh('api', f'repos/{REPO}/releases?per_page=100&page={page}'))
-        out.extend(chunk)
-        if len(chunk) < 100:
-            return out
-        page += 1
-        if page > 100:
-            raise SystemExit('Refusing to page past 10000 releases: pagination is looping')
+    try:
+        return json.loads(gh('api', f'repos/{REPO}/releases/tags/{tag}'))
+    except subprocess.CalledProcessError as exc:
+        output = exc.output if isinstance(exc.output, str) else ''
+        if 'Not Found' in output or 'HTTP 404' in output:
+            return None
+        raise SystemExit(f'could not look up release {tag}: {output.strip() or exc.returncode}')
+
+
+def artifact_marker(installers, build):
+    """The machine-readable line naming this build's exact bytes.
+
+    A body is text anyone can edit; the digests are the files. A retry compares
+    this, not a sentence in the notes.
+    """
+    digests = ','.join(f'{name}={sha}' for name, sha in sorted(installers.values()))
+    return f'<!-- build {build} artifacts: {digests} -->'
+
+
+def marker_of(release):
+    match = re.search(r'<!-- build \d+ artifacts: ([^>]*) -->', release.get('body') or '')
+    return match.group(1).strip() if match else None
+
+
+def published(release, tag):
+    """Make a draft release visible before anything reports success."""
+    if release and release.get('draft'):
+        gh('release', 'edit', tag, '-R', REPO, '--draft=false')
+        print(f'{tag} was a draft; published it.')
 
 
 def digest(path):
@@ -163,7 +176,8 @@ def cashier_release_notes(source_commit, build, installers):
     for channel, (name, sha) in sorted(installers.items()):
         lines.append(f'- {name} ({channel}): sha256 {sha}, built from {source_commit}')
     lines += ['', 'Development release (what cashier machines auto-update from): '
-              f'https://github.com/{REPO}/releases/tag/{TAG}']
+              f'https://github.com/{REPO}/releases/tag/{TAG}',
+              '', artifact_marker(installers, build)]
     return '\n'.join(lines)
 
 
@@ -249,29 +263,43 @@ def main():
     # under installer-output/. The check reads the ROOT, not the installer's
     # directory, or every publish would fail closed.
     source_commit = check_provenance('.', build)
-    installers = {'cashier-net8': verify_installer(net8_path, build)}
+    # The digest is read here, before anything is decided or published, because
+    # the forward-only decision needs the payload it is deciding about and the
+    # release marker needs the digests of the files that will actually ship.
+    installer_name = verify_installer(net8_path, build)
+    installer_sha = digest(Path(net8_path))
+    installers = {'cashier-net8': (installer_name, installer_sha)}
     paths = {'cashier-net8': Path(net8_path)}
     existing = {a['name'] for a in json.loads(
         gh('release', 'view', TAG, '-R', REPO, '--json', 'assets'))['assets']}
     with tempfile.TemporaryDirectory(prefix='delwaqty-cashier-') as temp:
         root = Path(temp)
+        # Decide BEFORE anything is published. A build that will be rejected as
+        # non-forward must not have left a public prerelease or new assets
+        # behind: the order of "reject" and "publish" is the difference between
+        # a rejected build being invisible and being downloadable.
+        manifest = fetch_manifest(root)
+        merged, repeat = plan_publish(manifest, build, installers, source_commit)
+        if repeat:
+            # A re-run of a publish that already landed: the assets below are
+            # re-proven by hash, and the manifest already says exactly what this
+            # run would write.
+            print(f'Build {build} is already published with this exact payload; nothing to change.')
+            print(json.dumps({'build': build,
+                              'channels': {c: installers[c][1] for c in CHANNELS}}, indent=2))
+            return
         # Immutable, versioned assets are NEVER clobbered. On a retry an
         # existing asset is kept and only re-proven (idempotent). Post-upload
         # hash proof covers the bytes clients will actually fetch.
-        payloads = dict(paths)
-        names = dict(installers)
-        for key, name in names.items():
-            local = digest(payloads[key])
+        for key, (name, local) in installers.items():
             if name not in existing:
-                gh('release', 'upload', TAG, '-R', REPO, str(payloads[key]))
+                gh('release', 'upload', TAG, '-R', REPO, str(paths[key]))
             check = root / 'verify'
             check.mkdir(exist_ok=True)
             gh('release', 'download', TAG, '-R', REPO, '-p', name,
                '--clobber', '-D', str(check))
             if digest(check / name) != local:
                 raise SystemExit(f'Post-upload hash proof failed: {name}')
-            if key in installers:
-                installers[key] = (name, local)
         # A release of its own per build, the same shape the Android publisher
         # creates: findable by name in a year, a prerelease with no assets, so
         # nothing that resolves "latest" follows it and the update path is
@@ -285,29 +313,23 @@ def main():
         # provenance release. Ahead of the upload, a failure leaves the
         # manifest untouched and the retry does the whole thing again.
         per_build = build_tag(build)
-        tagged = next((r for r in all_releases() if r['tag_name'] == per_build), None)
+        tagged = release_by_tag(per_build)
         if tagged is None:
             gh('release', 'create', per_build, '-R', REPO, '--prerelease',
                '--title', f'Cashier build {build}',
                '--notes', cashier_release_notes(source_commit, build, installers))
             print(f'Tagged this build as {per_build}.')
-        elif f'Source commit: {source_commit}' in (tagged.get('body') or ''):
-            print(f'{per_build} already names this commit; nothing to tag.')
         else:
-            raise SystemExit(f'{per_build} exists and names a different source commit')
+            # The digests, not a sentence: a body can be edited, the file cannot.
+            expected = artifact_marker(installers, build).split('artifacts: ', 1)[1].rstrip(' -->')
+            if marker_of(tagged) != expected:
+                raise SystemExit(
+                    f'{per_build} exists and does not carry this build\'s artefact digests; '
+                    f'it names different bytes')
+            print(f'{per_build} already names these artefacts; nothing to tag.')
+            published(tagged, per_build)
         # Merge the cashier channels into the shared manifest, then prove the
-        # round trip. Every failure above left the manifest alone.
-        manifest = fetch_manifest(root)
-        merged, repeat = plan_publish(manifest, build, installers, source_commit)
-        if repeat:
-            # A re-run of a publish that already landed. The assets were
-            # re-proven by hash above and the manifest already says exactly
-            # what this run would write, so there is nothing to do - and
-            # nothing to refuse either.
-            print(f'Build {build} is already published with this exact payload; nothing to change.')
-            print(json.dumps({'build': build,
-                              'channels': {c: installers[c][1] for c in CHANNELS}}, indent=2))
-            return
+        # round trip. The decision was made before anything was published.
         merged_path = root / 'versions.json'
         # Explicit utf-8: the manifest carries Arabic notes, and the default
         # locale encoding on the Windows runner (cp1252) cannot encode them.

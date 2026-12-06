@@ -105,13 +105,18 @@ BEGIN
   -- reserve cover again for an order that can never be delivered, and nothing
   -- would ever release it, because the only release a cancelled order had already
   -- ran at cancellation. The guard is here rather than only in that loop so the
-  -- next caller cannot reintroduce it. The allowed set is the pre-delivery half of
-  -- orders_status_check - a reservation is cover for a delivery still to come. A
-  -- null status is not evidence of cancellation, so it is not refused here.
+  -- next caller cannot reintroduce it.
+  --
+  -- It refuses ONE status, not a list of the others. 'delivered' still holds cover
+  -- until its obligation settles - that is what the hold is for - and an allowlist
+  -- that left it out refused the reservation for every delivered cash order, which
+  -- the pgTAP suite caught on this branch. The domain is closed by
+  -- orders_status_check (pending, confirmed, preparing, ready, delivering,
+  -- delivered, cancelled), so a new status arrives with a migration that has to
+  -- revisit this line.
   SELECT o.status INTO v_order_status FROM public.orders o WHERE o.id = p_order;
-  IF v_order_status IS NOT NULL
-     AND v_order_status NOT IN ('pending','confirmed','preparing','ready','delivering') THEN
-    RAISE WARNING '907: order % is %; no reservation taken', p_order, v_order_status;
+  IF v_order_status = 'cancelled' THEN
+    RAISE WARNING '907: order % is cancelled; no reservation taken', p_order;
     RETURN false;
   END IF;
   -- 907(a): the take-over below moves the reservation to the new captain. The
@@ -175,9 +180,8 @@ BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
   -- 907(d): the same eligibility guard as the uncapped body, for the same reason.
   SELECT o.status INTO v_order_status FROM public.orders o WHERE o.id = p_order;
-  IF v_order_status IS NOT NULL
-     AND v_order_status NOT IN ('pending','confirmed','preparing','ready','delivering') THEN
-    RAISE WARNING '907: order % is %; no reservation taken', p_order, v_order_status;
+  IF v_order_status = 'cancelled' THEN
+    RAISE WARNING '907: order % is cancelled; no reservation taken', p_order;
     RETURN 0;
   END IF;
   -- 907(a): the same release-before-take-over as _driver_insurance_reserve. The
@@ -440,6 +444,65 @@ BEGIN
   EXECUTE replace(v_def, v_old, v_new);
 END $batch907$;
 
+-- ── (f) the obligation follows the cash ────────────────────────────────────
+-- After a reassign, _749_settle_obligation posts the commission from
+-- driver_obligations.driver_id, so an open obligation left keyed to the captain
+-- who was reassigned away pays the commission to someone who may never have
+-- collected the cash. The owner decided on 2026-12-06 06:10 (option B): the
+-- credit follows the cash actually collected, so an obligation that has not
+-- settled belongs to the captain who now holds the order. A settled obligation
+-- stays where it is - that money has moved, and there is nothing left to key.
+--
+-- 894's handoff is the receipt for that same obligation, created from it, and
+-- 904 refuses a confirmation when the two name different captains. They move
+-- together or not at all: moving the obligation alone would strand the handoff
+-- on every reassigned order.
+--
+-- The orders trigger is the reassign point every path goes through, and it sits
+-- here - before the release - so the rows are taken in 894's global order
+-- (obligations, handoffs, reservations, accounts) rather than after it.
+DO $rekey907$
+DECLARE
+  v_def text;
+  v_old constant text := $q$  IF TG_OP = 'UPDATE' THEN
+    IF NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN RETURN NEW; END IF;
+    v_prev := OLD.driver_id;
+  END IF;$q$;
+  v_new constant text := $q$  IF TG_OP = 'UPDATE' THEN
+    IF NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN RETURN NEW; END IF;
+    v_prev := OLD.driver_id;
+  END IF;
+  -- 907:START
+  -- The obligation follows the cash (owner decision, 06:10): an obligation that
+  -- has not settled belongs to the captain who now holds the order, and 894's
+  -- handoff is its receipt, so the two move together. A settled obligation stays
+  -- with whoever collected it.
+  IF NEW.driver_id IS NOT NULL AND v_prev IS NOT NULL AND v_prev <> NEW.driver_id
+     AND EXISTS (SELECT 1 FROM public.driver_obligations o
+                  WHERE o.order_id = NEW.id AND o.kind = 'goods' AND o.status = 'open') THEN
+    UPDATE public.driver_obligations
+       SET driver_id = NEW.driver_id
+     WHERE order_id = NEW.id AND kind = 'goods' AND status = 'open'
+       AND driver_id IS DISTINCT FROM NEW.driver_id;
+    UPDATE public.direct_handoffs
+       SET driver_id = NEW.driver_id
+     WHERE order_id = NEW.id AND driver_id IS DISTINCT FROM NEW.driver_id;
+  END IF;
+  -- 907:END$q$;
+  v_n int;
+BEGIN
+  v_def := pg_get_functiondef('public._trg_order_driver_insurance_reserve()'::regprocedure);
+  IF position('907:START' in v_def) > 0 THEN
+    RAISE NOTICE '907: the obligation already follows the order';
+    RETURN;
+  END IF;
+  v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '907: the reassign block in the orders trigger was found % times, expected exactly once. Nothing has been changed by this part', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+END $rekey907$;
+
 -- ── postcheck: what this file claims is what the database now has ───────────
 DO $do$
 DECLARE
@@ -494,6 +557,14 @@ BEGIN
   v_src := pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure);
   IF position('v_holder' in v_src) = 0 THEN
     RAISE EXCEPTION '907 postcheck: _driver_insurance_consume still takes the accounts in call order';
+  END IF;
+  -- a reassign re-keys the open obligation and its handoff together
+  v_src := pg_get_functiondef('public._trg_order_driver_insurance_reserve()'::regprocedure);
+  IF position('907:START' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: the orders trigger does not re-key the obligation on a reassign';
+  END IF;
+  IF position('driver_obligations' in v_src) = 0 OR position('direct_handoffs' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: the re-key does not move the obligation and its handoff together';
   END IF;
   -- the batch loop skips a cancelled order
   v_src := pg_get_functiondef('public.driver_accept_batch(uuid)'::regprocedure);

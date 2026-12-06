@@ -71,6 +71,8 @@ curl -s "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls/<number>" | jq 
 
 `true` means stop. Branch off `master`, carry the change there, and say in the body what it is and why it is late. The push is the quiet one: it prints a new head, the PR page keeps showing the old one, and nothing warns you that the commit is stranded.
 
+`tool/refuse_push_to_merged_branch.sh` makes that check and exits 2 when the branch is merged, so a push script can call it instead of remembering. It exits 3 when it cannot read the answer, and 3 is a refusal too: a check that cannot tell "nothing to check" from "the check did not run" must never pass.
+
 ### Folding one branch into another
 
 Merge the other branch's **current tip**, never a remote-tracking ref you have not just fetched:
@@ -120,6 +122,41 @@ Fixtures, in the order that has bitten us:
 - **Alias against the variable names in scope.** Inside a `DO` block, a subquery alias that matches a declared variable is ambiguous at compile time: `column reference "c" is ambiguous`, because `c` is also the block's text variable. Name the set-returning function's output something the block does not declare.
 - **A compile error has no RAISE chain.** When the job dies with no message, read the `psql:<file>:<line>` error and the SQL error text: the file never ran, so there is nothing to find in a RAISE. A RAISE chain means the file ran and a case failed, and the chain names the function that raised.
 - **A green that stops early is not a green.** The job aborts at the first failure, so compare the last test file the log names against the last entry in the `-f` list before calling a run green.
+
+## Anchor patches
+
+A patch migration does not rewrite a whole function. It reads the body it means to change, finds the text it edits, and rewrites around that match. The pattern here is 649, 658, 676 and 744: `pg_get_functiondef(...)` into a text variable, a count of the anchor, then `EXECUTE replace(v_def, v_anchor, v_insert || v_anchor)`.
+
+**The anchor must occur exactly once.** Zero matches means the body is not the one you wrote against. Two matches means the patch cannot tell which one you meant. Both refuse, and the count is why the check looks odd:
+
+```sql
+IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+  RAISE EXCEPTION 'aborted: anchor not found exactly once in <function> - reconcile drift before patching';
+END IF;
+```
+
+**Anchor on something that does not move**: a full statement, a signature with its argument list, a grant line with its grantee. Not a comment, not a fragment picked because it was easy to copy, and not a line a later migration rewrites. The anchor is matched against the body as it stands when your file runs, which is not the body you were looking at when you wrote it.
+
+**When it does not match, the migration raises, and what the raise leaves behind depends on what wrapped it.** `supabase db start` wraps the batch (744's header says so), so a raise there takes the batch with it. A hand-run `psql -f` has no wrapper, so every statement before the raise is already committed. Design for the worse of the two: put every anchor check in one block at the top of the file, before the first `CREATE`, `ALTER` or `INSERT`, so a mismatch cannot leave half a migration applied. A file whose checks are scattered through it is a file that can be half applied.
+
+**A second run must be a no-op.** Mark what you inserted and return early when the marker is already in the body, or the re-run either patches twice or fails on the anchor it has already consumed:
+
+```sql
+IF position('/* 744 R1 */' in v_def) > 0 THEN
+  RETURN; -- already applied
+END IF;
+```
+
+**The postcheck proves the new body is the one you meant**, not that the old text is gone. Re-read the definition after the replace and assert your marker or your new predicate is present:
+
+```sql
+v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+IF position('/* 744 R1 */' in v_def) = 0 THEN
+  RAISE EXCEPTION '744 postcheck failed for grant_admin_permission (R1)';
+END IF;
+```
+
+Absence of the old line is not proof of anything: a different change could have removed it, and a body that never had it passes that check too. The old line is the thing you changed; the new line is the thing you meant, so assert that one.
 
 ## Migration numbers
 

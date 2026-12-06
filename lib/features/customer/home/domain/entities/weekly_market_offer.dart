@@ -1,5 +1,5 @@
 // WeeklyMarketOffer — one row from the list_weekly_market_offers RPC
-// (migration 754). A plain immutable value class (no codegen): the RPC
+// (migration 756). A plain immutable value class (no codegen): the RPC
 // returns the offer columns plus merchant_name, market_date and is_live,
 // which the Offer entity does not carry.
 //

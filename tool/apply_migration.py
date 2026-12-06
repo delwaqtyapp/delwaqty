@@ -82,8 +82,9 @@ WHAT A RUN STILL CANNOT CHECK, BY NAME (the 878-945 band, measured 2026-12-06)
   half-ran. 942 was on this list until the probe learned to look for indexes; it
   creates a unique index at the top level, so it is probeable now.
   * Refuses a file that is not the one on origin/master (--allow-uncommitted
-    overrides; the reason is printed), and refuses a file that contains its own
-    transaction control or a psql meta-command.
+    overrides, and the override must name the blob it is overriding with
+    --accept-blob), and refuses a file that contains its own transaction
+    control or a psql meta-command.
 
 THE TRANSACTION CHECK IS A PARSE, NOT A TEXT SCAN
 
@@ -439,7 +440,8 @@ class Migration:
         self.md5 = checksum(self.recorded_text)
 
 
-def resolve_input(arg, allow_uncommitted, check_transactions=True):
+def resolve_input(arg, allow_uncommitted, check_transactions=True,
+                  accept_blob=None):
     """Resolve one command-line path to a Migration, refusing anything the
     repository does not vouch for."""
     path = Path(arg)
@@ -458,6 +460,8 @@ def resolve_input(arg, allow_uncommitted, check_transactions=True):
     migration = Migration(path, check_transactions)
     if not allow_uncommitted:
         check_source(migration)
+    else:
+        check_uncommitted(migration, accept_blob)
     return migration
 
 
@@ -484,6 +488,54 @@ def git_blob_sha(text):
     """
     data = text.encode("utf-8")
     return hashlib.sha1(b"blob %d\x00" % len(data) + data).hexdigest()
+
+
+def blob_matches(blob, accept):
+    """Whether --accept-blob names this blob.
+
+    A prefix is accepted from eight characters: that is what a plan prints and
+    what a person copies. Anything shorter is ambiguous across the files in one
+    run, and a near-miss is a refusal rather than a guess.
+    """
+    accept = (accept or "").strip().lower()
+    if not accept or len(accept) < 8 or len(accept) > 40:
+        return False
+    if any(c not in "0123456789abcdef" for c in accept):
+        return False
+    return blob.startswith(accept)
+
+
+def check_uncommitted(migration, accept_blob):
+    """The uncommitted override has to name the file it is overriding.
+
+    --allow-uncommitted says "apply this even though origin/master does not have
+    it". A bare flag says that for any file, including one that changed after it
+    was reviewed, and the registry records it under whatever checksum it had when
+    it ran - so the run looks accounted for afterwards. Naming the blob makes the
+    override about one text: the operator copies the hash the plan printed, and a
+    file that changed between plan and apply no longer matches it.
+    """
+    blob = git_blob_sha(migration.text)
+    if not accept_blob:
+        raise Refused(
+            "%s: --allow-uncommitted applies a file that is not the one on "
+            "origin/master, so the override has to name what it is overriding. "
+            "Pass --accept-blob %s (the blob hash of the text this run would "
+            "execute, printed by the plan). Nothing was applied."
+            % (migration.name, blob[:12]))
+    if not blob_matches(blob, accept_blob):
+        raise Refused(
+            "%s: --accept-blob %r is not this file, whose blob is %s. The file "
+            "changed since the plan printed it, or the hash came from another "
+            "file. Nothing was applied."
+            % (migration.name, accept_blob, blob[:12]))
+    return blob
+
+
+def committed_blob(migration):
+    """The blob origin/master holds for this file, or None if it holds none."""
+    rel = str(migration.path.relative_to(ROOT))
+    return _git("rev-parse", "--verify", "origin/master:" + rel)
 
 
 def check_source(migration):
@@ -681,6 +733,63 @@ class ApiTransport:
         except Exception as exc:  # noqa: BLE001 - reported, not raised
             return None, str(exc)
 
+    def project_info(self):
+        """Ask the management API which project this ref and token reach.
+
+        The URL the tool builds is the only thing binding a project:<ref> run to
+        a project. That is a string this process assembled, so it is asked back:
+        the API names the project the ref resolves to, and a mismatch - or no
+        answer at all - is a refusal rather than a line in the log.
+        """
+        request = urllib.request.Request(
+            "%s/projects/%s" % (API_BASE, self.project),
+            headers={
+                "Authorization": "Bearer " + self.token,
+                "User-Agent": "delwaqty-apply-migration/1.0",
+            },
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.loads(response.read().decode("utf-8", "replace"))
+        except urllib.error.HTTPError as exc:
+            raise Refused(
+                "the management API did not answer for project %s (HTTP %s): %s. "
+                "A target that cannot be named is not a proven one. Nothing was "
+                "written." % (self.project, exc.code,
+                              exc.read().decode("utf-8", "replace").strip()[:200]))
+        except Exception as exc:  # noqa: BLE001 - reported, not raised
+            raise Refused(
+                "the management API could not be asked which project %s is (%s). "
+                "A target that cannot be named is not a proven one. Nothing was "
+                "written." % (self.project, str(exc)[:200]))
+
+    def organization_name(self, org_id):
+        """The organisation's name, for the person reading this line.
+
+        Decoration, so it never refuses: an id the token cannot read is printed
+        as the id. The binding is the project ref above, not this.
+        """
+        if not org_id:
+            return None
+        request = urllib.request.Request(
+            "%s/organizations/%s" % (API_BASE, org_id),
+            headers={
+                "Authorization": "Bearer " + self.token,
+                "User-Agent": "delwaqty-apply-migration/1.0",
+            },
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                data = json.loads(response.read().decode("utf-8", "replace"))
+        except Exception:  # noqa: BLE001 - decoration, never fatal
+            return None
+        if not isinstance(data, dict):
+            return None
+        name = data.get("name")
+        return name if isinstance(name, str) and name.strip() else None
+
     def _rows_of(self, sql):
         status, body = self._post(sql)
         if status != 200 and status != 201:
@@ -749,6 +858,40 @@ def prove_target(transport):
     of it, and a management-API token can name a project nobody typed. So the
     connection is asked, and the answer is printed before anything is written.
     """
+    # The project is asked first: it is one cheap request that names the target,
+    # and it answers before a query is sent to a database that may not exist.
+    # Asked the other way round, a mistyped ref refused as "registry read failed
+    # (HTTP 404)", which tells the operator nothing about which project was wrong.
+    project = getattr(transport, "project", None)
+    if project:
+        info = transport.project_info()
+        if not isinstance(info, dict):
+            raise Refused(
+                "%s answered for project %s with %s, not a project. An unreadable "
+                "answer is not a proven target. Nothing was written."
+                % (transport.name, project, type(info).__name__))
+        reached = info.get("id") or info.get("ref")
+        if not reached:
+            raise Refused(
+                "%s answered for project %s without naming the project it is. An "
+                "unnamed target is not a proven one. Nothing was written."
+                % (transport.name, project))
+        if reached != project:
+            raise Refused(
+                "%s resolved project %s to %r, which is a different project from "
+                "the one --target named. Nothing was written."
+                % (transport.name, project, reached))
+        org_id = info.get("organization_id")
+        namer = getattr(transport, "organization_name", None)
+        try:
+            org_name = namer(org_id) if (namer and org_id) else None
+        except Exception:  # noqa: BLE001 - decoration, never fatal
+            org_name = None
+        print("connected: project %s %s under %s"
+              % (reached, info.get("name") or "(unnamed)",
+                 ("%s (%s)" % (org_name, org_id)) if org_name
+                 else (org_id or "(no organization)")))
+
     rows = transport.rows(PROOF_SQL)
     if not rows or len(rows[0]) < 3:
         raise Refused(
@@ -901,13 +1044,15 @@ def build_batch(migration):
 # ---------------------------------------------------------------------------
 # Planning and applying
 # ---------------------------------------------------------------------------
-def resolve_all(paths, allow_uncommitted, check_transactions=True):
+def resolve_all(paths, allow_uncommitted, check_transactions=True,
+                accept_blob=None):
     """Validate every file, before anything connects.
 
     A refusal that happens after connecting is a refusal that can happen after
     committing, so this stage runs first and touches nothing but the files.
     """
-    migrations = [resolve_input(p, allow_uncommitted, check_transactions)
+    migrations = [resolve_input(p, allow_uncommitted, check_transactions,
+                                accept_blob)
                   for p in paths]
     versions = [m.version for m in migrations]
     if len(set(versions)) != len(versions):
@@ -1534,6 +1679,17 @@ def describe(migration, hw, reason):
     print("  %s" % migration.name)
     print("    version %s, number %d, md5 %s"
           % (migration.version, migration.digits, migration.md5))
+    blob = git_blob_sha(migration.text)
+    on_master = committed_blob(migration)
+    if on_master == blob:
+        print("    blob %s (matches origin/master)" % blob)
+    elif on_master is None:
+        print("    blob %s (not on origin/master: pass this to --accept-blob)"
+              % blob)
+    else:
+        print("    blob %s (origin/master has %s: this file differs, and "
+              "--accept-blob %s would apply the working-tree text)"
+              % (blob, on_master[:12], blob[:12]))
     print("    %s" % ("REFUSED: " + reason if reason else
                      "would apply (high-water is %d)" % hw))
 
@@ -1668,6 +1824,74 @@ def self_test():
          refused(lambda: transport_for("postgresql://u@h:5432/db?service=prod")))
     case("a plain URI with a host and a database is accepted",
          transport_for("postgresql://u@h:5432/db").expected_database == "db")
+
+    # --accept-blob: the uncommitted override names one text, or it is refused.
+    import types as _types
+    fake = _types.SimpleNamespace(name="984_x.sql", text="SELECT 1;\n")
+    fake_blob = git_blob_sha(fake.text)
+    case("a matching full blob is accepted", blob_matches(fake_blob, fake_blob))
+    case("a twelve-character blob prefix is accepted",
+         blob_matches(fake_blob, fake_blob[:12]))
+    case("an eight-character blob prefix is accepted",
+         blob_matches(fake_blob, fake_blob[:8]))
+    case("a seven-character prefix is refused", not blob_matches(fake_blob, fake_blob[:7]))
+    case("no --accept-blob is refused", not blob_matches(fake_blob, None))
+    case("an empty --accept-blob is refused", not blob_matches(fake_blob, "  "))
+    case("a non-hex --accept-blob is refused", not blob_matches(fake_blob, "zzzzzzzzzzzz"))
+    case("a different blob is refused", not blob_matches(fake_blob, "0" * 40))
+    case("--allow-uncommitted with no blob is refused",
+         refused(lambda: check_uncommitted(fake, None)))
+    case("--allow-uncommitted with a wrong blob is refused",
+         refused(lambda: check_uncommitted(fake, "0" * 12)))
+    case("--allow-uncommitted with the right blob returns it",
+         check_uncommitted(fake, fake_blob[:12]) == fake_blob)
+
+    # prove_target on the management-API path asks the API which project the
+    # ref reaches, and refuses a different one, an unnamed one, or no answer.
+    class _StubTransport:
+        name = "stub"
+        expected_database = "postgres"
+        project = "abc"
+        def __init__(self, info):
+            self._info = info
+        def rows(self, sql):
+            return [("postgres", "10.0.0.1", "postgres")]
+        def project_info(self):
+            if isinstance(self._info, Exception):
+                raise self._info
+            return self._info
+
+    import contextlib, io as _io
+    class _NamedOrg(_StubTransport):
+        def organization_name(self, org_id):
+            return "Delwaqty"
+    buf = _io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        prove_target(_NamedOrg({"id": "abc", "name": "prod",
+                                "organization_id": "org"}))
+    case("the organisation name is printed, with its id",
+         "Delwaqty (org)" in buf.getvalue())
+    class _NoOrg(_StubTransport):
+        def organization_name(self, org_id):
+            raise RuntimeError("no organisation read")
+    case("an organisation name that cannot be read is not a refusal",
+         prove_target(_NoOrg({"id": "abc", "name": "prod",
+                              "organization_id": "org"}))[0] == "postgres")
+
+    case("a project that names itself is accepted",
+         prove_target(_StubTransport({"id": "abc", "name": "prod",
+                                      "organization_id": "org"}))[0] == "postgres")
+    case("a project that resolves to another ref is refused",
+         refused(lambda: prove_target(_StubTransport({"id": "zzz", "name": "x"}))))
+    case("a project answer with no ref is refused",
+         refused(lambda: prove_target(_StubTransport({"name": "x"}))))
+    case("a project answer that is not a project is refused",
+         refused(lambda: prove_target(_StubTransport(["abc"]))))
+    case("a project the API will not answer for is refused",
+         refused(lambda: prove_target(_StubTransport(Refused("no answer")))))
+    case("a database that is not the expected one is still refused",
+         refused(lambda: prove_target(type("T", (_StubTransport,),
+                                           {"expected_database": "other"})({"id": "abc"}))))
 
     # Fail closed: no parser is a refusal, never a degraded mode.
     def _no_pglast(name):
@@ -1927,7 +2151,11 @@ def main(argv):
                              "be verified, and on a file with no registry row "
                              "whose object is already there")
     parser.add_argument("--allow-uncommitted", action="store_true",
-                        help="apply a file that is not the one on origin/master")
+                        help="apply a file that is not the one on origin/master; "
+                             "requires --accept-blob")
+    parser.add_argument("--accept-blob",
+                        help="the blob hash the plan printed for the file "
+                             "--allow-uncommitted is overriding")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
 
@@ -1948,6 +2176,17 @@ def main(argv):
         print("refused: --verify reads and does not write. Drop --apply.",
               file=sys.stderr)
         return 2
+    if args.accept_blob and not args.allow_uncommitted:
+        print("refused: --accept-blob names the file --allow-uncommitted is "
+              "overriding. Without that flag the file is checked against "
+              "origin/master and there is nothing to accept.", file=sys.stderr)
+        return 2
+    if args.allow_uncommitted and not args.accept_blob:
+        print("refused: --allow-uncommitted applies a file that is not on "
+              "origin/master, and it has to name that file: run the plan first "
+              "and pass its blob line to --accept-blob. Nothing was applied.",
+              file=sys.stderr)
+        return 2
     if args.apply and not args.confirm:
         print("refused: --apply needs --confirm <versions>, restating what is about "
               "to change. Nothing was applied.", file=sys.stderr)
@@ -1957,7 +2196,8 @@ def main(argv):
         # Every file is checked before a transport is constructed, so a refusal
         # cannot land on the far side of a connection - let alone of a commit.
         migrations = resolve_all(args.files, args.allow_uncommitted,
-                                 check_transactions=not args.verify)
+                                 check_transactions=not args.verify,
+                                 accept_blob=args.accept_blob)
         versions = [m.version for m in migrations]
         transport = transport_for(args.target)
         database, server, _user = prove_target(transport)

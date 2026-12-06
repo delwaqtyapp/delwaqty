@@ -8,21 +8,26 @@
 -- open with no half-decision; a decided dispute is final, cannot be re-decided,
 -- edited, deleted or truncated; the captain's list carries the charge with its
 -- dispute and an age while it is open; the owner's queue lists open disputes
--- oldest first with the age of the oldest; and no client role can write the
--- table directly. Fixtures rolled back.
+-- oldest first with the age of the oldest; a charge refunded through an upheld
+-- dispute cannot be disputed again and the refusal names it; withdrawing and
+-- refiling is allowed, takes one slot in the captain's list, and pages the owner
+-- once per charge; the guard triggers themselves refuse edit, delete and
+-- truncate with their own messages, not merely the grants; and no client role
+-- can write the table directly. Fixtures rolled back.
 BEGIN;
 
 DO $$
 DECLARE
   ow uuid := gen_random_uuid();   -- owner
   au uuid := gen_random_uuid();   -- country admin, not owner
+  rg uuid := gen_random_uuid();   -- root region the country admin is assigned to
   u1 uuid := gen_random_uuid();   -- captain 1's user
   u2 uuid := gen_random_uuid();   -- captain 2's user
   d1 uuid := gen_random_uuid();
   d2 uuid := gen_random_uuid();
   o1 uuid := gen_random_uuid();
   l_charge bigint; l_credit bigint; l_charge2 bigint;
-  v jsonb; v2 jsonb; n integer; v_bal numeric; v_caught boolean; v_id bigint; v_status text;
+  v jsonb; v2 jsonb; n integer; v_bal numeric; v_caught boolean; v_id bigint; v_status text; v_msg text;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid'
     FROM unnest(ARRAY[ow,au,u1,u2]) x;
@@ -32,6 +37,14 @@ BEGIN
       FROM unnest(ARRAY[ow,au,u1,u2]) x ON CONFLICT (id) DO NOTHING;
   UPDATE public.users SET role='owner' WHERE id=ow;
   UPDATE public.users SET role='admin' WHERE id=au;
+  -- `au` must satisfy _is_country_admin_uid, which is an active admin PLUS a
+  -- 'descendants' assignment on a root region (356:38-47). A bare
+  -- users.role='admin' is not that, and a fixture that is easier than the real
+  -- thing tests a thing that does not exist.
+  INSERT INTO public.regions(id, code, parent_region_id, type, name_ar)
+    VALUES (rg, '920-root', NULL, 'country', '920 root');
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (au, ow, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (au, rg, 'descendants');
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (d1,u1,'920 captain 1','approved',true,true,true,ARRAY['parcel']::text[],15,20),
            (d2,u2,'920 captain 2','approved',true,true,true,ARRAY['parcel']::text[],15,20);
@@ -138,24 +151,29 @@ BEGIN
   ASSERT (v->>'code') = 'NOT_OPEN', 'a decided dispute must not be re-decided, got '||v::text;
   v := public.owner_resolve_insurance_charge_dispute(v_id, true, 'captain is right', 'key-920-refund-4');
   ASSERT (v->>'already')::boolean, 'a retry of the same decision must answer with its state, got '||v::text;
-  v_caught := false;
+  -- What is under test here is the guard triggers, not the grants (section 11
+  -- checks those). As `authenticated` every statement below fails on privilege
+  -- before the trigger runs, so the role is reset for each one and the message
+  -- has to be the guard's own.
+  PERFORM set_config('role','none',true);
+  v_caught := false; v_msg := NULL;
   BEGIN
     UPDATE public.insurance_charge_disputes SET reason = 'rewritten' WHERE id = v_id;
-  EXCEPTION WHEN OTHERS THEN v_caught := true;
-  END;
-  ASSERT v_caught, 'the charge a dispute names must not be editable';
-  v_caught := false;
+  EXCEPTION WHEN OTHERS THEN v_caught := true; GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT; END;
+  ASSERT v_caught AND v_msg LIKE 'a decided dispute is final (%',
+    'the guard must refuse editing a decided dispute, got '||COALESCE(v_msg,'no error');
+  v_caught := false; v_msg := NULL;
   BEGIN
     DELETE FROM public.insurance_charge_disputes WHERE id = v_id;
-  EXCEPTION WHEN OTHERS THEN v_caught := true;
-  END;
-  ASSERT v_caught, 'a dispute must not be deletable';
-  v_caught := false;
+  EXCEPTION WHEN OTHERS THEN v_caught := true; GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT; END;
+  ASSERT v_caught AND v_msg LIKE 'a charge dispute is never deleted%',
+    'the guard must refuse deleting a dispute, got '||COALESCE(v_msg,'no error');
+  v_caught := false; v_msg := NULL;
   BEGIN
     TRUNCATE public.insurance_charge_disputes;
-  EXCEPTION WHEN OTHERS THEN v_caught := true;
-  END;
-  ASSERT v_caught, 'a dispute table must refuse TRUNCATE';
+  EXCEPTION WHEN OTHERS THEN v_caught := true; GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT; END;
+  ASSERT v_caught AND v_msg = 'insurance_charge_disputes is append-only: TRUNCATE refused',
+    'the guard must refuse TRUNCATE, got '||COALESCE(v_msg,'no error');
   PERFORM set_config('role','none',true);
 
   -- ── 11. no client role writes the table directly ──────────────────────────
@@ -187,6 +205,29 @@ BEGIN
   ASSERT (v2->>'status') = 'withdrawn', 'the captain must be able to withdraw, got '||v2::text;
   v2 := public.captain_withdraw_insurance_charge_dispute(v_id);
   ASSERT (v2->>'code') = 'NOT_OPEN', 'a second withdraw must be refused, got '||v2::text;
+  -- Refiling after a withdraw is allowed on purpose: withdrawing is the exit the
+  -- design gives him. It must not duplicate the charge in his list, and it must
+  -- not page the owner again for a complaint he already saw.
+  v := public.captain_dispute_insurance_charge(l_charge2, 'refiled with the photo this time');
+  ASSERT (v->>'ok')::boolean, 'a withdrawn dispute must be refilable, got '||v->>'code';
+  v2 := public.captain_insurance_charges(50);
+  ASSERT jsonb_array_length(v2->'charges') = 2,
+    'one charge takes one slot after a refile, got '||v2::text;
+  SELECT count(*) INTO n FROM jsonb_array_elements(v2->'charges') e
+   WHERE (e->>'ledger_id')::bigint = l_charge2;
+  ASSERT n = 1, 'the refiled charge must appear once, found '||n;
+  ASSERT (SELECT (e->'dispute'->>'id')::bigint FROM jsonb_array_elements(v2->'charges') e
+           WHERE (e->>'ledger_id')::bigint = l_charge2) = (v->>'dispute_id')::bigint,
+    'the charge must carry its latest dispute';
+  PERFORM set_config('role','none',true);
+  SELECT count(*) INTO n FROM public.notifications
+   WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text;
+  ASSERT n = 1, 'one owner notification per charge, found '||n;
+  -- leave nothing open for the next section
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v2 := public.captain_withdraw_insurance_charge_dispute((v->>'dispute_id')::bigint);
+  ASSERT (v2->>'status') = 'withdrawn', 'the refiled dispute must be withdrawable, got '||v2::text;
   PERFORM set_config('role','none',true);
 
   -- ── 14. the queue is empty once nothing is open ───────────────────────────
@@ -194,6 +235,22 @@ BEGIN
   v := public.admin_insurance_queue();
   ASSERT (v->>'charge_disputes_open')::int = 0, 'the queue must be empty, got '||v::text;
   PERFORM set_config('role','none',true);
+
+  -- ── 15. a charge refunded once cannot be disputed again ──────────────────
+  -- Resolution refunds the whole charge, so a second upheld dispute would be a
+  -- second full refund behind a second owner approval. The refusal names the
+  -- dispute that already paid it.
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.captain_dispute_insurance_charge(l_charge, 'i want another refund');
+  ASSERT (v->>'code') = 'ALREADY_REFUNDED',
+    'an upheld charge must not be disputable again, got '||v::text;
+  ASSERT (v->>'dispute_id')::bigint = (SELECT id FROM public.insurance_charge_disputes
+                                        WHERE ledger_id = l_charge AND status = 'upheld'),
+    'the refusal must name the dispute that refunded it, got '||v::text;
+  PERFORM set_config('role','none',true);
+  SELECT count(*) INTO n FROM public.insurance_charge_disputes WHERE ledger_id = l_charge;
+  ASSERT n = 1, 'the refused filing must not leave a row, found '||n;
 
   RAISE NOTICE '920 test: all assertions passed';
 END $$;

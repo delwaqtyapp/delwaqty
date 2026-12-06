@@ -163,6 +163,7 @@ DECLARE
   v_l     public.driver_insurance_ledger%ROWTYPE;
   v_mine  uuid;
   v_open  bigint;
+  v_upheld bigint;
   v_id    bigint;
 BEGIN
   IF v_uid IS NULL THEN
@@ -183,6 +184,17 @@ BEGIN
   IF v_l.amount >= 0 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_CHARGE');
   END IF;
+  -- A charge already refunded through an upheld dispute is done. Filing again
+  -- would put a second FULL refund behind a second owner approval: resolution
+  -- refunds the whole charge amount, so this refusal is the only thing between
+  -- one debit and two credits. A rejected dispute is still refilable, because
+  -- the captain may come back with what he did not have the first time.
+  SELECT id INTO v_upheld FROM public.insurance_charge_disputes
+   WHERE ledger_id = p_ledger_id AND status = 'upheld'
+   ORDER BY decided_at DESC NULLS LAST, id DESC LIMIT 1;
+  IF v_upheld IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_REFUNDED', 'dispute_id', v_upheld);
+  END IF;
   SELECT id INTO v_open FROM public.insurance_charge_disputes
    WHERE ledger_id = p_ledger_id AND status = 'open';
   IF v_open IS NOT NULL THEN
@@ -202,7 +214,8 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'already', true, 'dispute_id', v_open);
   END;
   -- The owner is the one who decides, so the owner is the one told. One row per
-  -- dispute: the idempotency key is the dispute id, so a replay is silent.
+  -- CHARGE, not per dispute: withdrawing and refiling is the captain's own act,
+  -- and it must not page the owner again for a complaint he has already seen.
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push, idempotency_key)
   SELECT u.id, 'اعتراض كابتن على خصم تأمين',
          'الكابتن اعترض على خصم ' || trim(to_char(-v_l.amount, 'FM999990.##')) || ' جنيه من تأمينه'
@@ -210,7 +223,7 @@ BEGIN
          'insurance_dispute',
          jsonb_build_object('dispute_id', v_id, 'ledger_id', v_l.id, 'driver_id', v_l.driver_id,
                             'order_id', v_l.order_id, 'amount', -v_l.amount),
-         'high', true, 'insurance-dispute-' || v_id::text
+         'high', true, 'insurance-dispute-charge-' || v_l.id::text
     FROM public.users u WHERE u.role = 'owner'
   ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
   PERFORM public.write_audit('INSURANCE_CHARGE_DISPUTE', 'insurance_charge_disputes', v_id::text,
@@ -384,7 +397,10 @@ BEGIN
                                  THEN round(extract(epoch FROM (now() - c.opened_at)) / 3600.0, 1)
                                  ELSE NULL END) END) AS x
       FROM public.driver_insurance_ledger l
-      LEFT JOIN public.insurance_charge_disputes c ON c.ledger_id = l.id
+      LEFT JOIN LATERAL (
+        SELECT c2.* FROM public.insurance_charge_disputes c2
+         WHERE c2.ledger_id = l.id
+         ORDER BY c2.opened_at DESC, c2.id DESC LIMIT 1) c ON true
      WHERE l.driver_id = v_drv AND l.amount < 0
      ORDER BY l.created_at DESC, l.id DESC
      LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200)) s;

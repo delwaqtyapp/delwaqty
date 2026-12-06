@@ -25,6 +25,14 @@ DROP FUNCTION IF EXISTS public.captain_dispute_insurance_charge(bigint, text);
 -- The table's own triggers and policy go with it.
 DROP TABLE IF EXISTS public.insurance_charge_disputes;
 
+-- The notifications this feature created go too. Their idempotency keys carry
+-- the dispute id, and dropping the table restarts the identity sequence: leave
+-- them behind and a reinstall reuses an id whose notification already exists, so
+-- ON CONFLICT (idempotency_key) DO NOTHING swallows a real filing for a
+-- different captain's charge. A notification nobody receives is worse than a
+-- notification with no dispute behind it.
+DELETE FROM public.notifications WHERE idempotency_key LIKE 'insurance-dispute%';
+
 DROP FUNCTION IF EXISTS public._trg_insurance_charge_disputes_guard();
 DROP FUNCTION IF EXISTS public._trg_insurance_charge_disputes_no_truncate();
 

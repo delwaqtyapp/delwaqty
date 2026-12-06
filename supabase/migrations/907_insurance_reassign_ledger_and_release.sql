@@ -535,7 +535,33 @@ DECLARE
       END IF;
     END IF;
   END IF;
-  -- 907:END$q$;
+  -- 907:END
+  -- 907:CYCLEB-START
+  -- Two reassignments in opposite directions between the same two captains
+  -- deadlocked on the dispatch path. Each transaction released the previous
+  -- captain's hold and then reserved for the new one, so A-to-B held A's account
+  -- and asked for B's while B-to-A held B's and asked for A's: one pair of rows
+  -- taken in two opposite orders, and one of the two transactions dying with
+  -- 40P01. Both accounts are taken here, before the release below, in one order
+  -- by driver id - the order 908's consume takes them in - so the second
+  -- reassignment waits for the first instead of deadlocking with it. A captain
+  -- with no account row gets one first, because a row that does not exist cannot
+  -- be locked; the reserve below would create it anyway.
+  IF TG_OP = 'UPDATE' AND OLD.driver_id IS NOT NULL AND NEW.driver_id IS NOT NULL
+     AND OLD.driver_id IS DISTINCT FROM NEW.driver_id THEN
+    IF OLD.driver_id < NEW.driver_id THEN
+      INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (OLD.driver_id) ON CONFLICT (driver_id) DO NOTHING;
+      INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (NEW.driver_id) ON CONFLICT (driver_id) DO NOTHING;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = OLD.driver_id FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = NEW.driver_id FOR UPDATE;
+    ELSE
+      INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (NEW.driver_id) ON CONFLICT (driver_id) DO NOTHING;
+      INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (OLD.driver_id) ON CONFLICT (driver_id) DO NOTHING;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = NEW.driver_id FOR UPDATE;
+      PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = OLD.driver_id FOR UPDATE;
+    END IF;
+  END IF;
+  -- 907:CYCLEB-END$q$;
   v_n int;
 BEGIN
   v_def := pg_get_functiondef('public._trg_order_driver_insurance_reserve()'::regprocedure);

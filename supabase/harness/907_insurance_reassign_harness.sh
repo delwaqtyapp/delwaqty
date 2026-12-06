@@ -57,7 +57,9 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MIG_749="$HERE/../migrations/749_settlement_fix.sql"
 MIG_877="$HERE/../migrations/877_insurance_release_lock_order.sql"
-MIG_907="$HERE/../migrations/907_insurance_reassign_ledger_and_release.sql"
+# Overridable so an arm can be shown red against the body it is meant to catch:
+# MIG_907=/path/to/907_without_the_lock.sh ... is how arm 20 is proved to fail.
+MIG_907="${MIG_907:-$HERE/../migrations/907_insurance_reassign_ledger_and_release.sql}"
 MIG_909="$HERE/../migrations/909_direct_handoff_follows_order.sql"
 MIG_ROLLBACK="$HERE/../rollback/907_insurance_reassign_ledger_and_release_rollback.sql"
 
@@ -1049,6 +1051,71 @@ psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id = '$O2';
             UPDATE driver_insurance_accounts a SET reserved = COALESCE((SELECT sum(r.amount) FROM driver_insurance_reservations r WHERE r.driver_id = a.driver_id AND r.status = 'held'), 0);" >/dev/null
 reconcile "arm 19"
 echo "  arm 19 ok: an order with no captain refuses the release and the hold stays held"
+
+echo
+echo "-- arm 20: two reassignments in opposite directions between the same two captains"
+# The dispatch path deadlocked here. A-to-B released A's hold and then reserved
+# for B; B-to-A released B's and reserved for A. Run at the same moment, each
+# transaction held one account and asked for the other, and one of them died with
+# 40P01 - a reassignment failing on a pair of rows taken in two opposite orders.
+#
+# The gate below is what makes the race deterministic instead of hoping for it.
+# It fires on the first account UPDATE a session makes, which in the unfixed body
+# is the release of the previous captain's hold - after that account's row lock is
+# taken and before the reserve asks for the other one. Both sessions arrive there
+# holding one account each, and the gate lets them go together: the deadlock
+# follows from the order, not from luck. With the fix both accounts are taken at
+# the top of the trigger, so the second session never reaches the gate and the
+# wait times out after two seconds, which is why the gate has a deadline.
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';
+            UPDATE orders SET driver_id = '$B' WHERE id = '$O2';" >/dev/null \
+  || fail_case "arm 20: could not put the two orders on the two captains"
+psql_db >/dev/null <<'SQL' || fail_case "arm 20: could not install the cycle B gate"
+CREATE TABLE harness_cycleb_arrivals (pid int);
+CREATE TABLE harness_cycleb_passed (pid int);
+CREATE FUNCTION harness_cycleb_gate() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE i int;
+BEGIN
+  IF EXISTS (SELECT 1 FROM harness_cycleb_passed WHERE pid = pg_backend_pid()) THEN RETURN NEW; END IF;
+  INSERT INTO harness_cycleb_arrivals(pid) VALUES (pg_backend_pid());
+  FOR i IN 1..200 LOOP
+    EXIT WHEN (SELECT count(*) FROM harness_cycleb_arrivals) >= 2;
+    PERFORM pg_sleep(0.01);
+  END LOOP;
+  INSERT INTO harness_cycleb_passed(pid) VALUES (pg_backend_pid());
+  RETURN NEW;
+END $$;
+CREATE TRIGGER aa_cycleb_gate BEFORE UPDATE ON driver_insurance_accounts
+  FOR EACH ROW EXECUTE FUNCTION harness_cycleb_gate();
+SQL
+( PGAPPNAME=cycleb_ab psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 \
+    -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O1';" >"$TMP/cycleb_ab.out" 2>&1 ) &
+ab_pid=$!
+( PGAPPNAME=cycleb_ba psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 \
+    -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O2';" >"$TMP/cycleb_ba.out" 2>&1 ) &
+ba_pid=$!
+wait "$ab_pid"; rc_ab=$?
+wait "$ba_pid"; rc_ba=$?
+psql_db -c "DROP TRIGGER aa_cycleb_gate ON driver_insurance_accounts;
+            DROP FUNCTION harness_cycleb_gate();
+            DROP TABLE harness_cycleb_arrivals;
+            DROP TABLE harness_cycleb_passed;" >/dev/null
+if grep -qi 'deadlock detected' "$TMP/cycleb_ab.out" "$TMP/cycleb_ba.out"; then
+  sed 's/^/      /' "$TMP/cycleb_ab.out" | head -8
+  sed 's/^/      /' "$TMP/cycleb_ba.out" | head -8
+  fail_case "arm 20: the two opposite-direction reassignments deadlocked - the accounts are taken in the order of the release, not in one order by driver id"
+fi
+[ "$rc_ab" = "0" ] || fail_case "arm 20: the A-to-B reassignment failed: $(head -6 "$TMP/cycleb_ab.out")"
+[ "$rc_ba" = "0" ] || fail_case "arm 20: the B-to-A reassignment failed: $(head -6 "$TMP/cycleb_ba.out")"
+d1=$(psql_db -c "SELECT driver_id FROM orders WHERE id = '$O1'")
+d2=$(psql_db -c "SELECT driver_id FROM orders WHERE id = '$O2'")
+[ "$d1" = "$B" ] || fail_case "arm 20: O1 ended on $d1, expected B"
+[ "$d2" = "$A" ] || fail_case "arm 20: O2 ended on $d2, expected A"
+[ "$(reserved_of "$A")" = "1000.00" ] || fail_case "arm 20: A reserved $(reserved_of "$A") after taking O2, expected 1000.00"
+[ "$(reserved_of "$B")" = "1000.00" ] || fail_case "arm 20: B reserved $(reserved_of "$B") after taking O1, expected 1000.00"
+reconcile "arm 20"
+echo "  arm 20 ok: both reassignments completed, no deadlock, and each captain's cover followed the order"
 
 echo "ALL 907 ARMS PASSED"
 exit 0

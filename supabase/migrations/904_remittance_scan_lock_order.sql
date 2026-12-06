@@ -123,6 +123,18 @@ DECLARE
      WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
      ORDER BY due_at ASC, created_at ASC FOR UPDATE) s;
   -- 904:ACCOUNT:START
+  -- The order ids were read before any lock. A set that shrank is caught by the
+  -- tail: the token does not reach zero and the scan refuses. A set that grew is
+  -- not - the locked read below picks the new obligation up and settles it while
+  -- its orders row was never locked. So the open set is compared with the one
+  -- whose orders rows are held, and the scan refuses if they differ. A swap of
+  -- one obligation for another keeps the count and is caught by the same tail as
+  -- a shrink. This sits inside this span so the rollback cuts it with the rest.
+  IF (SELECT count(*) FROM public.driver_obligations o
+       WHERE o.driver_id = v_d AND o.merchant_id = v_m AND o.kind = 'goods' AND o.status = 'open')
+     <> cardinality(COALESCE(v_ob_order_ids, ARRAY[]::uuid[])) THEN
+    RAISE EXCEPTION '904: the open set changed between the read and the locks, so the orders rows of the new set are not held. Nothing has been taken and the token is still unused; scan again';
+  END IF;
   -- 894's header states the rule: the captain's insurance account is taken
   -- before any wallet, once per transaction. This scan was the one path that
   -- broke it - it took the account inside the first iteration, after that

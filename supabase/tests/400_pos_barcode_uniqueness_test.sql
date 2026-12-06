@@ -15,6 +15,17 @@ insert into public.merchants(owner_user_id,name,email,phone,type,status,is_open,
   from auth.users a where a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type'='merchant'
   and not exists (select 1 from public.merchants m where m.owner_user_id=a.id);
 update _t400 set m1=(select id from merchants where owner_user_id=o1),m2=(select id from merchants where owner_user_id=o2);
+-- 691: pos_create_sale refuses with CASHIER_LICENSE_REQUIRED when the shop has
+-- no eligible licence, so without one the barcode rule below is never reached -
+-- the file died at line 99 on the first pos_create_sale call. The fixture shops
+-- are ordinary merchants (612's exemption covers platform owners, not these),
+-- so they get an issued trial licence here, as the table owner and inside this
+-- transaction, and it rolls back with the file. 471/612's predicate accepts
+-- status issued/active inside expiry+grace; expires_at is explicit so the
+-- fixture does not depend on the default.
+insert into public.cashier_licenses(merchant_id, license_key, plan, status, expires_at)
+select s.m, 'zz-test-400-lic-'||s.m::text, 'trial', 'issued', now() + interval '30 days'
+  from (select m1 as m from _t400 union all select m2 from _t400) s;
 do $test$
 declare m1 uuid:=(select m1 from _t400);m2 uuid:=(select m2 from _t400);o1 uuid:=(select o1 from _t400);o2 uuid:=(select o2 from _t400);
 declare pid uuid;r jsonb;sale1 uuid;sale2 uuid;
@@ -55,7 +66,7 @@ insert into products(merchant_id,name,price,stock_quantity) values(m1,'zz-test-4
 select pos_create_sale(m1,jsonb_build_array(
   jsonb_build_object('product_id',pid,'qty',2,'price',999),
   jsonb_build_object('product_id',(select id from products where merchant_id=m1 and name='zz-test-400-p2'),'qty',1)),
-  5,'instapay',null,null,'zz-400-key-1') into r;
+  5,'instapay',null,null,'zz-400-key-1',null,'ZZ400TRANSFER001') into r;
 assert (r->>'subtotal')::numeric=45.5,'server prices from products table, client price ignored';
 assert (r->>'discount')::numeric=5,'discount kept';
 assert (r->>'total')::numeric=40.5,'total = subtotal - discount';
@@ -63,7 +74,7 @@ sale1:=(r->>'sale_id')::uuid;
 select pos_create_sale(m1,jsonb_build_array(
   jsonb_build_object('product_id',pid,'qty',2,'price',999),
   jsonb_build_object('product_id',(select id from products where merchant_id=m1 and name='zz-test-400-p2'),'qty',1)),
-  5,'instapay',null,null,'zz-400-key-1') into r;
+  5,'instapay',null,null,'zz-400-key-1',null,'ZZ400TRANSFER001') into r;
 assert (r->>'idempotent')::boolean is true and (r->>'sale_id')::uuid=sale1,'same-store replay returns original sale';
 perform set_config('request.jwt.claim.sub',o2::text,true);
 select pos_create_sale(m2,jsonb_build_array(

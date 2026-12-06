@@ -427,6 +427,11 @@ begin
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('H1: completion failed: %s', a);
+  -- 708: the fare earnings post on the collection stamp, so collect first.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o1);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('H1: cash collection failed: %s', a);
   assert not exists(select 1 from public.driver_obligations where order_id=o1 and kind='goods'),
     'H1: full credit extinguishes the goods debt';
   assert not exists(select 1 from public.driver_obligations
@@ -471,6 +476,11 @@ begin
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('H2: completion failed: %s', a);
+  -- 708: same stamp, same reason as H1.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o2);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('H2: cash collection failed: %s', a);
   assert not exists(select 1 from public.driver_obligations where order_id=o2 and kind='goods'),
     'H2: full credit extinguishes the goods debt';
   assert exists(select 1 from public.driver_earnings

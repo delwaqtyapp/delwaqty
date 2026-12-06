@@ -23,6 +23,14 @@
 -- count of wrong code entries and a lock expiry, both describing behaviour that
 -- stops existing with the columns. No money is in either column.
 --
+-- WHAT IT ASSERTS ABOUT ITS NEIGHBOURS, AND WHY CONDITIONALLY. It asserts that
+-- 894's settlement hook and 907's release line survive the rollback, because
+-- removing them would undo someone else's fix. It only asserts that when they
+-- were present to begin with: a database where 894 or 907 has already been
+-- reversed is exactly the state a rollback is meant to produce, and a rollback
+-- that errors there is a rollback that only works on a database nobody has
+-- rolled back yet.
+--
 -- ORDER. The columns go last, after the body that reads them is gone. Reverse
 -- this after 907 if 907 is applied, and before 894. If 913 is applied it
 -- replaces confirm_handoff's body whole, so the splice 896 made is no longer
@@ -55,6 +63,15 @@ BEGIN
   RAISE NOTICE '896 rollback pre-image: captain_confirm_delivery_code md5(prosrc)=% len=%',
     md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_confirm_delivery_code(uuid,text)'::regprocedure)),
     length((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_confirm_delivery_code(uuid,text)'::regprocedure));
+  -- Whether 907 is still applied, recorded here and read by the postcheck. A
+  -- rollback that insists 907's text is present fails on exactly the database a
+  -- rollback is meant to produce - one where 907 has already been reversed. The
+  -- question is not "is 907 there" but "if it was there before, is it still".
+  PERFORM set_config('rb896.894_present',
+    CASE WHEN position('handoff_confirmed' in v_co) > 0 THEN 'yes' ELSE 'no' END, true);
+  PERFORM set_config('rb896.907_present',
+    CASE WHEN position('rr.driver_id FROM public.driver_insurance_reservations rr' in v_co) > 0
+         THEN 'yes' ELSE 'no' END, true);
 END
 $rb896_guard$;
 
@@ -141,10 +158,11 @@ BEGIN
     v_bad := array_append(v_bad,
       'the restored delivery-code body hashes to ' || COALESCE(v_md5, 'null') || ', not the pinned 627d4d2a20732ae05ee07b47d4f15d92');
   END IF;
-  IF position('handoff_confirmed' in v_co) = 0 THEN
+  IF current_setting('rb896.894_present', true) = 'yes' AND position('handoff_confirmed' in v_co) = 0 THEN
     v_bad := array_append(v_bad, '894''s handoff settlement is gone from confirm_handoff, which this rollback must not remove');
   END IF;
-  IF position('rr.driver_id FROM public.driver_insurance_reservations rr' in v_co) = 0 THEN
+  IF current_setting('rb896.907_present', true) = 'yes'
+     AND position('rr.driver_id FROM public.driver_insurance_reservations rr' in v_co) = 0 THEN
     v_bad := array_append(v_bad, '907''s insurance release line is gone from confirm_handoff, which this rollback must not remove');
   END IF;
   IF position('driver_insurance_accounts WHERE driver_id = v_drv FOR UPDATE' in v_co) > 0 THEN
@@ -165,3 +183,52 @@ BEGIN
   RAISE NOTICE '896 rollback: done';
 END
 $rb896_check$;
+
+-- ─── 6. the two QR changes go back too ──────────────────────────────
+-- 896 patched captain_confirm_remittance_qr twice: it locks the obligation set
+-- before reading the total, and it refuses a token that would leave part of the
+-- cash applied to nothing. Both are text this file inserted into a body 749
+-- wrote, so both are reversed by exact inverse replacement. Leaving them in
+-- would make the rollback partial inside the one function that moves a
+-- captain's cash, which is the worst place in this file to be partial.
+DO $rb896_qr$
+DECLARE
+  v_def text := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  v_lock_896 text := E'  -- 896: lock the obligation set BEFORE reading the total, so the total the\n  -- token is validated against is the set this transaction holds. Read first and\n  -- lock second, and a concurrent confirmation can settle rows in between: the\n  -- token is then consumed against a set that no longer exists. Same rows, same\n  -- order as the loop below.\n  PERFORM 1 FROM public.driver_obligations\n   WHERE driver_id = v_d AND merchant_id = v_m AND kind = ''goods'' AND status = ''open''\n   ORDER BY due_at ASC, created_at ASC\n   FOR UPDATE;\n  SELECT COALESCE(sum(amount), 0) INTO v_total FROM public.driver_obligations\n   WHERE driver_id = v_d AND merchant_id = v_m AND kind = ''goods'' AND status = ''open'';';
+  v_lock_old text := E'  SELECT COALESCE(sum(amount), 0) INTO v_total FROM public.driver_obligations\n   WHERE driver_id = v_d AND merchant_id = v_m AND kind = ''goods'' AND status = ''open'';';
+  v_left_896 text := E'\n  IF v_cash_left > 0 THEN\n    RAISE EXCEPTION ''896: % of the remittance token applied to nothing; the scan is refused and the token is not consumed'', v_cash_left;\n  END IF;\n';
+  v_new text;
+BEGIN
+  IF position('896' in v_def) = 0 THEN
+    RAISE NOTICE '896 rollback: captain_confirm_remittance_qr already reversed';
+    RETURN;
+  END IF;
+  v_new := replace(v_def, v_lock_896, v_lock_old);
+  v_new := replace(v_new, v_left_896, '');
+  IF v_new = v_def THEN
+    RAISE EXCEPTION '896 rollback: captain_confirm_remittance_qr carries 896 markers but none of its anchors - a later migration patched on top, restore it first';
+  END IF;
+  EXECUTE v_new;
+END
+$rb896_qr$;
+
+DO $rb896_qr_check$
+DECLARE
+  v_def text := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  v_bad text[] := ARRAY[]::text[];
+BEGIN
+  IF position('896' in v_def) > 0 THEN
+    v_bad := array_append(v_bad, 'a 896 marker survived in captain_confirm_remittance_qr');
+  END IF;
+  IF position('applied to nothing; the scan is refused' in v_def) > 0 THEN
+    v_bad := array_append(v_bad, 'the leftover-cash refusal survived');
+  END IF;
+  IF position('lock the obligation set BEFORE reading the total' in v_def) > 0 THEN
+    v_bad := array_append(v_bad, 'the lock-before-read survived');
+  END IF;
+  IF array_length(v_bad, 1) > 0 THEN
+    RAISE EXCEPTION '896 rollback postcheck: %', array_to_string(v_bad, '; ');
+  END IF;
+  RAISE NOTICE '896 rollback: captain_confirm_remittance_qr restored';
+END
+$rb896_qr_check$;

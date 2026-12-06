@@ -26,7 +26,8 @@ does not carry today, and a CSV opened by Excel loses nothing the importer needs
 
 | column | required | notes |
 |---|---|---|
-| `barcode` | no | unique inside the shop (`400_pos_barcode_uniqueness`); empty is allowed for loose goods |
+| `item_id` | no | the product's own id in this cashier. An export fills it; a supplier file does not. The one key a rename cannot change - see Matching |
+| `barcode` | no | unique inside the shop (`400_pos_barcode_uniqueness`); empty is allowed for loose goods. Two shops may use the same barcode for different goods. Stored canonical: leading and trailing spaces, tabs and line breaks are trimmed, and an empty value becomes "no barcode", exactly as migration 400 does it |
 | `name_ar` | yes | what the cashier searches and prints |
 | `name_en` | no | |
 | `category` | no | free text; creates the category on first use |
@@ -34,14 +35,43 @@ does not carry today, and a CSV opened by Excel loses nothing the importer needs
 | `price` | yes | per `unit`, in EGP, `.` decimal separator, no thousands separator |
 | `compare_at_price` | no | the crossed-out price |
 | `stock` | no | a decimal is allowed when `unit` is `kg` or `g` |
-| `image` | no | file name of a picture in the images folder, named by barcode or SKU - see Pictures |
+| `image` | no | file name of a picture in the images folder - see Pictures |
 | `image_url` | no | an https link to a hosted picture; secondary, never required |
-| `sku` | no | |
+| `sku` | no | unique inside the shop; the stable key for a product that has no barcode |
 | `available` | no | `1`/`0`, default `1` |
 
 Pharmacy adds: `scientific_name`, `form` (`tablet`, `capsule`, `syrup`, `cream`,
-`drops`, `injection`, `suppository`, `sachet`), `concentration`, `pack_size`,
-`prescription` (`1`/`0`).
+`drops`, `injection`, `suppository`, `sachet`, `inhaler`, `solution`), `concentration`,
+`pack_size`, `prescription` (`1`/`0`).
+
+## How a row finds its product
+
+Every match is inside the importing shop. Another shop's catalogue is never consulted, and the
+same barcode in another shop is not a duplicate - it is that shop's own product.
+
+A row is matched against the shop's products in this order, first hit wins:
+
+1. `item_id`, when the cell is filled. It is the product's own id, so it survives a rename, a
+   price change and a barcode change. An export always fills it; a supplier file never does.
+2. `barcode`, when the cell is filled.
+3. `sku`, when the cell is filled.
+4. `name_ar`, normalised (trimmed, runs of whitespace collapsed, Arabic letter forms folded).
+
+The fourth key is the weak one, and this document says so plainly: a supplier file that carries
+no id, no barcode and no SKU can only be matched by its name, so **renaming that product in a
+second import creates a second product** instead of renaming the first. Those rows appear in the
+preview as `new`, so the shop sees the duplicate before it applies. The way to stop it is to
+import once, export, and keep the exported file - which carries `item_id` - as the master from
+then on. That is also why the meat template has no barcodes and still imports cleanly: the first
+import creates the rows, and the export gives them ids that the next import can match.
+
+A name that matches more than one product in the shop is **rejected**, not guessed. Two goods can
+share a name, and picking one would silently overwrite the other; the reason says to add a
+barcode or a SKU.
+
+When a row carries both `item_id` and `barcode`, the two must agree. If the `item_id` names one
+product and the `barcode` names another, the row is rejected: applying it would merge two
+products into one, or move a barcode off the product that is actually wearing it.
 
 ## Templates, one per merchant type
 
@@ -53,23 +83,38 @@ the shape instead of guessing:
 - `household.csv` - pieces and packs, long names, sizes in the name.
 - `pharmacy.csv` - the five extra columns filled.
 
+None of them carries an `item_id` column, because a first import has no ids to carry. An export
+of the catalogue writes that column, and a file that came from an export is the one to re-import
+when prices move.
+
 ## Pictures
 
 A CSV row cannot carry a picture, and nobody types URLs: a shop photographs products on
 a phone. So the primary shape is a folder, and a link is the fallback.
 
-- **Primary - images folder (or zip).** The CSV sits next to a folder of image files named
-  by the product's barcode, or by its SKU when it has no barcode: `6221031234567.jpg`,
-  `SKU-114.png`. The importer matches by name, uploads each file once, and stores the URL
-  it gets back. Accepted extensions: `.jpg`, `.jpeg`, `.png`, `.webp`. A zip containing
-  the CSV and the images is unpacked into a temporary folder and treated exactly the same.
+- **Primary - images folder (or zip).** The CSV sits next to a folder of image files. The
+  `image` cell holds the file name, used exactly as written: `tomato.jpg`, `beef.png`. When the
+  cell is empty the importer also looks for a file named after the product's barcode, then after
+  its SKU (`6221031234567.jpg`, `SKU-114.png`) - a convenience for a wholesaler folder that
+  arrives already named, never a requirement. The importer uploads each file once and stores the
+  URL it gets back. Accepted extensions: `.jpg`, `.jpeg`, `.png`, `.webp`. A zip containing the
+  CSV and the images is unpacked into a temporary folder and treated exactly the same.
 - **Secondary - `image_url` column.** An https link, used as-is. Optional. It exists for a
   shop that already has hosted pictures, and it is never required.
 
-Both can appear in one file: a row with an `image_url` uses it, a row with an `image`
-file name uses the folder, a row with neither gets the type icon. A named file that is not
-in the folder is a **rejected** row, not a silent fallback: a product that quietly loses its
-picture is the kind of thing nobody notices until the customer is looking at a blank card.
+Both can appear in one file. What a row's picture does, in this order:
+
+1. `image_url` filled - that link is the picture.
+2. `image` cell filled - that file, by that name. **A named file that is not in the folder
+   rejects the row**, not a silent fallback: a product that quietly loses its picture is the
+   kind of thing nobody notices until the customer is looking at a blank card.
+3. Both cells blank on a **new** product - the type icon.
+4. Both cells blank on an **existing** product - the picture it already has is kept. A blank
+   cell never blanks a value, and that rule does not stop at pictures. Clearing a picture is
+   the same explicit action as removing a product, never a side effect of a re-import.
+
+The barcode and SKU file-name lookup is a convenience, not a promise: when it finds nothing the
+row is not rejected, it falls through to rule 3 or rule 4.
 
 Uploading needs storage, so the folder path is what item 5 (server push) unlocks; until
 then the files are copied into the shop's own data folder and shown from there, which is
@@ -78,22 +123,31 @@ also what makes pictures work offline.
 ## What is rejected, row by row
 
 The import never fails as a whole because of one bad row. Every row is checked and
-lands in one of three states, and the preview shows the counts before anything is
+lands in exactly one of four states, and the preview shows the counts before anything is
 written:
 
-- **new** - the barcode (or the `name_ar` when there is no barcode) does not exist.
-- **update** - it exists; the row would change the price, the name, the stock or the
-  picture. The preview shows old value -> new value for each changed field.
-- **rejected** - with the reason: missing `name_ar`, price not a number, negative
-  price, unknown `unit`, duplicate barcode inside the file, image named but not found
-  in the folder, or a barcode that belongs to a different shop.
+- **new** - no product in the shop matches the row (see Matching). Apply creates it.
+- **update** - a product matches, and at least one field the row fills in is different. Every
+  supported field counts, not only the price: name, `price`, `compare_at_price`, stock, unit,
+  category, SKU, availability, and the pharmacy columns too. The preview shows old value -> new
+  value for each field that changes, and apply writes those fields and nothing else.
+- **unchanged** - a product matches and nothing the row fills in is different. Apply writes
+  nothing for it, and the preview counts it separately, so a shop re-importing the same file
+  reads "3,140 unchanged" instead of an empty result it cannot interpret.
+- **rejected** - with the reason: missing `name_ar`, price not a number, negative price, unknown
+  `unit`, a barcode that appears twice in the file, a name that matches more than one product,
+  an `item_id` that matches no product in this shop, an `image` named but not found in the
+  folder, an `item_id` and a `barcode` that point at two different products, or a `sku` already
+  used by a different product.
 
 Two rules that exist because they cost money when they are wrong:
 
-1. **A blank cell never blanks a value.** An empty `price` leaves the price alone; it
-   does not set it to zero. Removing a product is a separate, explicit action.
-2. **A rejected row never stops the good rows.** The shop fixes the file and re-imports;
-   the second import updates what the first one created, because matching is by barcode.
+1. **A blank cell never blanks a value.** An empty `price` leaves the price alone; it does not
+   set it to zero, and an empty `image` leaves the picture alone. Removing a product, or its
+   picture, is a separate, explicit action.
+2. **A rejected row never stops the good rows.** The shop fixes the file and re-imports; the
+   second import updates what the first one created, because a row is matched to its product by
+   the same keys both times.
 
 ## What it writes
 
@@ -101,6 +155,11 @@ Local first: the import writes the cashier's own catalogue, so a shop can be set
 a PC with no network - which is the same requirement as offline sign-in. Pushing the
 catalogue to the platform is a second step, and it is the one that needs the merchant
 type to be known (item 4 of the build order).
+
+The same columns go the other way: an export writes the shop's current catalogue as a file of
+this shape, `item_id` filled. That is what makes a catalogue portable between tills, and it is
+what gives a barcode-less product an identity a rename cannot take away (see Matching). The
+import is what this contract fixes; the export is the pair it needs.
 
 ## Selling by weight, and why the contract carries `unit`
 

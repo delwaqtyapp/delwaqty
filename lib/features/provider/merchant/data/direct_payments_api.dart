@@ -127,6 +127,58 @@ class MerchantWallet {
   bool get locked => state == 'locked';
 }
 
+/// 851's wallet read for one shop: what it can take ([available]), what the
+/// platform is holding for it ([earnings] + [compensations]), what it owes
+/// ([dues]) and any commission credit it paid forward ([prepaidCredit]).
+class MerchantWalletSummary {
+  const MerchantWalletSummary({
+    required this.available,
+    required this.dues,
+    required this.owedToYou,
+    required this.earnings,
+    required this.compensations,
+    required this.prepaidCredit,
+    required this.earningsDirect,
+    required this.duesKnown,
+    this.currency = 'EGP',
+  });
+
+  factory MerchantWalletSummary.fromJson(Map<String, dynamic> row) {
+    double? money(Object? v) => v is num ? v.toDouble() : null;
+    return MerchantWalletSummary(
+      // NULL, not 0: while a delivered order's commission row has not landed
+      // the server refuses to give a headline, and a zero would read as
+      // "nothing for you" instead of "not known yet".
+      available: money(row['available']),
+      dues: money(row['dues']) ?? 0,
+      owedToYou: money(row['owed_to_you']) ?? 0,
+      earnings: money(row['earnings']) ?? 0,
+      compensations: money(row['compensations']) ?? 0,
+      prepaidCredit: money(row['prepaid_credit']) ?? 0,
+      earningsDirect: money(row['earnings_direct']) ?? 0,
+      duesKnown: row['dues_known'] != false,
+      currency: row['currency'] as String? ?? 'EGP',
+    );
+  }
+
+  /// What he can take: platform-held money minus commission owed. Null when the
+  /// server cannot say yet. Never negative.
+  final double? available;
+  final double dues;
+  final double owedToYou;
+  final double earnings;
+  final double compensations;
+
+  /// Commission already paid forward. Not part of [available].
+  final double prepaidCredit;
+
+  /// Sales paid straight to the shop. Shown by the server so it is never mixed
+  /// into [available].
+  final double earningsDirect;
+  final bool duesKnown;
+  final String currency;
+}
+
 /// A platform receiving account (InstaPay / Vodafone Cash) for wallet top-ups.
 /// Read live from the existing active-accounts RPC; never stored in the app.
 class PlatformAccount {
@@ -356,6 +408,17 @@ class DirectPaymentsApi {
   Future<MerchantWallet> wallet({String? merchantId}) async =>
       MerchantWallet.fromJson(
         await _rpc('merchant_wallet_status', {'p_merchant_id': merchantId}),
+      );
+
+  /// 851's wallet read for the shop. merchant_wallet_status stays what it is:
+  /// the commission account's state and its ledger, whose balance_after is a
+  /// running total of that one ledger and not the shop's money.
+  Future<MerchantWalletSummary> walletSummary({String? merchantId}) async =>
+      MerchantWalletSummary.fromJson(
+        await _rpc('my_wallet_summary', {
+          'p_account_type': 'merchant',
+          'p_account_id': merchantId,
+        }),
       );
 
   Future<List<CommissionTopup>> commissionTopups({String? merchantId}) async {

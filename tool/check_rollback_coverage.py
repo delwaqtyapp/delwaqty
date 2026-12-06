@@ -20,8 +20,10 @@ What is compared, per migration:
   - every trigger it creates (CREATE TRIGGER t)
   - every table it creates (CREATE TABLE [IF NOT EXISTS] public.t)
   - every cron job it schedules (cron.schedule('name', ...))
-A function or trigger counts as covered when the rollback names it outside
-comments. A table is stricter: it counts only when the rollback drops it
+A function counts as covered when the rollback drops it or re-creates it with the
+same input-argument types (the identity PostgreSQL itself uses), or when a
+catalogue drop loop this file reads removes every function of that name. A
+trigger counts as covered when the rollback names it outside comments. A table is stricter: it counts only when the rollback drops it
 (DROP TABLE) or renames it, because naming a table in another statement - a
 DROP TRIGGER ... ON it, a GRANT, an ALTER ... DROP COLUMN - leaves the table and
 its rows in place, and reading that as coverage is how a check stops meaning
@@ -53,6 +55,24 @@ does not either. A statement that was not there when the claim was written is a
 hash the claim does not name, so it cannot be covered by it; an edited statement
 is a different hash for the same reason. A kind outside the set is not a reason.
 The line numbers print in the message only as a locator.
+
+A catalogue drop loop is read rather than claimed. 749 drops its 85 functions
+with EXECUTE format('DROP FUNCTION %s', r.oid::regprocedure) inside a DO block
+that iterates pg_proc WHERE n.nspname = 'public' AND p.proname = ANY (v_names),
+v_names being a literal ARRAY in the same block. That statement cannot be
+resolved to a signature list without running it, but the names it iterates can
+be, so the gate treats every function of each named function in public as covered
+and reports a function the migration creates whose name is not in the list. A
+hash claim would have accepted a function added to the migration without its name
+being added to the array; reading the list does not.
+
+What this does not do: the unreadable note attaches to a gap, so a rollback with
+no other gaps says nothing about an unreadable EXECUTE it contains. A statement
+that could leave something behind is therefore unaccounted for unless the same
+file has another gap to carry the note. Closing that means every unreadable
+EXECUTE carries a claim of its own, which turns each one into a registry entry
+and raises EXEMPT_CEILING by a number nobody has chosen yet. That is a deliberate
+change with its own budget, tracked separately, not something to fold into a fix.
 
 Usage:
     python3 tool/check_rollback_coverage.py [migration...]

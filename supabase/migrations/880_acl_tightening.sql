@@ -1,4 +1,4 @@
--- 831_acl_tightening.sql
+-- 880_acl_tightening.sql
 --
 -- Four functions were executable by roles that never call them. Nothing here
 -- changes behaviour: every function keeps the grants its real callers need.
@@ -8,14 +8,16 @@
 --
 --   _storage_doc_admin_scope(uuid, text)   PUBLIC execute. Callers: two
 --     SECURITY DEFINER functions, list_id_verifications(text) and
---     get_id_verification_detail(uuid), which run it as the owner; and five
---     storage RLS policies that execute it as authenticated -
---     driver_documents_select_owner, driver_documents_insert_owner,
---     driver_documents_update_owner, driver_documents_delete_owner and
---     identity_documents_admin_scoped_read. The policies are why authenticated
---     MUST keep EXECUTE and why it does. No role reaches this function through
---     PUBLIC: every caller either runs as the owner or is authenticated, so
---     PUBLIC is revoked and nothing else moves.
+--     get_id_verification_detail(uuid), which run it as the owner; and the
+--     storage RLS policies that execute it as authenticated, all of them in
+--     405, 411 and 412 - seventeen references across the three files (nine,
+--     seven and one), including driver_documents_select_owner,
+--     driver_documents_insert_owner, driver_documents_update_owner,
+--     driver_documents_delete_owner and identity_documents_admin_scoped_read.
+--     The policies are why authenticated MUST keep EXECUTE and why it does, and
+--     the migration now asserts that grant rather than assuming it. No role
+--     reaches this function through PUBLIC: every caller either runs as the
+--     owner or is authenticated, so PUBLIC is revoked and nothing else moves.
 --
 --   is_admin(uuid)                         authenticated execute. No RLS policy
 --     references it, no database function calls the one-argument form, and no
@@ -31,8 +33,10 @@
 --     exists. Narrowed to service_role.
 --
 --   _is_global_admin_uid(uuid)             authenticated execute. Zero policies,
---     zero database callers, zero client call sites. It is a one-line alias of
---     _is_country_admin_uid and nothing calls it. Narrowed to service_role.
+--     zero client call sites, and one database caller: _point_region_id in 356,
+--     which is SECURITY DEFINER and therefore runs as the owner, so it does not
+--     need authenticated's grant and the revoke is still safe. It is a one-line
+--     alias of _is_country_admin_uid. Narrowed to service_role.
 --
 --     History, because it is the one thing that could bite: 355:28 granted
 --     authenticated on this function and 355:51-70 wrote five policies - offers,
@@ -69,6 +73,14 @@ DO $$
 BEGIN
   IF has_function_privilege('anon', 'public._storage_doc_admin_scope(uuid, text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'ASSERT FAILED: anon can still execute _storage_doc_admin_scope';
+  END IF;
+  -- The other half of that grant, and the half that was missing: on a database
+  -- where 405's grant to authenticated is absent, the revoke above passes, the
+  -- thirteen policies that call this function break, and nothing fails loudly.
+  -- That is the silent half-state this file exists to prevent, so assert the
+  -- grant that must survive as well as the one that must go.
+  IF NOT has_function_privilege('authenticated', 'public._storage_doc_admin_scope(uuid, text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT FAILED: authenticated LOST _storage_doc_admin_scope, which the storage policies in 405, 411 and 412 call';
   END IF;
   IF has_function_privilege('authenticated', 'public.is_admin(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'ASSERT FAILED: authenticated can still execute is_admin(uuid)';

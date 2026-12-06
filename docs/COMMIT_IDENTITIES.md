@@ -12,6 +12,7 @@ One fixed identity per lane, from 2026-12-06. History before that date is not re
 | Cancel lane | `Delwaqty cancel lane <cancel-lane@delwaqty.invalid>` | Refusal, debt, write-off and reversal money paths |
 | pgTAP lane | `Delwaqty pgTAP lane <pgtap-lane@delwaqty.invalid>` | The pgTAP suite itself: fixtures, harness, test-suite repairs |
 | Front-end lane | `instinct <agent@delwaqty.invalid>` | Customer and merchant app screens, the tests that cover them, and the l10n keys they use |
+| Inventory lane | `Cashier inventory lane <inventory-lane@delwaqty.invalid>` | The till's stock and inventory paths: batches, `pos_stock_apply`, the board the till and the phone both read |
 
 The front-end lane's row is a historical identity recorded after the fact, which is what this table is for: its commits already carry `instinct <agent@delwaqty.invalid>`, that address is shared with other automation, and its authorship was not rewritten to fit the table. When that lane next commits it should take a lane-suffixed address like the five above, and the row changes then, not the history.
 

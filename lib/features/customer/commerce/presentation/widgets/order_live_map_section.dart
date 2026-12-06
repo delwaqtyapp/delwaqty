@@ -32,8 +32,16 @@ class OrderLiveMapSection extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final ride = ref.watch(deliveryTripStreamProvider(linked.id)).value;
+    // The two snapshots must AGREE on who the captain is. The trip poll
+    // can still hold a previous assignment after the lookup already
+    // reports a different driver (reassignment): showing that snapshot's
+    // photo, name and call button would let the customer call the WRONG
+    // person. When they disagree the card withholds the captain.
+    final linkedDriverId = linked?.driverId;
+    final tripDriverId = ride?.driverId;
+    final hasDriver = linkedDriverId != null && linkedDriverId == tripDriverId;
     if (ride == null ||
-        !shouldShowLiveMap(ride.status, hasDriver: ride.driverId != null)) {
+        !shouldShowLiveMap(ride.status, hasDriver: hasDriver)) {
       return const SizedBox.shrink();
     }
     final l10n = AppLocalizations.of(context);

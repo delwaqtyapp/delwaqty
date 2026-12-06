@@ -219,14 +219,19 @@ SELECT d.classid::regclass::text AS dependent, d.refobjsubid AS column_number
   FROM pg_depend d
  WHERE d.refobjid = 'public.admin_permission_grants'::regclass
    AND NOT (d.classid = 'pg_class'::regclass
-            AND EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid = d.objid))
+            AND (d.deptype = 'a'
+                 OR EXISTS (SELECT 1 FROM pg_index i
+                             WHERE i.indexrelid = d.objid AND i.indrelid = d.refobjid)))
    AND NOT (d.classid = 'pg_constraint'::regclass
             AND EXISTS (SELECT 1 FROM pg_constraint c
                          WHERE c.oid = d.objid AND c.conrelid = d.refobjid))
+   AND d.classid <> 'pg_attrdef'::regclass
    AND (d.deptype <> 'i'
         OR (d.classid = 'pg_type'::regclass AND d.refobjsubid = 0
             AND EXISTS (SELECT 1 FROM pg_depend rd
-                         WHERE rd.refobjid = d.objid AND rd.deptype <> 'i')));
+                         WHERE rd.refobjid IN (d.objid,
+                                 (SELECT t.typarray FROM pg_type t WHERE t.oid = d.objid))
+                           AND rd.deptype <> 'i')));
 
 -- one column of it: no exclusions at all
 SELECT d.classid::regclass::text AS dependent
@@ -235,18 +240,23 @@ SELECT d.classid::regclass::text AS dependent
    AND d.refobjsubid = <attnum>;
 ```
 
-For one column, take the second query as it stands: a standalone unique index on that column is a `pg_class` row with that `refobjsubid`, so carrying the table's index exclusion into a column check hides the index and its uniqueness with it.
+For one column, take the second query as it stands: a standalone unique index on that column is a `pg_class` row with that `refobjsubid`, so carrying the table's index exclusion into a column check hides the index and its uniqueness with it. The index exclusion is also scoped to indexes on the table being checked - `i.indrelid = d.refobjid` - because an index on another table can depend on this one through a `regclass` constant in its predicate, and that index leaves with the other table, not with this one.
 
-A `pg_type` row with `refobjsubid = 0` means something is typed as this table's row type - another table's column of the composite type, for instance - and the row itself is a pointer rather than the user. Follow it before the drop:
+A table's own column defaults and the sequences it owns are the same kind of row: `DEFAULT 1` leaves a `pg_attrdef` dependency on the table, and `OWNED BY` leaves a `pg_class` row with `deptype = 'a'`. Neither survives the table, so neither is a user, and a query that keeps them reports dependents for a table nobody reads. Measured: on a table with a `serial` primary key and one `DEFAULT 1`, the query without those two exclusions returned four rows for a table with no external user at all. A default that *calls a function* is a different dependency - it points at the function, not at the table - so excluding `pg_attrdef` here hides no caller.
+
+A `pg_type` row with `refobjsubid = 0` means something is typed as this table's row type - another table's column of the composite type, for instance - and the row itself is a pointer rather than the user. The array type is the case that hides: a column of type `public.admin_permission_grants[]` depends on `_admin_permission_grants`, which depends on the row type only internally, so a check that follows the row type's own dependents alone reports nothing while `DROP ... CASCADE` takes the column. Follow the row type and its array type before the drop:
 
 ```sql
 SELECT d.classid::regclass::text AS dependent, d.refobjsubid AS column_number
   FROM pg_depend d
- WHERE d.refobjid = (SELECT t.oid FROM pg_type t
-                      WHERE t.typrelid = 'public.admin_permission_grants'::regclass);
+ WHERE d.refobjid IN (SELECT t.oid FROM pg_type t
+                       WHERE t.typrelid = 'public.admin_permission_grants'::regclass
+                      UNION
+                      SELECT t.typarray FROM pg_type t
+                       WHERE t.typrelid = 'public.admin_permission_grants'::regclass);
 ```
 
-Nothing is excluded for a function, and that matters in both directions. An index whose expression or predicate calls the function is recorded as a `pg_class` row, and a domain default that calls it is a `pg_type` row with `refobjsubid = 0`; a blanket `classid <> 'pg_class'` or a `pg_type` exclusion hides both, and the revoke then goes through against a real user. For a table, the only things excluded are the table's own indexes and its own constraints, because those leave with the table; an index on some *other* table that reads this one stays in the result, and so does a foreign key pointing at it. A policy appears as `pg_policy`, a view as `pg_rewrite`.
+Nothing is excluded for a function, and that matters in both directions. An index whose expression or predicate calls the function is recorded as a `pg_class` row, and a domain default that calls it is a `pg_type` row with `refobjsubid = 0`; a blanket `classid <> 'pg_class'` or a `pg_type` exclusion hides both, and the revoke then goes through against a real user. For a table, the only things excluded are the table's own indexes, its own constraints, its own column defaults and the sequences it owns, because those leave with the table; an index on some *other* table that reads this one stays in the result, and so does a foreign key pointing at it. A policy appears as `pg_policy`, a view as `pg_rewrite`.
 
 **2. What function bodies mention.** A function body is only text to Postgres, so nothing records that one function calls another or reads a table. Match `pg_proc.prosrc` instead, case-insensitively, over every name the thing goes by:
 
@@ -325,8 +335,10 @@ SELECT is(
     WHERE n.nspname = 'public' AND p.prokind = 'f'
       AND position('admin_permission_grants' in pg_get_functiondef(p.oid)) > 0
       AND position('_admin_denied' in pg_get_functiondef(p.oid)) = 0),
-  -- the readers you reviewed and decided do not decide access, named one by one
-  ARRAY['admin_effective_permissions', 'get_admin_permissions'],
+  -- the readers you reviewed and decided do not decide access, named one by one:
+  -- the first two return what was granted and decide nothing; the third mentions
+  -- the table name only as an activity_logs resource filter and reads no row of it
+  ARRAY['admin_effective_permissions', 'get_admin_audit_history', 'get_admin_permissions'],
   'every grant-table reader either consults the denial predicate or is on this reviewed list');
 ```
 

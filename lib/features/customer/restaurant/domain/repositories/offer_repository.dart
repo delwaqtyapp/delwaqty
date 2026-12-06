@@ -7,7 +7,7 @@ abstract interface class OfferRepository {
   Future<List<Offer>> getCategoryOffers(String categoryId);
   Future<List<Offer>> getAutomaticOffers(String merchantId);
   Future<List<Offer>> getActiveOffers(String merchantId);
-  /// The current market's offers (migration 754): approved + active +
+  /// The current market's offers (migration 756): approved + active +
   /// automatic + opted-in, ordered by discount first. Empty when there is
   /// no market this week.
   Future<List<WeeklyMarketOffer>> getWeeklyMarketOffers();

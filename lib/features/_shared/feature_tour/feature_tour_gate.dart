@@ -22,7 +22,7 @@ List<FeatureTourStep> buildCustomerTourSteps(AppLocalizations l10n) => [
     body: l10n.customerTourStep3Body,
   ),
   FeatureTourStep(
-    icon: Icons.account_balance_wallet_rounded,
+    icon: Icons.location_on_rounded,
     color: AppColors.tourOrange,
     title: l10n.customerTourStep4Title,
     body: l10n.customerTourStep4Body,

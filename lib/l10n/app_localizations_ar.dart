@@ -8967,11 +8967,11 @@ class AppLocalizationsAr extends AppLocalizations {
       'تابع طلبك على الخريطة ويوصلك إشعار بكل خطوة لحد ما يوصل لباب البيت.';
 
   @override
-  String get customerTourStep4Title => 'محفظتك ونقاطك';
+  String get customerTourStep4Title => 'عناوينك محفوظة';
 
   @override
   String get customerTourStep4Body =>
-      'تابع رصيد محفظتك واجمع نقاط مكافآت مع كل طلب.';
+      'احفظ عنوان البيت أو الشغل مرة واحدة، واطلب في ثانية من غير ما تكتبه كل مرة.';
 
   @override
   String get customerTourStep5Title => 'القائمة والإشعارات';

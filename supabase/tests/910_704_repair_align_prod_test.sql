@@ -1,5 +1,5 @@
--- Test for migration 752: 704 repair — prod aligned with repo 704.
--- Run after migration 752. Fixtures and rows roll back.
+-- Test for migration 910: 704 repair — prod aligned with repo 704.
+-- Run after migration 910. Fixtures and rows roll back.
 -- Verifies the repair end state (repo 704 parity): the 15
 -- product_selling_units columns (no label_en), the 3 products columns
 -- (no selling_unit_default / allows_kg / allows_piece), the per-kind
@@ -16,12 +16,12 @@
 BEGIN;
 SELECT plan(9);
 
--- SETUP: fixtures shared via temp table _752_fx.
+-- SETUP: fixtures shared via temp table _910_fx.
 SELECT lives_ok($s1$
   DO $do$
 BEGIN
-    CREATE TEMP TABLE _752_fx (k text PRIMARY KEY, v uuid);
-    INSERT INTO _752_fx(k, v) VALUES
+    CREATE TEMP TABLE _910_fx (k text PRIMARY KEY, v uuid);
+    INSERT INTO _910_fx(k, v) VALUES
       ('cu', gen_random_uuid()),
       ('stranger', gen_random_uuid()),
       ('m', gen_random_uuid()),
@@ -30,32 +30,32 @@ BEGIN
       ('p2', gen_random_uuid()),
       ('p_susp', gen_random_uuid());
     INSERT INTO auth.users(id, email)
-      SELECT v, v::text || '@example.invalid' FROM _752_fx WHERE k IN ('cu', 'stranger');
+      SELECT v, v::text || '@example.invalid' FROM _910_fx WHERE k IN ('cu', 'stranger');
     INSERT INTO public.users(id, email, role)
-      SELECT v, v::text || '@example.invalid', 'customer' FROM _752_fx WHERE k IN ('cu', 'stranger')
+      SELECT v, v::text || '@example.invalid', 'customer' FROM _910_fx WHERE k IN ('cu', 'stranger')
       ON CONFLICT (id) DO NOTHING;
     INSERT INTO public.merchants(id, owner_user_id, name, type, status)
-      VALUES ((SELECT v FROM _752_fx WHERE k = 'm'),
-              (SELECT v FROM _752_fx WHERE k = 'cu'),
-              'T752-SHOP', 'restaurant', 'active');
+      VALUES ((SELECT v FROM _910_fx WHERE k = 'm'),
+              (SELECT v FROM _910_fx WHERE k = 'cu'),
+              'T910-SHOP', 'restaurant', 'active');
     INSERT INTO public.merchants(id, owner_user_id, name, type, status)
-      VALUES ((SELECT v FROM _752_fx WHERE k = 'm_susp'),
-              (SELECT v FROM _752_fx WHERE k = 'cu'),
-              'T752-SUSPENDED', 'restaurant', 'suspended');
+      VALUES ((SELECT v FROM _910_fx WHERE k = 'm_susp'),
+              (SELECT v FROM _910_fx WHERE k = 'cu'),
+              'T910-SUSPENDED', 'restaurant', 'suspended');
     INSERT INTO public.products(id, merchant_id, category, name, price, is_available)
-      VALUES ((SELECT v FROM _752_fx WHERE k = 'p1'),
-              (SELECT v FROM _752_fx WHERE k = 'm'),
-              'vegetables', 'T752-TOMATO', 200, true);
+      VALUES ((SELECT v FROM _910_fx WHERE k = 'p1'),
+              (SELECT v FROM _910_fx WHERE k = 'm'),
+              'vegetables', 'T910-TOMATO', 200, true);
     INSERT INTO public.products(id, merchant_id, category, name, price, is_available)
-      VALUES ((SELECT v FROM _752_fx WHERE k = 'p2'),
-              (SELECT v FROM _752_fx WHERE k = 'm'),
-              'dairy', 'T752-EGGS', 160, true);
+      VALUES ((SELECT v FROM _910_fx WHERE k = 'p2'),
+              (SELECT v FROM _910_fx WHERE k = 'm'),
+              'dairy', 'T910-EGGS', 160, true);
     INSERT INTO public.products(id, merchant_id, category, name, price, is_available)
-      VALUES ((SELECT v FROM _752_fx WHERE k = 'p_susp'),
-              (SELECT v FROM _752_fx WHERE k = 'm_susp'),
-              'vegetables', 'T752-HIDDEN', 100, true);
+      VALUES ((SELECT v FROM _910_fx WHERE k = 'p_susp'),
+              (SELECT v FROM _910_fx WHERE k = 'm_susp'),
+              'vegetables', 'T910-HIDDEN', 100, true);
   END $do$;
-  $s1$, 'SETUP: fixtures (merchant, products) shared via _752_fx');
+  $s1$, 'SETUP: fixtures (merchant, products) shared via _910_fx');
 
 -- §1: columns — repo shape, wrong columns gone.
 SELECT lives_ok($s2$
@@ -68,14 +68,14 @@ BEGIN
       SELECT count(*) INTO v_cnt FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'product_selling_units';
       IF v_cnt <> 15 THEN
-        RAISE EXCEPTION 'product_selling_units: expected 15 columns after 752, got %', v_cnt;
+        RAISE EXCEPTION 'product_selling_units: expected 15 columns after 910, got %', v_cnt;
       END IF;
       -- No label_en (prod-only wrong column).
       SELECT count(*) INTO v_cnt FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'product_selling_units'
          AND column_name = 'label_en';
       IF v_cnt <> 0 THEN
-        RAISE EXCEPTION 'product_selling_units still has label_en after 752';
+        RAISE EXCEPTION 'product_selling_units still has label_en after 910';
       END IF;
       -- The 9 repaired columns exist.
       SELECT count(*) INTO v_cnt FROM information_schema.columns
@@ -95,11 +95,11 @@ BEGIN
        WHERE table_schema = 'public' AND table_name = 'products'
          AND column_name IN ('selling_unit_default','selling_unit_allows_kg','selling_unit_allows_piece');
       IF v_cnt <> 0 THEN
-        RAISE EXCEPTION 'products still has wrong selling_unit_* columns after 752';
+        RAISE EXCEPTION 'products still has wrong selling_unit_* columns after 910';
       END IF;
     END;
   END $do$;
-  $s2$, '752 §1: columns are repo shape, wrong columns gone');
+  $s2$, '910 §1: columns are repo shape, wrong columns gone');
 
 -- §2: constraints — per-kind CHECK, ladders, unit_kind CHECK exist.
 SELECT lives_ok($s3$
@@ -119,7 +119,7 @@ BEGIN
       END IF;
     END;
   END $do$;
-  $s3$, '752 §2: per-kind CHECK, ladders, unit_kind CHECK exist');
+  $s3$, '910 §2: per-kind CHECK, ladders, unit_kind CHECK exist');
 
 -- §3: indexes — all 8 repo indexes exist.
 SELECT lives_ok($s4$
@@ -143,7 +143,7 @@ BEGIN
       END IF;
     END;
   END $do$;
-  $s4$, '752 §3: all 8 repo indexes exist');
+  $s4$, '910 §3: all 8 repo indexes exist');
 
 -- §4: view — products_public has 19 columns, security_barrier, no stock.
 SELECT lives_ok($s5$
@@ -156,12 +156,12 @@ BEGIN
       SELECT count(*) INTO v_cnt FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'products_public';
       IF v_cnt <> 19 THEN
-        RAISE EXCEPTION 'products_public: expected 19 columns after 752, got %', v_cnt;
+        RAISE EXCEPTION 'products_public: expected 19 columns after 910, got %', v_cnt;
       END IF;
       SELECT (reloptions::text LIKE '%security_barrier=true%') INTO v_ok
         FROM pg_class WHERE oid = 'public.products_public'::regclass;
       IF NOT coalesce(v_ok, false) THEN
-        RAISE EXCEPTION 'products_public lost security_barrier in 752';
+        RAISE EXCEPTION 'products_public lost security_barrier in 910';
       END IF;
       SELECT count(*) INTO v_cnt FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'products_public'
@@ -173,11 +173,11 @@ BEGIN
        WHERE table_schema = 'public' AND table_name = 'products_public'
          AND column_name IN ('base_unit_kind', 'min_money_amount', 'selling_units');
       IF v_cnt <> 3 THEN
-        RAISE EXCEPTION 'products_public missing 752 columns, found % of 3', v_cnt;
+        RAISE EXCEPTION 'products_public missing 910 columns, found % of 3', v_cnt;
       END IF;
     END;
   END $do$;
-  $s5$, '752 §4: products_public has 19 columns, security_barrier, no stock');
+  $s5$, '910 §4: products_public has 19 columns, security_barrier, no stock');
 
 -- §5: RLS policy + RPC exist, ACL is authenticated-only.
 SELECT lives_ok($s6$
@@ -190,12 +190,12 @@ BEGIN
        WHERE schemaname = 'public' AND tablename = 'product_selling_units'
          AND policyname = 'product_selling_units_owner_manage';
       IF v_cnt <> 1 THEN
-        RAISE EXCEPTION 'RLS policy product_selling_units_owner_manage missing after 752';
+        RAISE EXCEPTION 'RLS policy product_selling_units_owner_manage missing after 910';
       END IF;
       SELECT count(*) INTO v_cnt FROM information_schema.routines
        WHERE routine_schema = 'public' AND routine_name = 'get_my_product_units';
       IF v_cnt <> 1 THEN
-        RAISE EXCEPTION 'get_my_product_units RPC missing after 752';
+        RAISE EXCEPTION 'get_my_product_units RPC missing after 910';
       END IF;
       IF NOT has_function_privilege(
            'authenticated', 'public.get_my_product_units(uuid)', 'EXECUTE') THEN
@@ -207,7 +207,7 @@ BEGIN
       END IF;
     END;
   END $do$;
-  $s6$, '752 §5: RLS policy and RPC exist, ACL authenticated-only');
+  $s6$, '910 §5: RLS policy and RPC exist, ACL authenticated-only');
 
 -- §6: backfill validity — no row violates the repo rules.
 SELECT lives_ok($s7$
@@ -262,7 +262,7 @@ BEGIN
       END IF;
     END;
   END $do$;
-  $s7$, '752 §6: backfill validity, no row violates repo rules');
+  $s7$, '910 §6: backfill validity, no row violates repo rules');
 
 -- §7: 471 pin — no drift after the repair.
 SELECT lives_ok($s8$
@@ -273,11 +273,11 @@ BEGIN
     BEGIN
       SELECT count(*) INTO v_cnt FROM public.cashier_policy_pin_drift();
       IF v_cnt <> 0 THEN
-        RAISE EXCEPTION '471 pin drifted after 752, % rows', v_cnt;
+        RAISE EXCEPTION '471 pin drifted after 910, % rows', v_cnt;
       END IF;
     END;
   END $do$;
-  $s8$, '752 §7: 471 pin has no drift after repair');
+  $s8$, '910 §7: 471 pin has no drift after repair');
 
 -- §8: functional — valid rows insert, uniqueness enforced, view aggregates.
 SELECT lives_ok($s9$
@@ -287,9 +287,9 @@ BEGIN
       p1 uuid; p2 uuid; p_susp uuid;
       v_cnt int; v_txt text;
     BEGIN
-      SELECT v INTO p1 FROM _752_fx WHERE k = 'p1';
-      SELECT v INTO p2 FROM _752_fx WHERE k = 'p2';
-      SELECT v INTO p_susp FROM _752_fx WHERE k = 'p_susp';
+      SELECT v INTO p1 FROM _910_fx WHERE k = 'p1';
+      SELECT v INTO p2 FROM _910_fx WHERE k = 'p2';
+      SELECT v INTO p_susp FROM _910_fx WHERE k = 'p_susp';
       -- Defaults: piece base, no stock_grams.
       SELECT base_unit_kind, stock_grams INTO v_txt, v_cnt
         FROM public.products WHERE id = p1;
@@ -333,7 +333,7 @@ BEGIN
       END IF;
     END;
   END $do$;
-  $s9$, '752 §8: functional inserts, uniqueness, view aggregation');
+  $s9$, '910 §8: functional inserts, uniqueness, view aggregation');
 
 SELECT * FROM finish();
 ROLLBACK;

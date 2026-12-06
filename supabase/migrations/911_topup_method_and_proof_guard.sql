@@ -300,3 +300,84 @@ BEGIN
   END IF;
 END
 $pc$;
+
+-- ───── 6. both ends of the top-up flow read the customer wallet switch ─────
+-- Money must never enter a wallet that cannot spend it, and that has to hold at
+-- both ends of the flow, in either order of events.
+--
+-- The switch is platform_settings.feature_flags -> 'customer_wallet_payments',
+-- read through feature_enabled() (442), which treats an absent key as off. It is
+-- the switch that governs the customer wallet's spend path: 911 removed the
+-- customer /wallet routes and the checkout wallet tile is cash-only, so with the
+-- key absent or false a customer's wallet balance cannot be spent. The key is
+-- new here on purpose - there was no server-side switch before this, the spend
+-- path was off only because the client no longer offered it, and a client fact
+-- cannot guard a server write. Provider top-ups are not gated: the provider
+-- wallet has its own spend path and 911 left it alone.
+--
+-- Refusing only at creation would leave every request already sitting in the
+-- owner's queue able to credit a wallet nobody can spend from, which is the case
+-- where the money has already moved and the owner is holding the proof. So both
+-- writers read it.
+DO $p6$
+DECLARE
+  v_ctr_oid oid := 'public.create_topup_request(numeric,text,text,text,text,text)'::regprocedure;
+  v_app_oid oid := 'public.approve_topup_request(uuid)'::regprocedure;
+  v_def text;
+  v_new text;
+  v_ctr_anchor text := $a$  -- 911: cash and other are not top-up methods.$a$;
+  v_app_anchor text := $a$  -- 911: a top-up request is evidence of money only if it carries a proof$a$;
+  v_ctr_guard text := $c$
+  -- 911 (part 6): no money into a wallet that cannot spend it. The customer
+  -- wallet has no spend path while 'customer_wallet_payments' is off, so a
+  -- customer's top-up request is refused at the door. Absent means off
+  -- (feature_enabled coalesces to false), which is the state this ships in.
+  IF NOT public.feature_enabled('customer_wallet_payments')
+     AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role = 'customer') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'WALLET_SPEND_DISABLED');
+  END IF;
+$c$;
+  v_app_guard text := $c$
+  -- 911 (part 6): the same switch, at the other end. A request filed before the
+  -- switch went off must not land after it: the money has already moved and the
+  -- owner is the one holding the proof. Refused before the balance is touched,
+  -- and the status is left alone - a refusal is not a rejection.
+  IF NOT public.feature_enabled('customer_wallet_payments')
+     AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = r.account_id AND u.role = 'customer') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'WALLET_SPEND_DISABLED');
+  END IF;
+$c$;
+BEGIN
+  v_def := pg_get_functiondef(v_ctr_oid);
+  IF position('WALLET_SPEND_DISABLED' in v_def) > 0 THEN
+    RETURN;
+  END IF;
+
+  IF (length(v_def) - length(replace(v_def, v_ctr_anchor, ''))) / length(v_ctr_anchor) <> 1 THEN
+    RAISE EXCEPTION '911 part 6: create_topup_request does not carry part 1''s method refusal; review by hand';
+  END IF;
+  v_new := replace(v_def, v_ctr_anchor, v_ctr_guard || v_ctr_anchor);
+  EXECUTE v_new;
+
+  v_def := pg_get_functiondef(v_app_oid);
+  IF position('WALLET_SPEND_DISABLED' in v_def) > 0 THEN
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_app_anchor, ''))) / length(v_app_anchor) <> 1 THEN
+    RAISE EXCEPTION '911 part 6: approve_topup_request does not carry part 2''s evidence guard; review by hand';
+  END IF;
+  v_new := replace(v_def, v_app_anchor, v_app_guard || v_app_anchor);
+  EXECUTE v_new;
+
+  v_def := pg_get_functiondef(v_ctr_oid);
+  IF position('WALLET_SPEND_DISABLED' in v_def) = 0
+     OR position('customer_wallet_payments' in v_def) = 0 THEN
+    RAISE EXCEPTION '911 postcheck: create_topup_request does not read the customer wallet switch';
+  END IF;
+  v_def := pg_get_functiondef(v_app_oid);
+  IF position('WALLET_SPEND_DISABLED' in v_def) = 0
+     OR position('customer_wallet_payments' in v_def) = 0 THEN
+    RAISE EXCEPTION '911 postcheck: approve_topup_request does not read the customer wallet switch';
+  END IF;
+END
+$p6$;

@@ -6,7 +6,9 @@
 --      and refuses cash/other outright, including rows that predate the CHECK;
 --   3. clients can no longer insert into topup_requests directly;
 --   4. a blank platform_receiving_accounts number is NULL, so the owner's mask
---      shows the real account number instead of a bare '****'.
+--      shows the real account number instead of a bare '****';
+--   5. both ends of the top-up flow read the customer wallet switch, so no
+--      customer request is filed or credited while the wallet cannot spend.
 BEGIN;
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
@@ -156,6 +158,63 @@ BEGIN
     RAISE EXCEPTION '911 T7: a blank wallet_number was accepted by the CHECK';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+  -- ── T8 a customer top-up is refused while the wallet cannot spend ────────
+  -- The switch is platform_settings.feature_flags -> 'customer_wallet_payments',
+  -- read through feature_enabled (absent means off). Off: a customer's request is
+  -- refused at the door, because money must not enter a wallet with no spend path.
+  PERFORM pg_temp.as_user(v_cust);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_j := public.create_topup_request(50, 'instapay', 'REF-911-T8');
+  ASSERT (v_j->>'ok')::boolean IS FALSE, '911 T8: a customer top-up was filed while the wallet spend path is off';
+  ASSERT v_j->>'code' = 'WALLET_SPEND_DISABLED', format('911 T8: code is %s', v_j->>'code');
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO v_n FROM public.topup_requests
+   WHERE account_id = v_cust AND transfer_reference = 'REF-911-T8';
+  ASSERT v_n = 0, format('911 T8: %s row(s) written for a refused request', v_n);
+
+  -- ── T9 with the switch on the same request is filed ─────────────────────
+  -- A switch, not a ban: the flow the owner designed still works when the wallet
+  -- can spend.
+  PERFORM pg_temp.as_user(v_owner);
+  UPDATE public.platform_settings
+     SET feature_flags = feature_flags || '{"customer_wallet_payments": true}'::jsonb
+   WHERE id = 'default';
+  PERFORM pg_temp.as_user(v_cust);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_j := public.create_topup_request(50, 'instapay', 'REF-911-T9');
+  ASSERT (v_j->>'ok')::boolean IS TRUE, format('911 T9: the request was refused with the switch on: %s', v_j::text);
+  v_id := (v_j->>'id')::uuid;
+  EXECUTE 'RESET ROLE';
+
+  -- ── T10 a request filed before the switch went off cannot land after ─────
+  PERFORM pg_temp.as_user(v_owner);
+  UPDATE public.platform_settings
+     SET feature_flags = feature_flags || '{"customer_wallet_payments": false}'::jsonb
+   WHERE id = 'default';
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_j := public.approve_topup_request(v_id);
+  ASSERT (v_j->>'ok')::boolean IS FALSE, '911 T10: a request filed before the switch went off was credited after it';
+  ASSERT v_j->>'code' = 'WALLET_SPEND_DISABLED', format('911 T10: code is %s', v_j->>'code');
+  EXECUTE 'RESET ROLE';
+  SELECT balance INTO v_bal FROM public.wallets WHERE user_id = v_cust;
+  ASSERT v_bal IS NULL OR v_bal = 0, format('911 T10: the refused approval moved the balance to %s', v_bal);
+  ASSERT (SELECT status FROM public.topup_requests WHERE id = v_id) = 'pending',
+    '911 T10: status moved on a refused approval';
+
+  -- ── T11 with the switch on the same request credits exactly once ─────────
+  PERFORM pg_temp.as_user(v_owner);
+  UPDATE public.platform_settings
+     SET feature_flags = feature_flags || '{"customer_wallet_payments": true}'::jsonb
+   WHERE id = 'default';
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_j := public.approve_topup_request(v_id);
+  ASSERT (v_j->>'ok')::boolean IS TRUE, format('911 T11: the approval failed with the switch on: %s', v_j::text);
+  EXECUTE 'RESET ROLE';
+  SELECT balance INTO v_bal FROM public.wallets WHERE user_id = v_cust;
+  ASSERT v_bal = 50, format('911 T11: balance is %s after one approved top-up', v_bal);
+  ASSERT (SELECT status FROM public.topup_requests WHERE id = v_id) = 'approved',
+    '911 T11: the approved request is not marked approved';
+
 END $$;
 
 ROLLBACK;

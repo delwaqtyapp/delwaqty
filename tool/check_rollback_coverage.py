@@ -35,16 +35,40 @@ What is compared, per migration:
   - every trigger it creates (CREATE TRIGGER t)
   - every table it creates (CREATE TABLE [IF NOT EXISTS] public.t)
   - every cron job it schedules (cron.schedule('name', ...))
-Each name must appear in the rollback outside comments. Columns added to
-pre-existing tables are deliberately not compared: their rollback is a DROP
-COLUMN in a table that stays, and the noise from inherited defaults would hide
-the real gaps.
+
+Coverage is a statement, not a mention. A function counts as covered when the
+rollback drops, renames or re-creates it, and not when its name merely appears:
+a precondition - IF to_regprocedure('public.f(...)') IS NULL THEN RAISE - mentions
+the name and changes nothing, so a rollback that only checked for the function
+used to pass. The same holds for tables, triggers and cron jobs: the rollback has
+to remove them.
+
+A body restored by reading and executing it is a restore, and it is followed
+rather than trusted:
+
+    v_def := pg_get_functiondef('public.f(uuid)'::regprocedure);
+    EXECUTE v_def;
+
+The name-anywhere rule passed that by accident, because the name is in the
+literal, so it would have passed just as happily if the EXECUTE did nothing.
+This resolves the variable from the pg_get_functiondef call in the same block,
+carries it through replace(), and reads the EXECUTE. Inside an IF the condition
+decides: a precondition (to_regprocedure(...), IF EXISTS) is the rollback asking
+whether there is anything to restore, and counts; any other condition is a
+restore that happens sometimes, which is reported as a gap.
+
+The check prints what each conclusion rests on - which statement removed or
+restored the object, or that nothing did - so a pass can be read, not just
+believed. Columns added to pre-existing tables are deliberately not compared:
+their rollback is a DROP COLUMN in a table that stays, and the noise from
+inherited defaults would hide the real gaps.
 
 Usage:
     python3 tool/check_rollback_coverage.py [migration...]
 Exit 1 on the first migration with a gap.
 """
 
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -95,11 +119,33 @@ KNOWN_DEBT = {
         'rollback never restores driver_file_handoff_complaint; insurance lane owns it',
 }
 
-CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)
+
+# A name is not a signature: a rollback that drops another overload of the same
+# name leaves the function the migration created callable.
+CREATE_FN = re.compile(
+    r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)\s*\(([^)]*)\)', re.I)
+FUNCTION_REF = re.compile(
+    r'(?:DROP|ALTER)\s+FUNCTION(?:\s+IF\s+EXISTS)?\s+public\.([a-z0-9_]+)\s*\(([^)]*)\)', re.I)
+REPLACED_FN = re.compile(
+    r'CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.([a-z0-9_]+)\s*\(([^)]*)\)', re.I)
+# Type words that can start an argument with no parameter name in front of it.
+TYPE_WORDS = {
+    'text', 'uuid', 'numeric', 'boolean', 'bool', 'integer', 'int', 'int2', 'int4',
+    'int8', 'bigint', 'smallint', 'jsonb', 'json', 'timestamptz', 'timestamp', 'date',
+    'time', 'interval', 'double', 'real', 'varchar', 'character', 'bytea', 'bit',
+    'money', 'inet', 'citext', 'tsvector', 'serial', 'bigserial',
+}
 CREATE_TRG = re.compile(r'CREATE\s+TRIGGER\s+([a-z0-9_]+)[\s\S]{0,600}?\bON\s+public\.([a-z0-9_]+)', re.I)
 CREATE_TBL = re.compile(r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?public\.([a-z0-9_]+)', re.I)
 CREATE_CRON = re.compile(r"cron\.schedule\(\s*'([a-z0-9_-]+)'", re.I)
+# Two shapes in this tree: cron.unschedule('name') and
+# cron.unschedule(jobid) FROM cron.job WHERE jobname = 'name'.
 UNSCHEDULE = re.compile(r"cron\.unschedule\(\s*'([a-z0-9_-]+)'", re.I)
+# [^;] and not [\s\S]: the jobname predicate has to belong to the statement that
+# unschedules by id. Crossing a semicolon read another statement's predicate as
+# this one's and marked a job unscheduled that nothing removed.
+UNSCHEDULE_BY_ID = re.compile(r"cron\.unschedule\(\s*jobid\s*\)[^;]{0,300}?jobname\s*=\s*'([a-z0-9_-]+)'", re.I)
+
 
 
 def strip_comments(sql: str) -> str:
@@ -148,34 +194,554 @@ def strip_comments(sql: str) -> str:
     return ''.join(out)
 
 
-def check(stem: str) -> list:
+# A DROP TABLE ends at the next ';' or at the end of the text: the body of a
+# single-literal EXECUTE arrives here without its terminator. CASCADE and RESTRICT
+# are drop behavior, not relations, so they come off before the list is split;
+# reading them as names is how DROP TABLE public.a CASCADE reported CASCADE.
+DROP_TABLE = re.compile(
+    r'DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([^;]+?)(?:\s+(?:CASCADE|RESTRICT))?\s*(?:;|$)', re.I)
+RELATION = re.compile(r'(?:([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*$')
+
+
+UNREADABLE_MARK = 'EXECUTE statement(s) this file cannot read'
+
+
+def _quoted_mask(text: str):
+    """True for every position inside a single-quoted literal.
+
+    Needed because the word EXECUTE also appears inside arguments
+    (has_function_privilege('anon', oid, 'EXECUTE')) and in those it is a
+    privilege name, not a statement. A dollar-quoted block is deliberately not
+    masked: a DO $b$ ... $b$ body is code, and the EXECUTE statements this file
+    has to read live inside those bodies.
+    """
+    mask = [False] * len(text)
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "'":
+            j = i + 1
+            while j < n:
+                if text[j] == "'" and j + 1 < n and text[j + 1] == "'":
+                    j += 2
+                    continue
+                if text[j] == "'":
+                    break
+                j += 1
+            end = min(j + 1, n)
+            for k in range(i, end):
+                mask[k] = True
+            i = end
+            continue
+        i += 1
+    return mask
+
+
+def _statement_end(text: str, i: int) -> int:
+    """Index of the ';' ending the statement that starts at i, or len(text)."""
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "'":
+            i += 1
+            while i < n:
+                if text[i] == "'" and i + 1 < n and text[i + 1] == "'":
+                    i += 2
+                    continue
+                if text[i] == "'":
+                    break
+                i += 1
+            i += 1
+            continue
+        if c == '$':
+            m = re.match(r'\$[A-Za-z_0-9]*\$', text[i:])
+            if m:
+                tag = m.group(0)
+                j = text.find(tag, i + len(tag))
+                i = n if j < 0 else j + len(tag)
+                continue
+        if c == ';':
+            return i
+        i += 1
+    return n
+
+
+def _leading_literal(text: str, i: int):
+    """(inner text, index after it) for one literal at i, else (None, i)."""
+    m = re.match(r"\s*'", text[i:])
+    if m:
+        j = i + m.end()
+        out = []
+        while j < len(text):
+            if text[j] == "'" and j + 1 < len(text) and text[j + 1] == "'":
+                out.append("'")
+                j += 2
+                continue
+            if text[j] == "'":
+                return ''.join(out), j + 1
+            out.append(text[j])
+            j += 1
+        return None, i
+    m = re.match(r'\s*(\$[A-Za-z_0-9]*\$)', text[i:])
+    if m:
+        tag = m.group(1)
+        j = text.find(tag, i + m.end())
+        if j >= 0:
+            return text[i + m.end():j], j + len(tag)
+    return None, i
+
+
+def _digest(statement: str) -> str:
+    """A stable name for one statement: whitespace collapsed, then hashed.
+
+    Whitespace is collapsed so reformatting a statement is not a change. The text
+    is what a claim names, so an edited statement is a different statement and a
+    claim written about the old one no longer covers it.
+    """
+    return hashlib.sha1(' '.join(statement.split()).encode('utf-8')).hexdigest()[:10]
+
+
+def _short(statement: str, limit: int = 90) -> str:
+    return statement if len(statement) <= limit else statement[:limit - 3] + '...'
+
+
+CATALOGUE_LOOP = re.compile(r'\bDO\s+\$([A-Za-z_0-9]*)\$([\s\S]*?)\$\1\$', re.I)
+LOOP_DROP_EXECUTE = re.compile(
+    r"\bEXECUTE\s+format\(\s*'DROP\s+FUNCTION\s+%s'\s*,\s*([A-Za-z_0-9.]+)\s*"
+    r"::\s*regprocedure\s*\)", re.I)
+
+
+def catalogue_drop_loops(rb: str):
+    """DO-block loops that drop every function of a name list out of the catalogue.
+
+    Returns (line, names, predicate, digests) per loop. The shape is a FOR over
+    pg_proc filtered by schema and ``proname = ANY (v_names)`` whose body runs
+    ``EXECUTE format('DROP FUNCTION %s', r.oid::regprocedure)``, with ``v_names``
+    a literal ARRAY in the same block.
+
+    That statement cannot be resolved to a signature list without running it, but
+    the list of names it iterates is right there as a literal, so coverage is
+    readable rather than assumed: every function of every named function in
+    public is dropped, whatever its signature, and a function this migration
+    creates whose name is not in the list is still a gap. The digests are the
+    EXECUTE statements this loop accounts for, so they are not also reported as
+    unreadable.
+    """
+    found = []
+    for m in CATALOGUE_LOOP.finditer(rb):
+        body = m.group(2)
+        if not re.search(r'\bFROM\s+pg_proc\b', body, re.I):
+            continue
+        if not re.search(r"nspname\s*=\s*'public'", body, re.I):
+            continue
+        dm = LOOP_DROP_EXECUTE.search(body)
+        if not dm:
+            continue
+        am = re.search(r'proname\s*=\s*ANY\s*\(\s*([A-Za-z_0-9]+)\s*\)', body, re.I)
+        if not am:
+            continue
+        var = am.group(1)
+        lm = re.search(r'\b' + re.escape(var) + r'\b\s*(?:constant\s+)?text\s*\[\s*\]\s*'
+                       r':?=\s*ARRAY\s*\[([\s\S]*?)\]', body, re.I)
+        if not lm:
+            continue
+        names = {n.lower() for n in re.findall(r"'([A-Za-z0-9_]+)'", lm.group(1))}
+        if not names:
+            continue
+        pm = re.search(r'\bWHERE\b([\s\S]*?)\bLOOP\b', body, re.I)
+        predicate = ' '.join(pm.group(1).split()) if pm else 'the query it iterates'
+        ex_start = m.start(2) + dm.start()
+        end = _statement_end(rb, ex_start + len('EXECUTE'))
+        digests = {_digest(' '.join(rb[ex_start:end].split()))}
+        line = rb.count('\n', 0, m.start()) + 1
+        found.append((line, names, predicate, digests))
+    return found
+
+
+def dynamic_ddl(rb: str):
+    """Split the rollback's EXECUTE statements into readable DDL and unreadable ones.
+
+    Returns (readable_sql, unreadable) where unreadable is a list of
+    (line, statement text, digest). readable_sql is the text inside every
+    single-literal EXECUTE, so a table dropped that way is compared like a table
+    dropped by a plain DROP TABLE. Anything else - EXECUTE v_sql, EXECUTE '...'
+    || name, EXECUTE format(...), EXECUTE replace(...) - is returned as
+    unreadable, because what it runs is only known when it runs.
+    """
+    readable = []
+    unreadable = []
+    mask = _quoted_mask(rb)
+    for m in re.finditer(r'\bEXECUTE\b', rb, re.I):
+        if mask[m.start()]:
+            continue
+        before = re.findall(r'[A-Za-z_]+', rb[max(0, m.start() - 40):m.start()])
+        if before and before[-1].upper() in ('GRANT', 'REVOKE'):
+            continue
+        if re.match(r'\s*(?:FUNCTION|PROCEDURE)\b', rb[m.end():], re.I):
+            continue
+        end = _statement_end(rb, m.end())
+        inner, after = _leading_literal(rb, m.end())
+        if inner is not None and rb[after:end].strip() == '':
+            readable.append(inner)
+            continue
+        line = rb.count('\n', 0, m.start()) + 1
+        statement = ' '.join(rb[m.start():end].split())
+        unreadable.append((line, statement, _digest(statement)))
+    # A catalogue drop loop's EXECUTE is read by catalogue_drop_loops, which knows
+    # the names it iterates. Leaving it here would report the same statement as
+    # unreadable and excuse it with a claim, when it was in fact read.
+    loop_digests = set()
+    for _line, _names, _pred, digests in catalogue_drop_loops(rb):
+        loop_digests |= digests
+    unreadable = [u for u in unreadable if u[2] not in loop_digests]
+    # Each EXECUTE body is one statement, so give it a terminator: the DROP TABLE
+    # reader ends a statement at ';' or at the end of the text, and without
+    # this every body after the first would run together into one.
+    return ';\n'.join(readable), unreadable
+
+
+def dropped_tables(rb: str) -> set:
+    """Every relation a DROP TABLE statement removes, as (schema, name).
+
+    DROP TABLE public.a, public.b; drops both, and reading only the first one
+    reported the second as never dropped. The schema is kept because a rollback
+    that drops archive.a does not remove a table created as public.a, and reading
+    the bare name accepted it. An unqualified name is public: that is where this
+    tree's migrations create their tables and what search_path resolves to. The
+    same holds for a DROP TABLE inside a single-literal EXECUTE, whose text the
+    caller appends here.
+    """
+    found = set()
+    for statement in DROP_TABLE.findall(rb):
+        for part in statement.split(','):
+            m = RELATION.search(part.strip())
+            if m:
+                found.add(((m.group(1) or 'public').lower(), m.group(2).lower()))
+    return found
+
+
+REMOVAL_STATEMENT = re.compile(
+    r'(?:DROP\s+FUNCTION|ALTER\s+FUNCTION\b[\s\S]*?\bRENAME\b|CREATE\s+OR\s+REPLACE\s+FUNCTION)',
+    re.I)
+
+
+MODE_WORDS = {'in', 'out', 'inout', 'variadic'}
+
+# PostgreSQL treats these as the same type, so a DROP that names integer covers a
+# function created as int. Without this, a real removal reads as a missing one.
+TYPE_ALIASES = {
+    'int': 'integer', 'int4': 'integer', 'integer': 'integer',
+    'int2': 'smallint', 'smallint': 'smallint',
+    'int8': 'bigint', 'bigint': 'bigint',
+    'bool': 'boolean', 'boolean': 'boolean',
+    'float8': 'double precision', 'double precision': 'double precision',
+    'float4': 'real', 'real': 'real',
+    'decimal': 'numeric', 'numeric': 'numeric',
+    'varchar': 'character varying', 'character varying': 'character varying',
+    'char': 'character', 'character': 'character',
+    'timestamp with time zone': 'timestamptz', 'timestamptz': 'timestamptz',
+    'timestamp without time zone': 'timestamp', 'timestamp': 'timestamp',
+    'time with time zone': 'timetz', 'timetz': 'timetz',
+    'time without time zone': 'time', 'time': 'time',
+    'serial': 'integer', 'bigserial': 'bigint',
+}
+
+
+def signature(args: str) -> str:
+    """Input-argument types of a function, the identity PostgreSQL itself uses.
+
+    Parameter names, DEFAULT clauses, IN/OUT/VARIADIC markers and type modifiers
+    are dropped: none of them distinguish one function from another. OUT-only
+    parameters are not part of the identity either, so a DROP that names only the
+    input types still covers the function it removes.
+    """
+    parts, current, depth = [], [], 0
+    for ch in args:
+        if ch in '([':
+            depth += 1
+        elif ch in ')]':
+            depth -= 1
+        if ch == ',' and depth == 0:
+            parts.append(''.join(current))
+            current = []
+        else:
+            current.append(ch)
+    if ''.join(current).strip():
+        parts.append(''.join(current))
+    out = []
+    for part in parts:
+        text = re.split(r'\s+default\s+|\s*=\s*', part.strip(), maxsplit=1, flags=re.I)[0].strip()
+        tokens = text.split()
+        out_only = False
+        while tokens and tokens[0].lower() in MODE_WORDS:
+            mode = tokens[0].lower()
+            if mode == 'out':
+                out_only = True
+            elif mode == 'inout':
+                out_only = False
+            tokens = tokens[1:]
+        if len(tokens) > 1 and tokens[0].lower() not in TYPE_WORDS:
+            tokens = tokens[1:]
+        if not tokens or out_only:
+            continue
+        typ = re.sub(r'\s*\([^()]*\)', '', ' '.join(tokens)).strip().lower()
+        out.append(TYPE_ALIASES.get(typ, typ))
+    return ', '.join(out)
+
+def statements(text: str):
+    """Every statement in the text, split at top-level semicolons."""
+    start = 0
+    while start < len(text):
+        end = _statement_end(text, start)
+        chunk = text[start:end].strip()
+        if chunk:
+            yield chunk
+        start = end + 1
+
+
+NOARG_DROP = re.compile(
+    r'\bdrop\s+function\s+(?:if\s+exists\s+)?(?:"?[\w$]+"?\.)?"?([\w$]+)"?\s*(?:;|\n|$)', re.I)
+
+
+def removal_signatures(rb: str) -> set:
+    """Every (name, argument types) the rollback drops, renames or re-creates."""
+    found = set()
+    for name, args in FUNCTION_REF.findall(rb) + REPLACED_FN.findall(rb):
+        found.add((name.lower(), signature(args)))
+    for name in NOARG_DROP.findall(rb):
+        found.add((name.lower(), ''))
+    return found
+
+
+def removal_view(rb: str) -> str:
+    """Only the statements that remove or restore a function.
+
+    A function used to count as covered when its name appeared anywhere in the
+    rollback. That counted a precondition - IF to_regprocedure('public.f(...)') IS
+    NULL THEN RAISE - as the cleanup, so a rollback that checked for the function
+    and never dropped it passed. Coverage is now a statement that drops, renames
+    or re-creates the function, which is the only thing that changes it.
+    """
+    return ';\n'.join(st for st in statements(rb) if REMOVAL_STATEMENT.search(st))
+
+
+def table_removed(name: str, rb: str, dropped=None) -> bool:
+    """A table is gone only when the rollback drops or renames that table.
+
+    The comparison is on (schema, name): a drop of another schema's table with the
+    same name leaves this one in place.
+    """
+    if dropped is None:
+        dropped = dropped_tables(rb)
+    if ('public', name.lower()) in dropped:
+        return True
+    return bool(re.search(r'ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?public\.' + re.escape(name) + r'\s+RENAME', rb, re.I))
+
+
+
+DO_BLOCK = re.compile(r'\bDO\s+\$([A-Za-z_0-9]*)\$([\s\S]*?)\$\1\$', re.I)
+FN_DEF_READ = re.compile(
+    r'([A-Za-z_0-9]+)\s*:=\s*pg_get_functiondef\(\s*\'public\.([a-z0-9_]+)\(([^\']*)\)\'::regprocedure\s*\)',
+    re.I)
+FN_DEF_COPY = re.compile(r'([A-Za-z_0-9]+)\s*:=\s*replace\(\s*([A-Za-z_0-9]+)\s*,', re.I)
+# A replace() that edits the parameter list changes which function the body
+# creates. ', p_expected_driver_id uuid)' -> ')' turns the five-argument body
+# into the four-argument one, so the EXECUTE that follows restores the
+# four-argument function, not the one the body was read from.
+ARG_EDIT = re.compile(
+    r"replace\(\s*([A-Za-z_0-9]+)\s*,\s*'(\s*,\s*[A-Za-z_0-9]+\s+[^']*?\))\s*'\s*,\s*'(\s*\))\s*'\)", re.I)
+EXEC_VAR = re.compile(r'\bEXECUTE\s+(?:replace\(\s*)?([A-Za-z_0-9]+)', re.I)
+PRECONDITION = re.compile(r'to_reg(?:procedure|class|type|role)\s*\(|IF\s+EXISTS', re.I)
+
+
+def _enclosing_if(body: str, idx: int):
+    """The condition of the IF block that contains idx, or None.
+
+    Counted rather than parsed: IF opens a block at its THEN, END IF closes one.
+    Good enough for the shape these rollbacks use, and it is only asked about the
+    statement directly under an IF.
+    """
+    depth = 0
+    last_open = None
+    for m in re.finditer(r'\bIF\b|\bEND\s+IF\b', body[:idx], re.I):
+        if m.group(0).upper().startswith('END'):
+            depth = max(0, depth - 1)
+            if depth == 0:
+                last_open = None
+        else:
+            depth += 1
+            if depth == 1:
+                last_open = m.end()
+    if depth == 0 or last_open is None:
+        return None
+    then = re.search(r'\bTHEN\b', body[last_open:], re.I)
+    cond = body[last_open:last_open + then.start()] if then else body[last_open:last_open + 200]
+    return ' '.join(cond.split())
+
+
+def execute_restores(rb: str):
+    """Functions a rollback writes back through EXECUTE, and the statement that does it.
+
+    A body restored by reading it first and executing it afterwards is a restore:
+
+        v_def := pg_get_functiondef('public.f(uuid)'::regprocedure);
+        v_def := replace(v_def, ', p_extra uuid)', ')');
+        EXECUTE v_def;
+
+    The name-anywhere rule passed that by accident, because the function's name
+    appears in the pg_get_functiondef literal - it never read the EXECUTE, so it
+    would have passed just as happily if the statement did nothing. This follows
+    it instead: the variable is resolved from the pg_get_functiondef call in the
+    same block, replace() keeps the same target, and the EXECUTE writes that
+    body back.
+
+    A restore is only counted when it always happens. Inside an IF, the condition
+    decides: a precondition - `to_regprocedure(...) IS NOT NULL`, `IF EXISTS` - is
+    the rollback asking whether there is anything to restore, and that counts. Any
+    other condition is a rollback that restores sometimes, which is a gap and not
+    coverage, so it is returned as conditional and reported.
+
+    Returns {(name, sig): (line, statement, condition-or-None)}.
+    """
+    found = {}
+    for block in DO_BLOCK.finditer(rb):
+        body = block.group(2)
+        base = block.start(2)
+        targets = {}
+        for m in FN_DEF_READ.finditer(body):
+            targets[m.group(1).lower()] = (m.group(2).lower(), signature(m.group(3)))
+        # replace() edits the body it was handed, so the target is unchanged.
+        for m in FN_DEF_COPY.finditer(body):
+            src = m.group(2).lower()
+            if src in targets:
+                targets[m.group(1).lower()] = targets[src]
+        if not targets:
+            continue
+        # A parameter list edited by replace() names a different function.
+        edited = {}
+        for m in ARG_EDIT.finditer(body):
+            var = m.group(1).lower()
+            if var in targets and m.group(2).strip().startswith(','):
+                name, sig = targets[var]
+                parts = [a for a in (x.strip() for x in sig.split(',')) if a]
+                edited[var] = ((name, ', '.join(parts[:-1])),
+                               f'after its parameter list was cut at line '
+                               f'{rb.count(chr(10), 0, base + m.start()) + 1}')
+        for m in EXEC_VAR.finditer(body):
+            var = m.group(1).lower()
+            if var not in targets:
+                continue
+            name, sig = targets[var]
+            note = ''
+            if var in edited:
+                (name, sig), note = edited[var]
+            end = _statement_end(body, m.end())
+            statement = ' '.join(body[m.start():end].split())
+            line = rb.count('\n', 0, base + m.start()) + 1
+            cond = _enclosing_if(body, m.start())
+            if cond is not None and PRECONDITION.search(cond):
+                cond = None
+            found[(name, sig)] = (line, statement + (f' {note}' if note else ''), cond)
+    return found
+
+
+def unreadable_executes(rb: str):
+    """EXECUTE statements whose effect this file cannot follow, with their line."""
+    _readable, unreadable = dynamic_ddl(rb)
+    return unreadable
+
+
+def coverage(stem: str):
+    """(gaps, notes) for one migration. Notes say what each covered object rests on."""
     mig_path = MIG / f'{stem}.sql'
     rb_path = RB / f'{stem}_rollback.sql'
     if not mig_path.exists():
-        return [f'{stem}: migration file is missing']
+        return [f'{stem}: migration file is missing'], []
     if not rb_path.exists():
-        return [f'{stem}: no rollback file at {rb_path.relative_to(ROOT)}']
+        return [f'{stem}: no rollback file at {rb_path.relative_to(ROOT)}'], []
     mig = strip_comments(mig_path.read_text())
     rb = strip_comments(rb_path.read_text())
-    gaps = []
+    removed = removal_signatures(rb)
+    loops = catalogue_drop_loops(rb)
+    restored = execute_restores(rb)
+    readable, unreadable = dynamic_ddl(rb)
+    # dynamic_ddl reports every EXECUTE it cannot read on its own; the ones
+    # execute_restores followed are read, so they are not unreadable any more.
+    followed = {entry[0] for entry in restored.values()}
+    unreadable = [u for u in unreadable if u[0] not in followed]
+    dropped = dropped_tables(rb) | dropped_tables(readable)
+    gaps, notes = [], []
     tables = set(CREATE_TBL.findall(mig))
-    for name in sorted(set(CREATE_FN.findall(mig))):
-        if not re.search(r'\b' + re.escape(name) + r'\b', rb):
-            gaps.append(f'{stem}: function {name} is created and never removed or restored')
+
+    for name, args in sorted(set(CREATE_FN.findall(mig))):
+        name = name.lower()
+        sig = signature(args)
+        label = f'{name}({sig})'
+        if (name, sig) in removed:
+            notes.append(f'{label} removed or re-created by a removal statement')
+            continue
+        loop_hit = next((l for l in loops if name in l[1]), None)
+        if loop_hit:
+            notes.append(f'{label} dropped by the catalogue loop at line {loop_hit[0]} '
+                         f'(names it iterates: {", ".join(sorted(loop_hit[1]))})')
+            continue
+        if (name, sig) in restored:
+            line, statement, cond = restored[(name, sig)]
+            if cond:
+                gaps.append(f'{stem}: function {label} is restored only under `{cond}` '
+                            f'(line {line}: {statement}) - a restore that happens sometimes '
+                            f'is a gap, not coverage')
+            else:
+                notes.append(f'{label} restored by `{statement}` at line {line}')
+            continue
+        detail = ''
+        if unreadable:
+            detail = (' - and the rollback runs %d EXECUTE statement(s) this file cannot '
+                      'follow (%s), so whether it removes this is not established'
+                      % (len(unreadable),
+                         '; '.join(f'line {l}: {_short(s)}' for l, s, _d in unreadable)))
+        gaps.append(f'{stem}: function {label} is created and never removed or restored{detail}')
+
     for name, table in sorted(set(CREATE_TRG.findall(mig))):
-        # A trigger on a table the rollback drops disappears with the table.
-        if re.search(r'\b' + re.escape(name) + r'\b', rb):
+        # DROP TRIGGER is not a function removal, so it is not in the removal
+        # view; a trigger is gone when the rollback drops it by name.
+        if re.search(r'\bDROP\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?' + re.escape(name) + r'\b', rb, re.I):
+            notes.append(f'trigger {name} on {table} removed by a statement')
             continue
-        if table in tables and re.search(r'\b' + re.escape(table) + r'\b', rb):
+        if table in tables and table_removed(table, rb, dropped):
+            notes.append(f'trigger {name} on {table} goes with the table')
             continue
-        gaps.append(f'{stem}: trigger {name} on {table} is created and never dropped, and its table survives')
+        gaps.append(f'{stem}: trigger {name} on {table} is created and never dropped, '
+                    f'and its table survives')
     for name in sorted(tables):
-        if not re.search(r'\b' + re.escape(name) + r'\b', rb):
-            gaps.append(f'{stem}: table {name} is created and never dropped')
+        if table_removed(name, rb, dropped):
+            notes.append(f'table {name} dropped or renamed')
+            continue
+        # A capture table is one the rollback reads to know what to restore:
+        # 880 writes the pre-state into one before it revokes anything, and its
+        # rollback refuses to run without it, on purpose and twice - it refuses
+        # when the table is absent, and it is re-runnable because the table is
+        # still there. Dropping it to satisfy this check would delete the only
+        # record of what to put back and break the second run, so the migration
+        # owns its lifecycle and the check says so instead of passing silently.
+        read = re.search(r'\b(?:FROM|JOIN)\s+(?:ONLY\s+)?public\.' + re.escape(name) + r'\b', rb, re.I)
+        if read:
+            line = rb.count('\n', 0, read.start()) + 1
+            notes.append(f'table {name} is a capture table the rollback reads at line {line} '
+                         f'to know what to restore; it is left for the migration to manage')
+            continue
+        gaps.append(f'{stem}: table {name} is created and never dropped')
+    unscheduled = set(UNSCHEDULE.findall(rb)) | set(UNSCHEDULE_BY_ID.findall(rb))
     for job in sorted(set(CREATE_CRON.findall(mig))):
-        if job not in set(UNSCHEDULE.findall(rb)):
+        if job in unscheduled:
+            notes.append(f'cron job {job} unscheduled')
+        else:
             gaps.append(f'{stem}: cron job {job} is scheduled and never unscheduled')
-    return gaps
+    return gaps, notes
+
+
+def check(stem: str) -> list:
+    return coverage(stem)[0]
 
 
 def automatic():
@@ -226,11 +792,13 @@ def main(argv):
                 continue
             print(f'{stem}: known debt, not enforced - {KNOWN_DEBT[stem]}')
             continue
-        gaps = check(stem)
+        gaps, notes = coverage(stem)
         if gaps:
             failures.extend(gaps)
         else:
             print(f'{stem}: rollback covers every created object')
+            for note in notes:
+                print(f'  {note}')
     if not explicit:
         debt = unenforced_with_objects()
         if debt:

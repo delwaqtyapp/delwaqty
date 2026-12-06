@@ -133,6 +133,13 @@ DECLARE
   -- comparing the two matches nothing and the lock is silently skipped - the
   -- failure this arm caught. The rows are already locked by the statement above,
   -- so this reads the same set.
+  -- Create then lock, the way _driver_insurance_consume does (907:325 then 343): a
+  -- SELECT FOR UPDATE that matches no row takes no lock, so a captain with no
+  -- account row yet would leave the scan holding nothing and a row created by a
+  -- concurrent settlement could still be locked after an earlier iteration's
+  -- wallet. The insert is a no-op when the row is there.
+  INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (v_d)
+    ON CONFLICT (driver_id) DO NOTHING;
   PERFORM 1 FROM public.driver_insurance_accounts a
    WHERE a.driver_id = v_d
      FOR UPDATE;

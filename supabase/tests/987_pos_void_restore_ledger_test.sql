@@ -1,0 +1,104 @@
+-- 987: a voided legacy sale puts the stock back AND says so on the ledger.
+--
+-- The defect this proves: 983 told the trigger that the caller owns the ledger row on
+-- _pos_void_core's legacy arm (staff_id NULL), and that arm restores stock without ever
+-- inserting a movement. So the restore was invisible: sum(pos_stock_moves) stopped equalling
+-- products.stock_quantity, and the merchant's reconcile screen showed a disagreement with
+-- nothing behind it. Every owner-app sale voided through pos_void_sale takes this arm, because
+-- pos_create_sale (340:316) writes pos_sales with no staff_id.
+--
+-- Asserted, in the order the shop would notice them:
+--   1. the void puts the units back
+--   2. exactly one 'void_restore' row, carrying the quantity that came back and naming the sale
+--   3. the ledger adds up to the stock again (opening + sale + restore)
+--   4. a second void through the same door is a no-op that reports already_voided, and writes
+--      nothing (no second restore, no second row)
+--
+-- Rolled back. Fixtures are named zz987 so nothing collides.
+BEGIN;
+
+DO $$
+DECLARE
+  v_owner uuid := gen_random_uuid();
+  v_mer   uuid := gen_random_uuid();
+  v_p     uuid := gen_random_uuid();
+  v_sale  uuid := gen_random_uuid();
+  v_res   jsonb;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid')
+    ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id,email,role) VALUES (v_owner, v_owner::text||'@example.invalid','merchant')
+    ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+    VALUES (v_mer, v_owner, 'zz987 store', 10, 0, 'active', true);
+
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+
+  INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
+    VALUES (v_p, v_mer, 'zz987 rice', 20, true, 10);
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 10,
+    '987: the fixture product must start at 10';
+
+  -- The sale as pos_create_sale writes it: no staff_id, so the legacy arm owns the void.
+  INSERT INTO public.pos_sales
+    (id, merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
+     payment_method, idempotency_key)
+  VALUES (v_sale, v_mer, v_owner,
+          jsonb_build_array(jsonb_build_object(
+            'product_id', v_p, 'name', 'zz987 rice', 'qty', 2, 'unit_price', 20,
+            'line_total', 40, 'stock_applied', 2)),
+          40, 0, 40, 'cash', 'zz987-'||v_sale::text);
+
+  -- Its decrement, with the ledger row the sale writer records (what 967/983 leave).
+  PERFORM set_config('pos.stock_kind', 'sale', true);
+  PERFORM set_config('pos.stock_ledger', 'caller', true);
+  UPDATE public.products SET stock_quantity = 8, updated_at = now() WHERE id = v_p;
+  PERFORM set_config('pos.stock_kind', '', true);
+  PERFORM set_config('pos.stock_ledger', '', true);
+  INSERT INTO public.pos_stock_moves(merchant_id, product_id, kind, qty, sale_id, created_by)
+    VALUES (v_mer, v_p, 'sale', -2, v_sale, v_owner);
+
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 8,
+    '987: the fixture sale must have taken the two units before the void';
+
+  -- ── the void, through the door a merchant actually uses ───────────────────
+  v_res := public.pos_void_sale(v_sale, 'zz987 void');
+  ASSERT (v_res->>'ok')::boolean, format('987: the void did not report ok: %s', v_res::text);
+
+  -- 1. the stock came back
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 10,
+    format('987: the void must put the two units back, stock is %s',
+           (SELECT stock_quantity FROM public.products WHERE id = v_p));
+
+  -- 2. exactly one restore row, right quantity, naming the sale
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'void_restore') = 1,
+    format('987: the legacy restore must be exactly one ledger row, got %s',
+           (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'void_restore'));
+  ASSERT (SELECT qty FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'void_restore') = 2,
+    format('987: the restore row must carry the quantity that came back, got %s',
+           (SELECT qty FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'void_restore'));
+  ASSERT (SELECT sale_id FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'void_restore') = v_sale,
+    '987: the restore row must name the sale it belongs to';
+
+  -- 3. the ledger explains the stock again: opening + sale + restore
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = 3,
+    format('987: opening, sale and one restore - three rows, got %s',
+           (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p));
+  ASSERT (SELECT sum(qty) FROM public.pos_stock_moves WHERE product_id = v_p) = 10,
+    format('987: the ledger must add up to the stock (10), got %s',
+           (SELECT sum(qty) FROM public.pos_stock_moves WHERE product_id = v_p));
+  ASSERT (SELECT shelf_qty FROM public.products WHERE id = v_p) = 10
+     AND (SELECT store_qty FROM public.products WHERE id = v_p) = 0,
+    '987: the units must come back to the shelf, not the store';
+
+  -- 4. a second void is a no-op that says so
+  v_res := public.pos_void_sale(v_sale, 'zz987 void again');
+  ASSERT (v_res->>'already_voided')::boolean,
+    format('987: a second void must report already_voided, got %s', v_res::text);
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'void_restore') = 1,
+    '987: a second void wrote a second restore row';
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 10,
+    '987: a second void restored the stock again';
+END $$;
+
+ROLLBACK;

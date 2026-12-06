@@ -64,7 +64,7 @@ BEGIN
     RAISE EXCEPTION '913 requires 908: public._driver_insurance_payer(uuid) does not exist';
   END IF;
   IF position('-- 913' in v_h) > 0 AND position('-- 913' in v_q) > 0 THEN
-    RAISE NOTICE '913: already applied, replacing with the same bodies';
+    RAISE NOTICE '913: already applied; both bodies carry the 913 marker, nothing rewritten';
     RETURN;
   END IF;
   IF position('handoff_confirmed' in v_h) = 0 THEN
@@ -82,7 +82,8 @@ BEGIN
   IF position('896: lock the obligation set BEFORE reading the total' in v_q) = 0 THEN
     RAISE EXCEPTION '913 drift: captain_confirm_remittance_qr is missing 896 obligation pre-lock';
   END IF;
-END $drift$;
+
+  EXECUTE $ddl913$
 
 CREATE OR REPLACE FUNCTION public.confirm_handoff(p_order_id uuid)
  RETURNS jsonb
@@ -153,7 +154,7 @@ BEGIN
       -- it in the same breath; this path settles the same obligation, so it
       -- releases it too. _driver_insurance_release is idempotent.
       IF v_drv IS NOT NULL THEN
-        PERFORM public._driver_insurance_release(v_drv, p_order_id);
+        PERFORM public._driver_insurance_release(v_pre_drv, p_order_id);
       END IF;
       RETURN jsonb_build_object('ok', true, 'settled', true, 'settled_amount', v_ob_amount);
     END IF;
@@ -243,7 +244,7 @@ BEGIN
       -- available insurance (RESOLVED 01:21 EET — the excess is the
       -- merchant's loss; the platform bears nothing; admin notified of the
       -- dispute, but the merchant is NOT credited the excess).
-      v_consumed := public._driver_insurance_consume(v_d, ob.order_id, v_short);
+      v_consumed := public._driver_insurance_consume(v_holder, ob.order_id, v_short);
       v_excess := v_short - v_consumed;
       v_consumed_total := v_consumed_total + v_consumed;
       v_short_total := v_short_total + v_short;
@@ -259,14 +260,14 @@ BEGIN
                             WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
         INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
         SELECT u.id, 'نقص تأمين — حالة نزاع', CASE WHEN v_ins_off THEN 'الكابتن ورد أقل من المطلوب والتأمين مش مغطي النقص (' || v_excess::text || ' جنيه). النقص ده على التاجر — ميزة التأمين مغلقة حالياً والتاجر مش مغطى بالتأمين.' ELSE 'الكابتن ورد أقل من المطلوب والتأمين مش مغطي النقص (' || v_excess::text || ' جنيه). النقص ده على التاجر — هو وافق على الكابتن بعد التنبيهين.' END,
-               'insurance_shortfall_dispute', jsonb_build_object('driver_id', v_d, 'merchant_id', v_m, 'order_id', ob.order_id, 'excess', v_excess), 'high', true
+               'insurance_shortfall_dispute', jsonb_build_object('driver_id', v_holder, 'merchant_id', v_m, 'order_id', ob.order_id, 'excess', v_excess), 'high', true
           FROM public.users u WHERE u.role = 'owner';
       END IF;
       PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, v_short, 0);
     END IF;
     -- Auto-recharge (§4n): the reservation releases, capacity comes back.
     IF ob.order_id IS NOT NULL THEN
-      PERFORM public._driver_insurance_release(v_d, ob.order_id);
+      PERFORM public._driver_insurance_release(v_holder, ob.order_id);
       -- Merchant receipt confirmation → the merchant's 3% posts (§4c/§4e).
       -- Q2 (owner 2026-12-05 12:19:44,
       -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUNDQ0U1QkZFMEIwMUVCRTJBQkY4QjI5N0Y3QkQwQjAA):
@@ -310,6 +311,9 @@ $function$;
 -- Postcheck: the order this file exists to establish, read back from the
 -- deployed bodies rather than assumed. Positions are compared inside the body
 -- only, because the DECLARE line names the same tables.
+$ddl913$;
+END $drift$;
+
 DO $check913$
 DECLARE
   v_h text; v_q text; v_hb text; v_qb text; v_bad text[] := ARRAY[]::text[];

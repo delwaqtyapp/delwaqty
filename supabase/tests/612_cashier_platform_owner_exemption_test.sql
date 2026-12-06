@@ -14,8 +14,8 @@ BEGIN
     (ua,ua::text||'@x.i','admin'),
     (ux,ux::text||'@x.i','customer')
     ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role;
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES
-    (mo,uo,'600 owner shop','grocery'),
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES
+    mo,uo,'600 owner shop','grocery',30.0444,31.2357),
     (mm,um,'600 merchant shop','grocery'),
     (ma,ua,'600 admin shop','grocery');
 

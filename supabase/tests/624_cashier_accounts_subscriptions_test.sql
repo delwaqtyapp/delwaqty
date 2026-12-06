@@ -96,7 +96,7 @@ BEGIN
 
   -- 624H: a user who becomes a merchant later inherits the license.
   PERFORM set_config('request.jwt.claim.sub', '', true);
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (mshop, uc, '624 later shop', 'grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES mshop, uc, '624 later shop', 'grocery',30.0444,31.2357);
   ASSERT public.cashier_license_check(mshop) IS NULL, '624H: later shop did not inherit the subscription';
   ASSERT EXISTS (SELECT 1 FROM public.cashier_licenses WHERE merchant_id = mshop AND status = 'active'),
     '624H: no shop license row written on merchant insert';

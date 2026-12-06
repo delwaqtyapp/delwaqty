@@ -36,8 +36,8 @@ DECLARE
   bad text[] := '{}';
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z898.owner@example.invalid');
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
-    VALUES (mer, 'z898-shop', own, 'food', 'active');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude)
+    VALUES mer, 'z898-shop', own, 'food', 'active',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
     VALUES (mer, '898-K1', 'core_monthly', true, 'active', 3);
   -- p1 carries the stock we change; p2 is the other product that moves the cursor.

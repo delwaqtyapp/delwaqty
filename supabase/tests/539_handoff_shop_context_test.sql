@@ -13,8 +13,8 @@ DECLARE
 BEGIN
  INSERT INTO auth.users(id,email) SELECT z,z::text||'@example.invalid' FROM unnest(ARRAY[c,mo,mo2,du,du2]) z;
  INSERT INTO public.users(id,email,full_name,role) SELECT z,z::text||'@example.invalid','Shop fixture','customer' FROM unnest(ARRAY[c,mo,mo2,du,du2]) z ON CONFLICT(id) DO NOTHING;
- INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
- VALUES (m1, mo, 'Shop Fixture One', 15, 20, 'active', true);
+ INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude)
+ VALUES m1, mo, 'Shop Fixture One', 15, 20, 'active', true,30.0444,31.2357);
  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
  VALUES (dr,du,'Shop driver',true,true,'verified'),(dr2,du2,'Other driver',true,true,'verified');
  INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)

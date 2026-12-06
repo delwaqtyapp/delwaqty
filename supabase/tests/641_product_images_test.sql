@@ -24,8 +24,8 @@ BEGIN
   INSERT INTO public.users(id,email,full_name,role)
     SELECT z, z::text||'@example.invalid', 'Fixture User', 'customer' FROM unnest(ARRAY[o,x,o2]) z
     ON CONFLICT (id) DO NOTHING;
-  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
-    VALUES (ma, o, 'Fixture Active Shop', 15, 20, 'active', true),
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude)
+    VALUES ma, o, 'Fixture Active Shop', 15, 20, 'active', true,30.0444,31.2357),
            (ms, o2, 'Fixture Suspended Shop', 15, 20, 'suspended', true);
   INSERT INTO public.products(id, merchant_id, name, price)
     VALUES (pa, ma, 'Active product', 10), (ps, ms, 'Suspended product', 10);

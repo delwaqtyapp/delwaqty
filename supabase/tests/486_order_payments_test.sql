@@ -10,7 +10,7 @@ begin
   select id into c from public.users where email='zz486-cust@example.invalid';
   select id into m from public.users where email='zz486-mer@example.invalid';
   select id into o from public.users where email='zz486-oth@example.invalid';
-  insert into public.merchants(owner_user_id,name,type,status) values (m,'zz486 shop','general','active') returning id into mer;
+  insert into public.merchants(owner_user_id,name,type,status,latitude,longitude) values m,'zz486 shop','general','active',30.0444,31.2357) returning id into mer;
   insert into public.orders(user_id,merchant_id,status,payment_status,payment_method,subtotal,total_amount)
     values (c,mer,'pending','unpaid','instapay',1000,1000) returning id into ord;
   perform set_config('request.jwt.claims', json_build_object('sub',m,'role','authenticated')::text, true);

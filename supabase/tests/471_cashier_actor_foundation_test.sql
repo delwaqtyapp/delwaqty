@@ -21,8 +21,8 @@ BEGIN
     (v_kitchen,'z471.kitchen@example.invalid'),(v_pw,'z471.pw@example.invalid'),
     (v_stranger,'z471.stranger@example.invalid'),(v_admin,'z471.admin@example.invalid'),
     (v_off,'z471.off@example.invalid');
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES
-    (v_m,'z471-shop',v_owner,'food','active'),(v_m_nolic,'z471-nolic',v_owner,'food','active');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude) VALUES
+    v_m,'z471-shop',v_owner,'food','active',30.0444,31.2357),(v_m_nolic,'z471-nolic',v_owner,'food','active');
   INSERT INTO public.branches(id, merchant_id, name, is_primary) VALUES
     (v_b1,v_m,'z471-b1',true),(v_b2,v_m,'z471-b2',false);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, grace_days)

@@ -47,9 +47,9 @@ from (values ((select owner from zz449), 'owner', 'customer'),
              ((select admin_user from zz449), 'admin', 'owner')) as x(u, n, r)
 on conflict (id) do update set username = excluded.username, account_status = 'active', role = excluded.role;
 
-insert into public.merchants(id, name, owner_user_id, type, status, delivery_fee, min_order, delivery_time_min, email, phone) values
-  ((select shop from zz449), 'zz449-cafe', (select owner from zz449), 'cafe', 'active', 15, 50, 30, 'zz449-shop@example.invalid', '01000000449'),
-  ((select shop_suspended from zz449), 'zz449-closed', (select owner from zz449), 'cafe', 'suspended', 15, 50, 30, NULL, NULL);
+insert into public.merchants(id, name, owner_user_id, type, status, delivery_fee, min_order, delivery_time_min, email, phone,latitude,longitude) values
+  ((select shop from zz449), 'zz449-cafe', (select owner from zz449), 'cafe', 'active', 15, 50, 30, 'zz449-shop@example.invalid', '01000000449',30.0444,31.2357),
+  ((select shop_suspended from zz449), 'zz449-closed', (select owner from zz449), 'cafe', 'suspended', 15, 50, 30, NULL, NULL,30.0444,31.2357);
 insert into public.branches(id, merchant_id, name, is_primary) values
   ((select branch1 from zz449), (select shop from zz449), 'zz449-b1', true);
 insert into public.products(id, merchant_id, name, name_ar, price, stock_quantity, barcode, sku) values

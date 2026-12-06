@@ -105,8 +105,8 @@ BEGIN
   INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
     VALUES (supB, 'OFFER_APPROVE', NULL, own);
 
-  INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open)
-    VALUES (merch, cust, 'Test shop 676', cust::text||'@x.invalid', 'other', 'active', true);
+  INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,latitude,longitude)
+    VALUES merch, cust, 'Test shop 676', cust::text||'@x.invalid', 'other', 'active', true,30.0444,31.2357);
 
   INSERT INTO public.offers(id, merchant_id, title, discount_type, discount_value, is_active, starts_at)
     VALUES

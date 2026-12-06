@@ -37,8 +37,8 @@ BEGIN
     (c3u, c3u::text||'@example.invalid', 'Captain Three', 'driver'),
     (cu,  cu::text||'@example.invalid',  'Customer', 'customer')
     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
-  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open) VALUES
-    (m1, m1u, 'Wallet Shop One', 15, 20, 'active', true),
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude) VALUES
+    m1, m1u, 'Wallet Shop One', 15, 20, 'active', true,30.0444,31.2357),
     (m2, m2u, 'Wallet Shop Two', 15, 20, 'active', true);
   INSERT INTO public.drivers(id, user_id, full_name) VALUES
     (d1, c1u, 'Wallet Captain One'), (d2, c2u, 'Wallet Captain Two'), (d3, c3u, 'Wallet Captain Three');

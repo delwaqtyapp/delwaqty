@@ -27,7 +27,7 @@ DECLARE
   cur jsonb; v_err text;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z861.owner@example.invalid'), (oth, 'z861.other@example.invalid');
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES (mer, 'z861-shop', own, 'food', 'active');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude) VALUES mer, 'z861-shop', own, 'food', 'active',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
     VALUES (mer, '865-K1', 'core_monthly', true, 'active', 3);
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available) VALUES

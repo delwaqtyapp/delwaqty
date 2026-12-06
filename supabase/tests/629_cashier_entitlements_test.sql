@@ -13,8 +13,8 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (v_owner,'z538.owner@example.invalid'),
                                            (v_stranger,'z538.stranger@example.invalid');
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES
-    (v_m,  'z538-shop',   v_owner, 'food', 'active'),
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude) VALUES
+    v_m,  'z538-shop',   v_owner, 'food', 'active',30.0444,31.2357),
     (v_m2, 'z538-nolic',  v_owner, 'food', 'active'),
     (v_m3, 'z538-trial',  v_owner, 'food', 'active'),
     (v_m4, 'z538-norow',  v_owner, 'food', 'active');

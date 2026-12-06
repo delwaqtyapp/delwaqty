@@ -172,7 +172,14 @@ BEGIN
 END $$;
 DO $$
 BEGIN
-  UPDATE public.merchants SET status = 'active' WHERE id = (select shop_suspended from zz449);
+  -- 968: a shop cannot go live without a pin, so the flip carries one (the seed
+  -- already gives this row coordinates; coalesce keeps the assertion independent
+  -- of the seed's column list).
+  UPDATE public.merchants
+     SET status = 'active',
+         latitude = coalesce(latitude, 30.0444),
+         longitude = coalesce(longitude, 31.2357)
+   WHERE id = (select shop_suspended from zz449);
   RAISE EXCEPTION 'zz449 sentinel: owner set status';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM LIKE 'zz449 sentinel:%' THEN RAISE; END IF;

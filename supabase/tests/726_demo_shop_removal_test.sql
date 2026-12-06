@@ -45,9 +45,9 @@ UPDATE public.users u SET role = 'admin', user_type = 'admin', verification_stat
 UPDATE public.users u SET role = 'customer', user_type = 'customer', verification_status = 'approved'
   FROM t726 WHERE u.id = t726.customer_id;
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
-  delivery_fee, min_order, delivery_time_min, rating)
+  delivery_fee, min_order, delivery_time_min, rating,latitude,longitude)
   SELECT m_a_id, owner_id, 'zz726 demo A', 'zz726-owner@example.invalid',
-    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t726
+    'clothing', 'active', true, 20, 0, 30, 5.0 30.0444,31.2357 FROM t726
   UNION ALL
   SELECT m_b_id, owner_id, 'zz726 plain B', 'zz726-owner@example.invalid',
     'clothing', 'active', true, 20, 0, 30, 5.0 FROM t726

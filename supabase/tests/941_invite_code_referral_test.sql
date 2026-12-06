@@ -50,9 +50,9 @@ UPDATE public.users u SET role = 'customer', user_type = 'customer', verificatio
     t941.inviter3_id, t941.invitee3_id, t941.inviter4_id, t941.invitee4_id,
     t941.inviter5_id, t941.invitee5_id);
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
-  delivery_fee, min_order, delivery_time_min, rating)
+  delivery_fee, min_order, delivery_time_min, rating,latitude,longitude)
   SELECT m_id, owner_id, 'zz941 store', 'zz941-owner@example.invalid',
-    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t941;
+    'clothing', 'active', true, 20, 0, 30, 5.0 30.0444,31.2357 FROM t941;
 INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
   SELECT p_id, m_id, 'zz941 item', 100, true, 100 FROM t941;
 -- The F loop needs 50 extra inviters + invitees as real users (orders FK).

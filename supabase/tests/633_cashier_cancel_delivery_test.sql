@@ -30,8 +30,8 @@ BEGIN
     (v_owner,'z633.owner@example.invalid','customer'), (v_cust,'z633.cust@example.invalid','customer'),
     (v_cashier,'z633.cashier@example.invalid','customer'), (v_other,'z633.other@example.invalid','customer')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES
-    (v_m,'z633-shop',v_owner,'food','active'), (v_m2,'z633-other',v_other,'food','active');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude) VALUES
+    v_m,'z633-shop',v_owner,'food','active',30.0444,31.2357), (v_m2,'z633-other',v_other,'food','active');
   INSERT INTO public.branches(id, merchant_id, name, is_primary) VALUES (v_b1, v_m, 'z633-b1', true);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, grace_days)
     VALUES (v_m,'633-K1','core_monthly','active',3);

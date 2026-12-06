@@ -11,9 +11,9 @@ BEGIN;
 -- expected scoped count for admin_user (mirrors admin_list_merchants
 -- scope, computed here so the RPC result is compared against an
 -- independent evaluation, not its own predicate re-run by itself).
-INSERT INTO public.merchants(id, owner_user_id, name, type, status)
+INSERT INTO public.merchants(id, owner_user_id, name, type, status,latitude,longitude)
 VALUES (gen_random_uuid(), (select customer from zz449), 'zz451-other',
-        'restaurant', 'active');
+        'restaurant', 'active',30.0444,31.2357);
 CREATE TEMP TABLE zz451_expected AS
 SELECT (SELECT count(*) FROM public.merchants m
         WHERE public._is_country_admin_uid((select admin_user from zz449))

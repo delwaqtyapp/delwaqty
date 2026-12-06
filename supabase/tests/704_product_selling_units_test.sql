@@ -32,8 +32,8 @@ BEGIN
     (stranger, stranger::text || '@example.invalid', 'customer')
     ON CONFLICT (id) DO NOTHING;
 
-  INSERT INTO public.merchants(id, owner_user_id, name, type, status)
-    VALUES (m, cu, 'T704-SHOP', 'restaurant', 'active'),
+  INSERT INTO public.merchants(id, owner_user_id, name, type, status,latitude,longitude)
+    VALUES m, cu, 'T704-SHOP', 'restaurant', 'active',30.0444,31.2357),
            (m_susp, cu, 'T704-SUSPENDED', 'restaurant', 'suspended');
   INSERT INTO public.products(id, merchant_id, category, name, price, is_available)
     VALUES (p1, m, 'vegetables', 'T704-TOMATO', 200, true),

@@ -31,7 +31,7 @@ BEGIN
   UPDATE public.users SET phone = '+201000000521' WHERE id = cu;
   UPDATE public.users SET phone = '+201000000522' WHERE id = mu;
   UPDATE public.users SET phone = '+201000000523' WHERE id = du;
-  INSERT INTO public.merchants(id, owner_user_id, name, status) VALUES (mid, mu, 'Fixture Merchant', 'active');
+  INSERT INTO public.merchants(id, owner_user_id, name, status,latitude,longitude) VALUES mid, mu, 'Fixture Merchant', 'active',30.0444,31.2357);
   INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, total_amount) VALUES (oid, cu, mid, 'delivering', 10, 10);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries, current_latitude, current_longitude)
     VALUES (du, du, 'Fixture Driver', 'online', true, true, true, 30, 31);

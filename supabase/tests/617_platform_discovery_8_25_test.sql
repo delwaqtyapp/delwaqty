@@ -51,13 +51,13 @@ INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
       WHERE r.parent_region_id IS NULL ORDER BY r.created_at LIMIT 1),
     'self' FROM t617;
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
-  delivery_fee, min_order, delivery_time_min, rating)
+  delivery_fee, min_order, delivery_time_min, rating,latitude,longitude)
   SELECT merchant_id, owner_id, 'zz617 store', 'zz617-owner@example.invalid',
-    'restaurant', 'active', true, 15, 0, 30, 5.0 FROM t617;
+    'restaurant', 'active', true, 15, 0, 30, 5.0 30.0444,31.2357 FROM t617;
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
-  delivery_fee, min_order, delivery_time_min, rating)
+  delivery_fee, min_order, delivery_time_min, rating,latitude,longitude)
   SELECT other_merchant_id, owner_id, 'zz617 second store', 'zz617-owner@example.invalid',
-    'restaurant', 'active', true, 15, 0, 30, 5.0 FROM t617;
+    'restaurant', 'active', true, 15, 0, 30, 5.0 30.0444,31.2357 FROM t617;
 INSERT INTO public.drivers(id, user_id, full_name, is_verified, is_online)
   SELECT driver_id, owner_id, 'zz617 driver', true, true FROM t617;
 -- Item 9: one priced, available product with NULL stock (no decrement path).

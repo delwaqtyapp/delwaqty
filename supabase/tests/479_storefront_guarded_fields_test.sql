@@ -6,8 +6,8 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (u, 'z479.m@example.invalid');
   UPDATE public.users SET role = 'merchant', user_type = 'merchant', verification_status = 'approved' WHERE id = u;
-  INSERT INTO public.merchants(owner_user_id, name, email, type, status, is_open, delivery_fee, min_order, delivery_time_min, rating)
-    VALUES (u, 'z479 shop', 'z479.m@example.invalid', 'restaurant', 'active', true, 15, 50, 30, 5.0) RETURNING id INTO m;
+  INSERT INTO public.merchants(owner_user_id, name, email, type, status, is_open, delivery_fee, min_order, delivery_time_min, rating,latitude,longitude)
+    VALUES u, 'z479 shop', 'z479.m@example.invalid', 'restaurant', 'active', true, 15, 50, 30, 5.0,30.0444,31.2357) RETURNING id INTO m;
   PERFORM set_config('request.jwt.claim.sub', u::text, true);
   PERFORM set_config('role', 'authenticated', true);
   ASSERT NOT public.is_admin(), '479 fixture: merchant must not be admin';

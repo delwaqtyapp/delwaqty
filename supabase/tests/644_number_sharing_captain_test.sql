@@ -24,8 +24,8 @@ begin
   select id into du from public.users where email='zz644-driver@example.invalid';
   select id into du2 from public.users where email='zz644-driver2@example.invalid';
 
-  insert into public.merchants(id, owner_user_id, name, status)
-    values (mid, mu, 'zz644 merchant', 'active');
+  insert into public.merchants(id, owner_user_id, name, status,latitude,longitude)
+    values mid, mu, 'zz644 merchant', 'active',30.0444,31.2357);
   -- drivers.id deliberately differs from the user id: orders.driver_id holds
   -- the drivers.id, which is exactly what the policy has to resolve.
   insert into public.drivers(id, user_id, full_name, status, is_verified, is_active,

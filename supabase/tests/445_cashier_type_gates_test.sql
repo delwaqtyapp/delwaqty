@@ -27,8 +27,8 @@ from (values ((select owner from zz445), 'owner'),
              ((select cashier from zz445), 'cashier')) as x(u, n)
 on conflict (id) do update set username = excluded.username, account_status = 'active';
 
-insert into public.merchants(id, name, owner_user_id, type, status) values
-  ((select merchant from zz445), 'zz445-shop', (select owner from zz445), 'restaurant', 'active');
+insert into public.merchants(id, name, owner_user_id, type, status,latitude,longitude) values
+  ((select merchant from zz445), 'zz445-shop', (select owner from zz445), 'restaurant', 'active',30.0444,31.2357);
 
 insert into public.branches(id, merchant_id, name, is_primary) values
   ((select branch1 from zz445), (select merchant from zz445), 'zz445-b1', true);

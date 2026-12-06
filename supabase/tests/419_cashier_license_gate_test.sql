@@ -11,7 +11,7 @@ BEGIN
   INSERT INTO auth.users(id,email) VALUES (u,u::text||'@x.i'),(other,other::text||'@x.i');
   INSERT INTO public.users(id,email,role) VALUES (u,u::text||'@x.i','merchant'),(other,other::text||'@x.i','customer')
     ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role;
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (m,u,'419','grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES m,u,'419','grocery',30.0444,31.2357);
 
   v_saleop := jsonb_build_object('type','sale','op_id',v_sale,'created_offline_at',now(),
     'payload', jsonb_build_object(

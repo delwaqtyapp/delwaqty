@@ -13,8 +13,8 @@ BEGIN
     (v_cashier,'z671.cashier@example.invalid'),
     (v_owner2,'z671.owner2@example.invalid');
   UPDATE public.users SET full_name = 'Z Owner' WHERE id = v_owner;
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status, phone, address, logo_url)
-    VALUES (v_m,'z671-shop',v_owner,'food','active','01000000000','z671 street','https://x/z671.png');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status, phone, address, logo_url,latitude,longitude)
+    VALUES v_m,'z671-shop',v_owner,'food','active','01000000000','z671 street','https://x/z671.png',30.0444,31.2357);
   -- A shop that never uploaded a logo.
   INSERT INTO public.merchants(id, name, owner_user_id, type, status, phone, address)
     VALUES (v_m2,'z671-nologo',v_owner2,'food','active','01000000001','z671 street 2');

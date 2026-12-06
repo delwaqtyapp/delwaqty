@@ -34,10 +34,10 @@ BEGIN
     INSERT INTO public.users(id, email, role)
       SELECT v, v::text || '@example.invalid', 'customer' FROM _910_fx WHERE k IN ('cu', 'stranger')
       ON CONFLICT (id) DO NOTHING;
-    INSERT INTO public.merchants(id, owner_user_id, name, type, status)
-      VALUES ((SELECT v FROM _910_fx WHERE k = 'm'),
+    INSERT INTO public.merchants(id, owner_user_id, name, type, status,latitude,longitude)
+      VALUES (SELECT v FROM _910_fx WHERE k = 'm'),
               (SELECT v FROM _910_fx WHERE k = 'cu'),
-              'T910-SHOP', 'restaurant', 'active');
+              'T910-SHOP', 'restaurant', 'active',30.0444,31.2357);
     INSERT INTO public.merchants(id, owner_user_id, name, type, status)
       VALUES ((SELECT v FROM _910_fx WHERE k = 'm_susp'),
               (SELECT v FROM _910_fx WHERE k = 'cu'),

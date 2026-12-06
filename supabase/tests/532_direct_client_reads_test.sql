@@ -22,8 +22,8 @@ BEGIN
     FROM unnest(ARRAY[ow,c,c2,mo,mo2,du,du2]) x ON CONFLICT(id) DO NOTHING;
   UPDATE public.users SET role = 'owner' WHERE id = ow;
   UPDATE public.users SET role = 'merchant' WHERE id IN (mo, mo2);
-  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open) VALUES
-    (mer, mo, 'Direct Fixture A', 15, 20, 'active', true), (mer2, mo2, 'Direct Fixture B', 15, 20, 'active', true);
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude) VALUES
+    mer, mo, 'Direct Fixture A', 15, 20, 'active', true,30.0444,31.2357), (mer2, mo2, 'Direct Fixture B', 15, 20, 'active', true);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (dr, du, 'Fixture Driver', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20),
            (dr2, du2, 'Fixture Driver 2', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);

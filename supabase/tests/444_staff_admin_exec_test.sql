@@ -32,9 +32,9 @@ from (values
 ) as x(u, e)
 on conflict (id) do update set email = excluded.email;
 
-insert into public.merchants(id, name, owner_user_id, type, status) values
-  ((select merchant from zz444), 'zz444-shop', (select owner from zz444), 'restaurant', 'active'),
-  ((select svc_merchant from zz444), 'zz444-svc', (select owner from zz444), 'service', 'active');
+insert into public.merchants(id, name, owner_user_id, type, status,latitude,longitude) values
+  ((select merchant from zz444), 'zz444-shop', (select owner from zz444), 'restaurant', 'active',30.0444,31.2357),
+  ((select svc_merchant from zz444), 'zz444-svc', (select owner from zz444), 'service', 'active',30.0444,31.2357);
 
 insert into public.branches(id, merchant_id, name, is_primary) values
   ((select branch1 from zz444), (select merchant from zz444), 'zz444-b1', true),

@@ -597,17 +597,34 @@ def removal_view(rb: str) -> str:
     return ';\n'.join(st for st in statements(rb) if REMOVAL_STATEMENT.search(st))
 
 
+RENAME_TABLE = re.compile(
+    r'ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:public\.)?([a-z0-9_]+)\s+RENAME\s+TO\s+(?:public\.)?([a-z0-9_]+)',
+    re.I)
+
+
+def table_renames(rb: str) -> dict:
+    """{old name: new name} for every table this rollback renames.
+
+    A rename is not a removal, and this is the difference the check used to miss.
+    The relation keeps its rows, its indexes, its triggers and its grants, under
+    another name. Counting a rename as "gone" credited a rollback for removing
+    something that is still there - and a trigger on that table is still there too,
+    bound to the new name, so a verdict of "removed" has to say what it was removed
+    from and be right about it.
+    """
+    return {m.group(1).lower(): m.group(2).lower() for m in RENAME_TABLE.finditer(rb)}
+
+
 def table_removed(name: str, rb: str, dropped=None) -> bool:
-    """A table is gone only when the rollback drops or renames that table.
+    """A table is gone only when the rollback DROPs that table.
 
     The comparison is on (schema, name): a drop of another schema's table with the
-    same name leaves this one in place.
+    same name leaves this one in place. A rename moves the relation rather than
+    removing it, so it is not a removal here - see table_renames().
     """
     if dropped is None:
         dropped = dropped_tables(rb)
-    if ('public', name.lower()) in dropped:
-        return True
-    return bool(re.search(r'ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?public\.' + re.escape(name) + r'\s+RENAME', rb, re.I))
+    return ('public', name.lower()) in dropped
 
 
 
@@ -792,6 +809,7 @@ def coverage(stem: str):
     followed = {entry[0] for entry in restored.values()}
     unreadable = [u for u in unreadable if u[0] not in followed]
     dropped = dropped_tables(rb) | dropped_tables(readable)
+    renames = table_renames(rb)
     gaps, notes = [], []
     tables = set(CREATE_TBL.findall(mig))
 
@@ -828,16 +846,30 @@ def coverage(stem: str):
         # DROP TRIGGER is not a function removal, so it is not in the removal
         # view; a trigger is gone when the rollback drops it by name.
         if re.search(r'\bDROP\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?' + re.escape(name) + r'\b', rb, re.I):
-            notes.append(f'trigger {name} on {table} removed by a statement')
+            notes.append(f'trigger {name} on {table} dropped by the rollback')
             continue
         if table in tables and table_removed(table, rb, dropped):
-            notes.append(f'trigger {name} on {table} goes with the table')
+            notes.append(f'trigger {name} goes with table {table}, which the rollback drops')
+            continue
+        # The verdict has to be bound to the relation the trigger lives on. A
+        # rollback that renames the table does not remove the trigger: PostgreSQL
+        # keeps it, on the new name, still firing. Crediting that as a removal is a
+        # check that any rename can satisfy.
+        if table in renames:
+            gaps.append(f'{stem}: trigger {name} on {table} survives - the rollback renames '
+                        f'{table} to {renames[table]}, and a rename keeps the trigger on the '
+                        f'new relation')
             continue
         gaps.append(f'{stem}: trigger {name} on {table} is created and never dropped, '
                     f'and its table survives')
     for name in sorted(tables):
         if table_removed(name, rb, dropped):
-            notes.append(f'table {name} dropped or renamed')
+            notes.append(f'table {name} dropped by the rollback')
+            continue
+        if name in renames:
+            gaps.append(f'{stem}: table {name} is renamed to {renames[name]} and still exists - '
+                        f'a rename keeps the rows, the indexes, the triggers and the grants, '
+                        f'so nothing was removed')
             continue
         # A capture table is one the rollback reads as its restore source: 880
         # writes the pre-state into one before it revokes anything, and its

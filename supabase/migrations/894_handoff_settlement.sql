@@ -68,6 +68,12 @@
 -- then the handoff row, and only reached the insurance account inside the
 -- settlement block: the reversal above, in the one function this file rewrites.
 -- The header said so and the body did it anyway. The body now takes the order.
+-- The first revision did hold the orders row, but it reached it at the end,
+-- through the poster on its way to the merchant wallet: held for the last third
+-- of the transaction instead of the first. Holding a row is not the same as
+-- holding it first, so the order the markers come out in is the check, and it
+-- has to be strictly ascending: orders, obligation, account, reservation,
+-- handoff row, settle, release.
 -- Inside the insurance pair the account row comes before the reservation row:
 -- 749's rule for every helper in it, and 877's for the release. This list had
 -- those two the wrong way round until it was corrected here.

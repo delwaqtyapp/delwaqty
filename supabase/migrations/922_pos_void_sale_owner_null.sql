@@ -48,7 +48,12 @@ DECLARE
   v_def text := pg_get_functiondef('public.pos_void_sale(uuid, text)'::regprocedure);
   v_n int;
   v_old constant text := 'v_merchant.owner_user_id <> v_uid';
-  v_new constant text := 'v_merchant.owner_user_id IS DISTINCT FROM v_uid';
+  -- The 922 marker has to live in the body, not only in this file's header: the
+  -- postcheck below reads it back out of the installed definition, and a comment
+  -- in the migration is not part of the function. It goes in front of the
+  -- comparison so the statement itself stays one unbroken substring for the
+  -- postcheck's own match.
+  v_new constant text := '/* 922: a null owner is not "not the owner" */ v_merchant.owner_user_id IS DISTINCT FROM v_uid';
 BEGIN
   IF position('922:' in v_def) > 0 THEN
     RAISE NOTICE '922: already applied; the void gate compares the owner with IS DISTINCT FROM';

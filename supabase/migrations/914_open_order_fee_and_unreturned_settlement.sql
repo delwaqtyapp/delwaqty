@@ -177,6 +177,15 @@ CREATE TABLE IF NOT EXISTS public.platform_guarantee_pool_ledger (
 CREATE UNIQUE INDEX IF NOT EXISTS platform_guarantee_pool_ledger_order_kind_uidx
   ON public.platform_guarantee_pool_ledger (order_id, kind) WHERE order_id IS NOT NULL;
 
+-- The pool is the platform's, and no client reads it: the only door is the
+-- SECURITY DEFINER poster below, which runs as the owner. RLS on every public
+-- table is a gate this repo enforces by test (redteam_pgtap_negative_rls), and a
+-- table that arrives without it fails the run rather than opening quietly.
+ALTER TABLE public.platform_guarantee_pool ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.platform_guarantee_pool_ledger ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.platform_guarantee_pool FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.platform_guarantee_pool_ledger FROM PUBLIC, anon, authenticated;
+
 -- p_amount is signed: negative for an advance the pool made, positive for a
 -- repayment into it. The ledger row is written BEFORE the balance moves, and a
 -- conflict returns NULL without touching the balance - the order
@@ -630,6 +639,16 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM public.platform_guarantee_pool) <> 1 THEN
     RAISE EXCEPTION '914 postcheck: the guarantee pool does not hold exactly one row';
+  END IF;
+  -- the gate redteam_pgtap_negative_rls enforces, checked here where the tables
+  -- are created rather than discovered by the next full run
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.platform_guarantee_pool'::regclass)
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.platform_guarantee_pool_ledger'::regclass) THEN
+    RAISE EXCEPTION '914 postcheck: a pool table has RLS off';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.platform_guarantee_pool', 'SELECT')
+     OR has_table_privilege('anon', 'public.platform_guarantee_pool_ledger', 'SELECT') THEN
+    RAISE EXCEPTION '914 postcheck: a pool table is readable by a client role';
   END IF;
   IF to_regprocedure('public._platform_guarantee_pool_post(text,uuid,numeric,text,uuid)') IS NULL THEN
     RAISE EXCEPTION '914 postcheck: the pool posting is missing';

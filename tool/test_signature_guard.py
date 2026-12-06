@@ -101,7 +101,7 @@ check("corrected string passes", dict(TWO_ARG_THEN_THREE_ARG, **{
 SELECT ok(has_function_privilege('anon',
   'public.captain_report_customer_refused(uuid,text,text)', 'EXECUTE'));
 """,
-}), 0, "all resolve")
+}), 0, "no defects")
 
 # 4. a precondition inside the migration that creates the shorter form is true
 #    when that migration runs, even though a later one replaces it
@@ -113,7 +113,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 """,
-}), 0, "all resolve")
+}), 0, "no defects")
 
 # 5. an unreadable tree must not read as a clean one
 empty = tempfile.mkdtemp(prefix="sigguard-empty-")

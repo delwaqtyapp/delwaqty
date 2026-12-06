@@ -30,6 +30,21 @@
 -- cannot tell a test database from production, so on production the expected skip list is
 -- EMPTY and any `instrumented = false` row is a finding to report, not noise to ignore.
 --
+-- RETENTION. The window is 90 days, set once in audit.retention_days() below, and a
+-- nightly pg_cron job deletes anything older. Three things about that, in plain words:
+--   * the retention delete is itself UNAUDITED, deliberately. The audit table is not in its
+--     own trigger list and must not be: a self-auditing table recurses, and the recursion
+--     has no bottom.
+--   * the window is the control on personal data. These rows are full copies of deleted
+--     orders and payment rows - names, phones, addresses, amounts - so the table is readable
+--     by service_role only and the 90 days is what bounds the exposure.
+--   * "who deleted this" expires with the window. After 90 days the answer is gone, and
+--     that is the trade: a bounded copy of the data in exchange for being able to answer at
+--     all.
+-- If a purge fails, the only record is pg_cron's own job log - `cron.job_run_details` -
+-- because the purge cannot write its own failure into the table it is purging. Look there
+-- first when the row count looks older than it should.
+--
 -- What this does not cover: UPDATE and INSERT. This is deliberately narrow - deletes
 -- were the gap, and an update trail on orders would be a different design with a
 -- different cost. Say so here so nobody assumes the audit is complete.
@@ -37,6 +52,15 @@
 create schema if not exists audit;
 alter schema audit owner to postgres;
 revoke all on schema audit from public;
+
+-- THE RETENTION WINDOW. One number, one place: change it here and the nightly purge
+-- follows. Nothing else in the repository hard-codes it.
+create or replace function audit.retention_days() returns integer
+language sql immutable as $fn$ select 90 $fn$;
+
+comment on function audit.retention_days() is
+  'How many days a deleted-row image is kept. The answer to "who deleted this" expires with
+   this window. The nightly pg_cron job reads it; nothing else hard-codes the number.';
 
 create table if not exists audit.row_deletions (
   id                bigint generated always as identity primary key,
@@ -46,11 +70,14 @@ create table if not exists audit.row_deletions (
   table_name        text        not null,
   operation         text        not null check (operation in ('DELETE','TRUNCATE')),
   session_user_name text        not null default session_user,
-  current_user_name text        not null default current_user,
   client_addr       inet,
   old_row           jsonb
 );
 
+-- There is deliberately no current_user column. The trigger runs SECURITY DEFINER, so
+-- current_user inside it is the function's owner (postgres), not the role that deleted the
+-- row - a column that looks like attribution and is not. session_user is the role the
+-- connection authenticated as, and it is the one that carries any attribution at all.
 comment on table audit.row_deletions is
   'One row per deleted row (and one per truncate) on the audited tables. Written only by
    the audit triggers; no application role can insert, update or delete here. session_user
@@ -98,6 +125,28 @@ $fn$;
 revoke all on function audit.log_row_deletion() from public;
 revoke all on function audit.log_truncate()     from public;
 
+-- Retention purge. SECURITY DEFINER with a pinned search_path, and EXECUTE revoked below:
+-- an application role that could call this could erase the audit trail, which is the one
+-- thing this table exists to prevent. Safe to run twice - the second run deletes nothing and
+-- returns 0 - and safe on an empty window.
+create or replace function audit.purge_row_deletions() returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, audit
+as $fn$
+declare
+  n integer;
+begin
+  delete from audit.row_deletions
+   where occurred_at < clock_timestamp() - make_interval(days => audit.retention_days());
+  get diagnostics n = row_count;
+  return n;
+end
+$fn$;
+
+revoke all on function audit.purge_row_deletions() from public;
+revoke all on function audit.purge_row_deletions() from anon, authenticated;
+
 -- Locked down: no application role can write here, and only service_role can read.
 alter table audit.row_deletions enable row level security;
 revoke all on audit.row_deletions from public;
@@ -125,6 +174,19 @@ create policy audit_read_service on audit.row_deletions
 -- A non-empty skip list on production is a finding, not a tolerated difference - read
 -- audit.trigger_coverage after any apply, and treat `instrumented = false` as a defect
 -- report rather than as noise.
+-- audit.trigger_coverage is a SNAPSHOT taken when this migration ran, not a live statement
+-- of truth. If a table is later dropped and recreated it comes back without triggers, while
+-- its coverage row still says instrumented = true. Nothing here updates it. To check the
+-- live state, count the triggers:
+--
+--   select c.relname, count(*) filter (where tg.tgname like 'trg_audit_%') as triggers
+--     from pg_class c join pg_namespace ns on ns.oid = c.relnamespace
+--     left join pg_trigger tg on tg.tgrelid = c.oid and not tg.tgisinternal
+--    where ns.nspname || '.' || c.relname in (select table_name from audit.trigger_coverage)
+--    group by 1;
+--
+-- A table recreated after this migration is a table that is not audited, and it will not
+-- announce itself.
 create table if not exists audit.trigger_coverage (
   table_name   text primary key,
   instrumented boolean not null,
@@ -229,5 +291,32 @@ begin
 
   raise notice '943: postcheck ok - % of 8 table(s) exist here and all carry both triggers.',
     present;
+end
+$do$;
+
+-- Nightly purge, 03:17, guarded because pg_cron is not installed everywhere this migration
+-- runs. Re-running the migration reschedules rather than stacking a second job.
+do $do$
+declare
+  jid bigint;
+begin
+  if to_regclass('cron.job') is null then
+    raise warning '943: pg_cron is not installed here. audit.purge_row_deletions() exists but is NOT scheduled, so the % -day window is not enforced on this database.',
+      audit.retention_days();
+    return;
+  end if;
+
+  select jobid into jid from cron.job where jobname = 'audit-row-deletions-retention';
+  if jid is not null then
+    perform cron.unschedule(jid);
+  end if;
+
+  perform cron.schedule(
+    'audit-row-deletions-retention',
+    '17 3 * * *',
+    'select audit.purge_row_deletions()');
+
+  raise notice '943: retention purge scheduled nightly at 03:17, window % days',
+    audit.retention_days();
 end
 $do$;

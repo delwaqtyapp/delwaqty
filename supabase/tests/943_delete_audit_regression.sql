@@ -18,7 +18,10 @@
 --   E. a rolled-back delete leaves no audit row: the audit write is in the same
 --      transaction as the delete, deliberately;
 --   F. on a real audited table where one exists (supabase_migrations.schema_migrations),
---      the same delete path works through the deployed trigger, not just the probe.
+--      the same delete path works through the deployed trigger, not just the probe;
+--   G. retention: a row older than audit.retention_days() is purged, a row inside the
+--      window is not, a second purge removes nothing, and no application role can call the
+--      purge - an app role that can erase the trail defeats the table.
 BEGIN;
 
 CREATE FUNCTION pg_temp.must_fail(stmt text, label text, st text DEFAULT '42501')
@@ -104,6 +107,9 @@ BEGIN
    ORDER BY id DESC LIMIT 1;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'B: no audit row for the deleted probe row';
+  END IF;
+  IF r.old_row IS NULL THEN
+    RAISE EXCEPTION 'B: the audit row for a DELETE carries no old_row image - it says a row was deleted and not which one';
   END IF;
   IF r.old_row ->> 'id' <> '2' OR r.old_row ->> 'note' <> 'two' THEN
     RAISE EXCEPTION 'B: old_row is %, expected id 2 / note two', r.old_row;
@@ -203,10 +209,64 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'F: no audit row for the deleted schema_migrations row';
   END IF;
+  IF r.old_row IS NULL THEN
+    RAISE EXCEPTION 'F: the deployed trigger wrote an audit row with no old_row image';
+  END IF;
   IF r.table_schema <> 'supabase_migrations' OR r.operation <> 'DELETE' THEN
     RAISE EXCEPTION 'F: audit row is % / %, expected supabase_migrations / DELETE',
       r.table_schema, r.operation;
   END IF;
+END $$;
+
+-- G. retention --------------------------------------------------------------
+-- The clock is moved by backdating rows rather than waiting 90 days.
+DO $$
+DECLARE
+  win    int;
+  old_id bigint;
+  new_id bigint;
+  purged int;
+BEGIN
+  SELECT audit.retention_days() INTO win;
+  IF win IS NULL OR win <= 0 THEN
+    RAISE EXCEPTION 'G: retention_days() is %', win;
+  END IF;
+
+  INSERT INTO audit.row_deletions (occurred_at, table_schema, table_name, operation, old_row)
+  VALUES (clock_timestamp() - make_interval(days => win + 1), 'public', 'orders', 'DELETE',
+          '{"id":"old"}'::jsonb)
+  RETURNING id INTO old_id;
+
+  INSERT INTO audit.row_deletions (occurred_at, table_schema, table_name, operation, old_row)
+  VALUES (clock_timestamp() - make_interval(days => win - 1), 'public', 'orders', 'DELETE',
+          '{"id":"fresh"}'::jsonb)
+  RETURNING id INTO new_id;
+
+  purged := audit.purge_row_deletions();
+  IF purged < 1 THEN
+    RAISE EXCEPTION 'G: purge removed % rows, expected at least the one outside the window', purged;
+  END IF;
+  IF EXISTS (SELECT 1 FROM audit.row_deletions WHERE id = old_id) THEN
+    RAISE EXCEPTION 'G: a row % days old survived a %-day window', win + 1, win;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM audit.row_deletions WHERE id = new_id) THEN
+    RAISE EXCEPTION 'G: a row % days old was purged by a %-day window', win - 1, win;
+  END IF;
+
+  purged := audit.purge_row_deletions();
+  IF purged <> 0 THEN
+    RAISE EXCEPTION 'G: a second purge removed % rows, expected 0', purged;
+  END IF;
+END $$;
+
+-- G2. no application role may purge: an app role that can erase the trail defeats the table.
+DO $$
+BEGIN
+  PERFORM set_config('role','authenticated',true);
+  PERFORM pg_temp.must_fail('SELECT audit.purge_row_deletions()', 'G2: authenticated purge');
+  PERFORM set_config('role','anon',true);
+  PERFORM pg_temp.must_fail('SELECT audit.purge_row_deletions()', 'G2: anon purge');
+  PERFORM set_config('role','none',true);
 END $$;
 
 ROLLBACK;

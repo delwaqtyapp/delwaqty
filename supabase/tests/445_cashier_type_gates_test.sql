@@ -66,17 +66,51 @@ BEGIN
 END $$;
 
 -- ============ 2) staff_settings shape guard (fires for EVERY writer) ====
+-- 448 moved staff_settings off public.merchants onto merchant_staff_settings
+-- and re-pointed the same shape check there (_assert_staff_settings_shape:
+-- object only, known keys only, boolean values only). The gate is unchanged,
+-- so the cases below move with the column rather than being deleted.
 DO $$
 BEGIN
-  BEGIN UPDATE public.merchants SET staff_settings = '{"bogus":true}' WHERE id = (SELECT merchant FROM zz445);
+  BEGIN
+    -- 448 moved the column; write whichever table this harness has applied,
+    -- so the case is correct at 445 and at the whole tree alike.
+    IF to_regclass('public.merchant_staff_settings') IS NOT NULL THEN
+      INSERT INTO public.merchant_staff_settings(merchant_id, settings)
+        VALUES ((SELECT merchant FROM zz445), '{"bogus":true}')
+        ON CONFLICT (merchant_id) DO UPDATE SET settings = EXCLUDED.settings;
+    ELSE
+      UPDATE public.merchants SET staff_settings = '{"bogus":true}'
+       WHERE id = (SELECT merchant FROM zz445);
+    END IF;
     RAISE EXCEPTION 'zz445 sentinel: unknown staff_settings key accepted';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz445 sentinel:%' THEN RAISE; END IF;
     ASSERT SQLERRM LIKE 'unknown staff_settings key%', 'wrong error: ' || SQLERRM; END;
-  BEGIN UPDATE public.merchants SET staff_settings = '{"cashier_custom_lines":"yes"}' WHERE id = (SELECT merchant FROM zz445);
+  BEGIN
+    -- 448 moved the column; write whichever table this harness has applied,
+    -- so the case is correct at 445 and at the whole tree alike.
+    IF to_regclass('public.merchant_staff_settings') IS NOT NULL THEN
+      INSERT INTO public.merchant_staff_settings(merchant_id, settings)
+        VALUES ((SELECT merchant FROM zz445), '{"cashier_custom_lines":"yes"}')
+        ON CONFLICT (merchant_id) DO UPDATE SET settings = EXCLUDED.settings;
+    ELSE
+      UPDATE public.merchants SET staff_settings = '{"cashier_custom_lines":"yes"}'
+       WHERE id = (SELECT merchant FROM zz445);
+    END IF;
     RAISE EXCEPTION 'zz445 sentinel: non-boolean setting accepted';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz445 sentinel:%' THEN RAISE; END IF;
     ASSERT SQLERRM LIKE '%must be a boolean', 'wrong error: ' || SQLERRM; END;
-  BEGIN UPDATE public.merchants SET staff_settings = '[]'::jsonb WHERE id = (SELECT merchant FROM zz445);
+  BEGIN
+    -- 448 moved the column; write whichever table this harness has applied,
+    -- so the case is correct at 445 and at the whole tree alike.
+    IF to_regclass('public.merchant_staff_settings') IS NOT NULL THEN
+      INSERT INTO public.merchant_staff_settings(merchant_id, settings)
+        VALUES ((SELECT merchant FROM zz445), '[]'::jsonb)
+        ON CONFLICT (merchant_id) DO UPDATE SET settings = EXCLUDED.settings;
+    ELSE
+      UPDATE public.merchants SET staff_settings = '[]'::jsonb
+       WHERE id = (SELECT merchant FROM zz445);
+    END IF;
     RAISE EXCEPTION 'zz445 sentinel: non-object settings accepted';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz445 sentinel:%' THEN RAISE; END IF;
     ASSERT SQLERRM = 'staff_settings must be an object', 'wrong error: ' || SQLERRM; END;
@@ -133,9 +167,20 @@ BEGIN
 END $$;
 RESET ROLE;
 
--- owner opts the merchant in (owner-writable via the merchants policy)
-update public.merchants set staff_settings = '{"cashier_custom_lines":true}'
- where id = (select merchant from zz445);
+-- owner opts the merchant in. 448 moved the column onto merchant_staff_settings
+-- (owner-writable through the merchant_staff_settings_owner policy); before 448 it
+-- is still merchants.staff_settings. Write whichever this harness has applied.
+do $$
+begin
+  if to_regclass('public.merchant_staff_settings') is not null then
+    insert into public.merchant_staff_settings(merchant_id, settings)
+      values ((select merchant from zz445), '{"cashier_custom_lines":true}')
+      on conflict (merchant_id) do update set settings = excluded.settings;
+  else
+    update public.merchants set staff_settings = '{"cashier_custom_lines":true}'
+     where id = (select merchant from zz445);
+  end if;
+end $$;
 
 SET LOCAL ROLE authenticated;
 DO $$
@@ -193,23 +238,41 @@ update public.platform_settings
  where id = 'default';
 SET LOCAL ROLE authenticated;
 DO $$
+DECLARE
+  v_sales_before bigint;
 BEGIN
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT cashier FROM zz445))::text, true);
+  PERFORM set_config('role','none',true);
+  SELECT count(*) INTO v_sales_before FROM public.pos_sales s
+   WHERE s.merchant_id = (SELECT merchant FROM zz445);
+  PERFORM set_config('role','authenticated',true);
   BEGIN PERFORM public.staff_create_walk_in_sale(
     '[{"custom":true,"label":"b1","price":10,"qty":1},{"custom":true,"label":"b2","price":10,"qty":1},{"custom":true,"label":"b3","price":10,"qty":1}]'::jsonb,
     '[{"method":"cash","amount":30}]'::jsonb, gen_random_uuid());
     RAISE EXCEPTION 'zz445 sentinel: batch outran the count cap';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz445 sentinel:%' THEN RAISE; END IF;
     ASSERT SQLERRM = 'custom lines: shift count cap reached', 'wrong error: ' || SQLERRM; END;
+  -- A refusal that returns an error and still leaves a sale behind is the worst
+  -- shape there is, so this asks the sale table directly: the row count must not
+  -- move, and no item may carry the refused batch's own label.
+  --
+  -- The old check was `s.items::text LIKE '%b1%'`, which matched any sale whose
+  -- JSON happened to contain the hex pair b1 - and every sale carries uuids
+  -- (product_id, sale id) that do. That is a substring over hex, not a label
+  -- check, so it could fail on a sale the refused batch never touched. This
+  -- compares the count before and after and reads the label as a jsonb key.
+  PERFORM set_config('role','none',true);
+  ASSERT (SELECT count(*) FROM public.pos_sales s
+           WHERE s.merchant_id = (SELECT merchant FROM zz445)) = v_sales_before,
+    'refused batch leaked a sale row';
+  ASSERT (SELECT count(*) FROM public.pos_sales s
+           CROSS JOIN LATERAL jsonb_array_elements(s.items) it
+           WHERE s.merchant_id = (SELECT merchant FROM zz445)
+             AND it->>'label' = 'b1') = 0,
+    'refused batch leaked a sale row carrying its label';
+  PERFORM set_config('role','authenticated',true);
 END $$;
 RESET ROLE;
-DO $$
-BEGIN
-  ASSERT (SELECT count(*) FROM public.pos_sales s
-           WHERE s.merchant_id = (SELECT merchant FROM zz445)
-             AND s.items::text LIKE '%b1%') = 0,
-    'refused batch leaked a sale row';
-END $$;
 -- #267 batch value: cap 150 with 100 persisted; two lines of 40 in ONE
 -- request: 100+40 <= 150 then 140+40 > 150. Pre-fix both lines saw 100.
 SELECT set_config('request.jwt.claims', '{}', true);

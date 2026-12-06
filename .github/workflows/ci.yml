@@ -453,17 +453,13 @@ jobs:
           # are enforced. QUARANTINE_CEILING must equal the number of lines exactly: the
           # number only goes down, in the same commit that deletes the fixed file's line.
           # Raising it needs the owner of this repo's word in the PR body, not an edit.
-          QUARANTINE_CEILING=30
+          QUARANTINE_CEILING=26
           quarantine=(
             "supabase/tests/392_cash_handoff_test.sql|MONEY|money chain|driver_obligations unchanged: money chain to say whether test or code is wrong"
             "supabase/tests/395_platform_credit_test.sql|MONEY|money chain|goods obligation net of gift: money chain to say whether test or code is wrong"
             "supabase/tests/settlement_system_regression.sql|MONEY|money chain|no goods obligation for cash order: money chain to say whether test or code is wrong"
             "supabase/tests/wallet_integrity_regression.sql|MONEY|money chain|wallet rows must start at 0 under the 410 ledger guard: fixture or wallet model"
             "supabase/tests/417_merchant_payout_race_test.sql|MONEY|money chain|NULL decision acted on at line 150"
-            "supabase/tests/400_pos_barcode_uniqueness_test.sql|STALE|cashier team|pos_create_sale raises at line 57 for the fixture sale"
-            "supabase/tests/424_hardening_test.sql|STALE-PIN|cashier team|pos body md5 pin is older than the current body"
-            "supabase/tests/445_cashier_type_gates_test.sql|STALE|cashier team|merchants.staff_settings column no longer exists"
-            "supabase/tests/454_cashier_short_license_keys_test.sql|STALE|cashier team|legacy key path returns UNKNOWN_KEY"
             "supabase/tests/426_rls_wrap_merge_test.sql|SEC556|merchant team|reads merchants as authenticated, SELECT revoked by 556"
             "supabase/tests/merchant_order_contacts_regression.sql|BEHAVIOUR|merchant team|owning merchant cannot see customer contact"
             "supabase/tests/451_owner_surface_followups_test.sql|HARNESS|ci team|449_seed users survive the fixture drop, so a second consumer cannot re-seed"

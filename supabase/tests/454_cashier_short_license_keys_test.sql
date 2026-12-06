@@ -5,7 +5,12 @@ DECLARE
   u uuid := gen_random_uuid(); m uuid := gen_random_uuid();
   other uuid := gen_random_uuid(); prober uuid := gen_random_uuid();
   v_r jsonb; v_err text; v_key text; v_code text; v_i int;
-  v_legacy text := 'DLWQ1.' || repeat('A', 60) || '.' || repeat('b', 64);
+  -- A long key of the retired DLWQ1 shape, built so it is obviously a fixture and
+  -- not a credential: the secret scanner reads a realistic-looking key here as a
+  -- leaked one. Nothing parses this string's internals any more - 455 retired the
+  -- long-key path, so any long value answers UNKNOWN_KEY - which is exactly what
+  -- this case asserts.
+  v_legacy text := 'retired-legacy-long-key-fixture-not-a-credential';
   v_legacy_code text := '999900001111';
   v_lid uuid; v_n int;
 BEGIN
@@ -50,13 +55,18 @@ BEGIN
   v_r := public.cashier_device_link(v_key, 'dev-1');
   ASSERT (v_r->>'ok')::boolean AND v_r->'merchant'->>'name' = '454 shop', '454 C1: ' || v_r::text;
 
-  -- D. legacy long key still validates (and so does its short code)
+  -- D. the legacy long key is RETIRED. 455_cashier_retire_long_keys rewrote every
+  -- license_key to equal short_code and keeps it that way, so a DLWQ1 long key no
+  -- longer matches anything and answers UNKNOWN_KEY like any wrong key. The owner
+  -- retired the long-key path on purpose (2026-11-26); nothing is launched, so no
+  -- shop holds a key that this breaks. Do not "fix" this back to accepting it.
   PERFORM set_config('role','none',true);
   INSERT INTO public.cashier_licenses(merchant_id,license_key,short_code,plan,status,pro)
     VALUES (m, v_legacy, v_legacy_code, 'core_monthly', 'issued', false) RETURNING id INTO v_lid;
   PERFORM set_config('role','authenticated',true);
   v_r := public.cashier_license_validate(v_legacy, 'dev-L');
-  ASSERT (v_r->>'ok')::boolean AND v_r->>'plan' = 'core_monthly', '454 D1: legacy: ' || v_r::text;
+  ASSERT coalesce((v_r->>'ok')::boolean, false) IS FALSE AND v_r->>'reason' = 'UNKNOWN_KEY',
+    '454 D1: a retired legacy long key validated - 455 retired it on purpose: ' || v_r::text;
   v_r := public.cashier_license_validate(v_legacy_code, 'dev-L');
   ASSERT (v_r->>'ok')::boolean, '454 D2: legacy via short code: ' || v_r::text;
   -- a 12 digit run inside a legacy-looking string is NOT treated as a short code
@@ -101,8 +111,8 @@ BEGIN
   ASSERT (v_r->>'ok')::boolean, '454 F4: throttled owner locked out: ' || v_r::text;
   v_r := public.cashier_device_link(v_key, 'dev-1');
   ASSERT (v_r->>'ok')::boolean AND v_r->'merchant'->>'name' = '454 shop', '454 F4b: throttled owner device_link: ' || v_r::text;
-  v_r := public.cashier_license_validate(v_legacy, 'dev-L');
-  ASSERT (v_r->>'ok')::boolean, '454 F4c: throttled owner legacy key: ' || v_r::text;
+  v_r := public.cashier_license_validate(v_legacy_code, 'dev-L');
+  ASSERT (v_r->>'ok')::boolean, '454 F4c: throttled owner locked out of his own licence: ' || v_r::text;
   -- but the same throttled owner still cannot guess
   v_r := public.cashier_license_validate('000000000098', 'dev-1');
   ASSERT v_r->>'reason' = 'TOO_MANY_ATTEMPTS', '454 F4d: throttled owner can guess: ' || v_r::text;
@@ -145,9 +155,17 @@ BEGIN
   BEGIN INSERT INTO public.cashier_licenses(merchant_id,license_key,short_code,plan) VALUES (m,'k1','12345','core_monthly'); v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   ASSERT v_err ILIKE '%short_code_format%', '454 H1: ' || v_err;
+  -- H2: a repeated short code is refused. 455 mirrors short_code into
+  -- license_key and keeps it that way, so a duplicate code is a duplicate on
+  -- both key columns and either constraint can fire first - the failure that
+  -- brought this case here was cashier_licenses_license_key_key, not
+  -- short_code_key. Pinning one constraint's name tests constraint check order,
+  -- not behaviour, so this pins the SQLSTATE instead: the write is refused as a
+  -- duplicate key on one of the two, and that is the rule.
   BEGIN INSERT INTO public.cashier_licenses(merchant_id,license_key,short_code,plan) VALUES (m,'k2',v_legacy_code,'core_monthly'); v_err := 'NO_ERROR';
-  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
-  ASSERT v_err ILIKE '%short_code_key%', '454 H2: ' || v_err;
+  EXCEPTION WHEN unique_violation THEN v_err := SQLERRM; END;
+  ASSERT v_err ILIKE '%cashier_licenses_license_key_key%' OR v_err ILIKE '%cashier_licenses_short_code_key%',
+    '454 H2: duplicate short code not refused as a duplicate key: ' || v_err;
   -- an insert that omits the short code gets one (existing writers keep working)
   INSERT INTO public.cashier_licenses(merchant_id,license_key,plan) VALUES (m,'k3','core_monthly') RETURNING short_code INTO v_code;
   ASSERT v_code ~ '^[0-9]{12}$', '454 H3: no auto short code: ' || coalesce(v_code, 'NULL');

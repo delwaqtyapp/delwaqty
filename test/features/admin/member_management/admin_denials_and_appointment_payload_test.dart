@@ -1,4 +1,6 @@
 import 'package:delwaqty/features/admin/member_management/domain/admin_write_payloads.dart';
+import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_denials_section.dart'
+    show AdminPermissionDenial;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -34,27 +36,32 @@ void main() {
   });
 
   group('lift', () {
-    test(
-      'carries denied_at as UTC ISO-8601, because it identifies the row',
-      () {
-        // A local time with an offset: the payload must be the same instant in
-        // UTC, or the lift is compared against the wrong timestamp.
-        final local = DateTime.parse('2026-12-06T09:30:00+02:00').toLocal();
-        final params = liftDenialParams(
-          adminId: 'admin-1',
-          permission: 'MEMBER_BAN',
-          reason: 'the shop asked us to lift it',
-          deniedAt: local,
-        );
-        expect(params.keys.toSet(), {
-          'p_admin_id',
-          'p_permission',
-          'p_reason',
-          'p_denied_at',
-        });
-        expect(params['p_denied_at'], '2026-12-06T07:30:00.000Z');
-      },
-    );
+    test('carries denied_at back exactly as the server sent it, microseconds '
+        'and offset included', () {
+      // The case a round trip through DateTime breaks: Postgres keeps
+      // microseconds, DateTime keeps milliseconds and re-encodes in UTC, so a
+      // reformatted value no longer equals the row and the owner is told the
+      // denial was replaced when it never moved.
+      const fromServer = '2026-12-06 07:01:23.456789+02';
+      final params = liftDenialParams(
+        adminId: 'admin-1',
+        permission: 'MEMBER_BAN',
+        reason: 'the shop asked us to lift it',
+        deniedAtIso: fromServer,
+      );
+      expect(params.keys.toSet(), {
+        'p_admin_id',
+        'p_permission',
+        'p_reason',
+        'p_denied_at',
+      });
+      expect(params['p_denied_at'], fromServer);
+      expect(
+        params['p_denied_at'],
+        isNot(endsWith('Z')),
+        reason: 'a UTC re-encoding is what loses the offset and microseconds',
+      );
+    });
 
     test('refuses a blank reason', () {
       expect(
@@ -62,9 +69,69 @@ void main() {
           adminId: 'admin-1',
           permission: 'MEMBER_BAN',
           reason: ' ',
-          deniedAt: DateTime.utc(2026, 12, 6),
+          deniedAtIso: '2026-12-06 07:01:23.456789+02',
         ),
         throwsArgumentError,
+      );
+    });
+
+    test('refuses a denial with no server timestamp rather than reformatting '
+        'one', () {
+      expect(
+        () => liftDenialParams(
+          adminId: 'admin-1',
+          permission: 'MEMBER_BAN',
+          reason: 'lift it',
+          deniedAtIso: '  ',
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('fromMap keeps the server string beside the parsed value', () {
+      final denial = AdminPermissionDenial.fromMap(<String, dynamic>{
+        'permission': 'MEMBER_BAN',
+        'reason': 'x',
+        'denied_at': '2026-12-06T07:01:23.456789+02:00',
+      });
+      expect(denial.deniedAtRaw, '2026-12-06T07:01:23.456789+02:00');
+      expect(denial.deniedAt.millisecondsSinceEpoch, isNot(0));
+    });
+  });
+
+  group('the revoke path probe', () {
+    test(
+      'a missing versioned revoke is a capability answer, not a failure',
+      () {
+        // What PostgREST answers on a build carrying 744 but not 917.
+        expect(
+          appointmentRevokePathMissing(
+            'PostgrestException(message: Could not find the function '
+            'public.revoke_appointment_right(p_admin_id, p_permission, '
+            'p_region_id, p_expected_granted_at) in the schema cache, '
+            'code: PGRST202)',
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test('a refusal from the revoke that does exist is not a missing path', () {
+      // 917's own refusals: the grant moved, or there is no such right. Both
+      // mean the function is there and answered.
+      expect(
+        appointmentRevokePathMissing(
+          'PostgrestException(message: No such appointment right, '
+          'code: P0001)',
+        ),
+        isFalse,
+      );
+      expect(
+        appointmentRevokePathMissing(
+          'PostgrestException(message: APPOINTMENT_GRANT_CHANGED, '
+          'code: P0001)',
+        ),
+        isFalse,
       );
     });
   });

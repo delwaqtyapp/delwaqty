@@ -12936,6 +12936,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appointmentGranted => 'Right granted.';
 
   @override
+  String get appointmentRevokePathMissing =>
+      'This server cannot take an appointment right back yet, so granting one would be irreversible. Update the server first.';
+
+  @override
   String get appointmentRevoke => 'Revoke';
 
   @override

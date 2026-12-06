@@ -23838,6 +23838,12 @@ abstract class AppLocalizations {
   /// **'Right granted.'**
   String get appointmentGranted;
 
+  /// No description provided for @appointmentRevokePathMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This server cannot take an appointment right back yet, so granting one would be irreversible. Update the server first.'**
+  String get appointmentRevokePathMissing;
+
   /// No description provided for @appointmentRevoke.
   ///
   /// In en, this message translates to:

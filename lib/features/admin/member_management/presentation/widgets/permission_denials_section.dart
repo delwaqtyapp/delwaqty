@@ -16,19 +16,28 @@ class AdminPermissionDenial {
   const AdminPermissionDenial({
     required this.permission,
     required this.deniedAt,
+    required this.deniedAtRaw,
     this.reason,
   });
 
   final String permission;
   final DateTime deniedAt;
+
+  /// `denied_at` exactly as the server sent it. The lift is compared by
+  /// equality, so this is what goes back; the parsed value above is for
+  /// display only.
+  final String deniedAtRaw;
   final String? reason;
 
-  static AdminPermissionDenial fromMap(Map<String, dynamic> row) =>
-      AdminPermissionDenial(
-        permission: row['permission'] as String,
-        deniedAt: DateTime.parse(row['denied_at'] as String).toLocal(),
-        reason: row['reason'] as String?,
-      );
+  static AdminPermissionDenial fromMap(Map<String, dynamic> row) {
+    final raw = row['denied_at'] as String;
+    return AdminPermissionDenial(
+      permission: row['permission'] as String,
+      deniedAt: DateTime.parse(raw).toLocal(),
+      deniedAtRaw: raw,
+      reason: row['reason'] as String?,
+    );
+  }
 }
 
 /// The denials on one admin. 876's select policy lets the owner read every
@@ -111,15 +120,25 @@ class _PermissionDenialsSectionState
 
   Future<void> _run(Future<void> Function() call, String success) async {
     final l10n = AppLocalizations.of(context);
+    // The member this request belongs to, captured before anything awaits. The
+    // drawer can be pointed at another member while the call is in flight, and
+    // `widget.memberId` would then be the new one: the refresh would land on a
+    // member whose row never changed and the member who did change would keep
+    // showing a denial that is already lifted.
+    final memberId = widget.memberId;
     setState(() => _busy = true);
     try {
       await call();
-      ref.invalidate(adminDenialsProvider(widget.memberId));
+      // The drawer can also be disposed while the call is in flight, and
+      // invalidating a provider through a disposed ref throws - which would skip
+      // both refreshes and leave the editor showing the old set. Nothing to
+      // refresh once the widget is gone, so leave before touching ref.
+      if (!mounted) return;
+      ref.invalidate(adminDenialsProvider(memberId));
       // A denial changes the effective set the capability editor reads. That
       // provider is not autoDispose, so leaving it alone keeps showing a
       // permission as held after it was denied, until something else reloads.
-      ref.invalidate(adminPermissionsProvider(widget.memberId));
-      if (!mounted) return;
+      ref.invalidate(adminPermissionsProvider(memberId));
       context.showAppSnackBar(success);
     } catch (e) {
       if (!mounted) return;
@@ -129,7 +148,7 @@ class _PermissionDenialsSectionState
       // showing a stale row that the next attempt will fail on again.
       if (text.contains('DENIAL_REPLACED') ||
           text.contains('DENIAL_NOT_IDENTIFIED')) {
-        ref.invalidate(adminDenialsProvider(widget.memberId));
+        ref.invalidate(adminDenialsProvider(memberId));
       }
       context.showAppSnackBar(_failure(l10n, e), isError: true);
     } finally {
@@ -188,7 +207,7 @@ class _PermissionDenialsSectionState
               adminId: widget.memberId,
               permission: denial.permission,
               reason: result.reason,
-              deniedAt: denial.deniedAt,
+              deniedAtIso: denial.deniedAtRaw,
             ),
           ),
       l10n.denialLifted,

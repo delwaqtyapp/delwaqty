@@ -12782,6 +12782,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get appointmentGranted => 'الحق اتمنح';
 
   @override
+  String get appointmentRevokePathMissing =>
+      'نسخة السيرفر الحالية لا تستطيع سحب صلاحية التعيين بعد، فمنحها سيكون بلا رجعة. حدّث السيرفر أولًا.';
+
+  @override
   String get appointmentRevoke => 'اسحب';
 
   @override

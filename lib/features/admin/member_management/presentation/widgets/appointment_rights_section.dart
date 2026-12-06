@@ -52,6 +52,43 @@ final adminAppointmentRightsProvider = FutureProvider.autoDispose
       ];
     });
 
+/// Whether this server build can take an appointment right back.
+///
+/// 917 drops the 3-argument `revoke_appointment_right` and replaces it with one
+/// that also names the grant the confirmation was shown for. A deployment
+/// carrying 744 but not 917 can still grant, and nothing can undo that grant:
+/// the drawer would hand out a right the owner cannot revoke, which is worse
+/// than not offering the button.
+///
+/// The probe calls the 4-argument signature with a permission that names no
+/// row, so it deletes nothing and changes no grant. On 917 the server refuses it
+/// by name; on a 744-only build PostgREST answers that no such function exists,
+/// and that is the only answer that hides the grant.
+final appointmentRevokePathProvider = FutureProvider.autoDispose<bool>((
+  ref,
+) async {
+  final client = ref.watch(supabaseClientProvider);
+  final uid = client.auth.currentUser?.id;
+  if (uid == null) return false;
+  try {
+    await client.rpc(
+      'revoke_appointment_right',
+      params: <String, dynamic>{
+        'p_admin_id': uid,
+        'p_permission': _probePermission,
+        'p_region_id': null,
+        'p_expected_granted_at': '1970-01-01T00:00:00Z',
+      },
+    );
+    return true;
+  } catch (e) {
+    return !appointmentRevokePathMissing(e);
+  }
+});
+
+/// A permission name no row can hold, so the probe cannot remove a grant.
+const _probePermission = 'PROBE_APPOINTMENT_REVOKE_PATH';
+
 /// Grant or revoke the right to appoint, for one admin.
 ///
 /// 744 is explicit that only the owner writes this table, so appointment
@@ -72,11 +109,17 @@ class _AppointmentRightsSectionState
 
   Future<void> _run(Future<void> Function() call, String success) async {
     final l10n = AppLocalizations.of(context);
+    // Captured before the await: the drawer can be pointed at another member
+    // while the call is in flight, and the refresh belongs to the member this
+    // request was about, not to whichever one is on screen when it returns.
+    final memberId = widget.memberId;
     setState(() => _busy = true);
     try {
       await call();
-      ref.invalidate(adminAppointmentRightsProvider(widget.memberId));
+      // A disposed drawer has nothing to refresh, and invalidating through a
+      // disposed ref throws instead of refreshing.
       if (!mounted) return;
+      ref.invalidate(adminAppointmentRightsProvider(memberId));
       context.showAppSnackBar(success);
     } catch (e) {
       if (!mounted) return;
@@ -87,7 +130,7 @@ class _AppointmentRightsSectionState
       // believing a right was removed when the one he confirmed was not there.
       if (text.contains('APPOINTMENT_GRANT_CHANGED') ||
           text.contains('No such appointment right')) {
-        ref.invalidate(adminAppointmentRightsProvider(widget.memberId));
+        ref.invalidate(adminAppointmentRightsProvider(memberId));
       }
       final message = text.contains('APPOINTMENT_GRANT_CHANGED')
           ? l10n.appointmentGrantChanged
@@ -102,6 +145,14 @@ class _AppointmentRightsSectionState
 
   Future<void> _grant() async {
     final l10n = AppLocalizations.of(context);
+    // The button is already disabled without this, but a grant that cannot be
+    // revoked must not be reachable through any path: a right handed out on a
+    // build with no revoke is a right the owner cannot take back.
+    if (ref.read(appointmentRevokePathProvider).asData?.value != true) {
+      context.showAppSnackBar(l10n.appointmentRevokePathMissing, isError: true);
+      return;
+    }
+    final memberId = widget.memberId;
     final result = await _GrantAppointmentRightDialog.show(context);
     if (result == null || !mounted) return;
     await _run(
@@ -110,7 +161,7 @@ class _AppointmentRightsSectionState
           .rpc(
             'grant_appointment_right',
             params: grantAppointmentRightParams(
-              adminId: widget.memberId,
+              adminId: memberId,
               permission: result.code,
               regionId: result.regionId,
             ),
@@ -159,6 +210,10 @@ class _AppointmentRightsSectionState
     final owner = ref.watch(viewerIsOwnerProvider);
     if ((owner.asData?.value ?? false) != true) return const SizedBox.shrink();
     final rights = ref.watch(adminAppointmentRightsProvider(widget.memberId));
+    // Fail closed: unknown (still probing, or the probe itself failed) is not a
+    // yes. Only a server that answered the versioned revoke gets the button.
+    final canGrant =
+        ref.watch(appointmentRevokePathProvider).asData?.value == true;
     final language = Localizations.localeOf(context).languageCode;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -178,12 +233,20 @@ class _AppointmentRightsSectionState
                   ),
                 ),
                 TextButton.icon(
-                  onPressed: _busy ? null : _grant,
+                  onPressed: (_busy || !canGrant) ? null : _grant,
                   icon: const Icon(Icons.add, size: 18),
                   label: Text(l10n.appointmentGrant),
                 ),
               ],
             ),
+            if (!canGrant)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  l10n.appointmentRevokePathMissing,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             rights.when(
               loading: () => const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),

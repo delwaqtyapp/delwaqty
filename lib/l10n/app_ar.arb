@@ -5189,6 +5189,7 @@
   "appointmentGrant": "امنح حق",
   "appointmentGrantTitle": "منح حق تعيين",
   "appointmentGranted": "الحق اتمنح",
+  "appointmentRevokePathMissing": "نسخة السيرفر الحالية لا تستطيع سحب صلاحية التعيين بعد، فمنحها سيكون بلا رجعة. حدّث السيرفر أولًا.",
   "appointmentRevoke": "اسحب",
   "appointmentRevokeTitle": "سحب حق تعيين",
   "appointmentRevokeBody": "هيتم سحب صلاحية {permission} على {region} من الأدمن ده. متأكد؟",

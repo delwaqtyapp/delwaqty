@@ -100,22 +100,50 @@ Map<String, dynamic> denyPermissionParams({
 /// what identifies the denial being lifted (876 R7), and it goes out as UTC
 /// ISO-8601: a local timestamp compared against a timestamptz is the quiet way
 /// a lift clears the wrong row.
+/// `p_denied_at` identifies the row the owner was shown, and the comparison is
+/// equality, so it goes back as the string the server sent - never as a
+/// re-encoded `DateTime`. A round trip through the parser keeps milliseconds
+/// where Postgres keeps microseconds (and, on the web build, drops them
+/// outright), so an unchanged denial would be reported as replaced and the
+/// lift would fail on a record nobody touched. A denial with no original string
+/// cannot be lifted, and that is a refusal rather than a reformatted guess.
 Map<String, dynamic> liftDenialParams({
   required String adminId,
   required String permission,
   required String reason,
-  required DateTime deniedAt,
+  required String deniedAtIso,
 }) {
   final trimmed = reason.trim();
   if (trimmed.isEmpty) {
     throw ArgumentError.value(reason, 'reason', 'a lift needs a reason');
   }
+  if (deniedAtIso.trim().isEmpty) {
+    throw ArgumentError.value(
+      deniedAtIso,
+      'deniedAtIso',
+      'a lift needs the server timestamp exactly as it arrived',
+    );
+  }
   return <String, dynamic>{
     'p_admin_id': adminId,
     'p_permission': permission,
     'p_reason': trimmed,
-    'p_denied_at': deniedAt.toUtc().toIso8601String(),
+    'p_denied_at': deniedAtIso,
   };
+}
+
+/// True when the server answered that `revoke_appointment_right` has no such
+/// signature. That is what a deployment carrying 744 without 917 answers:
+/// 917 drops the 3-argument form and adds the one that names the grant, so a
+/// client sending the versioned call finds no function at all.
+///
+/// This is a capability answer, not a failure of the request: it says the build
+/// cannot take a grant back, which is why the drawer refuses to hand one out.
+bool appointmentRevokePathMissing(Object error) {
+  final text = error.toString().toLowerCase();
+  return text.contains('pgrst202') ||
+      text.contains('could not find the function') ||
+      text.contains('schema cache');
 }
 
 /// The parameters `grant_appointment_right` expects. `region_id` is part of the

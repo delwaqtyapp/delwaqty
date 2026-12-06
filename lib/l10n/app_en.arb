@@ -5447,6 +5447,7 @@
   "appointmentGrant": "Grant a right",
   "appointmentGrantTitle": "Grant an appointment right",
   "appointmentGranted": "Right granted.",
+  "appointmentRevokePathMissing": "This server cannot take an appointment right back yet, so granting one would be irreversible. Update the server first.",
   "appointmentRevoke": "Revoke",
   "appointmentRevokeTitle": "Revoke an appointment right",
   "appointmentRevokeBody": "The right to {permission} for {region} will be revoked from this admin. Continue?",

@@ -66,8 +66,16 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
   ASSERT v_msg LIKE '%p_decision is required%',
     '899 id_verification: NULL not refused with the named argument: ' || coalesce(v_msg, 'no error');
+  -- The state check is an observation of the database, not part of the caller's
+  -- surface, so it is read as the superuser. Reading it here as `authenticated`
+  -- failed with permission denied: 578 revoked SELECT on customer_id_verifications
+  -- from PUBLIC, anon and authenticated, and pg_temp.as_uid leaves the session
+  -- role switched until something resets it. The refusal above still happens as
+  -- the owner, which is the point of the case.
+  PERFORM pg_temp.as_super();
   ASSERT (SELECT status FROM public.customer_id_verifications WHERE id = v_iv) = 'pending',
     '899 id_verification: NULL decision changed the verification row';
+  PERFORM pg_temp.as_uid(o);
 
   -- 3. decide_user_verification: same guard, same refusal.
   BEGIN PERFORM public.decide_user_verification(c, NULL); v_msg := NULL;

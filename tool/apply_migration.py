@@ -653,8 +653,11 @@ class ApiTransport:
         self.project = project
         self.token = token
         # The endpoint always runs against the project's default database, so the
-        # database name is knowable and prove_target must compare it rather than
-        # print it. A guard that only prints is a guard that is not there.
+        # database name is knowable and prove_target compares it rather than
+        # printing it. What this proves is the database name, not the project:
+        # current_database() is "postgres" on every Supabase project, so it
+        # catches a non-default database or a non-Supabase endpoint and nothing
+        # more. The project binding on this path is the URL the tool builds.
         self.expected_database = "postgres"
         self.target = "project:%s" % project
 
@@ -1172,6 +1175,9 @@ def load_dependencies(path=None):
     return declared, problems
 
 
+ENDS_WHEN = re.compile(r"(?:^|[.!?]\s+)ends when\b", re.I)
+
+
 def load_exceptions(path=None):
     """{(target, version): reason} from VERIFY_EXCEPTIONS.txt.
 
@@ -1208,7 +1214,7 @@ def load_exceptions(path=None):
             raise Refused(
                 "%s:%d excuses %s on %s in %d characters. Say why it stands and "
                 "what ends it" % (path.name, number, version, target, len(reason)))
-        if "ends when" not in reason.lower():
+        if not ENDS_WHEN.search(reason):
             raise Refused(
                 "%s:%d excuses %s on %s without saying what ends it. Every "
                 "exception carries a sentence beginning 'Ends when ...', so the "
@@ -1855,11 +1861,11 @@ def self_test():
     # Verify exceptions: named by target and version, and refused when malformed.
     d2 = Path(tempfile.mkdtemp())
     exc = d2 / "VERIFY_EXCEPTIONS.txt"
-    exc.write_text("# a comment\n\nproject:abc 704 substituted 704, ends when 704 "
+    exc.write_text("# a comment\n\nproject:abc 704 substituted 704. Ends when 704 "
                    "is re-applied\n", encoding="utf-8")
     case("an exception reads as target, version and reason",
          load_exceptions(exc) == {("project:abc", "704"):
-                                  "substituted 704, ends when 704 is re-applied"})
+                                  "substituted 704. Ends when 704 is re-applied"})
     case("an absent exceptions file is no exceptions",
          load_exceptions(d2 / "absent.txt") == {})
     exc.write_text("project:abc 704\n", encoding="utf-8")
@@ -1868,6 +1874,28 @@ def self_test():
     exc.write_text("project:abc 704 why\nproject:abc 704 why\n", encoding="utf-8")
     case("the same exception twice is refused",
          refused(lambda: load_exceptions(exc)))
+    # A reason with no stated end is a licence with no expiry in it.
+    exc.write_text("project:abc 704 substituted 704 with a seven-column shape\n",
+                   encoding="utf-8")
+    case("an exception with no stated end is refused",
+         refused(lambda: load_exceptions(exc)))
+    # The word inside a sentence is not a sentence: the rule promises one.
+    exc.write_text("project:abc 704 the reviewer asked what ends when 704 returns\n",
+                   encoding="utf-8")
+    case("an exception whose ends-when is mid-sentence is refused",
+         refused(lambda: load_exceptions(exc)))
+    # A shape dump must never be applied to the database it came from.
+    class _ShapeTarget:
+        target = "project:abc"
+    class _ShapeDump:
+        name = "8888_probe"
+        shape_source = ("project:abc", "postgres", "10.0.0.1")
+    case("a shape dump refuses its own source",
+         refused(lambda: refuse_shape_dump_onto_source(
+             _ShapeTarget(), [_ShapeDump()], "postgres", "10.0.0.1")))
+    case("a shape dump passes onto a different database",
+         refuse_shape_dump_onto_source(
+             _ShapeTarget(), [_ShapeDump()], "other", "10.0.0.2") is None)
 
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:

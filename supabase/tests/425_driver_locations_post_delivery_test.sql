@@ -37,7 +37,7 @@ BEGIN
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname='public' AND c.relname='driver_locations' AND p.polname='driver_locations_select';
-  ASSERT v_before = c_target, 'A0: staging policy not at expected target state';
+  ASSERT v_before = c_target, 'A0: staging policy not at expected target state. live=' || coalesce(v_before,'<null>') || ' expected=' || c_target;
 
   -- A1: no-op path - guard accepts the exact target state, no exception, no change
   v_msg := NULL;

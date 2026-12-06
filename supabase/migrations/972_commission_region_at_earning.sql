@@ -32,6 +32,12 @@
 -- guard refuses loudly instead of installing a body written for a different
 -- pre-image.
 --
+-- Every pin in this file is md5(prosrc): the text between the dollar quotes, with
+-- the newline after the opening tag and the newline before the closing tag
+-- included. Part of this tree pins md5(pg_get_functiondef) instead - 550's header
+-- is one, and its numbers differ from these for the same body - so a pin that does
+-- not say which measurement it is cannot be checked against anything.
+--
 -- Rollback: supabase/rollback/972_commission_region_at_earning_rollback.sql
 -- restores both bodies and drops the column and the two functions.
 -- Test: supabase/tests/972_commission_region_at_earning_test.sql covers the column
@@ -49,7 +55,7 @@ BEGIN
     RAISE EXCEPTION '972: public.get_admin_profile is missing';
   END IF;
   IF v_md5 NOT IN ('4b36d1480d4782d659cb6350d2be9bd2', 'c70ea007920b106561234d0302e443cf') THEN
-    RAISE EXCEPTION '972: get_admin_profile body is % - neither 963''s body nor this migration''s. 963 must land first.', v_md5;
+    RAISE EXCEPTION '972: get_admin_profile body is % - neither 963''s body nor this migration''s. 963 must land first. (pins here are md5(prosrc), newline included)', v_md5;
   END IF;
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public.platform_commission_summary(timestamp with time zone, timestamp with time zone)'::regprocedure;
@@ -57,7 +63,7 @@ BEGIN
     RAISE EXCEPTION '972: public.platform_commission_summary is missing';
   END IF;
   IF v_md5 NOT IN ('7efdb32f2de687ac98ed37da8501f3ee', '8f2f312f87b846d097084c0cb5f15f05') THEN
-    RAISE EXCEPTION '972: platform_commission_summary body is % - neither 958''s body nor this migration''s. 958 must land first.', v_md5;
+    RAISE EXCEPTION '972: platform_commission_summary body is % - neither 958''s body nor this migration''s. 958 must land first. (pins here are md5(prosrc), newline included)', v_md5;
   END IF;
 END
 $guard$;

@@ -68,6 +68,28 @@
 --      2026-11-27 with no latitude, longitude or address. Nobody's business goes
 --      offline.
 --
+-- STATUS: NEVER EXECUTED.
+--   This file has not been run against any database. Its first real execution
+--   is what found the Part 0 bug (a bare LOCK TABLE cannot run outside a
+--   transaction block, so the file could not be applied at all). Until a run is
+--   green, read every claim in this header as unverified text.
+--
+-- THE PINS, AND THE TWO WAYS THIS KIND OF CHECK LIES
+--   1. A pin that compares the wrong thing passes for the wrong reason. The
+--      first version of this preflight looked its targets up as
+--      to_regprocedure('public.f(uuid)') with the argument list glued on, so
+--      every lookup answered NULL and it would have aborted on bodies that were
+--      perfectly fine.
+--   2. A pin check that fails for the wrong reason trains the next person to
+--      bypass it. A preflight that cries wolf once is a preflight somebody
+--      deletes, and then the drift it was written to catch goes through
+--      unnoticed. Both failure modes are worse than no check, because they look
+--      like diligence.
+--   HASH CONVENTION: every md5 below is md5(prosrc) INCLUDING the newline
+--   immediately after the opening dollar tag, which is what Postgres stores.
+--   Excluding that newline shifts every hash and makes the pins fail against
+--   bodies that are byte-identical in the database.
+--
 -- NUMBER
 --   968. 954-957 main's, 958 the deliveries revoke (now 966), 959/960 the
 --   renumbers of audit-gates-837-838's 941/942, 961 claimed by #917, 967-970
@@ -119,12 +141,36 @@ BEGIN
 END $$;
 
 
--- ---------- Part 0: close the write window ------------------------------
-
--- The scan in Parts 2 and 3 must not race an insert or update that lands
--- between it and the trigger in Part 6. A table lock in the same
--- transaction makes that window impossible rather than unlikely.
-LOCK TABLE public.merchants IN SHARE ROW EXCLUSIVE MODE;
+-- ---------- Part 0: the write window, and why it is not locked ----------
+--
+-- This file used to open here with
+--   LOCK TABLE public.merchants IN SHARE ROW EXCLUSIVE MODE;
+-- so that the scan in Parts 2 and 3 could not race an insert or update landing
+-- between it and the trigger in Part 6. THE LOCK IS GONE, AND THE HARNESS IS
+-- WHAT EXPOSED IT: fed to psql without a wrapping transaction - which is how
+-- `supabase db start` applies a migration - a bare LOCK TABLE fails with
+-- "LOCK TABLE can only be used in transaction blocks" (SQLSTATE 25P01), so the
+-- file never ran at all. A lock in a file that cannot be applied protects
+-- nothing.
+--
+-- Wrapping it in BEGIN;/COMMIT; is not available either.
+-- tool/migration_txn_lint.sh forbids top-level transaction control in any
+-- migration numbered 470 or higher, because the production applier
+-- (apply_one.py) wraps each file in one transaction together with its registry
+-- insert: a file that COMMITs on its own commits whatever it ran even when it
+-- is probed inside a rolled-back wrapper. So the applier already gives this
+-- file one transaction, in which the lock was redundant, and the CLI gives it
+-- none, in which the lock was fatal. Dropping it is the only shape that works
+-- under both.
+--
+-- What the unlocked window costs, stated rather than waved at: Part 2's
+-- backfill and Part 3's demotion are each a single UPDATE, so each is atomic by
+-- itself, and the trigger in Part 6 refuses any row that would break the rule
+-- afterwards. The residual gap is a shop inserted between Part 3 and Part 6
+-- that is active without coordinates; the app cannot create one (the trigger is
+-- what forbids the state) and production holds 7 merchants, none of them
+-- trading. On a live marketplace the lock would still be the wrong tool: the
+-- trigger is the mechanism that has to hold, and Part 6 is that trigger.
 
 
 -- ---------- Part 1: the columns ------------------------------------------

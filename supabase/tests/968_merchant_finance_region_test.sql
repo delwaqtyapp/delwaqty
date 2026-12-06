@@ -16,6 +16,11 @@
 --
 -- PRECONDITION: at least two rows in public.regions. The test refuses to run
 -- rather than passing vacuously on a one-region database.
+--
+-- ROLE AND TRANSACTION: a `SET LOCAL ROLE` lasts to the end of the transaction,
+-- not to the end of the block that set it. After any assertion that runs as a
+-- client role, `RESET ROLE` explicitly, or every later assertion runs as the
+-- wrong role and can pass for the wrong reason.
 BEGIN;
 
 SELECT plan(19);

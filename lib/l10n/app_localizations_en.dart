@@ -9484,6 +9484,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Approving only records the debit in the merchant ledger. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.';
 
   @override
+  String get adminPayoutRegionUnassigned => 'No region set';
+
+  @override
   String get adminWithdrawalApproveBody =>
       'Approve this withdrawal. The amount was already held from the driver\'s balance when the request was created.';
 

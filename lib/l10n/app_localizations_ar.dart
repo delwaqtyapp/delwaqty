@@ -9393,6 +9393,9 @@ class AppLocalizationsAr extends AppLocalizations {
       'الموافقة تسجّل الخصم في حساب التاجر فقط. التحويل الفعلي (إنستاباي أو فودافون كاش أو نقداً) يتم يدوياً بواسطة الفريق.';
 
   @override
+  String get adminPayoutRegionUnassigned => 'بدون منطقة';
+
+  @override
   String get adminWithdrawalApproveBody =>
       'وافق على هذا السحب. تم حجز المبلغ من رصيد الكابتن عند إنشاء الطلب.';
 

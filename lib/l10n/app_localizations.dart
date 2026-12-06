@@ -17772,6 +17772,12 @@ abstract class AppLocalizations {
   /// **'Approving only records the debit in the merchant ledger. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.'**
   String get adminPayoutManualNote;
 
+  /// Badge on a payout request whose shop has no finance region.
+  ///
+  /// In en, this message translates to:
+  /// **'No region set'**
+  String get adminPayoutRegionUnassigned;
+
   /// No description provided for @adminWithdrawalApproveBody.
   ///
   /// In en, this message translates to:

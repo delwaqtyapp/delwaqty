@@ -3484,6 +3484,7 @@
   "adminPayoutRejected": "Payout rejected",
   "payoutErrorMerchantUnsupported": "Payouts are not supported yet for accounts with more than one shop, or without a shop.",
   "adminPayoutManualNote": "Approving only records the debit in the merchant ledger. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.",
+  "adminPayoutRegionUnassigned": "No region set",
   "adminWithdrawalApproveBody": "Approve this withdrawal. The amount was already held from the driver's balance when the request was created.",
   "adminWithdrawalApproved": "Withdrawal approved",
   "adminWithdrawalRejected": "Withdrawal rejected — the held amount was returned to the driver",

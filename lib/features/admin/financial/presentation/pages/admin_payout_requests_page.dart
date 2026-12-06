@@ -327,6 +327,22 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
                               Text(
                                 '${l10n.balance}: ${l10n.amountWithCurrency((r['merchant_balance'] as num).toStringAsFixed(2), l10n.currencySymbol)} · ${payoutStatusLabel(l10n, status)}',
                               ),
+                              // region_unassigned: the shop has no finance region,
+                              // so only a country-level admin can review it.
+                              if (r['region_unassigned'] == true) ...[
+                                const SizedBox(height: 4),
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: Chip(
+                                    avatar: const Icon(
+                                      Icons.location_off_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text(l10n.adminPayoutRegionUnassigned),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                ),
+                              ],
                               if (reason != null && reason.isNotEmpty) ...[
                                 const SizedBox(height: 4),
                                 Text(

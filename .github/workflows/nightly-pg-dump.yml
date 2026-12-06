@@ -43,6 +43,11 @@ name: Nightly prod dump (encrypted)
 #      variables.
 #   4. Set repo variable BACKUP_ENABLED = true.
 #
+# Who can read tonight's archive, in one sentence: it is encrypted to the
+# owner's key and to that night's throwaway identity, and to nothing else.
+# Removing a recipient from the encrypt step changes who can read every backup
+# after it, so it is not a simplification.
+#
 # Restore: age -d -i key.txt -o prod.dump prod_X.dump.age, then
 # pg_restore --no-owner into a scratch database. Do one real test restore after
 # the first run, before trusting the backup.
@@ -210,17 +215,30 @@ jobs:
           set -euo pipefail
           umask 077
           ENC="prod_${STAMP}.dump.age"
+          # A throwaway identity, generated here and never written anywhere it
+          # survives: it lives in RUNNER_TEMP for the length of this job, is
+          # removed before the upload, and no artefact and no log line carries
+          # it. Its only purpose is that this job can open the ciphertext it just
+          # wrote, which is the one failure an archive cannot report about
+          # itself: encrypted to the wrong key, it passes every check we have.
+          age-keygen -o "${RUNNER_TEMP}/throwaway.key" 2>/dev/null
+          THROWAWAY=$(age-keygen -y "${RUNNER_TEMP}/throwaway.key")
           STARTED=$(date +%s)
-          age -r "$AGE_RECIPIENT" -o "$ENC" "$PLAIN"
+          age -r "$AGE_RECIPIENT" -r "$THROWAWAY" -o "$ENC" "$PLAIN"
           echo "encrypt: $(( $(date +%s) - STARTED ))s, $(stat -c %s "$ENC") bytes ciphertext"
+          # Prove it opens: decrypt with the throwaway and compare the plaintext's
+          # hash. This is a real decrypt of the file that will be uploaded, not a
+          # round trip through a copy made on the way past.
+          age --decrypt -i "${RUNNER_TEMP}/throwaway.key" "$ENC" | sha256sum | cut -d' ' -f1 > "${RUNNER_TEMP}/opened.sha"
+          test "$(cat "${RUNNER_TEMP}/opened.sha")" = "$(sha256sum "$PLAIN" | cut -d' ' -f1)"
+          shred -u "${RUNNER_TEMP}/throwaway.key"
           shred -u "$PLAIN" || rm -f "$PLAIN"
           sha256sum "$ENC" | tee "${ENC}.sha256"
           echo "| ciphertext bytes | $(stat -c %s "$ENC") |" >> "$GITHUB_STEP_SUMMARY"
-          # Hard stop: the plaintext must be gone and only ciphertext may sit in
-          # the upload directory. The identity that opens the archive is held by
-          # the owner, so this job cannot decrypt what it wrote - the keypair was
-          # proved before it was stored, and a test restore is what confirms it.
+          # Hard stop: the plaintext and the throwaway key must be gone, and only
+          # ciphertext may sit in the upload directory.
           test ! -e "$PLAIN"
+          test ! -e "${RUNNER_TEMP}/throwaway.key"
           test "$(ls prod_*.dump 2>/dev/null | wc -l)" = 0
           head -c 22 "$ENC" | grep -q 'age-encryption.org'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

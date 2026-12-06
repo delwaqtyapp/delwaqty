@@ -1,4 +1,5 @@
--- Rollback of 908: restore _driver_insurance_consume to the body 907 leaves.
+-- Rollback of 908: restore _driver_insurance_consume to the body 907 leaves,
+-- put back the two callers' debit-notice recipient, and drop the payer rule.
 --
 -- That body looks the hold up by (order, caller's captain) again, so a guarantee
 -- payout after a reassign charges the captain whose cover was already released
@@ -8,8 +9,9 @@
 -- applied.
 --
 -- Restore, then assert the restore: the postcheck refuses if the body that is
--- left behind still resolves the hold by order, because that would mean the
--- rollback half-applied.
+-- left behind still resolves the hold by order, or if a caller still names the
+-- payer rule, because either would mean the rollback half-applied. The helper is
+-- dropped last, after both callers stop naming it.
 
 CREATE OR REPLACE FUNCTION public._driver_insurance_consume(p_driver uuid, p_order uuid, p_amount numeric)
  RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
@@ -123,6 +125,35 @@ $function$;
 
 REVOKE ALL ON FUNCTION public._driver_insurance_consume(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
 
+-- ── the two callers' debit notice goes back to the obligation's captain ────
+DO $do$
+DECLARE
+  v_def text;
+  v_new text := '  SELECT user_id INTO v_d_user FROM public.drivers
+   WHERE id = COALESCE((SELECT l.driver_id FROM public.driver_insurance_ledger l
+                         WHERE l.order_id = ob.order_id AND l.kind = ''guarantee_payout''
+                         ORDER BY l.id DESC LIMIT 1), ob.driver_id);';
+  v_old text := '  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;';
+  v_n int;
+BEGIN
+  v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure);
+  v_n := (length(v_def) - length(replace(v_def, v_new, ''))) / length(v_new);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '908 rollback: the payer block in merchant_stop_remittance appears % times, expected exactly once. Nothing has been changed by this attempt', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_new, v_old);
+
+  v_def := pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure);
+  v_n := (length(v_def) - length(replace(v_def, v_new, ''))) / length(v_new);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '908 rollback: the payer block in admin_settle_from_insurance appears % times, expected exactly once. Nothing has been changed by this attempt', v_n;
+  END IF;
+  EXECUTE replace(v_def, v_new, v_old);
+END $do$;
+
+-- last: nothing names the rule any more
+DROP FUNCTION IF EXISTS public._driver_insurance_payer(uuid);
+
 DO $do$
 DECLARE
   v_src text;
@@ -138,5 +169,15 @@ BEGIN
   -- taken in one order by driver id
   IF position('v_holder < p_driver' in v_src) = 0 THEN
     RAISE EXCEPTION '908 rollback postcheck: the restored body does not take both accounts in one order, so it is not the 907 body';
+  END IF;
+  IF position('_driver_insurance_payer' in v_src) > 0 THEN
+    RAISE EXCEPTION '908 rollback postcheck: the restored body still names the payer rule';
+  END IF;
+  IF to_regprocedure('public._driver_insurance_payer(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '908 rollback postcheck: the payer rule is still installed';
+  END IF;
+  IF position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure)) > 0
+     OR position('l.kind = ''guarantee_payout''' in pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '908 rollback postcheck: a caller still reads the payout row for its notice, so the debit notice was not put back';
   END IF;
 END $do$;

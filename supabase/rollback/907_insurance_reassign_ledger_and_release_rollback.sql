@@ -19,6 +19,17 @@
 -- Postcheck at the end asserts the pre-907 shape is back: the unique index
 -- exists, the plain one does not, and the four bodies carry the ON CONFLICT
 -- target again.
+-- ── also first: refuse while 908's consume body is installed ───────────────
+-- 908 ships after this migration and re-emits _driver_insurance_consume so that
+-- a guarantee payout charges the captain holding the cover. Restoring the 749
+-- body below would silently revert that, so this file refuses and names 908.
+DO $do$
+BEGIN
+  IF position('v_holder' in pg_get_functiondef('public._driver_insurance_consume(uuid,uuid,numeric)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '907 rollback refused: 908 has re-emitted _driver_insurance_consume (it resolves the hold by order, which is 908''s fix). Roll 908 back first, then run this file. Nothing was changed.';
+  END IF;
+END $do$;
+
 -- ── first: refuse if the data has outgrown the index this file restores ────
 -- This runs before anything is restored, so a refusal leaves the database
 -- exactly as it was: the bodies are not half-rolled-back and the index is

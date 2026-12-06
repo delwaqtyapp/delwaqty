@@ -21,6 +21,16 @@
 -- to be visible to the person who is supposed to give it, or it quietly becomes
 -- a dead letter.
 --
+--
+-- WHAT THIS REPLACES, AND WHAT WAS FOLDED IN. This file re-emits
+-- admin_insurance_queue() whole. On master that function exists only in 853, and
+-- no other open change patches it: the money-chain PRs (#812, #811, #827) touch
+-- 907, 908, 909 and 913 and none of them edits this function. Checked before
+-- writing, because a whole-body replacement silently reverts every patch another
+-- migration made to the same function and nothing goes red: 877 re-emitting
+-- _driver_insurance_release would have reverted 907, and 921 re-emitting
+-- set_platform_feature would have reverted 916.
+--
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
 -- ─── the record ───────────────────────────────────────────────────────────

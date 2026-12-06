@@ -47,8 +47,35 @@ env:
   APK_TARGET_PLATFORMS: 'android-arm,android-arm64'
 
 jobs:
+  # A dispatch has no branch filter, and this workflow now decodes the release
+  # keystore unconditionally and uploads signed APKs to a public repository, where
+  # any signed-in user can download them for three days. Without this job a dispatch
+  # from a branch produced production-key-signed APKs from unreviewed code, and they
+  # install over real installs because they carry the same signature. The build also
+  # has to be of master for the publisher's head-equals-master rule to accept it, so
+  # a non-master run was wasted time even before it was an exposure.
+  #
+  # A separate job, not a step, so the four-flavor matrix never starts: a first step
+  # inside `build` would still have started four runners, and a `needs` on a job that
+  # failed is what keeps them from being scheduled at all.
+  guard:
+    name: Guard (master only)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse to build anything but master
+        env:
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$REF" != "refs/heads/master" ]; then
+            echo "::error::This workflow builds master only; this run is '$REF'. No keystore was decoded and no APK was built."
+            exit 1
+          fi
+          echo "building $SHA, which is master's head at the time of this run"
+
   build:
     name: Build APK (${{ matrix.flavor }})
+    needs: guard
     strategy:
       fail-fast: false
       matrix:

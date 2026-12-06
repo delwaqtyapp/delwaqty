@@ -34,6 +34,14 @@ REUSE_HASHES = {
     'provider': 'fe366738e63884ea45119112cd9b3c1b8b5cfb4939356ee71ebf41360eae4255',
 }
 PUBLISHER_FILES = {'.github/workflows/publish-development.yml', 'tool/publish_development.py'}
+# The APKs are made by Build APK, which has no tests in it: four build flavors and a
+# nightly-only reporter. The gate a merge passes is still CI/CD, on the same commit.
+# So publishing needs two runs, and the second one is the whole reason the first one
+# is allowed to publish anything.
+BUILD_WORKFLOW = 'Build APK'
+BUILD_JOBS = {f'Build APK ({flavor})' for flavor in FLAVORS}
+CI_WORKFLOW = 'CI/CD'
+CI_JOBS = {'Analyze & Format', 'Test'}
 
 
 def gh(*args, releases=False):
@@ -129,6 +137,69 @@ def release_manifest(release):
                          '-H', 'Accept: application/octet-stream', releases=True))
 
 
+def validate_build_run(run, ci_run):
+    """Is this run a green build of a commit that a green CI run also covers?
+
+    Two runs now, not one, and neither alone is enough. Build APK proves the
+    artifact compiles and is signed; it contains no test and no analyzer. CI/CD
+    proves the commit passed the gates; it contains no APK. Publishing on the build
+    alone would ship a build of a commit nothing tested, and publishing on CI alone
+    would ship nothing, because a green CI run stopped carrying artifacts on
+    2026-12-06.
+
+    A skipped job is allowed in the build run because the report job is nightly-only
+    and is skipped on a dispatch. A skipped job is NOT allowed to stand in for
+    Analyze & Format or Test in the CI run: a CI run whose `changes` filter skipped
+    everything is still a green run, and that is the same "present is not a run"
+    shape these guards exist to close.
+    """
+    jobs = {job['name']: job['conclusion'] for job in run.get('jobs') or []}
+    missing = BUILD_JOBS - set(jobs)
+    # Skipped is tolerated only where a job is legitimately absent - the nightly
+    # reporter on a dispatch. A flavor that was skipped is a flavor that was not
+    # built, and a run with one of those in it is not a build of all four.
+    not_green = {name: c for name, c in jobs.items()
+                 if c not in ('success', 'skipped') or (c == 'skipped' and name in BUILD_JOBS)}
+    if (run.get('workflowName') != BUILD_WORKFLOW or run.get('status') != 'completed'
+            or run.get('conclusion') != 'success' or missing or not_green):
+        raise SystemExit(
+            f'Entire expected {BUILD_WORKFLOW} run must be green: '
+            f'{run.get("workflowName")} {run.get("status")}/{run.get("conclusion")}, '
+            f'missing {sorted(missing) or "none"}, not green {not_green or "none"}')
+    head = run.get('headSha') or ''
+    if not ci_run:
+        raise SystemExit(
+            f'No green {CI_WORKFLOW} run exists for {head[:9]}, so nothing shows that '
+            f'commit passed Analyze & Format and Test. Refusing to publish a build of '
+            f'a commit no gate covered.')
+    if (ci_run.get('workflowName') != CI_WORKFLOW or ci_run.get('headSha') != head
+            or ci_run.get('status') != 'completed' or ci_run.get('conclusion') != 'success'):
+        raise SystemExit(
+            f'The {CI_WORKFLOW} run offered for {head[:9]} is not a green run of that '
+            f'commit: {ci_run.get("workflowName")} {ci_run.get("status")}/'
+            f'{ci_run.get("conclusion")} at {(ci_run.get("headSha") or "")[:9]}')
+    ci_jobs = {job['name']: job['conclusion'] for job in ci_run.get('jobs') or []}
+    uncovered = {name for name in CI_JOBS if ci_jobs.get(name) != 'success'}
+    if uncovered:
+        raise SystemExit(
+            f'The {CI_WORKFLOW} run for {head[:9]} did not run {sorted(uncovered)} '
+            f'successfully ({ {n: ci_jobs.get(n) for n in uncovered} }), so the gates '
+            f'are not proven on the commit this build came from')
+
+
+def ci_run_for(sha):
+    """The newest green CI/CD run of `sha`, with its jobs, or None."""
+    listing = json.loads(gh('api', f'repos/{REPO}/actions/workflows/ci.yml/runs'
+                                   f'?head_sha={sha}&per_page=10'))
+    green = [r for r in listing.get('workflow_runs') or []
+             if r.get('name') == CI_WORKFLOW and r.get('status') == 'completed'
+             and r.get('conclusion') == 'success']
+    if not green:
+        return None
+    return json.loads(gh('run', 'view', str(green[0]['id']), '-R', REPO, '--json',
+                         'headSha,status,conclusion,jobs,workflowName'))
+
+
 def require_current_master(sha):
     if gh('api', f'repos/{REPO}/commits/master', '--jq', '.sha') != sha:
         raise SystemExit('Refusing stale CI commit: master moved')
@@ -136,7 +207,7 @@ def require_current_master(sha):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('run', help='Fully green CI/CD run ID')
+    parser.add_argument('run', help='Fully green Build APK run ID')
     args = parser.parse_args()
     # The supported execution path has a cross-run concurrency lock. Do not
     # run this script locally: an OS-only lock cannot serialize other machines.
@@ -147,12 +218,7 @@ def main():
     executable = apksigner_path()
     run = json.loads(gh('run', 'view', args.run, '-R', REPO, '--json',
                         'headSha,status,conclusion,jobs,workflowName'))
-    required = {'Analyze & Format', 'Test'} | {f'Build APK ({f})' for f in FLAVORS}
-    jobs = {job['name']: job['conclusion'] for job in run['jobs']}
-    if (run['workflowName'] != 'CI/CD' or run['status'] != 'completed'
-            or run['conclusion'] != 'success' or not required.issubset(jobs)
-            or any(value != 'success' for value in jobs.values())):
-        raise SystemExit('Entire expected CI/CD run must be green')
+    validate_build_run(run, ci_run_for(run['headSha']))
     publisher_sha = os.environ['GITHUB_SHA']
     require_current_master(publisher_sha)
     reuse = run['headSha'] != publisher_sha

@@ -94,6 +94,76 @@ class PublisherSafetyTest(unittest.TestCase):
         self.assertIn("str(manifest_path), '--clobber'", source)
         self.assertNotIn("str(apk), '--clobber'", source)
 
+    # The publisher reads two runs now. These prove the pair is required, and that
+    # neither half can stand in for the other.
+    def build_run(self, **over):
+        run = {
+            'workflowName': 'Build APK', 'status': 'completed', 'conclusion': 'success',
+            'headSha': 'a' * 40,
+            'jobs': ([{'name': f'Build APK ({f})', 'conclusion': 'success'}
+                      for f in publisher.FLAVORS]
+                     + [{'name': 'Report the nightly', 'conclusion': 'skipped'}]),
+        }
+        run.update(over)
+        return run
+
+    def ci_run(self, **over):
+        run = {
+            'workflowName': 'CI/CD', 'status': 'completed', 'conclusion': 'success',
+            'headSha': 'a' * 40,
+            'jobs': [{'name': 'Analyze & Format', 'conclusion': 'success'},
+                     {'name': 'Test', 'conclusion': 'success'}],
+        }
+        run.update(over)
+        return run
+
+    def test_a_green_build_on_a_tested_commit_is_accepted(self):
+        publisher.validate_build_run(self.build_run(), self.ci_run())
+
+    def test_the_build_run_must_be_the_build_workflow(self):
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(workflowName='CI/CD'), self.ci_run())
+
+    def test_a_missing_flavor_is_not_a_build(self):
+        run = self.build_run()
+        run['jobs'] = [j for j in run['jobs'] if j['name'] != 'Build APK (driver)']
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(run, self.ci_run())
+
+    def test_a_failed_flavor_is_not_a_build(self):
+        run = self.build_run()
+        run['jobs'][1]['conclusion'] = 'failure'
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(run, self.ci_run())
+
+    def test_a_skipped_flavor_cannot_stand_in_for_a_build(self):
+        run = self.build_run()
+        run['jobs'][1]['conclusion'] = 'skipped'
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(run, self.ci_run())
+
+    def test_no_ci_run_means_the_commit_was_never_gated(self):
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(), None)
+
+    def test_a_ci_run_of_another_commit_does_not_cover_this_build(self):
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(), self.ci_run(headSha='b' * 40))
+
+    def test_a_ci_run_that_did_not_pass_is_not_a_gate(self):
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(), self.ci_run(conclusion='failure'))
+
+    def test_a_ci_run_that_skipped_test_is_not_a_gate(self):
+        run = self.ci_run()
+        run['jobs'][1]['conclusion'] = 'skipped'
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(), run)
+
+    def test_a_ci_run_without_the_gate_jobs_is_not_a_gate(self):
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(), self.ci_run(jobs=[]))
+
     def test_publishers_are_serialized_by_workflow(self):
         workflow = Path('.github/workflows/publish-development.yml').read_text()
         self.assertIn('group: delwaqty-development-publisher', workflow)

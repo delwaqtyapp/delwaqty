@@ -200,12 +200,17 @@ def _balanced(text: str, open_idx: int):
     return None, None
 
 
-def function_decls(text: str, kinds=("create", "drop", "alter")):
+def function_decls(text: str, kinds=("create", "drop", "alter"), with_tail=False):
     """Every public function declaration in the text, with its full argument list.
 
     kinds selects what is returned: "create" for CREATE [OR REPLACE], "drop" for
     DROP, "alter" for ALTER. Creation and removal are read the same way, because
     a signature has to compare against a signature.
+
+    with_tail also returns what follows the argument list up to the statement's
+    semicolon, because ALTER FUNCTION is not one thing: `RENAME TO` and
+    `SET SCHEMA` take the old signature away, and `SET search_path = public` does
+    not touch it at all.
     """
     out = []
     for m in DECL.finditer(text):
@@ -213,10 +218,14 @@ def function_decls(text: str, kinds=("create", "drop", "alter")):
         kind = "create" if verb.startswith("CREATE") else ("drop" if verb.startswith("DROP") else "alter")
         if kind not in kinds:
             continue
-        inner, _end = _balanced(text, m.end() - 1)
+        inner, end = _balanced(text, m.end() - 1)
         if inner is None:
             continue
-        out.append((m.group(2).lower(), inner))
+        if with_tail:
+            stop = _statement_end(text, end) if end is not None else len(text)
+            out.append((m.group(2).lower(), inner, text[end + 1:stop]))
+        else:
+            out.append((m.group(2).lower(), inner))
     return out
 
 
@@ -575,11 +584,22 @@ NOARG_DROP = re.compile(
     r'\bdrop\s+function\s+(?:if\s+exists\s+)?(?:"?[\w$]+"?\.)?"?([\w$]+)"?\s*(?:;|\n|$)', re.I)
 
 
+# The two ALTER FUNCTION forms that take the old signature away. Everything else
+# under ALTER - SET search_path, SET SECURITY DEFINER, OWNER TO, RESET - leaves the
+# function callable under the same signature, so counting those as removals let a
+# rollback pass coverage for a function it never removed: a migration creating
+# public.f(uuid) was "covered" by a rollback that only re-set its search_path.
+ALTER_REMOVES = re.compile(r'^\s*(?:RENAME\s+TO|SET\s+SCHEMA)\b', re.I)
+
+
 def removal_signatures(rb: str) -> set:
     """Every (name, argument types) the rollback drops, renames or re-creates."""
     found = set()
-    for name, args in function_decls(rb, ("drop", "alter", "create")):
+    for name, args in function_decls(rb, ("drop", "create")):
         found.add((name.lower(), signature(args)))
+    for name, args, tail in function_decls(rb, ("alter",), with_tail=True):
+        if ALTER_REMOVES.match(tail or ""):
+            found.add((name.lower(), signature(args)))
     for name in NOARG_DROP.findall(rb):
         found.add((name.lower(), ''))
     return found

@@ -1,5 +1,28 @@
 name: Publish development
+# Two ways in, and neither may publish a build nobody authorized.
+#
+# 1. A human dispatch with a CI run id. The dispatch is the authorization.
+#
+# 2. The green conclusion of CI/CD on master. This exists because the dispatch path
+#    has a hole found the hard way on 2026-12-06: a green run on current master sat
+#    undispatched for six minutes, and only a person noticing got the build out. A
+#    release that waits on somebody remembering is not a process.
+#
+# The automatic path publishes only the head named in the repository variable
+# PUBLISH_AUTHORIZED_HEAD. Empty means nothing publishes automatically, which is the
+# default: a green run is not an authorization, it is a green run. The owner
+# authorizes one build at a time, the variable names that head, and the next merge
+# moves master past it so the authorization cannot be reused.
+#
+# The duplicate guard is the release itself: before publishing, this reads the
+# development release body and stops if it already names this CI run's head commit.
+# Whichever path arrives second finds the work done and says so instead of
+# publishing the same build twice.
 on:
+  workflow_run:
+    workflows: [CI/CD]
+    types: [completed]
+    branches: [master]
   workflow_dispatch:
     inputs:
       ci_run:
@@ -20,7 +43,14 @@ permissions:
   actions: read
 jobs:
   publish:
-    if: github.ref == 'refs/heads/master'
+    # workflow_run fires for any conclusion; only a green CI/CD run on master is a
+    # candidate. The authorization is checked in the first step, where its refusal
+    # can be printed.
+    if: |
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'master'))
     runs-on: ubuntu-latest
     # BUILDS_RELEASE_TOKEN is an Environment secret restricted to master.
     environment: builds-release
@@ -35,16 +65,44 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
           echo "APKSIGNER=$ANDROID_HOME/build-tools/35.0.0/apksigner" >> "$GITHUB_ENV"
+      - name: Which CI run, and is this build authorized and unpublished?
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASES_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
+          CI_RUN: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.ci_run }}
+          AUTHORIZED: ${{ vars.PUBLISH_AUTHORIZED_HEAD }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "run=$CI_RUN" >> "$GITHUB_OUTPUT"
+          head=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" --jq .head_sha)
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = "workflow_run" ] && [ "$AUTHORIZED" != "$head" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::CI/CD is green at $head, but no publish is authorized for that head (PUBLISH_AUTHORIZED_HEAD is '${AUTHORIZED:-empty}'). Nothing published; a green run is not an authorization."
+            exit 0
+          fi
+          published=$(gh api "repos/delwaqtyapp/delwaqty-builds/releases/tags/development" \
+                        --jq '.body' 2>/dev/null | sed -n 's/.*Source commit: \([0-9a-f]*\).*/\1/p' || true)
+          if [ -n "$published" ] && [ "$published" = "$head" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Build for $head is already published; nothing to do."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "Publishing run $CI_RUN at $head (release currently names ${published:-nothing})."
+          fi
+
       - name: Publish signed, verified APKs
+        if: steps.gate.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           # Scoped to delwaqtyapp/delwaqty-builds only; the workflow token
           # cannot write another repo's releases.
           RELEASES_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
-          CI_RUN: ${{ inputs.ci_run }}
+          CI_RUN: ${{ steps.gate.outputs.run }}
         run: python3 tool/publish_development.py "$CI_RUN"
       - name: Prune older builds (only the latest generation stays)
-        if: ${{ inputs.prune }}
+        if: ${{ steps.gate.outputs.skip != 'true' && (inputs.prune || github.event_name == 'workflow_run') }}
         env:
           RELEASES_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
         run: python3 tool/prune_development.py

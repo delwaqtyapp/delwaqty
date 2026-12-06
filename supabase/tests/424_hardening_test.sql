@@ -108,10 +108,18 @@ BEGIN
             WHERE n.nspname='public' AND p.proname='pos_create_sale');
   -- pre-589 values kept for history; post-589 (owner-only replace) are the CI/prod pair;
   -- a2835534... is the 596 fail-loud body (security-pinned, same in CI and prod).
+  -- 2b17771e... is the 693 body (9-arg, p_transfer_ref), the last replacement after
+  -- 596. 690/691/692 each replaced pos_create_sale without a re-pin, which is why
+  -- this list lagged behind the installed body; pinned 2026-12-06 from a reviewed
+  -- migration, not from whatever happened to be installed.
   ASSERT v_md5 IN ('ca32bc89277d6777be2ac66f0c3a8683','0004abb4841688095ae1a2ae58ebb488',
                    '3a6565de07253f945fcbc73f91f6225c','ef12af6f0503b10d4496b2f0da8de8c3',
-                   'a2835534ddb6b1d20eb660a010defadb'),
-    '424: pos body at unexpected md5 '||v_md5;
+                   'a2835534ddb6b1d20eb660a010defadb',
+                   '2b17771e8b3b62450255e02d69281d19'),
+    '424: pos_create_sale body at unexpected md5 '||v_md5
+      ||' - this pin exists so a sale body cannot be swapped without review. A body'
+      ||' swap here can silently drop the licence, suspension or idempotency gate.'
+      ||' Re-pin only from a reviewed migration and name that migration here.';
   -- per-merchant index proof: the SAME key under TWO merchants must both
   -- insert (the dropped global constraint would 23505 the second)
   PERFORM set_config('role','none',true);
@@ -123,6 +131,14 @@ BEGIN
   -- replay fixture under merchant A only (key exists under ma, not mb)
   INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,total_amount,payment_method,idempotency_key)
     VALUES (gen_random_uuid(),ma,ua,'[]'::jsonb,50,0,50,'cash','424-ONLY-A');
+  PERFORM set_config('role','authenticated',true);
+  -- 691 gates a sale on an eligible licence BEFORE the cart is read, so both
+  -- fixture shops hold one; without it this case stops at
+  -- CASHIER_LICENSE_REQUIRED and proves nothing about key isolation.
+  PERFORM set_config('role','none',true);
+  INSERT INTO public.cashier_licenses(merchant_id,license_key,short_code,plan,status)
+    VALUES (ma,'424-LIC-A','424000000001','core_lifetime','issued'),
+           (mb,'424-LIC-B','424000000002','core_lifetime','issued');
   PERFORM set_config('role','authenticated',true);
   -- merchant B owner reusing A's key must NOT replay A's sale: proceeds
   -- past the lookup and fails on the empty cart instead
@@ -148,7 +164,18 @@ BEGIN
       AND (p.proacl::text ~ '(^|[{,])=X/'
         OR has_function_privilege('anon', p.oid, 'EXECUTE')
         OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))),
-    '424: a guard or helper is still client/PUBLIC-callable';
+    '424: guards or helpers still client/PUBLIC-callable: ' || coalesce((
+       SELECT string_agg(p.proname || ' [owner=' || pg_get_userbyid(p.proowner)
+                         || ' acl=' || coalesce(p.proacl::text, 'NULL') || ']', '; ' ORDER BY p.proname)
+         FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='public' AND p.proname IN
+          ('orders_guard_sensitive','rides_guard_client_writes','service_bookings_guard_client_writes',
+           'reservations_guard_customer_updates','freeze_review_identity','freeze_service_review_identity',
+           'complaints_guard_admin_fields','guard_vehicle_verification','service_providers_guard_sensitive_fields',
+           '_audit_cash_collection','_audit_cash_pair_mismatch')
+          AND (p.proacl::text ~ '(^|[{,])=X/'
+            OR has_function_privilege('anon', p.oid, 'EXECUTE')
+            OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))), 'none');
   ASSERT has_function_privilege('service_role','public._audit_cash_collection(text,uuid,numeric)','EXECUTE'),
     '424: service_role lost helper access';
 

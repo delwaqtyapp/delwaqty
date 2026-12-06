@@ -5167,5 +5167,34 @@
         "type": "String"
       }
     }
-  }
+  },
+  "denialCardTitle": "صلاحيات ممنوعة",
+  "denialCardEmpty": "مفيش صلاحية ممنوعة للأدمن ده",
+  "denialDeny": "امنع صلاحية",
+  "denialDenyTitle": "منع صلاحية",
+  "denialDenied": "الصلاحية اتمنعت",
+  "denialLift": "الغاء المنع",
+  "denialLiftTitle": "الغاء منع صلاحية",
+  "denialLiftBody": "هيتم الغاء منع {permission} للأدمن ده. متأكد؟",
+  "denialLifted": "المنع اتلغى",
+  "denialReasonLabel": "السبب",
+  "denialReasonHelper": "اكتب السبب، عشان القرار يتفهم بعدين",
+  "denialPermissionLabel": "الصلاحية",
+  "denialReplaced": "فيه منع أحدث لنفس الصلاحية. راجعه وامنعه تاني",
+  "denialNotIdentified": "المنع اللي بتحاول تلغيه مش محدد. افتح الشاشة تاني",
+  "denialOwnerCannotBeDenied": "مش ممكن تمنع صلاحية عن المالك",
+  "denialUnknownPermission": "الصلاحية دي مش موجودة",
+  "appointmentCardTitle": "حقوق التعيين",
+  "appointmentCardEmpty": "الأدمن ده مش معاه حقوق تعيين",
+  "appointmentGrant": "امنح حق",
+  "appointmentGrantTitle": "منح حق تعيين",
+  "appointmentGranted": "الحق اتمنح",
+  "appointmentRevoke": "اسحب",
+  "appointmentRevokeTitle": "سحب حق تعيين",
+  "appointmentRevokeBody": "هيتم سحب {permission} من الأدمن ده. متأكد؟",
+  "appointmentRevoked": "الحق اتسحب",
+  "appointmentAllRegions": "كل المناطق",
+  "appointmentChooseRegion": "اختار منطقة",
+  "appointmentRightLabel": "الحق",
+  "appointmentNoSuchRight": "الحق ده مش موجود خلاص"
 }

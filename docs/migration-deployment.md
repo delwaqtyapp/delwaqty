@@ -91,6 +91,14 @@ Not in the chain:
 - `434_whatsapp_otp_number.sql`: SUPERSEDED, archived at
   `supabase/superseded/`. Never apply; apply 443 instead.
 
+## What the pgTAP gate actually covers, and the one gap in it
+
+Every push to a branch in this repository starts two runs: one for the `pull_request` event and one for the `push` event. The `changes` job treats them differently - on a pull request it decides from the diff whether the change touches the database, and on a push it sets `db=true` unconditionally. So the SQL tests run on the push run whatever the diff says.
+
+Measured on 2026-12-06 over every pull request merged since 3 December: 133 had the pgTAP job green on the pull-request run, 56 had it skipped, 2 failed. Of the 56, every one that could be read carried a single non-database file (a manifest, `CONTRIBUTING.md`, a release note, a docs page), so the skip was correct. One of them, #764, printed an **empty file list** where its diff should have had one path - the empty-diff case the `changes` job now fails on rather than reporting `false` twice.
+
+So the exposure is exactly this: **a pull request merged with pgTAP skipped, where no push run exists at that commit**. Where a push run exists, the SQL tests ran there regardless of the diff, and the pull-request skip is only cosmetic. Where it does not, nothing ran. That is a small set and it can be checked per commit rather than assumed.
+
 ## Staging
 
 Staging (`adcgqoccrgauqdoplsgg`) has 434 applied (verified 2026-11-25;

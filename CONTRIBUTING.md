@@ -174,6 +174,14 @@ follow it), then download from the signed URL with plain `urllib` (no auth).
 - Helper: `~/workspace/gh_download.py <api-path> <out-path>` (uses
   `add_surrogate_to_request` from the custom-connector-setup bin).
 
+## Reading a CI job log: the log contains the script, not only its output
+
+A step's log prints the step's own `run:` block first, line by line, and then its output. So grepping a log for a value can match the **script that would produce it** rather than anything the script produced - on 2026-12-06 a sweep read `db=true` out of 56 changes-job logs and every one of those matches was the literal `echo "db=true"` in the script above it.
+
+The same trap in a different coat: the `supabase_migrations` table was treated as a description of what production had run, when thirteen of its rows had no DDL behind them.
+
+Read the output, not the source. In these logs the output begins after `##[endgroup]`, and a value written to `$GITHUB_OUTPUT` is never printed at all - only what the step echoes is. If the only way to see a value is to grep for its literal, the step needs to echo it.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules

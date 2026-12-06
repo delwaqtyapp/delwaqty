@@ -1,4 +1,4 @@
--- 833 part 3: the shop-silent cash case, end to end. The 72-hour admin queue, the one-tap
+-- 926 (833 part 3): the shop-silent cash case, end to end. The 72-hour admin queue, the one-tap
 -- settlement, and the seven-day dispute that makes the settlement recoverable.
 --
 -- REQUIRES 749. Everything here settles through _749_settle_obligation and nothing else; if that

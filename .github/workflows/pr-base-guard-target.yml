@@ -1,3 +1,19 @@
+# This file was .github/workflows/pr-base-guard.yml until 2026-12-06, and the
+# rename is the fix, not a tidy-up. Every pull_request_target run of the old path
+# from 06:03:51Z onwards was a startup_failure with zero jobs - 100 of the last
+# 100 pull_request_target runs in this repository - and the file itself was not
+# the reason: a workflow_dispatch run at 06:22 ran the same file successfully,
+# and what is here is that file minus the dispatch trigger and the `inputs`
+# expression that could not compile under this event. A content change at the
+# same path had already happened once (08:07:14+02:00) and the runs kept failing,
+# so the registration, not the text, is what is stuck. A new path is a new
+# workflow identity, which is the one thing a push cannot fail to register.
+#
+# If this file also fails to start, the trigger is not usable in this repository
+# at all, and the answer is a different design rather than another rename: the
+# canary workflow next to it, pull-request-target-canary.yml, asks the same
+# question with one step and no script, so the two runs together say which.
+
 name: PR base branch
 
 # A pull request whose base is not master, or whose base is a branch that has

@@ -1,0 +1,29 @@
+name: pull_request_target canary
+
+# One step, no script, no repository content. It exists because a workflow that
+# fails to start reports no check, and no check reads exactly like a pass: the
+# base-branch guard spent hours as a startup_failure that looked like nothing at
+# all. This canary makes "can a pull_request_target workflow start in this
+# repository" a check you can see on every pull request, separately from whether
+# the guard's own logic is right.
+#
+# It is also the control for the guard's rename: if this starts and
+# pr-base-guard-target.yml does not, the trigger works and that file has a problem
+# of its own. If neither starts, the trigger does not work here and the guard
+# needs a different design. Delete it once the guard has run green for a day.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    name: pull_request_target canary
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: The trigger works
+        run: echo "a pull_request_target workflow started for this pull request"

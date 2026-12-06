@@ -26,7 +26,6 @@
 -- the whole file runs in one transaction, so a guard that raises stops the
 -- restore from committing.
 
-BEGIN;
 
 -- Guard: the database must hold the 835 body. Otherwise the function was
 -- revised somewhere and this rollback is not the right one for it.
@@ -168,4 +167,3 @@ BEGIN
 END
 $verify$;
 
-COMMIT;

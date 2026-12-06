@@ -96,6 +96,14 @@ git log --oneline <merged-tip>..origin/<branch>     # must be empty: nothing lef
 
 The second command is the one that matters. A merge that reports success only says the two commits now share a history. It does not say the other branch had nothing more to give. A fold is finished when that range is empty, the tree builds, and the head is reported to whoever asked for it.
 
+Several `DO` blocks are one transaction only if something wrapped them. The runner does: it applies the file with `--single-transaction`, so the blocks commit together or not at all. Without that wrapper - a file applied with psql directly - each block runs in autocommit and commits on its own, so a script that removes something and then restores it can commit the removal before the restore runs, and a failure in the second half leaves nothing to go back to.
+
+Write the file as one `DO` block and do not depend on how it is invoked. One block is atomic for the statements inside it, under the runner and under plain psql alike; `ON_ERROR_STOP` alone does not make it atomic, it only stops at the first error, with everything before it already committed. Do not wrap it in `BEGIN`/`COMMIT` instead: these files are run with psql `\i` from inside a transaction, by the tests and possibly by an operator, and a `COMMIT` in the file would end the caller's transaction and commit their work. This is not a corner case - 39 files in `supabase/rollback` are more than one `DO` block today.
+
+A rollback restores first and drops last. A file that drops a function and then patches a body has committed its drops by the time the patch fails, so a failed rollback leaves the system with less than it started with - and a rollback fails at the moment you most need the system intact.
+
+One ordering is the exception, and only when a function's return type changes. `CREATE OR REPLACE` cannot change a return type, so the only way back is `DROP FUNCTION` and then `CREATE FUNCTION`, and that pair drops first. It is allowed to, on one condition: the `DROP` and the `CREATE` go inside the same `DO` block, as two `EXECUTE`s, so the pair is one step and a `CREATE` that fails puts the old function back. A `DROP` at the top of the file with the `CREATE` below it is not that exception - under plain psql the `DROP` commits on its own, and a failed `CREATE` leaves the function gone with nothing to restore it. `supabase/rollback/659_get_merchant_deliveries_safe_columns_rollback.sql` is the worked example: 659 changed the return type from `record` to `SETOF rides`, so its rollback drops and recreates inside one block. Its postcheck proves the pre-state came back, not that some desired end state is present: those are different claims, and only the first says the rollback worked. If a rollback cannot be made safe from its own file - because a later migration's patch has to be undone before it can run - it refuses loudly and names the file that has to run first, rather than half-succeeding.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules
@@ -124,6 +132,29 @@ Fixtures, in the order that has bitten us:
 - **Alias against the variable names in scope.** Inside a `DO` block, a subquery alias that matches a declared variable is ambiguous at compile time: `column reference "c" is ambiguous`, because `c` is also the block's text variable. Name the set-returning function's output something the block does not declare.
 - **A compile error has no RAISE chain.** When the job dies with no message, read the `psql:<file>:<line>` error and the SQL error text: the file never ran, so there is nothing to find in a RAISE. A RAISE chain means the file ran and a case failed, and the chain names the function that raised.
 - **A green that stops early is not a green.** The job aborts at the first failure, so compare the last test file the log names against the last entry in the `-f` list before calling a run green.
+
+## Rollbacks
+
+A rollback is proven only through `scripts/run_rollback.sh`, because plain psql prints a guard's error, keeps going, and the DDL after the guard still runs - the file looks like it refused and the object is gone anyway.
+
+    ROLLBACK_DB_URL='postgresql://user@host:5432/dbname' \
+      scripts/run_rollback.sh supabase/rollback/449_customer_surface_hardening_rollback.sql
+
+The runner applies the file with `ON_ERROR_STOP=1` and `--single-transaction`, so a raise aborts the whole file and nothing commits, and it fails the run on an `ERROR` line even when psql exits 0.
+
+**Running a rollback by hand is unsupported.** No rollback file carries its own `BEGIN`/`COMMIT`, so a file applied by hand outside the runner has no all-or-nothing behaviour at all.
+
+Plain psql does not stop at the error either: unless `ON_ERROR_STOP` is set it runs the statements after a failed one, and it exits **0** for a script that contained an error. Checked on 14.13 - a file whose first statement raises still ran the `CREATE` and `INSERT` below it, and psql reported success. So a hand run of a rollback whose guard refuses can apply the DDL under the guard and still look like it worked. A rollback that continues after an error is worse than one that stops, because the one that stops tells you where you are.
+
+Any scripted rollback needs `ON_ERROR_STOP=1`. On its own it stops psql at the first error and makes it exit 3, but it does not make the file atomic: without `--single-transaction` the statements before the error have already committed. The runner sets both, which is why it is the only supported path, and it is the only one that refuses the files that would defeat it.
+
+Before connecting it refuses:
+- a path that resolves outside `supabase/rollback`, including `../` and a symlink pointing out, or a file that is not `.sql`;
+- a top-level `COMMIT`, `ROLLBACK`, `END` or `ABORT`, and a top-level `BEGIN` that is not a named exception in `tool/check_rollback_file.py`;
+- a psql meta-command: `\set ON_ERROR_STOP off` turns the stop off, and `\i` runs a file the check never sees;
+- an empty file, or a run with no explicit `ROLLBACK_DB_URL` naming both a host and a database.
+
+What it does not claim: a nonzero exit means the outcome is **unknown**, not that nothing committed. psql returns nonzero for a lost connection as readily as for a failed statement. When that happens, look at what is actually in the database before running the file again.
 
 ## Anchor patches
 
@@ -306,6 +337,18 @@ The array is the reviewed exemption list, not a list of the authorizers. That is
 A function that reads the table but only reports it - `admin_effective_permissions` returns what was granted and decides nothing - is named in that list as reviewed and left alone. The test is what forces the next reader to be classified instead of assumed.
 
 **A revoke can also undo itself, with nobody touching it.** A function that is dropped and recreated comes back with the default `PUBLIC` EXECUTE and no `proacl` row, so a revoke that was applied correctly earlier is silently reversed by any later drop-and-recreate of the same function. Three rules follow: a migration that drops and recreates a function owes the revoke in the same file; it owes the grants back as well, because the drop took the old ones with it and the default is not always `PUBLIC` EXECUTE - this repository revokes the defaults from `PUBLIC`, `anon` and `authenticated` at the top of `000_baseline.sql` and grants `EXECUTE` to `postgres` and `service_role` instead, so a recreate that does not restore the grant leaves a legitimate caller unable to reach the function; and an audit that asserts "this is not callable" reads the ACL after the fact instead of trusting that the revoke happened earlier. Migration 879 is the pattern: revoke from `PUBLIC, anon`, then `GRANT EXECUTE ... TO authenticated, postgres, service_role`. This was found the same night, from the cashier work: 424's ACL matrix caught one guard still client-callable, and every one of those guards carries a baseline `GRANT EXECUTE TO authenticated` from `000_baseline.sql` that 424a had revoked.
+
+## A loop that takes a second lock is not one statement
+
+`FOR ... IN SELECT ... FOR UPDATE LOOP` does not lock the rows the query matches. It locks one batch of them, runs the body for each row in that batch, and only when the batch is used up does it fetch and lock the next one. Measured on PostgreSQL 16.2, inside the body of the first row of a 120-row loop, rows 1 to 10 were locked and row 11 was free; the same boundary held on a 5,000-row table; and a `FETCH 50` from an equivalent cursor on the same database did lock 50 rows, so the batch is a property of the fetch, not of the query. The number has changed between PostgreSQL releases, 50 is the figure usually quoted, and neither is a contract. Build the argument on the fact that the batch is smaller than the set, not on a particular value.
+
+**The rule.** A function that must take two locks per row either locks the whole set in one statement before it takes any of the second locks, or it is a deadlock waiting for the first row of the second batch. Take the first lock over the whole set above the loop - `PERFORM 1 FROM public.obligations WHERE ... ORDER BY id FOR UPDATE;` - and then the body may take the second lock in any order it likes, because this transaction already holds every row of the first set.
+
+The deadlock is not a lock-order mistake, which is why reading the order does not find it. While the body of a row in the first batch waits on the second lock, this transaction holds the first lock on every row of that batch. Any other session that holds the second lock and wants a row in the first batch is now waiting on this transaction while this transaction waits on it. Below the batch size the whole set is locked before the body of the first row runs, so the same code is correct, and the diff looks right at any size a person reads.
+
+**A test for such a function needs more rows than the batch.** Measured on the same build: a 10-row loop against a 10-row batch had all ten rows locked before the body of the first row ran, so the two shapes are indistinguishable and the test passes for the wrong reason. Size the fixture above the largest batch you have measured, not above the number you read about.
+
+This happened. `captain_confirm_remittance_qr` loops over the remittances to settle with `FOR UPDATE`, settles each one, and takes a lock on the insurance account row inside the loop. It deadlocked against a session that held the insurance account row and wanted a remittance the loop had already locked. The two locks were taken in the documented order, in a body that does one row correctly: the loop, not the body, was the thing that was not one statement.
 
 ## Migration numbers
 

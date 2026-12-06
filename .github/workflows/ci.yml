@@ -425,7 +425,17 @@ jobs:
     # same PR, on a quiet master.
     name: pgTAP RLS negative tests
     needs: changes
-    if: ${{ always() && needs.changes.outputs.db != 'false' }}
+    # Runs on every pull request, unconditionally. It used to be gated on
+    # needs.changes.outputs.db, which meant the required check was satisfied by
+    # its own absence: a PR whose diff the detector did not classify as reaching
+    # the database got no database suite at all, and a skipped required check
+    # reads exactly like a passed one. The detector's blind spot is not fixable by
+    # making the detector smarter - a Dart change that alters what an RPC sends
+    # without the string supabase, rpc( or from( in the diff is a database change
+    # the regex cannot see, and any smarter regex has its own blind spot. The
+    # suite takes about two minutes; two minutes on every PR is cheaper than one
+    # PR that skips it for a reason nobody modelled. Do not put the condition back.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -4040,6 +4040,8 @@
   "walletAvailable": "المتاح",
   "walletAvailableUnknown": "مش متاح دلوقتي",
   "walletDues": "اللي عليك",
+  "walletDuesLine": "اللي عليك {amount}",
+  "walletDuesUnknown": "لسه مش نهائي",
   "walletCompensations": "تعويضات",
   "walletPrepaidCredit": "رصيد مدفوع مقدمًا",
   "walletCredit": "رصيدك",

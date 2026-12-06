@@ -4207,6 +4207,8 @@
   "walletAvailable": "Available",
   "walletAvailableUnknown": "Not available yet",
   "walletDues": "You owe",
+  "walletDuesLine": "You owe {amount}",
+  "walletDuesUnknown": "Not final yet",
   "walletCompensations": "Compensations",
   "walletPrepaidCredit": "Prepaid credit",
   "walletCredit": "Your credit",
@@ -4304,6 +4306,13 @@
     }
   },
   "@walletDebtCap": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "@walletDuesLine": {
     "placeholders": {
       "amount": {
         "type": "String"

@@ -20936,6 +20936,18 @@ abstract class AppLocalizations {
   /// **'You owe'**
   String get walletDues;
 
+  /// No description provided for @walletDuesLine.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe {amount}'**
+  String walletDuesLine(String amount);
+
+  /// No description provided for @walletDuesUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not final yet'**
+  String get walletDuesUnknown;
+
   /// No description provided for @walletCompensations.
   ///
   /// In en, this message translates to:

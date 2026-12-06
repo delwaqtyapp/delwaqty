@@ -213,10 +213,7 @@ class DriverDashboardPage extends ConsumerWidget {
             children: [
               AnimatedFadeIn(
                 delay: const Duration(milliseconds: 100),
-                child: DriverWalletCard(
-                  performance: perf,
-                  wallet: walletAsync.value,
-                ),
+                child: DriverWalletCard(performance: perf, wallet: walletAsync),
               ),
               const SizedBox(height: 12),
               AnimatedFadeIn(
@@ -477,19 +474,21 @@ class _TodayEarningsHero extends StatelessWidget {
 /// the period totals the card carried before. Public so a test can render it
 /// for a seeded account whose earnings sum is not what he can take.
 class DriverWalletCard extends StatelessWidget {
-  const DriverWalletCard({required this.performance, this.wallet});
+  const DriverWalletCard({required this.performance, required this.wallet});
   final DriverPerformance performance;
 
-  /// 851's read: what he can take once the commission he owes is off it. Null
-  /// while it loads or when the read failed, and the card then says the number
-  /// is not available instead of falling back to the gross sum it used to print.
-  final DriverWalletSummary? wallet;
+  /// 851's read: what he can take once the commission he owes is off it. The
+  /// AsyncValue, not its value, because "still loading" and "the server would
+  /// not say" are different statements and only one of them is true at a time.
+  final AsyncValue<DriverWalletSummary> wallet;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final w = wallet;
+    final w = wallet.value;
+    // First load only: a refresh keeps the number it already showed.
+    final loading = wallet.isLoading && !wallet.hasValue;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -512,18 +511,31 @@ class DriverWalletCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          Text(
-            w?.available == null
-                ? l10n.walletAvailableUnknown
-                : l10n.amountWithCurrency(
-                    w!.available!.toStringAsFixed(2),
-                    l10n.currencySymbol,
-                  ),
-            style: theme.textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.bold,
+          if (loading)
+            // A placeholder, not "not available yet": the request is still in
+            // flight and the honest answer is that we do not know *yet*.
+            Container(
+              key: const ValueKey('wallet-headline-loading'),
+              width: 140,
+              height: 32,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: AppSpacing.borderRadiusSm,
+              ),
+            )
+          else
+            Text(
+              w?.available == null
+                  ? l10n.walletAvailableUnknown
+                  : l10n.amountWithCurrency(
+                      w!.available!.toStringAsFixed(2),
+                      l10n.currencySymbol,
+                    ),
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
             ),
-          ),
-          if (w != null && w.owesPlatform) ...[
+          if (w != null && (!w.duesKnown || w.owesPlatform)) ...[
             const SizedBox(height: 8),
             Row(
               children: [
@@ -535,8 +547,16 @@ class DriverWalletCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '${l10n.walletDues}: '
-                    '${l10n.amountWithCurrency(w.dues.toStringAsFixed(2), l10n.currencySymbol)}',
+                    // duesKnown false is not "owes nothing": it is "the
+                    // commission on a delivered order has not landed yet".
+                    w.duesKnown
+                        ? l10n.walletDuesLine(
+                            l10n.amountWithCurrency(
+                              w.dues.toStringAsFixed(2),
+                              l10n.currencySymbol,
+                            ),
+                          )
+                        : '${l10n.walletDues}: ${l10n.walletDuesUnknown}',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.error,
                       fontWeight: FontWeight.w600,

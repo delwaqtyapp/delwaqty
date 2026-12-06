@@ -159,7 +159,10 @@ void main() {
       await tester.pumpWidget(
         _app(
           Scaffold(
-            body: DriverWalletCard(performance: performance, wallet: summary),
+            body: DriverWalletCard(
+              performance: performance,
+              wallet: AsyncValue.data(summary),
+            ),
           ),
         ),
       );
@@ -170,19 +173,72 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a card without a wallet says so instead of printing a zero', (
+    testWidgets('while the read is in flight the card is a placeholder, not a '
+        'statement that the number is unavailable', (tester) async {
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: DriverWalletCard(
+              performance: DriverPerformance.empty,
+              wallet: AsyncValue.loading(),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('wallet-headline-loading')),
+        findsOneWidget,
+      );
+      expect(find.text('Not available yet'), findsNothing);
+      expect(find.textContaining('You owe'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a failed read says the number is unavailable, never a zero', (
       tester,
     ) async {
       await tester.pumpWidget(
         _app(
           Scaffold(
-            body: DriverWalletCard(performance: DriverPerformance.empty),
+            body: DriverWalletCard(
+              performance: DriverPerformance.empty,
+              wallet: AsyncValue.error(StateError('offline'), StackTrace.empty),
+            ),
           ),
         ),
       );
       expect(find.text('Not available yet'), findsOneWidget);
       expect(find.textContaining('0.00'), findsNothing);
       expect(find.textContaining('You owe'), findsNothing);
+    });
+
+    testWidgets('dues not final reads as unknown, never as nothing owed', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: DriverWalletCard(
+              performance: DriverPerformance.empty,
+              wallet: AsyncValue.data(
+                const DriverWalletSummary(
+                  available: null,
+                  dues: 0,
+                  owedToYou: 0,
+                  earnings: 0,
+                  compensations: 0,
+                  duesKnown: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Not available yet'), findsOneWidget);
+      expect(find.textContaining('You owe'), findsOneWidget);
+      expect(find.textContaining('Not final yet'), findsOneWidget);
+      expect(find.textContaining('0.00'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -280,6 +336,50 @@ void main() {
       // The old headline: the commission ledger's balance_after, printed as if
       // it were the shop's money.
       expect(find.textContaining('-6.00'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a shop whose commission is not final sees unknown, not zero', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final unknownApi = DirectPaymentsApi(
+        call: (name, params) async => switch (name) {
+          'my_wallet_summary' => {
+            ...summaryRow(),
+            'available': null,
+            'shortfall': null,
+            'dues': 0,
+            'dues_known': false,
+            'earnings': 170.00,
+            'compensations': 30.00,
+          },
+          'merchant_wallet_status' => statusRow(),
+          'get_active_receiving_accounts' => {'ok': true, 'accounts': []},
+          'merchant_list_commission_topups' => {'ok': true, 'topups': []},
+          'my_pending_handoffs' => {'ok': true, 'items': []},
+          _ => {'ok': true},
+        },
+      );
+      await tester.pumpWidget(
+        _merchantApp(const MerchantWalletPage(merchantId: 'm1'), unknownApi),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Not available yet'), findsOneWidget);
+      expect(find.text('You owe'), findsOneWidget);
+      expect(find.text('Not final yet'), findsOneWidget);
+      // No figure on the card is a zero: 170.00 and 30.00 are real, the two
+      // unknowns are words.
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Text &&
+              (w.data ?? '').replaceAll('\u00A0', ' ').startsWith('0.00 '),
+        ),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     });
   });

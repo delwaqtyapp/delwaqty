@@ -11254,6 +11254,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get walletDues => 'You owe';
 
   @override
+  String walletDuesLine(String amount) {
+    return 'You owe $amount';
+  }
+
+  @override
+  String get walletDuesUnknown => 'Not final yet';
+
+  @override
   String get walletCompensations => 'Compensations';
 
   @override

@@ -275,10 +275,14 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                             label: l.walletCompensations,
                             value: _money(l, s.compensations),
                           ),
-                          if (s.dues > 0)
+                          if (s.dues > 0 || !s.duesKnown)
                             _WalletFigure(
                               label: l.walletDues,
-                              value: _money(l, s.dues),
+                              // Not known yet is not "owes nothing": the
+                              // commission on a delivered order has not landed.
+                              value: s.duesKnown
+                                  ? _money(l, s.dues)
+                                  : l.walletDuesUnknown,
                               isDebt: true,
                             ),
                           if (s.prepaidCredit > 0)

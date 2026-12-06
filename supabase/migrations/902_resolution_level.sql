@@ -1,7 +1,7 @@
--- 895: the level a settlement resolved at, and the query that finds one that
+-- 902: the level a settlement resolved at, and the query that finds one that
 --      fell back while a configured row existed.
 --
--- 888 made the fallback safe to compute and impossible to see. A merchant with
+-- 901 made the fallback safe to compute and impossible to see. A merchant with
 -- no usable commission_rules row settles at the owner's stated 3% at level
 -- default, which is the right number and leaves no trace that a rule went
 -- missing. Until this column exists, a configured row that silently stops
@@ -21,7 +21,7 @@
 -- report must never be able to break a settlement, least of all one that was
 -- going to do nothing.
 --
--- The writer patches are guarded on the resolver existing, because 888 may not
+-- The writer patches are guarded on the resolver existing, because 901 may not
 -- be applied on every environment this migration reaches; without it there is
 -- no level to record and the column stays NULL, which is the truth.
 
@@ -32,26 +32,26 @@ DO $poster$
 DECLARE
   v_def text;
   v_n_rate int;
-  v_n_rate_888 int;
+  v_n_rate_901 int;
   v_a_decl constant text := $q$DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric; v_mw numeric;$q$;
   v_r_decl constant text := $q$DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric; v_mw numeric;
-  v_mres jsonb;   -- 895: the resolution the merchant's rate came from$q$;
+  v_mres jsonb;   -- 902: the resolution the merchant's rate came from$q$;
   -- Two forms answer the same question, and which one is installed depends on
-  -- whether 888 ran: a database that never ran 888 has the plain resolved line,
-  -- and every database that reaches 895 has 888's refusing form. The first run
+  -- whether 901 ran: a database that never ran 901 has the plain resolved line,
+  -- and every database that reaches 902 has 901's refusing form. The first run
   -- of this migration on a real build proved the second case: the anchor matched
   -- nothing and the migration refused to apply. So both are anchored, whichever
   -- is there is patched, and neither existing is a loud failure rather than a
   -- silent half-patch.
   v_a_rate constant text := $q$  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
-  v_a_rate_888 constant text := $q$  v_mr := public._require_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
+  v_a_rate_901 constant text := $q$  v_mr := public._require_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
   -- The refusal travels with the level: one resolution answers both, so the
   -- column cannot describe a resolution other than the one that priced the
   -- money. The message is _require_commission_rate's, byte for byte, because a
   -- reword breaks whatever matches on it silently; the postcheck below extracts
   -- the string from that function and requires it here rather than trusting a
   -- copy-paste.
-  v_r_rate constant text := $q$  -- 895: one resolution, and the level it answered at travels with the rate.
+  v_r_rate constant text := $q$  -- 902: one resolution, and the level it answered at travels with the rate.
   v_mres := public._commission_rate_resolution('merchant', p_merchant, public._merchant_region(p_merchant));
   IF (v_mres->>'rate') IS NULL THEN
     RAISE EXCEPTION '749: no platform commission rate for % (seed missing): no active commission_rules row and no commission_rates row answered for it', 'merchant';
@@ -66,27 +66,27 @@ DECLARE
     'merchant_level', CASE WHEN v_mw IS NOT NULL THEN v_mres->>'level' END);$q$;
 BEGIN
   IF to_regprocedure('public._commission_rate_resolution(text,uuid,uuid,uuid,text)') IS NULL THEN
-    RAISE NOTICE '895: no resolver on this environment; the level column stays NULL';
+    RAISE NOTICE '902: no resolver on this environment; the level column stays NULL';
     RETURN;
   END IF;
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
   IF position('merchant_level' in v_def) > 0 THEN
-    RAISE NOTICE '895: the posting function already returns the level';
+    RAISE NOTICE '902: the posting function already returns the level';
     RETURN;
   END IF;
   IF (length(v_def) - length(replace(v_def, v_a_decl, ''))) / length(v_a_decl) <> 1 THEN
-    RAISE EXCEPTION '895: post DECLARE anchor not found exactly once';
+    RAISE EXCEPTION '902: post DECLARE anchor not found exactly once';
   END IF;
   v_n_rate := (length(v_def) - length(replace(v_def, v_a_rate, ''))) / length(v_a_rate);
-  v_n_rate_888 := (length(v_def) - length(replace(v_def, v_a_rate_888, ''))) / length(v_a_rate_888);
-  IF v_n_rate + v_n_rate_888 <> 1 THEN
-    RAISE EXCEPTION '895: the poster rate line is neither the resolved form (% found) nor the refusing form 888 installs (% found), so there is nothing to patch', v_n_rate, v_n_rate_888;
+  v_n_rate_901 := (length(v_def) - length(replace(v_def, v_a_rate_901, ''))) / length(v_a_rate_901);
+  IF v_n_rate + v_n_rate_901 <> 1 THEN
+    RAISE EXCEPTION '902: the poster rate line is neither the resolved form (% found) nor the refusing form 901 installs (% found), so there is nothing to patch', v_n_rate, v_n_rate_901;
   END IF;
   IF (length(v_def) - length(replace(v_def, v_a_ret, ''))) / length(v_a_ret) <> 1 THEN
-    RAISE EXCEPTION '895: post RETURN anchor not found exactly once';
+    RAISE EXCEPTION '902: post RETURN anchor not found exactly once';
   END IF;
   EXECUTE replace(replace(replace(v_def, v_a_decl, v_r_decl),
-                          CASE WHEN v_n_rate = 1 THEN v_a_rate ELSE v_a_rate_888 END,
+                          CASE WHEN v_n_rate = 1 THEN v_a_rate ELSE v_a_rate_901 END,
                           v_r_rate), v_a_ret, v_r_ret);
 END $poster$;
 
@@ -94,10 +94,10 @@ DO $writer$
 DECLARE
   v_def text;
   v_a_decl constant text := $q$DECLARE ob public.driver_obligations%ROWTYPE;$q$;
-  v_r_decl constant text := $q$DECLARE ob public.driver_obligations%ROWTYPE; v_post jsonb;   -- 895$q$;
+  v_r_decl constant text := $q$DECLARE ob public.driver_obligations%ROWTYPE; v_post jsonb;   -- 902$q$;
   v_a_post constant text := $q$    PERFORM public._749_post_remittance_commissions(ob.driver_id, ob.merchant_id, ob.order_id, ob.amount);$q$;
   v_r_post constant text := $q$    v_post := public._749_post_remittance_commissions(ob.driver_id, ob.merchant_id, ob.order_id, ob.amount);
-    -- 895: the level that answered for the merchant's rate comes back from the
+    -- 902: the level that answered for the merchant's rate comes back from the
     -- posting call itself, so the column describes the money that was posted.
     UPDATE public.driver_obligations
        SET resolution_level = v_post->>'merchant_level'
@@ -105,24 +105,24 @@ DECLARE
        AND v_post ? 'merchant_level';$q$;
 BEGIN
   IF to_regprocedure('public._commission_rate_resolution(text,uuid,uuid,uuid,text)') IS NULL THEN
-    RAISE NOTICE '895: no resolver on this environment; nothing records a level';
+    RAISE NOTICE '902: no resolver on this environment; nothing records a level';
     RETURN;
   END IF;
   v_def := pg_get_functiondef('public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric)'::regprocedure);
   IF position('v_post ?' in v_def) > 0 THEN
-    RAISE NOTICE '895: _749_settle_obligation already records the level';
+    RAISE NOTICE '902: _749_settle_obligation already records the level';
     RETURN;
   END IF;
   IF (length(v_def) - length(replace(v_def, v_a_decl, ''))) / length(v_a_decl) <> 1 THEN
-    RAISE EXCEPTION '895: settle DECLARE anchor not found exactly once';
+    RAISE EXCEPTION '902: settle DECLARE anchor not found exactly once';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_a_post, ''))) / length(v_a_post) <> 1 THEN
-    RAISE EXCEPTION '895: settle post anchor not found exactly once';
+    RAISE EXCEPTION '902: settle post anchor not found exactly once';
   END IF;
   EXECUTE replace(replace(v_def, v_a_decl, v_r_decl), v_a_post, v_r_post);
 END $writer$;
 
-DO $check895$
+DO $check902$
 DECLARE
   v_bad text[] := ARRAY[]::text[];
   v_post text;
@@ -165,9 +165,9 @@ BEGIN
     END IF;
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
-    RAISE EXCEPTION '895 postcheck: %', array_to_string(v_bad, '; ');
+    RAISE EXCEPTION '902 postcheck: %', array_to_string(v_bad, '; ');
   END IF;
-END $check895$;
+END $check902$;
 
 -- The reconciliation query. A settlement that resolved at default, platform_rule
 -- or platform_rate for a merchant who does have a commission_rules row that was

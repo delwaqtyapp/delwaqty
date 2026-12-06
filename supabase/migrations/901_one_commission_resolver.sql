@@ -1,4 +1,4 @@
--- 888: one commission resolver, reading both rate tables at every scope.
+-- 901: one commission resolver, reading both rate tables at every scope.
 --
 -- WHY. 881 moves both settlement legs onto _resolve_commission_rate. That is
 -- only safe if the resolver charges the same money the app has been promising.
@@ -30,7 +30,7 @@
 --   3. governorate          rates only - see below
 --   4. platform value       rules (account_type) then rates (platform)
 --   5. nothing anywhere     level 'none', no rate. There is no compiled
---                           fallback: 888 used to answer 3 for a merchant and
+--                           fallback: 901 used to answer 3 for a merchant and
 --                           7 for a captain here, and those two numbers were a
 --                           constant standing in for configuration (owner
 --                           ruling, relayed by main 2026-12-06 03:15). This
@@ -61,7 +61,7 @@
 --
 -- NOT HERE: the column that stores `level` beside the charge. There is none in
 -- the schema today (checked platform_commissions and the merchant ledger), so
--- 895 adds it and writes it from the settlement path. This migration makes the
+-- 902 adds it and writes it from the settlement path. This migration makes the
 -- level available; it does not persist it.
 
 CREATE OR REPLACE FUNCTION public._commission_rate_resolution(
@@ -87,7 +87,7 @@ BEGIN
       SELECT m.owner_user_id, m.type INTO v_user, v_cat
         FROM public.merchants m WHERE m.id = v_row;
     ELSIF v_user IS NOT NULL THEN
-      -- 888: an owner with exactly one shop resolves from the user id. With two
+      -- 901: an owner with exactly one shop resolves from the user id. With two
       -- or more, picking one would charge a sale at one shop the other shop's
       -- rate (review on #754), so no shop row is derived: the shop-scoped
       -- levels are skipped, the account, platform or default level answers,
@@ -285,29 +285,29 @@ DECLARE
 BEGIN
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
   IF position('public._require_commission_rate' in v_def) > 0 THEN
-    RAISE NOTICE '888: the remittance commissions already refuse a missing rate';
+    RAISE NOTICE '901: the remittance commissions already refuse a missing rate';
   ELSE
     v_n := (length(v_def) - length(replace(v_def, v_rd_a, ''))) / length(v_rd_a);
     IF v_n <> 1 THEN
-      RAISE EXCEPTION '888: remittance captain rate anchor found % times, expected 1', v_n;
+      RAISE EXCEPTION '901: remittance captain rate anchor found % times, expected 1', v_n;
     END IF;
     v_n := (length(v_def) - length(replace(v_def, v_rm_a, ''))) / length(v_rm_a);
     IF v_n <> 1 THEN
-      RAISE EXCEPTION '888: remittance merchant rate anchor found % times, expected 1', v_n;
+      RAISE EXCEPTION '901: remittance merchant rate anchor found % times, expected 1', v_n;
     END IF;
     EXECUTE replace(replace(v_def, v_rd_a, v_rd_b), v_rm_a, v_rm_b);
   END IF;
 
   v_def := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
   IF position('public._require_commission_rate' in v_def) > 0 THEN
-    RAISE NOTICE '888: the direct post already refuses a missing rate';
+    RAISE NOTICE '901: the direct post already refuses a missing rate';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_dp_a, ''))) / length(v_dp_a) = 1 THEN
       EXECUTE replace(v_def, v_dp_a, v_dp_b);
     ELSIF (length(v_def) - length(replace(v_def, v_dp_c, ''))) / length(v_dp_c) = 1 THEN
       EXECUTE replace(v_def, v_dp_c, v_dp_d);
     ELSE
-      RAISE EXCEPTION '888: the direct post rate line is neither the resolved form 749 leaves nor the 616 form';
+      RAISE EXCEPTION '901: the direct post rate line is neither the resolved form 749 leaves nor the 616 form';
     END IF;
   END IF;
 END $require$;
@@ -338,7 +338,7 @@ BEGIN
   IF position(v_r in v_def) = 0 THEN
     v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
     IF v_n <> 1 THEN
-      RAISE EXCEPTION '888: the order settlement merchant rate anchor found % times, expected 1', v_n;
+      RAISE EXCEPTION '901: the order settlement merchant rate anchor found % times, expected 1', v_n;
     END IF;
     EXECUTE replace(v_def, v_a, v_r);
   END IF;
@@ -350,7 +350,7 @@ BEGIN
   IF position(v_r in v_def) = 0 THEN
     v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
     IF v_n <> 1 THEN
-      RAISE EXCEPTION '888: the delivery earnings merchant rate anchor found % times, expected 1', v_n;
+      RAISE EXCEPTION '901: the delivery earnings merchant rate anchor found % times, expected 1', v_n;
     END IF;
     EXECUTE replace(v_def, v_a, v_r);
   END IF;
@@ -386,10 +386,10 @@ DECLARE
   v_def text;
   v_a_decl constant text := $q$  v_merchant public.merchants%ROWTYPE;$q$;
   v_r_decl constant text := $q$  v_merchant public.merchants%ROWTYPE;
-  v_res jsonb;   -- 888: the resolution, with the level that says whether a rule exists$q$;
+  v_res jsonb;   -- 901: the resolution, with the level that says whether a rule exists$q$;
   v_a_rate constant text := $q$    v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);
     IF v_rate IS NULL THEN$q$;
-  v_r_rate constant text := $q$    -- 888: the backfill acts only on a rule recorded for this merchant. A
+  v_r_rate constant text := $q$    -- 901: the backfill acts only on a rule recorded for this merchant. A
     -- platform-wide rate is an answer about the platform, not about this shop,
     -- so a sale from before that decision existed stays missing instead of
     -- being charged after the fact.
@@ -399,18 +399,18 @@ DECLARE
          ('account_rule', 'individual_rate', 'service_category', 'governorate') THEN$q$;
 BEGIN
   IF to_regprocedure('public.admin_backfill_missing_commissions(uuid[])') IS NULL THEN
-    RAISE EXCEPTION '888: admin_backfill_missing_commissions is missing';
+    RAISE EXCEPTION '901: admin_backfill_missing_commissions is missing';
   END IF;
   v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
   IF position('the backfill acts only on a rule recorded for this merchant' in v_def) > 0 THEN
-    RAISE NOTICE '888: the backfill already asks for the recorded rule';
+    RAISE NOTICE '901: the backfill already asks for the recorded rule';
     RETURN;
   END IF;
   IF (length(v_def) - length(replace(v_def, v_a_decl, ''))) / length(v_a_decl) <> 1 THEN
-    RAISE EXCEPTION '888: backfill DECLARE anchor not found exactly once';
+    RAISE EXCEPTION '901: backfill DECLARE anchor not found exactly once';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_a_rate, ''))) / length(v_a_rate) <> 1 THEN
-    RAISE EXCEPTION '888: backfill rate anchor not found exactly once';
+    RAISE EXCEPTION '901: backfill rate anchor not found exactly once';
   END IF;
   EXECUTE replace(replace(v_def, v_a_decl, v_r_decl), v_a_rate, v_r_rate);
 END $backfill_asks$;
@@ -430,7 +430,7 @@ BEGIN
     v_bad := array_append(v_bad, 'the backfill still asks the till question');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
-    RAISE EXCEPTION '888 postcheck: %', array_to_string(v_bad, '; ');
+    RAISE EXCEPTION '901 postcheck: %', array_to_string(v_bad, '; ');
   END IF;
 END $backfill_check$;
 
@@ -439,7 +439,7 @@ CREATE OR REPLACE FUNCTION public.get_commission_rate(p_account_type text, p_ser
  RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  -- 888: one reader. This function exists for its signature and its callers,
+  -- 901: one reader. This function exists for its signature and its callers,
   -- not for its logic.
   SELECT public._resolve_commission_rate(p_account_type, NULL, NULL, p_user_id, p_service_category);
 $function$;
@@ -505,12 +505,12 @@ BEGIN
                                'cashier_sync_push(uuid,jsonb,uuid,text)'] LOOP
     v_def := pg_get_functiondef(('public.'||v_sig)::regprocedure);
     IF position('public._resolve_commission_rate(''merchant'', v_merchant.id' in v_def) > 0 THEN
-      RAISE NOTICE '888: % already passes the merchant row', v_sig;
+      RAISE NOTICE '901: % already passes the merchant row', v_sig;
       CONTINUE;
     END IF;
     v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
     IF v_n <> 1 THEN
-      RAISE EXCEPTION '888: % has % uses of the owner-id commission call, expected exactly 1 (body drifted)', v_sig, v_n;
+      RAISE EXCEPTION '901: % has % uses of the owner-id commission call, expected exactly 1 (body drifted)', v_sig, v_n;
     END IF;
     EXECUTE replace(v_def, v_a, v_r);
   END LOOP;
@@ -603,6 +603,6 @@ BEGIN
     v_bad := array_append(v_bad, 'the screen turns an unset rate into 0%');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
-    RAISE EXCEPTION '888 postcheck: %', array_to_string(v_bad, '; ');
+    RAISE EXCEPTION '901 postcheck: %', array_to_string(v_bad, '; ');
   END IF;
 END $check$;

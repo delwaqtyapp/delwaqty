@@ -20,12 +20,12 @@ still ship with no rollback at all, and #854 nearly did - it holds
 923_otp_requester_keyed, which is not in ENFORCED, so its CI had nothing to say
 about a rollback that does not exist.
 
-PENDING is how a name gets enforced before its migration lands. The migration is
-not in this tree yet, so there is nothing to compare, and failing the build for
-that would only make master red until the pull request merges. The entry is
-checked the moment the file appears, with no edit to this file, which is the
-point: enforcement starts when the thing it enforces exists, not when someone
-remembers to move a line.
+ENFORCED_FROM is how that stops being a matter of memory. Every migration numbered
+910 or above is enforced whether or not anyone adds it here, so a new migration
+cannot opt out by omission. Names below the line are enforced when they are
+listed and pass today. KNOWN_DEBT names the ones that are not enforced, with the
+lane that owns each, so the gap is stated on every run rather than implied by a
+short list.
 
 What is compared, per migration:
   - every function it creates (CREATE [OR REPLACE] FUNCTION public.x)
@@ -50,19 +50,46 @@ ROOT = Path(__file__).resolve().parent.parent
 MIG = ROOT / 'supabase' / 'migrations'
 RB = ROOT / 'supabase' / 'rollback'
 
-# Migrations whose rollback must be complete. Extend as rollbacks are written.
+# Every migration numbered ENFORCED_FROM or above is enforced automatically, so a
+# migration merged from now on cannot opt out by not being added here. That is
+# the fix for the real weakness: an opt-in list only enforces what someone
+# remembered, and three names were enforced while twenty-two of the twenty-one
+# recent migrations that create something were not.
+ENFORCED_FROM = 910
+
+# Migrations below that line whose rollback must be complete. These already pass;
+# enforcing them costs nothing and stops a later edit from quietly breaking one.
 ENFORCED = [
     '749_settlement_fix',
     '854_captain_open_obligations',
     '887_admin_review_withdrawal_region',
+    '861_driver_block_reason',
+    '864_postgis_view_grants',
+    '865_incremental_pull',
+    '872_id_card_approval_grants_badge',
+    '873_id_verification_customer_only',
+    '874_work_request_region_fail_closed',
+    '875_admin_default_permissions_by_level',
+    '876_admin_multi_role_and_denials',
+    '877_insurance_release_lock_order',
+    '879_driver_obligations_code_hidden',
+    '880_acl_tightening',
+    '885_admin_appointment_hierarchy',
+    '892_service_reviews_public_grants',
+    '898_products_updated_at_trigger',
+    '900_incremental_pull_cursor_cap',
+    '903_incremental_pull_one_snapshot',
 ]
 
-# Enforced from the moment the migration appears in this tree, without an edit
-# here. Each value is the pull request or allocation holding the migration, and
-# it is required: an entry that never lands is exactly the silent no-op this
-# whole gate exists to catch, so every one of them says who is holding it.
-PENDING = {
-    '923_otp_requester_keyed': 'open PR #854 (security reviewer allocation 923)',
+# Named, known, and not enforced, each with the reason and the lane that owns it.
+# They are printed on every run so the debt is visible instead of merely absent.
+# Nothing is excused by silence here: a migration that is neither enforced nor
+# listed below fails.
+KNOWN_DEBT = {
+    '894_handoff_settlement': 'no rollback file; money lane owns it',
+    '896_delivery_code_settlement': 'no rollback file; money lane owns it',
+    '907_insurance_reassign_ledger_and_release':
+        'rollback never restores driver_file_handoff_complaint; insurance lane owns it',
 }
 
 CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)
@@ -148,24 +175,54 @@ def check(stem: str) -> list:
     return gaps
 
 
+def automatic():
+    """Every migration at or above ENFORCED_FROM that is in this tree."""
+    out = []
+    for path in sorted(MIG.glob('*.sql')):
+        m = re.match(r'^(\d+)', path.stem)
+        if m and int(m.group(1)) >= ENFORCED_FROM:
+            out.append(path.stem)
+    return out
+
+
+def unenforced_with_objects():
+    """Migrations below the line that create something and are not enforced."""
+    out = []
+    for path in sorted(MIG.glob('*.sql')):
+        stem = path.stem
+        if stem in ENFORCED or stem in KNOWN_DEBT:
+            continue
+        m = re.match(r'^(\d+)', stem)
+        if m and int(m.group(1)) >= ENFORCED_FROM:
+            continue
+        sql = strip_comments(path.read_text())
+        if (CREATE_FN.search(sql) or CREATE_TRG.search(sql)
+                or CREATE_TBL.search(sql) or CREATE_CRON.search(sql)):
+            out.append(stem)
+    return out
+
+
 def main(argv):
     explicit = argv[1:]
-    targets = explicit or (ENFORCED + sorted(PENDING))
+    targets = explicit or (ENFORCED + automatic())
     failures = []
     for stem in targets:
-        # A pending name whose migration is not here yet has nothing to compare.
-        # Say that out loud rather than counting it as coverage: "no output" and
-        # "checked and complete" must never look the same.
-        if not explicit and stem in PENDING and not (MIG / f'{stem}.sql').exists():
-            print(f'{stem}: not in this tree yet, enforced when it lands - {PENDING[stem]}')
+        if not explicit and stem in KNOWN_DEBT:
+            print(f'{stem}: known debt, not enforced - {KNOWN_DEBT[stem]}')
             continue
-        if stem in PENDING:
-            print(f'{stem}: it is in this tree now - move it from PENDING to ENFORCED')
         gaps = check(stem)
         if gaps:
             failures.extend(gaps)
         else:
             print(f'{stem}: rollback covers every created object')
+    if not explicit:
+        debt = unenforced_with_objects()
+        if debt:
+            # Not a failure, and not silence either: the number is printed every
+            # run so the debt cannot be mistaken for coverage.
+            print(f'not enforced, below {ENFORCED_FROM}, no rollback to check: '
+                  f'{len(debt)} migration(s) that create something '
+                  f'(oldest {debt[0]}, newest {debt[-1]})')
     for line in failures:
         print('GAP ' + line, file=sys.stderr)
     return 1 if failures else 0

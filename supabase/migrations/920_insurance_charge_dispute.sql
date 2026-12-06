@@ -106,6 +106,30 @@ CREATE UNIQUE INDEX IF NOT EXISTS insurance_charge_disputes_one_open_uidx
 CREATE UNIQUE INDEX IF NOT EXISTS insurance_charge_disputes_one_upheld_uidx
   ON public.insurance_charge_disputes (ledger_id) WHERE status = 'upheld';
 
+-- One row per charge a dispute has ever refunded, and it OUTLIVES the complaint
+-- table on purpose. The dispute rows are the argument; this is the money. A
+-- rollback drops insurance_charge_disputes, so without this table an uninstall
+-- and reinstall would forget which charges were already paid back, and the
+-- captain could file the same charge again and collect a second full refund
+-- through 855. This table is what stops the next bad thing rather than what
+-- restores the original shape, and the rollback deliberately keeps it.
+--
+-- dispute_id is recorded but not a foreign key: the dispute row is the thing
+-- that may not survive, and a reference would take this record with it.
+CREATE TABLE IF NOT EXISTS public.insurance_charge_refunds (
+  ledger_id bigint PRIMARY KEY,
+  dispute_id bigint NOT NULL,
+  driver_id uuid NOT NULL,
+  charge_amount numeric(12,2) NOT NULL CHECK (charge_amount > 0),
+  decided_by uuid,
+  decided_at timestamptz NOT NULL DEFAULT now(),
+  refund_ledger_id bigint NOT NULL
+);
+COMMENT ON TABLE public.insurance_charge_refunds IS
+  'Charges refunded through an upheld dispute, one row per charge, kept across rollback and reinstall. The dispute table is the complaint; this is the payment record.';
+REVOKE ALL ON TABLE public.insurance_charge_refunds FROM PUBLIC, anon, authenticated, service_role;
+ALTER TABLE public.insurance_charge_refunds ENABLE ROW LEVEL SECURITY;
+
 -- The queue reads by status and age, oldest first.
 CREATE INDEX IF NOT EXISTS insurance_charge_disputes_queue_idx
   ON public.insurance_charge_disputes (status, opened_at);
@@ -228,6 +252,11 @@ BEGIN
   -- refunds the whole charge amount, so this refusal is the only thing between
   -- one debit and two credits. A rejected dispute is still refilable, because
   -- the captain may come back with what he did not have the first time.
+  SELECT dispute_id INTO v_upheld FROM public.insurance_charge_refunds
+   WHERE ledger_id = p_ledger_id;
+  IF v_upheld IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_REFUNDED', 'dispute_id', v_upheld);
+  END IF;
   SELECT id INTO v_upheld FROM public.insurance_charge_disputes
    WHERE ledger_id = p_ledger_id AND status = 'upheld'
    ORDER BY decided_at DESC NULLS LAST, id DESC LIMIT 1;
@@ -264,7 +293,11 @@ BEGIN
                             'order_id', v_l.order_id, 'amount', -v_l.amount),
          'high', true, 'insurance-dispute-charge-' || v_l.id::text
     FROM public.users u WHERE u.role = 'owner'
-  ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+  -- Still one row per CHARGE, but it follows the live complaint. DO NOTHING left
+  -- the only notification pointing at the first dispute id after a withdrawal and
+  -- refile, so an owner reading it would act on a dispute that no longer exists.
+  ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL
+  DO UPDATE SET data = excluded.data, is_read = false, read_at = NULL;
   PERFORM public.write_audit('INSURANCE_CHARGE_DISPUTE', 'insurance_charge_disputes', v_id::text,
     jsonb_build_object('ledger_id', v_l.id, 'driver_id', v_l.driver_id, 'order_id', v_l.order_id,
                        'amount', -v_l.amount, 'kind', v_l.kind, 'reason', left(btrim(p_reason), 500)));
@@ -377,8 +410,9 @@ BEGIN
     -- index makes a second upheld row impossible, but this is the refusal an
     -- owner should read: a named code with no money moved, rather than a
     -- constraint error raised by the update at the end of this function.
-    IF EXISTS (SELECT 1 FROM public.insurance_charge_disputes c
-                WHERE c.ledger_id = v_d.ledger_id AND c.status = 'upheld' AND c.id <> v_d.id) THEN
+    IF EXISTS (SELECT 1 FROM public.insurance_charge_refunds r WHERE r.ledger_id = v_d.ledger_id)
+       OR EXISTS (SELECT 1 FROM public.insurance_charge_disputes c
+                   WHERE c.ledger_id = v_d.ledger_id AND c.status = 'upheld' AND c.id <> v_d.id) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_REFUNDED');
     END IF;
     v_res := public.owner_adjust_insurance_balance(
@@ -400,6 +434,18 @@ BEGIN
          decision_note = left(btrim(p_note), 500),
          refund_ledger_id = v_led
    WHERE id = p_dispute_id;
+
+  -- The payment record, written where the payment happened. A plain insert on
+  -- purpose: the primary key on ledger_id is the race guard. If two owners
+  -- resolve two disputes on one charge at the same moment, the second insert
+  -- fails and takes its whole decision down with it, so one charge can never
+  -- carry two refunds. The named ALREADY_REFUNDED refusal above is what a
+  -- single-threaded caller reads; this is the backstop underneath it.
+  IF v_st = 'upheld' THEN
+    INSERT INTO public.insurance_charge_refunds
+      (ledger_id, dispute_id, driver_id, charge_amount, decided_by, decided_at, refund_ledger_id)
+    VALUES (v_d.ledger_id, v_d.id, v_d.driver_id, v_d.charge_amount, v_uid, now(), v_led);
+  END IF;
 
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push, idempotency_key)
   SELECT d.user_id,

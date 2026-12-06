@@ -168,6 +168,55 @@ if __name__ == '__main__':
     unittest.main()
 
 
+    def test_release_lookup_pages_past_the_first_hundred(self):
+        # GitHub returns releases newest-first, 100 per page. One page is not
+        # the list, and "not on page one" is not "does not exist".
+        first = [{'tag_name': f'1.0.0-b{i}', 'body': ''} for i in range(200, 300)]
+        calls = []
+
+        def fake_gh(*args):
+            calls.append(args)
+            if 'page=2' in args[1]:
+                return json.dumps([{'tag_name': '1.0.0-b7', 'body': 'Source commit: ' + 'a' * 40}])
+            return json.dumps(first)
+
+        with patch.object(cashier, 'gh', side_effect=fake_gh):
+            releases = cashier.all_releases()
+        self.assertEqual(len(releases), 101)
+        self.assertEqual(len(calls), 2, calls)
+        self.assertTrue(all('page=' in call[1] for call in calls))
+        # The build the publisher is looking for sits on page two.
+        tagged = next((r for r in releases if r['tag_name'] == cashier.build_tag(7)), None)
+        self.assertIsNotNone(tagged)
+
+    def test_a_repeat_of_a_published_build_is_a_no_op_not_a_refusal(self):
+        manifest = flutter_manifest()
+        commit = 'c' * 40
+        installers = {'cashier-net8': ('delwaqty-cashier-setup-net8-b12.exe', 'b' * 64)}
+        published = cashier.merge(manifest, 12, installers, commit)
+        merged, repeat = cashier.plan_publish(published, 12, installers, commit)
+        self.assertTrue(repeat)
+        self.assertEqual(merged, published)
+
+    def test_a_changed_payload_at_a_published_build_says_why_it_will_not_publish(self):
+        manifest = flutter_manifest()
+        commit = 'c' * 40
+        published = cashier.merge(
+            manifest, 12, {'cashier-net8': ('delwaqty-cashier-setup-net8-b12.exe', 'b' * 64)}, commit)
+        with self.assertRaises(SystemExit) as caught:
+            cashier.plan_publish(
+                published, 12, {'cashier-net8': ('delwaqty-cashier-setup-net8-b12.exe', 'd' * 64)}, commit)
+        self.assertIn('never rewritten', str(caught.exception))
+
+    def test_the_build_tag_is_created_before_the_manifest_is_rewritten(self):
+        # The forward-only guard refuses a build at or below the published one,
+        # so a tag failure after the upload would strand every retry.
+        source = Path(cashier.__file__).read_text()
+        tag = source.index("gh('release', 'create', per_build")
+        upload = source.index("str(merged_path), '--clobber'")
+        self.assertLess(tag, upload,
+                        'a per-build tag failure after the manifest upload makes the retry impossible')
+
 class PublisherWorkflowArgumentContractTest(unittest.TestCase):
     """The workflow's publish invocation must be the argument list main() takes.
 

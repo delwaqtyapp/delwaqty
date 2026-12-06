@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 import unittest
@@ -132,6 +133,35 @@ class PublisherSafetyTest(unittest.TestCase):
         self.assertNotIn('delete-asset', source)
         self.assertIn("str(manifest_path), '--clobber'", source)
         self.assertNotIn("str(apk), '--clobber'", source)
+
+    def test_release_lookup_pages_past_the_first_hundred(self):
+        # One page is not the list, and a build release that is not on page one
+        # reads as absent: the publisher then creates a duplicate tag and the
+        # channel publish stops.
+        first = [{'tag_name': f'1.0.0+{i}', 'body': ''} for i in range(200, 300)]
+        calls = []
+
+        def fake_gh(*args, releases=False):
+            calls.append(args)
+            if 'page=2' in args[1]:
+                return json.dumps([{'tag_name': '1.0.0+7', 'body': 'Source commit: ' + 'a' * 40}])
+            return json.dumps(first)
+
+        with patch.object(publisher, 'gh', side_effect=fake_gh):
+            releases = publisher.all_releases()
+        self.assertEqual(len(releases), 101)
+        self.assertEqual(len(calls), 2, calls)
+        self.assertTrue(all('page=' in call[1] for call in calls))
+        self.assertIsNotNone(
+            next((r for r in releases if r['tag_name'] == publisher.build_tag('1.0.0', 7)), None))
+
+    def test_no_release_lookup_reads_a_single_page(self):
+        # Any releases?per_page=100 without page= is a lookup that can answer
+        # "not found" about a release that exists.
+        for module in (publisher.__file__, str(Path(publisher.__file__).with_name('publish_cashier.py'))):
+            for line in Path(module).read_text().splitlines():
+                if 'releases?per_page=100' in line:
+                    self.assertIn('page=', line, f'{module}: {line.strip()}')
 
     def test_publishers_are_serialized_by_workflow(self):
         workflow = Path('.github/workflows/publish-development.yml').read_text()

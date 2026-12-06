@@ -48,6 +48,31 @@ def gh(*args, releases=False):
     return subprocess.check_output(['gh', *args], text=True, env=env).strip()
 
 
+def all_releases():
+    """Every release in the builds repo, drafts included, across every page.
+
+    GitHub lists releases newest-first, 100 per page. This repo now creates one
+    release per build, so the list grows by one per publish and a single
+    per_page=100 read answers "does this release exist?" with a subset - a
+    subset that stops containing the release being looked for within days. The
+    caller then reads "not found", tries to create a release that already
+    exists, and channel publication stops. It found nothing, and nothing is not
+    the same as absent. An authenticated list includes drafts, which is what a
+    retry needs.
+    """
+    out = []
+    page = 1
+    while True:
+        chunk = json.loads(gh('api', f'repos/{RELEASE_REPO}/releases?per_page=100&page={page}',
+                              releases=True))
+        out.extend(chunk)
+        if len(chunk) < 100:
+            return out
+        page += 1
+        if page > 100:
+            raise SystemExit('Refusing to page past 10000 releases: pagination is looping')
+
+
 def apksigner_path():
     pinned = os.environ.get('APKSIGNER')
     if pinned:
@@ -200,7 +225,7 @@ def main():
         raise SystemExit('Development versionName must stay 1.0.0')
     version, build = match[1], int(match[2])
     tag = 'development'
-    releases = json.loads(gh('api', f'repos/{RELEASE_REPO}/releases?per_page=100', releases=True))
+    releases = all_releases()
     release = next((r for r in releases if r['tag_name'] == tag), None)
     latest = json.loads(gh('api', f'repos/{RELEASE_REPO}/releases/latest', releases=True))
     latest_manifest = release_manifest(latest)
@@ -270,9 +295,7 @@ def main():
         # publishes the same immutable bytes again and tries this step again. After
         # the body edit a retry would skip everything and the tag would never exist.
         per_build = build_tag(version, build)
-        tagged = next((r for r in json.loads(gh('api', f'repos/{RELEASE_REPO}/releases?per_page=100',
-                                                releases=True))
-                       if r['tag_name'] == per_build), None)
+        tagged = next((r for r in all_releases() if r['tag_name'] == per_build), None)
         if tagged is None:
             development_url = json.loads(gh('release', 'view', tag, '-R', RELEASE_REPO,
                                             '--json', 'url', releases=True))['url']

@@ -42,6 +42,30 @@ def gh(*args):
     return subprocess.check_output(['gh', *args], text=True).strip()
 
 
+def all_releases():
+    """Every release in the builds repo, drafts included, across every page.
+
+    GitHub lists releases newest-first, 100 per page. This repo now creates one
+    release per build, so the list grows by one per publish and a single
+    per_page=100 read answers "does this release exist?" with a subset - a
+    subset that stops containing the release being looked for within days. The
+    caller then reads "not found", tries to create a release that already
+    exists, and channel publication stops. It found nothing, and nothing is not
+    the same as absent. An authenticated list includes drafts, which is what a
+    retry needs.
+    """
+    out = []
+    page = 1
+    while True:
+        chunk = json.loads(gh('api', f'repos/{REPO}/releases?per_page=100&page={page}'))
+        out.extend(chunk)
+        if len(chunk) < 100:
+            return out
+        page += 1
+        if page > 100:
+            raise SystemExit('Refusing to page past 10000 releases: pagination is looping')
+
+
 def digest(path):
     value = hashlib.sha256()
     with path.open('rb') as stream:
@@ -99,10 +123,32 @@ def check_monotonic(manifest, build):
         current = manifest['channels'].get(name)
         if current and current['version'] >= build:
             raise SystemExit(
-                f'{name} is already at {current["version"]}; refusing non-forward publish {build}')
+                f'{name} is already at build {current["version"]}; refusing non-forward publish '
+                f'{build}. Published bytes are never rewritten: a build at or below the '
+                f'published one may only re-run unchanged, and this one would change an asset '
+                f'name, a digest or the source commit.')
 
 
 RETIRED_CHANNELS = ('cashier-net48', 'cashier')
+
+
+def plan_publish(manifest, build, installers, source_commit):
+    """What this run would write, and whether it is a repeat of what is there.
+
+    Returns (merged, repeat). repeat means the live manifest already carries
+    exactly what this run would write - same asset names, same digests, same
+    source commit - so there is nothing to publish and nothing to refuse.
+
+    Anything else has to move the cashier channel forward. A build at or below
+    the published one whose payload differs is a rewrite of published bytes;
+    the error says which build, and why it will not publish, instead of leaving
+    a retry to loop against a check it can never satisfy.
+    """
+    merged = merge(manifest, build, installers, source_commit)
+    if merged == manifest:
+        return merged, True
+    check_monotonic(manifest, build)
+    return merged, False
 
 
 def build_tag(build):
@@ -226,11 +272,42 @@ def main():
                 raise SystemExit(f'Post-upload hash proof failed: {name}')
             if key in installers:
                 installers[key] = (name, local)
+        # A release of its own per build, the same shape the Android publisher
+        # creates: findable by name in a year, a prerelease with no assets, so
+        # nothing that resolves "latest" follows it and the update path is
+        # untouched. Idempotent: a retry finds it already naming this commit.
+        #
+        # This runs BEFORE the shared manifest is rewritten. The forward-only
+        # guard refuses any build that does not move the cashier channel
+        # forward, so if this step ran after the upload, a failure here would
+        # leave the channel already at this build and every retry would be
+        # refused: a retry that can never succeed, and a build with no
+        # provenance release. Ahead of the upload, a failure leaves the
+        # manifest untouched and the retry does the whole thing again.
+        per_build = build_tag(build)
+        tagged = next((r for r in all_releases() if r['tag_name'] == per_build), None)
+        if tagged is None:
+            gh('release', 'create', per_build, '-R', REPO, '--prerelease',
+               '--title', f'Cashier build {build}',
+               '--notes', cashier_release_notes(source_commit, build, installers))
+            print(f'Tagged this build as {per_build}.')
+        elif f'Source commit: {source_commit}' in (tagged.get('body') or ''):
+            print(f'{per_build} already names this commit; nothing to tag.')
+        else:
+            raise SystemExit(f'{per_build} exists and names a different source commit')
         # Merge the cashier channels into the shared manifest, then prove the
         # round trip. Every failure above left the manifest alone.
         manifest = fetch_manifest(root)
-        check_monotonic(manifest, build)
-        merged = merge(manifest, build, installers, source_commit)
+        merged, repeat = plan_publish(manifest, build, installers, source_commit)
+        if repeat:
+            # A re-run of a publish that already landed. The assets were
+            # re-proven by hash above and the manifest already says exactly
+            # what this run would write, so there is nothing to do - and
+            # nothing to refuse either.
+            print(f'Build {build} is already published with this exact payload; nothing to change.')
+            print(json.dumps({'build': build,
+                              'channels': {c: installers[c][1] for c in CHANNELS}}, indent=2))
+            return
         merged_path = root / 'versions.json'
         # Explicit utf-8: the manifest carries Arabic notes, and the default
         # locale encoding on the Windows runner (cp1252) cannot encode them.
@@ -241,22 +318,6 @@ def main():
         check2.mkdir()
         if fetch_manifest(check2) != merged:
             raise SystemExit('Round-trip manifest mismatch')
-        # A release of its own per build, the same shape the Android publisher
-        # creates: findable by name in a year, a prerelease with no assets, so
-        # nothing that resolves "latest" follows it and the update path is
-        # untouched. Idempotent: a retry finds it already naming this commit.
-        per_build = build_tag(build)
-        tagged = next((r for r in json.loads(
-            gh('api', f'repos/{REPO}/releases?per_page=100')) if r['tag_name'] == per_build), None)
-        if tagged is None:
-            gh('release', 'create', per_build, '-R', REPO, '--prerelease',
-               '--title', f'Cashier build {build}',
-               '--notes', cashier_release_notes(source_commit, build, installers))
-            print(f'Tagged this build as {per_build}.')
-        elif f'Source commit: {source_commit}' in (tagged.get('body') or ''):
-            print(f'{per_build} already names this commit; nothing to tag.')
-        else:
-            raise SystemExit(f'{per_build} exists and names a different source commit')
         print(json.dumps({'build': build, 'channels': {c: installers[c][1] for c in CHANNELS}}, indent=2))
 
 

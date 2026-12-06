@@ -240,8 +240,11 @@ RESET ROLE;
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000c3');
 SET LOCAL ROLE authenticated;
 
-SELECT is((SELECT count(*) FROM public.admin_permission_denials), 1::bigint,
-          '876 a supervisor reads the denial against himself and no other row');
+-- two rows, and both arms of the predicate: the denial against him (he is the
+-- subject) and the earlier MEMBER_MODERATE denial against his subordinate, which
+-- this file never lifted.
+SELECT is((SELECT count(*) FROM public.admin_permission_denials), 2::bigint,
+          '876 a supervisor reads the denial against himself and the one against his subordinate');
 
 RESET ROLE;
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');

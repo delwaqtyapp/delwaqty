@@ -737,7 +737,7 @@ class _DriverDeliveryDetailPageState
                               }
                             },
                       icon: const Icon(Icons.qr_code_2),
-                      label: const Text('سحب كود العميل'),
+                      label: Text(l10n.deliveryPullCode),
                     ),
                   // The customer will not take the delivery: the captain is
                   // the only person at the door, so the report is his. The

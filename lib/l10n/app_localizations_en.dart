@@ -12865,4 +12865,131 @@ class AppLocalizationsEn extends AppLocalizations {
   String pswitchMoneyHeldRightNowEgp(String p1, String p2) {
     return 'Money held right now: $p1 EGP in $p2 accounts';
   }
+
+  @override
+  String get deliveryCodePullSixDigitsHint =>
+      'The code is 6 digits. Type it exactly as the customer shows it.';
+
+  @override
+  String get deliveryCodePullConfirmed => 'Delivery confirmed with the code.';
+
+  @override
+  String deliveryCodePullWrongCode(int count) {
+    return 'Wrong code, and the attempt was recorded. $count attempts left before the order locks for a while.';
+  }
+
+  @override
+  String get deliveryCodePullLocked =>
+      'The order is locked for a while after too many attempts. Try again shortly.';
+
+  @override
+  String get deliveryCodePullAlreadyUsed =>
+      'This code was already used, and this attempt was recorded. No new delivery confirmation was recorded.';
+
+  @override
+  String get deliveryCodePullNoCode =>
+      'This order has no code. Use the normal confirm-delivery button.';
+
+  @override
+  String get deliveryCodePullNotYourOrder =>
+      'This order is not assigned to you.';
+
+  @override
+  String get deliveryCodePullNotFound => 'We can\'t find this order.';
+
+  @override
+  String get deliveryCodePullSignInAgain => 'Sign in again and try.';
+
+  @override
+  String get deliveryCodePullCannotAccept =>
+      'We can\'t accept the code right now. Try again.';
+
+  @override
+  String get deliveryCodePullOffline =>
+      'We can\'t reach the server right now, so the attempt was not recorded. Try again.';
+
+  @override
+  String get deliveryCodePullScanNoDigits =>
+      'The scanned code has no digits. Try scanning again.';
+
+  @override
+  String get deliveryCodePullAttemptRecorded =>
+      'Your attempt to pull the code was recorded. Add the photo so the report is complete.';
+
+  @override
+  String get deliveryCodePullAttemptNotRecorded =>
+      'Your attempt was not recorded. Try again before you leave, because without that record the report is unsupported.';
+
+  @override
+  String get deliveryCodePullPhotoInvalid =>
+      'The photo is too large or not an image. Try another photo.';
+
+  @override
+  String get deliveryCodePullPhotoUploadFailed =>
+      'The photo did not upload. Try again.';
+
+  @override
+  String get deliveryCodePullPhotoLinked =>
+      'The photo was recorded and linked to the code-pull attempt. Finish the report from the order screen.';
+
+  @override
+  String get deliveryCodePullPhotoNotLinkedRecent =>
+      'The photo was recorded, but it is not linked to a recent pull attempt. Someone from the team will review the report.';
+
+  @override
+  String get deliveryCodePullPhotoNotLinked =>
+      'The photo uploaded but was not linked to the record. Try linking it again without taking a new one.';
+
+  @override
+  String get deliveryCodePullCustomerCode => 'Customer code';
+
+  @override
+  String get deliveryCodePullIntro =>
+      'Pull the customer\'s code before you hand over the order. It is 6 digits; if there is no QR, type it in yourself.';
+
+  @override
+  String get deliveryCodePullConfirmCode => 'Confirm code';
+
+  @override
+  String get deliveryCodePullScanQr => 'Scan the QR';
+
+  @override
+  String deliveryCodePullUnlockIn(int count) {
+    return '$count minutes until the order unlocks again.';
+  }
+
+  @override
+  String get deliveryCodePullCustomerRefusesTitle =>
+      'Customer won\'t open the code?';
+
+  @override
+  String get deliveryCodePullRefusalHowTo =>
+      'Record that you tried, photograph the code screen at the customer, then report from the order screen that the customer refused delivery.';
+
+  @override
+  String get deliveryCodePullNotAssignedBody =>
+      'This order is not assigned to you, so you cannot record an attempt or a photo on it.';
+
+  @override
+  String get deliveryCodePullRetryAttempt => 'Try recording the attempt again';
+
+  @override
+  String get deliveryCodePullCustomerRefused =>
+      'Customer refused to open the code';
+
+  @override
+  String get deliveryCodePullAttemptIsRecorded => 'Attempt recorded';
+
+  @override
+  String get deliveryCodePullPhotoIsLinked => 'Photo linked';
+
+  @override
+  String get deliveryCodePullPhotographCode =>
+      'Photograph the code screen at the customer';
+
+  @override
+  String get deliveryCodePullLinkPhoto => 'Link the photo to the record';
+
+  @override
+  String get deliveryPullCode => 'Pull customer code';
 }

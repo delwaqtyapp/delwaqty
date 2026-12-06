@@ -5167,5 +5167,53 @@
         "type": "String"
       }
     }
-  }
+  },
+  "deliveryCodePullSixDigitsHint": "الكود ٦ أرقام. اكتبه زي ما هو عند العميل.",
+  "deliveryCodePullConfirmed": "تم تأكيد الاستلام بالكود.",
+  "deliveryCodePullWrongCode": "الكود غلط، والمحاولة اتسجلت. فاضل {count} محاولات قبل ما الطلب يتقفل مؤقتًا.",
+  "@deliveryCodePullWrongCode": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deliveryCodePullLocked": "الطلب مقفول مؤقتًا بعد محاولات كتير. جرّب بعد شوية.",
+  "deliveryCodePullAlreadyUsed": "الكود ده اتستخدم قبل كده، والمحاولة دي اتسجلت. متسجلش تأكيد استلام جديد.",
+  "deliveryCodePullNoCode": "الطلب ده مفيهوش كود. استخدم زرار تأكيد الاستلام العادي.",
+  "deliveryCodePullNotYourOrder": "الطلب ده مش معاك.",
+  "deliveryCodePullNotFound": "مش لاقيين الطلب ده.",
+  "deliveryCodePullSignInAgain": "سجّل الدخول تاني وجرّب.",
+  "deliveryCodePullCannotAccept": "مش عارفين نقبل الكود دلوقتي. جرّب تاني.",
+  "deliveryCodePullOffline": "مش عارفين نوصّل للسيرفر دلوقتي، فالمحاولة متسجلتش. جرّب تاني.",
+  "deliveryCodePullScanNoDigits": "الكود اللي اتقرا مفيهوش أرقام. جرّب تقرا تاني.",
+  "deliveryCodePullAttemptRecorded": "اتسجل إنك حاولت تسحب الكود. كمّل بالصورة عشان البلاغ يبقى كامل.",
+  "deliveryCodePullAttemptNotRecorded": "محاولتك متسجلتش. جرّب تاني قبل ما تسيب المكان، لأن من غير السجل ده البلاغ مش مدعوم.",
+  "deliveryCodePullPhotoInvalid": "الصورة كبيرة أو مش صورة. جرّب صورة تانية.",
+  "deliveryCodePullPhotoUploadFailed": "الصورة مترفعتش. جرّب تاني.",
+  "deliveryCodePullPhotoLinked": "الصورة اتسجلت ومربوطة بمحاولة سحب الكود. كمّل البلاغ من شاشة الطلب.",
+  "deliveryCodePullPhotoNotLinkedRecent": "الصورة اتسجلت، بس مش مربوطة بمحاولة سحب حديثة. البلاغ هيراجعه حد من الفريق.",
+  "deliveryCodePullPhotoNotLinked": "الصورة اترفعت بس ماتربطتش بالسجل. جرّب تربطها تاني، من غير ما تصوّر من جديد.",
+  "deliveryCodePullCustomerCode": "كود العميل",
+  "deliveryCodePullIntro": "اسحب كود العميل قبل ما تسلّم الطلب. الكود ٦ أرقام، ولو معندوش QR اكتبه بإيدك.",
+  "deliveryCodePullConfirmCode": "تأكيد الكود",
+  "deliveryCodePullScanQr": "امسح الـ QR",
+  "deliveryCodePullUnlockIn": "فاضل {count} دقيقة على ما الطلب يتفتح تاني.",
+  "@deliveryCodePullUnlockIn": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deliveryCodePullCustomerRefusesTitle": "العميل مش راضي يفتح الكود؟",
+  "deliveryCodePullRefusalHowTo": "سجّل إنك حاولت، وصوّر شاشة الكود عند العميل، وبعدها بلّغ من شاشة الطلب إن العميل رفض الاستلام.",
+  "deliveryCodePullNotAssignedBody": "الطلب ده مش متسجل عليك، فمش هينفع تسجّل محاولة أو صورة عليه.",
+  "deliveryCodePullRetryAttempt": "حاول تسجيل المحاولة تاني",
+  "deliveryCodePullCustomerRefused": "العميل رفض يفتح الكود",
+  "deliveryCodePullAttemptIsRecorded": "المحاولة متسجلة",
+  "deliveryCodePullPhotoIsLinked": "الصورة مربوطة",
+  "deliveryCodePullPhotographCode": "صوّر شاشة الكود عند العميل",
+  "deliveryCodePullLinkPhoto": "اربط الصورة بالسجل",
+  "deliveryPullCode": "سحب كود العميل"
 }

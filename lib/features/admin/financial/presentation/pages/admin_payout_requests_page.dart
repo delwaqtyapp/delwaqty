@@ -4,6 +4,8 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_payout_request_card.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_reason_dialog.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart'
+    show payoutErrorText;
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';

@@ -44,9 +44,12 @@ environment variables - PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE,
 PGSSLMODE - and psql reads them. If --dsn is omitted, the environment is used as
 it stands, so a runner can set PGPASSWORD from a secret and never hand it over.
 
-A `to_regprocedure(...)` used as an absence probe - the idiom that asks whether
-a function is gone - is not a defect when it returns NULL; those are listed
-separately and never counted.
+Two spellings, two meanings, and the difference is the whole gate. A hard cast,
+'...'::regprocedure, raises 42883 when it does not resolve: that is 922, and it
+is a defect. A soft lookup, to_regprocedure('...'), returns NULL by design - the
+code that uses it is asking whether a function is there - so an unresolved
+lookup is listed and never fails. Conflating them made 90 probes look like
+defects.
 
 Usage:
     PGPASSWORD=... python3 tool/check_regprocedure_signatures.py --dsn "postgresql://backup@host/db"
@@ -119,8 +122,19 @@ def split_args(s):
 
 
 def arg_type(a):
+    """The type of one argument, or None for a pure OUT parameter.
+
+    A function's identity is its INPUT arguments. `OUT` parameters are not part
+    of it, so a function declared (p_merchant uuid, OUT o_grace_hours integer,
+    OUT o_debt_cap numeric) has the identity (uuid) - and treating the OUT
+    parameters as arguments made every cast to it look broken, including
+    _mwallet_limits(uuid), the one signature this tree most needs to be right
+    about. INOUT and VARIADIC do count.
+    """
     a = a.strip()
-    a = re.sub(r'^(in|out|inout|variadic)\s+', '', a, flags=re.I)
+    if re.match(r'^out\s+', a, re.I):
+        return None
+    a = re.sub(r'^(in|inout|variadic)\s+', '', a, flags=re.I)
     a = re.split(r'\s+default\s+', a, flags=re.I)[0]
     a = re.sub(r'=.*$', '', a).strip()
     m = re.match(r'^([a-z_][a-z0-9_]*)\s+(.+)$', a, re.I)
@@ -130,8 +144,20 @@ def arg_type(a):
 
 
 def signature(name, arglist, schema=None):
-    types = [arg_type(a) for a in split_args(arglist)] if arglist.strip() else []
+    types = [t for t in (arg_type(a) for a in split_args(arglist)) if t is not None] if arglist.strip() else []
     return (schema or 'public').lower(), name.split('.')[-1].lower(), tuple(types)
+
+
+def timeline_number(relpath):
+    """Only forward migrations build the timeline. A rollback file describes the
+    reverse direction: its DROPs undo what its migration created, and counting
+    them in the forward chain marks live functions as gone - which is how the
+    first version reported 140 phantom defects."""
+    parts = relpath.split(os.sep)
+    if 'migrations' not in parts:
+        return None
+    m = MIGRATION_NUMBER.match(os.path.basename(relpath))
+    return int(m.group(1)) if m else None
 
 
 def migration_number(relpath):
@@ -170,6 +196,7 @@ def collect():
             continue
         rel = os.path.relpath(path, ROOT)
         num = migration_number(rel)
+        tl = timeline_number(rel)
         for m in CREATE.finditer(text):
             schema, name = m.group(1), m.group(2)
             i, depth, j = m.end(), 1, m.end()
@@ -180,28 +207,35 @@ def collect():
                     depth -= 1
                 j += 1
             _, _, types = signature(name, text[i:j - 1], schema)
-            events.setdefault((schema or 'public').lower(), {}).setdefault(name.lower(), []).append(
-                (num if num is not None else 10 ** 9, 'create', types))
+            if tl is not None:
+                events.setdefault((schema or 'public').lower(), {}).setdefault(name.lower(), []).append(
+                    (tl, m.start(), 'create', types))
         for m in DROP.finditer(text):
             schema, name = m.group(1), m.group(2)
             _, _, types = signature(name, m.group(3), schema)
-            events.setdefault((schema or 'public').lower(), {}).setdefault(name.lower(), []).append(
-                (num if num is not None else 10 ** 9, 'drop', types))
-        for rx in (CAST_1, CAST_2):
+            if tl is not None:
+                events.setdefault((schema or 'public').lower(), {}).setdefault(name.lower(), []).append(
+                    (tl, m.start(), 'drop', types))
+        for rx, hard in ((CAST_1, True), (CAST_2, False)):
             for m in rx.finditer(text):
                 schema, name, arglist = m.group(1), m.group(2), m.group(3)
                 tail = text[m.end():m.end() + 40]
-                if re.match(r'\s+is\s+(not\s+)?null', tail, re.I):
+                if hard and re.match(r'\s+is\s+(not\s+)?null', tail, re.I):
                     probes += 1
                     continue
                 _, _, types = signature(name, arglist, schema)
+                point = ((num if num is not None else 10 ** 9),
+                         (m.start() if num is not None else 0))
                 casts.append({
                     'file': rel,
                     'line': text[:m.start()].count('\n') + 1,
+                    'hard': hard,
                     'schema': (schema or 'public').lower(),
                     'name': name.lower(),
                     'types': types,
                     'migration': num,
+                    'offset': m.start(),
+                    'point': point,
                     # Spaces are kept: 'double precision' is one type name and
                     # 'doubleprecision' is not a type at all. Collapsing them
                     # here normalised the name being checked.
@@ -214,13 +248,19 @@ def collect():
 
 
 def defined_at(events, schema, name, types, upto):
-    """Was this exact signature installed at migration `upto`?"""
+    """Was this exact signature installed at the point `upto` (migration, offset)?
+
+    Position matters inside a migration: a cast on line 59 runs before a DROP on
+    line 400 of the same file, and judging it by the file's number alone reported
+    the 2-arg grant_admin_permission as gone at the very line that proves it was
+    still there.
+    """
     evs = events.get(schema, {}).get(name)
     if not evs:
         return None  # created dynamically, or not by a file we can read
     present = False
-    for num, kind, t in sorted(evs, key=lambda e: e[0]):
-        if num > upto:
+    for num, pos, kind, t in sorted(evs, key=lambda e: (e[0], e[1])):
+        if (num, pos) > upto:
             break
         if t != types:
             continue
@@ -285,10 +325,12 @@ def run_dsn(dsn, casts, events, probes):
         if flag == 't':
             unresolved.add(sig)
 
-    defects, dropped_later, unverifiable = [], [], []
+    defects, dropped_later, unverifiable, soft_unresolved = [], [], [], []
     for c in casts:
-        at = defined_at(events, c['schema'], c['name'], c['types'],
-                        c['migration'] if c['migration'] is not None else 10 ** 9)
+        at = defined_at(events, c['schema'], c['name'], c['types'], c['point'])
+        if c['literal'] in unresolved and not c['hard']:
+            soft_unresolved.append(c)
+            continue
         if c['literal'] in unresolved:
             if at is True:
                 dropped_later.append(c)
@@ -301,6 +343,15 @@ def run_dsn(dsn, casts, events, probes):
 
     print('regprocedure: %d literal(s) checked against a built database; %d absence probe(s) skipped'
           % (len(casts), probes))
+    print('  %d hard cast(s) (\'...\'::regprocedure, raises 42883) and %d soft lookup(s) '
+          '(to_regprocedure, returns NULL)' % (
+              sum(1 for c in casts if c['hard']), sum(1 for c in casts if not c['hard'])))
+    if soft_unresolved:
+        print('%d to_regprocedure(...) lookup(s) return NULL on this database. A lookup is allowed '
+              'to be absent - that is what the idiom is for - so they are listed, not failed:'
+              % len(soft_unresolved))
+        for c in soft_unresolved:
+            print('  %s:%d  %s' % (c['file'], c['line'], c['literal']))
     if dropped_later:
         print('%d literal(s) resolve in the tree at their own point and not in the final schema '
               '(dropped later, not a defect):' % len(dropped_later))
@@ -321,16 +372,18 @@ def run_dsn(dsn, casts, events, probes):
 def run_static(casts, events, unreadable, probes):
     missing, unknown = [], []
     for c in casts:
-        at = defined_at(events, c['schema'], c['name'], c['types'],
-                        c['migration'] if c['migration'] is not None else 10 ** 9)
+        at = defined_at(events, c['schema'], c['name'], c['types'], c['point'])
         if at is False:
             missing.append(c)
         elif at is None:
             unknown.append(c)
-    print('regprocedure (static hint, not a gate): %d literal(s); %d name a signature no migration '
-          'installs by the point this file runs; %d name a function no file installs statically; '
-          '%d absence probe(s) skipped; %d signature(s) built at run time cannot be read here'
-          % (len(casts), len(missing), len(unknown), probes, unreadable))
+    hard_missing = [c for c in missing if c['hard']]
+    print('regprocedure (static hint, not a gate): %d literal(s) - %d hard casts, %d soft lookups; '
+          '%d name a signature no migration installs by the point this file runs (%d of them hard '
+          'casts); %d name a function no file installs statically; %d absence probe(s) skipped; '
+          '%d signature(s) built at run time cannot be read here'
+          % (len(casts), sum(1 for c in casts if c['hard']), sum(1 for c in casts if not c['hard']),
+             len(missing), len(hard_missing), len(unknown), probes, unreadable))
     for c in missing:
         print('  %s:%d  %s' % (c['file'], c['line'], c['literal']))
     for c in unknown:
@@ -363,16 +416,28 @@ def self_test():
     m = CAST_2.search("to_regprocedure('billing.charge(uuid)')")
     assert (m.group(1), m.group(2)) == ('billing', 'charge')
     assert signature(m.group(2), m.group(3), m.group(1)) == ('billing', 'charge', ('uuid',))
-    # An absence probe is not a defect.
-    tail = "to_regprocedure('public.gone(uuid)') IS NULL"
-    m = CAST_2.search(tail)
+    # A hard cast is a defect when it does not resolve; a soft lookup is not.
+    assert CAST_1.search("'public.gone(uuid)'::regprocedure")
+    assert not CAST_1.search("to_regprocedure('public.gone(uuid)')")
+    tail = "'public.gone(uuid)'::regprocedure IS NULL"
+    m = CAST_1.search(tail)
     assert re.match(r'\s+is\s+(not\s+)?null', tail[m.end():], re.I)
+    # OUT parameters are not part of identity; INOUT and VARIADIC are.
+    assert signature('public._mwallet_limits',
+                     'p_merchant uuid, OUT o_grace_hours integer, OUT o_debt_cap numeric') == (
+        'public', '_mwallet_limits', ('uuid',))
+    assert signature('public.h', 'INOUT a integer, VARIADIC b text[]') == (
+        'public', 'h', ('integer', 'text[]'))
     # The timeline: installed at 830, dropped at 900.
-    events = {'public': {'gone': [(830, 'create', ('uuid',)), (900, 'drop', ('uuid',))]}}
-    assert defined_at(events, 'public', 'gone', ('uuid',), 850) is True
-    assert defined_at(events, 'public', 'gone', ('uuid',), 950) is False
+    events = {'public': {'gone': [(830, 10, 'create', ('uuid',)), (900, 10, 'drop', ('uuid',))]}}
+    assert defined_at(events, 'public', 'gone', ('uuid',), (850, 0)) is True
+    assert defined_at(events, 'public', 'gone', ('uuid',), (950, 0)) is False
+    # Position inside one migration counts: created at offset 10, dropped at 500.
+    same = {'public': {'f': [(600, 10, 'create', ('uuid',)), (600, 500, 'drop', ('uuid',))]}}
+    assert defined_at(same, 'public', 'f', ('uuid',), (600, 100)) is True
+    assert defined_at(same, 'public', 'f', ('uuid',), (600, 900)) is False
     # A signature no file installs is undecidable, not a defect.
-    assert defined_at(events, 'public', 'dynamic', ('uuid',), 950) is None
+    assert defined_at(events, 'public', 'dynamic', ('uuid',), (950, 0)) is None
     print('self-test: ok')
 
 

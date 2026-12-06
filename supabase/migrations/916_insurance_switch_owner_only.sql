@@ -160,25 +160,29 @@ $c916$;
 -- he chooses to delegate; it is wrong here. A switch that can be granted stops being
 -- a property of the owner account and becomes a row somebody holds, and a grant
 -- outlives the reason it was made for. Refused for every actor, the owner included.
+--
+-- Where it sits matters. It goes after the three rules that decide whether this
+-- caller may be asking at all - an active admin session, a permission that exists,
+-- and not granting to yourself - and before every rule that depends on who is
+-- asking (the owner-only set, the region, the supervisor relation, the appointment
+-- right, holding the code). So a caller who is not entitled to ask is refused for
+-- that reason and learns nothing about the permission, and every caller who is
+-- entitled gets the same answer, which is that this one is ownership.
 DO $e916$
 DECLARE
-  v_anchor constant text := $q$  IF NOT public._valid_permission(p_permission) THEN
-    RAISE EXCEPTION 'Unknown permission';
-  END IF;$q$;
-  v_repl constant text := $q$  IF NOT public._valid_permission(p_permission) THEN
-    RAISE EXCEPTION 'Unknown permission';
-  END IF;
-  IF p_permission = 'PLATFORM_FEATURE_TOGGLE' THEN
+  v_anchor constant text := $q$  v_owner := public._is_owner_uid(v_actor);$q$;
+  v_repl constant text := $q$  IF p_permission = 'PLATFORM_FEATURE_TOGGLE' THEN
     RAISE EXCEPTION 'PLATFORM_FEATURE_TOGGLE_IS_OWNERSHIP' USING ERRCODE = '42501',
       HINT = 'the switch belongs to the owner account and cannot be granted to an admin';
-  END IF;$q$;
+  END IF;
+  v_owner := public._is_owner_uid(v_actor);$q$;
   v_def text;
   n int;
 BEGIN
   v_def := pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure);
   n := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
   IF n <> 1 THEN
-    RAISE EXCEPTION '916 aborted: the permission-check anchor appears % times in grant_admin_permission (expected 1)', n;
+    RAISE EXCEPTION '916 aborted: the owner-branch anchor appears % times in grant_admin_permission (expected 1)', n;
   END IF;
   EXECUTE replace(v_def, v_anchor, v_repl);
   v_def := pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure);

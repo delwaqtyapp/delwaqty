@@ -141,9 +141,21 @@ BEGIN
   IF public.has_permission('PLATFORM_FEATURE_TOGGLE', NULL) THEN
     RAISE EXCEPTION '916 D: a country admin holds PLATFORM_FEATURE_TOGGLE by default';
   END IF;
-  -- the refusal is a property of the permission, not of the actor: the guard sits
-  -- before the actor-dependent checks, so a country admin and the owner get the same
-  -- named answer instead of one of them reaching a later rule first
+  -- the guard sits after the rules that decide whether this caller may be asking at
+  -- all, and before the actor-dependent ones. So: asking to grant it to yourself is
+  -- still refused as self-granting, and only then does the ownership refusal answer.
+  -- This case fails if the guard is ever moved in front of the self-grant check.
+  BEGIN
+    PERFORM public.grant_admin_permission(ca, 'PLATFORM_FEATURE_TOGGLE', rg);
+    RAISE EXCEPTION '916 D: a country admin granted PLATFORM_FEATURE_TOGGLE to himself';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'Cannot grant a permission to yourself' THEN
+      RAISE EXCEPTION '916 D: the self-grant was refused with %, expected the self-grant refusal', SQLERRM;
+    END IF;
+  END;
+
+  -- and this case fails if the guard is ever moved behind the owner-only branch,
+  -- which would answer a non-owner with the generic owner-only refusal instead
   BEGIN
     PERFORM public.grant_admin_permission(ga, 'PLATFORM_FEATURE_TOGGLE', rg);
     RAISE EXCEPTION '916 D: PLATFORM_FEATURE_TOGGLE was granted to an admin';

@@ -156,7 +156,12 @@ CREATE TABLE public._906_revoked (
   -- The relation as it was. A rollback that finds a different relation under the
   -- same name is looking at a replacement and must not hand it the old grants.
   rel_oid     oid   NOT NULL,
-  PRIMARY KEY (schema_name, relname, grantee, privilege)
+  -- '' for a table-wide grant. REVOKE REFERENCES ON TABLE also drops the
+  -- column-level REFERENCES grants on that table, so those are recorded as their
+  -- own rows; without them the rollback re-grants the table and silently leaves
+  -- the column grant gone.
+  column_name text  NOT NULL DEFAULT '',
+  PRIMARY KEY (schema_name, relname, grantee, privilege, column_name)
 );
 
 CREATE TABLE public._906_pin_before (
@@ -190,6 +195,21 @@ SELECT n.nspname, c.relname, g.rolname, p.privilege_type, c.oid
    AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
    AND g.rolname IN ('anon', 'authenticated')
  GROUP BY 1, 2, 3, 4, 5;
+
+-- Column-level REFERENCES grants on the same relations. aclexplode(relacl) above
+-- cannot see these; attacl can.
+INSERT INTO public._906_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name)
+SELECT DISTINCT n.nspname, c.relname, g.rolname, p.privilege_type, c.oid, a.attname
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+  CROSS JOIN LATERAL aclexplode(a.attacl) p
+  JOIN pg_roles g ON g.oid = p.grantee
+ WHERE n.nspname IN ('public', 'supabase_functions')
+   AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
+   AND pg_has_role(c.relowner, 'MEMBER')
+   AND p.privilege_type = 'REFERENCES'
+   AND g.rolname IN ('anon', 'authenticated');
 
 CREATE TABLE public._906_applier (
   role_name text PRIMARY KEY

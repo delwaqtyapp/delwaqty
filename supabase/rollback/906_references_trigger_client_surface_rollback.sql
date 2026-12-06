@@ -1,7 +1,7 @@
 -- Rollback for migration 906: put back exactly what 906 recorded, and nothing else.
 --
 -- 906 wrote five small tables before it changed anything:
---   _906_revoked         the (schema, relation, grantee, privilege) rows it revoked,
+--   _906_revoked         the (schema, relation, grantee, privilege, column) rows it revoked,
 --                        with each relation's oid as it was
 --   _906_pin_before      the pin rows as they stood before the re-pin
 --   _906_default_before  the applier's default ACL rows in public it dropped
@@ -78,20 +78,38 @@ SELECT format('%I.%I', r.schema_name, r.relname) AS rel,
   CROSS JOIN LATERAL aclexplode(c.relacl) p
   JOIN pg_roles g ON g.oid = p.grantee;
 
+-- the same dump for column-level ACLs, which relacl does not carry
+DROP TABLE IF EXISTS pg_temp._906_colacl_before;
+CREATE TABLE pg_temp._906_colacl_before AS
+SELECT DISTINCT format('%I.%I', r.schema_name, r.relname) || '.' || a.attname AS col,
+       g.rolname AS grantee,
+       p.privilege_type AS privilege
+  FROM (SELECT DISTINCT schema_name, relname FROM public._906_revoked) r
+  JOIN pg_class c ON c.oid = to_regclass(format('%I.%I', r.schema_name, r.relname))
+  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+  CROSS JOIN LATERAL aclexplode(a.attacl) p
+  JOIN pg_roles g ON g.oid = p.grantee;
+
 -- ─── 1. the privileges 906 removed, one recorded privilege at a time ───────
 DO $grant$
 DECLARE
   r       record;
   v_count int := 0;
 BEGIN
-  FOR r IN SELECT schema_name, relname, grantee, privilege
-             FROM public._906_revoked ORDER BY 1, 2, 3, 4
+  FOR r IN SELECT schema_name, relname, grantee, privilege, column_name
+             FROM public._906_revoked ORDER BY 1, 2, 3, 4, 5
   LOOP
-    EXECUTE format('GRANT %s ON TABLE %I.%I TO %I',
-                   r.privilege, r.schema_name, r.relname, r.grantee);
+    IF r.column_name = '' THEN
+      EXECUTE format('GRANT %s ON TABLE %I.%I TO %I',
+                     r.privilege, r.schema_name, r.relname, r.grantee);
+    ELSE
+      -- a column-level grant the table-level revoke took with it
+      EXECUTE format('GRANT %s (%I) ON TABLE %I.%I TO %I',
+                     r.privilege, r.column_name, r.schema_name, r.relname, r.grantee);
+    END IF;
     v_count := v_count + 1;
   END LOOP;
-  RAISE NOTICE '906 rollback: re-granted % recorded (relation, grantee, privilege) rows', v_count;
+  RAISE NOTICE '906 rollback: re-granted % recorded grant rows', v_count;
   ASSERT v_count > 0, '906 rollback: _906_revoked is empty, nothing was recorded to restore';
 END
 $grant$;
@@ -105,6 +123,17 @@ SELECT format('%I.%I', r.schema_name, r.relname) AS rel,
   FROM public._906_revoked r
   JOIN pg_class c ON c.oid = to_regclass(format('%I.%I', r.schema_name, r.relname))
   CROSS JOIN LATERAL aclexplode(c.relacl) p
+  JOIN pg_roles g ON g.oid = p.grantee;
+
+DROP TABLE IF EXISTS pg_temp._906_colacl_after;
+CREATE TABLE pg_temp._906_colacl_after AS
+SELECT DISTINCT format('%I.%I', r.schema_name, r.relname) || '.' || a.attname AS col,
+       g.rolname AS grantee,
+       p.privilege_type AS privilege
+  FROM (SELECT DISTINCT schema_name, relname FROM public._906_revoked) r
+  JOIN pg_class c ON c.oid = to_regclass(format('%I.%I', r.schema_name, r.relname))
+  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+  CROSS JOIN LATERAL aclexplode(a.attacl) p
   JOIN pg_roles g ON g.oid = p.grantee;
 
 -- ─── 2. the default ACL rows 906 dropped, for the role that applied it ─────
@@ -153,15 +182,24 @@ DECLARE
   v_missing  text;
   v_added    text[];
   v_removed  text[];
+  v_coladded text[];
+  v_colremoved text[];
+  v_colrecorded text[];
   v_recorded text[];
   v_drift    text;
 BEGIN
   -- every recorded privilege is held again
-  SELECT string_agg(r.schema_name || '.' || r.relname || ':' || r.grantee || ':' || r.privilege,
+  SELECT string_agg(r.schema_name || '.' || r.relname
+                    || CASE WHEN r.column_name = '' THEN '' ELSE '.' || r.column_name END
+                    || ':' || r.grantee || ':' || r.privilege,
                     ', ' ORDER BY 1)
     INTO v_missing
     FROM public._906_revoked r
-   WHERE NOT has_table_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname), r.privilege);
+   WHERE NOT (CASE WHEN r.column_name = ''
+                   THEN has_table_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname), r.privilege)
+                   ELSE has_column_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname),
+                                             r.column_name, r.privilege)
+              END);
   ASSERT v_missing IS NULL,
     '906 rollback: these recorded privileges did not come back: ' || coalesce(v_missing, '');
 
@@ -174,12 +212,33 @@ BEGIN
 
   SELECT array_agg(x ORDER BY x) INTO v_recorded FROM (
     SELECT format('%I.%I', schema_name, relname) || ':' || grantee || ':' || privilege AS x
-      FROM public._906_revoked) s;
+      FROM public._906_revoked WHERE column_name = '') s;
 
   ASSERT v_added IS NOT DISTINCT FROM v_recorded,
     '906 rollback: the privileges this rollback added are not exactly the recorded rows; added: '
     || coalesce(array_to_string(v_added, ', '), '(none)')
     || '; recorded: ' || coalesce(array_to_string(v_recorded, ', '), '(none)');
+
+  -- the column-level grants, the same two-directional proof
+  SELECT array_agg(x ORDER BY x) INTO v_coladded FROM (
+    SELECT col || ':' || grantee || ':' || privilege AS x FROM pg_temp._906_colacl_after
+    EXCEPT
+    SELECT col || ':' || grantee || ':' || privilege FROM pg_temp._906_colacl_before) s;
+  SELECT array_agg(x ORDER BY x) INTO v_colrecorded FROM (
+    SELECT format('%I.%I', schema_name, relname) || '.' || column_name || ':' || grantee || ':' || privilege AS x
+      FROM public._906_revoked WHERE column_name <> '') s;
+  ASSERT v_coladded IS NOT DISTINCT FROM v_colrecorded,
+    '906 rollback: the column-level grants this rollback added are not exactly the recorded ones; added: '
+    || coalesce(array_to_string(v_coladded, ', '), '(none)')
+    || '; recorded: ' || coalesce(array_to_string(v_colrecorded, ', '), '(none)');
+
+  SELECT array_agg(x ORDER BY x) INTO v_colremoved FROM (
+    SELECT col || ':' || grantee || ':' || privilege AS x FROM pg_temp._906_colacl_before
+    EXCEPT
+    SELECT col || ':' || grantee || ':' || privilege FROM pg_temp._906_colacl_after) s;
+  ASSERT v_colremoved IS NULL,
+    '906 rollback: the rollback removed column-level grants it did not record: '
+    || coalesce(array_to_string(v_colremoved, ', '), '');
 
   SELECT array_agg(x ORDER BY x) INTO v_removed FROM (
     SELECT rel || ':' || grantee || ':' || privilege AS x FROM pg_temp._906_acl_before

@@ -214,8 +214,11 @@ BEGIN
                     AND column_name = 'privilege')
      AND EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = '_906_revoked'
-                    AND column_name = 'rel_oid'),
-    '906: _906_revoked lost its privilege or rel_oid column, so the rollback cannot restore exactly';
+                    AND column_name = 'rel_oid')
+     AND EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = '_906_revoked'
+                    AND column_name = 'column_name'),
+    '906: _906_revoked lost its privilege, rel_oid or column_name column, so the rollback cannot restore exactly';
 
   -- The applier is recorded, so the rollback restores that role's default ACL and
   -- refuses to run as anybody else.

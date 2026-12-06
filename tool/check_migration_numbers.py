@@ -181,7 +181,12 @@ def open_pull_head_refs(slug, out=sys.stdout):
         return None, "gh is not installed, so open pull request heads could not be listed"
     try:
         listed = subprocess.check_output(
-            ["gh", "api", "repos/%s/pulls?state=open&per_page=100" % slug,
+            # --paginate, because this repository has more than a hundred open
+            # pull requests and a single page would silently omit the rest: a
+            # number claimed on page two would look free, which is the exact
+            # failure the check exists to prevent. The listing said "every open
+            # pull request" and read one page.
+            ["gh", "api", "--paginate", "repos/%s/pulls?state=open&per_page=100" % slug,
              "--jq", ".[].number"], text=True, stderr=subprocess.STDOUT)
     except subprocess.CalledProcessError as exc:
         return None, "listing open pull requests failed:\n%s" % exc.output
@@ -215,10 +220,15 @@ def collect(refs, ls_tree=None):
             unreadable.append((ref, str(exc).splitlines()[0] if str(exc) else "unreadable"))
             continue
         for line in listing.splitlines():
-            parts = line.split()
-            if len(parts) < 4:
+            # git separates the object metadata from the path with a TAB and the
+            # path may contain spaces, so splitting on any whitespace truncates
+            # "906_add table.sql" to "906_add" - which does not end in .sql, gets
+            # skipped, and leaves that number looking free.
+            meta, _, path = line.partition("\t")
+            parts = meta.split()
+            if not path or len(parts) < 3:
                 continue
-            blob, path = parts[2], parts[3]
+            blob = parts[2]
             name = path.rsplit("/", 1)[-1]
             # Only a .sql file in supabase/migrations is a migration. A numbered
             # note next to it - 906_notes.txt - is not a holder of 906, and
@@ -462,10 +472,32 @@ def self_test():
     else:
         print("self-test ok: an unknown fetch time says unknown")
 
+    # A migration whose name contains a space still holds its number.
+    spaced = {
+        "refs/remotes/origin/b1": "100644 blob aaaa\tsupabase/migrations/906_add table.sql\n",
+    }
+    holders, _ = collect(list(spaced), ls_tree=spaced.get)
+    if 906 not in [number for number, _ in holders]:
+        failures += 1
+        print("self-test FAIL: a migration name with a space must still hold its number")
+    else:
+        print("self-test ok: a migration name with a space holds its number")
+
+    # --include-fork-heads with --no-fetch is a contradiction, not a preference.
+    import subprocess as _sp
+    here = str(Path(__file__).resolve())
+    out = _sp.run([sys.executable, here, "--next-free", "--include-fork-heads", "--no-fetch"],
+                  capture_output=True, text=True)
+    if out.returncode == 0 or "--include-fork-heads needs a fetch" not in out.stdout:
+        failures += 1
+        print("self-test FAIL: --include-fork-heads with --no-fetch must refuse and say why")
+    else:
+        print("self-test ok: --include-fork-heads with --no-fetch refuses and says why")
+
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
-    print("self-test: %d cases ok" % (len(cases) + 8))
+    print("self-test: %d cases ok" % (len(cases) + 10))
     return 0
 
 
@@ -506,6 +538,14 @@ def main():
     refs = list_refs()
     if not refs:
         print("migration number guard: no origin branches found; run from a clone with a remote")
+        return 1
+    if args.include_fork_heads and args.no_fetch:
+        # Reading pull request heads requires a fetch, so the two flags contradict
+        # each other. Doing one and not the other silently would produce a list
+        # that looks like every ref and is not.
+        print("migration number guard: --include-fork-heads needs a fetch, and --no-fetch "
+              "forbids one. Drop one of them; a list of branches without the pull requests "
+              "is not the answer this asks for.")
         return 1
     if args.include_fork_heads:
         slug = repo_slug()

@@ -71,7 +71,16 @@ jobs:
       # No --no-fetch here: fetch-depth 0 has every branch already, and a number
       # read from a list that was not refreshed is the defect this job exists to
       # catch. The command exits non-zero rather than answer from a stale list.
+      #
+      # --include-fork-heads needs a token for `gh api`, and the checkout's
+      # credentials are stored for git only, so the token is passed here and
+      # nowhere else. A number claimed on a fork is otherwise invisible and gets
+      # recommended as free - the same class of answer as a stale ref list.
       - name: What is the next free number
-        run: python3 tool/check_migration_numbers.py --next-free
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tool/check_migration_numbers.py --next-free --include-fork-heads
       - name: Numbers across every branch and open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 tool/check_migration_numbers.py --across-refs --include-fork-heads

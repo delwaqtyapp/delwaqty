@@ -88,6 +88,10 @@ class RefundRequestsApi {
     unwrapRefundResult(res);
   }
 
+  /// The signed-in user's id, for screens that must not offer a button the server
+  /// will refuse anyway (the second approver on a withdrawal).
+  String? get currentUserId => _client.auth.currentUser?.id;
+
   /// Admin queue (needs the review_refund financial permission).
   Future<List<Map<String, dynamic>>> adminList({
     String status = 'pending',
@@ -100,6 +104,30 @@ class RefundRequestsApi {
     return (map['requests'] as List<dynamic>)
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
+  }
+
+  /// Ask to withdraw an obligation the platform filed. 1005: this is not a
+  /// rejection - the row survives, the reason is kept, and a different admin has to
+  /// confirm it.
+  Future<void> requestObligationCancel({
+    required String requestId,
+    required String reason,
+  }) async {
+    final res = await _client.rpc(
+      'admin_request_refund_obligation_cancel',
+      params: {'p_request_id': requestId, 'p_reason': reason},
+    );
+    unwrapRefundResult(res);
+  }
+
+  /// Confirm a withdrawal another admin asked for. The server refuses the requester
+  /// and anyone without settlement authority in the order's region.
+  Future<void> confirmObligationCancel({required String requestId}) async {
+    final res = await _client.rpc(
+      'admin_confirm_refund_obligation_cancel',
+      params: {'p_request_id': requestId},
+    );
+    unwrapRefundResult(res);
   }
 
   Future<void> adminReview({

@@ -17636,6 +17636,78 @@ abstract class AppLocalizations {
   /// **'A reason is required to reject'**
   String get adminRefundNoteRequired;
 
+  /// No description provided for @adminRefundWithdraw.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw the obligation'**
+  String get adminRefundWithdraw;
+
+  /// No description provided for @adminRefundWithdrawHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason (at least 3 characters)'**
+  String get adminRefundWithdrawHint;
+
+  /// No description provided for @adminRefundWithdrawAsk.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask to withdraw'**
+  String get adminRefundWithdrawAsk;
+
+  /// No description provided for @adminRefundWithdrawAsked.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawal sent, waiting for a second approver'**
+  String get adminRefundWithdrawAsked;
+
+  /// No description provided for @adminRefundWithdrawPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for a second approver'**
+  String get adminRefundWithdrawPending;
+
+  /// No description provided for @adminRefundWithdrawConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm withdrawal'**
+  String get adminRefundWithdrawConfirm;
+
+  /// No description provided for @adminRefundWithdrawDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Obligation withdrawn'**
+  String get adminRefundWithdrawDone;
+
+  /// No description provided for @adminRefundPlatformRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Filed by the platform, not a customer request'**
+  String get adminRefundPlatformRow;
+
+  /// No description provided for @adminRefundNotRejectable.
+  ///
+  /// In en, this message translates to:
+  /// **'The platform filed this obligation, so it cannot be rejected. Settle it in cash, or withdraw it with a reason.'**
+  String get adminRefundNotRejectable;
+
+  /// No description provided for @adminRefundSecondApprover.
+  ///
+  /// In en, this message translates to:
+  /// **'The admin who asked for the withdrawal cannot confirm it'**
+  String get adminRefundSecondApprover;
+
+  /// No description provided for @adminRefundNotRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'No withdrawal was asked for on this obligation'**
+  String get adminRefundNotRequested;
+
+  /// No description provided for @adminRefundNotAnObligation.
+  ///
+  /// In en, this message translates to:
+  /// **'This is the customer's own request. Review it: approve or reject.'**
+  String get adminRefundNotAnObligation;
+
   /// No description provided for @adminRefundApproved.
   ///
   /// In en, this message translates to:

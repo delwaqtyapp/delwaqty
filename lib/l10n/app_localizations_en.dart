@@ -9385,6 +9385,48 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminRefundNoteRequired => 'A reason is required to reject';
 
   @override
+  String get adminRefundWithdraw => 'Withdraw the obligation';
+
+  @override
+  String get adminRefundWithdrawHint => 'Reason (at least 3 characters)';
+
+  @override
+  String get adminRefundWithdrawAsk => 'Ask to withdraw';
+
+  @override
+  String get adminRefundWithdrawAsked =>
+      'Withdrawal sent, waiting for a second approver';
+
+  @override
+  String get adminRefundWithdrawPending => 'Waiting for a second approver';
+
+  @override
+  String get adminRefundWithdrawConfirm => 'Confirm withdrawal';
+
+  @override
+  String get adminRefundWithdrawDone => 'Obligation withdrawn';
+
+  @override
+  String get adminRefundPlatformRow =>
+      'Filed by the platform, not a customer request';
+
+  @override
+  String get adminRefundNotRejectable =>
+      'The platform filed this obligation, so it cannot be rejected. Settle it in cash, or withdraw it with a reason.';
+
+  @override
+  String get adminRefundSecondApprover =>
+      'The admin who asked for the withdrawal cannot confirm it';
+
+  @override
+  String get adminRefundNotRequested =>
+      'No withdrawal was asked for on this obligation';
+
+  @override
+  String get adminRefundNotAnObligation =>
+      'This is the customer\'s own request. Review it: approve or reject.';
+
+  @override
   String get adminRefundApproved => 'Refund approved and credited';
 
   @override

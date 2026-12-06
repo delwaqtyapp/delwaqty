@@ -17,6 +17,12 @@ So this check reads the one fact nobody was reading: the base. It fails when
     A branch merged into master at 01:04 is not a place to put new work at 05:00,
     and a green run there proves only that the dead branch still builds.
 
+The rule this file is held to: it must never report success for work it did not do.
+Every failure mode below is one shape of that - a check that did not run, a verdict it
+could not publish, a tracker it could not write, a base it could not classify. Where it
+cannot do the thing, it says so and exits non-zero; where it can do only part of it, the
+part it could not do is the report.
+
 The message names the base it found, what happened to that branch, and the correct
 base, so the fix is one click rather than an investigation.
 
@@ -33,8 +39,10 @@ Exit codes: 0 fine, 1 findings, 3 could not run.
 """
 
 import argparse
+import base64
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -132,16 +140,69 @@ def api_maybe(path):
         raise
 
 
-def guard_runs_here(repo, base):
-    """Can the per-PR guard start by itself for a pull request based on this branch?
+VERDICT_KEY = "unjudged:"
 
-    GitHub reads a `pull_request_target` workflow from the pull request's base
-    branch. So the answer is: only if that branch carries the file. A 404 here is
-    not an error to work around, it is the answer - and it is the case this whole
-    function exists for, because where the answer is no, the pull request shows no
-    run at all, which reads exactly like nothing being wrong.
+
+def base_guard_status(repo, base):
+    """Will the guard run by itself for a pull request based on this branch?
+
+    Returns (runs, why). `runs` is True only when the copy of the guard that
+    GitHub will actually read is on `base` and can start there.
+
+    Which branch that is, and why it is not the default branch: a
+    `pull_request_target` workflow is taken from the pull request's BASE branch -
+    the branch the pull request targets - not from the default branch. That is the
+    whole reason a pull request on an older branch gets no run: GitHub looks on
+    that older branch and finds nothing. Asking the default branch would answer a
+    different question ("does master carry the guard", always yes once this lands)
+    and would then suppress the verdict exactly where it is needed.
+
+    And the file being there is not the same as the guard having reported. The
+    copy on the base carries its own triggers and its own job names, so an older
+    copy can exist and start on nothing, or carry a job under another name. So
+    the copy is read and both are checked, because a file that cannot start is
+    the same silence this verdict exists to break.
     """
-    return api_maybe(f"/repos/{repo}/contents/{GUARD_WORKFLOW}?ref={quote(base, safe='')}") is not None
+    raw = api_maybe(f"/repos/{repo}/contents/{GUARD_WORKFLOW}?ref={quote(base, safe='')}")
+    if raw is None:
+        return False, f"`{GUARD_WORKFLOW}` is not on `{base}`"
+    try:
+        text = base64.b64decode(raw.get("content") or "").decode("utf-8", "replace")
+    except Exception as err:  # noqa: BLE001 - an unreadable copy is not a verdict either way
+        raise RuntimeError(f"could not read {GUARD_WORKFLOW} on {base}: {type(err).__name__}: {err}")
+    if not re.search(r"^  pull_request_target:\s*$", text, re.M):
+        return False, f"the copy on `{base}` does not start on `pull_request_target`"
+    if not re.search(r"^    name: " + re.escape(GUARD_CHECK) + r"\s*$", text, re.M):
+        return False, f"the copy on `{base}` has no job named `{GUARD_CHECK}`"
+    return True, f"`{base}` carries the guard, which starts on its own"
+
+
+def verdict_key(base, sha):
+    """A verdict belongs to a (base, head) pair, not to a commit.
+
+    A commit can be pushed to two pull requests with two different bases, and a
+    pull request can be retargeted without a new commit. Keyed by the head alone,
+    the first case suppresses the second pull request's verdict and the second
+    leaves a failure standing that was issued about a base the pull request no
+    longer has.
+    """
+    return f"{VERDICT_KEY}{base}@{sha}"
+
+
+def our_verdicts(repo, sha):
+    """The check runs on this commit that this sweep published, not the guard's own."""
+    data = api_maybe(f"/repos/{repo}/commits/{sha}/check-runs?check_name={quote(GUARD_CHECK)}&per_page=100")
+    runs = (data or {}).get("check_runs") or []
+    return [run for run in runs if str(run.get("external_id") or "").startswith(VERDICT_KEY)]
+
+
+def retract(repo, run, reason):
+    """Take back a verdict this sweep published, and say why it no longer holds."""
+    api(f"/repos/{repo}/check-runs/{run['id']}", "PATCH", {
+        "conclusion": "neutral",
+        "output": {"title": "Verdict withdrawn", "summary": reason},
+    })
+    print(f"withdrew the verdict on {run.get('external_id')}: {reason}")
 
 
 def mark_unjudged(repo, rows):
@@ -149,39 +210,74 @@ def mark_unjudged(repo, rows):
 
     The alternative was to accept the silence: a pull request on a branch that
     predates the guard gets no run, so nobody is told anything, and a missing check
-    is indistinguishable from a passed one at the merge button. That is the failure
-    mode this repository keeps finding - a gate that does not run where it was
-    needed. So the guard is posted from here instead, by the run that *is* on
-    master, against the pull request's head: same name, same meaning, an explicit
-    failure saying the pull request could not be judged.
+    is indistinguishable from a passed one at the merge button. So the verdict is
+    posted from here instead, by the run that *is* on master, against the pull
+    request's head: same name, same meaning, an explicit failure saying the pull
+    request could not be judged.
 
     Nothing from the pull request is read or executed to decide this. The only
-    question is whether its base branch carries the guard file, and that is asked
-    of the base branch.
+    question is whether its base branch carries a guard that starts, and that is
+    asked of the base branch.
+
+    Returns (published, failed). `failed` counts the rows where this sweep could
+    not do what it said it would - a lookup that errored, a write GitHub rejected.
+    The caller turns that into a red run: a sweep that stays green while its
+    promised warning is absent is reporting success for work it did not do.
     """
-    marked = 0
+    published = failed = 0
     for row in rows:
-        if guard_runs_here(repo, row["base"]):
-            continue
-        sha = row["sha"]
+        number, base, sha = row["number"], row["base"], row["sha"]
+        # Revalidate immediately before publishing. The sweep's snapshot can be
+        # minutes old, and a retarget in that window would get a verdict naming a
+        # base the pull request no longer has.
         try:
-            existing = api_maybe(f"/repos/{repo}/commits/{sha}/check-runs?check_name={quote(GUARD_CHECK)}")
-        except Exception as err:  # noqa: BLE001 - say it, do not silently skip
-            print(f"could not read existing check runs for #{row['number']}: {type(err).__name__}: {err}")
-            existing = None
-        runs = (existing or {}).get("check_runs") or []
-        if any(run.get("conclusion") == "failure" for run in runs):
-            print(f"#{row['number']} already carries a failing {GUARD_CHECK} run; not posting another")
+            live = api(f"/repos/{repo}/pulls/{number}")
+        except Exception as err:  # noqa: BLE001 - cannot confirm the row, so say so
+            print(f"FAIL: could not re-read #{number} before publishing a verdict: "
+                  f"{type(err).__name__}: {err}")
+            failed += 1
             continue
+        if (live.get("state") != "open" or live["base"]["ref"] != base
+                or live["head"]["sha"] != sha):
+            print(f"#{number} changed since the sweep read it (base {live['base']['ref']}, "
+                  f"head {live['head']['sha'][:9]}); not publishing a verdict for a state it "
+                  f"no longer has")
+            continue
+
+        try:
+            runs, why = base_guard_status(repo, base)
+            existing = our_verdicts(repo, sha)
+        except Exception as err:  # noqa: BLE001 - a lookup that failed is not an answer
+            print(f"FAIL: could not tell whether the guard runs for #{number} on {base}: "
+                  f"{type(err).__name__}: {err}")
+            failed += 1
+            continue
+
+        key = verdict_key(base, sha)
+        if runs:
+            for run in existing:
+                retract(repo, run, f"The guard now runs here ({why}), so this verdict was "
+                                   f"issued for a state the pull request no longer has.")
+            continue
+        for run in existing:
+            if run.get("external_id") != key:
+                was = str(run.get("external_id") or "").replace(VERDICT_KEY, "").split("@")[0]
+                retract(repo, run, f"That verdict was issued for base `{was}`; this pull "
+                                   f"request's base is `{base}`.")
+        if any(run.get("external_id") == key and run.get("conclusion") == "failure"
+               for run in existing):
+            print(f"#{number} already carries a verdict for base {base}; not posting another")
+            continue
+
         summary = (
-            f"This pull request targets `{row['base']}`, and that branch does not contain "
-            f"`{GUARD_WORKFLOW}`. GitHub reads a `pull_request_target` workflow from the pull "
-            f"request's base branch, so the guard cannot start here: there is no run, no pass and "
-            f"no failure. That is not a pass, and it is not a skip - it is a pull request nobody "
-            f"has checked.\n\n"
+            f"This pull request targets `{base}`, and the guard cannot start there: {why}. "
+            f"GitHub reads a `pull_request_target` workflow from the pull request's base "
+            f"branch, so where that branch has no copy that starts, there is no run, no pass "
+            f"and no failure. That is not a pass, and it is not a skip - it is a pull request "
+            f"nobody has checked.\n\n"
             f"Two ways to fix it, both of them on the branch rather than in this check:\n"
             f"1. Retarget the pull request to `master`.\n"
-            f"2. Merge `master` into `{row['base']}` so the branch carries the guard, then the "
+            f"2. Merge `master` into `{base}` so the branch carries the guard, then the "
             f"guard runs for real on the next push.\n\n"
             f"This verdict is posted by the nightly sweep, which runs from `master`."
         )
@@ -189,19 +285,20 @@ def mark_unjudged(repo, rows):
             api(f"/repos/{repo}/check-runs", "POST", {
                 "name": GUARD_CHECK,
                 "head_sha": sha,
+                "external_id": key,
                 "status": "completed",
                 "conclusion": "failure",
                 "output": {"title": "This pull request cannot be judged", "summary": summary},
             })
-        except Exception as err:  # noqa: BLE001 - a failure to warn must be loud, not fatal
-            print(f"FAIL: could not post the unjudged verdict on #{row['number']}: "
+        except Exception as err:  # noqa: BLE001 - a write that did not happen is not a verdict
+            print(f"FAIL: could not publish the unjudged verdict on #{number}: "
                   f"{type(err).__name__}: {err}")
-            marked += 1
+            failed += 1
             continue
-        print(f"posted a failing {GUARD_CHECK} verdict on #{row['number']} (base {row['base']} "
-              f"lacks the guard)")
-        marked += 1
-    return marked
+        print(f"published a failing {GUARD_CHECK} verdict on #{number} (base {base} cannot start "
+              f"the guard: {why})")
+        published += 1
+    return published, failed
 
 
 def prs_for_head(repo, branch):
@@ -308,8 +405,13 @@ def cell(text, limit=120):
 
 def render_markdown(rows):
     """The body of the tracking issue: what is wrong, and what to do about it."""
-    dead = [r for r in rows if r["state"] != "alive"]
+    # Three outcomes, not two. "Unknown" is not a kind of dead: the branch has
+    # never had a pull request of its own, so this sweep cannot say whether it is
+    # alive or dead, and printing it under a heading that says "already merged or
+    # closed" would state a fact nobody established.
+    dead = [r for r in rows if r["state"] in DEAD]
     alive = [r for r in rows if r["state"] == "alive"]
+    unknown = [r for r in rows if r["state"] not in DEAD and r["state"] != "alive"]
     lines = [
         TRACKER_MARKER,
         "Every open pull request here targets a branch that is not `master`. Two different problems "
@@ -344,6 +446,20 @@ def render_markdown(rows):
             "| --- | --- | --- |",
         ]
         for row in alive:
+            lines.append(f"| [#{row['number']}]({row['url']}) {cell(row['title'])} | "
+                         f"{cell(row['base'])} | {cell(row['detail'])} |")
+        lines.append("")
+    if unknown:
+        lines += [
+            f"**{len(unknown)} on a branch this sweep cannot classify.** No pull request has ever "
+            "had these branches as its head, so whether they are alive or dead is not established "
+            "here. They are still not `master`, which is the only base that lands on `master`, and "
+            "the guard cannot judge them either for the same reason as the stack above.",
+            "",
+            "| PR | base branch | what is known |",
+            "| --- | --- | --- |",
+        ]
+        for row in unknown:
             lines.append(f"| [#{row['number']}]({row['url']}) {cell(row['title'])} | "
                          f"{cell(row['base'])} | {cell(row['detail'])} |")
         lines.append("")
@@ -661,74 +777,204 @@ def self_test():
         globals()["api"] = saved_api
         globals()["tracker_issues"] = saved_trackers
 
-    # The unjudged verdict. Where the base carries the guard, this must post
-    # nothing at all; where it does not, the pull request must end up with a
-    # failing run under the guard's own name on its own head sha.
+    # ---- the unjudged verdict, its key, its retraction and its failures ----
+    guard_file = ("on:\n"
+                  "  pull_request_target:\n"
+                  "    types: [opened]\n"
+                  "jobs:\n"
+                  "  base:\n"
+                  "    name: PR base branch\n")
+    encoded = base64.b64encode(guard_file.encode()).decode()
     verdict_cases = 0
-    calls = []
 
-    def record_verdict(path, method="GET", payload=None):
-        calls.append((method, path, payload))
-        if "/check-runs" in path and method == "GET":
-            return {"check_runs": []}
-        return {}
+    class Fake:
+        """A recorder standing in for the API, so the assertions are about calls made."""
 
-    saved_api, saved_runs_here = api, guard_runs_here
+        def __init__(self, pr=None, contents=None, runs=None, post_error=None):
+            self.calls = []
+            self.pr = pr if pr is not None else {
+                "state": "open", "base": {"ref": "w1-old"}, "head": {"sha": "a" * 40}}
+            self.contents = contents
+            self.runs = runs or []
+            self.post_error = post_error
+
+        def __call__(self, path, method="GET", payload=None):
+            self.calls.append((method, path, payload))
+            if "/pulls/" in path:
+                return self.pr
+            if "/contents/" in path:
+                if self.contents is None:
+                    raise urllib.error.HTTPError(path, 404, "Not Found", {}, None)
+                return self.contents
+            if "/check-runs" in path and method == "GET":
+                return {"check_runs": self.runs}
+            if path.endswith("/check-runs") and method == "POST":
+                if self.post_error:
+                    raise RuntimeError(self.post_error)
+                return {"id": 1}
+            return {}
+
+        def posts(self):
+            return [c for c in self.calls if c[0] == "POST" and c[1].endswith("/check-runs")]
+
+        def patches(self):
+            return [c for c in self.calls if c[0] == "PATCH"]
+
+    target = [{"number": 71, "base": "w1-old", "sha": "a" * 40, "state": "alive",
+               "title": "t", "detail": "d", "url": "u"}]
+    saved_api = api
     try:
-        globals()["api"] = record_verdict
-        target = [{"number": 71, "base": "w1-old", "sha": "a" * 40, "state": "alive",
-                   "title": "t", "detail": "d", "url": "u"}]
-        globals()["guard_runs_here"] = lambda repo, base: True
-        calls.clear()
-        mark_unjudged("o/r", target)
+        # A base that carries the guard: nothing to say.
+        fake = Fake(contents={"content": encoded})
+        globals()["api"] = fake
+        published, failed = mark_unjudged("o/r", target)
         verdict_cases += 1
-        if [c for c in calls if c[0] == "POST"]:
+        if fake.posts() or published or failed:
             failures += 1
-            print(f"  SELF-TEST FAIL: posted a verdict where the guard runs by itself: {calls}")
+            print(f"  SELF-TEST FAIL: posted where the guard starts by itself: {fake.calls}")
         else:
-            print("  self-test ok: nothing is posted where the base already carries the guard")
+            print("  self-test ok: nothing is published where the base carries a guard that starts")
 
-        globals()["guard_runs_here"] = lambda repo, base: False
-        calls.clear()
-        mark_unjudged("o/r", target)
-        posts = [c for c in calls if c[0] == "POST" and c[1].endswith("/check-runs")]
+        # The file existing is not the guard reporting: an older copy can carry
+        # neither the trigger nor the job name.
+        for name, text in [
+            ("the copy on the base does not start on pull_request_target",
+             "on:\n  push:\njobs:\n  base:\n    name: PR base branch\n"),
+            ("the copy on the base has no job by the guard's name",
+             "on:\n  pull_request_target:\njobs:\n  base:\n    name: Something else\n"),
+        ]:
+            fake = Fake(contents={"content": base64.b64encode(text.encode()).decode()})
+            globals()["api"] = fake
+            published, failed = mark_unjudged("o/r", target)
+            verdict_cases += 1
+            if len(fake.posts()) == 1 and published == 1:
+                print(f"  self-test ok: {name}, so a verdict is published")
+            else:
+                failures += 1
+                print(f"  SELF-TEST FAIL {name}: {fake.calls}")
+
+        # The published verdict, and what it says.
+        fake = Fake()
+        globals()["api"] = fake
+        published, failed = mark_unjudged("o/r", target)
+        posts = fake.posts()
         verdict_cases += 1
-        ok = (len(posts) == 1 and posts[0][2]["name"] == GUARD_CHECK
+        ok = (len(posts) == 1 and published == 1 and failed == 0
+              and posts[0][2]["name"] == GUARD_CHECK
               and posts[0][2]["head_sha"] == "a" * 40
               and posts[0][2]["conclusion"] == "failure"
-              and posts[0][2]["status"] == "completed")
+              and posts[0][2]["external_id"] == verdict_key("w1-old", "a" * 40))
         if ok:
-            print("  self-test ok: a base without the guard gets a failing run named for the guard")
+            print("  self-test ok: a base without a guard gets a failing run keyed by base and head")
         else:
             failures += 1
-            print(f"  SELF-TEST FAIL: the unjudged verdict was {posts}")
+            print(f"  SELF-TEST FAIL: the published verdict was {posts}")
 
         verdict_cases += 1
         summary = posts[0][2]["output"]["summary"] if posts else ""
-        if "cannot start here" in summary and "not a pass" in summary:
-            print("  self-test ok: the verdict says plainly that the pull request was not checked")
+        if "cannot start" in summary and "not a pass" in summary and "w1-old" in summary:
+            print("  self-test ok: the verdict names the base and says the pull request was not checked")
         else:
             failures += 1
             print(f"  SELF-TEST FAIL: the verdict does not say the PR is unchecked: {summary!r}")
 
-        def already_failed(path, method="GET", payload=None):
-            calls.append((method, path, payload))
-            if "/check-runs" in path and method == "GET":
-                return {"check_runs": [{"conclusion": "failure", "name": GUARD_CHECK}]}
-            return {}
+        # Same key already failing: no second verdict.
+        fake = Fake(runs=[{"id": 9, "external_id": verdict_key("w1-old", "a" * 40),
+                           "conclusion": "failure"}])
+        globals()["api"] = fake
+        published, failed = mark_unjudged("o/r", target)
+        verdict_cases += 1
+        if fake.posts() or published:
+            failures += 1
+            print(f"  SELF-TEST FAIL: republished the same verdict: {fake.calls}")
+        else:
+            print("  self-test ok: the same base and head is not published twice")
 
-        globals()["api"] = already_failed
-        calls.clear()
+        # A verdict issued about another base: withdrawn, then the new one published.
+        stale = {"id": 9, "external_id": verdict_key("w0-older", "a" * 40), "conclusion": "failure"}
+        fake = Fake(runs=[stale])
+        globals()["api"] = fake
+        published, failed = mark_unjudged("o/r", target)
+        withdrawn = fake.patches()
+        verdict_cases += 1
+        ok = (len(withdrawn) == 1 and withdrawn[0][1].endswith("/check-runs/9")
+              and withdrawn[0][2]["conclusion"] == "neutral" and len(fake.posts()) == 1)
+        if ok:
+            print("  self-test ok: a verdict for an obsolete base is withdrawn before the new one")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: retarget handling was {fake.calls}")
+
+        # Retargeted to a branch that carries the guard: the old verdict goes.
+        fake = Fake(pr={"state": "open", "base": {"ref": "w1-old"}, "head": {"sha": "a" * 40}},
+                    contents={"content": encoded},
+                    runs=[{"id": 9, "external_id": verdict_key("w0-older", "a" * 40),
+                           "conclusion": "failure"}])
+        globals()["api"] = fake
         mark_unjudged("o/r", target)
         verdict_cases += 1
-        if [c for c in calls if c[0] == "POST"]:
-            failures += 1
-            print(f"  SELF-TEST FAIL: a nightly sweep reposted the same verdict: {calls}")
+        if len(fake.patches()) == 1 and not fake.posts():
+            print("  self-test ok: a verdict is withdrawn once the base carries the guard")
         else:
-            print("  self-test ok: a second sweep does not repost a verdict already standing")
+            failures += 1
+            print(f"  SELF-TEST FAIL: withdrawal on a guard-carrying base was {fake.calls}")
+
+        # The row moved under the sweep: no verdict for a state it no longer has.
+        fake = Fake(pr={"state": "open", "base": {"ref": "w2-other"}, "head": {"sha": "b" * 40}})
+        globals()["api"] = fake
+        published, failed = mark_unjudged("o/r", target)
+        verdict_cases += 1
+        if fake.posts() or published or failed:
+            failures += 1
+            print(f"  SELF-TEST FAIL: published a verdict for a base the PR no longer has: {fake.calls}")
+        else:
+            print("  self-test ok: a pull request that moved is revalidated, not published against")
+
+        # A rejected write is a failure of the control, and it is counted.
+        fake = Fake(post_error="422 Validation Failed")
+        globals()["api"] = fake
+        published, failed = mark_unjudged("o/r", target)
+        verdict_cases += 1
+        if failed == 1 and published == 0:
+            print("  self-test ok: a rejected verdict write is counted as a failure of the sweep")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: a rejected write returned published={published} failed={failed}")
+
+        # A lookup that errored is not an answer either.
+        class Broken(Fake):
+            def __call__(self, path, method="GET", payload=None):
+                self.calls.append((method, path, payload))
+                if "/contents/" in path:
+                    raise RuntimeError("502 Bad Gateway")
+                return super().__call__(path, method, payload)
+
+        fake = Broken()
+        globals()["api"] = fake
+        published, failed = mark_unjudged("o/r", target)
+        verdict_cases += 1
+        if failed == 1 and not fake.posts():
+            print("  self-test ok: a guard lookup that failed makes the sweep fail instead of continuing")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: a failed lookup returned published={published} failed={failed}")
     finally:
         globals()["api"] = saved_api
-        globals()["guard_runs_here"] = saved_runs_here
+
+    # Unknown is its own section, never counted as dead.
+    body = render_markdown([
+        {"number": 11, "title": "dead", "base": "w-dead", "state": "dead-merged",
+         "detail": "merged as #3", "url": "u"},
+        {"number": 12, "title": "unknown", "base": "w-unknown", "state": "unknown",
+         "detail": "no pull request has ever had this branch as its head", "url": "u"},
+    ])
+    verdict_cases += 1
+    dead_part, _, unknown_part = body.partition("cannot classify")
+    if "#11" in dead_part and "#12" in unknown_part and "#12" not in dead_part:
+        print("  self-test ok: a base the sweep cannot classify is not listed as dead")
+    else:
+        failures += 1
+        print(f"  SELF-TEST FAIL: unknown landed in the dead section: {body!r}")
 
     total = len(cases) + 1 + 4 + 3 + tracker_cases + title_cases + order_cases + verdict_cases
     if failures:
@@ -767,9 +1013,25 @@ def main():
                 # and an older branch does not carry it. "No run" and "passed" look
                 # the same on the pull request; here they do not.
                 rows = sweep_rows(repo, dead_only=False)
-                code = upsert_issue(repo, rows)
+                # The two halves are independent, and one failing must not stop the
+                # other: a tracker that could not be written is not a reason to skip
+                # the verdicts, and a verdict that could not be published is not a
+                # reason to skip the tracker. Both are collected and both are
+                # reported, and either one turns the run red.
+                code = 0
+                try:
+                    code = upsert_issue(repo, rows)
+                except Exception as err:  # noqa: BLE001 - report it, then do the other half
+                    print(f"FAIL: the tracking issue could not be written: "
+                          f"{type(err).__name__}: {err}")
+                    code = 1
                 if args.mark_unjudged:
-                    mark_unjudged(repo, rows)
+                    published, failed = mark_unjudged(repo, rows)
+                    print(f"verdicts: {published} published, {failed} failed")
+                    if failed:
+                        print(f"FAIL: {failed} verdict(s) this sweep promised were not published, "
+                              f"so the control did not run")
+                        code = 1
                 return code
             return sweep(repo, dead_only=args.dead_only)
         if args.pr is not None:

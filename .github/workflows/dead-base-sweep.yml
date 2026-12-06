@@ -19,11 +19,17 @@ name: Dead base sweep
 #                 check that never ran is indistinguishable from one that passed.
 #
 # The second kind is why --mark-unjudged exists. For every pull request whose base
-# does not carry the guard, this run posts a failing check run under the guard's own
+# cannot start the guard, this run posts a failing check run under the guard's own
 # name ("PR base branch") on the PR's head. Same name, same meaning, and the message
 # says the pull request could not be judged. Nothing from the pull request is read
-# or run to decide it: the only question asked is whether the base branch carries
-# the guard file, and that is asked of the base branch.
+# or run to decide it: the only question asked is whether the base branch carries a
+# copy of the guard that starts, and that is asked of the base branch, because that
+# is where GitHub reads the workflow from.
+#
+# The rule this whole file is held to: it must never report success for work it did
+# not do. So a tracker it could not write, a guard lookup that errored, and a verdict
+# GitHub rejected all turn this run red, even though finding wrong-base pull requests
+# does not. Finding work is not failing. Failing to publish what it found is.
 
 on:
   schedule:

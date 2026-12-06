@@ -57,40 +57,125 @@ RB = ROOT / 'supabase' / 'rollback'
 PRE_RULE = 613
 PRE_RULE_REASON = 'no rollback file, written before the convention'
 
-# One entry per migration that must not be gated, with the reason. Every entry
-# here is a gap that stands: it is named so a green run cannot be read as
-# coverage, not so it can be forgotten.
+# One entry per migration that must not be gated: the reason, and the exact gaps
+# it excuses. Excusing a whole migration would let a second, unrelated gap in the
+# same file pass under the first one's reason - 533 keeps nine objects on purpose
+# and would also hide anything else it forgot - so each entry names the gaps it
+# covers and everything else still fails. A declared gap that no longer matches is
+# reported too, so an entry has to go when the gap it excused is fixed.
 EXEMPT = {
-    '533_merchant_commission_wallet':
-        'rollback keeps the merchant wallet tables and their rows on purpose ("money history stays")',
-    '537_delivery_proof_hardening':
-        'rollback keeps delivery_proof_access_log and its rows on purpose ("audit evidence is never dropped")',
-    '604_platform_top_vulns':
-        'rollback is scoped to the section 6b DROP by design, and its header says what it does not reverse',
-    '606_egp_only_sweep':
-        'the currency backup table only exists when SAR rows did; prod had none and the rollback says no backup table is created',
-    '504_regions_names_sortkey':
-        'rollback keeps the name-fix backup table as the record of what the fix changed',
-    '609_platform_review_residuals':
-        'rollback keeps the pre-609 balance backup table',
-    '616_commission_silent_rates':
-        'no rollback file: the gap stands',
-    '640_number_sharing_opt_in':
-        'no rollback file: the gap stands',
-    '617_platform_discovery_8_25':
-        'rollback keeps commission_rate_missing_events on purpose: its own comment says dropping it would lose the alert history',
-    '641_product_images':
-        'real gap: _product_image_storage_prefix is created and never dropped',
-    '855_insurance_owner_adjust':
-        'rollback keeps public.insurance_adjustments on purpose: it is the only record binding a posted correction to its request key',
-    '788_delivery_recipient_contact':
-        'rollback keeps order_recipient_phones on purpose: it holds real recipient details written while 788 was live',
-    '880_acl_tightening':
-        'rollback keeps the captured pre-880 ACL snapshot table',
-    '894_handoff_settlement':
-        'no rollback file: the gap stands (money chain)',
-    '896_delivery_code_settlement':
-        'no rollback file: the gap stands (money chain)',
+    '504_regions_names_sortkey': {
+        'reason': 'rollback keeps the name-fix backup table as the record of what the fix changed',
+        'gaps': [
+            'table regions_name_fix_backup is created and never dropped',
+        ],
+    },
+    '533_merchant_commission_wallet': {
+        'reason': 'rollback keeps the merchant wallet tables and their rows on purpose ("money history stays"), and their append-only guards stay with them',
+        'gaps': [
+            'function _mwallet_append_only is created and never removed or restored',
+            'trigger mcl_append_only on merchant_commission_ledger is created and never dropped, and its table survives',
+            'trigger mcl_no_truncate on merchant_commission_ledger is created and never dropped, and its table survives',
+            'trigger mwc_append_only on merchant_wallet_changes is created and never dropped, and its table survives',
+            'trigger mwc_no_truncate on merchant_wallet_changes is created and never dropped, and its table survives',
+            'table direct_handoffs is created and never dropped',
+            'table merchant_commission_accounts is created and never dropped',
+            'table merchant_commission_ledger is created and never dropped',
+            'table merchant_commission_topups is created and never dropped',
+            'table merchant_wallet_changes is created and never dropped',
+            'table merchant_wallet_limits is created and never dropped',
+            'table merchant_wallet_notices is created and never dropped',
+            'table merchant_wallet_settings is created and never dropped',
+        ],
+    },
+    '537_delivery_proof_hardening': {
+        'reason': 'rollback keeps delivery_proof_access_log and its rows on purpose ("audit evidence is never dropped"), and its guards stay with it',
+        'gaps': [
+            'function _delivery_proof_log_append_only is created and never removed or restored',
+            'trigger dpal_no_truncate on delivery_proof_access_log is created and never dropped, and its table survives',
+            'trigger dpal_no_update_delete on delivery_proof_access_log is created and never dropped, and its table survives',
+            'table delivery_proof_access_log is created and never dropped',
+        ],
+    },
+    '604_platform_top_vulns': {
+        'reason': 'rollback is scoped to the section 6b DROP by design, and its header says what it does not reverse',
+        'gaps': [
+            'function _direct_commission_post is created and never removed or restored',
+            'function create_reservation is created and never removed or restored',
+            'function deliveries_view_update is created and never removed or restored',
+            'function verify_whatsapp_otp is created and never removed or restored',
+        ],
+    },
+    '606_egp_only_sweep': {
+        'reason': 'the currency backup table only exists when SAR rows did; prod had none and the rollback says no backup table is created',
+        'gaps': [
+            'table currency_606_backup is created and never dropped',
+        ],
+    },
+    '609_platform_review_residuals': {
+        'reason': 'rollback keeps the pre-609 balance backup table',
+        'gaps': [
+            'table drivers_earnings_balance_609_backup is created and never dropped',
+        ],
+    },
+    '616_commission_silent_rates': {
+        'reason': 'no rollback file: the gap stands',
+        'gaps': [
+            'no rollback file at supabase/rollback/616_commission_silent_rates_rollback.sql',
+        ],
+    },
+    '617_platform_discovery_8_25': {
+        'reason': 'rollback keeps commission_rate_missing_events on purpose: its own comment says dropping it would lose the alert history',
+        'gaps': [
+            'table commission_rate_missing_events is created and never dropped',
+        ],
+    },
+    '640_number_sharing_opt_in': {
+        'reason': 'no rollback file: the gap stands',
+        'gaps': [
+            'no rollback file at supabase/rollback/640_number_sharing_opt_in_rollback.sql',
+        ],
+    },
+    '641_product_images': {
+        'reason': 'real gap: _product_image_storage_prefix is created and never dropped',
+        'gaps': [
+            'function _product_image_storage_prefix is created and never removed or restored',
+        ],
+    },
+    '788_delivery_recipient_contact': {
+        'reason': 'rollback keeps order_recipient_phones on purpose: it holds real recipient details written while 788 was live',
+        'gaps': [
+            'table order_recipient_phones is created and never dropped',
+        ],
+    },
+    '855_insurance_owner_adjust': {
+        'reason': 'rollback removes the three RPCs and keeps the request-key table, its append-only trigger and the ceiling column with the owner-set value, because each one protects money records that must outlive an uninstall',
+        'gaps': [
+            'function _trg_insurance_adjustments_append_only is created and never removed or restored',
+            'function _trg_insurance_ceiling_owner_only is created and never removed or restored',
+            'trigger ia_append_only on insurance_adjustments is created and never dropped, and its table survives',
+            'trigger ps_insurance_ceiling_owner_only on platform_settings is created and never dropped, and its table survives',
+            'table insurance_adjustments is created and never dropped',
+        ],
+    },
+    '880_acl_tightening': {
+        'reason': 'rollback keeps the captured pre-880 ACL snapshot table',
+        'gaps': [
+            'table _acl_tightening_880_prestate is created and never dropped',
+        ],
+    },
+    '894_handoff_settlement': {
+        'reason': 'no rollback file: the gap stands (money chain)',
+        'gaps': [
+            'no rollback file at supabase/rollback/894_handoff_settlement_rollback.sql',
+        ],
+    },
+    '896_delivery_code_settlement': {
+        'reason': 'no rollback file: the gap stands (money chain)',
+        'gaps': [
+            'no rollback file at supabase/rollback/896_delivery_code_settlement_rollback.sql',
+        ],
+    },
 }
 
 # The exemption list only shrinks. Raising this needs the repo owner's word in the
@@ -153,9 +238,30 @@ def strip_comments(sql: str) -> str:
     return ''.join(out)
 
 
-def table_removed(name: str, rb: str) -> bool:
+DROP_TABLE = re.compile(r'DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([^;]+);', re.I)
+
+
+def dropped_tables(rb: str) -> set:
+    """Every relation named in a DROP TABLE statement, including a list.
+
+    DROP TABLE public.a, public.b; drops both, and reading only the first one
+    reported the second as never dropped.
+    """
+    names = set()
+    for statement in DROP_TABLE.findall(rb):
+        for part in statement.split(','):
+            part = part.strip()
+            m = re.search(r'(?:public\.)?([a-z0-9_]+)\s*$', part, re.I)
+            if m:
+                names.add(m.group(1))
+    return names
+
+
+def table_removed(name: str, rb: str, dropped=None) -> bool:
     """A table is gone only when the rollback drops or renames it."""
-    if re.search(r'DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?public\.' + re.escape(name) + r'\b', rb, re.I):
+    if dropped is None:
+        dropped = dropped_tables(rb)
+    if name in dropped:
         return True
     return bool(re.search(r'ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?public\.' + re.escape(name) + r'\s+RENAME', rb, re.I))
 
@@ -171,6 +277,7 @@ def check(stem: str) -> list:
     rb = strip_comments(rb_path.read_text())
     gaps = []
     tables = set(CREATE_TBL.findall(mig))
+    dropped = dropped_tables(rb)
     for name in sorted(set(CREATE_FN.findall(mig))):
         if not re.search(r'\b' + re.escape(name) + r'\b', rb):
             gaps.append(f'{stem}: function {name} is created and never removed or restored')
@@ -178,17 +285,49 @@ def check(stem: str) -> list:
         # A trigger on a table the rollback drops disappears with the table.
         if re.search(r'\b' + re.escape(name) + r'\b', rb):
             continue
-        if table in tables and table_removed(table, rb):
+        if table in tables and table_removed(table, rb, dropped):
             continue
         gaps.append(f'{stem}: trigger {name} on {table} is created and never dropped, and its table survives')
     for name in sorted(tables):
-        if not table_removed(name, rb):
+        if not table_removed(name, rb, dropped):
             gaps.append(f'{stem}: table {name} is created and never dropped')
+    dropped = dropped_tables(rb)
     unscheduled = set(UNSCHEDULE.findall(rb)) | set(UNSCHEDULE_BY_ID.findall(rb))
     for job in sorted(set(CREATE_CRON.findall(mig))):
         if job not in unscheduled:
             gaps.append(f'{stem}: cron job {job} is scheduled and never unscheduled')
     return gaps
+
+
+def gated_stems() -> set:
+    """Every migration this gate covers, i.e. every one that can still fail.
+
+    That is every migration except two kinds: a migration below PRE_RULE with no
+    rollback file, and a migration whose every gap is named by its EXEMPT entry.
+    A partially exempt migration is still gated, because a gap it does not name
+    fails. tool/check_ci_lists.py reads this to prove a migration that was gated
+    on the base branch is still gated here.
+    """
+    gated = set()
+    for path in MIG.glob('*.sql'):
+        stem = path.stem
+        number = stem_number(stem)
+        if (number is not None and number < PRE_RULE
+                and not (RB / f'{stem}_rollback.sql').exists()):
+            continue
+        gaps = check(stem)
+        if gaps:
+            excused = set(EXEMPT.get(stem, {}).get('gaps', ()))
+            if not [gap for gap in gaps if gap_text(stem, gap) not in excused]:
+                continue
+        gated.add(stem)
+    return gated
+
+
+def gap_text(stem: str, gap: str) -> str:
+    """A gap line without its migration prefix, which is how EXEMPT names it."""
+    prefix = f'{stem}: '
+    return gap[len(prefix):] if gap.startswith(prefix) else gap
 
 
 def stem_number(stem: str):
@@ -201,6 +340,7 @@ def main(argv):
     targets = explicit or sorted(p.stem for p in MIG.glob('*.sql'))
     clean = exempted = before_convention = 0
     failures = []
+    used_exemptions = set()
     for stem in targets:
         gaps = check(stem)
         if not gaps:
@@ -208,12 +348,20 @@ def main(argv):
             if explicit:
                 print(f'{stem}: rollback covers every created object')
             continue
-        reason = EXEMPT.get(stem)
-        if reason:
-            exempted += 1
-            print(f'EXEMPT {stem}: {reason}')
+        entry = EXEMPT.get(stem)
+        if entry:
+            used_exemptions.add(stem)
+            excused = set(entry.get('gaps', ()))
+            remaining = [gap for gap in gaps if gap_text(stem, gap) not in excused]
+            if remaining:
+                failures.extend(remaining)
+            else:
+                exempted += 1
+            print(f'EXEMPT {stem}: {entry["reason"]}')
             for gap in gaps:
-                print(f'       not gated: {gap}')
+                text = gap_text(stem, gap)
+                mark = 'excused' if text in excused else 'FAILING'
+                print(f'       {mark}: {text}')
             continue
         number = stem_number(stem)
         if (number is not None and number < PRE_RULE
@@ -221,6 +369,16 @@ def main(argv):
             before_convention += 1
             continue
         failures.extend(gaps)
+    # An exemption whose gap is gone has been fixed: the entry must go with it,
+    # or the next real gap in that file inherits the reason.
+    for stem, entry in sorted(EXEMPT.items()):
+        if explicit and stem not in targets:
+            continue
+        actual = {gap_text(stem, gap) for gap in check(stem)}
+        for text in sorted(set(entry.get('gaps', ())) - actual):
+            print(f'STALE EXEMPT {stem}: no gap matches {text!r} any more; delete the entry',
+                  file=sys.stderr)
+            failures.append(f'{stem}: stale exemption for {text!r}')
     print(f'checked {len(targets)} migration(s): {clean} complete, {exempted} exempt, '
           f'{before_convention} below {PRE_RULE} with no rollback file ({PRE_RULE_REASON}), '
           f'{len(failures)} gap line(s) failing')

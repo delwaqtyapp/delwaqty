@@ -1,17 +1,26 @@
--- Rollback for 855. Drops the adjust function, the preview, the ceiling function,
--- its guard trigger and column, and the append-only guard on the adjustments
--- table. Ledger rows of kind 'adjust' already posted stay in the 749 ledgers
--- (append-only), and the corrections they record stay in insurance_adjustments.
+-- Rollback for 855: remove the capability, keep the records.
 --
--- public.insurance_adjustments is deliberately NOT dropped. It is the only record
--- that binds a posted correction to its request key: the 749 ledger rows do not
--- carry the key. Dropping the table would let a request key that was retried
--- after a reinstall post the same correction a second time. So the rows stay,
--- with no RPC able to write them, and a reinstall of 855 finds the table already
--- there and keeps them. If the table must be removed, archive it first and keep
--- the archive with the ledger rows it explains:
---   CREATE TABLE public.insurance_adjustments_retained_855 AS
---     SELECT * FROM public.insurance_adjustments;
+-- Dropped: the three owner RPCs. After this, nothing can post a correction, read
+-- the confirm screen, or set the ceiling.
+--
+-- Kept on purpose, because each one protects money records that must outlive an
+-- uninstall:
+--   * public.insurance_adjustments and its rows. It is the only record that binds
+--     a posted correction to its request key; the 749 ledger rows do not carry
+--     the key. Dropping it would let a request key that is retried after a
+--     reinstall post the same correction a second time. There is no archive step
+--     here for that reason: an archive copy is not read by the reinstalled
+--     function, so copying the rows and dropping the table would reopen the
+--     double posting the table exists to prevent. A reinstall of 855 finds the
+--     table already there and keeps it.
+--   * the append-only trigger on it, so a retained row cannot be edited or
+--     deleted between the rollback and a reinstall.
+--   * platform_settings.insurance_adjust_ceiling and its CHECK, with the owner-set
+--     value in it, and the owner-only guard trigger on it. Dropping the column
+--     would come back on reinstall as NULL, i.e. no ceiling at all, and a new
+--     correction above the former limit could post before the owner sets it
+--     again. The guard stays with it so the value cannot be changed by a
+--     non-owner in the meantime.
 --
 -- ALSO REMOVE the 855 test file in the same change. CI runs every .sql file under
 -- supabase/tests because it exists; there is no list to edit:
@@ -26,8 +35,3 @@ END $r$;
 DROP FUNCTION IF EXISTS public.owner_adjust_insurance_balance(text, uuid, numeric, text, text);
 DROP FUNCTION IF EXISTS public.insurance_adjust_preview(text, uuid, numeric);
 DROP FUNCTION IF EXISTS public.set_insurance_adjust_ceiling(numeric, text);
-DROP TRIGGER IF EXISTS ps_insurance_ceiling_owner_only ON public.platform_settings;
-DROP FUNCTION IF EXISTS public._trg_insurance_ceiling_owner_only();
-DROP TRIGGER IF EXISTS ia_append_only ON public.insurance_adjustments;
-DROP FUNCTION IF EXISTS public._trg_insurance_adjustments_append_only();
-ALTER TABLE public.platform_settings DROP COLUMN IF EXISTS insurance_adjust_ceiling;

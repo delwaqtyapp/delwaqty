@@ -443,18 +443,25 @@ jobs:
           # same PR that raises this. Files that are not tests at all - fixtures,
           # repair scripts, one-offs - do not belong here and do not count against
           # it: they live outside supabase/tests now, so this loop cannot see them.
+          #
+          # Naming a runner is not the same as being run by it: this step checks
+          # that the file exists and hands the path to the race step, which
+          # requires every path named here to be one of the scripts it actually
+          # executed. Without that, a renamed runner leaves a table entry pointing
+          # at a file nothing runs, and the list still reads like coverage.
           exclusions=(
             "supabase/tests/395_platform_credit_concurrency_staging.sql|committed-fixture two-session race for platform credit checkout|supabase/races/395_platform_credit_race.sh"
             "supabase/tests/428_suggestions_concurrency_staging.sql|committed-fixture two-session race for submit_suggestion's rate limit|supabase/races/428_suggestions_race.sh"
             "supabase/tests/400_race_setup.sql|fixtures for the POS sale race, not a test|supabase/races/400_pos_sale_race.sh"
             "supabase/tests/400_race_sale.sql|losing session of the POS sale race, meaningless unless the winner holds its transaction|supabase/races/400_pos_sale_race.sh"
             "supabase/tests/400_race_sale_winner.sql|winning session of the POS sale race, holds its transaction open with pg_sleep|supabase/races/400_pos_sale_race.sh"
-            "supabase/tests/400_race_verify_cleanup.sql|verify and cleanup half of the POS sale race|supabase/races/400_pos_sale_race.sh"
+            "supabase/tests/400_race_verify.sql|verify half of the POS sale race, asserts only - cleanup lives in the race script|supabase/races/400_pos_sale_race.sh"
           )
           if [ "${#exclusions[@]}" -ne "$EXCLUSION_CEILING" ]; then
             echo "::error::${#exclusions[@]} exclusions against an exact ceiling of $EXCLUSION_CEILING. The number only goes down: a new two-session test names its runner here and raises the ceiling in the same PR."
             exit 1
           fi
+          : > "$RUNNER_TEMP/exclusion-runners.txt"
           excluded=()
           for entry in "${exclusions[@]}"; do
             path="${entry%%|*}"
@@ -473,6 +480,7 @@ jobs:
               echo "::error::an exclusion names a runner that is not in the tree: $runner (for $path)"
               exit 1
             fi
+            printf '%s\n' "$runner" >> "$RUNNER_TEMP/exclusion-runners.txt"
             excluded+=("$path")
           done
           # Quarantine: files that exist, run, and still fail for a known reason. They are
@@ -665,14 +673,27 @@ jobs:
         # A failure here fails this job, which is a required check. That is the
         # point: an exclusion is only honest if something else actually runs the
         # file, and the alternative was the most comfortable kind of green.
+        #
+        # The loop runs every script the glob finds; the second half of the step
+        # requires every runner the exclusion table named to be one of them. The
+        # table is what says where an excluded file runs, so a mapping to a script
+        # this step does not execute is a mapping to nowhere - which is exactly the
+        # state the table was built to end, one level up.
         run: |
           set -uo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          declared="$RUNNER_TEMP/exclusion-runners.txt"
+          if [ ! -f "$declared" ]; then
+            echo "::error::the exclusion step recorded no runners at $declared, so this step cannot show that the mappings were executed. A check that cannot tell 'nothing to check' from 'did not run' is not a check."
+            exit 1
+          fi
           races=0
           failed=0
+          ran="|"
           for script in supabase/races/*_race.sh; do
             [ -f "$script" ] || continue
             races=$((races + 1))
+            ran="$ran$script|"
             echo "== $script"
             if bash "$script" "$DB"; then
               echo "PASS $script"
@@ -681,16 +702,28 @@ jobs:
               echo "::error::$script failed"
             fi
           done
+          missing=()
+          while IFS= read -r runner; do
+            [ -n "$runner" ] || continue
+            case "$ran" in
+              *"|$runner|"*) : ;;
+              *) missing+=("$runner") ;;
+            esac
+          done < <(sort -u "$declared")
           {
             echo "### Two-session race suites"
             echo ""
             echo "- scripts run: $races, failed: $failed"
+            echo "- runners the exclusion table named: $(sort -u "$declared" | wc -l), of which not executed: ${#missing[@]}"
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$races" -eq 0 ]; then
             echo "::error::no race script was found under supabase/races, but the exclusion list names them as run here. A list that points at nothing is exactly the state this step exists to end."
             exit 1
           fi
-          [ "$failed" -eq 0 ] || exit 1
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::the exclusion table names runner(s) this step never executed: ${missing[*]}. Those exclusions point at nothing, so the files they cover are listed and not run."
+          fi
+          [ "$failed" -eq 0 ] && [ "${#missing[@]}" -eq 0 ] || exit 1
 
   build:
     name: Build APK (${{ matrix.flavor }})

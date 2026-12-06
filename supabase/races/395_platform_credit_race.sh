@@ -3,10 +3,12 @@
 #
 # 395_platform_credit_concurrency_staging.sql is one file of committed sections:
 # setup -> race_same_1 & race_same_2 -> race_diff_1 & race_diff_2 -> verify ->
-# cleanup. Each race section takes the per-customer advisory lock inside
-# create_order and holds it across a pg_sleep, so the partner section blocks on
-# that lock and must then answer from the committed state rather than from a
-# stale read.
+# cleanup. Each winner section calls create_order and then sleeps inside the same
+# transaction, so the locks the checkout took are still held when the partner
+# session arrives - the same shape as the POS race - and the partner must answer
+# from the committed state rather than from a stale read. The sleep is after the
+# call, not before it: a sleep that is not holding a lock leaves two serial
+# checkouts that pass every assertion without ever contending.
 #
 # "Staging" in that file's name means committed fixtures, not a staging server:
 # every section commits, which is why it cannot run in a rollback-only suite. The
@@ -16,9 +18,9 @@ set -uo pipefail
 race_init "${1:-}"
 FILE="$(cd "$(dirname "$0")/../tests" && pwd)/395_platform_credit_concurrency_staging.sql"
 
-trap 'section "$FILE" cleanup | psql "$DB" -X -q -v ON_ERROR_STOP=1 -f - >/dev/null 2>&1 || true' EXIT
+trap 'psql_section "$FILE" cleanup cleanup-trap || true' EXIT
 
-if ! section "$FILE" setup | psql "$DB" -X -q -v ON_ERROR_STOP=1 -f - > "$LOG/setup.out" 2>&1; then
+if ! psql_section "$FILE" setup setup; then
   echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; exit 1
 fi
 ok "setup (fixtures committed)"
@@ -30,7 +32,10 @@ sleep "$HEAD_START"
 run_section "$FILE" race_same_2 same_2 "blocked on that lock, then answered from the committed order"
 finish_section
 
-# Pair 2: two different customers racing for the same limited credit.
+# Pair 2: one customer, two keys, racing for the same 20 credit. One customer is
+# the right shape: the advisory lock is keyed on the idempotency key, so these two
+# sessions do not share it, and what they contend for is the per-customer balance
+# row. Two customers would share neither and would not race at all.
 start_section "$FILE" race_diff_1 diff_1 "held the credit's lock across pg_sleep"
 sleep "$HEAD_START"
 run_section "$FILE" race_diff_2 diff_2 "blocked on that lock, then saw the reduced balance"

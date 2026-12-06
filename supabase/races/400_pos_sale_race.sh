@@ -5,8 +5,15 @@
 # and holds its transaction open across pg_sleep(4). Session B
 # (400_race_sale.sql) starts 1.5s later, blocks on the advisory lock inside
 # pos_create_sale, and after A commits must replay A's sale instead of creating a
-# second one. 400_race_verify_cleanup.sql then asserts exactly one sale, stock
-# down exactly once and at most one commission, and removes the fixtures.
+# second one. 400_race_verify.sql then asserts exactly one sale, stock down
+# exactly once and at most one commission.
+#
+# Cleanup is separate from verification on purpose. It used to be the same file,
+# which meant a failed assertion deleted nothing: the assert aborted the block,
+# the trap ran the same file and aborted at the same line, and the fixed-ID
+# fixture user was left behind to fail the next run's setup. Cleanup must not be
+# able to fail on a verdict, so it lives here, it has no assertions, and it runs
+# on the way out whatever happened.
 #
 # Run these files one after another in one session and the test proves nothing:
 # there is no second session to block.
@@ -15,9 +22,28 @@ set -uo pipefail
 race_init "${1:-}"
 TESTS="$(cd "$(dirname "$0")/../tests" && pwd)"
 
-# Cleanup is best-effort on the way out: a race that failed must not leave its
-# fixtures behind for the next run to trip over.
-trap 'psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/400_race_verify_cleanup.sql" >/dev/null 2>&1 || true' EXIT
+# Deletes the fixture rows in dependency order and asserts nothing: the same
+# statement list runs whether the race passed, failed or died in setup, so a
+# failed run cannot leave the fixed-ID user behind to block the next one. Every
+# delete is by fixture identity (the race key, the fixture owner), never by
+# "everything that looks like a test".
+cleanup_fixtures() {
+  psql "$DB" -X -q -v ON_ERROR_STOP=1 -f - >/dev/null 2>&1 <<'SQL' || true
+delete from public.platform_commissions
+ where reference_type='pos_sale'
+   and reference_id in (select id from public.pos_sales where idempotency_key='zz-400-race-key');
+delete from public.pos_sales where idempotency_key='zz-400-race-key';
+delete from public.products
+ where merchant_id in (select id from public.merchants
+                        where owner_user_id='40000000-0000-0000-0000-0000000000a1');
+delete from public.cashier_licenses
+ where merchant_id in (select id from public.merchants
+                        where owner_user_id='40000000-0000-0000-0000-0000000000a1');
+delete from public.merchants where owner_user_id='40000000-0000-0000-0000-0000000000a1';
+delete from auth.users where id='40000000-0000-0000-0000-0000000000a1';
+SQL
+}
+trap cleanup_fixtures EXIT
 
 if ! psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/400_race_setup.sql" > "$LOG/setup.out" 2>&1; then
   echo "  FAIL: setup"; tail -15 "$LOG/setup.out" | sed 's/^/    /'; exit 1
@@ -46,8 +72,8 @@ else
   fail "the sessions did not return the same sale (winner ${winner_sale:-none}, loser ${loser_sale:-none})"
 fi
 
-psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/400_race_verify_cleanup.sql" > "$LOG/verify.out" 2>&1 \
-  && ok "verify (one sale, stock -2 once, at most one commission; fixtures removed)" \
+psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/400_race_verify.sql" > "$LOG/verify.out" 2>&1 \
+  && ok "verify (one sale, stock -2 once, at most one commission)" \
   || { fail "verify"; tail -20 "$LOG/verify.out" | sed 's/^/    /'; }
 
 race_done

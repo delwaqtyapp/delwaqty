@@ -6,6 +6,20 @@
 -- Extract a section with: awk '/-- == NAME ==/{f=1;next}/-- == /{if(f)exit}f'
 -- Each race section is one explicit transaction so set_config(...,true)
 -- covers the create_order call.
+--
+-- The winner sections call create_order first and sleep AFTER it, inside the
+-- same transaction, so every lock the checkout took is still held when the
+-- partner session arrives - the same shape 400_race_sale_winner.sql uses. The
+-- order is the whole test: with the sleep before the call instead, the two
+-- sessions reach create_order about a second apart, the first has already
+-- committed by the time the second asks, the assertions pass on two serial
+-- checkouts, and the race proves nothing. A sleep that is not holding the lock
+-- is a sleep that proves nothing.
+--
+-- The sleep must come after the call rather than on a lock taken by hand: the
+-- checkout takes several locks in its own order, and a session that grabs one of
+-- them early and then waits for the rest is a deadlock waiting for the partner to
+-- take them the other way round.
 
 -- == setup ==
 insert into auth.users(id,email) values
@@ -13,7 +27,14 @@ insert into auth.users(id,email) values
   ('face0000-0000-4000-8000-0000000000c3','zz-race-c3@example.invalid'),
   ('face0000-0000-4000-8000-0000000000aa','zz-race-m@example.invalid')
 on conflict (id) do nothing;
-update public.users set role='customer', user_type='customer', verification_status='approved'
+-- 788: a delivery checkout needs a reachable recipient - a name that is not the
+-- 'user' placeholder and a phone matching ^\+201[0125][0-9]{8}$ - read from the
+-- profile when the call does not pass one. Without these two columns the first
+-- create_order raises RECIPIENT_PHONE_REQUIRED and the race never reaches the
+-- lock.
+update public.users set role='customer', user_type='customer', verification_status='approved',
+  full_name = case id when 'face0000-0000-4000-8000-0000000000c2' then 'zz Race C2' else 'zz Race C3' end,
+  phone     = case id when 'face0000-0000-4000-8000-0000000000c2' then '+201000000002' else '+201000000003' end
 where id in ('face0000-0000-4000-8000-0000000000c2','face0000-0000-4000-8000-0000000000c3');
 update public.users set role='merchant', user_type='merchant', verification_status='approved'
 where id = 'face0000-0000-4000-8000-0000000000aa';
@@ -31,36 +52,43 @@ select public._platform_credit_grant('face0000-0000-4000-8000-0000000000c2', 20,
 select public._platform_credit_grant('face0000-0000-4000-8000-0000000000c3', 20, null);
 
 -- == race_same_1 ==
+-- create_order takes the same-key advisory lock (403: hashtext(uid||':'||key)) and
+-- holds it to commit; the sleep sits between the call and the commit so the lock
+-- is still held when race_same_2 arrives.
 begin;
 select set_config('request.jwt.claim.sub','face0000-0000-4000-8000-0000000000c2',true);
-select pg_sleep(1.5);
 select public.create_order('face0000-0000-4000-8000-000000000051',
   jsonb_build_array(jsonb_build_object('product_id','face0000-0000-4000-8000-000000000061','quantity',2)),
-  'zz-race-address', 0.001, 0.001, 'cash', 'ZZ-RACE5', null, 'zz-race-same');
+  'zz-race-address', 0.001, 0.001, 'cash', 'ZZ-RACE5', null, 'zz-race-same') as race_same_1_order;
+select pg_sleep(3);
 commit;
 
 -- == race_same_2 ==
+-- No sleep here: the point is to arrive while the winner still holds the lock.
 begin;
 select set_config('request.jwt.claim.sub','face0000-0000-4000-8000-0000000000c2',true);
-select pg_sleep(1.5);
 select public.create_order('face0000-0000-4000-8000-000000000051',
   jsonb_build_array(jsonb_build_object('product_id','face0000-0000-4000-8000-000000000061','quantity',2)),
   'zz-race-address', 0.001, 0.001, 'cash', 'ZZ-RACE5', null, 'zz-race-same');
 commit;
 
 -- == race_diff_1 ==
+-- Different keys, so there is no shared advisory lock; the row these two contend
+-- for is the customer's platform-credit balance, which the checkout locks before
+-- it reads (395: for update, then select balance). The sleep is after the call, so
+-- that row - and the stock row - are still held when race_diff_2 arrives.
 begin;
 select set_config('request.jwt.claim.sub','face0000-0000-4000-8000-0000000000c3',true);
-select pg_sleep(1.5);
 select public.create_order('face0000-0000-4000-8000-000000000051',
   jsonb_build_array(jsonb_build_object('product_id','face0000-0000-4000-8000-000000000062','quantity',2)),
-  'zz-race-address', 0.001, 0.001, 'cash', null, null, 'zz-race-diff-1');
+  'zz-race-address', 0.001, 0.001, 'cash', null, null, 'zz-race-diff-1') as race_diff_1_order;
+select pg_sleep(3);
 commit;
 
 -- == race_diff_2 ==
+-- No sleep here either: it must reach the balance row while diff_1 holds it.
 begin;
 select set_config('request.jwt.claim.sub','face0000-0000-4000-8000-0000000000c3',true);
-select pg_sleep(1.5);
 select public.create_order('face0000-0000-4000-8000-000000000051',
   jsonb_build_array(jsonb_build_object('product_id','face0000-0000-4000-8000-000000000062','quantity',2)),
   'zz-race-address', 0.001, 0.001, 'cash', null, null, 'zz-race-diff-2');
@@ -95,7 +123,10 @@ begin
    where cp.code='ZZ-RACE5' and cr.user_id='face0000-0000-4000-8000-0000000000c2';
   assert v_redemptions = 1, 'same-key race must write one redemption row, got ' || v_redemptions;
 
-  -- Different-key race: two orders, but the 20 covers only one of them.
+  -- Different-key race: one customer, two keys, and the 20 covers only one of
+  -- them. One customer is the correct shape and two would be wrong: the balance
+  -- that serializes these two sessions is per customer, so two customers would
+  -- never contend at all and the assertions below would prove nothing.
   select count(*), coalesce(sum(platform_credit_applied),0) into v_orders, v_applied
     from public.orders
    where user_id='face0000-0000-4000-8000-0000000000c3'

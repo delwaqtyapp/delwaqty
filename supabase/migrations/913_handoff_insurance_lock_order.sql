@@ -50,7 +50,6 @@
 -- Nothing else moves: same arithmetic, same ledger rows, same notifications,
 -- same return values, same grants.
 
-BEGIN;
 
 -- Drift guard: the bodies this file replaces are the 533+894+896 result and the
 -- 749+896 result. If either is not that, stop and name what is missing rather
@@ -347,4 +346,3 @@ BEGIN
   END IF;
 END $check913$;
 
-COMMIT;

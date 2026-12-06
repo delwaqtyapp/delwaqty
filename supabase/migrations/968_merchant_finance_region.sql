@@ -145,6 +145,15 @@
 --      approval paths already set. Promotion is from 'pending' only, so 'suspended'
 --      and 'rejected' are never undone, and a client-role write does not promote,
 --      which keeps the guard's rule that status is managed by the RPCs.
+--      WHICH MEANING 'pending' HAS, since promotion depends on it: only two places
+--      set merchants.status = 'pending' - cashier_create_shop (796) on INSERT, and
+--      this migration's own demotion - and the column defaults to it. Takedown is
+--      'suspended' (the admin path in 000_baseline:2221, and 232, and 431), and
+--      there is a separate 'rejected'. So 'pending' only ever means "not ready to
+--      be live", and promotion by a pin write cannot revive a shop an admin parked.
+--      Promotion is also narrowed to a PIN WRITE: without that, Part 2's own
+--      backfill, which updates rows that already have coordinates, would quietly
+--      activate every pending shop that already had a pin, and so would a rename.
 --   OPEN IN THIS PR, TRACKED, NOT CLOSED HERE: 5 (the discrepancy RPC is not
 --   scoped by coverage: it returns owner ids, exact coordinates and both regions
 --   for every discrepant or unassigned shop to any active admin, including one

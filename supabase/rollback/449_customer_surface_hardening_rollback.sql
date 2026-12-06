@@ -12,7 +12,6 @@
 --     (_449_revoked_grants; exact inverse incl. grantor/grant-option).
 -- DOES NOT touch data. Apply manually with psql; NOT part of the chain.
 
-BEGIN;
 
 -- 1. policies back to pre-449 expressions
 ALTER POLICY "Admins can manage bookings" ON service_bookings USING (_admin_write_scope(( SELECT _point_region_id(sp.latitude, sp.longitude) AS _point_region_id    FROM service_providers sp   WHERE (sp.id = service_bookings.provider_id))));
@@ -216,4 +215,3 @@ END $$;
 -- reached only when the postcondition passed
 DROP TABLE IF EXISTS public._449_revoked_grants;
 
-COMMIT;

@@ -20,7 +20,6 @@
 -- row missing afterwards, or a surviving keep-list/view-drift aborts
 -- the whole transaction and KEEPS the snapshot for diagnosis/retry.
 
-BEGIN;
 
 -- A0 FIRST, before any mutation: this rollback only runs on the exact
 -- 556 post-state with an intact snapshot
@@ -397,4 +396,3 @@ ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
 DROP TABLE IF EXISTS public._556_revoked_grants;
 DROP TABLE IF EXISTS public._556_view_snapshot;
 
-COMMIT;

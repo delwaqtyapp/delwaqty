@@ -7,7 +7,6 @@
 -- Drops the RPCs and the extras table, the two non-sale catalog rows 629 added,
 -- and the three limit columns on cashier_plans (624's own rows keep their
 -- price/term columns). The plan check goes back to 624's list.
-BEGIN;
 
 DROP FUNCTION IF EXISTS public.cashier_my_entitlements(uuid, uuid, text);
 DROP FUNCTION IF EXISTS public._cashier_assert_room(uuid, text);
@@ -41,4 +40,3 @@ END $p$;
 
 DELETE FROM public.cashier_policy_pins WHERE table_name = 'cashier_entitlements';
 
-COMMIT;

@@ -42,14 +42,16 @@
 --   2. confirm_handoff: take the captain's insurance account before the
 --      handoff row, which is the order every other path that touches both rows
 --      already takes. This one is consistency: on its own it does not remove
---      the cycle measured above.
+--      the cycle measured above. The lock is gated on the caller being a party
+--      to the handoff, because the account row is one per captain and shared by
+--      every order and shop he works.
 --
 -- Neither body is re-typed. Each is read with pg_get_functiondef, the anchor
 -- below must match exactly once, and the result is asserted before it is
 -- installed; an anchor that does not match refuses loudly and names this file.
 --
 -- Proof: supabase/harness/904_remittance_scan_lock_order_harness.sh runs the
--- shipped bodies in two real sessions at 2, 3, 50 and 51 open obligations,
+-- shipped bodies in two real sessions at 2, 10, 11, 50 and 51 open obligations,
 -- with the insurance switch on and off, and shows the deadlock before this
 -- file at 50 and 51 and its absence after at every size.
 DO $migration$
@@ -89,9 +91,23 @@ DECLARE
   -- The captain's insurance account before the handoff row. Every other path
   -- that touches both rows takes the account first (894's header states the
   -- order); this one took the handoff first, a second order over the same pair.
+  -- The lock is gated on the caller being a party to the handoff. One account row
+  -- per captain, shared by every order and every shop he works, so a caller who is
+  -- neither the merchant owner nor the assigned captain must not be able to hold
+  -- it: a stranger with an order id could otherwise block that captain's
+  -- settlements and insurance operations, across shops, for as long as their
+  -- transaction runs. Participation is read here without a lock, only to decide
+  -- whether to take it. The NOT_FOUND below still runs against the locked handoff
+  -- row, so this narrows what a stranger can lock, not what a stranger can do.
   PERFORM 1 FROM public.driver_insurance_accounts a
    WHERE a.driver_id = (SELECT o.driver_id FROM public.driver_obligations o
                          WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1)
+     AND (EXISTS (SELECT 1 FROM public.direct_handoffs h2
+                    JOIN public.merchants m ON m.id = h2.merchant_id
+                   WHERE h2.order_id = p_order_id AND m.owner_user_id = auth.uid())
+          OR EXISTS (SELECT 1 FROM public.direct_handoffs h2
+                       JOIN public.drivers d ON d.id = h2.driver_id
+                      WHERE h2.order_id = p_order_id AND d.user_id = auth.uid()))
      FOR UPDATE;
   SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
   -- A handoff written before its goods obligation (533's direct-order trigger)

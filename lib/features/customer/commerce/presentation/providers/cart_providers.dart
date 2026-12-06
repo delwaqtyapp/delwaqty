@@ -182,6 +182,18 @@ final cartMerchantMinOrderProvider = FutureProvider.family<double?, String>((
   return merchant?.minimumOrder;
 });
 
+/// A cart merchant's estimated delivery time (minutes), when the merchant
+/// sets one (merchants.delivery_time_min). The cart summary shows the
+/// merchant's real time; 30-40 stays the fallback when it is null or zero.
+final cartMerchantDeliveryMinutesProvider = FutureProvider.family<int?, String>(
+  (ref, merchantId) async {
+    final merchant = await ref
+        .watch(merchantRepositoryProvider)
+        .getMerchantById(merchantId);
+    return merchant?.estimatedDeliveryMinutes;
+  },
+);
+
 /// Amount still missing to reach [minimumOrder], or `null` when there is no
 /// minimum or the subtotal already covers it. Zero counts as "no minimum".
 double? minOrderShortfall(double subtotal, double? minimumOrder) {

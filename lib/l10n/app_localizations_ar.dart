@@ -6849,7 +6849,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get paymentWallet => 'المحفظة';
 
   @override
-  String get walletPaymentFailed => 'رصيد المحفظة مش كافي';
+  String get walletPaymentFailed => 'رصيد المحفظة مش كافي، اشحن الأول';
 
   @override
   String get paymentCash => 'كاش';

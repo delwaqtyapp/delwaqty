@@ -62,12 +62,13 @@ AS $guard$
 DECLARE
   v_rows int;
 BEGIN
-  IF to_regclass('public._892_revoked') IS NULL THEN
+  IF to_regclass('public._892_revoked') IS NULL AND to_regclass('public._892_baseline') IS NULL THEN
     RETURN;
   END IF;
   -- dynamic: a plain reference here would be parsed on the first run too, when the
-  -- table does not exist yet
-  EXECUTE 'SELECT count(*) FROM public._892_revoked' INTO v_rows;
+  -- tables do not exist yet
+  EXECUTE 'SELECT (SELECT count(*) FROM public._892_revoked)
+                + (SELECT count(*) FROM public._892_baseline)' INTO v_rows;
   IF v_rows > 0 THEN
     RAISE EXCEPTION '892: this migration has already been applied here - its record of what it '
       'changed is present. Refusing to replay, because a replay would overwrite the baseline the '
@@ -113,6 +114,10 @@ CREATE TABLE IF NOT EXISTS public._892_revoked (
   -- column-level REFERENCES grants, so those are recorded too; without a row here
   -- the rollback would re-grant the table and leave the column grant gone.
   column_name text NOT NULL DEFAULT '',
+  -- A direct grant can carry WITH GRANT OPTION. has_table_privilege does not show
+  -- it and the 471 hash does not cover it, so without this the rollback would
+  -- restore the privilege and quietly drop the authority to delegate it.
+  is_grantable boolean NOT NULL DEFAULT false,
   PRIMARY KEY (schema_name, relname, grantee, privilege, column_name)
 );
 REVOKE ALL ON public._892_revoked FROM PUBLIC, anon, authenticated, service_role;
@@ -124,6 +129,19 @@ CREATE TABLE IF NOT EXISTS public._892_pin_before (
 );
 REVOKE ALL ON public._892_pin_before FROM PUBLIC, anon, authenticated, service_role;
 
+-- One row, written at the start of the first successful run. The record is taken
+-- once: a replay finds this row and records nothing, so a grant made after the
+-- original apply can never join the baseline. It goes in before the records on
+-- purpose. A run that dies half way leaves the marker and an incomplete record, and
+-- the next attempt then refuses to revoke (the coverage check below) instead of
+-- quietly recording a different baseline.
+CREATE TABLE IF NOT EXISTS public._892_baseline (
+  marker     text PRIMARY KEY CHECK (marker = 'applied'),
+  applied_at timestamptz NOT NULL DEFAULT now()
+);
+REVOKE ALL ON public._892_baseline FROM PUBLIC, anon, authenticated, service_role;
+ALTER TABLE public._892_baseline ENABLE ROW LEVEL SECURITY;
+
 -- RLS as well as the revokes. The revokes alone keep every client role out today;
 -- the repo's public-table policy requires RLS on every table in public, and
 -- "nobody can reach it" should not rest on one GRANT line being right.
@@ -133,32 +151,49 @@ ALTER TABLE public._892_pin_before ENABLE ROW LEVEL SECURITY;
 DO $mig$
 DECLARE
   v_pairs int;
-  v_pins  int;
+  v_first int;
 BEGIN
   IF to_regclass('public.service_reviews_public') IS NULL THEN
     RAISE NOTICE '892: service_reviews_public is absent, nothing to record or revoke';
     RETURN;
   END IF;
 
-  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege, rel_oid)
-  SELECT 'public', 'service_reviews_public', r, p, to_regclass('public.service_reviews_public')
-    FROM unnest(ARRAY['anon', 'authenticated']) AS r,
-         unnest(ARRAY['REFERENCES', 'TRIGGER']) AS p
-   WHERE has_table_privilege(r, 'public.service_reviews_public', p)
-  ON CONFLICT (schema_name, relname, grantee, privilege, column_name) DO NOTHING;
+  -- The baseline is taken once. The marker goes in first: on a first run it is new,
+  -- on any later run it is already there and nothing below re-records. A grant made
+  -- after the original apply therefore cannot join the baseline, and the revoke
+  -- refuses to take it (the coverage check below) rather than absorbing it.
+  INSERT INTO public._892_baseline (marker) VALUES ('applied')
+  ON CONFLICT (marker) DO NOTHING;
+  GET DIAGNOSTICS v_first = ROW_COUNT;
+
+  IF v_first = 0 THEN
+    RAISE NOTICE '892: the baseline was already taken here; nothing is re-recorded';
+    RETURN;
+  END IF;
+
+  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable)
+  SELECT DISTINCT 'public', 'service_reviews_public', g.rolname, p.privilege_type,
+         to_regclass('public.service_reviews_public'), '', p.is_grantable
+    FROM pg_class c
+    CROSS JOIN LATERAL aclexplode(c.relacl) p
+    JOIN pg_roles g ON g.oid = p.grantee
+   WHERE c.oid = to_regclass('public.service_reviews_public')
+     AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
+     AND g.rolname IN ('anon', 'authenticated');
   GET DIAGNOSTICS v_pairs = ROW_COUNT;
 
   -- Column-level REFERENCES: recorded so the rollback can put them back, because
   -- the table-level revoke below removes them as well.
-  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name)
-  SELECT 'public', 'service_reviews_public', r, 'REFERENCES',
-         to_regclass('public.service_reviews_public'), a.attname
-    FROM unnest(ARRAY['anon', 'authenticated']) AS r, pg_attribute a
-   WHERE a.attrelid = to_regclass('public.service_reviews_public')
-     AND a.attnum > 0 AND NOT a.attisdropped
-     AND EXISTS (SELECT 1 FROM aclexplode(a.attacl) x JOIN pg_roles gg ON gg.oid = x.grantee
-                  WHERE gg.rolname = r AND x.privilege_type = 'REFERENCES')
-  ON CONFLICT (schema_name, relname, grantee, privilege, column_name) DO NOTHING;
+  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable)
+  SELECT DISTINCT 'public', 'service_reviews_public', g.rolname, 'REFERENCES',
+         to_regclass('public.service_reviews_public'), a.attname, p.is_grantable
+    FROM pg_class c
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+    CROSS JOIN LATERAL aclexplode(a.attacl) p
+    JOIN pg_roles g ON g.oid = p.grantee
+   WHERE c.oid = to_regclass('public.service_reviews_public')
+     AND p.privilege_type = 'REFERENCES'
+     AND g.rolname IN ('anon', 'authenticated');
   RAISE NOTICE '892: recorded % table-wide pair(s) and % column-level REFERENCES grant(s) on public.service_reviews_public',
     v_pairs,
     (SELECT count(*) FROM public._892_revoked WHERE column_name <> '');
@@ -170,9 +205,8 @@ BEGIN
     SELECT table_name, pin, pinned_at FROM public.cashier_policy_pins
      WHERE table_name = 'service_reviews_public'
     ON CONFLICT (table_name) DO NOTHING;
-    GET DIAGNOSTICS v_pins = ROW_COUNT;
-    RAISE NOTICE '892: recorded % new pin row(s) for service_reviews_public, % in the record',
-      v_pins, (SELECT count(*) FROM public._892_pin_before);
+    RAISE NOTICE '892: recorded % pin row(s) for service_reviews_public',
+      (SELECT count(*) FROM public._892_pin_before);
   END IF;
 END
 $mig$;

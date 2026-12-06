@@ -1,6 +1,9 @@
 -- Rollback for migration 892: the anon/authenticated REFERENCES and TRIGGER
 -- grants on public.service_reviews_public.
 --
+-- The records are dropped only after the restore is proven complete, and the
+-- migration ledger is left to the apply tool, which prints the step at the end.
+--
 -- Two halves, both exact. A missing record is a refusal, not an empty restore: a
 -- rollback that commits having restored nothing cannot tell "there was nothing to
 -- restore" from "I did not restore anything", and it reports the second as the
@@ -96,15 +99,20 @@ BEGIN
   -- hand-run that carries on past that raise still cannot hand a replacement the
   -- grants recorded against the original.
   v_pairs := 0;
-  FOR r IN SELECT grantee, privilege, column_name FROM public._892_revoked x
+  -- WITH GRANT OPTION comes back too: it is part of the grant 892 removed, and
+  -- neither has_table_privilege nor the 471 hash would notice it missing.
+  FOR r IN SELECT grantee, privilege, column_name, is_grantable FROM public._892_revoked x
             WHERE to_regclass(format('%I.%I', x.schema_name, x.relname)) = x.rel_oid
             ORDER BY grantee, privilege, column_name LOOP
     IF r.column_name = '' THEN
-      EXECUTE format('GRANT %s ON TABLE public.service_reviews_public TO %I', r.privilege, r.grantee);
+      EXECUTE format('GRANT %s ON TABLE public.service_reviews_public TO %I%s',
+                     r.privilege, r.grantee,
+                     CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
     ELSE
       -- a column-level grant the table-level revoke took with it
-      EXECUTE format('GRANT %s (%I) ON TABLE public.service_reviews_public TO %I',
-                     r.privilege, r.column_name, r.grantee);
+      EXECUTE format('GRANT %s (%I) ON TABLE public.service_reviews_public TO %I%s',
+                     r.privilege, r.column_name, r.grantee,
+                     CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
     END IF;
     v_pairs := v_pairs + 1;
   END LOOP;
@@ -157,6 +165,19 @@ BEGIN
       'restored: they would then describe a surface this rollback did not restore.', v_unheld;
   END IF;
 
+  -- A recorded pin row that no longer exists in cashier_policy_pins would make the
+  -- UPDATE below match nothing, the comparison see nothing, and the rollback report
+  -- success while the view is no longer monitored at all. That is not a restore, so
+  -- it stops here.
+  SELECT string_agg(b.table_name, ', ' ORDER BY b.table_name) INTO v_other
+    FROM public._892_pin_before b
+   WHERE NOT EXISTS (SELECT 1 FROM public.cashier_policy_pins p WHERE p.table_name = b.table_name);
+  IF v_other IS NOT NULL THEN
+    RAISE EXCEPTION '892 rollback: these pins were recorded before 892 and are no longer in '
+      'cashier_policy_pins (%), so the recorded value cannot be put back. Re-add the pin row '
+      'deliberately, or restore it by hand, then run this rollback again.', v_other;
+  END IF;
+
   IF to_regclass('public._892_pin_before') IS NULL THEN
     RAISE EXCEPTION '892 rollback: public._892_pin_before is missing, so the pin 892 re-took is not '
       'recorded. Refusing to commit a rollback that would leave the pin describing the revoked surface.';
@@ -191,5 +212,59 @@ BEGIN
 END
 $rb$;
 
-DROP TABLE IF EXISTS public._892_revoked;
-DROP TABLE IF EXISTS public._892_pin_before;
+-- ─── the records go only after the restore is complete ───────────────────
+-- These drops used to be plain statements at the end of the file. Applied by hand
+-- without a transaction, a raise in either block above would print and the drops
+-- would still run, leaving the grants unrestored and the records that a second
+-- attempt needs gone. So the drops are gated on the postconditions themselves, in
+-- one block with them: if any check fails, both tables stay.
+DO $drop$
+DECLARE
+  v_unheld text;
+  v_pinbad text;
+BEGIN
+  IF to_regclass('public._892_revoked') IS NULL AND to_regclass('public._892_pin_before') IS NULL THEN
+    RAISE NOTICE '892 rollback: no recovery records to drop';
+    RETURN;
+  END IF;
+
+  SELECT string_agg(x.schema_name || '.' || x.relname || ':'
+                    || CASE WHEN x.column_name = '' THEN '' ELSE x.column_name || ':' END
+                    || x.grantee || ':' || x.privilege, ', ' ORDER BY 1)
+    INTO v_unheld
+    FROM public._892_revoked x
+   WHERE NOT (CASE WHEN x.column_name = ''
+                   THEN has_table_privilege(x.grantee, format('%I.%I', x.schema_name, x.relname), x.privilege)
+                   ELSE has_column_privilege(x.grantee, format('%I.%I', x.schema_name, x.relname),
+                                             x.column_name, x.privilege)
+              END);
+  IF v_unheld IS NOT NULL THEN
+    RAISE EXCEPTION '892 rollback: these recorded grants are still not held (%), so the recovery records '
+      'are kept and this rollback has not completed.', v_unheld;
+  END IF;
+
+  IF to_regclass('public._892_pin_before') IS NOT NULL THEN
+    SELECT string_agg(b.table_name, ', ' ORDER BY b.table_name) INTO v_pinbad
+      FROM public._892_pin_before b
+     WHERE NOT EXISTS (SELECT 1 FROM public.cashier_policy_pins p
+                        WHERE p.table_name = b.table_name AND p.pin = b.pin);
+    IF v_pinbad IS NOT NULL THEN
+      RAISE EXCEPTION '892 rollback: these pins do not match the recorded value (%), so the recovery '
+        'records are kept and this rollback has not completed.', v_pinbad;
+    END IF;
+  END IF;
+
+  DROP TABLE public._892_revoked;
+  DROP TABLE public._892_pin_before;
+  DROP TABLE IF EXISTS public._892_baseline;
+  RAISE NOTICE '892 rollback: restore complete, recovery records dropped';
+
+  -- The migration ledger is the apply tool's, not this file's: no rollback in this
+  -- repo writes schema_migrations (179 of them, checked), and docs/migration-deployment.md
+  -- says the apply tool records versions. But the next pending-only deployment will
+  -- not re-apply 892 while its row is there, so the revocation would never come
+  -- back. That step is the operator's, and it is printed rather than taken.
+  RAISE NOTICE '892 rollback: if this environment records applied versions, remove the 892 row from '
+    'supabase_migrations.schema_migrations before the next deployment, or 892 will not be re-applied.';
+END
+$drop$;

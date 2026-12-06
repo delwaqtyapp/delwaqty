@@ -9,12 +9,13 @@
 --      closed to every client role by RLS as well as by the revokes;
 --   B. the record is true against the catalog: every row names the relation it
 --      acted on, and the grant it names is gone;
---   C. the replay guard raises on a second apply. That guard is the only thing
---      standing between a re-run and a rollback baseline rewritten from the
---      already-revoked state;
+--   C. the replay guard raises on a second apply, and the one-row baseline marker
+--      is present and closed, because that marker is what stops a replay from
+--      recording a grant made after the original apply;
 --   D. a table-level REFERENCES revoke takes the column-level grant with it, and
---      re-granting the recorded column row puts it back. That is the mechanism
---      the record and the rollback rely on, proven here on a scratch relation;
+--      re-granting the recorded column row puts it back, WITH GRANT OPTION
+--      included. That is the mechanism the record and the rollback rely on,
+--      proven here on a scratch relation;
 --   E. the pin describes the surface the revoke left, and the recorded baseline
 --      is not that value, so it was written once and not overwritten.
 
@@ -30,8 +31,15 @@ DECLARE
 BEGIN
   -- ─── A. the record exists and is closed ────────────────────────────────
   ASSERT to_regclass('public._892_revoked') IS NOT NULL
-     AND to_regclass('public._892_pin_before') IS NOT NULL,
+     AND to_regclass('public._892_pin_before') IS NOT NULL
+     AND to_regclass('public._892_baseline') IS NOT NULL,
     '892: the record tables are missing, so the rollback has nothing to restore from';
+
+  -- the marker is what makes the baseline a one-time record: present means a
+  -- replay records nothing, absent means this database was never fully applied
+  ASSERT (SELECT count(*) FROM public._892_baseline) = 1,
+    '892: _892_baseline holds ' || (SELECT count(*) FROM public._892_baseline)
+    || ' rows; a missing marker means a replay would record grants made after the apply';
 
   SELECT string_agg(w.col, ', ' ORDER BY w.col) INTO v_bad
     FROM unnest(ARRAY['schema_name', 'relname', 'grantee', 'privilege', 'rel_oid', 'column_name']) AS w(col)
@@ -45,7 +53,7 @@ BEGIN
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname = 'public'
-     AND c.relname IN ('_892_revoked', '_892_pin_before')
+     AND c.relname IN ('_892_revoked', '_892_pin_before', '_892_baseline')
      AND NOT c.relrowsecurity;
   ASSERT v_bad IS NULL,
     '892: these record tables do not have RLS enabled: ' || coalesce(v_bad, '');
@@ -55,7 +63,10 @@ BEGIN
      AND NOT has_table_privilege('service_role', 'public._892_revoked', 'SELECT')
      AND NOT has_table_privilege('anon', 'public._892_pin_before', 'SELECT')
      AND NOT has_table_privilege('authenticated', 'public._892_pin_before', 'SELECT')
-     AND NOT has_table_privilege('service_role', 'public._892_pin_before', 'SELECT'),
+     AND NOT has_table_privilege('service_role', 'public._892_pin_before', 'SELECT')
+     AND NOT has_table_privilege('anon', 'public._892_baseline', 'SELECT')
+     AND NOT has_table_privilege('authenticated', 'public._892_baseline', 'SELECT')
+     AND NOT has_table_privilege('service_role', 'public._892_baseline', 'SELECT'),
     '892: a client role can read the record tables';
 
   ASSERT NOT has_function_privilege('anon', 'public._892_replay_guard()', 'EXECUTE')
@@ -111,15 +122,17 @@ BEGIN
   -- database cannot show the mechanism. This does, on a relation it creates and
   -- drops inside this transaction.
   CREATE TABLE public._892_probe (id int);
-  GRANT REFERENCES (id) ON public._892_probe TO anon;
+  GRANT REFERENCES (id) ON public._892_probe TO anon WITH GRANT OPTION;
   ASSERT has_column_privilege('anon', 'public._892_probe', 'id', 'REFERENCES'),
     '892: the probe grant did not land, so the rest of this check proves nothing';
   REVOKE REFERENCES ON TABLE public._892_probe FROM anon;
   ASSERT NOT has_column_privilege('anon', 'public._892_probe', 'id', 'REFERENCES'),
     '892: a table-level REFERENCES revoke left the column-level grant in place, so the column rows in the record would be unnecessary';
-  GRANT REFERENCES (id) ON public._892_probe TO anon;
-  ASSERT has_column_privilege('anon', 'public._892_probe', 'id', 'REFERENCES'),
-    '892: re-granting the recorded column row did not restore the column grant, so a rollback would lose it';
+  ASSERT NOT has_column_privilege('anon', 'public._892_probe', 'id', 'REFERENCES WITH GRANT OPTION'),
+    '892: the grant option survived the revoke, so recording it would be unnecessary';
+  GRANT REFERENCES (id) ON public._892_probe TO anon WITH GRANT OPTION;
+  ASSERT has_column_privilege('anon', 'public._892_probe', 'id', 'REFERENCES WITH GRANT OPTION'),
+    '892: re-granting the recorded column row without its grant option restores the privilege but not the authority to delegate it';
   DROP TABLE public._892_probe;
 
   -- ─── E. the pin describes what the revoke left ─────────────────────────
@@ -132,10 +145,15 @@ BEGIN
       ASSERT (SELECT pin FROM public.cashier_policy_pins WHERE table_name = 'service_reviews_public')
              = public._cashier_policy_set_md5('service_reviews_public'),
         '892: the pin for service_reviews_public does not describe the surface the revoke left';
-      ASSERT (SELECT b.pin FROM public._892_pin_before b WHERE b.table_name = 'service_reviews_public')
-             IS DISTINCT FROM
-             (SELECT p.pin FROM public.cashier_policy_pins p WHERE p.table_name = 'service_reviews_public'),
-        '892: the recorded baseline equals the live pin, so the re-pin did not happen or the baseline was overwritten';
+      -- EXISTS, not a scalar comparison: a missing baseline row makes the scalar
+      -- subquery NULL, and NULL IS DISTINCT FROM the live pin would pass while there
+      -- is no baseline to roll back to at all.
+      ASSERT EXISTS (SELECT 1 FROM public._892_pin_before b
+                      WHERE b.table_name = 'service_reviews_public'
+                        AND b.pin IS DISTINCT FROM
+                            (SELECT p.pin FROM public.cashier_policy_pins p
+                              WHERE p.table_name = 'service_reviews_public')),
+        '892: no recorded baseline row for service_reviews_public differs from the live pin, so either the baseline is missing or it was overwritten';
     END IF;
   END IF;
 END $$;

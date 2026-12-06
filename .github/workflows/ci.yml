@@ -196,6 +196,9 @@ jobs:
             fi
             copied=0
             skipped=0
+            renamed=0
+            renames="$RUNNER_TEMP/golden-renames"
+            : > "$renames"
             while IFS= read -r -d '' d; do
               files="$RUNNER_TEMP/failure-files"
               if ! find "$d" -type f -newer "$marker" -print0 > "$files" 2>/dev/null; then
@@ -203,8 +206,25 @@ jobs:
                 continue
               fi
               while IFS= read -r -d '' f; do
-                if install -D -m 0644 "$f" "$stage/$f"; then
+                # upload-artifact rejects a file path containing any of
+                # : " < > | * ? or a control character, and it fails the whole
+                # upload rather than that one file - so a single golden whose
+                # test name contains a colon would take every failure image with
+                # it, and the step would look broken instead of the name being
+                # wrong. Stage a safe name, and say what was renamed.
+                safe="$(printf '%s' "$f" | tr ':"<>|*?' '________' | tr -d '\r\n')"
+                dest="$stage/$safe"
+                n=1
+                while [ -e "$dest" ]; do
+                  n=$((n + 1))
+                  dest="$stage/$safe~$n"
+                done
+                if install -D -m 0644 "$f" "$dest"; then
                   copied=$((copied + 1))
+                  if [ "$dest" != "$stage/$f" ]; then
+                    renamed=$((renamed + 1))
+                    printf '%s -> %s\n' "$f" "${dest#"$stage"/}" >> "$renames"
+                  fi
                 else
                   skipped=$((skipped + 1))
                 fi
@@ -217,6 +237,14 @@ jobs:
               echo
               echo '```text'
               ( cd "$stage" && find . -type f -print0 | sort -z ) | tr '\0' '\n' | sed 's|^\./||' | tr '`' "'"
+              echo '```'
+            fi
+            if [ "$renamed" -ne 0 ]; then
+              echo
+              echo "$renamed file(s) were renamed to be uploadable; the original path is on the left:"
+              echo
+              echo '```text'
+              tr '`' "'" < "$renames"
               echo '```'
             fi
             if [ "$skipped" -ne 0 ]; then
@@ -234,6 +262,11 @@ jobs:
         with:
           name: golden-failures
           path: ${{ runner.temp }}/golden-failures
+          # Hidden files are excluded by default, and a golden whose file name
+          # starts with a dot would then be the one case the artifact is missing
+          # - in the run where it is the one that failed. This directory holds
+          # nothing but files this run staged, so there is nothing to hide from.
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
 

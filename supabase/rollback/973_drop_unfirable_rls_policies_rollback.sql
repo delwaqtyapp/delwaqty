@@ -25,9 +25,11 @@
 -- reviewed_by and linked_url out of an owner's reach. If a later edit leaves a
 -- grant at the end, that edit is wrong.
 --
--- The pin is restored from 973's capture, not recomputed: the value 973 found is
--- the value this puts back, and the postcheck below fails if the table still
--- drifts after it.
+-- The pin is restored from 973's capture, not recomputed, and it is written only
+-- after the state it pins is back: for each captured table this recomputes the
+-- access surface and refuses unless it equals the captured pin, so a pin is never
+-- written over a table whose policies are missing or different. A rollback that
+-- writes the pin anyway would look successful and restore nothing.
 --
 -- Each recreate is preceded by DROP POLICY IF EXISTS so the file can be re-run
 -- against a database where the policy is already back.
@@ -160,6 +162,7 @@ DECLARE
   v_before text[];
   v_tbl text;
   v_pin text;
+  v_now text;
   v_drift text;
 BEGIN
   IF to_regclass('public.migration_973_pin_before') IS NULL THEN
@@ -177,9 +180,23 @@ BEGIN
     RAISE EXCEPTION '973 rollback: the policies are back but 471''s pin table is gone, so the pin cannot be restored';
   END IF;
 
+  IF to_regprocedure('public._cashier_policy_set_md5(text)') IS NULL THEN
+    RAISE EXCEPTION '973 rollback: public._cashier_policy_set_md5 is gone, so the restored policy set cannot be checked against the pin it is restored to';
+  END IF;
+
   FOR v_tbl, v_pin IN
     SELECT split_part(b, '|', 1), split_part(b, '|', 2) FROM unnest(v_before) b
   LOOP
+    -- The pin goes back only once the table it pins is back. This is the check
+    -- that stops the file from reporting a restore it did not make.
+    v_now := public._cashier_policy_set_md5(v_tbl);
+    IF v_now IS DISTINCT FROM v_pin THEN
+      RAISE EXCEPTION
+        '973 rollback: the policy set this pin describes is not back on public.% '
+        '(captured %, this database computes %). The pin was not written.',
+        v_tbl, v_pin, v_now;
+    END IF;
+
     UPDATE public.cashier_policy_pins SET pin = v_pin, pinned_at = now() WHERE table_name = v_tbl;
     IF NOT FOUND THEN
       INSERT INTO public.cashier_policy_pins(table_name, pin) VALUES (v_tbl, v_pin);

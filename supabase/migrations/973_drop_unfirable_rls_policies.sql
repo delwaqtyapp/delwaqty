@@ -33,6 +33,14 @@
 -- pin comes from public._cashier_policy_set_md5 at apply time, and the old one
 -- is captured before the drop so the rollback can restore the exact value.
 --
+-- It restores the pin that DESCRIBES the state 973 found, not whatever happens to
+-- be stored. If 471's pin for a table this file touches has already drifted when
+-- this runs, the stored value is not the value that was right, and adopting it as
+-- the baseline would make the rollback restore a state nobody ever pinned. So
+-- that case refuses, before anything is dropped, and names the table and both
+-- values. It also means this file cannot absorb an unrelated policy, RLS or grant
+-- change into the value it records.
+--
 -- THE MEASUREMENT, for the record. A catalog query over pg_policy, expanding
 -- each policy's roles (PUBLIC means anon and authenticated) and keeping the
 -- rows where has_table_privilege(role, table, <the policy's own command>) is
@@ -67,9 +75,11 @@
 
 -- ── the pin this file moves, captured before it moves ───────────────────────
 -- 973 drops two dead insert policies on public.reservations, which 471 pins:
--- that table's pin hashes its whole access surface, so the drop moves it. The
--- pre-drop value is kept here so the rollback restores the exact pin instead of
--- recomputing one and hoping it matches. It is read, never typed.
+-- that table's pin hashes its whole access surface, so the drop moves it. What
+-- is kept here is the pin computed from the state 973 found, before it dropped
+-- anything, so the rollback restores the value that describes the pre-973 table
+-- instead of recomputing one and hoping it matches. It is read, never typed, and
+-- it is only recorded after it has been checked against the stored pin.
 CREATE TABLE IF NOT EXISTS public.migration_973_pin_before (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
   applied_at timestamptz NOT NULL DEFAULT now(),
@@ -118,9 +128,11 @@ DECLARE
   kept text[];
   r record;
   n int := 0;
-  pins_before text[];
+  pins_before text[] := ARRAY[]::text[];
   repinned text[];
   drift text;
+  v_stored text;
+  v_computed text;
 BEGIN
   -- The dead set of THIS database, measured now. One row per dead policy, and
   -- the aggregate sits OUTSIDE the grouped select: aggregating the grouped rows
@@ -183,14 +195,35 @@ BEGIN
 
   -- The pins this migration is about to move: the pinned tables that carry a
   -- policy on the drop list. Captured before the drop, because afterwards the
-  -- old value is gone and a rollback would have nothing to restore.
+  -- pre-973 state is gone and a rollback would have nothing to restore.
+  --
+  -- The value recorded is the pin COMPUTED from the state this migration found,
+  -- not the value stored in the row. Those are the same on a healthy database,
+  -- and when they are not, the stored pin was already stale: restoring it would
+  -- put back a value that never described anything, and re-pinning over it would
+  -- bury a drift nobody explained. So that refuses, before anything is dropped.
   IF to_regclass('public.cashier_policy_pins') IS NOT NULL THEN
-    SELECT coalesce(array_agg(format('%s|%s', p.table_name, p.pin) ORDER BY p.table_name), ARRAY[]::text[])
-      INTO pins_before
-      FROM public.cashier_policy_pins p
-     WHERE p.table_name IN (SELECT split_part(e, '|', 1)
-                              FROM unnest(live_dead) e
-                             WHERE e = ANY (expected));
+    FOR r IN SELECT DISTINCT split_part(e, '|', 1) AS tbl
+               FROM unnest(live_dead) e
+              WHERE e = ANY (expected)
+              ORDER BY 1 LOOP
+      SELECT p.pin INTO v_stored
+        FROM public.cashier_policy_pins p WHERE p.table_name = r.tbl;
+      CONTINUE WHEN v_stored IS NULL;   -- not a pinned table: nothing to move
+
+      v_computed := public._cashier_policy_set_md5(r.tbl);
+      IF v_stored <> v_computed THEN
+        RAISE EXCEPTION
+          '973 refuses: 471''s pin for public.% had already drifted before this migration ran '
+          '(stored %, this database computes %). Nothing was dropped. '
+          'What to do: find what changed that table''s policies, RLS flags or anon/authenticated grants since 471 pinned it, '
+          'decide whether that change was deliberate, and re-pin it in its own reviewed migration before running 973 again. '
+          'This file will not adopt a drifted value as the state to restore to.',
+          r.tbl, v_stored, v_computed;
+      END IF;
+
+      pins_before := pins_before || format('%s|%s', r.tbl, v_computed);
+    END LOOP;
   END IF;
 
   -- Drop exactly the intersection: on the list AND dead here.

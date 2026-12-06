@@ -128,6 +128,20 @@
 --   public.haversine_km, so this file adds no dependency on a helper another
 --   migration owns; at 150 m its error is centimetres.
 
+-- WHY THIS FILE DOES NOT WRITE merchant_commission_accounts.locked_at
+--   A review asked for the column to be kept in step with the state that now
+--   decides the lock. It is already in step, and by a better route than a second
+--   writer: _wallet_notify_sweep (533) SETS locked_at from _merchant_lock_state
+--   whenever that state is 'locked', and _mwallet_post CLEARS it when the
+--   commission-only balance reaches the unlock buffer - the same state function
+--   this file patches, so the column and the state cannot disagree.
+--   Nothing reads it: across the whole repository the column appears in three
+--   files (533, 749 for the driver equivalent, and 749's test) and in none of
+--   them is it selected or compared, and it appears nowhere in the Dart tree.
+--   Adding a second writer to a column nothing reads would be worse than leaving
+--   it alone, so this file leaves it alone, on purpose, and this paragraph is the
+--   record of that decision.
+
 -- THE PHOTO IS EVIDENCE, NOT A GATE
 --   The captain photographing the sealed order before handing it over is real
 --   work and it is not built: what exists (531) is complete_delivery_no_code, a

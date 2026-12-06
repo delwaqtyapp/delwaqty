@@ -211,3 +211,16 @@ $function$;
 
 COMMENT ON FUNCTION public.get_admin_profile(text) IS
   'Admin profile card. total_earnings is platform commission (settled plus computed, reversed excluded) on the profile admin''s effective regions, all time: the figure the app labels "Revenue earned from your managed region". It is not the admin''s own commission rows, which is what the baseline body summed.';
+
+-- _user_effective_regions takes an arbitrary subject id and returns that user's
+-- region scope, so it must not be executable by everyone. A CREATE FUNCTION grants
+-- EXECUTE to PUBLIC by default, and this one had no grant statement at all: the
+-- live catalog showed proacl NULL for it, which is PUBLIC EXECUTE, so any caller
+-- could have passed somebody else's id and read their assignment scope.
+--
+-- Nothing in the client calls it. Its callers are SECURITY DEFINER functions that
+-- run as the owner, and the owner keeps EXECUTE without a grant. _kpi_effective_regions
+-- is left alone deliberately: 374:386 already grants it to authenticated, it takes
+-- no subject id (it reads auth.uid()), and the command-centre RPCs call it.
+REVOKE ALL ON FUNCTION public._user_effective_regions(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._user_effective_regions(uuid, uuid) TO postgres;

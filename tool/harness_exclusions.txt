@@ -1,0 +1,30 @@
+# Harnesses under supabase/harness/ that NO workflow runs, as of 2026-12-06.
+#
+# This file exists to make that sentence visible, not to make it acceptable.
+# Sixteen of the twenty-one harnesses in this directory are run by nothing: the
+# five that a workflow runs are 439, 441, 442, 444 and 877_lock_order, all
+# through the loop in harness-suites.yml. The rest are listed here, each with
+# what it tests and what covers that behaviour instead.
+#
+# Every line says "nothing covers this", because that is the truth. If a line
+# here stops being true - a workflow starts running the harness - the check
+# fails and the line must be deleted. The file only gets shorter.
+#
+# Format, three fields, all required:
+#   <name>|<what it tests>|<what covers that behaviour instead>
+434_atomicity_harness|applies the real 434 migration to throwaway databases and checks the OTP number change is atomic|nothing covers this
+435_purge_harness|applies the real 431 and 435 migrations to throwaway databases and checks the purge|nothing covers this
+445_harness|applies the real 439..445 chain to a throwaway clone of h435_template and pins the resulting bodies|nothing covers this
+446_harness|the same chain through 446|nothing covers this
+447_harness|the same chain through 447|nothing covers this
+448_harness|the same chain through 448|nothing covers this
+449_harness|chain to 449, runs the 449 battery against two databases and diffs them|nothing covers this
+451_harness|chain to 451, runs the 449 battery and the 451 checks|nothing covers this
+454_harness|seeds a pre-454 legacy licence on a throwaway clone and checks the short-key path|nothing covers this
+455_harness|chain 454 then 455, legacy licence and short keys|nothing covers this
+456_harness|category-images storage policies on throwaway clones|nothing covers this
+457_harness|refund requests: RPC, RLS and grants, wallet credited once|nothing covers this
+458_harness|admin_list_payout_requests with the real payout RPCs|nothing covers this
+459_harness|merchant review replies through the real reply_to_merchant_review RPC|nothing covers this
+460_harness|SOS removal: the four redefined functions apply and no longer reference sos_alerts|nothing covers this
+907_insurance_reassign_harness|the reassign aftermath, measured on real bodies|nothing covers this

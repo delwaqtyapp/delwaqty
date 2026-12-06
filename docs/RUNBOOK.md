@@ -53,3 +53,11 @@ It describes 15 tables; production has 251 in `public`. Do not use it as the
 schema inventory. It is left in place rather than deleted here, because nothing
 in the tree links to it and removing another lane's document is not this patch's
 call.
+
+## Rollback order is not merge order
+
+Reverse a chain by number and it breaks at 894. 894 inserted a block that 896 and 907 then spliced text into, so restoring 894's body from a pre-894 copy deletes both later fixes and still reports success. The order that reverses this chain correctly is **913, then 907, then 896, then 894**.
+
+Descending-number order is wrong for a reason worth stating once: a migration's rollback has to run *after* the rollbacks of every later migration that edited what it inserted. Any plan that reverses a chain by descending number will silently undo two security fixes and say it worked.
+
+Before running any chain rollback: for each file, ask whether a later migration spliced into or replaced text this one inserted. If it did, that later file's rollback goes first, whatever its number.

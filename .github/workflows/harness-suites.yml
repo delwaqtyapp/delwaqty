@@ -1,11 +1,15 @@
 name: Harness suites
 
-# The harness suites (439/441/442/444) are DISPOSABLE-DATABASE-ONLY: each one
+# The harness suites are DISPOSABLE-DATABASE-ONLY: each one
 # is applied by supabase/harness/<n>_harness.sh against a throwaway clone of a
 # template database that holds migrations 000..430, and each needs state the
 # generic pgTAP job does not build. They cannot run in that job, and until this
 # workflow existed they ran nowhere. This job builds the template and runs them
 # for real.
+#
+# The suite list is the loop in "Run the harness suites" below, not this header:
+# the header used to enumerate four names and went stale the first time a fifth
+# was added.
 #
 # The template is the postgres database itself after a normal `supabase db
 # start` limited to migrations 000..430, cloned into h435_template. Building it
@@ -44,7 +48,7 @@ concurrency:
 
 jobs:
   harness:
-    name: Harness suites (439/441/442/444)
+    name: Harness suites
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -97,7 +101,7 @@ jobs:
           # retried a start that had left its own port reservation behind, so a
           # single collision became three failures.
           tool/start_local_db.sh
-          # Put them back: the harness scripts apply 439, 441 and the rest by
+          # Put them back: the harness scripts apply their own migrations by
           # path, so the working tree has to carry them again.
           mv /tmp/later-migrations/* supabase/migrations/
           rmdir /tmp/later-migrations

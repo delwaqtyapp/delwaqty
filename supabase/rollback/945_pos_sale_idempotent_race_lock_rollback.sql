@@ -4,9 +4,9 @@
 -- file carries 693's prosrc verbatim and asserts its md5
 -- (b5e4ff8cda076856a917012b48397bfd) after installing it. It removes the advisory
 -- lock and the unique_violation handler together, because they are one change:
--- a handler without a lock would swallow a unique conflict it cannot explain,
--- and a lock without its handler would leave a loser's stock decrements to the
--- block rollback that no longer exists.
+-- a handler without a lock would answer a unique conflict it cannot explain,
+-- and a lock without its handler would leave a loser with 23505 and nothing
+-- that returns the sale it already made.
 --
 -- Nothing else changes: the signature, the ACLs, the columns, the index and the
 -- transfer-reference rule are all untouched by 945 and therefore untouched by
@@ -24,7 +24,7 @@ BEGIN
     RAISE EXCEPTION '945 rollback precondition: pos_create_sale (9-arg) is missing';
   END IF;
   v_src := (SELECT prosrc FROM pg_proc WHERE oid = v_oid);
-  IF md5(v_src) <> '7bb19ca786a3e6298eee892a51dfeeec' AND md5(v_src) <> 'b5e4ff8cda076856a917012b48397bfd' THEN
+  IF md5(v_src) <> 'ffef6bf2063d073e09680c9252699930' AND md5(v_src) <> 'b5e4ff8cda076856a917012b48397bfd' THEN
     RAISE EXCEPTION '945 rollback precondition: body md5 % is neither the 945 body nor the 693 body; review by hand', md5(v_src);
   END IF;
 END

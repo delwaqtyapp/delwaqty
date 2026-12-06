@@ -11,39 +11,55 @@
 -- connection while the first attempt is still in flight - and today that retry
 -- gets an error instead of the sale it already made.
 --
--- Where it came from, so it does not come back: 400 (staging) HAD the fix -
--- pg_advisory_xact_lock over merchant and key before the replay lookup, plus a
--- sub-block so the loser's stock decrements roll back. 424b, which carried
--- 400's body to prod, says in its own header that "staging's #96 advisory lock
--- + sub-block restructure" was "deliberately NOT backported". Prod therefore
--- never had the lock, and 692 and 693 rewrote the function from the prod body,
--- which is why master has the lookup, the index, and nothing between them.
--- The lesson 424b records the hard way: the lock and its rollback half are one
--- change and they land together, or a rewrite silently drops both.
+-- This is a restoration, not an addition. 400 (staging) already had the lock
+-- before the replay lookup and a sub-block around the cart work, with the
+-- comment "#96: serialize concurrent same-key sales per store BEFORE the replay
+-- lookup and before any pricing/stock write". 424b, which carried 400's body to
+-- prod, says in its own header that "staging's #96 advisory lock + sub-block
+-- restructure" was "deliberately NOT backported". Prod therefore never had the
+-- lock, and 692 and 693 rewrote the function from the prod body, which is why
+-- master has the lookup, the index, and nothing between them.
+--
+-- Checked against 400 line by line, so nothing else went missing in that
+-- rewrite: the validation order is 400's (auth, payment method, merchant,
+-- NOT_YOUR_STORE, then 693's later 690/691 checks), the cart validation, the
+-- per-line pricing through _price_order_line, the discount clamp, the insert
+-- column list and the commission posting are 400's order, and the handler
+-- covers the same region 400's did. What 693 added on top of 400 - the transfer
+-- reference rule, the cash tendered/change rule, the suspended-merchant and
+-- entitlement gates, transfer_ref in the return - is kept.
 --
 -- The fix, in two parts that belong to each other:
 --   1. pg_advisory_xact_lock(hashtext(merchant || ':' || key)) before the
---      replay lookup, only when the key is not null. Same shape as 395's order
---      lock. The loser waits, and when the winner commits its lookup sees the
+--      replay lookup, only when the key is not null. 400's expression exactly.
+--      The loser waits, and when the winner commits its lookup sees the
 --      committed row and replays.
---   2. 400's sub-block: validation, pricing, stock, the insert and the
---      commission in one block whose unique_violation handler re-reads and
---      returns the committed sale, and re-raises anything that is not that
---      sale. The sub-block rollback is what makes a losing call leave no stock
---      decrement behind, which the lock alone does not prove.
+--   2. A unique_violation handler on the function's own block. If the insert
+--      still hits the index - a caller that reached it before this body was
+--      installed, or a second device racing the first - the handler re-reads
+--      the row and returns the committed sale instead of raising 23505, and
+--      re-raises anything that is not that sale. The exception unwinds the
+--      block, so the loser's stock decrement goes with it.
+--
+-- No sub-block. 400 wrapped the cart work in one, but its rollback only exists
+-- to undo what the handler then returns over, and an unwind to a handler on the
+-- enclosing block rolls the same statements back. Case 4 of the harness proves
+-- it both ways: a partial decrement followed by a business error leaves the
+-- stock untouched with or without the sub-block, so the extra block would be
+-- decoration in a money function.
 --
 -- Not touched: the signature, the ACLs, the transfer-reference rule, the cash
 -- rounding, the commission posting, the return shape. Everything in the body
--- other than the lock, the BEGIN/END and the handler is byte-identical to what
--- 693 installed, which is why the diff is two changes and not a rewrite.
+-- other than the lock and the handler is byte-identical to what 693 installed,
+-- which is why the diff is two insertions and not a rewrite.
 --
 -- Rollback: supabase/rollback/945_pos_sale_idempotent_race_lock_rollback.sql
 -- restores the 693 body verbatim and proves it by md5 (prosrc
 -- b5e4ff8cda076856a917012b48397bfd). It drops the lock and the handler together, so a rollback
 -- cannot leave a handler without a lock or a lock without its rollback half.
 --
--- Idempotent. No top-level BEGIN/COMMIT. Depends on 400 (the index), 693 (the
--- body this replaces) and 395 (the lock shape).
+-- Idempotent. No top-level BEGIN/COMMIT. Depends on 400 (the index and the
+-- lock), 693 (the body this replaces) and 395 (the same lock expression).
 
 DO $pre$
 DECLARE
@@ -54,7 +70,7 @@ BEGIN
     RAISE EXCEPTION '945 precondition: pos_create_sale (9-arg) is missing';
   END IF;
   v_src := (SELECT prosrc FROM pg_proc WHERE oid = v_oid);
-  IF md5(v_src) = '7bb19ca786a3e6298eee892a51dfeeec' THEN
+  IF md5(v_src) = 'ffef6bf2063d073e09680c9252699930' THEN
     RAISE NOTICE '945: pos_create_sale already carries the 945 body';
   ELSIF md5(v_src) <> 'b5e4ff8cda076856a917012b48397bfd' THEN
     RAISE EXCEPTION '945 precondition: pos_create_sale body md5 % is neither the 693 body (b5e4ff8cda076856a917012b48397bfd) nor the 945 body; review by hand', md5(v_src);
@@ -135,13 +151,25 @@ BEGIN
   END IF;
 
   -- 945: serialize same-key sales per store BEFORE the replay lookup and
-  -- before any pricing or stock write. This is 400's #96 lock; 424b carried
-  -- 400's body to prod with the lock and its sub-block deliberately left out,
-  -- and every rewrite since (692, 693) was built from that prod body, so the
-  -- lock has not been in this function anywhere. Same shape as the lock 395
-  -- takes for orders: hashtext over the tenant and the key, held to the end of
-  -- the transaction, and only when there is a key, so the keyless path pays
-  -- nothing and takes no lock.
+  -- before any pricing or stock write. This is 400's #96 lock, restored: 424b
+  -- carried 400's body to prod with the lock and its sub-block deliberately
+  -- left out, and every rewrite since (692, 693) was built from that prod body,
+  -- so the lock has not been in this function anywhere.
+  --
+  -- The expression is 400's own, character for character:
+  -- hashtext(merchant::text || ':' || key). It matters that it is not a
+  -- namespaced variant: 395, 403, 415 and 440 all use single-argument hashtext
+  -- here, and matching 400 means a caller still running an older body
+  -- serialises on the same key during a rollout. A different key space would
+  -- let the old and the new body race each other on the same key, which is the
+  -- one thing this lock exists to prevent.
+  --
+  -- A hashtext collision cannot hand back another merchant's sale: the replay
+  -- lookup is scoped by merchant and key. The cost of a collision is
+  -- serialisation, not correctness. The wider risk is the shared 32-bit space
+  -- with 395, 403, 415, 428, 430 and 440 - two features taking their locks in
+  -- opposite order is where a deadlock would come from, which is another reason
+  -- to take the same lock everyone else takes rather than a private one.
   IF p_idempotency_key IS NOT NULL THEN
     PERFORM pg_advisory_xact_lock(
       hashtext(p_merchant_id::text || ':' || p_idempotency_key));
@@ -164,13 +192,6 @@ BEGIN
         FROM public.pos_sales s WHERE s.id = v_existing);
     END IF;
   END IF;
-
-  -- 945: cart validation, pricing, stock decrements, the sale insert and the
-  -- commission live in ONE sub-block, so that the residual branch below rolls
-  -- all of them back together. The lines inside keep their original
-  -- indentation on purpose: re-indenting 200 lines of a money function would
-  -- hide the two changes this migration makes.
-  BEGIN
 
   IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array'
      OR jsonb_array_length(p_items) = 0 THEN
@@ -278,17 +299,15 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN
     -- 945: the residual. With the lock above, two same-key callers cannot both
     -- reach the insert, so this branch is reachable only when the lock did not
-    -- serialise them: hashtext collisions are harmless (they over-serialize,
-    -- never under-serialize), but a caller whose key differs by case or
-    -- whitespace is a DIFFERENT key and therefore a different sale, and a
-    -- second till on a second device can race the first by a few milliseconds
-    -- before either has committed anything.
+    -- serialise them: a second till on a second device can race the first by a
+    -- few milliseconds before either has committed anything.
     --
-    -- The sub-block has already rolled back this call's stock decrements and
-    -- its own insert, so a losing call leaves nothing behind. If the winner's
-    -- row is visible, answer with it: a retry that lost a race should get the
-    -- sale it asked for, not 23505. If it is not visible, this was some other
-    -- unique conflict and it is re-raised unchanged rather than swallowed.
+    -- The exception unwinds this function's block, so PostgreSQL has already
+    -- rolled back this call's stock decrements and its own insert: a losing
+    -- call leaves nothing behind. If the winner's row is visible, answer with
+    -- it - a retry that lost a race should get the sale it asked for, not
+    -- 23505. If it is not visible, this was some other unique conflict and it
+    -- is re-raised unchanged rather than swallowed.
     IF p_idempotency_key IS NOT NULL THEN
       SELECT id INTO v_existing FROM public.pos_sales
         WHERE idempotency_key = p_idempotency_key
@@ -305,7 +324,6 @@ BEGIN
     END IF;
     RAISE;
   END;
-END;
 $body$;
 
 DO $post$
@@ -317,8 +335,8 @@ BEGIN
     RAISE EXCEPTION '945 postcheck: pos_create_sale (9-arg) is missing';
   END IF;
   v_src := (SELECT prosrc FROM pg_proc WHERE oid = v_oid);
-  IF md5(v_src) <> '7bb19ca786a3e6298eee892a51dfeeec' THEN
-    RAISE EXCEPTION '945 postcheck: installed body md5 % is not the reviewed body 7bb19ca786a3e6298eee892a51dfeeec', md5(v_src);
+  IF md5(v_src) <> 'ffef6bf2063d073e09680c9252699930' THEN
+    RAISE EXCEPTION '945 postcheck: installed body md5 % is not the reviewed body ffef6bf2063d073e09680c9252699930', md5(v_src);
   END IF;
   -- The lock must be BEFORE the replay lookup, not merely present: a lock
   -- taken after the lookup is the defect this migration exists to fix.
@@ -327,6 +345,9 @@ BEGIN
   END IF;
   IF position('pg_advisory_xact_lock' in v_src) > position('SELECT id INTO v_existing' in v_src) THEN
     RAISE EXCEPTION '945 postcheck: the advisory lock sits after the replay lookup';
+  END IF;
+  IF position('hashtext(p_merchant_id::text || '':'' || p_idempotency_key)' in v_src) = 0 THEN
+    RAISE EXCEPTION '945 postcheck: the lock is not 400''s expression';
   END IF;
   IF position('EXCEPTION WHEN unique_violation' in v_src) = 0 THEN
     RAISE EXCEPTION '945 postcheck: the unique_violation handler did not land';

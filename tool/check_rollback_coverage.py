@@ -13,6 +13,10 @@ history predates the rule and a gate over all of it would block every DB
 change. Add a migration here when its rollback is written, and this keeps it
 honest from then on.
 
+#867 replaces this opt-in list with automatic enforcement over every migration
+that ships a rollback. Once it lands, the entries here are duplicates: delete
+945's entry with the rest rather than keeping it as a second source of truth.
+
 What is compared, per migration:
   - every function it creates (CREATE [OR REPLACE] FUNCTION public.x)
   - every trigger it creates (CREATE TRIGGER t)

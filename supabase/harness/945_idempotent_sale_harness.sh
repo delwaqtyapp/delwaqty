@@ -10,7 +10,11 @@
 # on observed lock state instead of an elapsed-time assertion (877's predecessor
 # failed CI at 2238ms while the lock order was correct).
 #
-# What it proves, three cases, each in its own throwaway database:
+# What it proves, four cases, each in its own throwaway database. The fix is
+# installed by applying the migration FILE by path rather than by pasting a copy
+# of its body, so the file's own precondition, its postcheck and its md5 land in
+# the same run; before that, 693's body is installed and asserted by md5 rather
+# than assumed, because the precondition accepts exactly that body:
 #
 #   case1  693 body (the negative control, what master ships today). A commits
 #          nothing until the gate opens; B calls with the same key and blocks on
@@ -30,7 +34,16 @@
 #          alone cannot prove). B gets past the lookup, prices the cart, blocks
 #          on the index, and when A commits it takes 23505 - and the handler
 #          returns the winner's sale anyway, with the loser's stock decrement
-#          rolled back by the sub-block. This is the half 424b dropped.
+#          rolled back. This is the half 424b dropped.
+#
+#   case4  the business-error path, which no race case reaches: two lines, the
+#          first decrements 100 -> 98, the second has stock 0 and raises
+#          OUT_OF_STOCK. The first line's decrement must be gone, the error must
+#          be the business one rather than 23505, and no sale row may exist.
+#          This is the case that decides whether 400's sub-block earns its
+#          place: set HARNESS_CASE4_VARIANT to a body built without it and the
+#          assertion runs against both shapes, so "the sub-block is what rolls
+#          the decrement back" is a measurement rather than a claim.
 #
 # SAFETY: same guards as 439/877 - the endpoint host must be exactly localhost,
 # 127.0.0.1 or [::1], the prod and staging project refs are refused anywhere in
@@ -49,11 +62,13 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MIG_DIR="$HERE/../migrations"
 MIG_OLD="$MIG_DIR/693_pos_transfer_reference.sql"
-MIG_NEW="$MIG_DIR/945_pos_sale_idempotent_race_lock.sql"
+MIG_NEW="${HARNESS_MIG_NEW:-$MIG_DIR/945_pos_sale_idempotent_race_lock.sql}"
+OLD_MD5='b5e4ff8cda076856a917012b48397bfd'
 
 MERCHANT='9e450000-0000-0000-0000-000000000001'
 OWNER='9e450000-0000-0000-0000-000000000002'
 PRODUCT='9e450000-0000-0000-0000-000000000003'
+PRODUCT2='9e450000-0000-0000-0000-000000000004'
 KEY='zz-945-race-key'
 GATE_A=945001
 GATE_B=945002
@@ -237,13 +252,17 @@ INSERT INTO public.merchants(id, owner_user_id, name, type, status)
   VALUES ('$MERCHANT', '$OWNER', '945 race fixture', 'shop', 'active');
 INSERT INTO public.products(id, merchant_id, name, price)
   VALUES ('$PRODUCT', '$MERCHANT', 'race item', 10);
+INSERT INTO public.products(id, merchant_id, name, price)
+  VALUES ('$PRODUCT2', '$MERCHANT', 'sold out item', 10);
 INSERT INTO public.stock(product_id, qty) VALUES ('$PRODUCT', 100);
+INSERT INTO public.stock(product_id, qty) VALUES ('$PRODUCT2', 0);
 SQL
 
 reset_fixture() {
   qq >/dev/null <<SQL
   TRUNCATE public.pos_sales, public.platform_commissions;
   UPDATE public.stock SET qty = 100 WHERE product_id = '$PRODUCT';
+  UPDATE public.stock SET qty = 0 WHERE product_id = '$PRODUCT2';
 SQL
 }
 
@@ -261,9 +280,33 @@ open(sys.argv[2], 'w').write(
   p_notes text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text,
   p_cash_tendered numeric DEFAULT NULL, p_transfer_ref text DEFAULT NULL)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
-AS $body$""" + body + "$body$;\n")
+AS $body$""" + body + "$body$;\n"
+ + "REVOKE ALL ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text) FROM PUBLIC;\n"
+ + "GRANT EXECUTE ON FUNCTION public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text) TO authenticated, service_role;\n")
 PY
   qq -f "$WORK/fn.sql" >/dev/null || fail_case "could not install the body from $1"
+}
+
+body_md5() { # $1 = body file
+  python3 -c 'import hashlib,sys;print(hashlib.md5(open(sys.argv[1]).read().encode()).hexdigest())' "$1"
+}
+
+assert_body_md5() { # $1 = expected md5, $2 = what failed
+  local got
+  got=$(q -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text)'::regprocedure")
+  [ "$got" = "$1" ] || fail_case "$2 (installed prosrc md5 $got, expected $1)"
+}
+
+install_case() { # $1 = migration|body, $2 = body file
+  if [ "$1" = "migration" ]; then
+    install_body "$WORK/body_693.sql"
+    assert_body_md5 "$OLD_MD5" "693's body did not install, so the migration's precondition is not the one being tested"
+    psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$MIG_NEW" >/dev/null \
+      || fail_case "could not apply $MIG_NEW by path"
+    assert_body_md5 "$(body_md5 "$WORK/body_945.sql")" "the migration did not install the body it ships"
+  else
+    install_body "$2"
+  fi
 }
 
 sale_sql() { # $1 = out file, $2 = key
@@ -316,9 +359,9 @@ wait_gone() { # $1 = application_name, $2 = timeout tenths
   return 1
 }
 
-run_case() { # $1 = body file, $2 = case name, $3 = expect (dies|replays), $4 = expect wait locktype
-  local body="$1" name="$2" expect="$3" wantlock="$4"
-  install_body "$body"
+run_case() { # $1 = migration|body, $2 = body file, $3 = case name, $4 = expect (dies|replays), $5 = expect wait locktype
+  local mode="$1" body="$2" name="$3" expect="$4" wantlock="$5"
+  install_case "$mode" "$body"
   reset_fixture
   rm -f "$WORK/a.out" "$WORK/b.out"
   sale_sql "$WORK/a.sql" "$KEY"
@@ -391,9 +434,47 @@ run_case() { # $1 = body file, $2 = case name, $3 = expect (dies|replays), $4 = 
   echo "  $name: the loser replays $sid_a, one row, stock 98 - stock moved once"
 }
 
-echo "== 945 idempotent sale race"
-run_case "$WORK/body_693.sql"        "case1 693 body (negative control)"  dies    transactionid
-run_case "$WORK/body_945.sql"        "case2 945 body (the fix)"           replays advisory
-run_case "$WORK/body_945_nolock.sql" "case3 945 body, lock stripped (residual)" replays transactionid
+case4() { # $1 = migration|body, $2 = body file, $3 = case name
+  install_case "$1" "$2"
+  reset_fixture
+  cat > "$WORK/c4.sql" <<SQL
+\set ON_ERROR_STOP 0
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', '$OWNER', true);
+SELECT public.pos_create_sale(
+  '$MERCHANT'::uuid,
+  jsonb_build_array(
+    jsonb_build_object('product_id', '$PRODUCT',  'qty', 2),
+    jsonb_build_object('product_id', '$PRODUCT2', 'qty', 1)),
+  0, 'cash', NULL, NULL, '$KEY-c4') AS result;
+\echo __C4_DONE__
+ROLLBACK;
+SQL
+  psql "$DB_URL" -X -q -At -f "$WORK/c4.sql" > "$WORK/c4.out" 2>&1
+  grep -q 'OUT_OF_STOCK' "$WORK/c4.out" \
+    || { echo "--- the call said:"; cat "$WORK/c4.out"; fail_case "$3: expected OUT_OF_STOCK"; }
+  if grep -q '23505\|duplicate key' "$WORK/c4.out"; then
+    echo "--- the call said:"; cat "$WORK/c4.out"
+    fail_case "$3: the business error came back as a duplicate-key error"
+  fi
+  local q1 q2 rows
+  q1=$(q -c "SELECT qty FROM public.stock WHERE product_id = '$PRODUCT'")
+  q2=$(q -c "SELECT qty FROM public.stock WHERE product_id = '$PRODUCT2'")
+  rows=$(q -c "SELECT count(*) FROM public.pos_sales")
+  [ "$q1" = "100" ] || fail_case "$3: the first line's decrement survived (stock $q1, expected 100)"
+  [ "$q2" = "0" ] || fail_case "$3: the second line's stock moved (stock $q2, expected 0)"
+  [ "$rows" = "0" ] || fail_case "$3: a sale row exists after a business error"
+  echo "  $3: OUT_OF_STOCK, the first line's decrement is gone, no sale row"
+}
 
-echo "945 harness: all three cases behaved as required"
+echo "== 945 idempotent sale race"
+run_case body      "$WORK/body_693.sql"        "case1 693 body (negative control)"         dies    transactionid
+run_case migration "$WORK/body_945.sql"        "case2 945 file applied by path (the fix)"  replays advisory
+run_case body      "$WORK/body_945_nolock.sql" "case3 945 body, lock stripped (residual)"  replays transactionid
+case4    migration "$WORK/body_945.sql"        "case4 business error after a partial decrement"
+
+if [ -n "${HARNESS_CASE4_VARIANT:-}" ]; then
+  case4 body "$HARNESS_CASE4_VARIANT" "case4 variant, same assertion, different body shape"
+fi
+
+echo "945 harness: every case behaved as required"

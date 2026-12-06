@@ -34,9 +34,11 @@ name: Format a branch
 #     packages; a token sitting in the repository's config is reachable from
 #     there. The push step gets the token from the environment and installs it as
 #     an http header for that one command.
-#   * A push made with the workflow's own token does not trigger workflows, so the
-#     commit it writes has no checks. That is not silent: the commit message, the
-#     job summary and a warning annotation all say the head is unverified.
+#   * A push made with the workflow's own token does not trigger workflows, so
+#     the commit it writes would have no checks. It does not stay that way: the
+#     last step dispatches ci.yml at the branch explicitly, and the job fails if
+#     that dispatch fails. Making the check happen beats writing down that it did
+#     not.
 
 on:
   workflow_dispatch:
@@ -48,6 +50,10 @@ on:
 
 permissions:
   contents: write
+  # To start the checks on the head this workflow writes. A push made with the
+  # workflow's own token does not trigger workflows, so the checks are asked for
+  # explicitly instead of the head being left unverified.
+  actions: write
 
 env:
   # The same pin as ci.yml. A format run under a different SDK can disagree with
@@ -157,13 +163,26 @@ jobs:
           git -c user.name="ci" -c user.email="ci@instinct.local" \
             commit -m "format: dart format on the Dart files this branch changed" \
             -m "Applied by the Format a branch workflow, dispatched at $BRANCH. Formatting only: no logic, no renames, no files outside the Dart sources this branch already changed. The lane that owns the branch asked for it because no lane has a dart toolchain." \
-            -m "UNVERIFIED HEAD: this commit was pushed with the workflow's own token, and a push made with that token does not start workflows. No check has run on it. Re-run the checks on this branch, or push an empty commit from a lane, before treating this head as green."
           # The token goes into an http header for this one command, never into
           # .git/config and never into the command line.
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth" \
             push origin "HEAD:refs/heads/$BRANCH"
-          echo "::warning::pushed $(git rev-parse HEAD) to refs/heads/$BRANCH with the workflow token. That push does not trigger workflows, so this head has no checks on it."
+          echo "pushed $(git rev-parse HEAD) to refs/heads/$BRANCH"
+      - name: Start the checks on the head this run wrote
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A push with GITHUB_TOKEN does not start workflows, so the commit this
+          # job just wrote would have no checks at all. Ask for them instead. If
+          # the dispatch fails, the job fails: a formatted head nobody checked is
+          # exactly what this workflow exists to avoid.
+          if ! gh workflow run ci.yml --ref "$BRANCH"; then
+            echo "::error::the formatting commit was pushed, but the checks could not be started on $BRANCH. That head has no checks; run them before treating it as green."
+            exit 1
+          fi
+          echo "started ci.yml on $BRANCH for $(git rev-parse HEAD)"
       - name: Summary
         # always(), because it reports what the run did and nothing it says is a
         # claim about a database or a build. Every value arrives through env.
@@ -179,5 +198,5 @@ jobs:
             echo "- dart files this run was authorised to format: \`$(tr '\n' ' ' < /tmp/dart-files.txt 2>/dev/null || echo none)\`"
             echo "- still uncommitted after the run: \`$(git status --porcelain 2>/dev/null | tr '\n' ' ' || echo none)\`"
             echo ""
-            echo "A commit pushed by this workflow does not trigger workflows, so a formatted head has no checks of its own until someone re-runs them."
+            echo "The checks are dispatched at this branch by the last step, because a push with the workflow token does not start them."
           } >> "$GITHUB_STEP_SUMMARY"

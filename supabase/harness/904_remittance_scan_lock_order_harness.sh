@@ -904,6 +904,52 @@ echo "   settled after each run:             new $s_new_first, old $s_old_first,
 [ "$w_new_second" = locked ]   || { echo "WALLET FAILURE: the second iteration reached a wallet without the account held, so it is still asking for it per order"; FAIL=1; }
 [ "$s_new_first" = "2/2" ] || { echo "WALLET FAILURE: the probed scan settled $s_new_first obligations instead of 2/2"; FAIL=1; }
 
+# ── the orders rows of the set come before the account ─────────────────────
+# Settling a direct-payment order confirms its order_direct_payments row, which
+# fires a trigger that locks the orders row, while admin_settle_customer_refusal
+# takes an orders row first and the captain's account second. A scan that holds the
+# account and then asks for an orders row meets that refusal head on, so the scan
+# takes the orders rows of its captured set before the account. The arm stops the
+# scan at its first wallet call - the point where the old body had already taken
+# the account - and asks whether the orders row is held yet.
+echo
+echo "== the scan takes the orders rows of its set before the captain's account"
+orders_probe() { # $1 = body, $2 = label
+  reset_fixture 2 on
+  psql_db -c "INSERT INTO orders (id, driver_id, merchant_id, status)
+              SELECT DISTINCT o.order_id, o.driver_id, o.merchant_id, 'confirmed'
+                FROM driver_obligations o WHERE o.order_id IS NOT NULL
+              ON CONFLICT (id) DO NOTHING;" >/dev/null \
+    || fail_case "the $2 scan: the fixture's orders rows could not be created"
+  psql_db -c "INSERT INTO harness_hook VALUES ('probe', 1);" >/dev/null
+  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 >"$TMP/o_$2.out" 2>&1 <<SQL &
+SELECT harness_scan_$1('tok-2-on');
+SQL
+  local op=$!
+  if ! wait_for_advisory $((904010 + 1)); then
+    kill "$op" 2>/dev/null; wait "$op" 2>/dev/null
+    sed 's/^/      /' "$TMP/o_$2.out" | head -8
+    fail_case "the $2 scan never reached its first wallet call"
+  fi
+  local verdict
+  if psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c \
+       "BEGIN; SELECT 1 FROM orders WHERE id IN (SELECT order_id FROM driver_obligations) FOR UPDATE NOWAIT; COMMIT;" >/dev/null 2>&1; then
+    verdict=free
+  else
+    verdict=locked
+  fi
+  psql_db -c "INSERT INTO harness_barrier (name) VALUES ('probe_done_1') ON CONFLICT (name) DO NOTHING;" >/dev/null \
+    || fail_case "the $2 scan: the probe could not release the wallet call"
+  wait "$op" 2>/dev/null
+  ORDERS_RESULT="$verdict"
+}
+orders_probe new new; o_new=$ORDERS_RESULT
+orders_probe old old; o_old=$ORDERS_RESULT
+echo "   new body: orders row $o_new at the first wallet (must be locked: taken before the account)"
+echo "   old body: orders row $o_old at the first wallet (must be free: that is the state before this change)"
+[ "$o_new" = locked ] || { echo "ORDERS FAILURE: the scan reaches its first wallet without holding its orders rows, so a refusal of one of those orders can deadlock against it"; FAIL=1; }
+[ "$o_old" = free ] || { echo "ORDERS FAILURE: the pre-904 body already held an orders row, so this arm does not show the change"; FAIL=1; }
+
 # ── what the fixed scan costs: 200 open orders, no contention ──────────────
 echo
   echo "== scan duration at 200 open obligations, no other session (seconds)"

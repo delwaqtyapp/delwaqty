@@ -19,6 +19,17 @@ name: Dead base sweep
 #                 not run, and a check that never ran is indistinguishable from one
 #                 that passed.
 #
+# Presence is never the answer. A workflow file on a branch is not a run: on
+# 2026-12-06 the guard's file was correct on master and every run of it was a
+# startup_failure with zero jobs, so "the copy is there" was true and worthless. The
+# sweep therefore reports four states, and only one of them comes from watching:
+# absent (no copy at either path), stuck (a copy that cannot start), not observed (a
+# copy that reads correctly and has never been seen to run - a red run, because that
+# is the state the guard spent the day in), and running (a guard run for a pull
+# request based on that base is on record, or the guard reported on the pull
+# request's own head). The verdict on a pull request is suppressed only by the last
+# of those, and only when it is a report about that head.
+#
 # The guard has two homes and the sweep reads both. It is at
 # .github/workflows/pr-base-guard-target.yml now and was at
 # .github/workflows/pr-base-guard.yml before 2026-12-06, when it was renamed to

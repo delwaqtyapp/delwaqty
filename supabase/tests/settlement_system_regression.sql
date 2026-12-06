@@ -23,6 +23,7 @@ DECLARE
   r uuid;
   a jsonb;
   v_ob uuid;
+  v_obp uuid;
   v_ob2 uuid;
   v_code text;
   v_count int;
@@ -257,16 +258,35 @@ BEGIN
   IF v_count <> 1 THEN RAISE EXCEPTION 'duplicate suspension reviews: %', v_count; END IF;
 
   -- ============ 4. Admin-code settlement (model A) ======================
+  -- The settlement subject is a PLATFORM-owed obligation. 749 stopped
+  -- producing one for cash goods (the captain pays the shop directly, so the
+  -- goods debt is owed_to='merchant'), and 749:193 deliberately left pre-749
+  -- rows on their old owed_to. admin_create_settlement_code still guards
+  -- owed_to='platform' (baseline:4105) because it is the path those legacy
+  -- rows settle through, so the fixture constructs one explicitly instead of
+  -- asserting that a merchant-owed row can be settled this way.
+  INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,due_at)
+    VALUES (d1,'goods',100,'platform',now() + interval '2 hours')
+    RETURNING id INTO v_obp;
+
   -- Non-admin cannot mint a code.
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
-  a := public.admin_create_settlement_code(v_ob);
+  a := public.admin_create_settlement_code(v_obp);
   PERFORM set_config('role','none',true);
   IF a->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN RAISE EXCEPTION 'code mint not admin-gated: %', a; END IF;
 
+  -- The merchant-owed goods obligation is refused by name, not settled.
   PERFORM set_config('request.jwt.claim.sub', adm::text, true);
   PERFORM set_config('role','authenticated',true);
   a := public.admin_create_settlement_code(v_ob);
+  PERFORM set_config('role','none',true);
+  IF a->>'code' IS DISTINCT FROM 'INVALID_STATE' THEN
+    RAISE EXCEPTION '830: a merchant-owed obligation was offered a settlement code: %', a; END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', adm::text, true);
+  PERFORM set_config('role','authenticated',true);
+  a := public.admin_create_settlement_code(v_obp);
   PERFORM set_config('role','none',true);
   IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'admin code mint failed: %', a; END IF;
   v_code := a->>'code';
@@ -275,13 +295,13 @@ BEGIN
   -- Wrong code rejected; right code settles.
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
-  a := public.driver_confirm_settlement(v_ob, '0000');
+  a := public.driver_confirm_settlement(v_obp, '0000');
   IF a->>'code' IS DISTINCT FROM 'INVALID_CODE' THEN RAISE EXCEPTION 'wrong code accepted: %', a; END IF;
-  a := public.driver_confirm_settlement(v_ob, v_code);
+  a := public.driver_confirm_settlement(v_obp, v_code);
   PERFORM set_config('role','none',true);
   IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'right code rejected: %', a; END IF;
   PERFORM 1 FROM public.driver_obligations
-   WHERE id=v_ob AND status='settled' AND settled_via='admin_code' AND settlement_code IS NULL;
+   WHERE id=v_obp AND status='settled' AND settled_via='admin_code' AND settlement_code IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'settlement state wrong'; END IF;
 
   -- ============ 5. Dispute half-weight ==================================

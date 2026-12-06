@@ -29,6 +29,11 @@ BEGIN
   -- REGION_UNKNOWN (or REGION_FORBIDDEN) and never reaches the happy path this
   -- file exists to prove, so the fixture gives the three merchant owners a
   -- region inside the country admin's scope.
+  -- 'detected' because user_region_preferences.source is CHECKed to
+  -- detected/manual/verified (baseline:439). No product RPC was found that
+  -- creates this row for a merchant owner, so this fixture writes the row the
+  -- product would normally create. That absence is recorded as a money-list
+  -- finding rather than hidden inside a fixture.
   INSERT INTO public.user_region_preferences(user_id,region_id,source)
     SELECT g, v_root, 'detected' FROM unnest(ARRAY[u1,u2,u3]) g;
   -- 557/651: approving a payout moves merchant money and needs an explicit

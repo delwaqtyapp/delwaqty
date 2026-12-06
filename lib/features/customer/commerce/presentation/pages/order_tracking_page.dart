@@ -798,7 +798,16 @@ class _DriverSection extends ConsumerWidget {
     // snapshot while showing another snapshot's photo, phone or vehicle
     // (or none at all). Before the trip's first event the card keeps the
     // "assigned soon" state.
-    final hasDriver = ride?.driverId != null;
+    //
+    // And the two snapshots must AGREE on who the captain is. The trip
+    // poll can still hold a previous assignment after the lookup already
+    // reports no driver (or a different driver after a reassignment):
+    // showing that snapshot's photo, vehicle and call button would let
+    // the customer call the WRONG person. When they disagree the card
+    // withholds the captain and keeps "assigned soon" instead.
+    final linkedDriverId = linked?.driverId;
+    final tripDriverId = ride?.driverId;
+    final hasDriver = linkedDriverId != null && linkedDriverId == tripDriverId;
     final driverName = ride?.driverName;
     // The whole card disappears once the trip ends: name and photo go
     // with the vehicle and the call button (Abqar 02:13 EET, completed

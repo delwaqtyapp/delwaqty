@@ -568,20 +568,32 @@ jobs:
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
           echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
-          # The quarantine directory is not on any list: discovery skips it, and the
-          # quarantine array above is a different set. A file dropped there runs
-          # nowhere and appears on nothing, so its size is pinned the same way.
-          QUARANTINE_DIR_CEILING=1
-          qdir=$(find supabase/tests/quarantine -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')
-          if [ "$qdir" -ne "$QUARANTINE_DIR_CEILING" ]; then
-            echo "::error::supabase/tests/quarantine holds $qdir .sql file(s) but QUARANTINE_DIR_CEILING is $QUARANTINE_DIR_CEILING. Files there do not run and are on no list: moving one in needs its own PR and a raised ceiling, or add it to the quarantine array above, where it runs on purpose."
+          # The quarantine directory and the vendor directory are both skipped by
+          # discovery and appear on no list, so both are pinned BY NAME, not by a
+          # count: replacing the one file keeps a count the same and changes which
+          # test runs nowhere.
+          QUARANTINE_DIR_FILES=(
+            "supabase/tests/quarantine/431_pharmacy_retirement_test.sql"
+          )
+          # vendor holds the pgTAP helper library and nothing else. It is skipped by
+          # discovery, so a test dropped here would run nowhere; hence the list.
+          VENDOR_FILES=(
+            "supabase/tests/vendor/supabase_test_helpers_0_0_6.sql"
+          )
+          mapfile -t qdir_files < <(git ls-files -- supabase/tests/quarantine | grep -E '\.sql$' | sort)
+          if [ "${qdir_files[*]:-}" != "${QUARANTINE_DIR_FILES[*]}" ]; then
+            echo "::error::supabase/tests/quarantine must hold exactly the files pinned in QUARANTINE_DIR_FILES; found: ${qdir_files[*]:-none}. A file there does not run and is on no list: moving one in needs its own PR that changes this list, or add it to the quarantine array above, where it runs on purpose."
             exit 1
           fi
-          # Nothing under supabase/tests may fall out of every bucket. Each .sql file
-          # must be run, excluded with a reason, in the quarantine directory, or the
-          # vendor helper. A file in none of them is a test that runs nowhere and is
-          # on no list, which is how a ceiling stops meaning anything.
-          accounted=("${run[@]}" "${excluded[@]}")
+          mapfile -t vdir_files < <(git ls-files -- supabase/tests/vendor | grep -E '\.sql$' | sort)
+          if [ "${vdir_files[*]:-}" != "${VENDOR_FILES[*]}" ]; then
+            echo "::error::supabase/tests/vendor must hold only the pinned helper library; found: ${vdir_files[*]:-none}. A test placed there does not run."
+            exit 1
+          fi
+          # Every tracked .sql under supabase/tests must land in exactly one bucket:
+          # run, excluded with a reason, quarantine, or vendor. Enumerated from git
+          # and not from the find above, because a check that starts from the buckets
+          # cannot fail: it would only re-examine files the buckets already produced.
           unaccounted=()
           while IFS= read -r bucketf; do
             case "$bucketf" in
@@ -590,7 +602,7 @@ jobs:
             bucketkeep=0
             for r in "${accounted[@]}"; do if [ "$bucketf" = "$r" ]; then bucketkeep=1; break; fi; done
             if [ "$bucketkeep" -eq 0 ]; then unaccounted+=("$bucketf"); fi
-          done < <(find supabase/tests -name '*.sql' | sort)
+          done < <(git ls-files -- supabase/tests | grep -E '\.sql$' | sort)
           if [ "${#unaccounted[@]}" -gt 0 ]; then
             echo "::error::${#unaccounted[@]} SQL file(s) under supabase/tests are in no bucket, neither run nor excluded nor quarantine nor vendor: ${unaccounted[*]}"
             exit 1

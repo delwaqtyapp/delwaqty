@@ -329,6 +329,24 @@ String? _driverLifecycleErrorText(AppLocalizations l10n, Object? error) {
   return null;
 }
 
+/// Admin appointment and suspension refusals (885 and the admin scope work).
+/// The database answers with a machine code and nothing above the transport
+/// turned it into a sentence, so an admin was shown the code itself.
+const Map<String, String> _adminRefusalSentences = <String, String>{
+  'APPOINT_NO_PERMISSION': 'مش مسموح لك بالعملية دي',
+  'APPOINT_NOT_BELOW': 'مش ممكن تعيّن حد في نفس مستواك أو أعلى منك',
+  'APPOINT_OUTSIDE_REGION': 'مش مسموح لك بالمنطقة دي',
+  'SUSPEND_ADMIN_NEEDS_OWNER': 'تعليق أدمن محتاج موافقة المالك',
+  'SUSPEND_SECOND_ADMIN_NEEDS_OWNER':
+      'مش ممكن تعلّق أكتر من أدمن في اليوم، التاني محتاج موافقة المالك',
+};
+
+/// A server code this app has no sentence for: the two-token ALL_CAPS shape
+/// every refusal uses (APPOINT_NOT_BELOW, RECEIPT_ALREADY_USED). Requiring an
+/// underscore keeps transport codes out of it - PGRST116, 23505 and 42501 have
+/// no underscore and keep the sentences the classifier gives them.
+final RegExp _serverCodeShape = RegExp(r'\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b');
+
 /// Server machine codes with their own localized sentence, matched by
 /// message text before the generic classifier runs (see [appErrorMessage]).
 String? _serverCodeErrorText(AppLocalizations l10n, Object? error) {
@@ -338,6 +356,15 @@ String? _serverCodeErrorText(AppLocalizations l10n, Object? error) {
   }
   if (raw.contains('IDEMPOTENCY_MISMATCH')) {
     return l10n.checkoutIdempotencyMismatch;
+  }
+  for (final entry in _adminRefusalSentences.entries) {
+    if (raw.contains(entry.key)) return entry.value;
+  }
+  // Every other named refusal still gets readable text, with the code kept
+  // underneath so it can be quoted to support instead of shown as the message.
+  final match = _serverCodeShape.firstMatch(raw);
+  if (match != null) {
+    return 'حصل خطأ غير متوقع.\nكود المشكلة: ${match.group(0)}';
   }
   return null;
 }

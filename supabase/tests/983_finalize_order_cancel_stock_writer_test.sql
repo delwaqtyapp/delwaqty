@@ -15,6 +15,9 @@ BEGIN;
 
 DO $$
 DECLARE
+  v_err   text;
+  v_state text;
+  v_stock_before numeric;
   v_user  uuid := gen_random_uuid();
   v_owner uuid := gen_random_uuid();
   v_mer   uuid := gen_random_uuid();
@@ -51,6 +54,33 @@ BEGIN
     VALUES (v_mer, v_p, 'sale', -2, v_owner);
 
   -- ── the cancellation ─────────────────────────────────────────────────────
+  -- ── the wall beside the door ──────────────────────────────────────────────
+  -- Negative, for the writer this suite covers: a client cannot write the column the
+  -- door writes. The refusal, when it raises, has to be the guard's own - message
+  -- STOCK_WRITE_REFUSED and SQLSTATE 42501 - not "something raised", which a syntax
+  -- error in this block would also satisfy. Where RLS filters the row before the
+  -- trigger sees it, nothing is written either, and that branch asserts exactly that:
+  -- the number did not move. Either way, a client cannot change stock directly. The
+  -- guard branch is therefore proven where RLS admits the row, not in every suite.
+  v_stock_before := (SELECT stock_quantity FROM public.products WHERE id = v_p);
+  PERFORM set_config('role','authenticated',true);
+  v_err := NULL; v_state := NULL;
+  BEGIN
+    UPDATE public.products SET stock_quantity = stock_quantity - 1 WHERE id = v_p;
+  EXCEPTION WHEN OTHERS THEN
+    v_err := SQLERRM; v_state := SQLSTATE;
+  END;
+  PERFORM set_config('role','none',true);
+  ASSERT (v_state = '42501' AND v_err LIKE 'STOCK_WRITE_REFUSED:%')
+      OR (v_state IS NULL
+          AND (SELECT stock_quantity FROM public.products WHERE id = v_p) = v_stock_before),
+    format('983 _finalize_order_cancel: a direct client write to products.stock_quantity was neither refused by the guard nor left the number alone (state %, error %)',
+           coalesce(v_state,'-'), coalesce(v_err,'none'));
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = v_stock_before,
+    '983 _finalize_order_cancel: the refused write moved the number anyway';
+  -- Positive control: the door's own write follows immediately and the assertions after it
+  -- prove the number moved through the sanctioned path, so this negative cannot pass on a
+  -- feature that does not work.
   PERFORM public._finalize_order_cancel(v_order, 'system', 'zz983 cancel');
 
   ASSERT (SELECT status FROM public.orders WHERE id = v_order) = 'cancelled',

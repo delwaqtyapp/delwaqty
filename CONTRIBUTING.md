@@ -172,39 +172,63 @@ A migration that removes access to something because nothing uses it has to prov
 
 This happened. 880 revoked EXECUTE on `is_supervisor_of` from `authenticated`, with a comment saying no policy used it and no client called it. 876 landed a minute later with policies that call `is_supervisor_of` inline, and 880 runs after 876, so the revoke won: every read of the two admin tables by a signed-in non-owner would have failed with permission denied instead of returning no rows. Neither PR caught it; the audit of the merged tree did.
 
-So the migration asserts it, before the revoke:
+So the migration asks the tree, in the three places the tree answers.
+
+**1. What Postgres records as depending on the object.** `pg_depend` matches by object id, so it finds a policy, a view, a trigger, a column default or a check constraint however the reference is spelled:
+
+```sql
+SELECT d.classid::regclass::text AS dependent, d.refobjsubid AS column_number
+  FROM pg_depend d
+ WHERE d.refobjid = 'public.is_supervisor_of(uuid,uuid)'::regprocedure
+   AND d.classid <> 'pg_class'::regclass
+   AND NOT (d.classid = 'pg_type'::regclass AND d.refobjsubid = 0);
+```
+
+For a table, swap the target to `'public.admin_permission_grants'::regclass`; for one column of it, add `AND d.refobjsubid = <attnum>`. The excluded `pg_type` row is the table's own row type, which is not a user of it. A policy appears as `pg_policy`, a view as `pg_rewrite`.
+
+**2. What function bodies mention.** A function body is only text to Postgres, so nothing records that one function calls another or reads a table. Match `pg_proc.prosrc` instead, case-insensitively, over every name the thing goes by:
 
 ```sql
 DO $$
 DECLARE
   v_dep text;
-  v_caller text;
+  v_body text;
+  -- the function, the table it reads, the columns it touches
+  v_names text[] := ARRAY['is_supervisor_of', 'admin_permission_grants', 'permission'];
 BEGIN
   SELECT d.classid::regclass::text INTO v_dep
     FROM pg_depend d
    WHERE d.refobjid = 'public.is_supervisor_of(uuid,uuid)'::regprocedure
+     AND d.classid <> 'pg_class'::regclass
+     AND NOT (d.classid = 'pg_type'::regclass AND d.refobjsubid = 0)
    LIMIT 1;
-  SELECT p.oid::regprocedure::text INTO v_caller
+  SELECT p.oid::regprocedure::text INTO v_body
     FROM pg_proc p
-   WHERE p.prosrc LIKE '%is_supervisor_of%'
-     AND p.oid <> 'public.is_supervisor_of(uuid,uuid)'::regprocedure
+   WHERE p.oid <> 'public.is_supervisor_of(uuid,uuid)'::regprocedure
+     AND EXISTS (SELECT 1 FROM unnest(v_names) n WHERE p.prosrc ILIKE '%' || n || '%')
    LIMIT 1;
   IF v_dep IS NOT NULL THEN
-    RAISE EXCEPTION 'refusing to revoke is_supervisor_of: a % depends on it', v_dep;
+    RAISE EXCEPTION 'refusing to revoke: a % depends on it', v_dep;
   END IF;
-  IF v_caller IS NOT NULL THEN
-    RAISE EXCEPTION 'refusing to revoke is_supervisor_of: % calls it', v_caller;
+  IF v_body IS NOT NULL THEN
+    RAISE EXCEPTION 'refusing to revoke: % mentions it', v_body;
   END IF;
 END $$;
 ```
 
-What each half catches, and what it does not:
+`ILIKE` is not decoration. SQL does not care about case, so a body calling `IS_SUPERVISOR_OF` is the same call; a case-sensitive `LIKE` misses it, which is exactly what a review of the first version of this section caught. The name list is what makes the scan cover tables and columns: a body that only reads `admin_permission_grants` never mentions the function, and a body that only filters on `permission` mentions neither.
 
-- `pg_depend` matches by object id, so it finds a policy, a view, a trigger, a column default or a check constraint that references the function however it is spelled. A policy appears as `pg_policy` and a view as `pg_rewrite`.
-- A function body is only text to Postgres, so nothing records that it calls the function. The second query matches `pg_proc.prosrc` instead, which catches a named call, qualified or not, in SQL or plpgsql.
-- It does not catch a name assembled at runtime: `EXECUTE 'SELECT probe.is_super' || 'visor_of(...)'` passes this check. That gap is worth knowing rather than papering over, and the same shape of check for a column or a table is `pg_depend` on that object.
+**3. What the client calls.** A function with no policy and no function caller can still be reached from the app through an RPC, so search the client tree before the revoke:
 
-Tested in the states that matter: policies present (raises, naming `pg_policy`), only a view left (raises, naming `pg_rewrite`), only a calling function left (raises, naming the caller), everything removed (no error, and the revoke goes through), and a name assembled at runtime (no error, the miss described above).
+```bash
+git grep -n -i -E 'is_supervisor_of|admin_permission_grants' -- lib pos supabase/functions
+```
+
+A clean grep is not a proof, and the section says so rather than implying safety: a name built from strings at the call site, a call made by another service or another repository, and an RPC reached through a generic dispatcher that never spells the name are all outside it.
+
+**What all three still miss.** A name assembled at runtime in SQL: `EXECUTE 'SELECT probe.is_super' || 'visor_of(...)'` passes every check above. That is acceptable only because it is written down here. A revoke that needs more certainty than these three give is a revoke for a second pair of eyes, not a longer regex.
+
+Tested against a real Postgres 14 and this tree, in the states that matter: a policy present (raises, naming `pg_policy`), only a view left (raises, naming `pg_rewrite`), only a calling function left (raises, naming the caller), a caller that spells the name in upper case (raises only with `ILIKE`; the `LIKE` version returned nothing), a body that reads only the table, a body that reads only a column, everything removed (no error, and the revoke goes through), and a name assembled at runtime (no error, the miss described above).
 
 ## Migration numbers
 

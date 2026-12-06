@@ -19,21 +19,32 @@
 --     is not recoverable is the derived base_unit_kind: the mapping from
 --     selling_unit_default is one-way for 'kg'/'kilo'/'g'/'gram' and for
 --     unmapped values that fell back to 'piece'. Hand restore, after this
---     rollback has re-added the four columns:
+--     rollback has re-added the columns the marker says were there:
+--
+--     Each apply writes ONE snapshot id for its whole snapshot. Restore from
+--     the EARLIEST one: it is the only snapshot that shows the database before
+--     910 first touched it. A reapply after a manual restore writes a later
+--     snapshot of the already-repaired (empty) values, so selecting the newest
+--     would restore blanks over the rows still pending recovery.
+
 --       UPDATE product_selling_units u SET unit_kind = b.unit_kind,
 --              label_en = b.label_en, label_ar = b.label_ar,
 --              is_default = b.is_default
 --         FROM public.product_selling_units_910_backup b
 --        WHERE u.id = b.id
---          AND b.snapshot_at = (SELECT max(snapshot_at)
---                                 FROM public.product_selling_units_910_backup);
+--          AND b.snapshot_id = (SELECT snapshot_id
+--                                 FROM public.product_selling_units_910_backup
+--                                ORDER BY snapshot_at ASC, snapshot_id ASC
+--                                LIMIT 1);
 --       INSERT INTO product_selling_units (id, product_id, unit_kind, label_en,
 --              label_ar, is_default, created_at)
 --         SELECT id, product_id, unit_kind, label_en, label_ar, is_default,
 --              created_at
 --           FROM public.product_selling_units_910_backup b
---          WHERE b.snapshot_at = (SELECT max(snapshot_at)
---                                   FROM public.product_selling_units_910_backup)
+--          WHERE b.snapshot_id = (SELECT snapshot_id
+--                                   FROM public.product_selling_units_910_backup
+--                                  ORDER BY snapshot_at ASC, snapshot_id ASC
+--                                  LIMIT 1)
 --            AND NOT EXISTS (SELECT 1 FROM product_selling_units u
 --                             WHERE u.id = b.id);
 --       UPDATE products p SET selling_unit_default = b.selling_unit_default,
@@ -41,8 +52,10 @@
 --              selling_unit_allows_piece = b.selling_unit_allows_piece
 --         FROM public.products_910_unit_columns_backup b
 --        WHERE p.id = b.id
---          AND b.snapshot_at = (SELECT max(snapshot_at)
---                                 FROM public.products_910_unit_columns_backup);
+--          AND b.snapshot_id = (SELECT snapshot_id
+--                                 FROM public.products_910_unit_columns_backup
+--                                ORDER BY snapshot_at ASC, snapshot_id ASC
+--                                LIMIT 1);
 --   * The wrong 704's exact view/RLS (if it created any) is NOT
 --     restored — it was never in the repo and its shape is unknown.
 --     The rollback restores the 449 view, which is the last KNOWN
@@ -105,17 +118,35 @@ ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS item_count;
 ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS amount_egp;
 ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS grams;
 
--- 7. Re-add the wrong-704 columns (empty — their values are not
---    recoverable, see the header). The app does not reference them
---    (verified: 0 hits in the repo), so empty columns are harmless.
-ALTER TABLE public.product_selling_units
-  ADD COLUMN IF NOT EXISTS label_en text;
-ALTER TABLE public.products
-  ADD COLUMN IF NOT EXISTS selling_unit_default text;
-ALTER TABLE public.products
-  ADD COLUMN IF NOT EXISTS selling_unit_allows_kg boolean;
-ALTER TABLE public.products
-  ADD COLUMN IF NOT EXISTS selling_unit_allows_piece boolean;
+-- 7. Re-add the wrong-704 columns the database actually had, and only those.
+--    The marker recorded which of them existed before 910. Re-adding one that
+--    was never there would change the schema rather than restore it, which is
+--    the case on a partially-repaired database that carried selling_unit_default
+--    without its companion flags. Values come back by hand from the backup
+--    tables (see the header); these columns come back empty.
+DO $$
+DECLARE
+  v_le    boolean;
+  v_sud   boolean;
+  v_kg    boolean;
+  v_piece boolean;
+BEGIN
+  SELECT had_label_en, had_selling_unit_default, had_allows_kg, had_allows_piece
+    INTO v_le, v_sud, v_kg, v_piece
+    FROM public.migration_910_marker WHERE id;
+  IF v_le THEN
+    EXECUTE 'ALTER TABLE public.product_selling_units ADD COLUMN IF NOT EXISTS label_en text';
+  END IF;
+  IF v_sud THEN
+    EXECUTE 'ALTER TABLE public.products ADD COLUMN IF NOT EXISTS selling_unit_default text';
+  END IF;
+  IF v_kg THEN
+    EXECUTE 'ALTER TABLE public.products ADD COLUMN IF NOT EXISTS selling_unit_allows_kg boolean';
+  END IF;
+  IF v_piece THEN
+    EXECUTE 'ALTER TABLE public.products ADD COLUMN IF NOT EXISTS selling_unit_allows_piece boolean';
+  END IF;
+END $$;
 
 -- 8. Restore the 449 products_public view, byte-for-byte (449:296).
 --    Plain CREATE VIEW (not OR REPLACE): OR REPLACE cannot drop the

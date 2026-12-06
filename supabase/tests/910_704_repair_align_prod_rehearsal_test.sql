@@ -20,7 +20,7 @@
 -- migration by its repo path. Everything below rolls back.
 
 BEGIN;
-SELECT plan(22);
+SELECT plan(30);
 
 CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
 
@@ -123,6 +123,16 @@ SELECT is((SELECT count(*)::int FROM public.product_selling_units_910_backup), 1
   'backup holds one row per source row (15)');
 
 SELECT is(
+  (SELECT count(DISTINCT snapshot_id)::int FROM public.product_selling_units_910_backup),
+  1,
+  'one snapshot id for the whole snapshot, not one per row');
+
+SELECT is(
+  (SELECT count(DISTINCT snapshot_at)::int FROM public.product_selling_units_910_backup),
+  1,
+  'one timestamp for the whole snapshot, so "the newest" means the newest apply');
+
+SELECT is(
   (SELECT array_agg(md5(label_en) ORDER BY md5(label_en))
      FROM public.product_selling_units_910_backup),
   (SELECT array_agg(md5(label_en) ORDER BY md5(label_en)) FROM _r910_expected),
@@ -208,6 +218,11 @@ SELECT is((SELECT count(*)::int FROM public.product_selling_units_910_backup), 1
   'second run leaves the backup at 15 rows, not 30');
 
 SELECT is(
+  (SELECT count(DISTINCT snapshot_id)::int FROM public.product_selling_units_910_backup),
+  1,
+  'the second run adds no snapshot id, so the selector still reads the real apply');
+
+SELECT is(
   (SELECT (SELECT count(*)::int FROM public.product_selling_units)
         + (SELECT count(*)::int FROM public.products)),
   (SELECT (SELECT count(*)::int FROM public.product_selling_units_910_backup)
@@ -219,24 +234,67 @@ SELECT is((SELECT had_label_en FROM public.migration_910_marker), true,
 
 -- 9. The partial shape: selling_unit_default present and populated, its two
 --    companion flags absent. The snapshot must still be taken, with the
---    missing columns written as null.
+--    missing columns written as null. The marker is cleared first so this apply
+--    records the partial shape, which is what the rollback reads.
+DELETE FROM public.migration_910_marker;
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS selling_unit_default text;
 UPDATE public.products SET selling_unit_default = 'kg'
  WHERE id IN (SELECT id FROM public.products ORDER BY id LIMIT 3);
 \i supabase/migrations/910_704_repair_align_prod.sql
 
 SELECT is(
+  (SELECT count(DISTINCT snapshot_id)::int FROM public.products_910_unit_columns_backup),
+  2,
+  'the partial-shape apply writes its own snapshot id, separate from the first apply');
+
+SELECT is(
   (SELECT count(*)::int FROM public.products_910_unit_columns_backup b
-    WHERE b.snapshot_at = (SELECT max(snapshot_at) FROM public.products_910_unit_columns_backup)
+    WHERE b.snapshot_id = (SELECT snapshot_id FROM public.products_910_unit_columns_backup
+                            ORDER BY snapshot_at DESC, snapshot_id DESC LIMIT 1)),
+  (SELECT count(*)::int FROM public.products),
+  'the newest snapshot id covers the whole apply, so the selector lands on it, not on a sliver');
+
+SELECT is(
+  (SELECT count(*)::int FROM public.products_910_unit_columns_backup b
+    WHERE b.snapshot_id = (SELECT snapshot_id FROM public.products_910_unit_columns_backup
+                            ORDER BY snapshot_at DESC, snapshot_id DESC LIMIT 1)
       AND b.selling_unit_default = 'kg'), 3,
   'a populated selling_unit_default is snapshotted without its companion flags');
 
 SELECT is(
   (SELECT count(*)::int FROM public.products_910_unit_columns_backup b
-    WHERE b.snapshot_at = (SELECT max(snapshot_at) FROM public.products_910_unit_columns_backup)
+    WHERE b.snapshot_id = (SELECT snapshot_id FROM public.products_910_unit_columns_backup
+                            ORDER BY snapshot_at DESC, snapshot_id DESC LIMIT 1)
       AND b.selling_unit_allows_kg IS NULL AND b.selling_unit_allows_piece IS NULL),
   (SELECT count(*)::int FROM public.products),
   'the columns that did not exist are written as null in that snapshot');
+
+-- 10. The rollback on that partial shape. Its step 7 used to re-add all four
+--     columns unconditionally, which would hand a database that only ever had
+--     selling_unit_default a schema it never had. Run in a savepoint so the
+--     rest of the rehearsal keeps its state.
+SAVEPOINT r910;
+\i supabase/rollback/910_704_repair_align_prod_rollback.sql
+
+SELECT is(
+  (SELECT count(*)::int FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'products'
+      AND column_name = 'selling_unit_default'), 1,
+  'the rollback re-adds the column the database actually had');
+
+SELECT is(
+  (SELECT count(*)::int FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'products'
+      AND column_name IN ('selling_unit_allows_kg','selling_unit_allows_piece')), 0,
+  'and does not invent the companion flags that were never there');
+
+SELECT is(
+  (SELECT count(*)::int FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'product_selling_units'
+      AND column_name = 'label_en'), 0,
+  'nor label_en, which this database had already lost');
+
+ROLLBACK TO SAVEPOINT r910;
 
 -- With the marker gone, the guard must refuse rather than drop what 704 made.
 DELETE FROM public.migration_910_marker;

@@ -90,6 +90,9 @@ CREATE TABLE IF NOT EXISTS public.migration_910_marker (
   applied_at timestamptz NOT NULL DEFAULT now(),
   had_label_en boolean NOT NULL,
   had_products_unit_columns boolean NOT NULL,
+  had_selling_unit_default boolean NOT NULL,
+  had_allows_kg boolean NOT NULL,
+  had_allows_piece boolean NOT NULL,
   product_selling_units_rows int NOT NULL,
   products_rows int NOT NULL
 );
@@ -103,6 +106,9 @@ DECLARE
   v_psu  int;
   v_prod int;
   v_ins  int;
+  v_sud  boolean;
+  v_kg   boolean;
+  v_piece boolean;
 BEGIN
   SELECT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'product_selling_units'
@@ -111,11 +117,22 @@ BEGIN
            WHERE table_schema = 'public' AND table_name = 'products'
              AND column_name IN ('selling_unit_default','selling_unit_allows_kg',
                                  'selling_unit_allows_piece')) = 3 INTO v_pu;
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_default') INTO v_sud;
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_allows_kg') INTO v_kg;
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_allows_piece') INTO v_piece;
   SELECT count(*) INTO v_psu FROM public.product_selling_units;
   SELECT count(*) INTO v_prod FROM public.products;
   INSERT INTO public.migration_910_marker(id, had_label_en, had_products_unit_columns,
+                                          had_selling_unit_default, had_allows_kg,
+                                          had_allows_piece,
                                           product_selling_units_rows, products_rows)
-  VALUES (true, v_le, v_pu, v_psu, v_prod)
+  VALUES (true, v_le, v_pu, v_sud, v_kg, v_piece, v_psu, v_prod)
   ON CONFLICT (id) DO NOTHING;
   GET DIAGNOSTICS v_ins = ROW_COUNT;
   IF v_ins = 1 THEN
@@ -180,7 +197,9 @@ ALTER TABLE public.product_selling_units
 DO $$
 DECLARE
   v_rows int;
-  v_bak int;
+  v_bak  int;
+  v_snap uuid;
+  v_at   timestamptz;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                  WHERE table_schema = 'public' AND table_name = 'product_selling_units'
@@ -204,16 +223,23 @@ BEGIN
   -- so an operator who rolls back, changes data and re-applies would otherwise
   -- hit a non-empty backup, skip the copy, and lose the newer values to the
   -- drop while the old row count still looked right.
-  EXECUTE $ddl$
+  -- One id and one timestamp for the whole snapshot, not one per row: a
+  -- per-row gen_random_uuid()/clock_timestamp() would give every row its own
+  -- snapshot identity, and "the latest snapshot" would then select a single row
+  -- out of an apply rather than the apply.
+  v_snap := gen_random_uuid();
+  v_at   := clock_timestamp();
+  EXECUTE format($ddl$
     INSERT INTO public.product_selling_units_910_backup
       (snapshot_id, snapshot_at, id, product_id, unit_kind, label_en, label_ar,
        is_default, created_at)
-    SELECT gen_random_uuid(), clock_timestamp(), id, product_id, unit_kind, label_en,
+    SELECT %L::uuid, %L::timestamptz, id, product_id, unit_kind, label_en,
            label_ar, is_default, created_at
       FROM public.product_selling_units
-  $ddl$;
+  $ddl$, v_snap, v_at);
   SELECT count(*) INTO v_bak FROM public.product_selling_units_910_backup
-   WHERE snapshot_at = (SELECT max(snapshot_at) FROM public.product_selling_units_910_backup);
+   WHERE snapshot_id = (SELECT snapshot_id FROM public.product_selling_units_910_backup
+                         ORDER BY snapshot_at DESC, snapshot_id DESC LIMIT 1);
   RAISE NOTICE '910: latest backup snapshot holds % rows; source product_selling_units holds % rows', v_bak, v_rows;
 END $$;
 
@@ -313,7 +339,9 @@ DECLARE
 BEGIN
   SELECT count(*) INTO v_rows FROM public.product_selling_units;
   IF to_regclass('public.product_selling_units_910_backup') IS NOT NULL THEN
-    SELECT count(*) INTO v_before FROM public.product_selling_units_910_backup;
+    SELECT count(*) INTO v_before FROM public.product_selling_units_910_backup
+     WHERE snapshot_id = (SELECT snapshot_id FROM public.product_selling_units_910_backup
+                           ORDER BY snapshot_at DESC, snapshot_id DESC LIMIT 1);
     RAISE NOTICE '910: product_selling_units rows after backfill+dedup: % (backup holds %; % removed by dedup)',
       v_rows, v_before, v_before - v_rows;
   ELSE
@@ -459,6 +487,8 @@ DECLARE
   v_bak   int;
   v_fill  text := '';
   v_n     int;
+  v_snap  uuid;
+  v_at    timestamptz;
 BEGIN
   SELECT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'products'
@@ -485,18 +515,21 @@ BEGIN
   EXECUTE $ddl$ALTER TABLE public.products_910_unit_columns_backup ENABLE ROW LEVEL SECURITY$ddl$;
   EXECUTE $ddl$REVOKE ALL ON public.products_910_unit_columns_backup FROM anon, authenticated$ddl$;
   SELECT count(*) INTO v_rows FROM public.products;
+  v_snap := gen_random_uuid();
+  v_at   := clock_timestamp();
   EXECUTE format($f$
     INSERT INTO public.products_910_unit_columns_backup
       (snapshot_id, snapshot_at, id, selling_unit_default, selling_unit_allows_kg,
        selling_unit_allows_piece)
-    SELECT gen_random_uuid(), clock_timestamp(), id, %s, %s, %s
+    SELECT %L::uuid, %L::timestamptz, id, %s, %s, %s
       FROM public.products
-  $f$,
+  $f$, v_snap, v_at,
     CASE WHEN v_sud   THEN 'selling_unit_default'     ELSE 'NULL::text'    END,
     CASE WHEN v_kg    THEN 'selling_unit_allows_kg'   ELSE 'NULL::boolean' END,
     CASE WHEN v_piece THEN 'selling_unit_allows_piece' ELSE 'NULL::boolean' END);
   SELECT count(*) INTO v_bak FROM public.products_910_unit_columns_backup
-   WHERE snapshot_at = (SELECT max(snapshot_at) FROM public.products_910_unit_columns_backup);
+   WHERE snapshot_id = (SELECT snapshot_id FROM public.products_910_unit_columns_backup
+                         ORDER BY snapshot_at DESC, snapshot_id DESC LIMIT 1);
   -- Counts per column through EXECUTE: a static reference to a column that
   -- does not exist would be planned even on the branch that never runs.
   v_fill := '';

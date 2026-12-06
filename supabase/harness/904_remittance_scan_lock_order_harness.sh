@@ -550,17 +550,32 @@ tok=$(psql_db -c "SELECT token FROM merchant_remittance_tokens LIMIT 1")
 [ -n "$tok" ] || fail_case "the fixture has no remittance token"
 psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null
 out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.captain_confirm_remittance_qr('$tok');" 2>&1)
-case "$out" in
-  *"applied to nothing; the scan is refused"*|*"one of these orders changed while the token was being scanned"*) ;;
-  *) fail_case "the scan reported success with part of the token unapplied: $out" ;;
-esac
-unused=$(psql_db -c "SELECT used_at IS NULL FROM merchant_remittance_tokens WHERE token = '$tok'")
-[ "$unused" = "t" ] || fail_case "the refused scan left the token marked used, so the captain cannot scan again"
-open_n=$(psql_db -c "SELECT count(*) FROM driver_obligations WHERE kind = 'goods' AND status = 'open'")
-[ "$open_n" = "2" ] || fail_case "the refused scan left $open_n open obligations instead of rolling back to 2"
-echo "   partial application: refused, nothing settled, the token still usable"
-psql_db -c "DROP TRIGGER harness_reassign_during_scan_trg ON merchant_remittance_tokens;
-            DROP FUNCTION harness_reassign_during_scan();" >/dev/null \
+# The refusal of a partially applicable token is 896's patch of this same function,
+# not 904's. This harness builds 749, 894 and 904 only, so it asserts the refusal
+# when 896 is in the body it is testing and says so plainly when it is not: a scan
+# that succeeds with part of the token unapplied here is 896's absence, and calling
+# it a 904 regression would be the harness inventing a rule it does not own.
+if psql "$DSN" -X -q -At -c "SELECT pg_get_functiondef(p.oid) LIKE '%applied to nothing; the scan is refused%' FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'captain_confirm_remittance_qr';" | grep -qx t; then
+  case "$out" in
+    *"applied to nothing; the scan is refused"*|*"one of these orders changed while the token was being scanned"*) ;;
+    *) fail_case "the scan reported success with part of the token unapplied: $out" ;;
+  esac
+  unused=$(psql_db -c "SELECT used_at IS NULL FROM merchant_remittance_tokens WHERE token = '$tok'")
+  [ "$unused" = "t" ] || fail_case "the refused scan left the token marked used, so the captain cannot scan again"
+  open_n=$(psql_db -c "SELECT count(*) FROM driver_obligations WHERE kind = 'goods' AND status = 'open'")
+  [ "$open_n" = "2" ] || fail_case "the refused scan left $open_n open obligations instead of rolling back to 2"
+  echo "   partial application: refused, nothing settled, the token still usable"
+else
+  echo "   partial application: 896 is not in this chain, so the refusal is not asserted here (896 owns it)"
+  # the scan above was not rolled back by a refusal, so the mid-scan reassignment
+  # has moved an obligation to another captain: rebuild the fixture before the
+  # everyday shape below, which needs the untouched token and its two obligations
+  psql_db -c "DROP TRIGGER IF EXISTS harness_reassign_during_scan_trg ON merchant_remittance_tokens;" >/dev/null
+  reset_fixture 2 on
+  tok=$(psql_db -c "SELECT token FROM merchant_remittance_tokens LIMIT 1")
+fi
+psql_db -c "DROP TRIGGER IF EXISTS harness_reassign_during_scan_trg ON merchant_remittance_tokens;
+            DROP FUNCTION IF EXISTS harness_reassign_during_scan();" >/dev/null \
   || fail_case "could not remove the mid-scan reassignment device"
 # the everyday shape beside it: the same token, nothing moving, applies in full
 psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null

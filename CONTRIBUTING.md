@@ -61,6 +61,27 @@ sprint N: <description>
 
 8. **Merge** after approval
 
+### Folding one branch into another
+
+Merge the other branch's **current tip**, never a remote-tracking ref you have not just fetched:
+
+```
+git fetch origin <branch>
+git rev-parse origin/<branch>     # compare this with the head the forge reports
+git merge origin/<branch>
+```
+
+A stale `origin/<branch>` merges an older state and still reports success. It also moves the merge base, so afterwards the two branches look integrated and the commits you missed are invisible in the log. This has already happened here: `1f3064ba` on `w896-delivery-code` says it merged `w894-handoff-settlement`, but it merged that branch at `284f7584`, two commits behind its tip. The two commits it missed, the handoff producer and the insurance release, never arrived, and the branch looked folded for hours.
+
+After every fold, check what the merge actually did:
+
+```
+git diff <first-parent> HEAD --stat                 # empty output means the merge carried no content
+git log --oneline <merged-tip>..origin/<branch>     # must be empty: nothing left behind
+```
+
+The second command is the one that matters. A merge that reports success only says the two commits now share a history. It does not say the other branch had nothing more to give. A fold is finished when that range is empty, the tree builds, and the head is reported to whoever asked for it.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules

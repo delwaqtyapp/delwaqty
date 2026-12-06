@@ -33,7 +33,7 @@ DECLARE
   d2  uuid := gen_random_uuid();
   fr1 uuid := gen_random_uuid();   -- funding request (self-approval probe)
   fr2 uuid := gen_random_uuid();   -- funding request (happy path)
-  w1  uuid; w2 uuid; w3 uuid; w4 uuid; w5 uuid;
+  w1  uuid; w2 uuid; w3 uuid; w4 uuid; w5 uuid; w6 uuid;
   j   jsonb; j2 jsonb;
   n   int; bal numeric; ref uuid; tx uuid;
   masked boolean;
@@ -54,6 +54,15 @@ BEGIN
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
     (root,'T601-R','country','اختبار ٦٠١',NULL),
     (child,'T601-C','city','اختبار ٦٠١ ج',root);
+  -- 805: admin_review_withdrawal resolves the captain's region from users.region_id,
+  -- and _ops_scope_region falls back to the OLDEST root region, which is not this
+  -- test's root. Give both fixture captains the root region explicitly so the gate
+  -- resolves to the region cg is actually assigned to: d1's user du for the approve
+  -- path, and d2's user du2 for the self-review probe, which otherwise answers
+  -- FORBIDDEN at the scope gate before the self-review check can run. Same class as
+  -- the 610 M2 note below: once a function is region-scoped, every fixture that
+  -- calls it has to set up the region it now needs.
+  UPDATE public.users SET region_id = root WHERE id IN (du, du2);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by) VALUES
     (cg,root,'descendants',o),(ca,root,'descendants',o),
     (ra,child,'descendants',o),(mu2,root,'descendants',o),(du2,root,'descendants',o);
@@ -105,6 +114,15 @@ BEGIN
   PERFORM pg_temp.as_user(c1);
   j := public.admin_review_withdrawal(w1, true, NULL);
   IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '601 H1: customer must be refused, got %', j; END IF;
+
+  -- 805: a grant scoped to another region must not approve this captain's money.
+  -- ra holds FINANCIAL_SETTLEMENT_APPROVE but is assigned to the child region,
+  -- which is not an ancestor of the captain's root region. This assertion did not
+  -- exist before 805, because the old one-argument gate treated a NULL region as
+  -- "any grant row counts" and let exactly this caller through.
+  PERFORM pg_temp.as_user(ra);
+  j := public.admin_review_withdrawal(w1, true, NULL);
+  IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '601 H1: region-mismatched admin must be refused, got %', j; END IF;
 
   -- approve: status flips, the hold stands (money still owed, not yet sent)
   PERFORM pg_temp.as_user(cg);
@@ -409,6 +427,18 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public'
                   AND indexname = 'wallet_transactions_credit_ref_uniq') THEN
     RAISE EXCEPTION '601: credit-ref backstop index missing'; END IF;
+
+  -- 805: the owner approves across regions. The owner holds every permission and is
+  -- assigned to no region; a gate that stops the owner is a gate that gets worked
+  -- around. Placed at the end so the extra hold does not disturb the balance
+  -- assertions above.
+  PERFORM pg_temp.as_user(du);
+  j := public.request_withdrawal(d1, 25, 'bank', 'k601w6');
+  IF (j->>'success')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H1: owner-probe request failed: %', j; END IF;
+  w6 := (j->>'withdrawal_id')::uuid;
+  PERFORM pg_temp.as_user(o);
+  j := public.admin_review_withdrawal(w6, true, '601 owner approve');
+  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H1: the owner must approve across regions, got %', j; END IF;
 
   PERFORM set_config('role','none',true);
 END

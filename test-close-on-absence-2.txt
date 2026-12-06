@@ -1,0 +1,3 @@
+Test file for close-on-absence, round 2 (owner order 2026-12-06 09:14).
+Same PR, all other required checks green, pgTAP alone missing.
+Do not merge. Will be closed and the branch deleted after capturing the artifact.

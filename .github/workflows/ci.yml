@@ -9,11 +9,12 @@ on:
     # gate. This repository is public, so the full matrix on a stacked PR costs
     # runner time and no money. If the repository is ever made private, Actions
     # minutes become a bill and this decision has to be revisited.
-  # The four APK builds are the heaviest thing in this workflow and a pull
-  # request does not need a shippable binary - tests and analyze are what a
-  # PR has to prove. They run on master, on release branches, and on demand:
-  # dispatch this workflow on any branch to ask for the APKs on a change that
-  # genuinely touches native code.
+  # The four APK builds used to live here. They were 41.7 of a 56.3 job-minute
+  # master run, which made a merge an hour of wall clock and held every pull
+  # request behind it, and the artifact they produced was one nobody publishes:
+  # publishing needs the owner's word. They now run in Build APK - nightly, and on
+  # demand - so this workflow is only what gates a merge. Nothing about what a pull
+  # request must pass changed; Build APK was never one of the required contexts.
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -62,12 +63,35 @@ jobs:
           # compilation, so they no longer trigger the builds. Anything that can break it
           # still does, and a Dart change always builds all four flavors.
           if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
-          if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
+          # The DB gate runs when the diff can reach the database: the schema and test
+          # trees, the workflows that run them, and the tool scripts that build or
+          # generate SQL. tool/start_local_db.sh is pgTAP's own first step, so a change
+          # to how the database gets built used to set db=false and skip the one job
+          # that would have run against the result - the detector disagreeing with
+          # itself about what "touches the database" means.
+          db='^(supabase/|\.github/workflows/|tool/start_local_db\.sh$|tool/gen_geo_places_517\.py$|tool/gen_geo_boundaries\.py$|tool/gen_regions_names_515\.py$|tool/gen_regions_names_516\.py$)'
+          if echo "$files" | grep -qE "$db"; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
           # touches Supabase (rpc / table queries) as well.
           if [ "$d" = false ] && echo "$files" | grep -qE '^lib/.*\.dart$'; then
             if git diff "origin/$BASE_REF...HEAD" | grep -qE 'supabase|Supabase|\.rpc\(|\.from\('; then d=true; fi
+          fi
+          # Fail closed. A path this detector has no class for is not evidence that the
+          # database is unaffected, so it runs the DB gate and names what it could not
+          # classify. Before this, anything unmatched fell through to db=false, which is
+          # the detector answering a question it had not answered. The classes below are
+          # the ones that cannot reach SQL: the app trees, the schema and test trees, the
+          # docs, and the tool scripts that only read or validate (each of which runs in
+          # the test job, unconditionally, with its own self-test). A tool script on
+          # neither list is unclassified on purpose: that is how the next generator gets
+          # noticed instead of silently skipped.
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs)$)'
+          unclassified=$(echo "$files" | grep -vE "$known" || true)
+          if [ -n "$unclassified" ]; then
+            echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
+            echo "$unclassified"
+            d=true
           fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
   analyze:
@@ -467,7 +491,7 @@ jobs:
           # are enforced. QUARANTINE_CEILING must equal the number of lines exactly: the
           # number only goes down, in the same commit that deletes the fixed file's line.
           # Raising it needs the owner of this repo's word in the PR body, not an edit.
-          QUARANTINE_CEILING=30
+          QUARANTINE_CEILING=29
           quarantine=(
             "supabase/tests/392_cash_handoff_test.sql|MONEY|money chain|driver_obligations unchanged: money chain to say whether test or code is wrong"
             "supabase/tests/395_platform_credit_test.sql|MONEY|money chain|goods obligation net of gift: money chain to say whether test or code is wrong"
@@ -496,7 +520,6 @@ jobs:
             "supabase/tests/503_admin_order_hardening_test.sql|STALE|security reviewer|expects trigger orders_guard_sensitive, moved by 556"
             "supabase/tests/441_login_identifier_no_email_test.sql|BEHAVIOUR|security reviewer|phone resolution returns empty"
             "supabase/tests/campaign_region_admin_rpcs_regression.sql|BEHAVIOUR|security reviewer|admin RPC returns FORBIDDEN for the fixture admin"
-            "supabase/tests/driver_lifecycle_regression.sql|BEHAVIOUR|security reviewer|legacy writer still accessible to the driver role"
             "supabase/tests/booking_commission_regression.sql|BEHAVIOUR|money chain|booking transition pending to inProgress is INVALID_TRANSITION: commission subject, so the money chain owns it"
             "supabase/tests/service_booking_lockdown_regression.sql|BEHAVIOUR|merchant team|provider completion pending to completed is INVALID_TRANSITION: the services vertical sits on the provider side of the merchant app"
           )
@@ -642,138 +665,3 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
-  build:
-    name: Build APK (${{ matrix.flavor }})
-    needs: changes
-    # Master, release branches and manual dispatch only. A PR never builds an
-    # APK: it is the single most expensive thing here and a PR's job is to
-    # prove the code, not to produce a binary. Use workflow_dispatch when a PR
-    # changes native code and you want the build anyway.
-    if: ${{ always() && github.event_name != 'pull_request' && needs.changes.outputs.android != 'false' }}
-    # Only `changes` is needed: builds run in parallel with analyze/test so wall time is
-    # max(test, build) instead of test + build. Every job is still a required
-    # check, and the publisher requires ALL jobs of the run green.
-    strategy:
-      fail-fast: false
-      matrix:
-        flavor: [customer, admin, driver, provider]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: ${{ env.JAVA_VERSION }}
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-      - name: Decode release keystore
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          mkdir -p android/keystore
-          echo "$KEYSTORE_BASE64" | base64 -d > android/keystore/release.jks
-      - name: Install dependencies
-        run: flutter pub get
-      # The APK jobs download the android PDFium binaries (arm, arm64, x64) in
-      # the same build hook, and the retry loop below cannot save a run when
-      # GitHub releases keeps refusing. Same shared dir as the Test job cache;
-      # separate key so the android files are not mixed with the linux host one.
-      - name: Cache PDFium android binaries
-        uses: actions/cache@v4
-        with:
-          path: .dart_tool/hooks_runner/shared/pdfium_dart
-          key: pdfium-android-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
-      - name: Generate code
-        run: dart run build_runner build --delete-conflicting-outputs
-      - name: Build debug APK
-        run: |
-          for attempt in 1 2 3; do
-            if flutter build apk --debug --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
-              exit 0
-            fi
-            echo "Debug build attempt $attempt failed; retrying after backoff..."
-            sleep $((attempt * 60))
-          done
-          echo "Debug build failed after 3 attempts"
-          exit 1
-      - name: Build release APK
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
-        run: |
-          for attempt in 1 2 3; do
-            if flutter build apk --release --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
-              exit 0
-            fi
-            echo "Release build attempt $attempt failed; retrying after backoff..."
-            sleep $((attempt * 60))
-          done
-          echo "Release build failed after 3 attempts"
-          exit 1
-      - name: Verify release config in APK
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          python3 - "build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk" <<'PYEOF'
-          import os, sys, zipfile
-          z = zipfile.ZipFile(sys.argv[1])
-          man = z.read('AndroidManifest.xml')
-          so = b''.join(z.read(n) for n in z.namelist() if n.startswith('lib/') and n.endswith('libapp.so'))
-          def u16(b, s): return s.encode('utf-16-le') in b or s.encode() in b
-          problems = []
-          names = z.namelist()
-          abis = ['arm64-v8a'] if os.environ.get('APK_TARGET_PLATFORMS', '').strip() == 'android-arm64' else ['arm64-v8a', 'armeabi-v7a']
-          for need in ['lib/%s/%s' % (abi, lib) for abi in abis for lib in ('libapp.so', 'libflutter.so')]:
-              if need not in names:
-                  problems.append('missing ' + need)
-          if any(n.startswith('lib/x86') for n in names):
-              problems.append('x86 libs must not ship in the release APK: ' + ', '.join(n for n in names if n.startswith('lib/x86')))
-          if not u16(man, 'com.google.android.geo.API_KEY'):
-              problems.append('geo.API_KEY meta-data missing from AndroidManifest')
-          if not u16(man, 'AIza'):
-              problems.append('Maps API key value empty in AndroidManifest (MAPS_API_KEY not wired?)')
-          if not u16(so, 'bttnlkmwhorjamzemwda'):
-              problems.append('Supabase URL missing from compiled Dart (libapp.so)')
-          if not u16(so, 'eyJhbGci'):
-              problems.append('Supabase anon key missing from compiled Dart (libapp.so)')
-          if problems:
-              print('RELEASE CONFIG GATE FAILED:')
-              for p in problems: print(' -', p)
-              sys.exit(1)
-          print('Release config gate OK:', sys.argv[1])
-          PYEOF
-      # The repo is public: artifacts are downloadable by any signed-in GitHub
-      # user. Nothing is uploaded from pull requests. The signed release APKs
-      # are uploaded ONLY on a push to master, because the development
-      # publisher (tool/publish_development.py) downloads the *-release-*
-      # artifacts of the master run it is given; short retention keeps the
-      # exposure window small.
-      - name: Upload debug APK
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: delwaqty-${{ matrix.flavor }}-debug-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-debug.apk
-          retention-days: 3
-      - name: Upload release APK
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: delwaqty-${{ matrix.flavor }}-release-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk
-          retention-days: 3
-

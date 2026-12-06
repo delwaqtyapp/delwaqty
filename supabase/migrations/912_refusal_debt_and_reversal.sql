@@ -219,6 +219,72 @@ ALTER TABLE public.merchant_commission_ledger
                            'adjust'::text, 'refusal_delivery_fee'::text,
                            'refusal_delivery_fee_reversal'::text]));
 
+-- ─────────── the grace clock counts commission debt, not refusal fees ──────
+-- 533 starts the clock when the wallet balance goes negative, and the balance
+-- includes every ledger row. A shop charged one refusal fee therefore starts a
+-- clock for money the rule says must not lock it, and when real commission debt
+-- arrives days later its grace is already spent: the first lock lands at once.
+-- The clock is recomputed here from the balance minus the unreversed refusal
+-- fees, so the two paths - the clock and the lock state - answer the same
+-- question with the same arithmetic.
+DO $w912$
+DECLARE
+  v_def text;
+BEGIN
+  IF to_regprocedure('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '912 aborted: _mwallet_post is missing (533 not applied)';
+  END IF;
+  v_def := pg_get_functiondef('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure);
+  IF position('unlock_buffer' in v_def) = 0 OR position('grace_started_at' in v_def) = 0
+     OR position('ON CONFLICT (order_id, kind)' in v_def) = 0 THEN
+    RAISE EXCEPTION '912 aborted: _mwallet_post is not 533''s body; refusing to overwrite it';
+  END IF;
+  IF position('refusal_delivery_fee' in v_def) > 0 THEN
+    RAISE EXCEPTION '912 aborted: _mwallet_post already accounts for refusal fees';
+  END IF;
+END
+$w912$;
+
+CREATE OR REPLACE FUNCTION public._mwallet_post(p_merchant uuid, p_kind text, p_amount numeric, p_order uuid, p_reason text, p_actor uuid)
+ RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE
+  a public.merchant_commission_accounts%ROWTYPE;
+  v_new numeric; v_buf numeric; v_id bigint;
+  v_refusal numeric; v_eligible numeric;
+BEGIN
+  IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;
+  INSERT INTO public.merchant_commission_accounts (merchant_id) VALUES (p_merchant) ON CONFLICT (merchant_id) DO NOTHING;
+  SELECT * INTO a FROM public.merchant_commission_accounts WHERE merchant_id = p_merchant FOR UPDATE;
+  v_new := a.balance + p_amount;
+  INSERT INTO public.merchant_commission_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+  VALUES (p_merchant, p_kind, p_order, p_amount, v_new, p_reason, p_actor)
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN RETURN NULL; END IF;
+  SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
+  -- 912: what the clock is allowed to see. A refusal fee is a penalty for a
+  -- wasted trip, not commission the platform is owed, so it is subtracted
+  -- before the clock decides whether this shop owes anything at all.
+  SELECT GREATEST(COALESCE(-SUM(l.amount), 0), 0) INTO v_refusal
+    FROM public.merchant_commission_ledger l
+   WHERE l.merchant_id = p_merchant
+     AND l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal');
+  v_eligible := GREATEST(GREATEST(-v_new, 0) - COALESCE(v_refusal, 0), 0);
+  UPDATE public.merchant_commission_accounts SET
+    balance = v_new,
+    grace_started_at = CASE WHEN v_eligible > 0 AND grace_started_at IS NULL THEN now()
+                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    locked_at = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
+    override_until = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
+    updated_at = now()
+  WHERE merchant_id = p_merchant;
+  RETURN v_new;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._mwallet_post(uuid, text, numeric, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+
 -- ─────────── the refusal fee is not debt for the lock ─────────────────────
 -- 533's function, with one line of arithmetic changed and one key added. See the
 -- header: this is a judgment about proportion, not an oversight.
@@ -321,7 +387,7 @@ ALTER TABLE public.financial_permissions ADD CONSTRAINT financial_permissions_pe
 -- 849's body, unchanged except that it now records the reason. Replaced rather
 -- than overloaded: two signatures would let PostgREST pick the one without the
 -- reason, which is the silent path to a debt that never appears.
-DROP FUNCTION public.captain_report_customer_refused(uuid, text);
+DROP FUNCTION IF EXISTS public.captain_report_customer_refused(uuid, text);
 
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(
   p_order_id uuid,
@@ -512,7 +578,7 @@ GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text, tex
 -- status is the whole lifecycle: open (blocking), settled (an admin saw the
 -- transfer), written_off (an admin forgave it), void (the refusal was rejected,
 -- so there was never a debt).
-CREATE TABLE public.customer_delivery_debts (
+CREATE TABLE IF NOT EXISTS public.customer_delivery_debts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
   order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE RESTRICT,
@@ -544,10 +610,20 @@ CREATE TABLE public.customer_delivery_debts (
     status <> 'void' OR (voided_at IS NOT NULL AND void_reason IS NOT NULL))
 );
 
-CREATE UNIQUE INDEX customer_delivery_debts_order_uidx
+CREATE UNIQUE INDEX IF NOT EXISTS customer_delivery_debts_order_uidx
   ON public.customer_delivery_debts (order_id);
-CREATE INDEX customer_delivery_debts_open_uidx
+CREATE INDEX IF NOT EXISTS customer_delivery_debts_open_uidx
   ON public.customer_delivery_debts (user_id) WHERE status = 'open';
+
+-- A debt has two origins now: the customer's own choice ('not_wanted'), and the
+-- fee he was refunded on a refusal an admin later found false
+-- ('rejected_refusal'). The second is created by admin_reject_customer_refusal,
+-- because the refund already left the platform and somebody has to carry it.
+ALTER TABLE public.customer_delivery_debts
+  DROP CONSTRAINT IF EXISTS customer_delivery_debts_refusal_reason_code_check;
+ALTER TABLE public.customer_delivery_debts
+  ADD CONSTRAINT customer_delivery_debts_refusal_reason_code_check
+  CHECK (refusal_reason_code = ANY (ARRAY['not_wanted'::text, 'rejected_refusal'::text]));
 
 ALTER TABLE public.customer_delivery_debts ENABLE ROW LEVEL SECURITY;
 -- No policy and no grant: a client reaches its own debt through
@@ -643,6 +719,14 @@ BEGIN
     RETURN NULL;
   END IF;
   IF v_fee <= 0 THEN
+    RETURN NULL;
+  END IF;
+  -- The customer may have paid the shop directly, in a transfer the shop
+  -- confirmed. Then the fee was collected and a debt would charge him twice for
+  -- one delivery.
+  IF EXISTS (SELECT 1 FROM public.order_direct_payments d
+              WHERE d.order_id = NEW.id
+                AND d.state IN ('paid_marked', 'confirmed')) THEN
     RETURN NULL;
   END IF;
 
@@ -900,6 +984,9 @@ DECLARE
   v_merchant_charge numeric;
   v_merchant_reversed boolean := false;
   v_balance numeric;
+  v_paid text;
+  v_fee numeric := 0;
+  v_fee_debt_created boolean := false;
 BEGIN
   IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'reverse_captain_compensation') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
@@ -1013,6 +1100,31 @@ BEGIN
     END IF;
   END IF;
 
+  -- The fee the customer was given back on a merchant-fault refusal was money
+  -- the platform paid out on a claim that turned out to be false. Rejecting the
+  -- refusal reverses the captain and the merchant, which leaves that refund
+  -- unaccounted: the customer keeps the goods and the fee and nobody carries it.
+  -- So the fee he received becomes a debt on him, on the same table and the same
+  -- block, and the reversal is not complete until it exists.
+  IF v_inc.refusal_reason_code IN ('short', 'wrong', 'damaged') THEN
+    SELECT o.payment_status, GREATEST(COALESCE(o.delivery_fee, 0), 0)
+      INTO v_paid, v_fee
+      FROM public.orders o WHERE o.id = v_inc.order_id;
+    IF v_paid = 'paid' AND v_fee > 0 AND v_customer IS NOT NULL THEN
+      INSERT INTO public.customer_delivery_debts
+        (user_id, order_id, amount, reason, refusal_reason_code)
+      VALUES (v_customer, v_inc.order_id, v_fee,
+              'the delivery fee was refunded on a refusal an admin rejected as false',
+              'rejected_refusal')
+      ON CONFLICT (order_id) DO UPDATE
+        SET status = 'open', amount = EXCLUDED.amount, reason = EXCLUDED.reason,
+            refusal_reason_code = 'rejected_refusal',
+            voided_at = NULL, voided_by = NULL, void_reason = NULL
+        WHERE public.customer_delivery_debts.status = 'void';
+      v_fee_debt_created := true;
+    END IF;
+  END IF;
+
   PERFORM public.write_audit('REFUSAL_REJECTED', 'delivery_incidents', p_incident_id::text,
     jsonb_build_object('order_id', v_inc.order_id, 'reason', v_reason,
                        'refusal_reason_code', v_inc.refusal_reason_code,
@@ -1021,7 +1133,9 @@ BEGIN
                        'debt_voided', v_debt_voided > 0,
                        'merchant_reversed', v_merchant_reversed,
                        'merchant_reversed_amount',
-                         CASE WHEN v_merchant_reversed THEN -v_merchant_charge ELSE 0 END));
+                         CASE WHEN v_merchant_reversed THEN -v_merchant_charge ELSE 0 END,
+                       'fee_debt_created', v_fee_debt_created,
+                       'fee_debt_amount', CASE WHEN v_fee_debt_created THEN v_fee ELSE 0 END));
 
   RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', 'rejected',
                             'reversed', v_reversed,
@@ -1029,7 +1143,9 @@ BEGIN
                             'debt_voided', v_debt_voided > 0,
                             'merchant_reversed', v_merchant_reversed,
                             'merchant_reversed_amount',
-                              CASE WHEN v_merchant_reversed THEN -v_merchant_charge ELSE 0 END);
+                              CASE WHEN v_merchant_reversed THEN -v_merchant_charge ELSE 0 END,
+                            'fee_debt_created', v_fee_debt_created,
+                            'fee_debt_amount', CASE WHEN v_fee_debt_created THEN v_fee ELSE 0 END);
 END;
 $function$;
 
@@ -1293,3 +1409,35 @@ BEGIN
   END IF;
   RAISE NOTICE '912 postcheck: only a not_wanted refusal owes the fee, an open debt blocks the next order, a rejected refusal reverses the captain and voids the debt';
 END $post$;
+
+
+-- ─────────── postcheck: the clock, the transfer check, the rejected fee ───
+DO $post912b$
+DECLARE
+  v_bad text[] := ARRAY[]::text[];
+BEGIN
+  IF position('v_eligible' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the grace clock does not exclude refusal fees');
+  END IF;
+  IF position('refusal_delivery_fee' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the grace clock does not read the refusal fee rows');
+  END IF;
+  IF position('order_direct_payments' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the debt path does not check a confirmed direct transfer');
+  END IF;
+  IF position('rejected_refusal' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'rejecting a refusal does not account for the refunded fee');
+  END IF;
+  IF array_length(v_bad, 1) > 0 THEN
+    RAISE EXCEPTION '912 postcheck (b): %', array_to_string(v_bad, '; ');
+  END IF;
+END
+$post912b$;

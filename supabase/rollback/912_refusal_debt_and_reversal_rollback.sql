@@ -1,29 +1,36 @@
--- Rollback for 912 (the refusal reason, the customer debt, the order block, the
--- merchant charge and the refusal reversal).
+-- Rollback for 912: the refusal reason, the customer debt, the order block, the
+-- merchant charge, the reversal and the grace-clock change all come out.
 --
--- This file removes money records, so it is careful in the same way 849's
--- rollback is: nothing that holds a real fact is dropped or narrowed under real
--- rows.
+-- THREE THINGS THIS FILE DELIBERATELY DOES, because the first version did not
+-- and a review found all three.
 --
--- WHAT STAYS, AND WHY
---   * delivery_incidents.refusal_reason_code / refusal_photo_path and the two
---     merchant_dispute_* columns stay. They hold what a captain and a merchant
---     actually recorded while 912 was live; dropping them would destroy facts to
---     undo a rule.
---   * captain_report_customer_refused keeps its 3-arg shape. The third argument
---     defaults to null, so a 2-argument call still works; reverting to the exact
---     2-arg body would mean rewriting 849's function blind inside a rollback,
---     which is how a rollback becomes a second, unreviewed change.
---     CONSEQUENCE, stated plainly: after this rollback a merchant-fault refusal
---     still refunds the customer the fee as well as the goods. Nothing charges
---     the merchant for it any more, so the platform carries that fee until 912
---     is re-applied.
---   * driver_earnings.reversed_order_id stays when reversal rows exist (below).
+-- 1. IT REMOVES THE REFUSAL CHARGE FROM THE MONEY, NOT ONLY FROM THE RULE.
+--    The charge rows are the platform's record of a rule that is being undone.
+--    Leaving them in the ledger would leave the wallet balance negative for fees
+--    that no longer mean anything, and the restored 533 lock state - which knows
+--    nothing about them - would then lock a shop over a charge nobody can
+--    dispute any more, because the dispute and rejection functions are gone. So
+--    the two refusal kinds are deleted, every affected balance is rebuilt from
+--    the rows that remain, and the grace clock is recomputed from that rebuilt
+--    balance. The ledger is the truth and the account balance is its cache; this
+--    file rebuilds the cache instead of leaving it poisoned.
+--
+-- 2. IT DOES NOT REFUSE TO RUN BECAUSE A CUSTOMER OWES MONEY.
+--    customer_delivery_debts rows are real facts: a customer who owes the
+--    platform the delivery fee. Dropping the table would destroy them, and
+--    raising an error would make a rollback impossible on a live system, which
+--    is the worst of both. The table and its rows stay; the triggers, the block
+--    and the admin functions go, so the debt stops being enforced until 912 is
+--    re-applied. The NOTICE at the end says so out loud.
+--
+-- 3. IT RESTORES 849'S TWO-ARGUMENT CAPTAIN RPC.
+--    Leaving the three-argument body in place blocked a straightforward
+--    reapply, because 912's own drop of the two-argument function had nothing to
+--    drop the second time. 849's body is restored here byte for byte and the
+--    three-argument one is dropped, so the pair is a true inverse.
 --
 -- No BEGIN/COMMIT: the applier wraps a rollback in its own transaction.
 
--- the triggers first: without them the functions are unreachable, but an order
--- insert must not fail on a table that is about to disappear
 DROP TRIGGER IF EXISTS trg_orders_refuse_while_indebted ON public.orders;
 DROP TRIGGER IF EXISTS trg_capture_customer_refusal_debt ON public.orders;
 
@@ -36,8 +43,198 @@ DROP FUNCTION IF EXISTS public.merchant_dispute_refusal_fee(uuid, text);
 DROP FUNCTION IF EXISTS public._orders_refuse_while_indebted();
 DROP FUNCTION IF EXISTS public._capture_customer_refusal_debt();
 
--- 533's lock state, restored exactly: the refusal-fee subtraction goes away with
--- the charge it was written for.
+-- 849's function, back as it was.
+CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(
+  p_order_id uuid,
+  p_note text DEFAULT NULL)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_order public.orders%rowtype;
+  v_ride uuid;
+  v_driver uuid;
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_fee numeric := 0;
+  v_refund numeric := 0;
+  v_paid boolean := false;
+  v_incident uuid;
+  v_credit jsonb;
+  v_existing uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
+  END IF;
+  IF p_order_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REQUEST');
+  END IF;
+  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_TOO_LONG', 'max', 300);
+  END IF;
+
+  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+
+  -- Only the captain carrying this order may report it. The shared finalizer
+  -- clears orders.driver_id when it closes the order, so a second tap from the
+  -- same captain arrives with no driver left on the order: the incident's own
+  -- reporter is what authorizes that repeat, and nobody else gets it.
+  v_driver := v_order.driver_id;
+  IF v_driver IS NULL OR NOT EXISTS (
+       SELECT 1 FROM public.drivers d
+        WHERE d.user_id = v_uid AND d.id = v_driver) THEN
+    SELECT i.id INTO v_existing
+      FROM public.delivery_incidents i
+     WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
+       AND i.reporter_user_id = v_uid
+     LIMIT 1;
+    IF v_existing IS NOT NULL THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
+                                'duplicate', true, 'incident_id', v_existing,
+                                'status', v_order.status);
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+
+  SELECT r.id INTO v_ride
+    FROM public.rides r
+   WHERE r.order_id = p_order_id
+   ORDER BY r.created_at DESC
+   LIMIT 1;
+  IF v_ride IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_RIDE');
+  END IF;
+
+  -- Idempotent: a second tap answers the first report instead of paying twice.
+  SELECT i.id INTO v_existing
+    FROM public.delivery_incidents i
+   WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
+   LIMIT 1;
+  IF v_existing IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
+                              'duplicate', true, 'incident_id', v_existing,
+                              'status', v_order.status);
+  END IF;
+
+  IF v_order.status IN ('delivered', 'cancelled') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_REFUSABLE', 'status', v_order.status);
+  END IF;
+  IF v_order.status <> 'delivering' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE', 'status', v_order.status);
+  END IF;
+
+  -- The customer's scan is the only proof of delivery. If it already happened,
+  -- the delivery happened: this path must not close the order as a refusal.
+  IF EXISTS (SELECT 1 FROM public.delivery_handoff_challenges c
+              WHERE c.ride_id = v_ride AND c.stage = 'dropoff'
+                AND c.verified_at IS NOT NULL) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'DELIVERY_PROVEN',
+                              'status', v_order.status);
+  END IF;
+
+  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
+  v_refund := greatest(coalesce(v_order.total_amount, 0) - v_fee, 0);
+  v_paid := v_order.payment_status = 'paid';
+
+  INSERT INTO public.delivery_incidents
+    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status)
+  VALUES (v_ride, p_order_id, v_uid, 'driver', 'customer_refused',
+          coalesce(v_note, 'Customer did not take the delivery'), 'open')
+  RETURNING id INTO v_incident;
+
+  -- The goods do not come back to the shop's shelf: they left with the captain.
+  -- So no restock, and no automatic refund: the delivery fee stays behind.
+  -- The return of the goods to the shop is not modelled yet (no return trip, no
+  -- restock, no shop credit): that absence is a known gap, not an oversight.
+  --
+  -- Both sides record the cause as the customer, the ride included: a report
+  -- that counts a captain's cancellation rate must not charge him for a
+  -- customer's refusal, and he is the one person in this flow who did nothing
+  -- wrong.
+  PERFORM public._finalize_order_cancel(
+    p_order_id, 'customer',
+    coalesce(v_note, 'Customer did not take the delivery'),
+    false, false, true, 'customer');
+
+  IF v_paid AND v_refund > 0 THEN
+    PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+    v_credit := public._wallet_credit(
+      p_user_id := v_order.user_id,
+      p_amount := v_refund,
+      p_description := 'Refund for order ' || p_order_id::text
+                       || ' not taken (delivery fee ' || v_fee::text || ' kept)',
+      p_reference_type := 'refund',
+      p_reference_id := p_order_id
+    );
+    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
+      RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
+    END IF;
+    UPDATE public.orders
+       SET payment_status = 'refunded', updated_at = now()
+     WHERE id = p_order_id;
+  END IF;
+
+  -- The captain is paid the fee by the platform, and it is a ledger row so the
+  -- cost can be totalled: SUM(amount) over this type is what the platform bore.
+  IF v_fee > 0 THEN
+    INSERT INTO public.driver_earnings
+      (driver_id, ride_id, order_id, type, amount, currency, description)
+    VALUES (v_driver, v_ride, p_order_id, 'cancellation_compensation', v_fee, 'EGP',
+            'Platform-borne trip compensation: the customer did not take the delivery (order '
+            || left(p_order_id::text, 8) || ')');
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true, 'code', 'OK', 'status', 'cancelled',
+    'incident_id', v_incident,
+    'fee_collected', v_paid,
+    'refunded', case when v_paid then v_refund else 0 end,
+    'delivery_fee_kept', case when v_paid then v_fee else 0 end,
+    'captain_compensation', v_fee,
+    'driver_id', v_driver);
+END;
+
+$function$;
+REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text) TO authenticated;
+DROP FUNCTION IF EXISTS public.captain_report_customer_refused(uuid, text, text);
+
+-- 533's _mwallet_post, back as it was: the clock reads the balance again.
+CREATE OR REPLACE FUNCTION public._mwallet_post(p_merchant uuid, p_kind text, p_amount numeric, p_order uuid, p_reason text, p_actor uuid)
+ RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE a public.merchant_commission_accounts%ROWTYPE; v_new numeric; v_buf numeric; v_id bigint;
+BEGIN
+  IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;
+  INSERT INTO public.merchant_commission_accounts (merchant_id) VALUES (p_merchant) ON CONFLICT (merchant_id) DO NOTHING;
+  SELECT * INTO a FROM public.merchant_commission_accounts WHERE merchant_id = p_merchant FOR UPDATE;
+  v_new := a.balance + p_amount;
+  INSERT INTO public.merchant_commission_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+  VALUES (p_merchant, p_kind, p_order, p_amount, v_new, p_reason, p_actor)
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN RETURN NULL; END IF;
+  SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
+  UPDATE public.merchant_commission_accounts SET
+    balance = v_new,
+    grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
+                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    locked_at = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
+    override_until = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
+    updated_at = now()
+  WHERE merchant_id = p_merchant;
+  RETURN v_new;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._mwallet_post(uuid, text, numeric, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+
+-- 533's lock state, restored exactly.
 CREATE OR REPLACE FUNCTION public._merchant_lock_state(p_merchant uuid)
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
  SET search_path TO 'public','pg_temp'
@@ -58,7 +255,7 @@ BEGIN
   IF s.lock_enabled IS NOT TRUE OR (a.override_until IS NOT NULL AND a.override_until > now()) THEN
     v_state := 'grace';
   ELSIF v_debt <= 0 THEN
-    v_state := 'grace'; -- zero debt never locks, whatever the buffer says
+    v_state := 'grace';
   ELSIF now() >= v_end OR v_debt >= v_cap THEN
     v_state := 'locked';
   ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN
@@ -73,19 +270,52 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._merchant_lock_state(uuid) FROM PUBLIC, anon, authenticated;
 
-DO $post$
+-- ─── the money: refusal charges out, balances rebuilt from what remains ────
+DO $rb912$
 DECLARE
-  v_rows bigint;
+  v_merchant uuid;
+  v_balance numeric;
+  v_refusal numeric;
+  v_eligible numeric;
+  v_buf numeric;
+  v_rows bigint := 0;
+  v_debts bigint := 0;
 BEGIN
-  IF to_regprocedure('public.admin_reject_customer_refusal(uuid,text)') IS NOT NULL
-     OR to_regprocedure('public.get_my_order_block()') IS NOT NULL
-     OR to_regprocedure('public.merchant_refusal_charges(integer)') IS NOT NULL THEN
-    RAISE EXCEPTION '912 rollback: a debt, charge or reversal function still exists';
-  END IF;
+  SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
 
-  -- The reversal column goes only when no reversal row used it. Under real
-  -- reversals the column stays: dropping it would orphan money the platform
-  -- took back and leave an 'adjustment' row nobody can tie to an order.
+  FOR v_merchant IN
+    SELECT DISTINCT l.merchant_id
+      FROM public.merchant_commission_ledger l
+     WHERE l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal')
+  LOOP
+    DELETE FROM public.merchant_commission_ledger
+     WHERE merchant_id = v_merchant
+       AND kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal');
+    SELECT COALESCE(SUM(l.amount), 0) INTO v_balance
+      FROM public.merchant_commission_ledger l WHERE l.merchant_id = v_merchant;
+    UPDATE public.merchant_commission_accounts SET
+      balance = v_balance,
+      grace_started_at = CASE WHEN v_balance < 0 THEN COALESCE(grace_started_at, now()) ELSE NULL END,
+      locked_at = CASE WHEN v_balance >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
+      override_until = CASE WHEN v_balance >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
+      updated_at = now()
+    WHERE merchant_id = v_merchant;
+    v_rows := v_rows + 1;
+  END LOOP;
+
+  -- The kind check can only be narrowed once no row uses the new kinds.
+  IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger
+              WHERE kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal')) THEN
+    RAISE EXCEPTION '912 rollback: refusal charge rows survived the rebuild';
+  END IF;
+  ALTER TABLE public.merchant_commission_ledger DROP CONSTRAINT IF EXISTS merchant_commission_ledger_kind_check;
+  ALTER TABLE public.merchant_commission_ledger
+    ADD CONSTRAINT merchant_commission_ledger_kind_check
+    CHECK (kind = ANY (ARRAY['topup'::text, 'commission'::text, 'delivery_commission'::text,
+                             'commission_reversal'::text, 'delivery_commission_reversal'::text,
+                             'adjust'::text]));
+
+  -- The reversal column goes only when no reversal row used it.
   IF EXISTS (SELECT 1 FROM public.driver_earnings WHERE reversed_order_id IS NOT NULL) THEN
     RAISE NOTICE '912 rollback: reversal rows exist, driver_earnings.reversed_order_id left in place';
   ELSE
@@ -93,12 +323,8 @@ BEGIN
     ALTER TABLE public.driver_earnings DROP COLUMN IF EXISTS reversed_order_id;
   END IF;
 
-  -- Refuse to drop debts. A row here is a customer who owes the platform money.
-  SELECT count(*) INTO v_rows FROM public.customer_delivery_debts;
-  IF v_rows > 0 THEN
-    RAISE EXCEPTION '912 rollback: % customer debt row(s) exist - settle or export them before rolling back', v_rows;
-  END IF;
-  DROP TABLE IF EXISTS public.customer_delivery_debts;
+  -- The debt table stays with its rows. Nothing enforces it any more.
+  SELECT count(*) INTO v_debts FROM public.customer_delivery_debts WHERE status = 'open';
 
   IF EXISTS (SELECT 1 FROM public.delivery_incidents WHERE status = 'rejected') THEN
     RAISE NOTICE '912 rollback: rejected refusals exist, delivery_incidents_status_check left widened';
@@ -106,18 +332,6 @@ BEGIN
     ALTER TABLE public.delivery_incidents DROP CONSTRAINT IF EXISTS delivery_incidents_status_check;
     ALTER TABLE public.delivery_incidents ADD CONSTRAINT delivery_incidents_status_check
       CHECK (status = ANY (ARRAY['open'::text, 'resolved'::text]));
-  END IF;
-
-  IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger
-              WHERE kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal')) THEN
-    RAISE NOTICE '912 rollback: merchant refusal charges exist, the ledger kind check is left widened';
-  ELSE
-    ALTER TABLE public.merchant_commission_ledger DROP CONSTRAINT IF EXISTS merchant_commission_ledger_kind_check;
-    ALTER TABLE public.merchant_commission_ledger
-      ADD CONSTRAINT merchant_commission_ledger_kind_check
-      CHECK (kind = ANY (ARRAY['topup'::text, 'commission'::text, 'delivery_commission'::text,
-                               'commission_reversal'::text, 'delivery_commission_reversal'::text,
-                               'adjust'::text]));
   END IF;
 
   IF EXISTS (SELECT 1 FROM public.financial_permissions
@@ -132,9 +346,16 @@ BEGIN
         'manage_receiving_accounts','view_financial_transactions','adjust_wallet_balance','review_refund']));
   END IF;
 
-  -- the paths 912 depends on must still be there
-  IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NULL THEN
-    RAISE EXCEPTION '912 rollback: the captain refusal path disappeared';
+  IF to_regprocedure('public.captain_report_customer_refused(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '912 rollback: 849''s two-argument captain refusal path was not restored';
+  END IF;
+  IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '912 rollback: the three-argument captain refusal path is still there';
+  END IF;
+  IF to_regprocedure('public.admin_reject_customer_refusal(uuid,text)') IS NOT NULL
+     OR to_regprocedure('public.get_my_order_block()') IS NOT NULL
+     OR to_regprocedure('public.merchant_refusal_charges(integer)') IS NOT NULL THEN
+    RAISE EXCEPTION '912 rollback: a debt, charge or reversal function still exists';
   END IF;
   IF to_regclass('public.driver_earnings_order_uidx') IS NULL
      OR to_regclass('public.driver_earnings_ride_uidx') IS NULL THEN
@@ -143,7 +364,13 @@ BEGIN
   IF position('refusal_delivery_fee' in
               (SELECT prosrc FROM pg_proc
                 WHERE oid = 'public._merchant_lock_state(uuid)'::regprocedure)) > 0 THEN
-    RAISE EXCEPTION '912 rollback: the lock still excludes refusal fees';
+    RAISE EXCEPTION '912 rollback: the lock still mentions refusal fees';
   END IF;
-  RAISE NOTICE '912 rollback: the debt, the block, the merchant charge and the reversal are gone; 849''s guarantee is intact';
-END $post$;
+  IF position('refusal_delivery_fee' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '912 rollback: the grace clock still excludes refusal fees';
+  END IF;
+  RAISE NOTICE '912 rollback: % merchant balance(s) rebuilt after removing refusal charges; % open customer debt(s) left in place and no longer enforced', v_rows, v_debts;
+END
+$rb912$;

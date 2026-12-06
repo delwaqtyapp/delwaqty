@@ -909,3 +909,38 @@ BEGIN
     RAISE EXCEPTION '876 postcheck failed for _can_review_applications';
   END IF;
 END $m876_can_review_applications$;
+
+DO $m876_admin_has_row_permission$
+DECLARE
+  v_def text;
+  v_anchor constant text := $A$  RETURN EXISTS (
+    SELECT 1 FROM public.admin_permission_grants g
+     WHERE g.admin_id = v_actor
+       AND g.permission = p_permission
+       AND g.region_id IS NULL$A$;
+  v_insert constant text := $I$  -- 876: an owner denial refuses the unresolved row too. This branch reads
+  -- the grant table directly, so it is the one authorizer has_permission cannot
+  -- cover (PR 739 review). /* 876 */
+  IF public._admin_denied(v_actor, p_permission) THEN
+    RETURN false;
+  END IF;
+
+  RETURN EXISTS (
+    SELECT 1 FROM public.admin_permission_grants g
+     WHERE g.admin_id = v_actor
+       AND g.permission = p_permission
+       AND g.region_id IS NULL$I$;
+BEGIN
+  v_def := pg_get_functiondef(to_regprocedure('public.admin_has_row_permission(text,uuid,uuid)'));
+  IF position('/* 876 */' in v_def) > 0 THEN
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+    RAISE EXCEPTION '876 aborted: admin_has_row_permission anchor not found exactly once';
+  END IF;
+  EXECUTE replace(v_def, v_anchor, v_insert);
+  v_def := pg_get_functiondef(to_regprocedure('public.admin_has_row_permission(text,uuid,uuid)'));
+  IF position('/* 876 */' in v_def) = 0 OR position('_admin_denied' in v_def) = 0 THEN
+    RAISE EXCEPTION '876 postcheck failed for admin_has_row_permission';
+  END IF;
+END $m876_admin_has_row_permission$;

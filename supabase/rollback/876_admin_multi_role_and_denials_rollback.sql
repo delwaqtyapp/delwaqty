@@ -296,7 +296,15 @@ $D$],
     ['_can_grant_verified_badge', $D$    OR (NOT public._admin_denied(p_uid, 'VERIFICATION_GRANT') /* 876 */
         AND public._is_active_admin_uid(p_uid)$D$],
     ['_can_review_applications', $D$     AND NOT public._admin_denied(auth.uid(), 'MEMBER_MODERATE') /* 876 */
-     AND (public._is_owner_uid(auth.uid())$D$]
+     AND (public._is_owner_uid(auth.uid())$D$],
+    ['admin_has_row_permission', $D$  -- 876: an owner denial refuses the unresolved row too. This branch reads
+  -- the grant table directly, so it is the one authorizer has_permission cannot
+  -- cover (PR 739 review). /* 876 */
+  IF public._admin_denied(v_actor, p_permission) THEN
+    RETURN false;
+  END IF;
+
+$D$]
   ];
   v_orig text[];
   i integer;
@@ -308,12 +316,14 @@ BEGIN
     '',
     '',
     '    OR (public._is_active_admin_uid(p_uid)',
-    '     AND (public._is_owner_uid(auth.uid())'
+    '     AND (public._is_owner_uid(auth.uid())',
+    ''
   ];
   FOR i IN 1..array_length(v_pairs, 1) LOOP
     v_oid := to_regprocedure('public.' || v_pairs[i][1] || CASE v_pairs[i][1]
                WHEN '_has_explicit_grant' THEN '(uuid,text,uuid)'
                WHEN '_exec_requires_grant' THEN '(uuid,text,uuid)'
+               WHEN 'admin_has_row_permission' THEN '(text,uuid,uuid)'
                ELSE '(uuid)' END);
     IF v_oid IS NULL THEN
       CONTINUE;

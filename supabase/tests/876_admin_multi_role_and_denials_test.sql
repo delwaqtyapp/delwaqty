@@ -18,7 +18,7 @@
 -- denied admin's retained grant row authorizes again.
 BEGIN;
 
-SELECT plan(39);
+SELECT plan(41);
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -304,8 +304,19 @@ SELECT is(public._has_explicit_grant('00000000-0000-4000-8000-0000000000c2', 'ME
                                      '00000000-0000-4000-8000-0000000000e1'), false,
           '876 a denied code is refused by the grant predicate although the grant row exists');
 
+-- The row-policy authorizer is the one path has_permission cannot cover: its
+-- unresolved-row branch reads the grant table itself (PR 739 review).
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000c2');
+
+SELECT is(public.admin_has_row_permission('MEMBER_MODERATE'), false,
+          '876 a denied code does not authorize an unresolved row, though the unscoped grant is there');
+SELECT is(public.admin_has_row_permission('MEMBER_WARN'), true,
+          '876 and the same call still allows the code he holds and was not denied');
+
 -- The tree, not a comment: every function that can authorize off the grant table
--- either asks the denial predicate or asks has_permission, which asks it.
+-- asks the denial predicate. A function that calls has_permission on one branch
+-- and reads the grant table on another is not covered by that call, which is how
+-- admin_has_row_permission slipped past the first version of this assertion.
 SELECT is(
   (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), ARRAY[]::text[])
      FROM pg_proc p
@@ -314,10 +325,9 @@ SELECT is(
       AND p.prokind = 'f'
       AND position('admin_permission_grants' in pg_get_functiondef(p.oid)) > 0
       AND position('_admin_denied' in pg_get_functiondef(p.oid)) = 0
-      AND position('has_permission' in pg_get_functiondef(p.oid)) = 0
       AND p.proname IN ('_has_explicit_grant', '_exec_requires_grant',
                         '_can_grant_verified_badge', '_can_review_applications',
-                        'admin_has_row_permission')),
+                        'admin_has_row_permission', 'has_permission')),
   ARRAY[]::text[],
   '876 every grant-path authorizer consults the denial predicate, so none authorizes beside it');
 

@@ -45,7 +45,9 @@ Two things it does care about, both in ci.yml's quarantine array:
   * the reason. A line whose reason names its object (function:, table:,
     trigger:, policy:, bucket:, migration:) is checked against the tree: does the
     object still exist, where does the tree say so, and does the file itself name
-    it. A cause the tree no longer has is the cheapest unquarantine there is.
+    it. A cause the tree no longer has is the cheapest unquarantine there is. The
+    object is half a reason: the line must also say what the test expects of it,
+    because the parser needs the name and the reader needs the expectation.
     Reasons that are prose only are counted on every run, so the number that
     cannot be checked is visible instead of assumed to be fine.
 """
@@ -693,6 +695,21 @@ def check_quarantine(workflow_path, migrations_dir, base_ref,
                   % (path, qpath, "%s:%s" % obj, ", ".join(OBJECT_KINDS)), file=out)
             problems += 1
             continue
+        if obj is not None:
+            # The object tells the parser what the line is about. A reader needs
+            # the other half: what the test expects of that object, in the words of
+            # whoever quarantined it. "function:pos_create_sale expects the 9-arg
+            # form" is a line somebody can act on; "function:pos_create_sale" is
+            # only a name.
+            expectation = reason.partition(" ")[2].strip()
+            if len(expectation.split()) < 4:
+                print("%s: the reason for %s names %s:%s but does not say what the "
+                      "test expects of it. Add the half-sentence - %s:%s expects ... "
+                      "- so a reader learns why the line is here, not only what it "
+                      "is about."
+                      % (path, qpath, obj[0], obj[1], obj[0], obj[1]), file=out)
+                problems += 1
+                continue
         records.append((qpath, klass, owner, reason, obj))
 
     # A new quarantine is the direction that needs a decision. The ceiling is a
@@ -907,7 +924,7 @@ def quarantine_self_test():
             "QUARANTINE_CEILING = 30\n", encoding="utf-8")
         relative = Path(".github/workflows/ci.yml")
         (root / relative).parent.mkdir(parents=True)
-        base_lines = ["a.sql|MONEY|m|table:t is unchanged",
+        base_lines = ["a.sql|MONEY|m|table:t - the test expects t to keep its columns",
                       "b.sql|MONEY|m|prose only",
                       "c.sql|MONEY|m|prose only"]
         (root / relative).write_text(workflow(base_lines), encoding="utf-8")
@@ -936,6 +953,8 @@ def quarantine_self_test():
                                 ceiling=31) == 0)
             report("a ceiling below the array fails",
                    problems_for(base_lines, ceiling=2) == 1)
+            report("an object with no expectation is not a reason",
+                   problems_for(["a.sql|MONEY|m|table:t"] + base_lines[1:]) == 1)
         finally:
             os.chdir(here)
     return failures, cases

@@ -18,11 +18,16 @@
 --
 -- THE RULE, for whoever adds a third path: a function that touches a
 -- driver_insurance_reservations row takes the driver_insurance_accounts row
--- for that driver first. Account, then reservation, always.
+-- for that driver first. Account, then reservation, always. In 894's global
+-- settlement order that puts the insurance pair between direct_handoffs and
+-- merchant_commission_accounts, account first.
 --
 -- Proof: supabase/harness/877_lock_order_harness.sh applies the shipped body
 -- of the 749 revision and of this one to two real sessions, and shows the
--- deadlock (40P01) on the old order and a block-then-complete on this one.
+-- deadlock (40P01) on the old order and a block-then-complete on this one. A
+-- third connection probes the reservation row FOR UPDATE NOWAIT while the
+-- release is blocked, so which lock the release took first is observed, not
+-- inferred from a stopwatch.
 
 CREATE OR REPLACE FUNCTION public._driver_insurance_release(p_driver uuid, p_order uuid)
  RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER

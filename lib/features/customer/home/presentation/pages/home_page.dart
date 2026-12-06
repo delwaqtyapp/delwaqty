@@ -739,7 +739,7 @@ class _DiscoveryContent extends ConsumerWidget {
               : merchant.deliveryAvailable
               ? AppLocalizations.of(context).freeDelivery
               : merchant.estimatedDeliveryMinutes != null
-              ? '${merchant.estimatedDeliveryMinutes} ${AppLocalizations.of(context).minutesShort}'
+              ? _deliveryTimeLabel(AppLocalizations.of(context))
               : null,
         ),
         favoriteId: merchant.id,
@@ -817,6 +817,11 @@ String? _joinSubtitle(String? distance, String? rest) {
   if (rest == null) return distance;
   return '$distance \u2022 $rest';
 }
+
+/// One delivery time everywhere on home: 30-40 minutes (owner rule).
+/// Western numerals only; the unit comes from l10n.
+String _deliveryTimeLabel(AppLocalizations l10n) =>
+    '30-40 ${l10n.minutesShort}';
 
 class _PromoCarousel extends ConsumerStatefulWidget {
   const _PromoCarousel();

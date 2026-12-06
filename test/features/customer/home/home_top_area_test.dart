@@ -55,6 +55,15 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// Header behavior under D-1206-06 / D-1206-08 (the code does NOT revert):
+/// the menu sits at the start edge and the bell + search at the end edge,
+/// so Arabic (RTL) puts the menu on the right and the bell on the left,
+/// and English mirrors it. The location chip at the bottom of the skyline
+/// ALWAYS shows the area name; expanding it shows the name a second time
+/// in the pill, and opening the location panel shows it a third time as
+/// the panel title. So the exact-name count is 1 collapsed, 2 expanded,
+/// 3 with the panel open — count the names, not the chip state, and use
+/// `.last` when tapping the pill's name while the chip's is also up.
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -62,45 +71,57 @@ void main() {
       'after 7 s and stays collapsed', (tester) async {
     await tester.pumpWidget(_app(doubtful: false, autoDetected: true));
     await _settle(tester);
-    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    // Open: the chip shows the name and the expanded pill repeats it.
+    expect(find.text('Manshiyat El-Sheikh'), findsNWidgets(2));
     await tester.pump(const Duration(seconds: 6));
-    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    expect(find.text('Manshiyat El-Sheikh'), findsNWidgets(2));
     await tester.pump(const Duration(seconds: 2));
     await _settle(tester);
-    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+    // Folded: the pill is gone, the chip still shows the saved name.
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
     // A rebuild does not open it again.
     await tester.pumpWidget(_app(doubtful: false, autoDetected: true));
     await _settle(tester);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
   });
 
-  testWidgets('a saved (not auto-detected) area never opens by itself', (
-    tester,
-  ) async {
+  testWidgets('a saved (not auto-detected) area shows in the chip and never '
+      'opens by itself', (tester) async {
     await tester.pumpWidget(_app(doubtful: false));
     await _settle(tester);
-    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+    // The chip always shows the saved area name; the expanded pill (and
+    // its collapse control) never appears on its own.
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    expect(find.bySemanticsLabel('Hide location'), findsNothing);
+    expect(find.text('Are you in Manshiyat El-Sheikh?'), findsNothing);
   });
 
   testWidgets('touching the chip restarts the 7 s timer; the collapse icon '
       'folds it at once', (tester) async {
     await tester.pumpWidget(_app(doubtful: false));
     await _settle(tester);
+    // Collapsed: the chip alone shows the name.
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.location_on_rounded));
     await _settle(tester);
+    // Expanded: the pill repeats the name.
+    expect(find.text('Manshiyat El-Sheikh'), findsNWidgets(2));
     await tester.pump(const Duration(seconds: 5));
-    // Tapping the name opens the panel (timer paused while it is up).
-    await tester.tap(find.text('Manshiyat El-Sheikh'));
+    // Tapping the pill's name opens the panel (timer paused while it is
+    // up). The pill's name is the last match: chip first, pill second.
+    await tester.tap(find.text('Manshiyat El-Sheikh').last);
     await _settle(tester);
     await tester.pump(const Duration(seconds: 9));
     expect(find.text('Kafr Saad \u2022 Damietta'), findsOneWidget);
     await tester.tap(find.byTooltip('Close search'));
     await _settle(tester);
-    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    // Panel closed, pill still expanded: the name is up twice again.
+    expect(find.text('Manshiyat El-Sheikh'), findsNWidgets(2));
     await tester.tap(find.bySemanticsLabel('Hide location').first);
     await _settle(tester);
-    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+    // Folded at once: the chip alone shows the name.
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
   });
 
   testWidgets('confident area: chip shows the village, no confirm card', (
@@ -108,11 +129,14 @@ void main() {
   ) async {
     await tester.pumpWidget(_app(doubtful: false));
     await _settle(tester);
-    // Collapsed by default: icons only.
-    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+    // The chip always shows the village name; no confirm card for a
+    // confident area.
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    expect(find.text('Are you in Manshiyat El-Sheikh?'), findsNothing);
     await tester.tap(find.byIcon(Icons.location_on_rounded));
     await _settle(tester);
-    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    // Expanded: the pill repeats the name. Still no confirm card.
+    expect(find.text('Manshiyat El-Sheikh'), findsNWidgets(2));
     expect(find.text('Are you in Manshiyat El-Sheikh?'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -171,7 +195,8 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byIcon(Icons.location_on_rounded));
     await _settle(tester);
-    await tester.tap(find.text('Manshiyat El-Sheikh'));
+    // The pill's name is the last match: chip first, pill second.
+    await tester.tap(find.text('Manshiyat El-Sheikh').last);
     await _settle(tester);
     expect(find.text('Kafr Saad \u2022 Damietta'), findsOneWidget);
     expect(find.text('Choose another area'), findsOneWidget);
@@ -224,7 +249,7 @@ void main() {
   });
 
   for (final loc in ['ar', 'en']) {
-    testWidgets('menu button sits on the right, bell on the left ($loc)', (
+    testWidgets('menu and bell mirror with text direction ($loc)', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(360, 700);
@@ -234,8 +259,15 @@ void main() {
       await _settle(tester);
       final menu = tester.getCenter(find.byIcon(AppIcons.navDrawer));
       final bell = tester.getCenter(find.byIcon(Icons.notifications_outlined));
-      expect(menu.dx, greaterThan(180));
-      expect(bell.dx, lessThan(180));
+      if (loc == 'ar') {
+        // RTL: menu on the right, bell on the left (D-1206-06).
+        expect(menu.dx, greaterThan(180));
+        expect(bell.dx, lessThan(180));
+      } else {
+        // LTR mirrors it: menu on the left, bell on the right.
+        expect(menu.dx, lessThan(180));
+        expect(bell.dx, greaterThan(180));
+      }
       expect(tester.takeException(), isNull);
     });
   }

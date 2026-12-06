@@ -85,6 +85,11 @@ CREATE TABLE IF NOT EXISTS public._acl_tightening_880_prestate (
 );
 REVOKE ALL ON TABLE public._acl_tightening_880_prestate
   FROM PUBLIC, anon, authenticated, service_role;
+-- RLS with no policies is the second lock on the same door. The REVOKE above is
+-- the first, and it is the one that matters; this makes the table deny every
+-- non-owner even if a future grant reopens it, and it is what the negative-RLS
+-- sweep requires of any new table in public.
+ALTER TABLE public._acl_tightening_880_prestate ENABLE ROW LEVEL SECURITY;
 
 -- One apply cycle, one apply_id: a snapshot that outlived its apply cycle would
 -- restore grants from a state that no longer exists, so the rollback refuses if

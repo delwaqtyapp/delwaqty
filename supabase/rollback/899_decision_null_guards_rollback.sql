@@ -14,6 +14,16 @@
 -- raises and no DDL runs: a separate CREATE OR REPLACE after a raising guard is not
 -- a guard at all, because psql carries on and the replacement lands anyway.
 --
+-- The guard compares three things, not one: the body digest, prosecdef and
+-- proconfig. A body hash says nothing about the execution boundary, and the
+-- replacement carries SECURITY DEFINER and search_path with it - so a later change
+-- to either, made without touching the body, would pass a body-only guard and then
+-- be silently overwritten. A function-level setting such as lock_timeout shows up in
+-- proconfig the same way, so it is covered by the same comparison. The function is
+-- also resolved by exact signature rather than by argument count, because a count
+-- matches every overload of that width and would let a same-shaped overload stand in
+-- for the one 899 replaced.
+--
 -- Re-runnable: a second run finds the pre-899 body, which is where it wants to be,
 -- and does nothing. No BEGIN/COMMIT (migration_txn_lint).
 
@@ -82,18 +92,22 @@ $function$;
 $body_decide_id_verification$;
   v_md5 text;
   v_bodies integer;
+  v_definer boolean;
+  v_config text;
 BEGIN
-  SELECT count(*), min(md5(p.prosrc)) INTO v_bodies, v_md5
+  -- to_regprocedure, not pronargs: an argument count matches every overload of that
+  -- width, so a same-shaped overload would satisfy this guard while the function
+  -- 899 replaced is missing. The signature is the identity.
+  SELECT count(*) INTO v_bodies
     FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname = 'decide_id_verification'
-     AND p.pronargs = 3;
+   WHERE p.oid = to_regprocedure('public.decide_id_verification(uuid,text,text)');
   IF v_bodies = 0 THEN
-    RAISE EXCEPTION 'decide_id_verification is not in public, so there is no body to put back';
+    RAISE EXCEPTION 'public.decide_id_verification(uuid,text,text) is not in public, so there is no body to put back. A same-named overload with a different signature is not the function 899 replaced';
   END IF;
-  IF v_bodies > 1 THEN
-    RAISE EXCEPTION 'decide_id_verification has more than one 3-argument overload, and this rollback cannot tell which one 899 replaced';
-  END IF;
+  SELECT md5(p.prosrc), p.prosecdef, array_to_string(p.proconfig, ' ')
+    INTO v_md5, v_definer, v_config
+    FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public.decide_id_verification(uuid,text,text)');
   IF v_md5 = '1479fa3e391a406d7de3ae1a82f6ceee' THEN
     RAISE NOTICE 'decide_id_verification: already the pre-899 body, nothing to do';
     RETURN;
@@ -101,14 +115,21 @@ BEGIN
   IF v_md5 <> '82f36e110a96e3e361c5884b687cbbed' THEN
     RAISE EXCEPTION 'decide_id_verification: prosrc md5 % is neither the 899 body (%) nor the pre-899 body (%), so this rollback refuses to guess', v_md5, '82f36e110a96e3e361c5884b687cbbed', '1479fa3e391a406d7de3ae1a82f6ceee';
   END IF;
+  -- The body hash does not describe the execution boundary. If a later migration
+  -- changed SECURITY DEFINER or search_path - or set a function-level setting such as
+  -- lock_timeout - without touching the body, the hash still matches, and the
+  -- replacement below would put the old boundary back and report success. That is a
+  -- silent privilege change on a rollback, so this refuses instead.
+  IF NOT v_definer OR v_config IS DISTINCT FROM 'search_path=public, pg_temp' THEN
+    RAISE EXCEPTION 'decide_id_verification: the live definition is prosecdef=%, proconfig=%, and this rollback restores SECURITY DEFINER with search_path=public, pg_temp. The body is the one 899 wrote, so a later change moved the execution boundary; restoring the body would silently undo it. Put the attributes back first, or roll back by hand with that change in view', v_definer, coalesce(v_config, '<none>');
+  END IF;
   EXECUTE v_body;
-  SELECT min(md5(p.prosrc)) INTO v_md5
+  SELECT md5(p.prosrc), p.prosecdef, array_to_string(p.proconfig, ' ')
+    INTO v_md5, v_definer, v_config
     FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname = 'decide_id_verification'
-     AND p.pronargs = 3;
-  IF v_md5 <> '1479fa3e391a406d7de3ae1a82f6ceee' THEN
-    RAISE EXCEPTION 'decide_id_verification: the body after this block is md5 %, not the pre-899 body it was supposed to be', v_md5;
+   WHERE p.oid = to_regprocedure('public.decide_id_verification(uuid,text,text)');
+  IF v_md5 <> '1479fa3e391a406d7de3ae1a82f6ceee' OR NOT v_definer OR v_config IS DISTINCT FROM 'search_path=public, pg_temp' THEN
+    RAISE EXCEPTION 'decide_id_verification: after this block the body is md5 %, prosecdef=%, proconfig=%, and the pre-899 state is md5 1479fa3e391a406d7de3ae1a82f6ceee, SECURITY DEFINER with search_path=public, pg_temp', v_md5, v_definer, coalesce(v_config, '<none>');
   END IF;
   RAISE NOTICE 'decide_id_verification: restored the pre-899 body';
 END
@@ -229,18 +250,22 @@ $function$;
 $body_decide_work_request$;
   v_md5 text;
   v_bodies integer;
+  v_definer boolean;
+  v_config text;
 BEGIN
-  SELECT count(*), min(md5(p.prosrc)) INTO v_bodies, v_md5
+  -- to_regprocedure, not pronargs: an argument count matches every overload of that
+  -- width, so a same-shaped overload would satisfy this guard while the function
+  -- 899 replaced is missing. The signature is the identity.
+  SELECT count(*) INTO v_bodies
     FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname = 'decide_work_request'
-     AND p.pronargs = 3;
+   WHERE p.oid = to_regprocedure('public.decide_work_request(uuid,text,text)');
   IF v_bodies = 0 THEN
-    RAISE EXCEPTION 'decide_work_request is not in public, so there is no body to put back';
+    RAISE EXCEPTION 'public.decide_work_request(uuid,text,text) is not in public, so there is no body to put back. A same-named overload with a different signature is not the function 899 replaced';
   END IF;
-  IF v_bodies > 1 THEN
-    RAISE EXCEPTION 'decide_work_request has more than one 3-argument overload, and this rollback cannot tell which one 899 replaced';
-  END IF;
+  SELECT md5(p.prosrc), p.prosecdef, array_to_string(p.proconfig, ' ')
+    INTO v_md5, v_definer, v_config
+    FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public.decide_work_request(uuid,text,text)');
   IF v_md5 = '3294cf82f570bfe4d355a6d0618841a6' THEN
     RAISE NOTICE 'decide_work_request: already the pre-899 body, nothing to do';
     RETURN;
@@ -248,14 +273,21 @@ BEGIN
   IF v_md5 <> 'f9892472e3629370e27f60706819a120' THEN
     RAISE EXCEPTION 'decide_work_request: prosrc md5 % is neither the 899 body (%) nor the pre-899 body (%), so this rollback refuses to guess', v_md5, 'f9892472e3629370e27f60706819a120', '3294cf82f570bfe4d355a6d0618841a6';
   END IF;
+  -- The body hash does not describe the execution boundary. If a later migration
+  -- changed SECURITY DEFINER or search_path - or set a function-level setting such as
+  -- lock_timeout - without touching the body, the hash still matches, and the
+  -- replacement below would put the old boundary back and report success. That is a
+  -- silent privilege change on a rollback, so this refuses instead.
+  IF NOT v_definer OR v_config IS DISTINCT FROM 'search_path=public, pg_temp' THEN
+    RAISE EXCEPTION 'decide_work_request: the live definition is prosecdef=%, proconfig=%, and this rollback restores SECURITY DEFINER with search_path=public, pg_temp. The body is the one 899 wrote, so a later change moved the execution boundary; restoring the body would silently undo it. Put the attributes back first, or roll back by hand with that change in view', v_definer, coalesce(v_config, '<none>');
+  END IF;
   EXECUTE v_body;
-  SELECT min(md5(p.prosrc)) INTO v_md5
+  SELECT md5(p.prosrc), p.prosecdef, array_to_string(p.proconfig, ' ')
+    INTO v_md5, v_definer, v_config
     FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname = 'decide_work_request'
-     AND p.pronargs = 3;
-  IF v_md5 <> '3294cf82f570bfe4d355a6d0618841a6' THEN
-    RAISE EXCEPTION 'decide_work_request: the body after this block is md5 %, not the pre-899 body it was supposed to be', v_md5;
+   WHERE p.oid = to_regprocedure('public.decide_work_request(uuid,text,text)');
+  IF v_md5 <> '3294cf82f570bfe4d355a6d0618841a6' OR NOT v_definer OR v_config IS DISTINCT FROM 'search_path=public, pg_temp' THEN
+    RAISE EXCEPTION 'decide_work_request: after this block the body is md5 %, prosecdef=%, proconfig=%, and the pre-899 state is md5 3294cf82f570bfe4d355a6d0618841a6, SECURITY DEFINER with search_path=public, pg_temp', v_md5, v_definer, coalesce(v_config, '<none>');
   END IF;
   RAISE NOTICE 'decide_work_request: restored the pre-899 body';
 END
@@ -337,18 +369,22 @@ $function$;
 $body_owner_decide_settlement_request$;
   v_md5 text;
   v_bodies integer;
+  v_definer boolean;
+  v_config text;
 BEGIN
-  SELECT count(*), min(md5(p.prosrc)) INTO v_bodies, v_md5
+  -- to_regprocedure, not pronargs: an argument count matches every overload of that
+  -- width, so a same-shaped overload would satisfy this guard while the function
+  -- 899 replaced is missing. The signature is the identity.
+  SELECT count(*) INTO v_bodies
     FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname = 'owner_decide_settlement_request'
-     AND p.pronargs = 4;
+   WHERE p.oid = to_regprocedure('public.owner_decide_settlement_request(uuid,text,text,text)');
   IF v_bodies = 0 THEN
-    RAISE EXCEPTION 'owner_decide_settlement_request is not in public, so there is no body to put back';
+    RAISE EXCEPTION 'public.owner_decide_settlement_request(uuid,text,text,text) is not in public, so there is no body to put back. A same-named overload with a different signature is not the function 899 replaced';
   END IF;
-  IF v_bodies > 1 THEN
-    RAISE EXCEPTION 'owner_decide_settlement_request has more than one 4-argument overload, and this rollback cannot tell which one 899 replaced';
-  END IF;
+  SELECT md5(p.prosrc), p.prosecdef, array_to_string(p.proconfig, ' ')
+    INTO v_md5, v_definer, v_config
+    FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public.owner_decide_settlement_request(uuid,text,text,text)');
   IF v_md5 = '049a0cfe2d91df80ef2b393b727918dd' THEN
     RAISE NOTICE 'owner_decide_settlement_request: already the pre-899 body, nothing to do';
     RETURN;
@@ -356,14 +392,21 @@ BEGIN
   IF v_md5 <> 'adfe5d938d03e8f149c41fe3737f7fd6' THEN
     RAISE EXCEPTION 'owner_decide_settlement_request: prosrc md5 % is neither the 899 body (%) nor the pre-899 body (%), so this rollback refuses to guess', v_md5, 'adfe5d938d03e8f149c41fe3737f7fd6', '049a0cfe2d91df80ef2b393b727918dd';
   END IF;
+  -- The body hash does not describe the execution boundary. If a later migration
+  -- changed SECURITY DEFINER or search_path - or set a function-level setting such as
+  -- lock_timeout - without touching the body, the hash still matches, and the
+  -- replacement below would put the old boundary back and report success. That is a
+  -- silent privilege change on a rollback, so this refuses instead.
+  IF NOT v_definer OR v_config IS DISTINCT FROM 'search_path=public, pg_temp' THEN
+    RAISE EXCEPTION 'owner_decide_settlement_request: the live definition is prosecdef=%, proconfig=%, and this rollback restores SECURITY DEFINER with search_path=public, pg_temp. The body is the one 899 wrote, so a later change moved the execution boundary; restoring the body would silently undo it. Put the attributes back first, or roll back by hand with that change in view', v_definer, coalesce(v_config, '<none>');
+  END IF;
   EXECUTE v_body;
-  SELECT min(md5(p.prosrc)) INTO v_md5
+  SELECT md5(p.prosrc), p.prosecdef, array_to_string(p.proconfig, ' ')
+    INTO v_md5, v_definer, v_config
     FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname = 'owner_decide_settlement_request'
-     AND p.pronargs = 4;
-  IF v_md5 <> '049a0cfe2d91df80ef2b393b727918dd' THEN
-    RAISE EXCEPTION 'owner_decide_settlement_request: the body after this block is md5 %, not the pre-899 body it was supposed to be', v_md5;
+   WHERE p.oid = to_regprocedure('public.owner_decide_settlement_request(uuid,text,text,text)');
+  IF v_md5 <> '049a0cfe2d91df80ef2b393b727918dd' OR NOT v_definer OR v_config IS DISTINCT FROM 'search_path=public, pg_temp' THEN
+    RAISE EXCEPTION 'owner_decide_settlement_request: after this block the body is md5 %, prosecdef=%, proconfig=%, and the pre-899 state is md5 049a0cfe2d91df80ef2b393b727918dd, SECURITY DEFINER with search_path=public, pg_temp', v_md5, v_definer, coalesce(v_config, '<none>');
   END IF;
   RAISE NOTICE 'owner_decide_settlement_request: restored the pre-899 body';
 END
@@ -466,18 +509,22 @@ $function$;
 $body_decide_user_verification$;
   v_md5 text;
   v_bodies integer;
+  v_definer boolean;
+  v_config text;
 BEGIN
-  SELECT count(*), min(md5(p.prosrc)) INTO v_bodies, v_md5
+  -- to_regprocedure, not pronargs: an argument count matches every overload of that
+  -- width, so a same-shaped overload would satisfy this guard while the function
+  -- 899 replaced is missing. The signature is the identity.
+  SELECT count(*) INTO v_bodies
     FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname = 'decide_user_verification'
-     AND p.pronargs = 3;
+   WHERE p.oid = to_regprocedure('public.decide_user_verification(uuid,text,text)');
   IF v_bodies = 0 THEN
-    RAISE EXCEPTION 'decide_user_verification is not in public, so there is no body to put back';
+    RAISE EXCEPTION 'public.decide_user_verification(uuid,text,text) is not in public, so there is no body to put back. A same-named overload with a different signature is not the function 899 replaced';
   END IF;
-  IF v_bodies > 1 THEN
-    RAISE EXCEPTION 'decide_user_verification has more than one 3-argument overload, and this rollback cannot tell which one 899 replaced';
-  END IF;
+  SELECT md5(p.prosrc), p.prosecdef, array_to_string(p.proconfig, ' ')
+    INTO v_md5, v_definer, v_config
+    FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public.decide_user_verification(uuid,text,text)');
   IF v_md5 = '7066e4c2648c785fc2084cb7c124c83c' THEN
     RAISE NOTICE 'decide_user_verification: already the pre-899 body, nothing to do';
     RETURN;
@@ -485,14 +532,21 @@ BEGIN
   IF v_md5 <> '4a1d3f7dd857f93161ce6d4853e067c8' THEN
     RAISE EXCEPTION 'decide_user_verification: prosrc md5 % is neither the 899 body (%) nor the pre-899 body (%), so this rollback refuses to guess', v_md5, '4a1d3f7dd857f93161ce6d4853e067c8', '7066e4c2648c785fc2084cb7c124c83c';
   END IF;
+  -- The body hash does not describe the execution boundary. If a later migration
+  -- changed SECURITY DEFINER or search_path - or set a function-level setting such as
+  -- lock_timeout - without touching the body, the hash still matches, and the
+  -- replacement below would put the old boundary back and report success. That is a
+  -- silent privilege change on a rollback, so this refuses instead.
+  IF NOT v_definer OR v_config IS DISTINCT FROM 'search_path=public, pg_temp' THEN
+    RAISE EXCEPTION 'decide_user_verification: the live definition is prosecdef=%, proconfig=%, and this rollback restores SECURITY DEFINER with search_path=public, pg_temp. The body is the one 899 wrote, so a later change moved the execution boundary; restoring the body would silently undo it. Put the attributes back first, or roll back by hand with that change in view', v_definer, coalesce(v_config, '<none>');
+  END IF;
   EXECUTE v_body;
-  SELECT min(md5(p.prosrc)) INTO v_md5
+  SELECT md5(p.prosrc), p.prosecdef, array_to_string(p.proconfig, ' ')
+    INTO v_md5, v_definer, v_config
     FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname = 'decide_user_verification'
-     AND p.pronargs = 3;
-  IF v_md5 <> '7066e4c2648c785fc2084cb7c124c83c' THEN
-    RAISE EXCEPTION 'decide_user_verification: the body after this block is md5 %, not the pre-899 body it was supposed to be', v_md5;
+   WHERE p.oid = to_regprocedure('public.decide_user_verification(uuid,text,text)');
+  IF v_md5 <> '7066e4c2648c785fc2084cb7c124c83c' OR NOT v_definer OR v_config IS DISTINCT FROM 'search_path=public, pg_temp' THEN
+    RAISE EXCEPTION 'decide_user_verification: after this block the body is md5 %, prosecdef=%, proconfig=%, and the pre-899 state is md5 7066e4c2648c785fc2084cb7c124c83c, SECURITY DEFINER with search_path=public, pg_temp', v_md5, v_definer, coalesce(v_config, '<none>');
   END IF;
   RAISE NOTICE 'decide_user_verification: restored the pre-899 body';
 END

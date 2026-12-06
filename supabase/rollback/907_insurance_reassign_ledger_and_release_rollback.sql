@@ -14,7 +14,16 @@
 --
 -- Index first, bodies second: the unique index is rebuilt before the bodies that
 -- name it are restored, so an interruption can never leave a writer that needs
--- the conflict target without the index behind it.
+-- the conflict target without the index behind it. That order only holds inside
+-- one transaction, so this file MUST be run as a single transaction:
+--
+--     psql --single-transaction -f 907_insurance_reassign_ledger_and_release_rollback.sql
+--
+-- Run statement by statement, the index commits before the bodies are restored,
+-- and a repeat reserve event written in that window meets the legacy uniqueness
+-- rule with no conflict handler: the insurance operation behind it aborts. The
+-- file cannot wrap itself - the rollback convention here forbids BEGIN/COMMIT in
+-- the file - so the harness and every caller pass --single-transaction.
 --
 -- Postcheck at the end asserts the pre-907 shape is back: the unique index
 -- exists, the plain one does not, the four bodies carry the ON CONFLICT target

@@ -37,8 +37,13 @@ namespace Delwaqty.Pos.Core.Sync
         /// it puts the next sale on a shift the cashier already closed and counted out.
         /// While an opening is unacknowledged this till's own identity is unknown, so no
         /// server shift can be judged safe to take.
+        ///
+        /// The last refusal in the outbox is a fact about a moment, and so is a pull
+        /// response: a refusal written after the pull was requested is newer than the
+        /// snapshot, and the snapshot's word about the shift is then the older fact.
         /// </summary>
-        public static bool ShouldAdopt(string serverOpenShiftId, string currentShiftId, OutboxStore outbox)
+        public static bool ShouldAdopt(string serverOpenShiftId, string currentShiftId,
+            OutboxStore outbox, DateTimeOffset pullRequestedAt)
         {
             if (string.IsNullOrEmpty(serverOpenShiftId)) return false;
             if (!string.IsNullOrEmpty(currentShiftId)) return false;
@@ -46,6 +51,16 @@ namespace Delwaqty.Pos.Core.Sync
             {
                 if (outbox.HasPendingShiftOpen()) return false;
                 if (outbox.HasCloseOpFor(serverOpenShiftId)) return false;
+                // The snapshot's age, which is the whole point: a close this till queued
+                // can be refused by the server AFTER this pull was requested and BEFORE
+                // its answer is applied. That answer may still list the shift as open, and
+                // it is older than the refusal. A rejected row no longer vetoes adoption
+                // for good - a pull issued after the refusal must be free to take the
+                // shift back - so the two timestamps are what decide. An unknown request
+                // time (default) counts as older than any refusal: refusing costs one tap,
+                // adopting a closed shift costs money.
+                var refusedAt = outbox.LastRejectedCloseAt();
+                if (refusedAt.HasValue && pullRequestedAt <= refusedAt.Value) return false;
             }
             return true;
         }

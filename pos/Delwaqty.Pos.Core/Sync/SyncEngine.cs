@@ -142,7 +142,11 @@ namespace Delwaqty.Pos.Core.Sync
                     await DrainPush(pushable, result, failedIds).ConfigureAwait(false);
                     var syncedBefore = result.Synced;
                     await FlushLocalRpc(op, result, failedIds, unresolvedShifts).ConfigureAwait(false);
-                    if (op.Type == "rpc:daily_close" && result.Synced == syncedBefore)
+                    // A close the server will refuse on every attempt is not a boundary:
+                    // it leaves the queue below, so holding the next open behind it would
+                    // hold it behind nothing, forever.
+                    if (op.Type == "rpc:daily_close" && result.Synced == syncedBefore
+                        && !result.Rejected.Any(x => x.OpId == op.OpId))
                         boundaryBlocked = true; // close failed or blocked
                     continue;
                 }
@@ -541,6 +545,17 @@ namespace Delwaqty.Pos.Core.Sync
                             return;
                         }
                         var reason = doc.RootElement.TryGetProperty("reason", out var r) ? r.GetString() : "UNKNOWN";
+                        if (PushRejection.IsTerminal(op.Type, reason))
+                        {
+                            // 856's rule, applied to closes: an answer the server repeats
+                            // forever leaves the queue with its reason recorded, so the
+                            // owner is told and nothing waits behind it. Before this, a
+                            // refused close retried on every flush and held the next
+                            // shift_open - and every sale of that shift - off the wire.
+                            _store.MarkRejected(op.OpId, reason, DateTimeOffset.UtcNow);
+                            result.Rejected.Add(new OpFailure { OpId = op.OpId, Type = op.Type, Reason = reason });
+                            return;
+                        }
                         Fail(result, op, reason);
                         failedIds.Add(op.OpId);
                         return;

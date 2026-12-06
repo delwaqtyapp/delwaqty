@@ -287,6 +287,7 @@ DECLARE
     to_regprocedure('public.owner_revoke_admin_role(uuid,text,text)'),
     to_regprocedure('public.owner_assign_admin_role(uuid,text,text)'),
     to_regprocedure('public._admin_role_permissions_for(uuid)'),
+    to_regprocedure('public._admin_record_readable(uuid)'),
     to_regprocedure('public._admin_role_level(text)'),
     to_regprocedure('public._level_default_permissions(text)')];
 BEGIN
@@ -313,6 +314,7 @@ BEGIN
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_deny_admin_permission(uuid, text, text)';
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_revoke_admin_role(uuid, text, text)';
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_assign_admin_role(uuid, text, text)';
+  EXECUTE 'DROP FUNCTION IF EXISTS public._admin_record_readable(uuid)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._admin_role_permissions_for(uuid)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._admin_role_level(text)';
   EXECUTE 'DROP TABLE IF EXISTS public.admin_permission_denials';

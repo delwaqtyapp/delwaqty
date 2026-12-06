@@ -89,12 +89,31 @@ CREATE TABLE IF NOT EXISTS public.admin_role_assignments (
 ALTER TABLE public.admin_role_assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_role_assignments FORCE ROW LEVEL SECURITY;
 REVOKE INSERT, UPDATE, DELETE ON public.admin_role_assignments FROM PUBLIC, anon, authenticated;
+-- Both tables are read only by the owner, the subject, or a supervisor of the
+-- subject. The predicate is a SECURITY DEFINER function rather than an inline
+-- USING expression because a policy is evaluated as the querying role, and 880
+-- narrows EXECUTE on is_supervisor_of to service_role - it had no policy callers
+-- when 880 was written. Calling it here from a policy would make every read by a
+-- signed-in non-owner fail with a permission error instead of returning no rows.
+-- This wrapper answers the same question with one boolean and no rows, and is
+-- granted to authenticated for exactly that.
+CREATE OR REPLACE FUNCTION public._admin_record_readable(p_admin_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $f$
+  SELECT public._is_owner_uid(auth.uid())
+      OR p_admin_id = auth.uid()
+      OR public.is_supervisor_of(auth.uid(), p_admin_id);
+$f$;
+REVOKE ALL ON FUNCTION public._admin_record_readable(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._admin_record_readable(uuid) TO authenticated, service_role;
+
 DROP POLICY IF EXISTS admin_role_assignments_select ON public.admin_role_assignments;
 CREATE POLICY admin_role_assignments_select ON public.admin_role_assignments
   FOR SELECT TO authenticated
-  USING (public._is_owner_uid(auth.uid())
-         OR admin_id = auth.uid()
-         OR public.is_supervisor_of(auth.uid(), admin_id));
+  USING (public._admin_record_readable(admin_id));
 
 CREATE TABLE IF NOT EXISTS public.admin_permission_denials (
   admin_id    uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
@@ -110,9 +129,7 @@ REVOKE INSERT, UPDATE, DELETE ON public.admin_permission_denials FROM PUBLIC, an
 DROP POLICY IF EXISTS admin_permission_denials_select ON public.admin_permission_denials;
 CREATE POLICY admin_permission_denials_select ON public.admin_permission_denials
   FOR SELECT TO authenticated
-  USING (public._is_owner_uid(auth.uid())
-         OR admin_id = auth.uid()
-         OR public.is_supervisor_of(auth.uid(), admin_id));
+  USING (public._admin_record_readable(admin_id));
 
 -- ------------------------------ a hand grant lifts the denial it meets --
 --

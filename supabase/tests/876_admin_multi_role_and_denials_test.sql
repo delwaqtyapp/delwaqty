@@ -17,7 +17,7 @@
 -- 29 fails.
 BEGIN;
 
-SELECT plan(32);
+SELECT plan(33);
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -235,6 +235,13 @@ SELECT is((SELECT count(*) FROM public.admin_permission_denials), 0::bigint,
           '876 a plain signed-in account reads no denial records');
 SELECT is((SELECT count(*) FROM public.admin_role_assignments), 0::bigint,
           '876 and no role assignments either');
+
+RESET ROLE;
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000c3');
+SET LOCAL ROLE authenticated;
+
+SELECT is((SELECT count(*) FROM public.admin_permission_denials), 1::bigint,
+          '876 a supervisor reads the denial against himself and no other row');
 
 RESET ROLE;
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');

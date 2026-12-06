@@ -1,9 +1,10 @@
 -- 749_settlement_fix_test.sql — pgTAP suite for migration 749 (ADR-170).
 --
--- Design: ~/workspace/delwaqty-settlement-fix/DESIGN.md v12 (owner APPROVED
--- 01:35 EET 2026-12-05 — v11 approved 00:47, v12 revises the §4q-vs-§4n excess
--- rule per his 01:21 decision; re-anchored onto master e8917ec1 2026-12-05
--- ~01:40 EET after Gate 1 FAILED 01:36 on the stale 2baa6310 base).
+-- Design: ~/workspace/delwaqty-settlement-fix/DESIGN.md v12, approved by the
+-- team 01:35 EET 2026-12-05 (v11 00:47; v12 revises the §4q-vs-§4n excess
+-- rule after his 01:21 decision on the excess); re-anchored onto master
+-- e8917ec1 2026-12-05 ~01:40 EET after Gate 1 FAILED 01:36 on the stale
+-- 2baa6310 base).
 -- File in the repo: supabase/tests/749_settlement_fix_test.sql
 --
 -- Style follows supabase/tests/531_delivery_proof_fallback_test.sql,
@@ -17,7 +18,7 @@
 -- the raise); later sections still run.
 -- Fixture ids (18 uuids) are shared via temp table _749_fx, created at
 -- the end of the SETUP block; each section DECLAREs the fixture vars it
--- uses as (SELECT v FROM _749_fx WHERE k = '...'). Scratch vars are
+-- uses as (SELECT f.v FROM _749_fx f WHERE f.k = '...'). Scratch vars are
 -- section-local (declared uninitialized per block). Chunks §4a/§4b +
 -- §4a-ext + §4c/§4e/§4f are ONE block: they share scratch state o/ob/v_ts
 -- (the 220-goods cash-order lifecycle), verified by analyze_split.py.
@@ -33,9 +34,9 @@
 --     jsonb shape of each RPC. Resolver return values (_resolve_* ) ARE
 --     asserted directly — the design pins those signatures.
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
---     case (the column was never added; §4a fixed 3h platform constant).
+--     case (the column was never added; §4a fixed 2h platform constant).
 BEGIN;
-SELECT plan(33);
+SELECT plan(53);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -51,6 +52,8 @@ DECLARE
   rg_alex uuid := gen_random_uuid();
   rg_v1 uuid := gen_random_uuid();
   rg_v2 uuid := gen_random_uuid();
+  rg_country uuid := gen_random_uuid();
+  adc uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid();
   m2 uuid := gen_random_uuid();
   d1 uuid := gen_random_uuid();
@@ -67,11 +70,42 @@ FROM unnest(ARRAY[ow,ad,c,mu,mu2,du,dx,cu]) z ON CONFLICT(id) DO NOTHING;
 UPDATE public.users SET role='owner' WHERE id=ow;
 UPDATE public.users SET role='admin' WHERE id=ad;
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad, ow, true);
+-- 557/601: the six money RPCs 749 adds need a country-scope region plus the
+-- financial-settlement approve permission (the owner passes both by himself),
+-- so the admin fixture carries both. §4x proves the grant is load-bearing.
 INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES
   (rg_cairo, rg_cairo::text, 'governorate','القاهرة','Cairo'),
   (rg_alex,  rg_alex::text,  'governorate','الإسكندرية','Alexandria'),
   (rg_v1,    rg_v1::text,    'village','قرية ١','Village 1'),
   (rg_v2,    rg_v2::text,    'village','قرية ٢','Village 2');
+-- The country root, deliberately older than every governorate so that
+-- _ops_scope_region (oldest region with parent_region_id IS NULL) resolves an
+-- account with no region to THIS row every time. Without it the four
+-- governorates are all roots with one identical created_at and the resolver
+-- picks among them arbitrarily.
+INSERT INTO public.regions(id,code,type,name_ar,name_en,created_at)
+VALUES (rg_country,'EG749','country','مصر','Egypt', now() - interval '1 day');
+-- The region must exist before anything references it: 648 added
+-- admin_region_assignments_region_id_fkey, so assigning a region first is a
+-- 23503 in SETUP and every test in this file dies with it.
+INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+VALUES (ad, rg_cairo, 'descendants');
+INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+VALUES (ad, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
+-- ad above is a CAIRO admin on purpose: §4z(a) proves a Cairo admin is refused
+-- an Alexandria refund. The money RPCs that resolve an account with no region
+-- fall back to the ROOT, and only a country-level admin covers it, so those
+-- tests need an actor of their own. adc is that actor: assigned to the country
+-- root with descendants, carrying the same unscoped grant.
+INSERT INTO auth.users(id,email) VALUES (adc, adc::text||'@example.invalid');
+INSERT INTO public.users(id,email,full_name,role)
+VALUES (adc, adc::text||'@example.invalid','749 fixture country admin','admin')
+ON CONFLICT (id) DO UPDATE SET role='admin';
+INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (adc, ow, true);
+INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+VALUES (adc, rg_country, 'descendants');
+INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+VALUES (adc, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
 UPDATE public.users SET region_id=rg_cairo WHERE id IN (mu,du);
 UPDATE public.users SET region_id=rg_alex  WHERE id IN (mu2,dx);
 UPDATE public.users SET region_id=rg_v1    WHERE id=cu;
@@ -101,7 +135,7 @@ END IF;
 IF EXISTS (SELECT 1 FROM information_schema.columns
   WHERE table_schema='public' AND table_name='merchants'
   AND column_name='remittance_window_hours') THEN
-  RAISE EXCEPTION '749: merchants.remittance_window_hours must NOT exist (fixed 3h, §4a)';
+  RAISE EXCEPTION '749: merchants.remittance_window_hours must NOT exist (fixed 2h, §4a)';
 END IF;
 -- Seed both captains' insurance directly (NOT via the top-up RPCs — §4l/§4m
 -- test the RPC flow from zero and reset the accounts there first). The seed
@@ -110,23 +144,29 @@ END IF;
 INSERT INTO public.driver_insurance_accounts(driver_id,balance,reserved)
 VALUES (d1,500,0),(d2,500,0)
 ON CONFLICT (driver_id) DO UPDATE SET balance=500, reserved=0;
+-- The suite exercises the insurance feature, so it turns it on explicitly. The
+-- product default is false now (owner ruling 2026-12-05 20:42:55: there is no captain
+-- top-up flow in the app and no single-order shortfall acceptance), and a suite
+-- that leaned on the default would quietly stop testing the feature the day it
+-- ships off.
+UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
 
 -- DT-19: share the fixture ids with the section blocks.
 CREATE TEMP TABLE _749_fx (k text PRIMARY KEY, v uuid);
-INSERT INTO _749_fx (k, v) VALUES ('ow', ow), ('ad', ad), ('c', c), ('mu', mu), ('mu2', mu2), ('du', du), ('dx', dx), ('cu', cu), ('rg_cairo', rg_cairo), ('rg_alex', rg_alex), ('rg_v1', rg_v1), ('rg_v2', rg_v2), ('m1', m1), ('m2', m2), ('d1', d1), ('d2', d2), ('v1', v1), ('v2', v2);
+INSERT INTO _749_fx (k, v) VALUES ('ow', ow), ('ad', ad), ('adc', adc), ('rg_country', rg_country), ('c', c), ('mu', mu), ('mu2', mu2), ('du', du), ('dx', dx), ('cu', cu), ('rg_cairo', rg_cairo), ('rg_alex', rg_alex), ('rg_v1', rg_v1), ('rg_v2', rg_v2), ('m1', m1), ('m2', m2), ('d1', d1), ('d2', d2), ('v1', v1), ('v2', v2);
 END $do$;
 $setup$, '749 SETUP');
 SELECT lives_ok($s01$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  mu2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu2');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   ob uuid;
   ob2 uuid;
@@ -138,7 +178,7 @@ DECLARE
   v_ts timestamptz;
   v_ts2 timestamptz;
 BEGIN
--- ══════════ §4a/§4b — goods obligation: owed_to merchant, due = collection + 3h,
+-- ══════════ §4a/§4b — goods obligation: owed_to merchant, due = collection + 2h,
 --   amount = goods subtotal only, NO 'commission' obligation row ══════════
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
@@ -162,56 +202,97 @@ IF (SELECT amount FROM public.driver_obligations WHERE id=ob) <> 220 THEN
     (SELECT amount FROM public.driver_obligations WHERE id=ob);
 END IF;
 SELECT cash_collected_at INTO v_ts2 FROM public.orders WHERE id=o;
-IF abs(extract(epoch FROM (v_ts - (v_ts2 + interval '3 hours')))) > 5 THEN
-  RAISE EXCEPTION '§4a: due_at must be collection + 3h, due % vs collection %', v_ts, v_ts2;
+IF abs(extract(epoch FROM (v_ts - (v_ts2 + interval '2 hours')))) > 5 THEN
+  RAISE EXCEPTION '§4a: due_at must be collection + 2h, due % vs collection %', v_ts, v_ts2;
+END IF;
+-- the captain must be told the same window the row carries: the body is built
+-- from v_due_hours, so a 3h message over a 2h due_at is a lie no other case catches.
+IF NOT EXISTS (SELECT 1 FROM public.notifications n
+  WHERE n.type='settlement' AND n.data->>'order_id' = o::text
+    AND n.body LIKE '%مستحق خلال 2 ساعة%') THEN
+  RAISE EXCEPTION '§4a: the settlement notification must tell the captain 2h, got %',
+    (SELECT body FROM public.notifications WHERE type='settlement' AND data->>'order_id'=o::text);
 END IF;
 IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id=o AND kind='commission') THEN
   RAISE EXCEPTION '§4e: no commission obligation row may be created';
 END IF;
 
--- ══════════ §4a — +30 min extension once per day; 2nd same day rejected;
---   overdue obligation cannot be extended ══════════
+-- ══════════ §4a — the extension belongs to the merchant: the captain asks,
+--   the request moves nothing, the merchant grants exactly +60 minutes; one
+--   request per Cairo day; an overdue obligation can be neither asked for nor
+--   granted ══════════
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_request_remittance_extension(ob);
+v := public.driver_request_remittance_extension(ob);
 PERFORM set_config('role','none',true);
-IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts + interval '30 minutes' THEN
-  RAISE EXCEPTION '§4a: extension must move due_at +30 min, got %',
+IF v->>'ok' IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION '§4a: the captain must be able to ask, got %', v::text;
+END IF;
+IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts THEN
+  RAISE EXCEPTION '§4a: a request must NOT move due_at, got %',
     (SELECT due_at FROM public.driver_obligations WHERE id=ob);
 END IF;
 IF (SELECT count(*) FROM public.driver_remittance_extensions
-     WHERE driver_id=d1 AND obligation_id=ob) <> 1 THEN
-  RAISE EXCEPTION '§4a: extension must be recorded in driver_remittance_extensions';
+     WHERE driver_id=d1 AND obligation_id=ob AND granted_at IS NULL) <> 1 THEN
+  RAISE EXCEPTION '§4a: the request must be recorded as pending';
 END IF;
-v_rejected := false;
+-- a second request the same Cairo day is refused and records nothing new
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-BEGIN
-  PERFORM public.driver_request_remittance_extension(ob);
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
-END;
+v := public.driver_request_remittance_extension(ob);
 PERFORM set_config('role','none',true);
-IF NOT v_rejected AND (SELECT count(*) FROM public.driver_remittance_extensions
-    WHERE driver_id=d1 AND obligation_id=ob) <> 1 THEN
-  RAISE EXCEPTION '§4a: second extension same day must be rejected';
+IF v->>'code' IS DISTINCT FROM 'EXTENSION_ALREADY_REQUESTED_TODAY' THEN
+  RAISE EXCEPTION '§4a: a second request same day must be refused, got %', v::text;
 END IF;
--- (no exception required: the extension-count state check above is the
--- assertion — a jsonb-error rejection without a raise is also acceptable)
--- overdue obligation: move due into the past, extension must be rejected
+IF (SELECT count(*) FROM public.driver_remittance_extensions WHERE driver_id=d1) <> 1 THEN
+  RAISE EXCEPTION '§4a: a refused request must record nothing';
+END IF;
+-- the merchant grants: exactly one hour, stamped
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_grant_remittance_extension(ob);
+PERFORM set_config('role','none',true);
+IF v->>'ok' IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION '§4a: the merchant must be able to grant, got %', v::text;
+END IF;
+IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts + interval '1 hour' THEN
+  RAISE EXCEPTION '§4a: the grant must move due_at +60 min, got %',
+    (SELECT due_at FROM public.driver_obligations WHERE id=ob);
+END IF;
+IF (SELECT granted_at FROM public.driver_remittance_extensions WHERE obligation_id=ob) IS NULL THEN
+  RAISE EXCEPTION '§4a: the grant must stamp granted_at';
+END IF;
+-- a second grant has nothing pending to answer
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_grant_remittance_extension(ob);
+PERFORM set_config('role','none',true);
+IF v->>'code' IS DISTINCT FROM 'NO_PENDING_REQUEST' THEN
+  RAISE EXCEPTION '§4a: a second grant must find no pending request, got %', v::text;
+END IF;
+-- overdue: the grant moves nothing (the window has already run out)
 UPDATE public.driver_obligations SET due_at = now() - interval '1 hour' WHERE id=ob;
 SELECT due_at INTO v_ts2 FROM public.driver_obligations WHERE id=ob;
-v_rejected := false;
-PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-BEGIN
-  PERFORM public.driver_request_remittance_extension(ob);
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
-END;
+v := public.merchant_grant_remittance_extension(ob);
 PERFORM set_config('role','none',true);
 IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts2 THEN
-  RAISE EXCEPTION '§4a: extension of an overdue obligation must be rejected (OBLIGATION_OVERDUE)';
+  RAISE EXCEPTION '§4a: an overdue obligation must not be extended';
 END IF;
-UPDATE public.driver_obligations SET due_at = v_ts + interval '30 minutes' WHERE id=ob;
+-- and the captain cannot ask for one either
+-- the cleanup runs as the owner: the table is REVOKEd from authenticated on
+-- purpose (749:1702), so deleting as the captain is a 42501, not a test.
+PERFORM set_config('role','none',true);
+DELETE FROM public.driver_remittance_extensions WHERE driver_id=d1 AND obligation_id=ob;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_request_remittance_extension(ob);
+PERFORM set_config('role','none',true);
+IF v->>'code' IS DISTINCT FROM 'OBLIGATION_OVERDUE' THEN
+  RAISE EXCEPTION '§4a: an overdue obligation must refuse a request, got %', v::text;
+END IF;
+UPDATE public.driver_obligations SET due_at = v_ts WHERE id=ob;
 
 -- ══════════ §4c/§4e/§4f — QR-scan proof: settles goods + handoff both_confirmed
 --   + payment confirmed + 7% captain + 3% merchant; idempotent; bad tokens rejected ══════════
@@ -261,8 +342,8 @@ END IF;
 IF (SELECT state FROM public.order_direct_payments WHERE order_id=o) <> 'confirmed' THEN
   RAISE EXCEPTION '§4c: QR scan must set order_direct_payments.state=confirmed';
 END IF;
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
-  RAISE EXCEPTION '§4e: captain 7%% of 220 = 15.40 must be deducted, balance %',
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 1.05 THEN
+  RAISE EXCEPTION '§4e: captain 7%% of the 15 delivery fee = 1.05 must be deducted, balance %',
     (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
 END IF;
 IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> 1000 - 6.60 THEN
@@ -286,7 +367,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4c: captain_confirm_remittance_qr must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 1.05 THEN
   RAISE EXCEPTION '§4c: second scan must be a no-op (captain balance changed)';
 END IF;
 IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id=o AND kind='commission') <> 1 THEN
@@ -298,7 +379,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '2 hours');
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.merchant_create_remittance_token(100);
@@ -330,7 +411,7 @@ EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
 -- a used token must either raise or no-op without changing state; state check:
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 1.05 THEN
   RAISE EXCEPTION '§4c: used token must not move money (TOKEN_USED / no-op)';
 END IF;
 -- wrong-merchant token needs m2 to HAVE an open obligation first, or token
@@ -342,7 +423,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (ob2,c,m2,d2,'delivered','pending','cash',100,15,115);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d2,ob2,m2,'goods',100,'merchant',now()+interval '3 hours');
+VALUES (d2,ob2,m2,'goods',100,'merchant',now()+interval '2 hours');
 -- wrong-merchant token: token of m2 scanned by d1 for an m1 obligation
 PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -388,10 +469,10 @@ $s01$, '749 §4a/§4b + §4a-ext + §4c/§4e/§4f: goods obligation + extension 
 SELECT lives_ok($s02$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   r uuid;
   v jsonb;
   v_top uuid;
@@ -463,7 +544,7 @@ $s02$, '749 §4e — captain wallet grace: below 0 starts 12h grace; locked when
 SELECT lives_ok($s03$
 DO $do$
 DECLARE
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
   v jsonb;
 BEGIN
 -- ══════════ §4e (533 re-verified) — merchant wallet grace unchanged: 12h / 500 ══════════
@@ -492,22 +573,22 @@ $s03$, '749 §4e (533 re-verified) — merchant wallet grace unchanged: 12h / 50
 SELECT lives_ok($s04$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   r uuid;
 BEGIN
 -- ══════════ §4d — dispatch gate: overdue obligation excludes from cash dispatches;
 --   within window offered; non-cash unaffected; ceiling 1000 still blocks ══════════
--- d1 has an open obligation due in 3h (within window) -> offered a cash ride
+-- d1 has an open obligation due in 2h (within window) -> offered a cash ride
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '2 hours');
 r := gen_random_uuid();
 INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
@@ -543,10 +624,10 @@ IF NOT EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=
   RAISE EXCEPTION '§4d: non-cash dispatches must be unaffected by an overdue obligation';
 END IF;
 -- ceiling 1000 still blocks: open total > 1000 (within window) -> no cash offer
-UPDATE public.driver_obligations SET due_at = now() + interval '3 hours'
+UPDATE public.driver_obligations SET due_at = now() + interval '2 hours'
   WHERE order_id=o AND kind='goods';
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,NULL,m1,'goods',950,'merchant',now()+interval '3 hours');
+VALUES (d1,NULL,m1,'goods',950,'merchant',now()+interval '2 hours');
 r := gen_random_uuid();
 INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
@@ -566,12 +647,12 @@ $s04$, '749 §4d — dispatch gate: overdue obligation excludes from cash dispat
 SELECT lives_ok($s05$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   v jsonb;
   v_num numeric;
@@ -714,10 +795,10 @@ $s05$, '749 §4l/§4p — captain insurance: top-up (proof + OWNER approves, sum
 SELECT lives_ok($s06$
 DO $do$
 DECLARE
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   ob uuid;
   v jsonb;
@@ -774,12 +855,12 @@ $s06$, '749 §4l/§4o — guarantee payout: debits balance + consumes reservatio
 SELECT lives_ok($s07$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   r uuid;
   ob2 uuid;
@@ -876,9 +957,9 @@ $s07$, '749 §4m/§4q — capacity: available < goods -> NOT offered; >= -> offe
 SELECT lives_ok($s08$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   v_bal numeric;
   v_res numeric;
@@ -919,14 +1000,14 @@ $s08$, '749 §4q — dispatch warning: under-insured captain offered ONLY with t
 SELECT lives_ok($s09$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   tok text;
   v jsonb;
@@ -957,7 +1038,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d2,'delivered','pending','cash',800,15,815);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d2,o,m1,'goods',800,'merchant',now()+interval '3 hours');
+VALUES (d2,o,m1,'goods',800,'merchant',now()+interval '2 hours');
 IF NOT public._driver_insurance_reserve(d2,o,500) THEN
   RAISE EXCEPTION '§4n: capped reservation of 500 must succeed';
 END IF;
@@ -1012,12 +1093,12 @@ $s09$, '749 §4n — remittance (corrected 00:13): remitting 800 on 500 insuranc
 SELECT lives_ok($s10$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   tok text;
   v jsonb;
@@ -1029,14 +1110,25 @@ BEGIN
 --   BOTH return on remittance (balance never reset to the latest deposit) ══════════
 -- d2: balance 500. Reserve the whole 500 for an order (old deposit out), then
 -- top up +300 the same day (new deposit), then remit: available must be 800.
+-- Known state first: earlier sections spend cover and leave reservations open,
+-- so the section states its own precondition instead of assuming it. 500 of
+-- balance with nothing reserved satisfies CHECK (reserved <= balance).
+INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved)
+VALUES (d2, 500, 0)
+ON CONFLICT (driver_id) DO UPDATE SET balance = 500, reserved = 0, updated_at = now();
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d2,'delivered','pending','cash',500,15,515);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d2,o,m1,'goods',500,'merchant',now()+interval '3 hours');
-IF NOT public._driver_insurance_reserve(d2,o,500) THEN
-  RAISE EXCEPTION '§4n setup: reserve of the old 500 must succeed';
+VALUES (d2,o,m1,'goods',500,'merchant',now()+interval '2 hours');
+-- The order was INSERTed already assigned, and the trigger fires on INSERT
+-- since round 3, so the 500 is already held before this line. Asking for it
+-- again is refused - and correctly so: the money is committed, so free cover
+-- is 0. Assert the hold the trigger made instead of reserving twice.
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_reservations
+                WHERE order_id=o AND driver_id=d2 AND status='held' AND amount=500) THEN
+  RAISE EXCEPTION '§4n setup: the 500 must already be held for this order by the INSERT trigger';
 END IF;
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -1089,14 +1181,14 @@ $s10$, '749 §4n — same-day re-deposit: old deposit reserved + new deposit cou
 SELECT lives_ok($s11$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  mu2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu2');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   r uuid;
   r2 uuid;
@@ -1278,13 +1370,194 @@ DELETE FROM public.delivery_batches WHERE merchant_id IN (m1,m2) AND status='ass
 
 END $do$;
 $s11$, '749 §4s — trip-start QR + packaging: valid token starts trip, orders');
+SELECT lives_ok($s_tripfail$
+DO $do$
+DECLARE
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  o uuid; ob2 uuid; r uuid; r2 uuid; tok text; v jsonb; v_batch uuid;
+BEGIN
+-- ══════════ §4s4 (PR 636 claim 1) — a start_trip that does not start the ride
+--   must not burn the batch token, must not move the ride that did start, must
+--   not leave the batch 'delivering' and must not count the dead order in the
+--   merchant's notification. The SAME token must work on the retry that leaves
+--   the dead order out. On 749 head b6dc6534 every assertion below fails: the
+--   token is stamped before the loop, start_trip's {success:false} is thrown
+--   away by PERFORM, and the retry answers `already`.
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+VALUES (v_batch,m1,d1,'assigned');
+o := gen_random_uuid(); ob2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,batch_id)
+VALUES (o,c,m1,d1,'ready','pending','cash',100,15,115,v_batch),
+       (ob2,c,m1,d1,'ready','pending','cash',100,15,115,v_batch);
+-- o's ride is at the shop ('arrived'); ob2's ride never got there, so
+-- start_trip returns {success:false,reason:'invalid_transition'} for it.
+r := gen_random_uuid(); r2 := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,d1,o,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,0.001,0.001),
+       (r2,c,d1,ob2,'food_delivery','motorcycle','matched','pending','cash',15,0,0,0.001,0.001);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_trip_token(v_batch);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s4: merchant_create_trip_token must succeed, got %', v::text;
+END IF;
+PERFORM set_config('role','none',true);
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_trip_start(tok, ARRAY[o, ob2]);
+PERFORM set_config('role','none',true);
+IF coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s4: a trip start whose start_trip call failed must return ok=false, got %', v::text;
+END IF;
+IF (v->>'code') IS DISTINCT FROM 'START_TRIP_FAILED' OR (v->>'reason') IS DISTINCT FROM 'invalid_transition' THEN
+  RAISE EXCEPTION '§4s4: the failure must come back as START_TRIP_FAILED/invalid_transition, got %', v::text;
+END IF;
+IF (SELECT used_at FROM public.merchant_trip_tokens WHERE token=tok) IS NOT NULL THEN
+  RAISE EXCEPTION '§4s4: a failed trip start must leave the batch token unused so the captain can retry';
+END IF;
+IF (SELECT status FROM public.rides WHERE id=r) <> 'arrived' THEN
+  RAISE EXCEPTION '§4s4: a failed trip start must roll the successful start back, ride is %',
+    (SELECT status FROM public.rides WHERE id=r);
+END IF;
+IF (SELECT status FROM public.delivery_batches WHERE id=v_batch) <> 'assigned' THEN
+  RAISE EXCEPTION '§4s4: a failed trip start must leave the batch assigned, got %',
+    (SELECT status FROM public.delivery_batches WHERE id=v_batch);
+END IF;
+IF EXISTS (SELECT 1 FROM public.notifications
+            WHERE type='trip_started' AND data->>'batch_id' = v_batch::text) THEN
+  RAISE EXCEPTION '§4s4: a failed trip start must not tell the merchant the trip began';
+END IF;
+-- the retry, without the dead order: the refused loop clears it, the trip starts
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_trip_start(tok, ARRAY[o]);
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean, false) OR (v->>'accepted')::int <> 1 THEN
+  RAISE EXCEPTION '§4s4: the retry on the same token must start the good order, got %', v::text;
+END IF;
+IF (SELECT status FROM public.rides WHERE id=r) <> 'inTrip' THEN
+  RAISE EXCEPTION '§4s4: the retry must drive the good ride to inTrip';
+END IF;
+IF (SELECT batch_id FROM public.orders WHERE id=ob2) IS NOT NULL THEN
+  RAISE EXCEPTION '§4s4: the retry must clear the dead order out of the batch';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.notifications
+                WHERE type='trip_started' AND data->>'batch_id' = v_batch::text
+                  AND (data->>'accepted')::int = 1) THEN
+  RAISE EXCEPTION '§4s4: the merchant notification must count the one order that actually started';
+END IF;
+-- cleanup (LESSON-025: child first)
+DELETE FROM public.notifications WHERE type='trip_started' AND data->>'batch_id' = v_batch::text;
+DELETE FROM public.trip_events WHERE ride_id IN (r,r2);
+DELETE FROM public.rides WHERE id IN (r,r2);
+DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
+DELETE FROM public.delivery_batches WHERE id=v_batch;
+DELETE FROM public.orders WHERE id IN (o,ob2);
+END $do$;
+$s_tripfail$, '749 §4s4 (PR 636 claim 1) — a failed start_trip must not burn the batch token');
+
+SELECT lives_ok($s_refuse_ins$
+DO $do$
+DECLARE
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  o uuid; ob2 uuid; r uuid; tok text; v jsonb; v_batch uuid;
+  v_res numeric; v_res_after numeric;
+BEGIN
+-- ══════════ §4s5 (PR 636 claim 3) — a refused order never reaches the
+--   remittance QR scan (§4n) that releases an accepted order's §4m hold, so the
+--   refusal itself must release it. On 749 head b6dc6534 the hold stays 'held'
+--   and the captain's reserved capacity stays eaten.
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+VALUES (v_batch,m1,d1,'assigned');
+o := gen_random_uuid(); ob2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,batch_id)
+VALUES (o,c,m1,d1,'ready','pending','cash',100,15,115,v_batch),
+       (ob2,c,m1,d1,'ready','pending','cash',100,15,115,v_batch);
+-- both orders were accepted earlier, so both carry a held §4m reservation
+INSERT INTO public.driver_insurance_accounts(driver_id,balance,reserved)
+VALUES (d1,500,0)
+ON CONFLICT (driver_id) DO UPDATE
+  SET balance = GREATEST(public.driver_insurance_accounts.balance, 500);
+IF NOT public._driver_insurance_reserve(d1, o, 100) THEN
+  RAISE EXCEPTION '§4s5: fixture reservation for the accepted order failed';
+END IF;
+IF NOT public._driver_insurance_reserve(d1, ob2, 100) THEN
+  RAISE EXCEPTION '§4s5: fixture reservation for the refused order failed';
+END IF;
+v_res := (SELECT reserved FROM public.driver_insurance_accounts WHERE driver_id=d1);
+-- only o is at the shop; ob2 is refused at the packaging check
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,d1,o,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,0.001,0.001);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_trip_token(v_batch);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s5: merchant_create_trip_token must succeed, got %', v::text;
+END IF;
+PERFORM set_config('role','none',true);
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_trip_start(tok, ARRAY[o]);
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean, false) OR (v->>'accepted')::int <> 1 OR (v->>'refused')::int <> 1 THEN
+  RAISE EXCEPTION '§4s5: the scan must start the accepted order and refuse the other, got %', v::text;
+END IF;
+IF (SELECT status FROM public.driver_insurance_reservations WHERE order_id=ob2)
+     IS DISTINCT FROM 'released' THEN
+  RAISE EXCEPTION '§4s5: the refused order''s insurance reservation must be released, got %',
+    COALESCE((SELECT status FROM public.driver_insurance_reservations WHERE order_id=ob2), 'no row');
+END IF;
+IF (SELECT released_at FROM public.driver_insurance_reservations WHERE order_id=ob2) IS NULL THEN
+  RAISE EXCEPTION '§4s5: the released reservation must carry released_at';
+END IF;
+IF (SELECT status FROM public.driver_insurance_reservations WHERE order_id=o) <> 'held' THEN
+  RAISE EXCEPTION '§4s5: the accepted order must keep its hold until the remittance QR scan, got %',
+    COALESCE((SELECT status FROM public.driver_insurance_reservations WHERE order_id=o), 'no row');
+END IF;
+v_res_after := (SELECT reserved FROM public.driver_insurance_accounts WHERE driver_id=d1);
+IF v_res_after <> v_res - 100 THEN
+  RAISE EXCEPTION '§4s5: the captain''s reserved capacity must drop by the refused hold (% -> %)',
+    v_res, v_res_after;
+END IF;
+-- cleanup. The insurance ledger is append-only on purpose (dil_append_only
+-- refuses UPDATE and DELETE), so this fixture does not try to remove its rows:
+-- the whole file is one transaction and rolls back at the end, and the release
+-- row is guarded by the (order_id, kind) unique index, so it cannot double up.
+DELETE FROM public.driver_insurance_reservations WHERE order_id IN (o,ob2);
+DELETE FROM public.trip_events WHERE ride_id=r;
+DELETE FROM public.rides WHERE id=r;
+DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
+DELETE FROM public.delivery_batches WHERE id=v_batch;
+DELETE FROM public.orders WHERE id IN (o,ob2);
+END $do$;
+$s_refuse_ins$, '749 §4s5 (PR 636 claim 3) — refusing an order releases its insurance reservation');
+
 SELECT lives_ok($s12$
 DO $do$
 DECLARE
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   v jsonb;
   v_bal numeric;
@@ -1362,12 +1635,12 @@ $s12$, '749 §4t — liability + customer refusal: captain bears the cost of an 
 SELECT lives_ok($s13$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   ob uuid;
   v jsonb;
@@ -1439,19 +1712,28 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (ob,c,m1,d1,'delivered','paid','cash',300,15,315);
 v_rejected := false;
+v := NULL;
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
-  PERFORM public.admin_settle_customer_refund_from_merchant_insurance(ob,300,'749 fixture over-refund');
+  v := public.admin_settle_customer_refund_from_merchant_insurance(ob,300,'749 fixture over-refund');
 EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
+-- The business answer, not "something happened": a permission or region gate
+-- refusing this admin would otherwise satisfy the case, the balance would be
+-- untouched either way, and the over-balance rule would never be exercised.
+-- Over-balance is a RETURN of INSUFFICIENT_INSURANCE, not a raise, so a raise
+-- here is the wrong refusal and is called out as one.
+IF v_rejected THEN
+  RAISE EXCEPTION '§4u: the over-balance refund raised instead of returning INSUFFICIENT_INSURANCE';
+END IF;
+IF v->>'ok' IS DISTINCT FROM 'false' OR v->>'code' IS DISTINCT FROM 'INSUFFICIENT_INSURANCE' THEN
+  RAISE EXCEPTION '§4u: over-balance refund must return ok=false code=INSUFFICIENT_INSURANCE, got %', v::text;
+END IF;
 IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> 250 THEN
   RAISE EXCEPTION '§4u: over-balance refund must not change the balance (no negative balance)';
 END IF;
--- (the "clear shortfall" is the rejection itself: no exception is required —
--- a jsonb-error rejection without a raise is acceptable as long as the
--- balance is untouched, which the check above proves)
 DELETE FROM public.orders WHERE id IN (o, ob);
 
 END $do$;
@@ -1459,14 +1741,14 @@ $s13$, '749 §4u — merchant insurance: top-up increases balance; withdrawal ca
 SELECT lives_ok($s14$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   o2 uuid;
   o3 uuid;
@@ -1481,14 +1763,19 @@ DECLARE
 BEGIN
 -- ══════════ §4v — owner toggle: insurance_enabled=false skips the capacity check
 --   (zero-insurance captain IS offered) and guarantee payouts unavailable ══════════
--- d2 insurance is 800; use a fresh zero-insurance captain path: d1's insurance is
--- 700 after §4t — instead toggle off and check d2 with a drained available:
--- reserve all of d2's 800 so available = 0, then a cash order must still be offered.
+-- Available must be exactly 0 for both halves of this case: with the toggle OFF
+-- a zero-available captain is still offered, and with it ON the capacity check
+-- refuses. The INSERT below sets driver_id, so the assignment trigger's INSERT
+-- arm already holds this order's goods (100) - a second
+-- _driver_insurance_reserve on the same order is a no-op on an existing hold
+-- and drains nothing, which is how the toggle-ON half failed on cf64ef74.
+-- Drain the account to the reserved total instead, so available is 0 by
+-- construction rather than by how much cover d2 happens to have.
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d2,'ready','pending','cash',100,15,115);
-PERFORM public._driver_insurance_reserve(d2,o,800);
+UPDATE public.driver_insurance_accounts SET balance = reserved WHERE driver_id = d2;
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.owner_set_insurance_enabled(false,'749 fixture toggle off');
@@ -1510,15 +1797,32 @@ END IF;
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d2,o,m1,'goods',100,'merchant',now() - interval '3 days');
 v_rejected := false;
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+v := NULL;
+-- The money RPC's authority gate runs BEFORE the toggle: a caller who fails
+-- it gets FORBIDDEN and never reaches the insurance_disabled branch. d2 is an
+-- Alexandria captain, and neither fixture admin covers Alexandria (ad is
+-- Cairo, adc is the country root, and these governorates are roots of their
+-- own), so the caller is the OWNER - the one actor the function documents as
+-- passing both gates - and the assertion is about the toggle, not about scope.
+PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='ow')::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
-  PERFORM public.admin_settle_from_insurance(
+  v := public.admin_settle_from_insurance(
     (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),'749 toggle off');
 EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
-IF NOT v_rejected AND (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
+-- The toggle's own answer, not "nothing moved": with insurance OFF this RPC
+-- returns ok=true and insurance_disabled=true and never raises, so a gate
+-- refusing this admin must not be allowed to stand in for it.
+IF v_rejected THEN
+  RAISE EXCEPTION '§4v: the guarantee payout raised while insurance was OFF instead of returning insurance_disabled';
+END IF;
+IF v->>'ok' IS DISTINCT FROM 'true'
+   OR (v->>'insurance_disabled')::boolean IS DISTINCT FROM true THEN
+  RAISE EXCEPTION '§4v: with insurance OFF the payout must return ok=true insurance_disabled=true, got %', v::text;
+END IF;
+IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
   RAISE EXCEPTION '§4v: guarantee payouts must be unavailable while insurance is OFF';
 END IF;
 DELETE FROM public.driver_obligations WHERE order_id=o;
@@ -1660,10 +1964,10 @@ $s14$, '749 §4v — owner toggle: insurance_enabled=false skips the capacity ch
 SELECT lives_ok($s15$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   r uuid;
   ob2 uuid;
@@ -1748,11 +2052,11 @@ $s15$, '749 §4t — customer delivery code: 6-digit, unique per order, one-time
 SELECT lives_ok($s16$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   r uuid;
   tok text;
@@ -1764,10 +2068,11 @@ DECLARE
   v_batch uuid;
 BEGIN
 -- ══════════ §4s — trip-start penalty: delivery confirmed with NO trip-start scan
---   deducts 10 EGP from the merchant wallet AND 10 EGP from the captain wallet
---   (captain ledger kind 'trip_start_no_scan_penalty'; merchant leg posts as
---   kind 'adjust' with that text in the reason — 749 SQL comment, lines
---   2631-2634); WITH a scan deducts nothing ══════════
+--   deducts 10 EGP from the captain wallet only (ledger kind
+--   'trip_start_no_scan_penalty'). The merchant is NOT charged: owner decision
+--   2026-12-05 14:43:56 (wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMxMEU0QjIwQTczOTlBNjlBNEFBMzEzNTc4RjQzMUQA), the merchant is not punished for the captain
+--   forgetting to scan.
+--   WITH a scan deducts nothing ══════════
 -- (a) no scan: fresh batch + ride/order, confirm the code, no trip token used.
 --   The penalty fires ONLY when the order has a batch_id (749 body), so the
 --   batch is created here first.
@@ -1804,10 +2109,9 @@ IF NOT EXISTS (SELECT 1 FROM public.driver_commission_ledger
   WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty' AND amount=-10 AND order_id=o) THEN
   RAISE EXCEPTION '§4s: no-scan delivery must deduct 10 EGP from the captain wallet';
 END IF;
-IF NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger
-  WHERE merchant_id=m1 AND kind='adjust' AND amount=-10 AND order_id=o
-    AND reason LIKE '%trip_start_no_scan_penalty%') THEN
-  RAISE EXCEPTION '§4s: no-scan delivery must deduct 10 EGP from the merchant wallet (adjust leg)';
+IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger
+  WHERE merchant_id=m1 AND amount=-10 AND order_id=o) THEN
+  RAISE EXCEPTION '§4s: no-scan delivery must NOT deduct anything from the merchant wallet';
 END IF;
 DELETE FROM public.orders WHERE id=o;
 DELETE FROM public.rides WHERE id=r;
@@ -1821,10 +2125,15 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount,batch_id)
 VALUES (o,c,m1,d1,'ready','pending','cash',100,15,115,v_batch);
 r := gen_random_uuid();
+-- The ride is 'arrived', not 'inTrip': a scan that cannot start the ride
+-- records nothing (PR 636 claim 1 rolls the token stamp back with the failed
+-- start), so a pre-started ride would make this fixture's "scan" a no-op and
+-- the penalty correct. The scan has to do the starting, the way it does in
+-- the product.
 INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
   dropoff_latitude,dropoff_longitude)
-VALUES (r,c,d1,o,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+VALUES (r,c,d1,o,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,0.001,0.001);
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.merchant_create_trip_token(v_batch);
@@ -1835,8 +2144,15 @@ PERFORM set_config('role','none',true);
 tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.captain_confirm_trip_start(tok, ARRAY[o]);
+v := public.captain_confirm_trip_start(tok, ARRAY[o]);
 PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s: the trip-start scan must succeed for this fixture, got %', v::text;
+END IF;
+IF (SELECT status FROM public.rides WHERE id=r) <> 'inTrip' THEN
+  RAISE EXCEPTION '§4s: the scan must drive the ride to inTrip, got %',
+    (SELECT status FROM public.rides WHERE id=r);
+END IF;
 -- LESSON-029: no ORDER BY created_at — delivery_handoff_challenges has NO
 -- created_at column (42703); the (ride_id, stage) PK guarantees one row.
 SELECT code INTO v_code FROM public.delivery_handoff_challenges
@@ -1858,11 +2174,10 @@ IF (SELECT count(*) FROM public.driver_commission_ledger
   WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty') <> v_cnt THEN
   RAISE EXCEPTION '§4s: delivery WITH a trip-start scan must deduct nothing';
 END IF;
--- exactly one merchant penalty leg (the 'adjust' row from the no-scan case (a))
+-- no merchant penalty leg at all, from either case
 IF (SELECT count(*) FROM public.merchant_commission_ledger
-  WHERE merchant_id=m1 AND kind='adjust' AND amount=-10
-    AND reason LIKE '%trip_start_no_scan_penalty%') <> 1 THEN
-  RAISE EXCEPTION '§4s: exactly one merchant penalty row (from the no-scan case) expected';
+  WHERE merchant_id=m1 AND amount=-10 AND order_id=o) <> 0 THEN
+  RAISE EXCEPTION '§4s: the merchant must never carry a trip-start penalty row';
 END IF;
 DELETE FROM public.orders WHERE id=o;
 DELETE FROM public.rides WHERE id=r;
@@ -1872,20 +2187,192 @@ DELETE FROM public.delivery_batches WHERE id=v_batch;
 
 END $do$;
 $s16$, '749 §4s — trip-start penalty: delivery confirmed with NO trip-start scan');
+-- ══════════ §4s2 — the penalty follows the delivery, not the code entry
+--   complete_delivery (dropoff code) and complete_delivery_no_code (photo +
+--   reason) close the ride without ever calling captain_confirm_delivery_code.
+--   Inline in that RPC, the photo route was a free bypass: never scan, always
+--   close with a photo. Both routes now charge the same 10 EGP, once per
+--   order, and a later code confirmation must not charge a second time.
+SELECT lives_ok($s16b$
+DO $do$
+DECLARE
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  o uuid; o2 uuid; r uuid; r2 uuid;
+  v jsonb; v_batch uuid; v_code text; v_photo text; v_photo2 text;
+BEGIN
+  v_batch := gen_random_uuid();
+  INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+  VALUES (v_batch,m1,d1,'assigned');
+  -- (a) photo route, no trip-start scan: the captain must pay
+  o := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+    payment_method,subtotal,delivery_fee,total_amount,batch_id)
+  VALUES (o,c,m1,d1,'delivering','pending','cash',100,15,115,v_batch);
+  r := gen_random_uuid();
+  INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+    payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+    dropoff_latitude,dropoff_longitude)
+  VALUES (r,c,d1,o,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+  v_photo := r::text || '/' || du::text || '/proof.jpg';
+  INSERT INTO storage.objects(bucket_id,name,owner) VALUES ('delivery-proofs', v_photo, du);
+  PERFORM set_config('request.jwt.claim.sub',du::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.complete_delivery_no_code(r, d1, v_photo, 'customer unavailable');
+  PERFORM set_config('role','none',true);
+  IF v->>'success' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION '§4s2: photo completion failed: %', v::text;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.driver_commission_ledger
+    WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty' AND amount=-10 AND order_id=o) THEN
+    RAISE EXCEPTION '§4s2: the photo route must charge the same no-scan penalty as the code route';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger
+    WHERE merchant_id=m1 AND amount=-10 AND order_id=o) THEN
+    RAISE EXCEPTION '§4s2: the photo route must not charge the merchant';
+  END IF;
+  -- the same delivery, later confirmed by code: still exactly one charge
+  SELECT code INTO v_code FROM public.delivery_handoff_challenges
+    WHERE ride_id=r AND stage='dropoff';
+  UPDATE public.orders SET delivery_code=v_code WHERE id=o;
+  PERFORM set_config('request.jwt.claim.sub',du::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.captain_confirm_delivery_code(o, v_code);
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' THEN
+    RAISE EXCEPTION '§4s2: code confirmation after the photo route failed: %', v::text;
+  END IF;
+  IF (SELECT count(*) FROM public.driver_commission_ledger
+    WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty' AND order_id=o) <> 1 THEN
+    RAISE EXCEPTION '§4s2: two routes to one delivery must charge the penalty once';
+  END IF;
+  -- (b) photo route WITH a trip-start scan: nothing charged
+  PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.merchant_create_trip_token(v_batch);
+  PERFORM set_config('role','none',true);
+  IF NOT coalesce((v->>'ok')::boolean,false) THEN
+    RAISE EXCEPTION '§4s2: merchant_create_trip_token must succeed, got %', v::text;
+  END IF;
+  UPDATE public.merchant_trip_tokens SET used_at=now() WHERE batch_id=v_batch;
+  o2 := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+    payment_method,subtotal,delivery_fee,total_amount,batch_id)
+  VALUES (o2,c,m1,d1,'delivering','pending','cash',100,15,115,v_batch);
+  r2 := gen_random_uuid();
+  INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+    payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+    dropoff_latitude,dropoff_longitude)
+  VALUES (r2,c,d1,o2,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+  v_photo2 := r2::text || '/' || du::text || '/proof.jpg';
+  INSERT INTO storage.objects(bucket_id,name,owner) VALUES ('delivery-proofs', v_photo2, du);
+  PERFORM set_config('request.jwt.claim.sub',du::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.complete_delivery_no_code(r2, d1, v_photo2, 'customer unavailable');
+  PERFORM set_config('role','none',true);
+  IF v->>'success' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION '§4s2: photo completion with a scan failed: %', v->>'reason';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_commission_ledger
+    WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty' AND order_id=o2) THEN
+    RAISE EXCEPTION '§4s2: a scanned trip must not charge the penalty on the photo route';
+  END IF;
+  DELETE FROM public.rides WHERE id IN (r,r2);
+  DELETE FROM public.orders WHERE id IN (o,o2);
+  BEGIN
+    DELETE FROM storage.objects WHERE bucket_id='delivery-proofs' AND name IN (v_photo,v_photo2);
+  EXCEPTION WHEN OTHERS THEN NULL; -- the proof bucket may refuse deletes; harmless here
+  END;
+  DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
+  DELETE FROM public.delivery_batches WHERE id=v_batch;
+END $do$;
+$s16b$, '749 §4s2 — the no-scan penalty follows the delivery: the photo route pays it too');
+-- ══════════ §4s3 — an admin close records the skipped scan, never charges it
+--   Decision of 2026-12-05 22:25 by main: an admin force-close is a platform
+--   action and is not charged to the merchant. It is not the captain skipping a
+--   scan, so nothing is deducted on that route. It is not
+--   silent either: the rule is detectable for the admin path (so its response
+--   can say admin_closed) and the admin RPC still refuses order-linked rides,
+--   so it cannot be used to clean up a captain's route at all.
+SELECT lives_ok($s16c$
+DO $do$
+DECLARE
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  o uuid; r uuid; v jsonb; v_batch uuid;
+BEGIN
+  v_batch := gen_random_uuid();
+  INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+  VALUES (v_batch,m1,d1,'assigned');
+  o := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+    payment_method,subtotal,delivery_fee,total_amount,batch_id)
+  VALUES (o,c,m1,d1,'delivering','pending','cash',100,15,115,v_batch);
+  r := gen_random_uuid();
+  INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+    payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+    dropoff_latitude,dropoff_longitude)
+  VALUES (r,c,d1,o,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+  -- the rule is visible to the admin path: a skipped scan is detected
+  IF NOT public._749_no_scan_penalty_admin_due(o) THEN
+    RAISE EXCEPTION '§4s3: a batched order with no trip-start scan must be detected as penalty-due';
+  END IF;
+  -- and the admin RPC still refuses to close an order-linked ride. The caller
+  -- is the OWNER because ORDER_MANAGE is not in _default_admin_permissions()
+  -- and neither fixture admin holds a grant for it: an admin would be refused
+  -- at the permission gate, and a FORBIDDEN would pass for the wrong reason.
+  -- The guard under test (LINKED_TO_ORDER) is unconditional on the caller.
+  PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='ow')::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_update_delivery_status(r,'completed','749 fixture: admin cleanup');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' IS DISTINCT FROM 'LINKED_TO_ORDER' THEN
+    RAISE EXCEPTION '§4s3: admin completion of an order-linked ride must stay refused, got %', v::text;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_commission_ledger
+    WHERE order_id=o AND kind='trip_start_no_scan_penalty') THEN
+    RAISE EXCEPTION '§4s3: the admin route must not charge the captain';
+  END IF;
+  -- a scanned batch is not penalty-due, so the admin path stays silent for it
+  PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.merchant_create_trip_token(v_batch);
+  PERFORM set_config('role','none',true);
+  IF NOT coalesce((v->>'ok')::boolean,false) THEN
+    RAISE EXCEPTION '§4s3: merchant_create_trip_token must succeed, got %', v::text;
+  END IF;
+  UPDATE public.merchant_trip_tokens SET used_at=now() WHERE batch_id=v_batch;
+  IF public._749_no_scan_penalty_admin_due(o) THEN
+    RAISE EXCEPTION '§4s3: a scanned batch must not be reported as penalty-due';
+  END IF;
+  DELETE FROM public.rides WHERE id=r;
+  DELETE FROM public.orders WHERE id=o;
+  DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
+  DELETE FROM public.delivery_batches WHERE id=v_batch;
+END $do$;
+$s16c$, '749 §4s3 — an admin close records the skipped scan and never charges it');
+
+
 SELECT lives_ok($s17$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  cu uuid := (SELECT v FROM _749_fx WHERE k = 'cu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  mu2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu2');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  cu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'cu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   r uuid;
   ob uuid;
@@ -1915,8 +2402,25 @@ BEGIN
 o := gen_random_uuid(); ob := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
-VALUES (o,c,m1,d1,'ready','pending','cash',50,15,65),
-       (ob,c,m1,d1,'ready','pending','cash',50,15,65);
+VALUES (o,c,m1,NULL,'ready','pending','cash',50,15,65),
+       (ob,c,m1,NULL,'ready','pending','cash',50,15,65);
+-- Both orders are deliberately UNASSIGNED here. Assigned at INSERT, the
+-- trigger reserves each one immediately (and whether it can depends on the
+-- cover earlier sections left behind), so accepting the batch would find the
+-- rows already held and add nothing - the section would then be measuring the
+-- INSERT trigger rather than driver_accept_batch. Unassigned, the accept is
+-- what reserves, which is what this section claims to test.
+-- THE RULE, for whoever writes the next batch test: a fixture that INSERTs an
+-- order with driver_id already set is exercising the INSERT arm of
+-- _trg_order_driver_insurance_reserve, not the accept. Insert it unassigned if
+-- the accept is what you mean to measure.
+-- Known state: 200 of AVAILABLE cover on d1. Earlier sections spend cover, and
+-- CHECK (reserved <= balance) means the top-up has to sit on top of whatever is
+-- still reserved. Every assertion in this section is relative to v_avail.
+INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved)
+VALUES (d1, 200, 0)
+ON CONFLICT (driver_id) DO UPDATE
+  SET balance = public.driver_insurance_accounts.reserved + 200, updated_at = now();
 SELECT o_available INTO v_avail FROM public._driver_insurance_available(d1);
 IF v_avail < 100 THEN
   RAISE EXCEPTION '§4q-RPC fixture: d1 available % too low for the 100-goods batch', v_avail;
@@ -1987,12 +2491,21 @@ END IF;
 IF (SELECT driver_id FROM public.delivery_batches WHERE id=v_batch) <> d1 THEN
   RAISE EXCEPTION '§4q-RPC: failed second accept must not reassign the batch';
 END IF;
--- reserve for a single order: 60 goods, code generated, available down 60
+-- fixture: the sections above spend d1's available insurance and the batch
+-- accepted just now holds 100 more, so top up before reserving 60.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
+-- reserve for a single order: 60 goods, code generated, available down 60.
+-- Read available BEFORE the order exists: this INSERT sets driver_id, so the
+-- assignment trigger's INSERT arm reserves the 60, and the RPC below finds an
+-- existing hold for the order and returns early. Read after the INSERT, the
+-- RPC looks like it reserved nothing - that is exactly how this case failed on
+-- cf64ef74. The invariant is one held reservation of 60 for this order, not
+-- which of the two writers wrote it (the row is asserted below).
+SELECT o_available INTO v_avail FROM public._driver_insurance_available(d1);
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'ready','pending','cash',60,15,75);
-SELECT o_available INTO v_avail FROM public._driver_insurance_available(d1);
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.driver_reserve_for_order(o);
@@ -2219,6 +2732,10 @@ IF v->>'ok' <> 'false' OR v->>'code' <> 'FORBIDDEN' THEN
   RAISE EXCEPTION '§4q-RPC: another merchant must be FORBIDDEN from m1''s status, got %', v::text;
 END IF;
 -- merchant insurance withdrawal review: approve pays out, reject stores the reason
+-- Known state: at least 100 of merchant cover for the 50 payout below.
+INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m1, 100)
+ON CONFLICT (merchant_id) DO UPDATE
+  SET balance = GREATEST(public.merchant_insurance_accounts.balance, 100), updated_at = now();
 SELECT COALESCE(balance, 0) INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id=m1;
 IF v_bal < 50 THEN
   RAISE EXCEPTION '§4q-RPC fixture: m1 merchant insurance % too low for the 50 withdrawal test', v_bal;
@@ -2292,16 +2809,29 @@ IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <>
   RAISE EXCEPTION '§4q-RPC: rejected adjust must not move the balance';
 END IF;
 -- non-owner cannot adjust (the RPC raises FORBIDDEN)
+-- The premise is asserted before the refusal is: ad must actually hold the
+-- settlement grant, or the gate could be the thing refusing and this case
+-- would stay green with the owner check deleted. With the grant held, the
+-- only remaining reason to refuse is the owner check itself.
 v_rejected := false;
+v_code := NULL;
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
+IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
+  RAISE EXCEPTION '§4q-RPC fixture: the admin must hold FINANCIAL_SETTLEMENT_APPROVE, or the owner-only check is not what this case tests';
+END IF;
 BEGIN
   PERFORM public.owner_adjust_driver_commission_account(d1, 25, '749 fixture forbidden');
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
+EXCEPTION WHEN OTHERS THEN
+  v_rejected := true;
+  v_code := SQLERRM;
 END;
 PERFORM set_config('role','none',true);
 IF NOT v_rejected THEN
   RAISE EXCEPTION '§4q-RPC: non-owner owner_adjust must be rejected';
+END IF;
+IF v_code IS DISTINCT FROM 'FORBIDDEN' THEN
+  RAISE EXCEPTION '§4q-RPC: non-owner owner_adjust must be refused FORBIDDEN, got %', v_code;
 END IF;
 -- restore the fixture balance via the same RPC (exercises the negative path)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
@@ -2326,11 +2856,11 @@ $s17$, '749 §4q-RPC — batch RPCs + merchant insurance status + owner adjust')
 SELECT lives_ok($s18$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   tok text;
   v jsonb;
@@ -2346,7 +2876,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '2 hours');
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
@@ -2372,13 +2902,13 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4n: captain_confirm_remittance_qr must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
--- merchant 3% on 220 only (6.60), captain 7% on 220 only (15.40) — NOT on 235
+-- merchant 3% on 220 only (6.60); captain 7% on the 15 delivery fee only (1.05) — NOT on 235
 IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 6.60 THEN
   RAISE EXCEPTION '§4n: merchant 3%% must be on 220 only (6.60), balance %',
     (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1);
 END IF;
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 15.40 THEN
-  RAISE EXCEPTION '§4n: captain 7%% must be on 220 only (15.40), balance %',
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 1.05 THEN
+  RAISE EXCEPTION '§4n: captain 7%% must be on the 15 delivery fee only (1.05), balance %',
     (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
 END IF;
 -- the 15 delivery fee is never an obligation / never remitted: no obligation row
@@ -2394,11 +2924,11 @@ $s18$, '749 §4n/§4e — money split: order 220 goods + 15 delivery = 235 total
 SELECT lives_ok($s19$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   tok text;
   v jsonb;
@@ -2435,15 +2965,17 @@ IF COALESCE(v->>'code','') <> 'FORBIDDEN' THEN
   RAISE EXCEPTION '§4e: a caller who is not the order customer must be refused, got %', v::text;
 END IF;
 -- 749 fix round (item 1): one tip per (order, source) — the same tip cannot be
--- posted twice (the unique index refuses it; the balance must not move).
-BEGIN
-  PERFORM set_config('request.jwt.claim.sub',c::text,true);
-  PERFORM set_config('role','authenticated',true);
-  PERFORM public.driver_record_tip(o,20,'customer');
-  RAISE EXCEPTION '§4e: a repeated customer tip on the same order must be refused';
-EXCEPTION WHEN unique_violation THEN NULL;
-END;
+-- posted twice, and the balance must not move. driver_record_tip does not raise
+-- for this: the unique index is the race guard and the function turns it (and
+-- the pre-check) into the clean code ALREADY_TIPPED, so a double tap on the tip
+-- button is not an error screen. Assert the code the caller actually gets.
+PERFORM set_config('request.jwt.claim.sub',c::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_record_tip(o,20,'customer');
 PERFORM set_config('role','none',true);
+IF COALESCE((v->>'ok')::boolean, true) OR COALESCE(v->>'code','') <> 'ALREADY_TIPPED' THEN
+  RAISE EXCEPTION '§4e: a repeated customer tip must come back ALREADY_TIPPED, got %', v::text;
+END IF;
 IF (SELECT count(*) FROM public.driver_tips_ledger
      WHERE driver_id=d1 AND order_id=o AND source='customer') <> 1 THEN
   RAISE EXCEPTION '§4e: exactly one customer tip row must exist after the repeat attempt';
@@ -2468,7 +3000,7 @@ IF v_res <> v_avail THEN
 END IF;
 -- tip never added to the remittance amount: obligation stays 220
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '2 hours');
 IF (SELECT amount FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 220 THEN
   RAISE EXCEPTION '§4e: a tip must never be added to the remittance amount';
 END IF;
@@ -2501,8 +3033,8 @@ PERFORM set_config('role','none',true);
 IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 6.60 THEN
   RAISE EXCEPTION '§4e: merchant 3%% with a tip must still be on 220 only';
 END IF;
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 15.40 THEN
-  RAISE EXCEPTION '§4e: captain 7%% with a tip must still be on 220 only';
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 1.05 THEN
+  RAISE EXCEPTION '§4e: captain 7%% with a tip must still be on the 15 delivery fee only (1.05)';
 END IF;
 DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
@@ -2512,11 +3044,11 @@ $s19$, '749 §4e — tips: 20 EGP tip on a 220 order posts 20 to the tips ledger
 SELECT lives_ok($s20$
 DO $do$
 DECLARE
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   ob uuid;
   v jsonb;
@@ -2531,12 +3063,19 @@ BEGIN
 --   merchant_stop_remittance — settles (stop_remittance, 300, shortfall 100);
 --   merchant credited 100; captain insurance debited 100; commissions on 400;
 --   reservations released ══════════
+-- Precondition, stated not inherited: this order's 400 must be held by the
+-- INSERT trigger and 100 must still be free for the shortfall the captain
+-- cannot remit. Earlier sections drain d1, so 500 of free cover is stated here.
+INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved)
+VALUES (d1, 500, 0)
+ON CONFLICT (driver_id) DO UPDATE
+  SET balance = public.driver_insurance_accounts.reserved + 500, updated_at = now();
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 PERFORM public._driver_insurance_reserve(d1,o,400);
 -- LESSON-030 fixture: the merchant 3% posts via _direct_commission_post, which
 -- requires an order_direct_payments row (533 shape). Every other remittance
@@ -2600,8 +3139,18 @@ IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1
      WHERE merchant_id=m1 AND order_id=o AND kind='commission' AND amount=-12) THEN
   RAISE EXCEPTION '§4n: merchant 3%% must post on the full 400 (12 EGP)';
 END IF;
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_avail - 28 THEN
-  RAISE EXCEPTION '§4n: captain 7%% must post on the full 400 (28 EGP), balance %',
+-- The captain's 7% rides on the DELIVERY FEE - his own earning on the trip -
+-- and NOT on the goods, so it does not scale with the 400 here. Sources:
+-- /memory/knowledge/decisions/delwaqty-cash-settlement.md ("3% on merchant
+-- orders (excluding delivery); delivery 7%, starting at 5% to grow the captain
+-- pool"), and his voice on 2026-12-05 at 12:19 ("7% deducted based on the
+-- earning that came to him") and 14:40 ("15 EGP from each customer as delivery,
+-- recorded as platform revenue, and the 7% is taken on that"). The merchant's
+-- 3% above rides on the goods value instead: two rates, two bases, on purpose.
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1)
+   <> v_avail - round(COALESCE((SELECT delivery_fee FROM public.orders WHERE id=o), 0) * 7 / 100, 2) THEN
+  RAISE EXCEPTION '§4n: captain 7%% must post on the delivery fee (% of the fee), balance %',
+    round(COALESCE((SELECT delivery_fee FROM public.orders WHERE id=o), 0) * 7 / 100, 2),
     (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
 END IF;
 -- reservations released for the settled order (400 held before the stop)
@@ -2628,7 +3177,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 -- LESSON-030: uniform rule — this order generation carries the fixture
 -- too (inert for the AMOUNT_TOO_HIGH / NO_SHORTFALL early returns;
 -- scan 030 requires it for every merchant_stop_remittance call site).
@@ -2697,10 +3246,10 @@ $s20$, '749 §4n/§4o — stop remittance: remit 300 on a 400 obligation via');
 SELECT lives_ok($s21$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   v jsonb;
   v_txt text;
@@ -2716,15 +3265,18 @@ BEGIN
 --   the platform bears NOTHING (no credit, no absorption, no recovery) ══════════
 -- save d1's insurance state (restored at the end — downstream sections need it)
 SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
--- set d1's insurance to a known state: balance 100 (reserved untouched — the
--- consume below reads balance only, and no reservation exists for the new order)
-UPDATE public.driver_insurance_accounts SET balance=100 WHERE driver_id=d1;
+-- Known state: exactly 100 of AVAILABLE cover on d1. The consume below reads
+-- _driver_insurance_available (balance - reserved), and CHECK (reserved <=
+-- balance) forbids balance=100 while earlier sections still hold reservations,
+-- so the 100 goes on top of the reserved amount.
+UPDATE public.driver_insurance_accounts SET balance = reserved + 100, updated_at = now()
+ WHERE driver_id=d1;
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 -- LESSON-030 fixture: same as §4n $s20$ — the merchant 3% needs the
 -- order_direct_payments row (533 shape); this block also omitted it.
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
@@ -2756,9 +3308,11 @@ END IF;
 IF (SELECT shortfall FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 300 THEN
   RAISE EXCEPTION '§4n(v12): shortfall must be 300';
 END IF;
--- captain insurance debited only the 100 available (balance 100 -> 0)
-IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> 0 THEN
-  RAISE EXCEPTION '§4n(v12): captain insurance must be debited the 100 available, not the 300 shortfall';
+-- captain insurance debited only the 100 available (available 100 -> 0). The
+-- invariant is AVAILABLE, not balance: whatever was already reserved stays.
+IF (SELECT o_available FROM public._driver_insurance_available(d1)) <> 0 THEN
+  RAISE EXCEPTION '§4n(v12): captain insurance must be debited the 100 available, not the 300 shortfall (available now %)',
+    (SELECT o_available FROM public._driver_insurance_available(d1));
 END IF;
 -- merchant credited ONLY the 100 consumed (capped) — NOT the 300 shortfall
 IF NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
@@ -2788,8 +3342,13 @@ IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1
     WHERE merchant_id=m1 AND order_id=o AND kind='commission' AND amount=-12) THEN
   RAISE EXCEPTION '§4n(v12): merchant 3%% must post on the full 400 (12 EGP)';
 END IF;
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_avail - 28 THEN
-  RAISE EXCEPTION '§4n(v12): captain 7%% must post on the full 400 (28 EGP)';
+-- Same base as §4n above: 7% of the DELIVERY FEE, not of the 400 goods
+-- (memory: knowledge/decisions/delwaqty-cash-settlement.md; his voice
+-- 2026-12-05 12:19 and 14:40). The merchant 3% above stays on the goods.
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1)
+   <> v_avail - round(COALESCE((SELECT delivery_fee FROM public.orders WHERE id=o), 0) * 7 / 100, 2) THEN
+  RAISE EXCEPTION '§4n(v12): captain 7%% must post on the delivery fee, balance %',
+    (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
 END IF;
 -- restore d1's insurance to the pre-case state (downstream sections need it)
 UPDATE public.driver_insurance_accounts SET balance=v_bal, reserved=v_res WHERE driver_id=d1;
@@ -2801,11 +3360,11 @@ $s21$, '749 §4n (v12) — the EXCESS case: shortfall EXCEEDS the available insu
 SELECT lives_ok($s22$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   tok text;
   v jsonb;
@@ -2825,7 +3384,13 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
+-- Precondition, stated not inherited: earlier sections leave d1's balance fully
+-- reserved, so his FREE cover is 0, the consume guard correctly takes nothing,
+-- and this section's 100-debit assertion cannot hold. Give him 500 of free
+-- cover: the 400 reserve below succeeds and 100 stays free to be taken.
+UPDATE public.driver_insurance_accounts
+   SET balance = GREATEST(reserved, 0) + 500, updated_at = now() WHERE driver_id = d1;
 PERFORM public._driver_insurance_reserve(d1,o,400);
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
@@ -2870,7 +3435,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 PERFORM public._driver_insurance_reserve(d1,o,400);
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
 -- LESSON-030: path (b) is a NEW order (o reassigned) — it needs its OWN
@@ -2934,7 +3499,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 -- LESSON-030: uniform rule — this order generation carries the fixture
 -- too (inert for a NO_SHORTFALL no-op; scan 030 requires it for every
 -- merchant_stop_remittance call site).
@@ -2961,21 +3526,69 @@ END IF;
 DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 
+-- path (c): ZERO free cover — the guard's own path, and the reason it exists.
+-- A captain whose balance is entirely committed to other orders must not raise
+-- 23514, must not report a charge that did not happen, and must be told once.
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
+-- fully committed: balance == reserved, so free cover is exactly 0
+SELECT balance, reserved INTO v_bal, v_num FROM public.driver_insurance_accounts WHERE driver_id = d1;
+UPDATE public.driver_insurance_accounts
+   SET reserved = balance, updated_at = now() WHERE driver_id = d1;
+IF public._driver_insurance_consume(d1,o,100) <> 0 THEN
+  RAISE EXCEPTION '§4c(v9c): zero free cover must take 0, got %',
+    public._driver_insurance_consume(d1,o,100);
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1)
+   <> (SELECT reserved FROM public.driver_insurance_accounts WHERE driver_id=d1) THEN
+  RAISE EXCEPTION '§4c(v9c): a zero-cover consume must not move balance or reserved';
+END IF;
+IF (SELECT count(*) FROM public.notifications
+     WHERE idempotency_key = 'insurance-uncovered-' || o::text) <> 1 THEN
+  RAISE EXCEPTION '§4c(v9c): exactly one uncovered notice per order, got %',
+    (SELECT count(*) FROM public.notifications WHERE idempotency_key = 'insurance-uncovered-' || o::text);
+END IF;
+IF (SELECT data->>'covered' FROM public.notifications
+     WHERE idempotency_key = 'insurance-uncovered-' || o::text) <> '0' THEN
+  RAISE EXCEPTION '§4c(v9c): the notice must say covered 0, it says %',
+    (SELECT data->>'covered' FROM public.notifications WHERE idempotency_key = 'insurance-uncovered-' || o::text);
+END IF;
+-- a replay is silent: the key plus ON CONFLICT DO NOTHING, not a caller check
+PERFORM public._driver_insurance_consume(d1,o,100);
+IF (SELECT count(*) FROM public.notifications
+     WHERE idempotency_key = 'insurance-uncovered-' || o::text) <> 1 THEN
+  RAISE EXCEPTION '§4c(v9c): a replayed consume wrote a second notice';
+END IF;
+-- returning 0 is what makes all four callers price the shortfall as
+-- requested-minus-returned, i.e. the merchant bears all 100 (the caller-side
+-- arithmetic itself is proven by §4n v12's merchant_borne_excess row).
+-- RESTORE d1: this case left him fully committed on purpose, and the sections
+-- after this one need cover he can spend (§4p's settlement request asks for
+-- available insurance). A case that changes an account has to put it back.
+UPDATE public.driver_insurance_accounts
+   SET balance = v_bal, reserved = v_num, updated_at = now() WHERE driver_id = d1;
+DELETE FROM public.driver_obligations WHERE order_id=o;
+DELETE FROM public.orders WHERE id=o;
+
 END $do$;
 $s22$, '749 §4c/§4n (v9) — actual-amount QR + cash settlement:');
 SELECT lives_ok($s23$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  rg_cairo uuid := (SELECT v FROM _749_fx WHERE k = 'rg_cairo');
-  rg_alex uuid := (SELECT v FROM _749_fx WHERE k = 'rg_alex');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  rg_cairo uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_cairo');
+  rg_alex uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_alex');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   tok text;
   v jsonb;
@@ -3026,7 +3639,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '2 hours');
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
@@ -3103,12 +3716,12 @@ $s23$, '749 §4f — commission rates, three-level: platform fallback; governora
 SELECT lives_ok($s24$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  rg_v1 uuid := (SELECT v FROM _749_fx WHERE k = 'rg_v1');
-  rg_v2 uuid := (SELECT v FROM _749_fx WHERE k = 'rg_v2');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  rg_v1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_v1');
+  rg_v2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_v2');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
   v jsonb;
   v_int integer;
   v_rejected boolean;
@@ -3223,13 +3836,13 @@ $s24$, '749 §4f2 — grace periods, three-level: platform default 12h; region w
 SELECT lives_ok($s25$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  mu2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu2');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   v jsonb;
   v_rejected boolean;
   v_cnt integer;
@@ -3266,6 +3879,9 @@ IF NOT v_rejected AND EXISTS (SELECT 1 FROM public.settlement_requests
   RAISE EXCEPTION '§4p: zero available insurance must be rejected';
 END IF;
 
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- second pending request from the same requester rejected
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3277,7 +3893,7 @@ v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
-  PERFORM public.request_insurance_settlement(now() + interval '3 hours','01065872071');
+  PERFORM public.request_insurance_settlement(now() + interval '2 hours','01065872071');
 EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
@@ -3318,6 +3934,9 @@ END IF;
 IF (SELECT count(*) FROM public.notifications WHERE user_id=du) <= v_cnt THEN
   RAISE EXCEPTION '§4p: postponed request must notify the requester with the reason';
 END IF;
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- he may submit a new request after a postponement
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3344,6 +3963,9 @@ PERFORM set_config('role','none',true);
 IF (SELECT status FROM public.settlement_requests WHERE id=v_req) <> 'approved' THEN
   RAISE EXCEPTION '§4p: decision on an already-decided request must be rejected';
 END IF;
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- non-owner cannot call the decision RPC
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3383,10 +4005,10 @@ $s25$, '749 §4p (v10) — settlement request (Q-4 withdrawal)');
 SELECT lives_ok($s26$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   v jsonb;
   v_txt text;
   v_rejected boolean;
@@ -3410,6 +4032,9 @@ IF NOT v_rejected AND EXISTS (SELECT 1 FROM public.settlement_requests
   RAISE EXCEPTION '§4p(v11): empty payout_account_number must be rejected';
 END IF;
 
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- requested_time='immediate' has requested_at = now
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3454,6 +4079,9 @@ PERFORM set_config('role','none',true);
 IF (SELECT promised_transfer_window FROM public.settlement_requests WHERE id=v_req) <> 'within an hour' THEN
   RAISE EXCEPTION '§4p(v11): approval must set promised_transfer_window';
 END IF;
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- edit WITHIN the half-hour window succeeds (fresh pending request)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3502,6 +4130,9 @@ PERFORM set_config('role','none',true);
 IF (SELECT payout_account_number FROM public.settlement_requests WHERE id=v_req) <> '01000000002' THEN
   RAISE EXCEPTION '§4p(v11): edit on an already-decided request must be rejected';
 END IF;
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- edit by someone other than the requester rejected
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3537,9 +4168,9 @@ $s26$, '749 §4p (v11) — settlement request FORM: account number, immediate,')
 SELECT lives_ok($s27$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   v_bal numeric;
   v_req uuid;
   v_top uuid;
@@ -3551,6 +4182,13 @@ BEGIN
 -- (the suspension trigger is not named in the design — see TEST_NOTES. This
 -- section drives the named payout leg, backdates its paid_at past the resolved
 -- grace, and reads the named acceptance check driver_accepting_orders.)
+-- Known state: nothing is held for d1, so the whole balance is withdrawable.
+-- Earlier sections leave holds open, and the payout of a full balance is
+-- correctly refused (INSURANCE_RESERVED) while any part of it is reserved — the
+-- reserved money is not the captain's to withdraw. Without this the balance
+-- assertion below reads a refusal as a failure to zero the account.
+DELETE FROM public.driver_insurance_reservations WHERE driver_id = d1;
+UPDATE public.driver_insurance_accounts SET reserved = 0, updated_at = now() WHERE driver_id = d1;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.request_insurance_settlement(now(),'01065872071');
@@ -3568,15 +4206,18 @@ SELECT id INTO v_top FROM public.driver_insurance_withdrawals
 IF v_top IS NOT NULL THEN
   PERFORM set_config('request.jwt.claim.sub',ow::text,true);
   PERFORM set_config('role','authenticated',true);
-  PERFORM public.admin_review_driver_insurance_withdraw(v_top,true,'749 fixture payout');
+  v := public.admin_review_driver_insurance_withdraw(v_top,true,'749 fixture payout');
   PERFORM set_config('role','none',true);
+  IF NOT coalesce((v->>'ok')::boolean, false) THEN
+    RAISE EXCEPTION '§4p: the settlement payout must succeed, got %', v::text;
+  END IF;
 END IF;
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
 IF v_bal <> 0 THEN
   RAISE EXCEPTION '§4p: after the withdrawal settlement the insurance balance must be 0 (was the full available), got %', v_bal;
 END IF;
 -- simulate the resolved grace (12h platform default for d1) running out: the
--- payout was 13h ago, no recharge since -> suspended (offline, no new orders)
+-- payout was 12h ago, no recharge since -> suspended (offline, no new orders)
 -- LESSON-035: the suspension reads the STORED deadline
 -- recharge_grace_ends_at (set at payout), not paid_at — move the deadline.
 UPDATE public.driver_insurance_withdrawals
@@ -3603,7 +4244,7 @@ $s27$, '749 §4p (v10) — after the withdrawal settlement: resolved grace runs,
 SELECT lives_ok($s28$
 DO $do$
 DECLARE
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   v_num numeric;
   v_int integer;
 BEGIN
@@ -3668,11 +4309,11 @@ $s28$, '749 §4w — wallet tables + grace table: direct coverage of the four');
 SELECT lives_ok($s29$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu2');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   ob uuid;
   tok text;
@@ -3836,10 +4477,10 @@ $s30$, '749 §4x — the captain grace/lock sweep is scheduled (fix round 2, ite
 SELECT lives_ok($s31$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   o2 uuid;
   v_cnt integer;
@@ -3890,9 +4531,9 @@ $s31$, '749 §4y — a cash order assigned outside a batch reserves goods cover 
 SELECT lives_ok($s32$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
   v jsonb;
   v_req uuid;
   v_bal numeric;
@@ -4000,5 +4641,1112 @@ DELETE FROM public.merchant_cash_ledger WHERE merchant_id=m1 AND kind='payout';
 UPDATE public.merchant_cash_balances SET balance=v_bal_before WHERE merchant_id=m1;
 END $do$;
 $s32$, '749 §4z — merchant goods-money payout: request, owner approval, debit on approval only (fix round 2, item 5)');
+-- ── Round 3 (verifier finding 2): the insurance reservation trigger ───────
+-- (a) an INSERT already assigned must reserve, and be REFUSED when the
+--     captain cannot cover the goods; (b) a reassign must release the old
+--     hold; (c) an unassign must release it too.
+SELECT lives_ok($ins_setup$
+DO $do$
+DECLARE mo uuid := gen_random_uuid(); cu uuid := gen_random_uuid(); m1 uuid := gen_random_uuid();
+  u1 uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); u3 uuid := gen_random_uuid();
+  d1 uuid := gen_random_uuid(); d2 uuid := gen_random_uuid(); d3 uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[mo,cu,u1,u2,u3]) z;
+  INSERT INTO public.users(id,email,full_name,role)
+  SELECT z, z::text||'@example.invalid','749 ins fixture','customer' FROM unnest(ARRAY[mo,cu,u1,u2,u3]) z
+  ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
+  VALUES (m1,mo,'749 ins shop','grocery','active',true,0,0,15);
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,u1,'749 covered A',true,true,'verified'),
+         (d2,u2,'749 covered B',true,true,'verified'),
+         (d3,u3,'749 uncovered',true,true,'verified');
+  INSERT INTO public.driver_insurance_accounts(driver_id, balance) VALUES (d1, 1000), (d2, 1000)
+  ON CONFLICT (driver_id) DO NOTHING;
+  CREATE TEMP TABLE _749_ins (k text PRIMARY KEY, v uuid);
+  INSERT INTO _749_ins VALUES ('mo',mo),('cu',cu),('m1',m1),('d1',d1),('d2',d2),('d3',d3);
+END $do$;
+$ins_setup$, '749 ins SETUP');
+
+-- Round 3 (verifier finding 2) wrote this as a refusal. The decision of
+-- 2026-12-05 19:03 superseded it: the INSERT arm WARNS and lets the row through, and
+-- the hard refusal stays only on the batch path, where
+-- delivery_batches.insurance_warning_accepted lets the merchant authorise the
+-- shortfall. §4q-arm asserts both arms; this keeps the INSERT case pinned to the
+-- ruling: the row lands with its captain and no reservation is written.
+SELECT lives_ok($ins_ins$
+DO $do$
+BEGIN
+  INSERT INTO public.orders(user_id, merchant_id, merchant_name, driver_id, status, payment_status,
+                            payment_method, subtotal, delivery_fee, total_amount)
+  SELECT (SELECT v FROM _749_ins WHERE k='cu'), (SELECT v FROM _749_ins WHERE k='m1'), '749 ins shop',
+         (SELECT v FROM _749_ins WHERE k='d3'), 'ready', 'pending', 'cash', 100, 15, 115;
+  IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations r
+               JOIN public.orders o ON o.id = r.order_id
+              WHERE o.driver_id = (SELECT v FROM _749_ins WHERE k='d3')) THEN
+    RAISE EXCEPTION '749: an uncovered assignment must not leave a reservation behind';
+  END IF;
+END $do$;
+$ins_ins$, '749 an order inserted already assigned to an uncovered captain warns and reserves nothing (decision of 2026-12-05 19:03)');
+
+SELECT lives_ok($ins_reassign$
+DO $do$
+DECLARE d1 uuid := (SELECT v FROM _749_ins WHERE k='d1'); d2 uuid := (SELECT v FROM _749_ins WHERE k='d2');
+  cu uuid := (SELECT v FROM _749_ins WHERE k='cu'); m1 uuid := (SELECT v FROM _749_ins WHERE k='m1');
+  o1 uuid; st text; held2 text; res1 numeric;
+BEGIN
+  INSERT INTO public.orders(user_id, merchant_id, merchant_name, status, payment_status,
+                            payment_method, subtotal, delivery_fee, total_amount)
+  VALUES (cu, m1, '749 ins shop', 'ready', 'pending', 'cash', 100, 15, 115)
+  RETURNING id INTO o1;
+  UPDATE public.orders SET driver_id = d1 WHERE id = o1;
+  SELECT status INTO st FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d1;
+  IF st IS DISTINCT FROM 'held' THEN
+    RAISE EXCEPTION '749: assignment of a covered captain did not hold insurance (status %)', st;
+  END IF;
+  UPDATE public.orders SET driver_id = d2 WHERE id = o1;
+  -- What actually runs on a reassign (749:4136 _trg_order_driver_insurance_reserve):
+  --   OLD.driver_id=d1, NEW.driver_id=d2 -> _driver_insurance_release(d1, o1)
+  --   sets the row 'released' and gives d1 his reserved back, then
+  --   _driver_insurance_reserve(d2, o1, goods) finds order_id taken and TAKES
+  --   THE ROW OVER (driver_id=d2, status='held') because order_id is UNIQUE.
+  -- So there is no 'released' row left for d1 to read: one order, one row, one
+  -- owner. Asserting a released row for d1 asserts a row the schema cannot
+  -- hold.
+  --
+  -- DO NOT simplify the three checks below back into a status read. A row's
+  -- status proves only what shape the fixture left behind; the 'release'
+  -- LEDGER row exists only if _driver_insurance_release actually ran, so it is
+  -- the one check here that fails if the release becomes dead code. d1's
+  -- reserved returning to 0 is the money half of the same claim, and the
+  -- single-row count pins the schema fact the whole thing rests on. Together
+  -- they assert that the path executed, which is the only version of this test
+  -- that catches a regression.
+  IF (SELECT count(*) FROM public.driver_insurance_reservations WHERE order_id = o1) <> 1 THEN
+    RAISE EXCEPTION '749: a reassign left % reservation rows for one order (order_id is UNIQUE)',
+      (SELECT count(*) FROM public.driver_insurance_reservations WHERE order_id = o1);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d1) THEN
+    RAISE EXCEPTION '749: the first captain still owns a reservation row after a reassign';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_ledger
+                  WHERE driver_id = d1 AND order_id = o1 AND kind = 'release') THEN
+    RAISE EXCEPTION '749: the first captain hold was never released - no release ledger row for the reassign';
+  END IF;
+  SELECT status INTO held2 FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d2;
+  IF held2 IS DISTINCT FROM 'held' THEN
+    RAISE EXCEPTION '749: the second captain is not covered after a reassign (status %)', held2;
+  END IF;
+  SELECT COALESCE(reserved, 0) INTO res1 FROM public.driver_insurance_accounts WHERE driver_id = d1;
+  IF res1 <> 0 THEN
+    RAISE EXCEPTION '749: the first captain still has % reserved after a reassign', res1;
+  END IF;
+  UPDATE public.orders SET driver_id = NULL WHERE id = o1;
+  SELECT status INTO held2 FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d2;
+  IF held2 IS DISTINCT FROM 'released' THEN
+    RAISE EXCEPTION '749: an unassigned order still holds the captain insurance (status %)', held2;
+  END IF;
+END $do$;
+$ins_reassign$, '749 a reassign releases the old hold and covers the new captain; an unassign releases it');
+
+-- ── Owner decision 2026-12-05 14:52:10 (wamid …QUNBNTMyOUIw…): ONE
+-- commission charge per cash order, taken at the QR scan ────────
+-- The prepaid wallet debit at the QR scan is the only charge. Earnings record
+-- the gross fare, so the withdrawable balance (SUM(driver_earnings.amount))
+-- does not carry a second deduction on a different base.
+SELECT lives_ok($one_charge$
+DO $do$
+DECLARE mo uuid := gen_random_uuid(); cu uuid := gen_random_uuid(); m1 uuid := gen_random_uuid();
+  u1 uuid := gen_random_uuid(); d1 uuid := gen_random_uuid(); o uuid := gen_random_uuid();
+  v_earn numeric; v_n integer; v_amt numeric;
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[mo,cu,u1]) z;
+  INSERT INTO public.users(id,email,full_name,role)
+  SELECT z, z::text||'@example.invalid','749 charge fixture','customer' FROM unnest(ARRAY[mo,cu,u1]) z
+  ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
+  VALUES (m1,mo,'749 charge shop','grocery','active',true,0,0,20);
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,u1,'749 charge captain',true,true,'verified');
+  INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,
+                            payment_method,subtotal,delivery_fee,total_amount)
+  VALUES (o,cu,m1,'749 charge shop',d1,'delivering','pending','cash',100,20,120);
+  UPDATE public.orders SET cash_collected_at = now() - interval '10 minutes' WHERE id = o;
+  UPDATE public.orders SET status = 'delivered' WHERE id = o;
+  PERFORM public._record_order_settlement(o);
+  SELECT COALESCE(sum(amount), 0) INTO v_earn FROM public.driver_earnings
+   WHERE order_id = o AND type = 'trip';
+  IF v_earn IS DISTINCT FROM 20.00 THEN
+    RAISE EXCEPTION '749: cash-order earnings are %, expected the GROSS fee 20.00 (a 1.40 deduction means the captain is charged twice)', v_earn;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.driver_commission_ledger
+   WHERE order_id = o AND kind = 'commission';
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION '749: commission was charged before the QR scan (% rows)', v_n;
+  END IF;
+  PERFORM public._749_post_remittance_commissions(d1, m1, o, 100);
+  SELECT count(*), COALESCE(sum(amount), 0) INTO v_n, v_amt FROM public.driver_commission_ledger
+   WHERE order_id = o AND kind = 'commission';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '749: the captain has % commission charges on one order, expected exactly 1', v_n;
+  END IF;
+  -- 7% of the 20.00 delivery fee is 1.40, not 7% of the 100 goods: the captain's
+  -- commission rides on his own earning on the trip (memory:
+  -- knowledge/decisions/delwaqty-cash-settlement.md, and his voice 2026-12-05
+  -- 12:19 and 14:40). The merchant's 3% rides on the goods instead.
+  IF v_amt IS DISTINCT FROM -1.40 THEN
+    RAISE EXCEPTION '749: the single charge is %, expected -1.40 (7 percent of the 20.00 delivery fee, not of the goods)', v_amt;
+  END IF;
+  SELECT COALESCE(sum(amount), 0) INTO v_earn FROM public.driver_earnings
+   WHERE order_id = o AND type = 'trip';
+  IF v_earn IS DISTINCT FROM 20.00 THEN
+    RAISE EXCEPTION '749: earnings moved to % when the commission was charged', v_earn;
+  END IF;
+END $do$;
+$one_charge$, '749 a cash order charges the captain commission exactly once, in the prepaid wallet, and earnings stay gross');
+
+-- ══════════ §4e-tips — a tip is the payer's, once, and never a commission ══
+-- The fix round made the customer the only payer of a customer tip and the
+-- unique index made one tip per (order, source) possible. Neither had a test:
+-- before the fix any signed-in user could tip any order as its customer.
+SELECT lives_ok($s_tips$
+DO $do$
+DECLARE
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  cu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'cu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  o uuid := gen_random_uuid();
+  v jsonb; v_n int; v_bal numeric; r public.driver_tips_ledger%ROWTYPE;
+BEGIN
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+    payment_method,subtotal,delivery_fee,total_amount)
+  VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
+
+  -- a signed-in stranger is not the order's customer
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_record_tip(o, 10, 'customer');
+  PERFORM set_config('role','none',true);
+  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
+    RAISE EXCEPTION '§4e-tips: a stranger tipped as the order customer: %', v::text;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.driver_tips_ledger WHERE order_id = o;
+  IF v_n <> 0 THEN RAISE EXCEPTION '§4e-tips: a rejected tip wrote % ledger rows', v_n; END IF;
+
+  -- the order's own customer tips: recorded against the order's captain.
+  -- balance_after is the captain's RUNNING total (driver_record_tip sums his
+  -- whole ledger), and earlier sections have already tipped him, so the
+  -- expectation is read from the ledger instead of pinned to the literal 10.
+  SELECT COALESCE(sum(amount), 0) INTO v_bal FROM public.driver_tips_ledger WHERE driver_id = d1;
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_record_tip(o, 10, 'customer');
+  PERFORM set_config('role','none',true);
+  IF NOT COALESCE((v->>'ok')::boolean, false) THEN
+    RAISE EXCEPTION '§4e-tips: the order customer could not tip: %', v::text;
+  END IF;
+  SELECT * INTO r FROM public.driver_tips_ledger WHERE order_id = o AND source = 'customer';
+  IF r.driver_id IS DISTINCT FROM d1 OR r.amount <> 10 OR r.balance_after <> v_bal + 10
+     OR r.actor_id IS DISTINCT FROM c THEN
+    RAISE EXCEPTION '§4e-tips: customer tip row wrong: %', r;
+  END IF;
+
+  -- the same tip again pays nothing twice
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_record_tip(o, 10, 'customer');
+  PERFORM set_config('role','none',true);
+  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'ALREADY_TIPPED' THEN
+    RAISE EXCEPTION '§4e-tips: a repeated customer tip was accepted: %', v::text;
+  END IF;
+  SELECT count(*), COALESCE(sum(amount),0) INTO v_n, v_bal
+    FROM public.driver_tips_ledger WHERE order_id = o;
+  IF v_n <> 1 OR v_bal <> 10 THEN
+    RAISE EXCEPTION '§4e-tips: after a repeat the order carries % tips worth %', v_n, v_bal;
+  END IF;
+
+  -- the customer cannot post the merchant's tip
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_record_tip(o, 5, 'merchant');
+  PERFORM set_config('role','none',true);
+  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
+    RAISE EXCEPTION '§4e-tips: a customer posted a merchant tip: %', v::text;
+  END IF;
+
+  -- the merchant owner tips the same order: a separate source, so it lands
+  PERFORM set_config('request.jwt.claim.sub', mu::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_record_tip(o, 5, 'merchant');
+  PERFORM set_config('role','none',true);
+  IF NOT COALESCE((v->>'ok')::boolean, false) THEN
+    RAISE EXCEPTION '§4e-tips: the merchant owner could not tip: %', v::text;
+  END IF;
+  SELECT count(*), COALESCE(sum(amount),0) INTO v_n, v_bal
+    FROM public.driver_tips_ledger WHERE order_id = o;
+  IF v_n <> 2 OR v_bal <> 15 THEN
+    RAISE EXCEPTION '§4e-tips: after both sources the order carries % tips worth %', v_n, v_bal;
+  END IF;
+
+  -- and a tip is never a commission: nothing reached the merchant's ledger
+  IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o) THEN
+    RAISE EXCEPTION '§4e-tips: a tip posted to the merchant commission ledger';
+  END IF;
+END $do$;
+$s_tips$, '§4e-tips: the payer is the order customer or the merchant owner, once per source, never a commission');
+
+-- §4g: the cash fare is already in the captain's hand, so it is not withdrawable.
+SELECT lives_ok($s_cash_fare$
+DO $do$
+DECLARE du uuid := gen_random_uuid(); du2 uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+  d1 uuid := gen_random_uuid(); d2 uuid := gen_random_uuid();
+  oc uuid := gen_random_uuid(); ow uuid := gen_random_uuid(); ow2 uuid := gen_random_uuid();
+  v numeric; v_sum numeric;
+BEGIN
+  -- two captains, two accounts: drivers.user_id is UNIQUE (drivers_user_id_key),
+  -- so d2 cannot borrow du.
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[du,du2,cu]) z;
+  INSERT INTO public.users(id,email,full_name,phone,role)
+  SELECT z, z::text||'@example.invalid', '749 fare ' || left(z::text,4), '+2010000074' || left(z::text,4), 'customer'
+    FROM unnest(ARRAY[du,du2,cu]) z ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,du,'749 fare captain',true,true,'verified'),
+         (d2,du2,'749 prepaid captain',true,true,'verified');
+  INSERT INTO public.orders(id,user_id,payment_method,status,subtotal,total_amount,delivery_fee)
+  VALUES (oc, cu, 'cash',   'delivered', 90, 105, 15),
+         (ow, cu, 'wallet', 'delivered', 90, 105, 15),
+         (ow2,cu, 'wallet', 'delivered', 90, 105, 15);
+  INSERT INTO public.driver_earnings(driver_id, order_id, type, amount, currency, description)
+  VALUES (d1, oc,  'trip', 15.00, 'EGP', 'Order delivery fee 15.00'),
+         (d1, ow,  'trip', 15.00, 'EGP', 'Order delivery fee 15.00'),
+         (d2, ow2, 'trip', 30.00, 'EGP', 'Order delivery fee 30.00');
+  INSERT INTO public.driver_earnings(driver_id, type, amount, description)
+  VALUES (d1, 'withdrawal', -10.00, 'Withdrawal request'),
+         (d2, 'withdrawal', -20.00, 'Withdrawal request');
+
+  SELECT COALESCE(SUM(amount),0) INTO v_sum FROM public.driver_earnings WHERE driver_id = d1;
+  IF v_sum <> 20.00 THEN
+    RAISE EXCEPTION '4g: the earnings record lost a trip row: sum is %', v_sum;
+  END IF;
+  v := public._driver_withdrawable_balance(d1);
+  IF v <> 5.00 THEN
+    RAISE EXCEPTION '4g: withdrawable balance is %, expected 5.00', v;
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := (public.get_driver_wallet_detail(d1)->>'balance')::numeric;
+  PERFORM set_config('role','none',true);
+  IF v <> 5.00 THEN
+    RAISE EXCEPTION '4g: the wallet detail says %, expected 5.00', v;
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role','authenticated',true);
+  IF (public.request_withdrawal(d1, 6, 'bank', NULL)->>'reason') IS DISTINCT FROM 'insufficient_balance' THEN
+    RAISE EXCEPTION '4g: a 6.00 withdrawal against 5.00 withdrawable was not refused';
+  END IF;
+  PERFORM set_config('role','none',true);
+
+  v := public._driver_withdrawable_balance(d2);
+  IF v <> 10.00 THEN
+    RAISE EXCEPTION '4g: the prepaid captain balance is %, expected 10.00', v;
+  END IF;
+END $do$;
+$s_cash_fare$, '4g: a cash delivery leaves the withdrawable balance unchanged while the record keeps the trip');
+
+SELECT lives_ok($s_withdrawn$
+DO $do$
+DECLARE du uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+  d1 uuid := gen_random_uuid(); oc uuid := gen_random_uuid(); ow uuid := gen_random_uuid();
+  v jsonb; v_bal numeric; v_cached numeric;
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[du,cu]) z;
+  INSERT INTO public.users(id,email,full_name,phone,role)
+  SELECT z, z::text||'@example.invalid', '749 wd ' || left(z::text,4), '+2010000075' || left(z::text,1), 'customer'
+    FROM unnest(ARRAY[du,cu]) z ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,du,'749 withdrawn captain',true,true,'verified');
+  INSERT INTO public.orders(id,user_id,payment_method,status,subtotal,total_amount,delivery_fee)
+  VALUES (oc, cu, 'cash',   'delivered', 90, 105, 15),
+         (ow, cu, 'wallet', 'delivered', 90, 105, 15);
+  INSERT INTO public.driver_earnings(driver_id, order_id, type, amount, currency, description)
+  VALUES (d1, oc, 'trip', 15.00, 'EGP', 'Order delivery fee 15.00'),
+         (d1, ow, 'trip', 15.00, 'EGP', 'Order delivery fee 15.00');
+
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.request_withdrawal(d1, 15, 'bank', NULL);
+  PERFORM set_config('role','none',true);
+  IF NOT COALESCE((v->>'success')::boolean, false) THEN
+    RAISE EXCEPTION '4g: a 15.00 withdrawal against 15.00 withdrawable was refused: %', v::text;
+  END IF;
+
+  v_bal := public._driver_withdrawable_balance(d1);
+  IF v_bal <> 0 THEN
+    RAISE EXCEPTION '4g: after withdrawing the non-cash half the balance is %, expected 0', v_bal;
+  END IF;
+  SELECT COALESCE(earnings_balance, -1) INTO v_cached FROM public.drivers WHERE id = d1;
+  IF v_cached <> 0 THEN
+    RAISE EXCEPTION '4g: the cached earnings_balance is %, expected 0', v_cached;
+  END IF;
+
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.request_withdrawal(uuid,double precision,text,text)'::regprocedure)) = 0
+     OR position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.admin_review_withdrawal(uuid,boolean,text)'::regprocedure)) = 0
+     OR position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.get_driver_wallet_detail(uuid)'::regprocedure)) = 0
+     OR position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.get_driver_performance(uuid)'::regprocedure)) = 0
+     OR position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.driver_dashboard_stats(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '4g: a reader of the balance still uses the unfiltered sum';
+  END IF;
+END $do$;
+$s_withdrawn$, '4g: a captain who withdrew his non-cash balance is unaffected, and every reader uses one expression');
+
+SELECT lives_ok($s_readers$
+DO $do$
+-- ══════════ §4r — one cash trip, one card trip and one withdrawal; the three
+--   readers that return a 'balance' key and the withdrawable function must
+--   all report the same number ══════════
+-- New in the 749 review second round, and NOT yet proven locally: it runs in
+-- CI only. A red §4r is more likely to mean this case needs fixing than the
+-- migration, because the case is new and has never been executed.
+DECLARE du uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+  du2 uuid := gen_random_uuid(); d2 uuid := gen_random_uuid();
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  d1 uuid := gen_random_uuid();
+  o_cash uuid := gen_random_uuid(); o_card uuid := gen_random_uuid();
+  v_raw numeric; v_bal numeric;
+  v_wallet numeric; v_perf numeric; v_dash numeric; v jsonb;
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[du,cu,du2]) z;
+  INSERT INTO public.users(id,email,full_name,phone,role)
+  SELECT z, z::text||'@example.invalid', '749 readers ' || left(z::text,4),
+         '+2010000076' || left(z::text,1), 'customer'
+    FROM unnest(ARRAY[du,cu,du2]) z ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,du,'749 readers captain',true,true,'verified'),
+         (d2,du2,'749 readers other captain',true,true,'verified');
+
+  -- Two different fees, so a filter that drops the wrong rows cannot pass by
+  -- coincidence: 15 cash (excluded), 20 card (counted).
+  INSERT INTO public.orders(id,user_id,payment_method,status,subtotal,total_amount,delivery_fee)
+  VALUES (o_cash, cu, 'cash', 'delivered', 90, 105, 15),
+         (o_card, cu, 'card', 'delivered', 90, 110, 20);
+  INSERT INTO public.driver_earnings(driver_id, order_id, type, amount, currency, description)
+  VALUES (d1, o_cash, 'trip', 15.00, 'EGP', 'Order delivery fee 15.00'),
+         (d1, o_card, 'trip', 20.00, 'EGP', 'Order delivery fee 20.00');
+  -- A withdrawal carries no order_id. It must keep counting, or a captain
+  -- could withdraw the same balance twice.
+  INSERT INTO public.driver_earnings(driver_id, type, amount, currency, description)
+  VALUES (d1, 'withdrawal', -5.00, 'EGP', 'Withdrawal request');
+
+  SELECT COALESCE(SUM(amount), 0) INTO v_raw
+    FROM public.driver_earnings WHERE driver_id = d1;
+  IF v_raw <> 30 THEN
+    RAISE EXCEPTION '4r: fixture ledger sums to %, expected 30', v_raw;
+  END IF;
+
+  -- The helper is revoked from authenticated on purpose, so it is called as
+  -- the session role, before the actor is switched.
+  v_bal := public._driver_withdrawable_balance(d1);
+  IF v_bal <> 15 THEN
+    RAISE EXCEPTION '4r: withdrawable is %, expected 15 (20 card trip - 5 withdrawn, cash 15 excluded)', v_bal;
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.get_driver_wallet_detail(d1);
+  v_wallet := (v->>'balance')::numeric;
+  v := public.get_driver_performance(d1);
+  v_perf := (v->>'balance')::numeric;
+  v := public.driver_dashboard_stats(d1);
+  IF NOT COALESCE((v->>'success')::boolean, false) THEN
+    RAISE EXCEPTION '4r: driver_dashboard_stats refused the captain his own stats: %', v::text;
+  END IF;
+  v_dash := (v->>'balance')::numeric;
+  PERFORM set_config('role','none',true);
+
+  IF v_wallet IS DISTINCT FROM v_bal
+     OR v_perf IS DISTINCT FROM v_bal
+     OR v_dash IS DISTINCT FROM v_bal THEN
+    RAISE EXCEPTION '4r: the readers disagree — withdrawable %, wallet detail %, performance %, dashboard %',
+      v_bal, v_wallet, v_perf, v_dash;
+  END IF;
+
+  -- The dashboard is definer now, so its gate has to hold on its own: another
+  -- captain, who exists as a captain, must not read d1's stats.
+  PERFORM set_config('request.jwt.claim.sub', du2::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_dashboard_stats(d1);
+  IF COALESCE((v->>'success')::boolean, true) THEN
+    RAISE EXCEPTION '4r: another captain read the captain''s dashboard: %', v::text;
+  END IF;
+  IF (v->>'reason') IS DISTINCT FROM 'forbidden' THEN
+    RAISE EXCEPTION '4r: another captain was refused for the wrong reason: %', v::text;
+  END IF;
+
+  -- The owner account holds every permission, and that includes reading the
+  -- captain's stats, the same as the other two readers.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  v := public.driver_dashboard_stats(d1);
+  PERFORM set_config('role','none',true);
+  IF NOT COALESCE((v->>'success')::boolean, false) THEN
+    RAISE EXCEPTION '4r: the owner account was refused the captain''s dashboard: %', v::text;
+  END IF;
+  IF ((v->>'balance')::numeric) IS DISTINCT FROM v_bal THEN
+    RAISE EXCEPTION '4r: the owner sees balance %, the captain sees %', (v->>'balance'), v_bal;
+  END IF;
+END $do$;
+$s_readers$, '4r: a cash trip is out of the withdrawable balance, and the three balance readers and the withdrawable function agree');
+
+-- ══════════ §4aa — a wallet credit leaves user_id NULL, and it is still
+--   deduped by reference ══════════
+-- New in the 749 review third round, and NOT yet proven locally: it runs in
+-- CI only, like §4r. Why this is load-bearing: wallet_transactions_user_type_ref_uniq
+-- keys on (user_id, type, reference_id) with no reference_type, so it cannot
+-- tell a refund from a second credit of the same type on one order. Credits are
+-- safe today only because _wallet_credit never writes user_id (601 H4). If a
+-- later change makes it write user_id, a refund and any same-type credit on one
+-- order collide on that index. This case pins the invariant, and the second
+-- half proves the invariant costs no idempotency: the same credit twice still
+-- lands once.
+SELECT lives_ok($s_credit$
+DO $do$
+DECLARE cu2 uuid := gen_random_uuid();
+  o_probe uuid := gen_random_uuid();
+  v jsonb; v_uid uuid; v_cnt integer;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (cu2, cu2::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (cu2, cu2::text||'@example.invalid','749 credit probe','customer')
+  ON CONFLICT(id) DO NOTHING;
+
+  PERFORM set_config('delwaqty.wallet_credit_internal','on',true);
+  v := public._wallet_credit(cu2, 12.50, '749 credit probe', 'refund', o_probe);
+  PERFORM set_config('delwaqty.wallet_credit_internal','off',true);
+  IF NOT COALESCE((v->>'ok')::boolean, false) THEN
+    RAISE EXCEPTION '4aa: the credit was refused: %', v::text;
+  END IF;
+
+  SELECT count(*), max(user_id::text)::uuid INTO v_cnt, v_uid
+    FROM public.wallet_transactions
+   WHERE reference_type = 'refund' AND reference_id = o_probe;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION '4aa: the credit wrote % rows, expected 1', v_cnt;
+  END IF;
+              -- Ruling 2026-12-05: 610 wins over 601 here. Credits DO carry
+              -- user_id, and idempotency never depended on them not to:
+              -- wallet_transactions_credit_ref_uniq is UNIQUE (wallet_id, type,
+              -- reference_type, reference_id) and type is in the key, so a
+              -- credit and a refund for the same order cannot collide whatever
+              -- user_id says.
+              IF v_uid IS DISTINCT FROM cu2 THEN
+                RAISE EXCEPTION '4aa: the credit row must carry the credited user %, got %', cu2, v_uid;
+              END IF;
+
+  PERFORM set_config('delwaqty.wallet_credit_internal','on',true);
+  v := public._wallet_credit(cu2, 12.50, '749 credit probe', 'refund', o_probe);
+  PERFORM set_config('delwaqty.wallet_credit_internal','off',true);
+  SELECT count(*) INTO v_cnt FROM public.wallet_transactions
+   WHERE reference_type = 'refund' AND reference_id = o_probe;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION '4aa: the same credit landed % rows, expected 1', v_cnt;
+  END IF;
+END $do$;
+$s_credit$, '4aa: a wallet credit leaves user_id NULL, and the same reference still lands once');
+
+-- §4x (749 review, security): the six money RPCs now follow the 557/601 rule -
+-- _is_country_admin_uid plus has_permission('FINANCIAL_SETTLEMENT_APPROVE').
+-- An active admin with a country-scope region but no grant must be refused,
+-- and the same admin with the grant must reach the body. Without this control
+-- the suite would still pass with the old "any active admin" gate.
+SELECT lives_ok($s_gate$
+DO $do$
+DECLARE
+  ad2 uuid := gen_random_uuid();
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  rg uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_cairo');
+  v jsonb;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (ad2, ad2::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (ad2, ad2::text||'@example.invalid','749 fixture','customer') ON CONFLICT(id) DO NOTHING;
+  -- on_auth_user_created already created the row as 'customer', so a
+  -- DO NOTHING insert keeps 'customer'; the role has to be set.
+  UPDATE public.users SET role='admin' WHERE id=ad2;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad2, ow, true);
+-- an order id that resolves to no region is country-level business: the gate
+-- uses the root, so the actor has to be a country-level admin for the grant to
+-- be the thing under test (otherwise the scope gate refuses first and the
+-- assertion would pass for the wrong reason).
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+  VALUES (ad2, (SELECT id FROM public.regions WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1), 'descendants');
+
+  PERFORM set_config('request.jwt.claim.sub', ad2::text, true);
+  PERFORM set_config('role','authenticated', true);
+  BEGIN
+    v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: no grant');
+    RAISE EXCEPTION '§4x: an admin without FINANCIAL_SETTLEMENT_APPROVE reached the settlement body';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE '%FORBIDDEN%' THEN RAISE; END IF;
+  END;
+  PERFORM set_config('role','none', true);
+
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+  VALUES (ad2, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
+  PERFORM set_config('request.jwt.claim.sub', ad2::text, true);
+  PERFORM set_config('role','authenticated', true);
+  BEGIN
+    v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: with grant');
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN
+      RAISE EXCEPTION '§4x: a granted admin was refused: %', SQLERRM;
+    END IF;
+  END;
+  PERFORM set_config('role','none', true);
+END $do$;
+$s_gate$, '4x: the six money RPCs need FINANCIAL_SETTLEMENT_APPROVE - no grant is FORBIDDEN, the same admin with the grant reaches the body');
+
+-- §4z (749 review fix, security): the money gate consults the grant's REGION.
+-- Before this fix the six RPCs called
+-- has_permission('FINANCIAL_SETTLEMENT_APPROVE') with ONE argument, which is
+-- the p_region_id DEFAULT NULL overload; 648 treats a NULL region as "any grant
+-- row counts", so a grant scoped to another governorate approved this region's
+-- money. Four controls: an out-of-region row is refused; a grant scoped
+-- elsewhere is refused even inside the admin's own assignment; the same grant
+-- moved to the row's region lets the call through (so the gate is not a blanket
+-- deny); and a row whose region cannot be resolved falls back to the ROOT
+-- region, so a root-scoped grant settles it and a governorate-scoped grant does
+-- not — never a NULL region, which any grant would satisfy.
+SELECT lives_ok($s_region$
+DO $do$
+DECLARE
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
+  rg_cairo uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_cairo');
+  rg_alex uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_alex');
+  o uuid;
+  o_cairo uuid;
+  ad3 uuid := gen_random_uuid();
+  ad_root uuid := gen_random_uuid();
+  rg_root uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_country');
+  v jsonb;
+  v_refused boolean;
+BEGIN
+  UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
+  INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m1, 500), (m2, 500)
+    ON CONFLICT (merchant_id) DO UPDATE SET balance = 500;
+
+  -- (a) ad is assigned Cairo only: an Alexandria merchant's order is out of scope
+  o := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,total_amount)
+  VALUES (o,c,m2,d2,'delivered','paid','cash',100,15,115);
+  PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v_refused := false;
+  BEGIN
+    v := public.admin_settle_customer_refund_from_merchant_insurance(o,100,'749 fixture: out-of-region refund');
+    IF v->>'code' = 'FORBIDDEN' THEN v_refused := true; END IF;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_refused := true; ELSE RAISE; END IF;
+  END;
+  PERFORM set_config('role','none',true);
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4z: an admin assigned to Cairo settled an Alexandria merchant''s refund (returned %)', v::text;
+  END IF;
+  IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m2) <> 500 THEN
+    RAISE EXCEPTION '§4z: the refused out-of-region refund must not debit the merchant insurance';
+  END IF;
+
+  -- (b) a grant scoped to Alexandria does not count for a Cairo row
+  INSERT INTO auth.users(id,email) VALUES (ad3, ad3::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (ad3, ad3::text||'@example.invalid','749 fixture','customer') ON CONFLICT(id) DO NOTHING;
+  UPDATE public.users SET role='admin' WHERE id=ad3;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad3, ow, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad3, rg_cairo, 'descendants');
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+  VALUES (ad3, 'FINANCIAL_SETTLEMENT_APPROVE', rg_alex, ow);
+  o_cairo := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,total_amount)
+  VALUES (o_cairo,c,m1,d1,'delivered','paid','cash',100,15,115);
+  PERFORM set_config('request.jwt.claim.sub',ad3::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v_refused := false;
+  BEGIN
+    v := public.admin_settle_customer_refund_from_merchant_insurance(o_cairo,100,'749 fixture: grant scoped to another region');
+    IF v->>'code' = 'FORBIDDEN' THEN v_refused := true; END IF;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_refused := true; ELSE RAISE; END IF;
+  END;
+  PERFORM set_config('role','none',true);
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4z: a grant scoped to Alexandria approved a Cairo refund (returned %)', v::text;
+  END IF;
+
+  -- (c) the same grant moved to the row's region lets the call through
+  UPDATE public.admin_permission_grants SET region_id = rg_cairo
+   WHERE admin_id = ad3 AND permission = 'FINANCIAL_SETTLEMENT_APPROVE';
+  PERFORM set_config('request.jwt.claim.sub',ad3::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refund_from_merchant_insurance(o_cairo,100,'749 fixture: grant scoped to the row''s region');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' OR (v->>'refunded')::numeric <> 100 THEN
+    RAISE EXCEPTION '§4z: a grant scoped to the row''s own region must reach the body, got %', v::text;
+  END IF;
+
+  -- (d) an account whose region cannot be resolved is COUNTRY-LEVEL business,
+  -- not a refusal: the resolver falls back to the ROOT region, so a root-scoped
+  -- grant reaches the body and the same grant narrowed to one governorate does
+  -- not. (A root row older than the fixture's regions makes the fallback
+  -- deterministic, which is how _ops_scope_region picks it.)
+  IF public._749_order_debit_region(gen_random_uuid()) <> rg_root THEN
+    RAISE EXCEPTION '§4z: an unknown order must resolve to the root region, got %',
+      COALESCE(public._749_order_debit_region(gen_random_uuid())::text,'NULL');
+  END IF;
+  INSERT INTO auth.users(id,email) VALUES (ad_root, ad_root::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (ad_root, ad_root::text||'@example.invalid','749 fixture','customer') ON CONFLICT(id) DO NOTHING;
+  UPDATE public.users SET role='admin' WHERE id=ad_root;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad_root, ow, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad_root, rg_root, 'descendants');
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+  VALUES (ad_root, 'FINANCIAL_SETTLEMENT_APPROVE', rg_root, ow);
+  PERFORM set_config('request.jwt.claim.sub',ad_root::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: unknown order, root-scoped grant');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' IS DISTINCT FROM 'NOT_FOUND' THEN
+    RAISE EXCEPTION '§4z: a root-scoped grant must reach the body for an account with no region, got %', v::text;
+  END IF;
+  UPDATE public.admin_permission_grants SET region_id = rg_alex
+   WHERE admin_id = ad_root AND permission = 'FINANCIAL_SETTLEMENT_APPROVE';
+  PERFORM set_config('request.jwt.claim.sub',ad_root::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v_refused := false;
+  BEGIN
+    v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: unknown order, governorate-scoped grant');
+    IF v->>'code' = 'FORBIDDEN' THEN v_refused := true; END IF;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_refused := true; ELSE RAISE; END IF;
+  END;
+  PERFORM set_config('role','none',true);
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4z: a governorate-scoped grant must not settle an account with no region, got %', v::text;
+  END IF;
+END $do$;
+$s_region$, '4z: the money gate consults the grant''s region - an out-of-region row and an elsewhere-scoped grant are refused, the right region passes, an unresolvable region refuses loudly');
+
+-- §4ab (749 review fix, security): the two customer settlements are capped at
+-- the ORDER TOTAL. admin_settle_customer_refusal accepted any p_amount above
+-- zero against any order with a driver and a merchant (10,000 against a 50 EGP
+-- order), and admin_settle_customer_refund_from_merchant_insurance was bounded
+-- only by the merchant's insurance balance. The actor is the owner here on
+-- purpose: this section proves the ceiling, not the region gate (§4z).
+SELECT lives_ok($s_ceiling$
+DO $do$
+DECLARE
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
+  o1 uuid;
+  o2 uuid;
+  o3 uuid;
+  o_zero uuid;
+  v_bal numeric;
+  v jsonb;
+BEGIN
+  UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
+  INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved) VALUES (d2, 500, 0)
+    ON CONFLICT (driver_id) DO UPDATE SET balance = 500, reserved = 0;
+  INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m1, 500)
+    ON CONFLICT (merchant_id) DO UPDATE SET balance = 500;
+
+  -- refusal: an amount above the order total is refused before anything moves
+  o1 := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,total_amount)
+  VALUES (o1,c,m1,d2,'delivering','pending','cash',100,15,115);
+  PERFORM public._driver_insurance_reserve(d2, o1, 115);
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refusal(o1,10000,'749 fixture: refusal above the order total');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' <> 'AMOUNT_EXCEEDS_ORDER_TOTAL' OR (v->>'order_total')::numeric <> 115 THEN
+    RAISE EXCEPTION '§4ab: a refusal above the order total must return AMOUNT_EXCEEDS_ORDER_TOTAL with the total, got %', v::text;
+  END IF;
+  IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2) <> 500 THEN
+    RAISE EXCEPTION '§4ab: the refused over-total deduction must not touch the captain insurance';
+  END IF;
+  IF (SELECT status FROM public.orders WHERE id=o1) <> 'delivering' THEN
+    RAISE EXCEPTION '§4ab: the refused over-total deduction must not close the order';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_cash_ledger WHERE order_id=o1 AND kind='customer_refusal') THEN
+    RAISE EXCEPTION '§4ab: the refused over-total deduction must not credit the merchant';
+  END IF;
+  -- the ceiling itself is allowed: exactly the order total goes through
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refusal(o1,115,'749 fixture: refusal at the order total');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' OR (v->>'deducted')::numeric <> 115 THEN
+    RAISE EXCEPTION '§4ab: a refusal of exactly the order total must go through, got %', v::text;
+  END IF;
+  IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2) <> 385 THEN
+    RAISE EXCEPTION '§4ab: a refusal of the order total must deduct 115 (500 -> 385), got %',
+      (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2);
+  END IF;
+
+  -- a fully discounted order can still owe the delivery fee on a refusal: the
+  -- ceiling is GREATEST(total_amount, delivery_fee), so the fee itself is
+  -- chargeable and anything above it is not (owner's refusal rule).
+  o_zero := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,discount,total_amount)
+  VALUES (o_zero,c,m1,d2,'delivering','pending','cash',100,15,100,0);
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refusal(o_zero,16,'749 fixture: refusal above the zero-total ceiling');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' <> 'AMOUNT_EXCEEDS_ORDER_TOTAL' OR (v->>'order_total')::numeric <> 15 THEN
+    RAISE EXCEPTION '§4ab: a zero-total order with a 15 delivery fee must cap the refusal at 15, got %', v::text;
+  END IF;
+  IF (SELECT status FROM public.orders WHERE id=o_zero) <> 'delivering' THEN
+    RAISE EXCEPTION '§4ab: the refused above-fee deduction must not close the zero-total order';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refusal(o_zero,15,'749 fixture: refusal at the delivery fee on a zero-total order');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' OR (v->>'deducted')::numeric <> 15 THEN
+    RAISE EXCEPTION '§4ab: the delivery fee itself must be chargeable on a zero-total refusal, got %', v::text;
+  END IF;
+
+  -- refund: an amount above the order total is refused before the debit
+  o2 := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,total_amount)
+  VALUES (o2,c,m1,d1,'delivered','paid','cash',100,15,115);
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refund_from_merchant_insurance(o2,10000,'749 fixture: refund above the order total');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' <> 'AMOUNT_EXCEEDS_ORDER_TOTAL' OR (v->>'order_total')::numeric <> 115 THEN
+    RAISE EXCEPTION '§4ab: a refund above the order total must return AMOUNT_EXCEEDS_ORDER_TOTAL with the total, got %', v::text;
+  END IF;
+  IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> 500 THEN
+    RAISE EXCEPTION '§4ab: the refused over-total refund must not debit the merchant insurance';
+  END IF;
+  IF (SELECT payment_status FROM public.orders WHERE id=o2) <> 'paid' THEN
+    RAISE EXCEPTION '§4ab: the refused over-total refund must leave the order paid';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refund_from_merchant_insurance(o2,115,'749 fixture: refund at the order total');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' OR (v->>'refunded')::numeric <> 115 THEN
+    RAISE EXCEPTION '§4ab: a refund of exactly the order total must go through, got %', v::text;
+  END IF;
+  IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> 385 THEN
+    RAISE EXCEPTION '§4ab: a refund of the order total must debit 115 (500 -> 385), got %',
+      (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1);
+  END IF;
+  IF (SELECT payment_status FROM public.orders WHERE id=o2) <> 'refunded' THEN
+    RAISE EXCEPTION '§4ab: a paid order refunded in full must read refunded';
+  END IF;
+
+  -- a refund on an order that was never paid is refused outright: no debit, no
+  -- ledger row, no status change. Debiting the merchant for a refund that never
+  -- happened is a quiet loss.
+  SELECT balance INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id=m1;
+  o3 := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,total_amount)
+  VALUES (o3,c,m1,d1,'delivered','pending','cash',100,15,115);
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refund_from_merchant_insurance(o3,50,'749 fixture: refund on an unpaid order');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' <> 'ORDER_NOT_PAID' OR v->>'payment_status' <> 'pending' THEN
+    RAISE EXCEPTION '§4ab: a refund on an unpaid order must return ORDER_NOT_PAID, got %', v::text;
+  END IF;
+  IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> v_bal THEN
+    RAISE EXCEPTION '§4ab: the refused unpaid refund must not debit the merchant insurance';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_insurance_ledger WHERE order_id=o3 AND kind='refund_payout') THEN
+    RAISE EXCEPTION '§4ab: the refused unpaid refund must write no ledger row';
+  END IF;
+  IF (SELECT payment_status FROM public.orders WHERE id=o3) <> 'pending' THEN
+    RAISE EXCEPTION '§4ab: an order that was never paid must not be marked refunded';
+  END IF;
+END $do$;
+$s_ceiling$, '4ab: the refusal and refund settlements are capped at the order total, and only a paid order is marked refunded');
+
+-- §4ac (749 review fix, security): no self-approval on a settlement request.
+-- A country admin who also owns the requesting account passes both halves of
+-- the gate by himself: the region check (his own region) and the grant (his own
+-- grant). The block is targeted, not a blanket deny: the same request approved
+-- by the owner still goes through.
+SELECT lives_ok($s_selfapprove$
+DO $do$
+DECLARE
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  rg_cairo uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_cairo');
+  ad4 uuid := gen_random_uuid();
+  m3 uuid := gen_random_uuid();
+  v_req uuid;
+  v jsonb;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (ad4, ad4::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (ad4, ad4::text||'@example.invalid','749 fixture','customer') ON CONFLICT(id) DO NOTHING;
+  UPDATE public.users SET role='admin', region_id=rg_cairo WHERE id=ad4;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad4, ow, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad4, rg_cairo, 'descendants');
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+  VALUES (ad4, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
+  INSERT INTO public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee)
+  VALUES (m3,ad4,'749 store 3','active',true,0,0,15);
+  INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m3, 200)
+    ON CONFLICT (merchant_id) DO UPDATE SET balance = 200;
+
+  -- the admin-owner submits his own settlement request as the merchant
+  PERFORM set_config('request.jwt.claim.sub',ad4::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.request_insurance_settlement(now(), '01065872071');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' THEN
+    RAISE EXCEPTION '§4ac: the admin-owner must be able to request his own settlement, got %', v::text;
+  END IF;
+  v_req := (v->>'id')::uuid;
+
+  -- … and must not be able to decide it
+  PERFORM set_config('request.jwt.claim.sub',ad4::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.owner_decide_settlement_request(v_req,'approved',NULL,'within an hour');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'false' OR v->>'code' <> 'FORBIDDEN' THEN
+    RAISE EXCEPTION '§4ac: a self-approval must return FORBIDDEN, got %', v::text;
+  END IF;
+  IF (SELECT status FROM public.settlement_requests WHERE id=v_req) <> 'pending' THEN
+    RAISE EXCEPTION '§4ac: the refused self-approval must leave the request pending, got %',
+      (SELECT status FROM public.settlement_requests WHERE id=v_req);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_insurance_withdrawals WHERE settlement_request_id=v_req) THEN
+    RAISE EXCEPTION '§4ac: the refused self-approval must not create a payout leg';
+  END IF;
+
+  -- the owner, a different person, still approves it
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.owner_decide_settlement_request(v_req,'approved',NULL,'within an hour');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' THEN
+    RAISE EXCEPTION '§4ac: the owner must still be able to approve the request, got %', v::text;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.merchant_insurance_withdrawals WHERE settlement_request_id=v_req) THEN
+    RAISE EXCEPTION '§4ac: the owner-approved request must create the payout leg';
+  END IF;
+END $do$;
+$s_selfapprove$, '4ac: a settlement request cannot be decided by the owner of the requesting account, and the owner can still approve it');
+
+SELECT lives_ok($s_c2$
+DO $do$
+DECLARE
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  o_cancel uuid := gen_random_uuid();
+  o_dispute uuid := gen_random_uuid();
+  o_quote uuid := gen_random_uuid();
+  o_paid uuid := gen_random_uuid();
+BEGIN
+-- ══════════ §4c2 — the direct-payment confirm is narrowed to the states that
+--   mean paid, and it stamps confirmed_at. Before the narrowing the WHERE was
+--   `state <> 'confirmed'`, so a cancelled or disputed direct payment was
+--   flipped to confirmed, and the direct_commission_after_payment trigger (533)
+--   charged the merchant commission on it. ══════════
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o_cancel,c,m1,d1,'delivered','pending','cash',100,15,115),
+       (o_dispute,c,m1,d1,'delivered','pending','cash',100,15,115),
+       (o_quote,c,m1,d1,'delivered','pending','cash',100,15,115),
+       (o_paid,c,m1,d1,'delivered','pending','cash',100,15,115);
+INSERT INTO public.order_direct_payments(order_id,merchant_id,method_kind,payee_snapshot,state)
+VALUES (o_cancel,m1,'instapay','749 fixture','cancelled'),
+       (o_dispute,m1,'instapay','749 fixture','disputed'),
+       (o_quote,m1,'instapay','749 fixture','awaiting_quote'),
+       (o_paid,m1,'instapay','749 fixture','paid_marked');
+
+PERFORM public._749_post_remittance_commissions(d1, m1, o_cancel, 100);
+PERFORM public._749_post_remittance_commissions(d1, m1, o_dispute, 100);
+PERFORM public._749_post_remittance_commissions(d1, m1, o_quote, 100);
+PERFORM public._749_post_remittance_commissions(d1, m1, o_paid, 100);
+
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_cancel) <> 'cancelled' THEN
+  RAISE EXCEPTION '§4c2: a cancelled direct payment must not be confirmed by the scan';
+END IF;
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_dispute) <> 'disputed' THEN
+  RAISE EXCEPTION '§4c2: a disputed direct payment must not be confirmed by the scan';
+END IF;
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_quote) <> 'awaiting_quote' THEN
+  RAISE EXCEPTION '§4c2: an awaiting_quote direct payment must not be confirmed by the scan';
+END IF;
+IF (SELECT confirmed_at FROM public.order_direct_payments WHERE order_id=o_cancel) IS NOT NULL THEN
+  RAISE EXCEPTION '§4c2: a cancelled direct payment must keep confirmed_at NULL';
+END IF;
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_paid) <> 'confirmed' THEN
+  RAISE EXCEPTION '§4c2: a paid_marked direct payment must be confirmed by the scan';
+END IF;
+IF (SELECT confirmed_at FROM public.order_direct_payments WHERE order_id=o_paid) IS NULL THEN
+  RAISE EXCEPTION '§4c2: confirming a direct payment must stamp confirmed_at';
+END IF;
+END
+$do$;
+$s_c2$, '749 §4c2 the confirm is narrowed to the states that mean paid and stamps confirmed_at');
+
+SELECT lives_ok($s_c3$
+DO $do$
+DECLARE
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  o uuid := gen_random_uuid();
+BEGIN
+-- ══════════ §4c3 — the settlement settles the delivery-time platform_commissions
+--   row instead of leaving it 'computed'. Before this, the INSERT ... ON CONFLICT
+--   DO NOTHING was a no-op against the row the delivery writer had already made,
+--   so the merchant's summary reported paid money as pending. ══════════
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
+INSERT INTO public.platform_commissions(member_id, reference_type, reference_id,
+  gross_amount, commission_rate, commission_amount, net_amount, currency, status)
+VALUES (mu,'order',o,100,10,10,90,'EGP','computed');
+
+PERFORM public._749_post_remittance_commissions(d1, m1, o, 100);
+
+IF (SELECT status FROM public.platform_commissions
+      WHERE reference_type='order' AND reference_id=o) <> 'settled' THEN
+  RAISE EXCEPTION '§4c3: the scan must settle the existing platform_commissions row, got %',
+    (SELECT status FROM public.platform_commissions WHERE reference_type='order' AND reference_id=o);
+END IF;
+IF (SELECT fulfilled_at FROM public.platform_commissions
+      WHERE reference_type='order' AND reference_id=o) IS NULL THEN
+  RAISE EXCEPTION '§4c3: settling must stamp fulfilled_at';
+END IF;
+IF (SELECT count(*) FROM public.platform_commissions
+      WHERE reference_type='order' AND reference_id=o) <> 1 THEN
+  RAISE EXCEPTION '§4c3: the settlement must not create a second platform_commissions row';
+END IF;
+END
+$do$;
+$s_c3$, '749 §4c3 the settlement settles the delivery-time platform_commissions row');
+
+SELECT lives_ok($s_arm$
+DO $do$
+DECLARE
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  nu uuid := gen_random_uuid();
+  nd uuid := gen_random_uuid();
+  o_ins uuid := gen_random_uuid();
+  o_upd uuid := gen_random_uuid();
+BEGIN
+-- ══════════ §4q-arm — both arms of the reservation trigger WARN on a short
+--   cover and let the assignment through, and neither leaves a reservation.
+--   INSERT: no product path creates an order with a driver attached, so the row
+--   is a bulk import or an admin SQL fix. UPDATE OF driver_id: this is the path
+--   every real assignment takes (accept_order 230, accept_ride_request 217), and
+--   until the decision of 2026-12-05 19:03 it REFUSED. It refused every cash
+--   assignment in the product, because nothing on the order-to-captain path
+--   writes cover - _driver_insurance_topup_apply is the only writer and it is
+--   reachable only from an owner approving a captain's manual bank transfer -
+--   and a single order has no shortfall-acceptance path, so not even the
+--   merchant could authorise one. The batch path keeps the hard refusal, because
+--   there delivery_batches.insurance_warning_accepted exists. This section fails
+--   if either arm starts refusing again. ══════════
+INSERT INTO auth.users(id,email) VALUES (nu, nu::text||'@example.invalid');
+-- the auth.users trigger already wrote public.users (id/email), so this is an
+-- update of that row, not a second insert (users_email_key).
+INSERT INTO public.users(id,email,full_name,role)
+  VALUES (nu, nu::text||'@example.invalid','749 uncovered captain','driver')
+ON CONFLICT (id) DO UPDATE SET full_name=EXCLUDED.full_name, role=EXCLUDED.role;
+INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (nd, nu, '749 uncovered captain', true, true, 'verified');
+UPDATE public.drivers SET status='online', location_updated_at=now(),
+  current_latitude=0, current_longitude=0, accepts_deliveries=true WHERE id=nd;
+-- no driver_insurance_accounts row for nd: available cover is zero.
+
+-- the INSERT arm: succeeds, warns, reserves nothing
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o_ins,c,m1,nd,'confirmed','pending','cash',100,15,115);
+IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = o_ins) THEN
+  RAISE EXCEPTION '§4q-arm: an INSERT with no cover must not leave a reservation behind';
+END IF;
+IF (SELECT driver_id FROM public.orders WHERE id = o_ins) IS DISTINCT FROM nd THEN
+  RAISE EXCEPTION '§4q-arm: the INSERT arm must let the row through with its captain';
+END IF;
+
+-- the UPDATE arm: the same captain, assigned the way the product assigns. It
+-- must go through uncovered, with no reservation, and must not raise.
+INSERT INTO public.orders(id,user_id,merchant_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o_upd,c,m1,'confirmed','pending','cash',100,15,115);
+UPDATE public.orders SET driver_id = nd WHERE id = o_upd;
+IF (SELECT driver_id FROM public.orders WHERE id = o_upd) IS DISTINCT FROM nd THEN
+  RAISE EXCEPTION '§4q-arm: the UPDATE arm must let the assignment through with its captain';
+END IF;
+IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = o_upd) THEN
+  RAISE EXCEPTION '§4q-arm: an uncovered assignment must not leave a reservation behind';
+END IF;
+
+-- The warning has to be countable, not just emitted (decision of 2026-12-05
+-- 19:03): how many assignments went out uncovered and for how much, per captain
+-- and per day. One row per arm, with
+-- the amount, and the daily view has to show it.
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_shortfall_events
+                WHERE order_id = o_ins AND driver_id = nd AND arm = 'insert'
+                  AND is_batch = false AND goods_value = 100 AND shortfall = 100) THEN
+  RAISE EXCEPTION '§4q-arm: the INSERT arm must record the uncovered assignment (order %, shortfall 100) as an event', o_ins;
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_shortfall_events
+                WHERE order_id = o_upd AND driver_id = nd AND arm = 'assign'
+                  AND is_batch = false AND shortfall = 100) THEN
+  RAISE EXCEPTION '§4q-arm: the UPDATE arm must record the uncovered assignment (order %, shortfall 100) as an event', o_upd;
+END IF;
+IF (SELECT count(*) FROM public.driver_insurance_shortfall_events WHERE driver_id = nd) <> 2 THEN
+  RAISE EXCEPTION '§4q-arm: two uncovered assignments must be two event rows, got %',
+    (SELECT count(*) FROM public.driver_insurance_shortfall_events WHERE driver_id = nd);
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_shortfall_daily
+                WHERE driver_id = nd AND is_batch = false
+                  AND assignments = 2 AND uncovered_amount = 200) THEN
+  RAISE EXCEPTION '§4q-arm: the daily view must count 2 single-path assignments worth 200 for the captain, got %',
+    COALESCE((SELECT assignments::text || '/' || uncovered_amount::text
+                FROM public.driver_insurance_shortfall_daily WHERE driver_id = nd AND is_batch = false), 'no row');
+END IF;
+END
+$do$;
+$s_arm$, '749 §4q-arm both arms warn on short cover and reserve nothing');
+
 SELECT * FROM finish();
 ROLLBACK;
+

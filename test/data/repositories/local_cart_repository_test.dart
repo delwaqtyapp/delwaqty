@@ -1,0 +1,75 @@
+import 'package:delwaqty/data/repositories/local_cart_repository.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// CodeRabbit item 1 (review 6207008813): the cart line total goes stale
+/// when the quantity changes. The cart page shows the stored
+/// `CartItem.totalPrice` beside the quantity stepper, while the subtotal
+/// is recomputed from `unitPrice * quantity` — so after 1 -> 2 on a
+/// 50 EGP item the line reads 50 EGP beside quantity 2 while the
+/// subtotal reads 100 EGP. The customer pays cash against the line they
+/// read, so the line must be repriced with the quantity.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'quantity change reprices the line: 50 EGP x2 shows 100, not 50',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = LocalCartRepository(userId: 'u1');
+      await repo.addToCart(
+        merchantId: 'm1',
+        merchantName: 'Store One',
+        item: const CartItem(
+          id: 'i1',
+          productId: 'p1',
+          productName: 'Item',
+          quantity: 1,
+          unitPrice: 50,
+          totalPrice: 50,
+        ),
+      );
+
+      final carts = await repo.updateCartItem(cartItemId: 'i1', quantity: 2);
+
+      final cart = carts.single;
+      final line = cart.items.single;
+      expect(line.quantity, 2);
+      expect(cart.subtotal, 100);
+      // The line the customer reads beside quantity 2.
+      expect(line.totalPrice, 100);
+    },
+  );
+
+  test(
+    'adding the same product twice merges at the repriced line total',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = LocalCartRepository(userId: 'u1');
+      const item = CartItem(
+        id: 'i1',
+        productId: 'p1',
+        productName: 'Item',
+        quantity: 1,
+        unitPrice: 50,
+        totalPrice: 50,
+      );
+      await repo.addToCart(
+        merchantId: 'm1',
+        merchantName: 'Store One',
+        item: item,
+      );
+      final carts = await repo.addToCart(
+        merchantId: 'm1',
+        merchantName: 'Store One',
+        item: item,
+      );
+
+      final line = carts.single.items.single;
+      expect(line.quantity, 2);
+      expect(line.totalPrice, 100);
+      expect(carts.single.subtotal, 100);
+    },
+  );
+}

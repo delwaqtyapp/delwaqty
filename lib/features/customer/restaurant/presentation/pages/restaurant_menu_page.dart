@@ -7,19 +7,21 @@ import 'package:go_router/go_router.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
-import 'package:delwaqty/features/customer/commerce/domain/entities/catalog_category.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/shared/widgets/skeleton_loader.dart';
 
-final _categoriesProvider =
-    FutureProvider.family<List<CatalogCategory>, String>((
-      ref,
-      merchantId,
-    ) async {
-      final repo = ref.watch(catalogCategoryRepositoryProvider);
-      return repo.getCategories(merchantId);
+/// 721 (R4-09): the chips come from the merchant's full distinct category
+/// set, loaded once and independently of the displayed product list — not
+/// from catalog_categories (platform UUID ids that can never match a
+/// product's free-text category) and not from the products on screen, so
+/// tapping a chip, searching or paging never collapses or shifts the row.
+final _categoriesProvider = FutureProvider.autoDispose
+    .family<List<String>, String>((ref, merchantId) {
+      return ref
+          .watch(productRepositoryProvider)
+          .getProductCategories(merchantId);
     });
 
 class MenuState {
@@ -228,8 +230,10 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final categoriesAsync = ref.watch(_categoriesProvider(widget.merchantId));
+    final categories =
+        ref.watch(_categoriesProvider(widget.merchantId)).value ?? [];
     final menuStateAsync = ref.watch(restaurantMenuProvider(widget.merchantId));
+    final selectedCategoryId = menuStateAsync.value?.categoryId;
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.merchantName ?? l10n.menu)),
@@ -274,49 +278,41 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
               ),
             ),
           ),
-          categoriesAsync.when(
-            data: (categories) {
-              if (categories.isEmpty) return const SizedBox.shrink();
-              final menuState = menuStateAsync.value;
-              final selectedCategoryId = menuState?.categoryId;
-              return SizedBox(
-                height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    _CategoryChip(
-                      label: l10n.allCategories,
-                      isSelected: selectedCategoryId == null,
-                      onTap: () => ref
-                          .read(
-                            restaurantMenuProvider(widget.merchantId).notifier,
-                          )
-                          .setCategory(null),
-                    ),
-                    const SizedBox(width: 8),
-                    ...categories.map(
-                      (cat) => Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 8),
-                        child: _CategoryChip(
-                          label: cat.name,
-                          isSelected: selectedCategoryId == cat.id,
-                          onTap: () => ref
-                              .read(
-                                restaurantMenuProvider(widget.merchantId)
-                                    .notifier,
-                              )
-                              .setCategory(cat.id),
-                        ),
+          if (categories.isNotEmpty)
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  _CategoryChip(
+                    label: l10n.allCategories,
+                    isSelected: selectedCategoryId == null,
+                    onTap: () => ref
+                        .read(
+                          restaurantMenuProvider(widget.merchantId).notifier,
+                        )
+                        .setCategory(null),
+                  ),
+                  const SizedBox(width: 8),
+                  ...categories.map(
+                    (category) => Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: _CategoryChip(
+                        label: category,
+                        isSelected: selectedCategoryId == category,
+                        onTap: () => ref
+                            .read(
+                              restaurantMenuProvider(widget.merchantId)
+                                  .notifier,
+                            )
+                            .setCategory(category),
                       ),
                     ),
-                  ],
-                ),
-              );
-            },
-            loading: () => const SizedBox(height: 40),
-            error: (_, _) => const SizedBox.shrink(),
-          ),
+                  ),
+                ],
+              ),
+            ),
           const SizedBox(height: 8),
           Expanded(
             child: menuStateAsync.when(

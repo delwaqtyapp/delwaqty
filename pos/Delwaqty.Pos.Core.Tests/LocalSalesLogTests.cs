@@ -55,6 +55,25 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(0, result.ExpectedCash);
         }
         [Fact]
+        public void A_Refused_Void_Puts_The_Sale_Back_On_The_Books()
+        {
+            _log.Add(new LocalSalesLog.OutboxOpRef("op-1"), Sale("shift-1", 100, ("cash", 100)));
+            _log.MarkVoided("op-1");
+            // CloseRecordsFor hands over every sale of the shift WITH its status; the
+            // calculator is what leaves a voided one out (see the test above). Asserting
+            // an empty list here asserted the wrong contract.
+            var voided = _log.CloseRecordsFor("shift-1");
+            var only = Assert.Single(voided);
+            Assert.Equal("voided", only.Status);
+            // 856: the server refused the void for good because the sale has a
+            // return, so the till goes back to what the books say.
+            _log.MarkUnvoided("op-1");
+            var result = Delwaqty.Pos.Core.Close.DailyCloseCalculator.Compute(0m, _log.CloseRecordsFor("shift-1"), null);
+            Assert.Equal(1, result.SaleCount);
+            Assert.Equal(100, result.ExpectedCash);
+        }
+
+        [Fact]
         public void UpdateTotal_Takes_The_Server_Approved_Total()
         {
             _log.Add(new LocalSalesLog.OutboxOpRef("op-1"), Sale("shift-1", 100, ("cash", 100)));
@@ -72,6 +91,34 @@ namespace Delwaqty.Pos.Core.Tests
             var recent = _log.Recent(10);
             Assert.Equal(2, recent.Count);
             Assert.Contains(recent, e => e.OpId == "op-a" && e.Status == "completed");
+        }
+
+        [Fact]
+        public void SalePayments_Lists_Payments_In_Order_With_SaleTime_Proof()
+        {
+            var s = new SaleBuilder { ShiftId = "s" };
+            s.AddLine(new SaleLine { Name = "صنف", Qty = 1, UnitPrice = 150 });
+            s.AddPayment("cash", 50);
+            s.AddPayment("instapay", 70);
+            s.AddPayment("vodafone_cash", 30);
+            Assert.Null(s.AttachTransfer("instapay", "123456", null));
+            Assert.Null(s.AttachTransfer("vodafone_cash", "", "proof.jpg"));
+            s.Close();
+            _log.Add(new LocalSalesLog.OutboxOpRef("op-9"), s);
+
+            var pays = _log.SalePayments("op-9");
+            Assert.Equal(3, pays.Count);
+            Assert.Equal(0, pays[0].Index);
+            Assert.Equal("cash", pays[0].Method);
+            Assert.Equal(50m, pays[0].Amount);
+            Assert.Equal(1, pays[1].Index);
+            Assert.Equal("instapay", pays[1].Method);
+            Assert.Equal(70m, pays[1].Amount);
+            Assert.Equal("123456", pays[1].TransferRef);
+            Assert.Equal(2, pays[2].Index);
+            Assert.Equal("vodafone_cash", pays[2].Method);
+            Assert.Equal("proof.jpg", pays[2].ProofFile);
+            Assert.Empty(_log.SalePayments("no-such-op"));
         }
     }
 }

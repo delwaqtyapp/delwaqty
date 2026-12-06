@@ -141,6 +141,9 @@ class _FakeProductRepository implements ProductRepository {
   @override
   Future<List<Product>> getFeaturedProducts(String merchantId) =>
       throw UnimplementedError();
+
+  @override
+  Future<List<String>> getProductCategories(String merchantId) async => [];
 }
 
 List<Override> _overrides(AuthStateNotifier auth) => [

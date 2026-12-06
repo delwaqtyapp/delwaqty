@@ -45,8 +45,15 @@ enum WorkRequestFailure {
 }
 
 class WorkRequestException implements Exception {
-  const WorkRequestException(this.failure);
+  const WorkRequestException(this.failure, {this.hint});
+
   final WorkRequestFailure failure;
+
+  /// The sentence the database attached to the failure. A duplicate captain
+  /// phone or national ID (790) arrives as a unique violation whose hint is the
+  /// Arabic line the captain should read, so it is shown instead of the
+  /// generic upload failure.
+  final String? hint;
 }
 
 class WorkRequestRepository {
@@ -140,6 +147,12 @@ class WorkRequestRepository {
       }
       if (m.contains('NOT_ELIGIBLE')) {
         throw const WorkRequestException(WorkRequestFailure.notEligible);
+      }
+      final hint = e.hint?.trim();
+      if (e.code == '23505' &&
+          (m.contains('DUPLICATE_DRIVER_PHONE') ||
+              m.contains('DUPLICATE_DRIVER_NATIONAL_ID'))) {
+        throw WorkRequestException(WorkRequestFailure.other, hint: hint);
       }
       throw const WorkRequestException(WorkRequestFailure.other);
     }

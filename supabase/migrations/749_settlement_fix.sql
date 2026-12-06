@@ -1,5 +1,9 @@
 -- 749: settlement fix — R5-OF-01 (dispatch blocked by overdue cash obligations).
 --
+-- After this migration the only thing between an uncovered captain and a
+-- dispatched order is the dispatch gate and the batch path. Any path that
+-- writes driver_id around both gets a warning and no refusal.
+--
 -- Design v12 (~/workspace/delwaqty-settlement-fix/DESIGN.md), APPROVED by the
 -- owner 01:35 EET 2026-12-05 (v11 was approved 00:47; v12 revises the
 -- §4q-vs-§4n excess rule per his 01:21 decision). Base: master e8917ec1
@@ -7,6 +11,25 @@
 -- stale 2baa6310 base; all other checks PASSED). ADR-170.
 -- Numbers: migration 749, ADR-170. (748 is TAKEN by #594 — never use it.
 -- Never use banned 694-697, 699, 701-703.)
+--
+-- LOCK ORDER (money path; read this before adding a lock to any helper here).
+-- Every function in this file that touches a driver_insurance_reservations row
+-- takes the driver_insurance_accounts row for that driver FIRST. Line numbers
+-- below were re-derived by reading this file at master 9b71c32f, not shifted
+-- by eye; numbers drift, so the function name is the durable handle.
+-- _driver_insurance_reserve locks the account at 1417 and inserts the
+-- reservation at 1419; _driver_insurance_reserve_capped at 1466 and 1468;
+-- _driver_insurance_consume at 1527 and 1530. _driver_insurance_release was
+-- the one exception (reservation 1495, account 1497), and two lock orders
+-- over the same two rows is a deadlock, not a slowdown: a release (remittance
+-- QR scan, cancellation, return) that meets a consume for the same captain and
+-- order closes the cycle, and the deadlock detector aborts one of them. One
+-- captain holding several orders at once is ordinary traffic, so the meeting is
+-- ordinary too. Migration 877 re-emits release with the account first, so after
+-- 877 every path agrees. ANY THIRD FUNCTION that reaches for a reservation
+-- takes the account first, or the inversion comes back. Both orders are proven
+-- with two real sessions in supabase/harness/877_lock_order_harness.sh: 40P01
+-- on the old order, block-then-complete on the new one.
 --
 -- What this builds, in the design's build order (§4k step 1):
 --   (a) captain insurance account + reservations + capacity check (§4l-4m,
@@ -36,7 +59,7 @@
 --   * The 5% delivery-quote leg is REMOVED from _direct_commission_post (Q-5).
 --     The 'commission' obligation row is NO LONGER created. The goods
 --     obligation is owed_to='merchant' always, due_at = cash_collected_at +
---     3 hours (fixed platform constant — NO merchants.remittance_window_hours
+--     2 hours (fixed platform constant — NO merchants.remittance_window_hours
 --     column). The goods obligation amount is the goods subtotal ONLY (never
 --     the 15 EGP delivery fee, never tips).
 --   * Stop-remittance settlement is WALLET-TO-WALLET (captain's insurance ->
@@ -58,10 +81,23 @@
 --     so pins are read from live, not computed here).
 --   * Idempotency: ledger posts unique per (order, kind); a second scan of
 --     the same token is a no-op; a second release is a no-op.
+--   * Remittance window: 2 hours, because that is his number and not ours.
+--     On 2026-12-03 00:48:51 he said the captain's account starts to pause if
+--     the shop has not confirmed receipt within two hours, that inside those
+--     two hours he must have reached the shop and remitted or the merchant
+--     extends the time, and that the merchant sets that extension from the
+--     cashier page and the service-provider page. The code carried 3 for a
+--     while; that was our reading of the window, not his, and the constant
+--     below is his 2 again. The merchant's 1-hour extension is a separate
+--     lever he described in the same message, not the reason the window is
+--     2: 2 plus a granted hour is 2 and then a grant, not the old 3.
+--     wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA
 --   * Seeds: commission_rates (platform, driver, NULL, 7) and (platform,
 --     merchant, NULL, 3); grace_periods (platform, NULL, NULL, 12).
 --     The 5% leg is NOT seeded.
---   * All six §5 choices are decided (Q-1 3h+30min/day system-controlled;
+--   * All six §5 choices are decided (his 2h of 2026-12-03 00:48:51, recorded as
+--     Q-1 at 22:21, + 1h steps on
+--     merchant agreement;
 --     Q-2 12h grace three-level flexible; Q-3 operating slot 7%; Q-4 top-up
 --     transfer+screenshot+owner, withdrawal via settlement request; Q-5 5%
 --     removed, three-level rates; Q-6 nudge only).
@@ -270,6 +306,148 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION public._driver_region(uuid) FROM PUBLIC, anon, authenticated;
 
+-- ── Region resolvers for the money gates (749 review fix, security) ────────
+-- Every money gate below used to call
+--   has_permission('FINANCIAL_SETTLEMENT_APPROVE')
+-- with ONE argument. That resolves to the p_region_id DEFAULT NULL overload,
+-- and 648's grant check treats a NULL region as "any grant row counts", so a
+-- grant scoped to another governorate approved this region's money. The gate
+-- now passes the region of the ACCOUNT THE MONEY LEAVES (the debit side):
+--   * captain-side settlement  -> the captain's region (_driver_region)
+--   * merchant-side settlement -> the merchant's region (_merchant_region)
+--   * settlement request       -> the requesting account's region
+-- Each resolver resolves the account's region, then falls back to the ROOT
+-- region when it cannot be resolved (no row, no owner user, users.region_id
+-- NULL), the same rule _ops_scope_region (361) applies to the 803 gates: an
+-- unknown region is country-level business, so a root-scoped grant satisfies it
+-- and a governorate-scoped grant does not. Prod has no region on any captain or
+-- merchant, so a hard refusal here would have switched settlement off for every
+-- live account. The caller REFUSES only when even the root cannot be resolved,
+-- rather than passing NULL on to has_permission, which would put us back in the
+-- hole.
+-- plpgsql, not sql: three of these read tables this migration creates further
+-- down the file, and a sql body is resolved at CREATE time.
+CREATE OR REPLACE FUNCTION public._749_obligation_region(p_obligation_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT COALESCE(public._driver_region(ob.driver_id), public._merchant_region(ob.merchant_id))
+    INTO v FROM public.driver_obligations ob WHERE ob.id = p_obligation_id;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_obligation_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_order_debit_region(p_order_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT COALESCE(public._driver_region(o.driver_id), public._merchant_region(o.merchant_id))
+    INTO v FROM public.orders o WHERE o.id = p_order_id;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_order_debit_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_order_merchant_region(p_order_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT public._merchant_region(o.merchant_id)
+    INTO v FROM public.orders o WHERE o.id = p_order_id;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_order_merchant_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_driver_withdrawal_region(p_withdrawal_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT public._driver_region(w.driver_id)
+    INTO v FROM public.driver_insurance_withdrawals w WHERE w.id = p_withdrawal_id;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_driver_withdrawal_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_merchant_withdrawal_region(p_withdrawal_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT public._merchant_region(w.merchant_id)
+    INTO v FROM public.merchant_insurance_withdrawals w WHERE w.id = p_withdrawal_id;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_merchant_withdrawal_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_settlement_request_region(p_request_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v uuid;
+BEGIN
+  SELECT CASE WHEN sr.requester_type = 'driver' THEN public._driver_region(sr.requester_id)
+              ELSE public._merchant_region(sr.requester_id) END
+    INTO v FROM public.settlement_requests sr WHERE sr.id = p_request_id;
+  -- 749 review fix (third pass): an unresolvable account region is NOT a
+  -- refusal. Prod has no region on any captain or merchant (users.region_id is
+  -- written by nothing in the repo), so refusing here would switch settlement
+  -- off for every live account. Unknown region becomes COUNTRY-LEVEL business,
+  -- exactly as _ops_scope_region (361) does for the 803 gates: the root region,
+  -- which only the owner and country-level admins cover, so a grant scoped to
+  -- one governorate still cannot touch an account we know nothing about.
+  RETURN public._ops_scope_region(v);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_settlement_request_region(uuid) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public._order_goods_value(p_order_id uuid)
  RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -281,13 +459,22 @@ REVOKE ALL ON FUNCTION public._order_goods_value(uuid) FROM PUBLIC, anon, authen
 -- ── §4v: owner toggle — insurance_settings (owner-only, no client grants) ──
 CREATE TABLE IF NOT EXISTS public.insurance_settings (
   id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  insurance_enabled boolean NOT NULL DEFAULT true,
+  -- Owner ruling 2026-12-05: the feature ships OFF. Cover can only be created by
+  -- an owner approving a captain's manual bank transfer, there is no captain
+  -- top-up flow in the app and no single-order shortfall acceptance for the
+  -- merchant, so an enabled default would refuse every cash assignment on the
+  -- main road. Turn it on when the app can top it up.
+  insurance_enabled boolean NOT NULL DEFAULT false,
   merchant_insurance_minimum numeric(12,2) NOT NULL DEFAULT 200 CHECK (merchant_insurance_minimum >= 0),
   captain_insurance_minimum numeric(12,2) NOT NULL DEFAULT 500 CHECK (captain_insurance_minimum >= 0),
   updated_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO public.insurance_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+-- A database that ran an earlier draft of this file has the row already, so the
+-- column default is set explicitly. Existing rows are never flipped: an owner
+-- who has already turned insurance on keeps it on.
+ALTER TABLE public.insurance_settings ALTER COLUMN insurance_enabled SET DEFAULT false;
 REVOKE ALL ON TABLE public.insurance_settings FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.insurance_settings ENABLE ROW LEVEL SECURITY;
 
@@ -295,7 +482,9 @@ CREATE OR REPLACE FUNCTION public._insurance_enabled()
  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  SELECT COALESCE(insurance_enabled, true) FROM public.insurance_settings WHERE id = 1;
+  -- false when the row is missing: a deleted settings row must not silently arm
+  -- a guard the product cannot satisfy.
+  SELECT COALESCE(insurance_enabled, false) FROM public.insurance_settings WHERE id = 1;
 $function$;
 REVOKE ALL ON FUNCTION public._insurance_enabled() FROM PUBLIC, anon, authenticated;
 
@@ -1082,6 +1271,39 @@ CREATE TABLE IF NOT EXISTS public.driver_insurance_reservations (
 CREATE INDEX IF NOT EXISTS driver_insurance_reservations_driver_idx
   ON public.driver_insurance_reservations (driver_id, status);
 
+-- Decision of 2026-12-05 19:03 by main, adopting this team's recommendation: a
+-- single-order assignment to a captain without cover WARNS instead of refusing.
+-- Rationale: when the owner switches insurance on, the platform has to be able
+-- to say how many assignments went out uncovered and for how much, per captain
+-- and per day, or the toggle is switched on blind. That countable record is the
+-- purpose of the warning. The refusals that stop an uncovered delivery are the
+-- dispatch gate and the batch path. A RAISE WARNING only reaches the Postgres log,
+-- so every uncovered assignment also lands here. One row per (order, arm): the
+-- INSERT arm and the UPDATE (assign) arm are different events and both count.
+-- The batch path does NOT write here — it returns before this point and its
+-- shortfall is already recorded on delivery_batches (insurance_warning_accepted,
+-- insurance_shortfall), which the daily view below unions in.
+CREATE TABLE IF NOT EXISTS public.driver_insurance_shortfall_events (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  order_id uuid NOT NULL,
+  driver_id uuid NOT NULL,
+  merchant_id uuid,
+  arm text NOT NULL CHECK (arm IN ('insert','assign')),
+  is_batch boolean NOT NULL DEFAULT false,
+  batch_id uuid,
+  goods_value numeric(12,2) NOT NULL CHECK (goods_value >= 0),
+  available_at numeric(12,2) NOT NULL DEFAULT 0 CHECK (available_at >= 0),
+  shortfall numeric(12,2) NOT NULL CHECK (shortfall > 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (order_id, arm)
+);
+CREATE INDEX IF NOT EXISTS driver_insurance_shortfall_events_driver_idx
+  ON public.driver_insurance_shortfall_events (driver_id, created_at DESC);
+REVOKE ALL ON TABLE public.driver_insurance_shortfall_events FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.driver_insurance_shortfall_events ENABLE ROW LEVEL SECURITY;
+-- no policy on purpose: owner/admin side only, like the rest of the insurance
+-- ledger surface. The admin panel reads it through the daily view below.
+
 CREATE TABLE IF NOT EXISTS public.driver_insurance_topups (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   driver_id uuid NOT NULL,
@@ -1187,7 +1409,7 @@ CREATE OR REPLACE FUNCTION public._driver_insurance_reserve(p_driver uuid, p_ord
  RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE a public.driver_insurance_accounts%ROWTYPE; v_id uuid;
+DECLARE a public.driver_insurance_accounts%ROWTYPE; v_id uuid; r public.driver_insurance_reservations%ROWTYPE;
 BEGIN
   IF p_amount IS NULL OR p_amount < 0 THEN RETURN false; END IF;
   IF p_amount = 0 THEN RETURN true; END IF;
@@ -1198,10 +1420,28 @@ BEGIN
   VALUES (p_driver, p_order, round(p_amount, 2), 'held')
   ON CONFLICT (order_id) DO NOTHING RETURNING id INTO v_id;
   IF v_id IS NULL THEN
-    -- A reservation already exists for this order (replay): treat as held.
-    RETURN EXISTS (SELECT 1 FROM public.driver_insurance_reservations
-                    WHERE order_id = p_order AND driver_id = p_driver AND status = 'held');
+    -- The order already carries a reservation row. Two cases, and they are not
+    -- the same thing:
+    --   * held for THIS captain  - a replay; reserve nothing, report held.
+    --   * anything else          - a REASSIGN. The previous captain's hold was
+    --     released (status 'released'), the row stays because order_id is
+    --     UNIQUE and is then taken over below, and
+    --     the new captain was covered for nothing: the released row blocked the
+    --     insert and the guard above returned false. Take the row over instead.
+    SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order FOR UPDATE;
+    IF FOUND AND r.driver_id = p_driver AND r.status = 'held' THEN RETURN true; END IF;
+    IF FOUND THEN
+      UPDATE public.driver_insurance_reservations
+         SET driver_id = p_driver, amount = round(p_amount, 2), status = 'held',
+             released_at = NULL, consumed_at = NULL
+       WHERE order_id = p_order;
+    END IF;
   END IF;
+  -- reserved moves only by the amount of a held row, so it can never exceed
+  -- what the held rows actually hold - unless something writes reserved
+  -- directly. Nothing in production does. A test that resets reserved while
+  -- rows stay held is the one way to break that invariant, and it is how three
+  -- fixture sections came to assert against money that was not there.
   UPDATE public.driver_insurance_accounts SET reserved = reserved + round(p_amount, 2), updated_at = now()
    WHERE driver_id = p_driver;
   INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
@@ -1274,7 +1514,8 @@ CREATE OR REPLACE FUNCTION public._driver_insurance_consume(p_driver uuid, p_ord
  RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE; v_take numeric;
+DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE;
+        v_take numeric; v_free numeric; v_want numeric; v_uid uuid;
 BEGIN
   -- 749 (round 26, LESSON-040): the insurance toggle is a kill-switch —
   -- when OFF, no guarantee payout may move frozen insurance money. Guard
@@ -1284,9 +1525,44 @@ BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
   INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
   SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
-  v_take := LEAST(round(p_amount, 2), a.balance);
-  IF v_take <= 0 THEN RETURN 0; END IF;
+  -- The reservation for THIS order is read before the take is computed: the
+  -- money it holds is this order's own and may be spent on this order.
   SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order AND driver_id = p_driver FOR UPDATE;
+  -- FREE COVER, and the reason this guard exists: the balance is not all
+  -- spendable. Everything reserved for OTHER open orders is promised to those
+  -- orders, and driver_insurance_accounts enforces CHECK (reserved <= balance).
+  -- The old body took LEAST(p_amount, a.balance) and updated balance alone in
+  -- the no-reservation branch, so a captain holding cover for other orders got
+  -- a 23514 out of a live money RPC - a 500 on his screen - and, in the held
+  -- branch, could still push reserved above balance. Taking at most the free
+  -- cover makes both branches safe by arithmetic, not by luck:
+  --   held:  new balance B-t, new reserved R-r, and t <= B-(R-r) so R-r <= B-t
+  --   else:  new balance B-t, new reserved R,   and t <= B-R     so R   <= B-t
+  v_free := a.balance - GREATEST(a.reserved - CASE WHEN FOUND AND r.status = 'held' THEN r.amount ELSE 0 END, 0);
+  v_want := round(p_amount, 2);
+  v_take := LEAST(v_want, GREATEST(v_free, 0));
+  -- Nothing free is a real state, not an error: the captain's cover is fully
+  -- committed to other orders. He is told, in his own language, what was not
+  -- covered and who carries it, and the callers' excess arithmetic follows the
+  -- returned 0. A refusal he can read, never a constraint violation.
+  IF v_take <= 0 THEN
+    SELECT d.user_id INTO v_uid FROM public.drivers d WHERE d.id = p_driver;
+    IF v_uid IS NOT NULL THEN
+      -- Idempotent per order through the table's own once-only mechanism: the
+      -- deterministic idempotency_key below plus ON CONFLICT DO NOTHING, so the
+      -- DATABASE enforces it and a replayed consume writes one notice whatever
+      -- the isolation level. It is a transactional row, so it rolls back with
+      -- the money it describes and cannot announce a charge that failed.
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push, idempotency_key)
+      VALUES (v_uid, 'تأمينك مش مغطي المبلغ',
+              'تأمينك محجوز لطلبات تانية، فمقدرش يغطي ' || trim(to_char(v_want, 'FM999990.##')) ||
+              ' جنيه على الطلب ' || left(p_order::text, 8) || '. المبلغ ده على التاجر.',
+              'insurance_uncovered', jsonb_build_object('order_id', p_order, 'requested', v_want, 'covered', 0),
+              'high', true, 'insurance-uncovered-' || p_order::text)
+      ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+    END IF;
+    RETURN 0;
+  END IF;
   IF FOUND AND r.status = 'held' THEN
     UPDATE public.driver_insurance_reservations SET status = 'consumed', consumed_at = now() WHERE order_id = p_order;
     -- LESSON-032: the reservation is DONE at consume time (every consume
@@ -1304,6 +1580,23 @@ BEGIN
           GREATEST(a.reserved - CASE WHEN FOUND AND r.status = 'held' THEN r.amount ELSE 0 END, 0),
           'guarantee payout to merchant')
   ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
+  -- Partial cover is as visible to him as none: he is told the part his cover
+  -- did not reach, because the merchant will raise it with him.
+  IF v_take < v_want THEN
+    SELECT d.user_id INTO v_uid FROM public.drivers d WHERE d.id = p_driver;
+    IF v_uid IS NOT NULL THEN
+      -- Same key as the zero-cover notice: one row per order, enforced by the
+      -- unique index, silent on a replay.
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push, idempotency_key)
+      VALUES (v_uid, 'تأمينك غطى جزء من المبلغ',
+              'تأمينك غطى ' || trim(to_char(v_take, 'FM999990.##')) || ' من ' ||
+              trim(to_char(v_want, 'FM999990.##')) || ' جنيه على الطلب ' || left(p_order::text, 8) ||
+              '. الباقي على التاجر.',
+              'insurance_uncovered', jsonb_build_object('order_id', p_order, 'requested', v_want, 'covered', v_take),
+              'high', true, 'insurance-uncovered-' || p_order::text)
+      ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+    END IF;
+  END IF;
   RETURN v_take;
 END;
 $function$;
@@ -1394,7 +1687,17 @@ CREATE OR REPLACE FUNCTION public.admin_review_driver_insurance_withdraw(p_withd
 AS $function$
 DECLARE w public.driver_insurance_withdrawals%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE; v_user uuid; v_grace integer;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): the grant must cover the region of the ACCOUNT
+  -- THE MONEY LEAVES (the captain's), not a NULL region that accepts any grant
+  -- row. An unresolvable region refuses loudly; it never falls back to NULL.
+  IF public._749_driver_withdrawal_region(p_withdrawal_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the withdrawal''s captain region cannot be resolved and there is no root region to fall back to';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_driver_withdrawal_region(p_withdrawal_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   SELECT * INTO w FROM public.driver_insurance_withdrawals WHERE id = p_withdrawal_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF w.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
@@ -1489,27 +1792,51 @@ BEGIN
     -- here, so a shop tip always carries an order. Rejected without one.
     RETURN jsonb_build_object('ok', false, 'code', 'ORDER_REQUIRED');
   END IF;
+  -- 749 fix round: one tip per (order, source). The unique index is the race
+  -- guard; this pre-check (and the catch below) return a clean code instead of
+  -- a raw 23505, so a double tap on the tip button is not an error screen.
+  IF EXISTS (SELECT 1 FROM public.driver_tips_ledger
+              WHERE order_id = p_order_id AND source = p_source) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_TIPPED');
+  END IF;
   SELECT COALESCE(sum(amount), 0) INTO v_bal FROM public.driver_tips_ledger WHERE driver_id = v_d;
-  INSERT INTO public.driver_tips_ledger (driver_id, order_id, source, amount, balance_after, reason, actor_id)
-  VALUES (v_d, p_order_id, p_source, round(p_amount, 2), v_bal + round(p_amount, 2), 'tip — no commission, ever', auth.uid());
+  BEGIN
+    INSERT INTO public.driver_tips_ledger (driver_id, order_id, source, amount, balance_after, reason, actor_id)
+    VALUES (v_d, p_order_id, p_source, round(p_amount, 2), v_bal + round(p_amount, 2), 'tip — no commission, ever', auth.uid());
+  EXCEPTION WHEN unique_violation THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_TIPPED');
+  END;
   RETURN jsonb_build_object('ok', true, 'driver_id', v_d, 'tips_balance', v_bal + round(p_amount, 2));
 END;
 $function$;
 
--- ── §4a: one automatic +30-minute extension PER DAY (system-controlled) ────
+-- ── §4a: the extension is the MERCHANT's to grant, one request per day ─────
+-- Owner rule (Dec 2-3): the shop can extend the captain's remittance window by
+-- agreement, in one-hour steps. The captain may ASK once per Cairo day and the
+-- request alone moves nothing. Before this, the captain added 30 minutes to his
+-- own due_at and the merchant was told afterwards: the party holding the cash
+-- gave himself more time, and 30 was our number, not the owner's.
 CREATE TABLE IF NOT EXISTS public.driver_remittance_extensions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   driver_id uuid NOT NULL,
   obligation_id uuid NOT NULL REFERENCES public.driver_obligations(id),
-  granted_at timestamptz NOT NULL DEFAULT now(),
-  new_due_at timestamptz NOT NULL
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  granted_at timestamptz,
+  new_due_at timestamptz
 );
+-- An environment that took the earlier shape has granted_at/new_due_at NOT
+-- NULL; relax them so a request can be recorded before anyone grants it.
+ALTER TABLE public.driver_remittance_extensions
+  ADD COLUMN IF NOT EXISTS requested_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE public.driver_remittance_extensions ALTER COLUMN granted_at DROP NOT NULL;
+ALTER TABLE public.driver_remittance_extensions ALTER COLUMN new_due_at DROP NOT NULL;
 -- NOTE: the day is the Africa/Cairo calendar day (same convention as the
 -- settlement-request requested_time derivation, §4u). DATE(granted_at) must
 -- NOT be used here: DATE(timestamptz) is STABLE (session-timezone
 -- dependent), and index expressions must be IMMUTABLE (42P17).
-CREATE UNIQUE INDEX IF NOT EXISTS driver_remittance_extensions_one_per_day_uidx
-  ON public.driver_remittance_extensions (driver_id, ((granted_at AT TIME ZONE 'Africa/Cairo')::date));
+DROP INDEX IF EXISTS driver_remittance_extensions_one_per_day_uidx;
+CREATE UNIQUE INDEX IF NOT EXISTS driver_remittance_extensions_one_request_per_day_uidx
+  ON public.driver_remittance_extensions (driver_id, ((requested_at AT TIME ZONE 'Africa/Cairo')::date));
 CREATE INDEX IF NOT EXISTS driver_remittance_extensions_obligation_idx
   ON public.driver_remittance_extensions (obligation_id);
 REVOKE ALL ON TABLE public.driver_remittance_extensions FROM PUBLIC, anon, authenticated;
@@ -1519,7 +1846,7 @@ CREATE OR REPLACE FUNCTION public.driver_request_remittance_extension(p_obligati
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE ob public.driver_obligations%ROWTYPE; v_d uuid; v_new timestamptz; v_m_user uuid;
+DECLARE ob public.driver_obligations%ROWTYPE; v_d uuid; v_m_user uuid; v_proposed timestamptz;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
@@ -1529,18 +1856,58 @@ BEGIN
   IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
   IF ob.due_at <= now() THEN RETURN jsonb_build_object('ok', false, 'code', 'OBLIGATION_OVERDUE'); END IF;
   IF EXISTS (SELECT 1 FROM public.driver_remittance_extensions
-              WHERE driver_id = v_d AND (granted_at AT TIME ZONE 'Africa/Cairo')::date = (now() AT TIME ZONE 'Africa/Cairo')::date) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'EXTENSION_ALREADY_USED_TODAY');
+              WHERE driver_id = v_d
+                AND (requested_at AT TIME ZONE 'Africa/Cairo')::date = (now() AT TIME ZONE 'Africa/Cairo')::date) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'EXTENSION_ALREADY_REQUESTED_TODAY');
   END IF;
-  v_new := ob.due_at + interval '30 minutes';
-  UPDATE public.driver_obligations SET due_at = v_new, updated_at = now() WHERE id = p_obligation_id;
-  INSERT INTO public.driver_remittance_extensions (driver_id, obligation_id, new_due_at)
-  VALUES (v_d, p_obligation_id, v_new);
+  -- The request moves NOTHING. due_at changes only when the merchant grants.
+  v_proposed := ob.due_at + interval '1 hour';
+  INSERT INTO public.driver_remittance_extensions (driver_id, obligation_id, requested_at)
+  VALUES (v_d, p_obligation_id, now());
   SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = ob.merchant_id;
-  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-  VALUES (v_m_user, 'الكابتن مدّد نص ساعة',
-          'الكابتن مدّد نص ساعة — الميعاد الجديد ' || to_char(v_new AT TIME ZONE 'Africa/Cairo', 'DD/MM HH24:MI'),
-          'remittance_extension', jsonb_build_object('obligation_id', p_obligation_id, 'new_due_at', v_new), 'normal', true);
+  IF v_m_user IS NOT NULL THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_m_user, 'الكابتن طلب تمديد المهلة ساعة',
+            'الكابتن طلب تمديد المهلة ساعة — الميعاد الحالي ' || to_char(ob.due_at AT TIME ZONE 'Africa/Cairo', 'DD/MM HH24:MI'),
+            'remittance_extension_request',
+            jsonb_build_object('obligation_id', p_obligation_id, 'current_due_at', ob.due_at, 'proposed_due_at', v_proposed),
+            'normal', true);
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'requested', true, 'due_at', ob.due_at, 'proposed_due_at', v_proposed);
+END;
+$function$;
+
+-- The merchant's answer. One hour per grant, only against a pending request,
+-- only while the obligation is open and not yet overdue.
+CREATE OR REPLACE FUNCTION public.merchant_grant_remittance_extension(p_obligation_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE ob public.driver_obligations%ROWTYPE; v_m uuid; v_req public.driver_remittance_extensions%ROWTYPE;
+        v_new timestamptz; v_d_user uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
+  IF NOT FOUND OR ob.merchant_id IS DISTINCT FROM v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  SELECT * INTO v_req FROM public.driver_remittance_extensions
+   WHERE obligation_id = p_obligation_id AND granted_at IS NULL
+   ORDER BY requested_at DESC LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_PENDING_REQUEST'); END IF;
+  IF ob.due_at <= now() THEN RETURN jsonb_build_object('ok', false, 'code', 'OBLIGATION_OVERDUE'); END IF;
+  v_new := ob.due_at + interval '1 hour';
+  UPDATE public.driver_obligations SET due_at = v_new, updated_at = now() WHERE id = p_obligation_id;
+  UPDATE public.driver_remittance_extensions SET granted_at = now(), new_due_at = v_new WHERE id = v_req.id;
+  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;
+  IF v_d_user IS NOT NULL THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_d_user, 'المحل وافق على التمديد',
+            'المحل مدّد المهلة ساعة — الميعاد الجديد ' || to_char(v_new AT TIME ZONE 'Africa/Cairo', 'DD/MM HH24:MI'),
+            'remittance_extension_granted',
+            jsonb_build_object('obligation_id', p_obligation_id, 'new_due_at', v_new), 'normal', true);
+  END IF;
   RETURN jsonb_build_object('ok', true, 'new_due_at', v_new);
 END;
 $function$;
@@ -1554,17 +1921,41 @@ ALTER TABLE public.driver_obligations
 
 -- ── Shared settlement helpers (used by the QR scan, stop remittance, and ───
 --    the guarantee payout — one debit/credit path, three triggers) ───────────
+-- The one settle primitive every path uses, and therefore the one place that
+-- can guarantee the commission is charged once.
+--
+-- Why here and not in the callers (design note 2026-12-05, not an owner decision): the
+-- charge used to hang on captain_confirm_remittance_qr, which needs a merchant
+-- remittance token, and the driver app has no scanner - a real handover is the
+-- captain's "سلّمت الكاش للمحل" and the shop's "استلمت", both confirm_handoff
+-- (533), which settles nothing. So on the path the product actually takes, the
+-- 7% was never charged at all. Hanging the post on the primitive instead means
+-- the charge follows settlement wherever it happens: the QR scan, merchant
+-- stop-remittance, admin settle-from-insurance, and 833's confirm_handoff
+-- extension, which calls this function and so inherits the charge without
+-- having to remember it.
+--
+-- It cannot double-charge: _749_post_remittance_commissions is idempotent per
+-- (order, kind) on driver_commission_ledger's unique index, so the explicit
+-- calls that remain in the three callers become no-ops on the second attempt.
 CREATE OR REPLACE FUNCTION public._749_settle_obligation(p_obligation_id uuid, p_settled_via text,
   p_actual_amount numeric, p_settled_amount numeric, p_shortfall numeric, p_cash_topup numeric)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
+DECLARE ob public.driver_obligations%ROWTYPE;
 BEGIN
   UPDATE public.driver_obligations SET status = 'settled', settled_at = now(),
     settled_via = p_settled_via, actual_amount = p_actual_amount,
     settled_amount = p_settled_amount, shortfall = p_shortfall, cash_topup_amount = p_cash_topup,
     updated_at = now()
-   WHERE id = p_obligation_id AND status = 'open';
+   WHERE id = p_obligation_id AND status = 'open'
+  RETURNING * INTO ob;
+  -- Only a row that actually transitioned, and only the goods leg: the sale
+  -- completed, so both commissions post on the settled goods total.
+  IF FOUND AND ob.kind = 'goods' AND ob.order_id IS NOT NULL THEN
+    PERFORM public._749_post_remittance_commissions(ob.driver_id, ob.merchant_id, ob.order_id, ob.amount);
+  END IF;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeric, numeric, numeric) FROM PUBLIC, anon, authenticated;
@@ -1585,32 +1976,84 @@ CREATE OR REPLACE FUNCTION public._749_post_remittance_commissions(p_driver uuid
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric;
+DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric; v_mw numeric;
 BEGIN
   IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total <= 0 THEN
     RETURN jsonb_build_object('ok', true, 'skipped', true);
   END IF;
   v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));
-  v_dc := round(p_goods_total * v_dr / 100, 2);
-  PERFORM public._dwallet_post(p_driver, 'commission', -v_dc, p_order, 'remittance QR scan', NULL);
-  -- NOTE (749 fix round): the captain's platform_commissions 'order_driver' row is
-  -- written at delivery by _record_delivery_earnings (595, delivery-fee base). It
-  -- is NOT written again here: the scan debit above is on the goods total, which
-  -- differs from that row's base. Which base is right is an owner decision (held).
-  -- The direct-payments row, when it exists, is only confirmed (state
-  -- machine) — it never gates the money (owner model 12:19).
-  IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
-    UPDATE public.order_direct_payments SET state = 'confirmed', updated_at = now()
-     WHERE order_id = p_order AND state <> 'confirmed';
+  -- Owner decision 2026-12-05: the captain's commission base is the DELIVERY FEE,
+  -- the same base _record_delivery_earnings uses for the 'order_driver' row. One
+  -- base, both places. The goods total is the merchant's base, not the captain's.
+  SELECT COALESCE(o.delivery_fee, 0) INTO v_base FROM public.orders o WHERE o.id = p_order;
+  v_base := COALESCE(v_base, 0);
+  v_dc := round(v_base * v_dr / 100, 2);
+  IF v_dc > 0 THEN
+    PERFORM public._dwallet_post(p_driver, 'commission', -v_dc, p_order, 'remittance QR scan', NULL);
   END IF;
+  -- NOTE (owner decision 2026-12-05 14:40:58): the captain's platform_commissions
+  -- 'order_driver' row is written at delivery by _record_delivery_earnings (595),
+  -- on the delivery fee. The scan debit above now uses that same base, so the
+  -- charge and the recorded row agree. It is still not written twice: the row
+  -- belongs to delivery, the debit to the scan.
+  -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM4MjU2MjUyOTBDQUI4NDc1Q0Q5NDdGN0ZGNDRBRDAA
+  -- The direct-payments row, when it exists, is only confirmed (state
+  -- machine) — it never gates the money (owner model 2026-12-05 12:19:44).
+  -- The confirm is narrowed to the states that mean a payment is real or in
+  -- flight. Before this, the WHERE was `state <> 'confirmed'`, which also flipped
+  -- cancelled, disputed, closed_unpaid and awaiting_quote rows to confirmed — and
+  -- the direct_commission_after_payment trigger (533) charges the merchant
+  -- commission on every transition into 'confirmed', so a cancelled direct
+  -- payment was billed. confirmed_at was never set either, so a confirmed row
+  -- carried no time. §4c asserts awaiting_payment -> confirmed at the scan and
+  -- that behaviour is kept.
+  UPDATE public.order_direct_payments
+     SET state = 'confirmed',
+         confirmed_at = COALESCE(confirmed_at, now()),
+         updated_at = now()
+   WHERE order_id = p_order
+     AND state IN ('awaiting_payment', 'paid_marked');
   -- Merchant leg: ALWAYS direct, every order (round 26 restructure,
-  -- owner clarification 12:19 — zero dependence on the direct-payments
+  -- owner 2026-12-05 12:19:44 — zero dependence on the direct-payments
   -- row or on _direct_commission_post's preconditions). _mwallet_post is
   -- idempotent per (order, kind) (533), so a double call cannot
   -- double-deduct.
   v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
   v_mc := round(p_goods_total * v_mr / 100, 2);
-  PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  -- Decision of 2026-12-05 22:25 by main: the merchant wallet may go negative
+  -- when the commission is taken at QR withdrawal. The shortfall is a recorded
+  -- debt against the next top-up and must be visible in the merchant's wallet;
+  -- it is never absorbed silently. A negative balance may not block a
+  -- settlement the shop itself confirmed - a captain stuck holding a debt for a
+  -- shop that did confirm is the failure this whole block exists to end.
+  -- The merchant hears the exact amount in the same breath as the settlement,
+  -- and only when the post actually created the ledger row, so a replay sends
+  -- no second notice.
+  v_mw := public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  IF v_mw IS NOT NULL THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    SELECT m.owner_user_id, 'خصم عمولة المنصة',
+           'تم خصم ' || trim(to_char(v_mc, 'FM999990.##')) || ' جنيه عمولة المنصة على الطلب ' ||
+             left(p_order::text, 8) || '. رصيد محفظتك: ' || trim(to_char(v_mw, 'FM999990.##')) || ' جنيه.',
+           'merchant_commission',
+           jsonb_build_object('order_id', p_order, 'amount', v_mc, 'balance', v_mw),
+           'normal', true
+      FROM public.merchants m
+     WHERE m.id = p_merchant AND m.owner_user_id IS NOT NULL;
+  END IF;
+  -- The delivery-time row for this order already exists with status 'computed'
+  -- on the same unique key, so INSERT ... ON CONFLICT DO NOTHING below left it
+  -- computed forever: no function ever settles a merchant row, so the merchant's
+  -- summary reported money he had actually paid as still pending. Settle the row
+  -- we find. The amounts are left exactly as the delivery-time writer computed
+  -- them (and, after 800, as the coupon-aware base priced them); only the state
+  -- and the time move. The INSERT below still covers an order that has no
+  -- delivery-time row at all.
+  UPDATE public.platform_commissions
+     SET status = 'settled',
+         fulfilled_at = COALESCE(fulfilled_at, now())
+   WHERE reference_type = 'order' AND reference_id = p_order AND status = 'computed';
+
   INSERT INTO public.platform_commissions
     (member_id, reference_type, reference_id, gross_amount, commission_rate,
      commission_amount, net_amount, currency, status, fulfilled_at)
@@ -1739,7 +2182,7 @@ BEGIN
         INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
         SELECT v_m, 'merchant_borne_excess', ob.order_id, v_excess,
                COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = v_m), 0),
-               'merchant bore the excess — accepted the under-insured captain after the warning + floating notification', NULL
+               'merchant bore the excess: accepted the under-insured captain for this batch', NULL
          WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
                             WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
         INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
@@ -1756,9 +2199,10 @@ BEGIN
         driver_confirmed_at = COALESCE(driver_confirmed_at, now()), state = 'both_confirmed'
        WHERE order_id = ob.order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');
       -- Merchant receipt confirmation → the merchant's 3% posts (§4c/§4e).
-      -- Q2 (round 26, owner 12:19): the notification below must claim the
-      -- deduction ONLY if it actually posted — read the returned
-      -- merchant_commission, never assume it.
+      -- Q2 (owner 2026-12-05 12:19:44,
+      -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUNDQ0U1QkZFMEIwMUVCRTJBQkY4QjI5N0Y3QkQwQjAA):
+      -- the notification below must claim the deduction ONLY if it actually
+      -- posted — read the returned merchant_commission, never assume it.
       v_comm := public._749_post_remittance_commissions(v_d, v_m, ob.order_id, ob.amount);
       v_mc_total := v_mc_total + COALESCE((v_comm->>'merchant_commission')::numeric, 0);
       v_dc_total := v_dc_total + COALESCE((v_comm->>'driver_commission')::numeric, 0);
@@ -1837,7 +2281,7 @@ BEGIN
       INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
       SELECT v_m, 'merchant_borne_excess', ob.order_id, v_excess,
              COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = v_m), 0),
-             'merchant bore the excess — accepted the under-insured captain after the warning + floating notification', auth.uid()
+             'merchant bore the excess: accepted the under-insured captain for this batch', auth.uid()
        WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
                           WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
       INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
@@ -1896,7 +2340,16 @@ DECLARE
   ob public.driver_obligations%ROWTYPE; v_consumed numeric; v_excess numeric;
   v_d_user uuid; v_m_user uuid;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): region-scoped grant, from the obligation's
+  -- captain (the insurance account debited), merchant as fallback.
+  IF public._749_obligation_region(p_obligation_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the obligation''s captain or merchant region cannot be resolved and there is no root region to fall back to';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_obligation_region(p_obligation_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
@@ -1916,7 +2369,7 @@ BEGIN
     INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
     SELECT ob.merchant_id, 'merchant_borne_excess', ob.order_id, v_excess,
            COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = ob.merchant_id), 0),
-           'merchant bore the excess — accepted the under-insured captain after the warning + floating notification', auth.uid()
+           'merchant bore the excess: accepted the under-insured captain for this batch', auth.uid()
      WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
                         WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
     INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
@@ -2041,7 +2494,16 @@ AS $function$
 DECLARE
   r public.settlement_requests%ROWTYPE; v_user uuid; v_wid uuid; v_grace integer;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): region-scoped grant, from the requesting
+  -- account (the account the money leaves).
+  IF public._749_settlement_request_region(p_request_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the requesting account''s region cannot be resolved and there is no root region to fall back to';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_settlement_request_region(p_request_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF p_decision NOT IN ('approved', 'postponed') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_DECISION'); END IF;
   SELECT * INTO r FROM public.settlement_requests WHERE id = p_request_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
@@ -2056,6 +2518,13 @@ BEGIN
     SELECT user_id INTO v_user FROM public.drivers WHERE id = r.requester_id;
   ELSE
     SELECT owner_user_id INTO v_user FROM public.merchants WHERE id = r.requester_id;
+  END IF;
+  -- 749 review fix (security): no self-approval. A country admin who also owns
+  -- the requesting account holds FINANCIAL_SETTLEMENT_APPROVE for his own
+  -- region, so without this line he approves his own settlement request and the
+  -- region-scoped grant above is satisfied by the same person on both sides.
+  IF v_user IS NOT NULL AND v_user = auth.uid() THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'detail', 'self_approval_blocked');
   END IF;
   IF p_decision = 'approved' THEN
     UPDATE public.settlement_requests SET status = 'approved', decided_by = auth.uid(), decided_at = now(),
@@ -2325,7 +2794,16 @@ CREATE OR REPLACE FUNCTION public.admin_review_merchant_insurance_withdraw(p_wit
 AS $function$
 DECLARE w public.merchant_insurance_withdrawals%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_owner uuid; v_grace integer;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): region-scoped grant, from the merchant account
+  -- the money leaves.
+  IF public._749_merchant_withdrawal_region(p_withdrawal_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the withdrawal''s merchant region cannot be resolved and there is no root region to fall back to';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_merchant_withdrawal_region(p_withdrawal_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   SELECT * INTO w FROM public.merchant_insurance_withdrawals WHERE id = p_withdrawal_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF w.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
@@ -2383,7 +2861,16 @@ CREATE OR REPLACE FUNCTION public.admin_settle_customer_refund_from_merchant_ins
 AS $function$
 DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): region-scoped grant, from the merchant account
+  -- the money leaves.
+  IF public._749_order_merchant_region(p_order_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the order''s merchant region cannot be resolved and there is no root region to fall back to';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_order_merchant_region(p_order_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
@@ -2399,6 +2886,21 @@ BEGIN
   IF v_prev IS NOT NULL THEN
     RETURN jsonb_build_object('ok', true, 'already', true, 'refunded', -v_prev);
   END IF;
+  -- 749 review fix (security): the refund is capped at the ORDER TOTAL. It was
+  -- bounded only by the merchant's insurance balance, so an admin could refund
+  -- far more than the customer ever paid. orders.total_amount is the order's
+  -- own total (subtotal + delivery_fee + tax - discount, NOT NULL).
+  IF round(p_amount, 2) > o.total_amount THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_ORDER_TOTAL',
+      'amount', round(p_amount, 2), 'order_total', o.total_amount);
+  END IF;
+  -- 749 review fix (second pass): only a PAID order can be refunded. Debiting
+  -- the merchant's insurance for a refund that never happened is a quiet loss
+  -- with no row the merchant can see, so this refuses outright rather than
+  -- debiting and merely skipping the status flip.
+  IF o.payment_status IS DISTINCT FROM 'paid' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ORDER_NOT_PAID', 'payment_status', o.payment_status);
+  END IF;
   SELECT * INTO a FROM public.merchant_insurance_accounts WHERE merchant_id = o.merchant_id FOR UPDATE;
   IF COALESCE(a.balance, 0) < round(p_amount, 2) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_INSURANCE',
@@ -2410,6 +2912,10 @@ BEGIN
   VALUES (o.merchant_id, 'refund_payout', p_order_id, -round(p_amount, 2), a.balance - round(p_amount, 2),
           'customer refund — ' || public._749_clean_text(p_reason), auth.uid())
   ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
+  -- The status flip stays conditional as belt and braces (749 review fix): only
+  -- an order that is PAID and not already refunded becomes 'refunded'. The
+  -- ORDER_NOT_PAID guard above is what actually stops an unpaid refund; this
+  -- clause keeps the write itself from ever claiming one.
   UPDATE public.orders SET payment_status = 'refunded' WHERE id = p_order_id AND payment_status = 'paid';
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   SELECT m.owner_user_id, 'تم خصم استرداد من فلوس التأمين',
@@ -2448,6 +2954,31 @@ ALTER TABLE public.delivery_batches ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS delivery_batches_read_merchant ON public.delivery_batches;
 CREATE POLICY delivery_batches_read_merchant ON public.delivery_batches
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
+
+-- "How many assignments went out uncovered, for how much, per captain per day"
+-- in exactly one place, so the admin panel and any report cannot drift. Both
+-- arms: the single-order path from its event rows, the batch path from the
+-- batch's own accepted shortfall. is_batch keeps them separable — the batch
+-- path has a merchant acceptance behind it and the single path does not.
+CREATE OR REPLACE VIEW public.driver_insurance_shortfall_daily AS
+WITH single_arm AS (
+  SELECT e.driver_id, date_trunc('day', e.created_at) AS day, false AS is_batch,
+         count(*) AS assignments, sum(e.shortfall) AS uncovered_amount
+    FROM public.driver_insurance_shortfall_events e
+   GROUP BY 1,2,3
+), batch_arm AS (
+  SELECT b.driver_id, date_trunc('day', b.created_at) AS day, true AS is_batch,
+         count(*) AS assignments, sum(b.insurance_shortfall) AS uncovered_amount
+    FROM public.delivery_batches b
+   WHERE b.driver_id IS NOT NULL
+     AND b.insurance_warning_accepted
+     AND b.insurance_shortfall > 0
+   GROUP BY 1,2,3
+)
+SELECT driver_id, day, is_batch, assignments, uncovered_amount FROM single_arm
+UNION ALL
+SELECT driver_id, day, is_batch, assignments, uncovered_amount FROM batch_arm;
+REVOKE ALL ON public.driver_insurance_shortfall_daily FROM PUBLIC, anon, authenticated;
 DROP POLICY IF EXISTS delivery_batches_read_driver ON public.delivery_batches;
 CREATE POLICY delivery_batches_read_driver ON public.delivery_batches
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
@@ -2486,13 +3017,19 @@ BEGIN
 END;
 $function$;
 
--- Dispatch warning (§4q): the merchant accepts an under-insured captain
--- knowing the shortfall — HE bears the risk AND the excess (RESOLVED 01:21
--- EET). Recorded on the batch row. The merchant was warned with BOTH a
--- warning notification AND a floating notification (إشعار عائم — a
--- persistent/floating alert rendered by the app's dispatch screen from this
--- batch row's shortfall, staying visible until he acts); the notification
--- row below is the audit record that he was warned and accepted.
+-- Under-insured acceptance (4q): the merchant accepts an under-insured
+-- captain knowing the shortfall - HE bears the risk AND the excess
+-- (RESOLVED 01:21 EET). Recorded on the batch row.
+--
+-- HONESTY NOTE (verifier finding C): this RPC does NOT send a warning
+-- before the acceptance. The app's dispatch screen shows the batch
+-- shortfall and the merchant taps accept; the notification rows written
+-- here record THAT acceptance, not a prior warning. Earlier text here and
+-- in the merchant notification claimed the platform had sent a warning
+-- and a floating alert first. It had not, and a charge must never rest on
+-- something that did not happen. The text now states only what is true.
+-- If the owner decides the warning must be gated, add
+-- insurance_warning_sent_at plus a request RPC and require it here.
 CREATE OR REPLACE FUNCTION public.merchant_accept_underinsured_captain(p_batch_id uuid, p_driver_id uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -2529,7 +3066,7 @@ BEGIN
     FROM public.drivers d WHERE d.id = p_driver_id;
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   VALUES (v_m_user, 'وافقت على كابتن تأمينه مش مغطي المبلغ',
-          'وافقت على الكابتن ده وتأمينه مش مغطي المبلغ — النقص ' || GREATEST(v_goods - COALESCE(v_avail, 0), 0)::text || ' جنيه عليك لو الكابتن ورد أقل. المنصة بعتتلك إشعار تحذير وإشعار عائم قبل ما توافق.',
+          'وافقت على الكابتن ده وتأمينه مش مغطي المبلغ — النقص ' || GREATEST(v_goods - COALESCE(v_avail, 0), 0)::text || ' جنيه عليك لو الكابتن ورد أقل.',
           'insurance_warning', jsonb_build_object('batch_id', p_batch_id, 'shortfall', GREATEST(v_goods - COALESCE(v_avail, 0), 0)), 'high', true);
   RETURN jsonb_build_object('ok', true, 'goods_total', v_goods, 'available', COALESCE(v_avail, 0),
     'shortfall', GREATEST(v_goods - COALESCE(v_avail, 0), 0));
@@ -2733,6 +3270,10 @@ AS $function$
 DECLARE
   tok public.merchant_trip_tokens%ROWTYPE; v_d uuid; v_d_user uuid; v_m_user uuid;
   b public.delivery_batches%ROWTYPE; v_oid uuid; v_ride uuid; v_accepted integer := 0; v_refused integer := 0;
+  -- 749 review fix (PR 636 claim 1): start_trip's result is read, so a failed
+  -- start rolls the attempt back instead of leaving the token consumed.
+  v_start jsonb; v_fail text; v_rows integer; v_done uuid[] := ARRAY[]::uuid[];
+  v_released integer := 0;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT id, user_id INTO v_d, v_d_user FROM public.drivers WHERE user_id = auth.uid();
@@ -2748,21 +3289,47 @@ BEGIN
   IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id <> v_d THEN
     RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_INVALID');
   END IF;
-  UPDATE public.merchant_trip_tokens SET used_at = now() WHERE id = tok.id;
-  -- Accepted orders: drive the existing rides transition (token replaces OTP);
-  -- liability transfers at the scan (§4t). The reservations already held
-  -- from acceptance (§4m) stay held until the remittance QR scan (§4n).
-  FOREACH v_oid IN ARRAY COALESCE(p_accepted_order_ids, ARRAY[]::uuid[]) LOOP
-    SELECT id INTO v_ride FROM public.rides WHERE order_id = v_oid AND driver_id = v_d;
-    IF v_ride IS NOT NULL THEN
-      PERFORM public.start_trip(v_ride, v_d, p_token);
-    ELSE
-      UPDATE public.orders SET status = 'delivering'
-       WHERE id = v_oid AND batch_id = tok.batch_id AND driver_id = v_d
-         AND NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.order_id = v_oid);
-    END IF;
-    v_accepted := v_accepted + 1;
-  END LOOP;
+  -- 749 review fix (PR 636 claim 1): a start_trip that does not start the ride
+  -- must not burn the batch token. start_trip RETURNS {success:false,reason:...}
+  -- instead of raising, so the old PERFORM left the token consumed, the order
+  -- counted and the merchant told the trip began while the ride never went
+  -- inTrip. The token stamp and every start now run in a subtransaction: the
+  -- first failure rolls the whole attempt back — token unused, no ride moved,
+  -- nothing counted, no notification — and comes back as START_TRIP_FAILED, so
+  -- the captain can scan the same token again. Retrying without the dead order
+  -- moves it to the refused loop below, which clears it and releases its hold.
+  BEGIN
+    UPDATE public.merchant_trip_tokens SET used_at = now() WHERE id = tok.id;
+    -- Accepted orders: drive the existing rides transition (token replaces OTP);
+    -- liability transfers at the scan (§4t). The reservations already held
+    -- from acceptance (§4m) stay held until the remittance QR scan (§4n).
+    FOREACH v_oid IN ARRAY COALESCE(p_accepted_order_ids, ARRAY[]::uuid[]) LOOP
+      CONTINUE WHEN v_oid = ANY (v_done);   -- a repeated id is still one order
+      v_done := v_done || v_oid;
+      SELECT id INTO v_ride FROM public.rides WHERE order_id = v_oid AND driver_id = v_d;
+      IF v_ride IS NOT NULL THEN
+        v_start := public.start_trip(v_ride, v_d, p_token);
+        IF COALESCE((v_start->>'success')::boolean, false) IS NOT TRUE THEN
+          v_fail := COALESCE(v_start->>'reason', 'NO_REASON');
+          RAISE EXCEPTION '749: start_trip refused order % (%)', v_oid, v_fail USING ERRCODE = 'P7491';
+        END IF;
+      ELSE
+        UPDATE public.orders SET status = 'delivering'
+         WHERE id = v_oid AND batch_id = tok.batch_id AND driver_id = v_d
+           AND NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.order_id = v_oid);
+        GET DIAGNOSTICS v_rows = ROW_COUNT;
+        IF v_rows = 0 THEN
+          v_fail := 'ORDER_NOT_IN_BATCH';
+          RAISE EXCEPTION '749: order % is not an accepted order of batch %', v_oid, tok.batch_id USING ERRCODE = 'P7491';
+        END IF;
+      END IF;
+      v_accepted := v_accepted + 1;
+    END LOOP;
+  EXCEPTION WHEN SQLSTATE 'P7491' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'START_TRIP_FAILED',
+      'reason', v_fail, 'batch_id', tok.batch_id, 'order_id', v_oid,
+      'message', 'لم تبدأ الرحلة. امسح كود بدء الرحلة مرة أخرى.');
+  END;
   -- Refused / reduced orders: back to the merchant's queue, not the captain's.
   -- batch_id is always cleared; status returns to 'ready' only when no ride
   -- is linked (a linked ride's status belongs to the ride flow — Gate 1
@@ -2773,6 +3340,14 @@ BEGIN
       status = CASE WHEN EXISTS (SELECT 1 FROM public.rides r WHERE r.order_id = v_oid)
                     THEN status ELSE 'ready' END
      WHERE id = v_oid;
+    -- 749 review fix (PR 636 claim 3): a refused order never reaches the
+    -- remittance QR scan (§4n) that releases an accepted order's §4m hold, so
+    -- its insurance reservation is released here. Left alone it strands the
+    -- captain's reserved capacity for good. The RPC is the same entry the
+    -- captain uses by hand; it is a no-op when nothing is held.
+    IF COALESCE((public.driver_release_insurance_for_order(v_oid)->>'ok')::boolean, false) THEN
+      v_released := v_released + 1;
+    END IF;
     v_refused := v_refused + 1;
   END LOOP;
   UPDATE public.delivery_batches SET status = 'delivering', started_at = COALESCE(started_at, now())
@@ -2782,18 +3357,117 @@ BEGIN
   VALUES (v_m_user, 'الكابتن بدأ الرحلة', 'الكابتن بدأ الرحلة — ' || v_accepted::text || ' طلبات.' ||
           CASE WHEN v_refused > 0 THEN ' ورفض ' || v_refused::text || ' طلبات.' ELSE '' END,
           'trip_started', jsonb_build_object('batch_id', tok.batch_id, 'accepted', v_accepted, 'refused', v_refused), true);
-  RETURN jsonb_build_object('ok', true, 'batch_id', tok.batch_id, 'accepted', v_accepted, 'refused', v_refused);
+  RETURN jsonb_build_object('ok', true, 'batch_id', tok.batch_id, 'accepted', v_accepted, 'refused', v_refused,
+    'insurance_released', v_released);
 END;
 $function$;
+
+-- ── 749 review fix: verify the splice actually landed (fails the migration
+--    loudly instead of shipping the old body) ────────────────────────────────
+DO $p_trip2_check$
+DECLARE v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public.captain_confirm_trip_start(text,uuid[])'::regprocedure);
+  IF position('749 review fix (PR 636 claim 1)' in v_def) = 0 THEN
+    RAISE EXCEPTION '749: captain_confirm_trip_start does not carry the PR 636 claim 1 fix (splice missing or stale)';
+  END IF;
+  IF position('public.driver_release_insurance_for_order(v_oid)' in v_def) = 0 THEN
+    RAISE EXCEPTION '749: captain_confirm_trip_start does not release the refused order insurance (PR 636 claim 3)';
+  END IF;
+  IF position('PERFORM public.start_trip(v_ride, v_d, p_token);' in v_def) > 0 THEN
+    RAISE EXCEPTION '749: captain_confirm_trip_start still discards start_trip''s result';
+  END IF;
+END $p_trip2_check$;
+
+-- ── The no-scan penalty, in one place, reachable from every route ─────────
+-- The captain scans the trip-start token before he leaves the shop. If the
+-- batch has no used token, 10 EGP comes off HIS wallet, once per order; the
+-- merchant pays nothing for the captain forgetting (owner decision
+-- 2026-12-05 14:43:56). The merchant's separate exposure for declaring fewer
+-- orders than left his shop is a different mechanism and is not built here.
+-- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMxMEU0QjIwQTczOTlBNjlBNEFBMzEzNTc4RjQzMUQA
+--
+-- This is a function, not an inline block in the code-confirmation RPC,
+-- because that RPC is not the only way a delivery closes: complete_delivery
+-- (dropoff code) and complete_delivery_no_code (photo + reason) both close
+-- the ride and record the earnings without passing through it. Inline, the
+-- photo route was a free bypass — never scan, always close with a photo.
+-- Both routes now call this, at the earnings call they both make.
+--
+-- Idempotent by construction: _dwallet_post inserts with
+-- ON CONFLICT (order_id, kind) DO NOTHING and returns NULL when it did not
+-- post, so a second route (or a replayed call) charges nothing and sends no
+-- second notification.
+-- The one rule: is a no-scan penalty due for this order? No batch, no rule;
+-- a used trip-start token, nothing due; a ledger row already there (charged by
+-- another route), nothing due.
+CREATE OR REPLACE FUNCTION public._749_no_scan_penalty_admin_due(p_order_id uuid)
+ RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE;
+BEGIN
+  IF p_order_id IS NULL THEN RETURN false; END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id;
+  IF NOT FOUND OR o.batch_id IS NULL OR o.driver_id IS NULL THEN RETURN false; END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_commission_ledger
+              WHERE order_id = p_order_id AND kind = 'trip_start_no_scan_penalty') THEN
+    RETURN false;
+  END IF;
+  RETURN NOT EXISTS (SELECT 1 FROM public.merchant_trip_tokens
+                      WHERE batch_id = o.batch_id AND used_at IS NOT NULL);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_no_scan_penalty_admin_due(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._749_no_scan_penalty(p_order_id uuid)
+ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_driver uuid; v_d_user uuid; v_new numeric;
+BEGIN
+  IF NOT public._749_no_scan_penalty_admin_due(p_order_id) THEN RETURN false; END IF;
+  SELECT o.driver_id, d.user_id INTO v_driver, v_d_user
+    FROM public.orders o JOIN public.drivers d ON d.id = o.driver_id
+   WHERE o.id = p_order_id;
+  v_new := public._dwallet_post(v_driver, 'trip_start_no_scan_penalty', -10, p_order_id,
+    'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
+  IF v_new IS NULL THEN RETURN false; END IF;  -- already charged for this order
+  IF v_d_user IS NOT NULL THEN
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  VALUES (v_d_user, 'تم خصم 10 جنيه — ما مسحتش QR بدء الرحلة',
+          'تم خصم 10 جنيه من محفظتك عشان ما مسحتش QR بدء الرحلة قبل ما تتحرك.', 'trip_start_penalty',
+          jsonb_build_object('order_id', p_order_id), 'normal', true);
+  END IF;
+  RETURN true;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_no_scan_penalty(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The ride completion routes carry a ride id, not an order id.
+CREATE OR REPLACE FUNCTION public._749_no_scan_penalty_for_ride(p_ride_id uuid)
+ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_order uuid;
+BEGIN
+  IF p_ride_id IS NULL THEN RETURN false; END IF;
+  SELECT order_id INTO v_order FROM public.rides WHERE id = p_ride_id;
+  RETURN public._749_no_scan_penalty(v_order);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_no_scan_penalty_for_ride(uuid) FROM PUBLIC, anon, authenticated;
 
 -- ── §4t: customer delivery code + 10 EGP no-scan penalty + refusal ────────
 -- The customer gives the 6-digit code (or shows a QR); the captain enters /
 -- scans it to confirm delivery. Consumed on first use — never works twice.
 -- Penalty trigger: at this confirmation, if no trip-start token was used
--- for the batch, 10 EGP is deducted from the merchant's wallet AND 10 EGP
--- from the captain's wallet (ledger kind 'trip_start_no_scan_penalty' for
--- the captain; 'adjust' for the merchant — the 533 ledger kind list has no
--- penalty kind, so the merchant leg posts as an audited adjust).
+-- for the batch, 10 EGP is deducted from the captain's wallet (ledger kind
+-- 'trip_start_no_scan_penalty'). The captain only: the merchant is not
+-- punished for the captain forgetting to scan (owner decision 2026-12-05
+-- 14:43:56, same message as above: wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMxMEU0QjIwQTczOTlBNjlBNEFBMzEzNTc4RjQzMUQA).
+-- The merchant has a separate exposure for declaring fewer orders than left
+-- his shop; that is a different mechanism and is not built here.
 CREATE OR REPLACE FUNCTION public.captain_confirm_delivery_code(p_order_id uuid, p_code text)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -2818,24 +3492,102 @@ BEGIN
     v_scanned := EXISTS (SELECT 1 FROM public.merchant_trip_tokens
                           WHERE batch_id = o.batch_id AND used_at IS NOT NULL);
   END IF;
+  -- The charge itself lives in _749_no_scan_penalty, shared with the two ride
+  -- completion routes: confirming the code is not the only way a delivery
+  -- closes, and the photo route never reaches this function. penalty_applied
+  -- keeps its meaning — a penalty is due for this order — whether or not this
+  -- call was the one that charged it.
   IF o.batch_id IS NOT NULL AND NOT v_scanned THEN
-    PERFORM public._mwallet_post(o.merchant_id, 'adjust', -10, p_order_id,
-      'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
-    PERFORM public._dwallet_post(v_d, 'trip_start_no_scan_penalty', -10, p_order_id,
-      'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
-    SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = o.merchant_id;
-    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-    VALUES (v_m_user, 'تم خصم 10 جنيه — ما تمش مسح QR بدء الرحلة',
-            'تم خصم 10 جنيه من محفظتك عشان الكابتن ما مسحش QR بدء الرحلة.', 'trip_start_penalty',
-            jsonb_build_object('order_id', p_order_id), 'normal', true);
-    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-    VALUES (v_d_user, 'تم خصم 10 جنيه — ما مسحتش QR بدء الرحلة',
-            'تم خصم 10 جنيه من محفظتك عشان ما مسحتش QR بدء الرحلة قبل ما تتحرك.', 'trip_start_penalty',
-            jsonb_build_object('order_id', p_order_id), 'normal', true);
+    PERFORM public._749_no_scan_penalty(p_order_id);
   END IF;
   RETURN jsonb_build_object('ok', true, 'penalty_applied', (o.batch_id IS NOT NULL AND NOT v_scanned));
 END;
 $function$;
+-- ── The two ride completion routes must charge the same penalty ────────────
+-- complete_delivery (dropoff code) and complete_delivery_no_code (photo +
+-- reason) both end with the earnings call below and neither touches
+-- captain_confirm_delivery_code. Patched at that call, which each makes
+-- exactly once, so the penalty follows the delivery whichever way the captain
+-- closed it — the photo route is no longer a free bypass.
+DO $nopenalty$
+DECLARE
+  v_def text;
+  v_marker constant text := $q$749: the no-scan penalty follows the delivery$q$;
+  v_a constant text := $q$PERFORM public._record_delivery_earnings(p_ride_id);$q$;
+  v_r constant text := $q$PERFORM public._record_delivery_earnings(p_ride_id);
+  -- 749: the no-scan penalty follows the delivery, not the code entry: a
+  -- captain who closes with a photo pays it too (see _749_no_scan_penalty).
+  PERFORM public._749_no_scan_penalty_for_ride(p_ride_id);$q$;
+  v_sig text;
+BEGIN
+  IF to_regprocedure('public._749_no_scan_penalty_for_ride(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749: _749_no_scan_penalty_for_ride is missing';
+  END IF;
+  FOREACH v_sig IN ARRAY ARRAY['public.complete_delivery(uuid,uuid,text,numeric,text)',
+                               'public.complete_delivery_no_code(uuid,uuid,text,text,numeric)'] LOOP
+    v_def := pg_get_functiondef(v_sig::regprocedure);
+    IF position(v_marker in v_def) = 0 THEN
+      IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+        RAISE EXCEPTION '749: no-scan penalty anchor not found exactly once in % (body drifted)', v_sig;
+      END IF;
+      EXECUTE replace(v_def, v_a, v_r);
+    END IF;
+    IF position(v_marker in pg_get_functiondef(v_sig::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '749 postcheck: % does not charge the no-scan penalty', v_sig;
+    END IF;
+  END LOOP;
+END
+$nopenalty$;
+
+-- ── An admin close records the skipped scan instead of charging for it ─────
+-- Decision of 2026-12-05 22:25 by main: an admin force-close is a platform
+-- action and is not charged to the merchant. It is not the
+-- captain skipping a scan, so nothing is deducted on that route. It is not
+-- left silent either: the admin action log carries the actor, and the response
+-- says penalty_applied false with reason admin_closed, so an admin route can
+-- never quietly clean up a captain's route.
+--
+-- admin_update_delivery_status already refuses order-linked rides
+-- (LINKED_TO_ORDER), so today this can only fire for a ride with no order,
+-- where nothing is due. It is here so that relaxing that guard cannot open a
+-- silent hole.
+DO $adminnoscan$
+DECLARE
+  v_def text;
+  v_a1 constant text := $q$    jsonb_build_object('status', p_status),$q$;
+  v_r1 constant text := $q$    jsonb_build_object('status', p_status)
+      || CASE WHEN public._749_no_scan_penalty_admin_due(
+                    (SELECT rr.order_id FROM public.rides rr WHERE rr.id = p_delivery_id))
+              THEN jsonb_build_object('no_scan_penalty', 'admin_closed', 'penalty_applied', false)
+              ELSE '{}'::jsonb END,$q$;
+  v_a2 constant text := $q$  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', p_status);$q$;
+  v_r2 constant text := $q$  -- 749: an admin close is not a captain skipping a scan: nothing is
+  -- charged here, and the response says so (see _749_no_scan_penalty_admin_due).
+  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', p_status)
+    || CASE WHEN public._749_no_scan_penalty_admin_due(
+                  (SELECT rr.order_id FROM public.rides rr WHERE rr.id = p_delivery_id))
+            THEN jsonb_build_object('penalty_applied', false, 'penalty_reason', 'admin_closed')
+            ELSE '{}'::jsonb END;$q$;
+BEGIN
+  IF to_regprocedure('public._749_no_scan_penalty_admin_due(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749: _749_no_scan_penalty_admin_due is missing';
+  END IF;
+  v_def := pg_get_functiondef('public.admin_update_delivery_status(uuid,text,text)'::regprocedure);
+  IF position('749: an admin close is not a captain skipping a scan' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+      RAISE EXCEPTION '749: admin log anchor not found exactly once (body drifted)';
+    END IF;
+    IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+      RAISE EXCEPTION '749: admin return anchor not found exactly once (body drifted)';
+    END IF;
+    v_def := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+    EXECUTE v_def;
+  END IF;
+  IF position('749: an admin close is not a captain skipping a scan' in pg_get_functiondef('public.admin_update_delivery_status(uuid,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: admin close still silent about the skipped scan';
+  END IF;
+END
+$adminnoscan$;
 
 -- Customer refusal of an open order (§4t): the captain's fault (he accepted
 -- it without checking) — UNLESS the merchant takes it back with no problem,
@@ -2853,7 +3605,16 @@ CREATE OR REPLACE FUNCTION public.admin_settle_customer_refusal(p_order_id uuid,
 AS $function$
 DECLARE o public.orders%ROWTYPE; v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid; v_prev numeric;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 749 review fix (security): region-scoped grant, from the captain whose
+  -- insurance is debited, merchant as fallback.
+  IF public._749_order_debit_region(p_order_id) IS NULL THEN
+    RAISE EXCEPTION 'REGION_UNRESOLVED: the order''s captain or merchant region cannot be resolved and there is no root region to fall back to';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_order_debit_region(p_order_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
@@ -2875,6 +3636,24 @@ BEGIN
    WHERE order_id = p_order_id AND kind = 'customer_refusal' ORDER BY created_at DESC LIMIT 1;
   IF v_prev IS NOT NULL OR o.status = 'cancelled' THEN
     RETURN jsonb_build_object('ok', true, 'already', true, 'deducted', COALESCE(v_prev, 0));
+  END IF;
+  -- 749 review fix (security): the deduction is capped at the ORDER TOTAL. The
+  -- RPC accepted any p_amount above zero, so a country admin could deduct
+  -- 10,000 against a 50 EGP order. orders.total_amount is the order's own
+  -- total (subtotal + delivery_fee + tax - discount, NOT NULL) — the amount the
+  -- customer was charged. _order_goods_value (the goods subtotal) is the wrong
+  -- ceiling here: it excludes delivery, which the customer also paid.
+  -- 749 review fix (second pass): the ceiling is GREATEST(total_amount,
+  -- delivery_fee), not total_amount alone. A fully discounted order has
+  -- total_amount 0 but can still owe the 15 EGP delivery fee on a refusal — the
+  -- owner's rule (customer who refuses pays the delivery fee only) — so a hard
+  -- ceiling at total_amount would refuse the one charge that is actually owed.
+  -- The refund RPC keeps total_amount: a refund can never exceed what the
+  -- customer paid.
+  IF round(p_amount, 2) > GREATEST(o.total_amount, COALESCE(o.delivery_fee, 0)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_ORDER_TOTAL',
+      'amount', round(p_amount, 2),
+      'order_total', GREATEST(o.total_amount, COALESCE(o.delivery_fee, 0)));
   END IF;
   v_consumed := public._driver_insurance_consume(o.driver_id, p_order_id, round(p_amount, 2));
   v_excess := round(p_amount, 2) - v_consumed;
@@ -2939,7 +3718,7 @@ COMMENT ON COLUMN public.driver_wallet_limits.grace_hours IS
   '749 DEPRECATED as a live read: kept as the pre-749 seed source only; the live grace is the resolved grace in grace_periods (§4f2).';
 
 -- ── Patches (708 anchor/replace + exactly-once guard pattern) ─────────────
--- P-ORD: _record_order_settlement — goods to merchant, due +3h from
+-- P-ORD: _record_order_settlement — goods to merchant, due +2h from
 -- collection, subtotal only, no model-A ledger credit for cash, no
 -- 'commission' obligation row.
 DO $p_ord$
@@ -2948,11 +3727,11 @@ DECLARE
   v_a1 constant text := $q$        SELECT settlement_remittance_due_hours INTO v_due_hours
           FROM public._settlement_settings();
         v_due_hours := COALESCE(v_due_hours, 24);$q$;
-  v_r1 constant text := $q$        -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+  v_r1 constant text := $q$        -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
         -- The platform setting settlement_remittance_due_hours is no longer
         -- used for the goods leg; it stays as a fallback only for
         -- obligations created before 749.
-        v_due_hours := 3;$q$;
+        v_due_hours := 2;$q$;
   v_a2 constant text := $q$        v_goods_pre := GREATEST(
           COALESCE(o.total_amount, 0) + COALESCE(o.platform_credit_applied, 0)
           - COALESCE(o.delivery_fee, 0), 0);$q$;
@@ -2967,7 +3746,7 @@ DECLARE
   v_r3 constant text := $q$            (o.driver_id, NULL, p_order_id, o.merchant_id, 'goods',
              v_goods, v_currency,
              'merchant',
-             COALESCE(o.cash_collected_at, now()) + interval '3 hours')$q$;
+             COALESCE(o.cash_collected_at, now()) + interval '2 hours')$q$;
   v_a4 constant text := $q$        IF v_merchant_model IS DISTINCT FROM 'direct' THEN$q$;
   v_r4 constant text := $q$        -- 749: the model-A merchant_ledger credit for the goods leg STOPS
         -- for cash goods (§4b) — the merchant receives the cash directly
@@ -2994,7 +3773,7 @@ DECLARE
   -- recorded rows above keep being written for accounting.$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position('749: fixed 3h remittance window' in v_def) > 0 THEN
+  IF position('749: fixed 2h remittance window' in v_def) > 0 THEN
     RAISE NOTICE '749: _record_order_settlement already patched';
     RETURN;
   END IF;
@@ -3018,7 +3797,7 @@ BEGIN
   END IF;
   v_new := replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5);
   EXECUTE v_new;
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749: _record_order_settlement patch did not land';
   END IF;
 END $p_ord$;
@@ -3030,8 +3809,8 @@ DECLARE
   v_a1 constant text := $q$          SELECT settlement_remittance_due_hours INTO v_due_hours
             FROM public._settlement_settings();
           v_due_hours := COALESCE(v_due_hours, 24);$q$;
-  v_r1 constant text := $q$          -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
-          v_due_hours := 3;$q$;
+  v_r1 constant text := $q$          -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
+          v_due_hours := 2;$q$;
   v_a2 constant text := $q$          v_goods_pre := GREATEST(
             COALESCE(v_order.total_amount, 0) + COALESCE(v_order.platform_credit_applied, 0)
             - COALESCE(v_order.delivery_fee, 0), 0);$q$;
@@ -3046,7 +3825,7 @@ DECLARE
   v_r3 constant text := $q$              (r.driver_id, p_ride_id, v_order.id, v_order.merchant_id, 'goods',
                v_goods, v_currency,
                'merchant',
-               COALESCE(v_order.cash_collected_at, now()) + interval '3 hours')$q$;
+               COALESCE(v_order.cash_collected_at, now()) + interval '2 hours')$q$;
   v_a4 constant text := $q$          IF v_merchant_model IS DISTINCT FROM 'direct' THEN$q$;
   v_r4 constant text := $q$          -- 749: the model-A merchant_ledger credit for the goods leg STOPS
           -- for cash goods (§4b) — the merchant receives the cash directly
@@ -3071,9 +3850,28 @@ DECLARE
   -- his commission is the 7% wallet deduction at the QR scan
   -- (captain_confirm_remittance_qr → _dwallet_post). The platform_commissions
   -- recorded rows above keep being written for accounting.$q$;
+  -- Round 3 (verifier finding 4): the delivery-time order_driver row used
+  -- get_commission_rate, the 590 single source, so a governorate or per-captain
+  -- rate never reached the accounting row while the QR debit (which already
+  -- uses the resolver) charged the resolved one. Same resolver on both sides
+  -- now. The BASE is deliberately unchanged (the delivery fee) - which base is
+  -- right is still the owner's open decision.
+  v_a6 constant text := $q$  v_rate := public.get_commission_rate('driver', NULL, v_driver_uid);$q$;
+  v_r6 constant text := $q$  -- 749: the delivery-time row uses the SAME resolver the QR debit uses,
+  -- so a governorate or per-captain rate reaches the accounting row too.
+  -- r.driver_id, not v_driver_uid: _resolve_commission_rate's individual lookup
+  -- keys commission_rates.entity_id on drivers.id, and _driver_region joins
+  -- drivers d ON d.id = p_driver. v_driver_uid is the captain's users.id, so
+  -- passing it made the individual lookup miss, skipped the governorate lookup
+  -- (the region came back NULL) and quietly returned the platform rate — the
+  -- silent fall-through this patch exists to remove, moved one id type away.
+  v_rate := public._resolve_commission_rate('driver', r.driver_id, public._driver_region(r.driver_id));
+  IF v_rate IS NULL THEN
+    RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver/% USING ERRCODE = ''P0001''', r.driver_id;
+  END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
-  IF position('749: fixed 3h remittance window' in v_def) > 0 THEN
+  IF position('749: fixed 2h remittance window' in v_def) > 0 THEN
     RAISE NOTICE '749: _record_delivery_earnings already patched';
     RETURN;
   END IF;
@@ -3095,10 +3893,16 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_a5, ''))) / length(v_a5) <> 1 THEN
     RAISE EXCEPTION '749: _record_delivery_earnings anchor A5 not found exactly once (body drifted)';
   END IF;
-  v_new := replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5);
+  IF (length(v_def) - length(replace(v_def, v_a6, ''))) / length(v_a6) <> 1 THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings anchor A6 not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5), v_a6, v_r6);
   EXECUTE v_new;
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749: _record_delivery_earnings patch did not land';
+  END IF;
+  IF position('the SAME resolver the QR debit uses' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings still uses the single-source rate';
   END IF;
 END $p_ride$;
 
@@ -3215,7 +4019,7 @@ BEGIN
 END;
 $function$;
 
--- P-DISPATCH: _dispatch_delivery_internal — gate kept, re-aimed at the 3h
+-- P-DISPATCH: _dispatch_delivery_internal — gate kept, re-aimed at the 2h
 -- merchant deadline + insurance capacity check (§4m) + withdrawal
 -- suspension (§4p) + driver lock-state check (§4e, LESSON-019). Ceiling
 -- 1000 and escalation clocks are unchanged.
@@ -3261,10 +4065,17 @@ DECLARE
           ), 0) <= v_ceiling
         )
       )$q$;
+  -- ASSUMPTION, and everything the reservation trigger does rests on it: after
+  -- 749 applies, the only things standing between an uncovered captain and a
+  -- dispatched order are THIS gate and the batch path. The trigger's two arms
+  -- warn and record; they do not refuse. If a future change ever opens a path
+  -- around both - a manual admin dispatch, a captain transfer, anything that
+  -- writes orders.driver_id without passing through here or driver_accept_batch
+  -- - the trigger will warn and let the uncovered assignment through.
   v_r3 constant text := $q$      -- Settlement gate (cash only): no overdue open obligation and the
       -- weighted open total (open=1x, disputed=0.5x) stays within the ceiling.
       -- 749: the gate is KEPT and re-aimed (§4d): due_at is now the fixed
-      -- 3h merchant deadline (§4a), and a third condition is added — the
+      -- 2h merchant deadline (§4a), and a third condition is added — the
       -- insurance capacity check (§4m): available insurance >= the order's
       -- goods value. Under-insured captains are skipped, not blocked. When
       -- the owner toggle is OFF, the capacity check is skipped (the dispatch
@@ -3403,7 +4214,7 @@ BEGIN
     'owner_adjust_driver_commission_account(uuid,numeric,text)','owner_set_driver_wallet_limits(uuid,integer,numeric)',
     'driver_insurance_topup_request(numeric,text,text)','owner_review_driver_insurance_topup(uuid,boolean,text)',
     'admin_review_driver_insurance_withdraw(uuid,boolean,text)','driver_record_tip(uuid,numeric,text)',
-    'driver_request_remittance_extension(uuid)','merchant_create_remittance_token(numeric)',
+    'driver_request_remittance_extension(uuid)','merchant_grant_remittance_extension(uuid)','merchant_create_remittance_token(numeric)',
     'captain_confirm_remittance_qr(text)','merchant_stop_remittance(uuid,numeric,text,text)',
     'admin_settle_from_insurance(uuid,text)','request_insurance_settlement(timestamptz,text)',
     'owner_decide_settlement_request(uuid,text,text,text)','edit_settlement_request_number(uuid,text)',
@@ -3470,31 +4281,124 @@ $cron$;
 --    reserves on assignment for the non-batch cash path. Idempotent: an
 --    existing reservation for the order is never touched, and
 --    _driver_insurance_reserve is itself ON CONFLICT (order_id) DO NOTHING.
+--    BOTH arms WARN on a short cover instead of refusing (decision of
+--    2026-12-05 19:03, UPDATE arm proposed by this team and accepted 19:29:19).
+--    The first round refused on UPDATE OF driver_id
+--    because that is where every real assignment happens - accept_order (230)
+--    and accept_ride_request (217) both assign with an UPDATE - on the theory
+--    that an uninsured captain holding cash is the risk worth stopping. The
+--    premise was wrong: _driver_insurance_topup_apply is the only function that
+--    ever writes cover, it is reachable only from
+--    owner_review_driver_insurance_topup approving a captain's manual bank
+--    transfer, and nothing on the order-to-captain path writes cover. With the
+--    refusal in place and insurance enabled, every cash assignment in the
+--    product failed for every captain without an owner-approved top-up, and no
+--    single order had a shortfall-acceptance path to authorise it - the merchant
+--    could not either. That is the main road, not an edge case, so it warns.
+--    The batch path keeps its hard refusal: there
+--    delivery_batches.insurance_warning_accepted gives the merchant a real way
+--    to authorise an uncovered assignment (driver_accept_batch, A23), and this
+--    trigger steps aside for batches before it reaches either arm.
+--    driver_reserve_for_order still returns INSURANCE_INSUFFICIENT to the app,
+--    so a captain is told the exact amount he is short and can top up. Insurance
+--    also ships disabled by default until the app can top it up: see the
+--    insurance_settings default below.
 CREATE OR REPLACE FUNCTION public._trg_order_driver_insurance_reserve()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v_goods numeric; v_ok boolean;
+DECLARE v_goods numeric; v_ok boolean; v_prev uuid; v_accepted boolean;
 BEGIN
-  IF NEW.driver_id IS NULL OR NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN RETURN NEW; END IF;
+  -- Round 3 (verifier finding 2): the trigger had three holes.
+  --   (a) a failed reserve only raised a WARNING, so an uncovered captain was
+  --       assigned and nobody was told: an UPDATE assignment is now refused
+  --       unless the merchant explicitly accepted the shortfall for that batch
+  --       (an INSERT warns instead - see the header above this function);
+  --   (b) it fired only on UPDATE OF driver_id, so an order INSERTed already
+  --       assigned never reserved at all: it now fires on INSERT too.
+  --       READ THIS BEFORE BUILDING ON THE INSERT ARM (traced 2026-12-05):
+  --       no production writer inserts an order with driver_id set. Every live
+  --       create path - create_order and its redefinitions, the 523 admin path,
+  --       the 526 auto-accept path - inserts without driver_id, orders has no
+  --       client INSERT policy, and every assignment is an UPDATE after the row
+  --       exists (the accept RPCs, sync_linked_delivery_order, admin assign).
+  --       The INSERT arm is therefore reachable today only from manual or admin
+  --       SQL, and from tests. It is kept as a guard rather than deleted
+  --       (decision of 2026-12-05 19:03 by main): an admin path that creates an order for
+  --       a customer with the captain already chosen is a real thing this
+  --       platform will want, and this arm is the only thing that would
+  --       reserve for it.
+  --       A future writer that sets driver_id at INSERT needs no change here:
+  --       the reserve happens in this arm. A later accept cannot double it -
+  --       the reservation is keyed UNIQUE(order_id) and _driver_insurance_reserve
+  --       returns early on an existing held row for the same captain.
+  --       The trap this creates for tests: a fixture that INSERTs an order with
+  --       driver_id set is exercising THIS arm, not driver_accept_batch. Three
+  --       sections of 749_settlement_fix_test.sql read the arm's reservation as
+  --       if it were the accept's, and one of them reported a plausible number
+  --       that measured the wrong function entirely; see the 4q section there.
+  --   (c) nothing released the previous captain's hold, so a reassigned order
+  --       kept the first captain's insurance held forever while the second
+  --       captain was covered for nothing: the old hold is released first.
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN RETURN NEW; END IF;
+    v_prev := OLD.driver_id;
+  END IF;
+  IF v_prev IS NOT NULL THEN
+    PERFORM public._driver_insurance_release(v_prev, NEW.id);
+  END IF;
+  IF NEW.driver_id IS NULL THEN RETURN NEW; END IF;
   -- Batch orders reserve per order inside driver_accept_batch (A23).
   IF NEW.batch_id IS NOT NULL THEN RETURN NEW; END IF;
   IF lower(COALESCE(NEW.payment_method, '')) <> 'cash' THEN RETURN NEW; END IF;
   IF NOT public._insurance_enabled() THEN RETURN NEW; END IF;
-  IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = NEW.id) THEN RETURN NEW; END IF;
+  -- Held for THIS captain only: a released row from the previous captain must
+  -- not stop the new captain from being covered (a reassign would otherwise
+  -- leave him uncovered, which is what this trigger exists to prevent).
+  IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations
+              WHERE order_id = NEW.id AND driver_id = NEW.driver_id AND status = 'held') THEN RETURN NEW; END IF;
   v_goods := public._order_goods_value(NEW.id);
   v_ok := public._driver_insurance_reserve(NEW.driver_id, NEW.id, v_goods);
   IF NOT v_ok THEN
-    -- Never blocks the assignment (the captain may be under-insured and the
-    -- merchant already accepted the risk); the gap is logged loudly instead.
-    RAISE WARNING '749 fix: order % assigned to captain % with % goods uncovered — insurance short', NEW.id, NEW.driver_id, v_goods;
+    -- A batch whose merchant was warned and accepted the shortfall in writing
+    -- (the 4q path) goes through with its own warning. Everything that reaches
+    -- this point is a single, non-batch order, and that path has no acceptance
+    -- route at all, so it warns rather than refuses (decision of 2026-12-05 19:03):
+    -- a refusal here is a refusal of every cash assignment in the product.
+    SELECT COALESCE(b.insurance_warning_accepted, false) INTO v_accepted
+      FROM public.delivery_batches b WHERE b.id = NEW.batch_id;
+    IF COALESCE(v_accepted, false) THEN
+      RAISE WARNING '749 fix: order % assigned to captain % with % goods uncovered — merchant accepted the shortfall', NEW.id, NEW.driver_id, v_goods;
+      RETURN NEW;
+    END IF;
+    -- The countable record. The warning below only reaches the log; this row is
+    -- what the daily view counts per captain per day (decision of 2026-12-05
+    -- 19:03 by main).
+    INSERT INTO public.driver_insurance_shortfall_events
+      (order_id, driver_id, merchant_id, arm, is_batch, batch_id, goods_value, available_at, shortfall)
+    SELECT NEW.id, NEW.driver_id, NEW.merchant_id,
+           CASE WHEN TG_OP = 'INSERT' THEN 'insert' ELSE 'assign' END,
+           NEW.batch_id IS NOT NULL, NEW.batch_id, v_goods,
+           COALESCE(a.o_available, 0),
+           GREATEST(v_goods - COALESCE(a.o_available, 0), 0)
+      FROM public._driver_insurance_available(NEW.driver_id) a
+     WHERE GREATEST(v_goods - COALESCE(a.o_available, 0), 0) > 0
+    ON CONFLICT (order_id, arm) DO NOTHING;
+    IF TG_OP = 'INSERT' THEN
+      RAISE WARNING 'INSURANCE_SHORTFALL_ON_INSERT: order % was created already assigned to captain % with % goods uncovered and no reservation; not refused here, because no product path creates an order with a driver', NEW.id, NEW.driver_id, v_goods;
+      RETURN NEW;
+    END IF;
+    RAISE WARNING 'INSURANCE_SHORTFALL_ON_ASSIGN: order % assigned to captain % with % goods uncovered and no reservation; insurance is off by default and no single-order shortfall acceptance exists, so this warns instead of refusing (driver_reserve_for_order still returns INSURANCE_INSUFFICIENT to the app)', NEW.id, NEW.driver_id, v_goods;
   END IF;
   RETURN NEW;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._trg_order_driver_insurance_reserve() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS ab_order_driver_insurance_reserve ON public.orders;
-CREATE TRIGGER ab_order_driver_insurance_reserve AFTER UPDATE OF driver_id ON public.orders
+-- INSERT too: an order created already assigned (admin assignment, seeded
+-- dispatch, a replayed order) never fired the UPDATE-only trigger and carried
+-- no goods reservation at all.
+CREATE TRIGGER ab_order_driver_insurance_reserve AFTER INSERT OR UPDATE OF driver_id ON public.orders
   FOR EACH ROW EXECUTE FUNCTION public._trg_order_driver_insurance_reserve();
 
 -- 5. Goods money in merchant_cash_balances had no way out: _merchant_cash_credit
@@ -3631,10 +4535,10 @@ GRANT EXECUTE ON FUNCTION public.owner_review_merchant_cash_payout(uuid, boolean
 DO $post$
 DECLARE v_def text;
 BEGIN
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: _record_order_settlement patch missing';
   END IF;
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: _record_delivery_earnings patch missing';
   END IF;
   IF position('Driver-side commission on cash orders is debt until remitted' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0 THEN
@@ -3692,8 +4596,13 @@ BEGIN
   IF public._resolve_grace_hours(NULL, NULL, NULL) <> 12 THEN
     RAISE EXCEPTION '749 postcheck: platform grace is not 12';
   END IF;
-  IF NOT public._insurance_enabled() THEN
-    RAISE EXCEPTION '749 postcheck: insurance toggle is not ON by default';
+  -- Insurance ships OFF until the app can top a captain up (owner ruling
+  -- 2026-12-05 20:29:06 and 20:42:55). If this ever fires, do not "fix" it by
+  -- restoring the old ON assertion: the ON assertion was the bug.
+  -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMyOURCRDkzRDM3MzM2NDk3OUY5RjVGQTJBOTUwMTkA
+  -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUNGRTFENjIwQjVBRjY3OTBFODk3REJFRTY2MDg1MjQ0
+  IF public._insurance_enabled() THEN
+    RAISE EXCEPTION '749 postcheck: insurance toggle must be OFF by default - insurance ships off until the app can top a captain up (owner ruling 2026-12-05 20:42:55); restoring the old ON assertion would re-arm a guard nothing in the product can satisfy';
   END IF;
   -- New objects exist.
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'aa_driver_lock_rides') THEN
@@ -3717,6 +4626,15 @@ BEGIN
   IF to_regprocedure('public._749_trip_token_ok(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '749 postcheck: _749_trip_token_ok missing';
   END IF;
+  IF to_regprocedure('public._749_no_scan_penalty(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: _749_no_scan_penalty missing';
+  END IF;
+  IF to_regprocedure('public._749_no_scan_penalty_for_ride(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: _749_no_scan_penalty_for_ride missing';
+  END IF;
+  IF to_regprocedure('public._749_no_scan_penalty_admin_due(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: _749_no_scan_penalty_admin_due missing';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'ab_order_driver_insurance_reserve') THEN
     RAISE EXCEPTION '749 postcheck: ab_order_driver_insurance_reserve trigger missing';
   END IF;
@@ -3726,5 +4644,298 @@ BEGIN
   IF to_regprocedure('public.owner_review_merchant_cash_payout(uuid,boolean,text)') IS NULL THEN
     RAISE EXCEPTION '749 postcheck: owner_review_merchant_cash_payout missing';
   END IF;
+  IF (SELECT column_default FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'insurance_settings'
+         AND column_name = 'insurance_enabled') NOT LIKE '%false%' THEN
+    RAISE EXCEPTION '749 postcheck: insurance_enabled must default to false (owner ruling 2026-12-05 20:42:55)';
+  END IF;
   RAISE NOTICE '749 postcheck: OK — settlement fix applied (ADR-170)';
 END $post$;
+
+-- ── Owner decision 2026-12-05 14:52:10 (wamid …QUNBNTMyOUIw…): ONE
+-- commission charge per order, taken at the QR scan ──────────────
+-- The captain is charged commission once, in his prepaid commission wallet at
+-- the QR scan. driver_earnings must not deduct it again: before this, a cash
+-- order deducted 7% of the delivery fee from the withdrawable balance AND
+-- debited 7% of the goods from the prepaid wallet — the same captain paying
+-- twice on two different bases. Earnings now record the GROSS fare, so the
+-- withdrawal balance (SUM(driver_earnings.amount), 225/231) is gross too.
+-- The base is the delivery fee, not the goods value: the captain collects 15
+-- EGP per customer for delivery, those 15s are recorded as platform earnings,
+-- and once they reach 100 EGP the 7% comes off (owner ruling 2026-12-05
+-- 14:40:58, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM4MjU2MjUyOTBDQUI4NDc1Q0Q5NDdGN0ZGNDRBRDAA).
+-- Consequence: when the base settles, only the wallet debit moves, because
+-- the earnings side no longer carries a rate.
+--
+-- The rule, corrected. His part is the 7% on the delivery fee (2026-12-05
+-- 12:19:44, wamid …QUNDQ0U1QkZF…) and the charge at the QR (14:52:10, wamid
+-- …QUNBNTMyOUIw…); the net-of-gross treatment below is this team's refinement,
+-- 2026-12-05, and is not his: the earnings row
+-- is GROSS only where a remittance scan will actually carry the debit, and NET
+-- everywhere else. That predicate is v_is_cash AND v_goods > 0, not v_is_cash
+-- alone: the scan needs a merchant token, and a token needs open 'goods'
+-- obligations (749:1919, 749:1968), so it exists only for a cash order with a
+-- goods obligation above zero.
+--   * card or wallet order  -> no goods obligation, no scan -> NET.
+--   * cash order fully covered by platform credit -> v_goods is 0, no
+--     obligation row -> no scan -> NET.
+--   * cash order with goods -> the scan charges the 7% in the prepaid wallet
+--     -> GROSS, so it is not charged twice.
+-- Writing those gross would delete the commission instead of moving it, exactly
+-- as it did for rides: a ride has no scan either, so RIDE earnings stay NET of
+-- commission, exactly as on master, and the ride 'commission' obligation row
+-- stays gone because the deduction lives in the earnings row, not in a debt.
+-- 708 asserts all four cases.
+DO $gross_earnings$
+DECLARE
+  v_def text;
+  v_a1 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+  VALUES (o.driver_id, p_order_id, 'trip', v_gross - v_commission, v_currency,
+          'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
+  ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;$q$;
+  v_r1 constant text := $q$  -- 749: GROSS only where the remittance scan will actually carry the debit,
+  -- NET everywhere else. The scan needs a merchant token, and a token needs open
+  -- 'goods' obligations (749:1919, 749:1968), so it exists only for a cash order
+  -- whose goods obligation is above zero. A card or wallet order has no scan; a
+  -- cash order fully covered by platform credit has no obligation row. Writing
+  -- either gross would delete the commission instead of moving it.
+  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN
+    INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+    VALUES (o.driver_id, p_order_id, 'trip', v_gross, v_currency,
+            'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
+    ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;
+  ELSE
+    INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+    VALUES (o.driver_id, p_order_id, 'trip', v_gross - v_commission, v_currency,
+            'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
+    ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;
+  END IF;$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('commission charged once in the prepaid wallet' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+      RAISE EXCEPTION '749: gross-earnings anchor (orders) not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a1, v_r1);
+  END IF;
+  -- Both branches must be there: the gross one where the scan carries the
+  -- debit, and the net one everywhere else. A body with only the gross branch
+  -- is the defect this rule exists to prevent.
+  IF position('GROSS only where the remittance scan' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0
+     OR position('% platform commission' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: order earnings must be gross only where the scan carries the debit, net everywhere else';
+  END IF;
+  -- Ride earnings must still DEDUCT: if this ever fires, someone has made rides
+  -- gross again and nothing charges the commission on a ride.
+  IF position('Delivery fare ' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0
+     OR position('% platform commission' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: ride earnings must stay NET of commission (nothing charges a ride)';
+  END IF;
+END
+$gross_earnings$;
+
+-- ── The cash fare is already in his hand, so it is not withdrawable ───────
+-- _record_order_settlement writes a 'trip' row for every delivered order, cash
+-- or not, and request_withdrawal (423) treated the withdrawable balance as
+-- SUM(driver_earnings.amount). On a cash order the captain has already taken
+-- the delivery fee from the customer, so that row let him withdraw the same
+-- money a second time; the gross change above made it worse (13.95 -> 15.00 an
+-- order). Prod on 2026-12-05: 13 cash orders, 13 trip rows of 13.95, and one
+-- captain whose whole 181.35 withdrawable balance was cash he already held.
+--
+-- The trip row stays: it is the earnings record and the source for every stat.
+-- The filter is on the read side, in ONE function that every reader calls, so
+-- the correction applies to history too and the readers cannot drift apart.
+-- That includes the three functions that return a 'balance' key to the app:
+-- wallet detail, performance and dashboard stats all report the same number
+-- after this block (749 review, second round).
+--
+-- The withdrawal rows carry no order_id, so the joins are LEFT and those rows
+-- keep counting: an inner join would drop them and let a captain withdraw the
+-- same balance over and over.
+CREATE OR REPLACE FUNCTION public._driver_withdrawable_balance(p_driver uuid)
+ RETURNS numeric
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(SUM(de.amount), 0)
+       - COALESCE(SUM(CASE WHEN de.type = 'trip'
+                            AND (o.payment_method = 'cash' OR r.payment_method = 'cash')
+                           THEN de.amount ELSE 0 END), 0)
+    FROM public.driver_earnings de
+    LEFT JOIN public.orders o ON o.id = de.order_id
+    LEFT JOIN public.rides  r ON r.id = de.ride_id
+   WHERE de.driver_id = p_driver;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_withdrawable_balance(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The readers of that balance: the two money paths (request_withdrawal,
+-- admin_review_withdrawal) and the three functions that return a 'balance'
+-- key to the app (get_driver_wallet_detail, get_driver_performance,
+-- driver_dashboard_stats). Each is patched by anchor so a drifted body fails
+-- loudly instead of quietly keeping the old sum, and after this block all
+-- three display readers report the same number.
+DO $cash_fare$
+DECLARE
+  v_def text;
+  -- 423: the balance check in request_withdrawal.
+  v_a1 constant text := $q$  SELECT COALESCE(SUM(amount), 0) INTO v_balance FROM public.driver_earnings WHERE driver_id = p_driver_id;$q$;
+  v_r1 constant text := $q$  -- 749: the cash fare the captain already collected is not withdrawable
+  -- (_driver_withdrawable_balance). The withdrawal debits still count.
+  v_balance := public._driver_withdrawable_balance(p_driver_id);$q$;
+  -- 601: the cached counter, recomputed from the ledger when a request is rejected.
+  v_a2 constant text := $q$       SET earnings_balance = (SELECT COALESCE(SUM(amount), 0)
+                                 FROM public.driver_earnings
+                                WHERE driver_id = v_req.driver_id)$q$;
+  v_r2 constant text := $q$       SET earnings_balance = public._driver_withdrawable_balance(v_req.driver_id)$q$;
+  -- 231: the balance the captain sees in his wallet.
+  v_a3 constant text := $q$  -- Ledger truth: full driver_earnings sum, not drivers.earnings_balance.
+  SELECT COALESCE(SUM(amount), 0) INTO v_balance
+  FROM driver_earnings WHERE driver_id = p_driver_id;$q$;
+  v_r3 constant text := $q$  -- Ledger truth, with the cash fare left out: it is already in the
+  -- captain's hand (749, _driver_withdrawable_balance), not drivers.earnings_balance.
+  v_balance := public._driver_withdrawable_balance(p_driver_id);$q$;
+  -- 231 again: driver_dashboard_stats returns the same 'balance' key from the
+  -- same sum, written in its own shape, so it needs its own anchor.
+  v_a4 constant text := $q$  SELECT COALESCE(SUM(amount), 0) INTO v_balance FROM driver_earnings
+    WHERE driver_id = p_driver_id;$q$;
+  v_r4 constant text := $q$  v_balance := public._driver_withdrawable_balance(p_driver_id);$q$;
+  -- driver_dashboard_stats is the one reader that is SECURITY INVOKER, so the
+  -- helper is not callable from it: 749 revokes execute on the helper from
+  -- PUBLIC, anon and authenticated. Its two siblings are already definer.
+  -- Same posture as they have, with search_path pinned. The function's own
+  -- owner check (v_owner IS DISTINCT FROM auth.uid() -> forbidden) is what
+  -- keeps a definer body from reading another captain's ledger.
+  v_a5 constant text := $q$ RETURNS jsonb
+ LANGUAGE plpgsql
+AS $function$$q$;
+  v_r5 constant text := $q$ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$$q$;
+  -- driver_dashboard_stats also gates differently from its two siblings: it
+  -- reads the driver row and compares, instead of deciding in the read, and
+  -- it has no platform-owner bypass. One shape for all three readers.
+  v_a6 constant text := $q$  SELECT user_id INTO v_owner FROM drivers WHERE id = p_driver_id;
+  IF v_owner IS DISTINCT FROM auth.uid() THEN
+    RETURN jsonb_build_object('success', false, 'reason', 'forbidden');
+  END IF;$q$;
+  v_r6 constant text := $q$  -- 749: the same gate as get_driver_wallet_detail and get_driver_performance.
+  -- The ownership decision is the read itself, and the platform owner passes
+  -- like he does on those two readers: the owner account holds every
+  -- permission, so the captain's own stats are not an exception.
+  IF NOT (EXISTS (
+        SELECT 1 FROM public.drivers d
+         WHERE d.id = p_driver_id AND d.user_id = auth.uid()
+      ) OR public._is_owner_uid(auth.uid())) THEN
+    RETURN jsonb_build_object('success', false, 'reason', 'forbidden');
+  END IF;$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.request_withdrawal(uuid,double precision,text,text)'::regprocedure);
+  IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+      RAISE EXCEPTION '749: request_withdrawal balance anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a1, v_r1);
+  END IF;
+
+  v_def := pg_get_functiondef('public.admin_review_withdrawal(uuid,boolean,text)'::regprocedure);
+  IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+      RAISE EXCEPTION '749: the rejection recompute anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a2, v_r2);
+  END IF;
+
+  v_def := pg_get_functiondef('public.get_driver_wallet_detail(uuid)'::regprocedure);
+  IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
+      RAISE EXCEPTION '749: get_driver_wallet_detail balance anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a3, v_r3);
+  END IF;
+
+  -- get_driver_performance carries the identical three lines as the wallet
+  -- detail, so the same anchor pair patches it. The guard is per function,
+  -- not per file: the anchor text occurs twice across 231.
+  v_def := pg_get_functiondef('public.get_driver_performance(uuid)'::regprocedure);
+  IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
+      RAISE EXCEPTION '749: get_driver_performance balance anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a3, v_r3);
+  END IF;
+
+  v_def := pg_get_functiondef('public.driver_dashboard_stats(uuid)'::regprocedure);
+  IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
+    IF position('SECURITY DEFINER' in v_def) = 0 THEN
+      IF (length(v_def) - length(replace(v_def, v_a5, ''))) / length(v_a5) <> 1 THEN
+        RAISE EXCEPTION '749: driver_dashboard_stats header anchor not found exactly once (body drifted)';
+      END IF;
+      v_def := replace(v_def, v_a5, v_r5);
+    END IF;
+    IF position('_is_owner_uid(auth.uid())' in v_def) = 0 THEN
+      IF (length(v_def) - length(replace(v_def, v_a6, ''))) / length(v_a6) <> 1 THEN
+        RAISE EXCEPTION '749: driver_dashboard_stats gate anchor not found exactly once (body drifted)';
+      END IF;
+      v_def := replace(v_def, v_a6, v_r6);
+    END IF;
+    IF (length(v_def) - length(replace(v_def, v_a4, ''))) / length(v_a4) <> 1 THEN
+      RAISE EXCEPTION '749: driver_dashboard_stats balance anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a4, v_r4);
+  END IF;
+
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.request_withdrawal(uuid,double precision,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: request_withdrawal still counts the cash fare as withdrawable';
+  END IF;
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.admin_review_withdrawal(uuid,boolean,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: the rejection recompute still uses the unfiltered sum';
+  END IF;
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.get_driver_wallet_detail(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: the wallet detail still counts the cash fare as withdrawable';
+  END IF;
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.get_driver_performance(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: get_driver_performance still counts the cash fare as withdrawable';
+  END IF;
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.driver_dashboard_stats(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: driver_dashboard_stats still counts the cash fare as withdrawable';
+  END IF;
+  -- The invoker body would fail at call time, not at patch time: the helper is
+  -- not executable by authenticated. Prove the posture landed.
+  IF position('SECURITY DEFINER' in
+              pg_get_functiondef('public.driver_dashboard_stats(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: driver_dashboard_stats is still SECURITY INVOKER and cannot call the helper';
+  END IF;
+  IF position('_is_owner_uid(auth.uid())' in
+              pg_get_functiondef('public.driver_dashboard_stats(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: driver_dashboard_stats still gates differently from its two siblings';
+  END IF;
+END
+$cash_fare$;
+
+-- ── wallet_transactions_user_type_ref_uniq and credit rows ──────────────────
+-- This index keys on (user_id, type, reference_id) with no reference_type, so it
+-- cannot tell a refund from a second credit of the same type. It stays for debit
+-- rows, where user_id and reference_id are both set and it does idempotency work
+-- nothing else replaces.
+--
+-- Credit rows carry user_id (610, M4/M7), and their idempotency never depended
+-- on them not doing so: wallet_transactions_credit_ref_uniq is
+-- UNIQUE (wallet_id, type, reference_type, reference_id) and type is in the key,
+-- so a credit and a refund for the same order cannot collide. _wallet_credit
+-- also checks that key itself under the wallet row lock. An earlier comment here
+-- claimed credits must leave user_id NULL; that was the 601 rule, 610 replaced
+-- it, and the claim was wrong about the collision. Still open: a credit with
+-- reference_id NULL is guarded by neither the index (WHERE reference_id IS NOT
+-- NULL) nor the in-function check.
+COMMENT ON INDEX public.wallet_transactions_user_type_ref_uniq IS
+  'Kept for debit rows, where user_id and reference_id are both set. Credit rows carry user_id (610) and are made idempotent by wallet_transactions_credit_ref_uniq on (wallet_id, type, reference_type, reference_id) plus the reference-aware check inside _wallet_credit, not by leaving user_id NULL. A credit with reference_id NULL is covered by neither.';

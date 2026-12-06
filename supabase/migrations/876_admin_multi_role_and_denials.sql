@@ -21,18 +21,17 @@
 --     denials. get_admin_permissions reports grants, denied and effective as
 --     three lists, so a denial is visible on the panel and not only in the
 --     evaluation.
---   * The OWNER's later hand grant of that one code removes the denial in the
---     same transaction, inside grant_admin_permission: his most recent explicit
---     act wins, and a denial that outlived his own re-grant would mean he
---     grants a permission, sees it not work, grants it again, and has no way to
---     understand why. Nobody else's grant lifts it. A supervisor's grant is
---     region-scoped and routine, a denial is global and the owner's: letting the
---     supervisor's insert clear it would let a subordinate undo the owner's
---     explicit act and restore role-derived access beyond the region the
---     supervisor was ever entitled to decide. The writer refuses that case
---     outright rather than writing a grant the denial would silently nullify.
---     The audit row names the denial's reason and who wrote it, so a reversal
---     reads as a reversal.
+--   * A DENIAL IS NOT CLEARED BY A GRANT. owner_lift_admin_permission_denial is
+--     the only act that takes it back, and a grant call on a denied code is
+--     refused outright - for the owner as much as for anyone else - with the
+--     insert rolled back, so no grant row is written that the denial would
+--     nullify. The earlier rule let a landed grant delete the denial in the same
+--     transaction, which made the denial advisory: a region-scoped grant cleared
+--     a global denial, and repeating an earlier grant cleared a denial made after
+--     it, so whichever wrote last won. A grant says "this code is his"; a denial
+--     says "not this one". The narrower statement stands until the owner says
+--     otherwise in as many words, and the lift audit row names the denial's
+--     reason and who wrote it, so a reversal reads as a reversal.
 --   * Evaluation order in has_permission: owner, then denial, then grant, then
 --     level default. Denial-before-grant is redundant while the invariant holds
 --     and it is the correct fail-closed default for the day a later migration
@@ -43,8 +42,8 @@
 -- WHY THE SPECIFIC ACT WINS. A denial is the owner naming one code for one
 -- person. A role assignment is a bundle he is handing over. The specific act
 -- outranks the general one, and if he wants that code back for that person he
--- can say so, either by granting that one code again or through
--- owner_lift_admin_permission_denial. The opposite
+-- can say so, through owner_lift_admin_permission_denial, which is now the only
+-- path that clears it. The opposite
 -- rule would mean a denial silently evaporates the next time he assigns any
 -- role that happens to include that code: a quiet reversal nobody notices
 -- until that admin can moderate members again.
@@ -561,12 +560,12 @@ $c1$;
       RAISE EXCEPTION 'You do not hold this permission' USING ERRCODE = '42501';
     END IF;
 
-    -- 876 R6: the target's denial is the owner saying no, and only the owner
-    -- can lift it. Refuse here instead of writing a grant that has_permission
-    -- would ignore: the supervisor learns the answer was no. /* 876 R6 */
+    -- 876 R6: the target's denial is the owner saying no. Nobody clears it by
+    -- granting, the owner included - the owner lifts it explicitly. Refuse here
+    -- instead of writing a grant that has_permission would ignore. /* 876 R6 */
     IF EXISTS (SELECT 1 FROM public.admin_permission_denials d
                 WHERE d.admin_id = p_admin_id AND d.permission = p_permission) THEN
-      RAISE EXCEPTION 'The owner has denied this permission for this admin; only the owner can lift it'
+      RAISE EXCEPTION 'The owner has denied this permission for this admin; lift the denial first'
         USING ERRCODE = '42501';
     END IF;
 $c2$;
@@ -574,44 +573,26 @@ $c2$;
 $n1$;
   i_ins constant text := $n2$  GET DIAGNOSTICS v_rows = ROW_COUNT;
 
-  -- 876 R1/R6: a landed grant lifts the denial it meets - but only the owner's.
-  -- A supervisor's landed grant stays blocked by the denial (has_permission
-  -- evaluates the denial before any grant), and the check above already told
-  -- him so. /* 876 R1 */
-  IF v_rows > 0 AND v_owner THEN
-    DELETE FROM public.admin_permission_denials d
-     WHERE d.admin_id = p_admin_id AND d.permission = p_permission
-    RETURNING d.reason, d.denied_by, d.denied_at
-         INTO v_denial_reason, v_denial_by, v_denial_at;
-    IF FOUND THEN
-      PERFORM public.write_audit(
-        'PERMISSION_DENIAL_LIFTED', 'admin_permission_denials', p_admin_id::text,
-        jsonb_build_object('permission', p_permission, 'actor', v_actor::text,
-                           'denial_reason', v_denial_reason,
-                           'denied_by', v_denial_by::text,
-                           'denied_at', v_denial_at, 'path', 'grant'));
-    END IF;
+  -- 876: a grant never clears a denial. The owner's denial outlives any grant -
+  -- scoped, unscoped, first or repeated - and is lifted only by
+  -- owner_lift_admin_permission_denial, which is the one act that means "I take
+  -- that back". The old rule here let a landed grant delete the denial, so a
+  -- region-scoped grant cleared a global denial and a retry of an earlier grant
+  -- cleared a newer one: the last writer won, which is exactly what an owner's
+  -- denial must not be subject to. The insert above is rolled back by this raise,
+  -- so no grant is written that the denial would nullify. /* 876 R1 */
+  IF EXISTS (SELECT 1 FROM public.admin_permission_denials d
+              WHERE d.admin_id = p_admin_id AND d.permission = p_permission) THEN
+    RAISE EXCEPTION 'The owner has denied this permission for this admin; lift the denial first'
+      USING ERRCODE = '42501';
   END IF;
 $n2$;
   a_re constant text := $g1$      RETURN;  -- the exact grant already exists: idempotent, no audit
 $g1$;
-  i_re constant text := $g2$      -- 876 R1: the exact grant already exists, so no row is inserted and the
-      -- lift never runs on its own. The owner's re-grant must still lift his
-      -- own denial, or a successful re-grant silently leaves the code denied.
-      IF v_owner THEN
-        DELETE FROM public.admin_permission_denials d
-         WHERE d.admin_id = p_admin_id AND d.permission = p_permission
-        RETURNING d.reason, d.denied_by, d.denied_at
-             INTO v_denial_reason, v_denial_by, v_denial_at;
-        IF FOUND THEN
-          PERFORM public.write_audit(
-            'PERMISSION_DENIAL_LIFTED', 'admin_permission_denials', p_admin_id::text,
-            jsonb_build_object('permission', p_permission, 'actor', v_actor::text,
-                               'denial_reason', v_denial_reason,
-                               'denied_by', v_denial_by::text,
-                               'denied_at', v_denial_at, 'path', 'regrant'));
-        END IF;
-      END IF;
+  i_re constant text := $g2$      -- 876: a retry is not a decision. The exact grant already exists, so this
+      -- call inserts nothing and changes nothing - and in particular it does not
+      -- lift a denial made after that grant. Lifting is the owner's explicit act,
+      -- not a side effect of repeating an earlier one. /* 876 R1 */
       RETURN;  -- the exact grant already exists: idempotent, no audit
 $g2$;
 BEGIN

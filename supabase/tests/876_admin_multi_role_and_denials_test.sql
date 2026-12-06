@@ -18,7 +18,7 @@
 -- denied admin's retained grant row authorizes again.
 BEGIN;
 
-SELECT plan(41);
+SELECT plan(47);
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -152,36 +152,77 @@ SELECT is((SELECT count(*) FROM public.admin_permission_denials
           1::bigint,
           '876 and the owner denial still stands after the supervisor attempt');
 
--- ---- the owner's own grant lifts it, and lifts it again when the row exists (review R1) ----
+-- ---- a grant never lifts the owner's denial; the explicit lift does (review batch 4) ----
+-- A denial that a grant can clear is advisory: a region-scoped grant cleared a
+-- global denial, and a retry of an earlier grant cleared a newer one. The rule
+-- now is that only owner_lift_admin_permission_denial takes a denial back.
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
+
+SELECT throws_ok($q$SELECT public.grant_admin_permission(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', NULL)$q$,
+          '42501', NULL,
+          '876 even the owner does not clear a denial by granting: the call is refused');
+
+SELECT is((SELECT count(*) FROM public.admin_permission_denials
+            WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
+              AND permission = 'MEMBER_WARN'),
+          1::bigint,
+          '876 and the denial stands after the refused grant');
+
+SELECT is((SELECT count(*) FROM public.admin_permission_grants
+            WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
+              AND permission = 'MEMBER_WARN'),
+          0::bigint,
+          '876 and no grant row was written that the denial would nullify');
+
+SELECT throws_ok($q$SELECT public.grant_admin_permission(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN',
+           '00000000-0000-4000-8000-0000000000e1')$q$,
+          '42501', NULL,
+          '876 a region-scoped grant does not clear a global denial either');
+
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000c2');
+
+SELECT not_ok(public.has_permission('MEMBER_WARN', NULL, NULL),
+              '876 and the denied code still does not work for him');
+
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
+
+SELECT lives_ok($q$SELECT public.owner_lift_admin_permission_denial(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', 'restored')$q$,
+          '876 the owner lifts the denial explicitly');
 
 SELECT lives_ok($q$SELECT public.grant_admin_permission(
            '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', NULL)$q$,
-          '876 the owner grants the denied code back');
+          '876 and the grant then lands');
 
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000c2');
 
 SELECT ok(public.has_permission('MEMBER_WARN', NULL, NULL),
           '876 the code works again for the admin it was denied to');
-SELECT is((SELECT count(*) FROM public.admin_permission_denials
-            WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
-              AND permission = 'MEMBER_WARN'),
-          0::bigint,
-          '876 and the denial row is gone in the same transaction');
 
+-- a retry is not a decision: the row already exists, so repeating the earlier
+-- grant inserts nothing and must not take back the denial made after it
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
 
 SELECT lives_ok($q$SELECT public.owner_deny_admin_permission(
            '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', 'again')$q$,
           '876 owner denies it a second time');
-SELECT lives_ok($q$SELECT public.grant_admin_permission(
+
+SELECT throws_ok($q$SELECT public.grant_admin_permission(
            '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', NULL)$q$,
-          '876 the owner re-grants the code he already granted, so no row is inserted');
+          '42501', NULL,
+          '876 re-granting the row that already exists does not clear the newer denial');
+
 SELECT is((SELECT count(*) FROM public.admin_permission_denials
             WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
               AND permission = 'MEMBER_WARN'),
-          0::bigint,
-          '876 and the re-grant still lifts the denial when the grant row already exists');
+          1::bigint,
+          '876 and the newer denial stands');
+
+SELECT lives_ok($q$SELECT public.owner_lift_admin_permission_denial(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', 'for the rest of the file')$q$,
+          '876 the owner lifts it again so the rest of this file runs on a granted code');
 
 -- ---- a denied supervisor cannot confer the code he is denied (review M1) ----
 SELECT lives_ok($q$SELECT public.owner_deny_admin_permission(

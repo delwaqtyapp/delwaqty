@@ -149,52 +149,35 @@ $q1$, '');
       RAISE EXCEPTION 'You do not hold this permission' USING ERRCODE = '42501';
     END IF;
 
-    -- 876 R6: the target's denial is the owner saying no, and only the owner
-    -- can lift it. Refuse here instead of writing a grant that has_permission
-    -- would ignore: the supervisor learns the answer was no. /* 876 R6 */
+    -- 876 R6: the target's denial is the owner saying no. Nobody clears it by
+    -- granting, the owner included - the owner lifts it explicitly. Refuse here
+    -- instead of writing a grant that has_permission would ignore. /* 876 R6 */
     IF EXISTS (SELECT 1 FROM public.admin_permission_denials d
                 WHERE d.admin_id = p_admin_id AND d.permission = p_permission) THEN
-      RAISE EXCEPTION 'The owner has denied this permission for this admin; only the owner can lift it'
+      RAISE EXCEPTION 'The owner has denied this permission for this admin; lift the denial first'
         USING ERRCODE = '42501';
     END IF;
 $q2$, '');
   v_def := replace(v_def, $q3$
-  -- 876 R1/R6: a landed grant lifts the denial it meets - but only the owner's.
-  -- A supervisor's landed grant stays blocked by the denial (has_permission
-  -- evaluates the denial before any grant), and the check above already told
-  -- him so. /* 876 R1 */
-  IF v_rows > 0 AND v_owner THEN
-    DELETE FROM public.admin_permission_denials d
-     WHERE d.admin_id = p_admin_id AND d.permission = p_permission
-    RETURNING d.reason, d.denied_by, d.denied_at
-         INTO v_denial_reason, v_denial_by, v_denial_at;
-    IF FOUND THEN
-      PERFORM public.write_audit(
-        'PERMISSION_DENIAL_LIFTED', 'admin_permission_denials', p_admin_id::text,
-        jsonb_build_object('permission', p_permission, 'actor', v_actor::text,
-                           'denial_reason', v_denial_reason,
-                           'denied_by', v_denial_by::text,
-                           'denied_at', v_denial_at, 'path', 'grant'));
-    END IF;
+
+  -- 876: a grant never clears a denial. The owner's denial outlives any grant -
+  -- scoped, unscoped, first or repeated - and is lifted only by
+  -- owner_lift_admin_permission_denial, which is the one act that means "I take
+  -- that back". The old rule here let a landed grant delete the denial, so a
+  -- region-scoped grant cleared a global denial and a retry of an earlier grant
+  -- cleared a newer one: the last writer won, which is exactly what an owner's
+  -- denial must not be subject to. The insert above is rolled back by this raise,
+  -- so no grant is written that the denial would nullify. /* 876 R1 */
+  IF EXISTS (SELECT 1 FROM public.admin_permission_denials d
+              WHERE d.admin_id = p_admin_id AND d.permission = p_permission) THEN
+    RAISE EXCEPTION 'The owner has denied this permission for this admin; lift the denial first'
+      USING ERRCODE = '42501';
   END IF;
 $q3$, '');
-  v_def := replace(v_def, $q4$      -- 876 R1: the exact grant already exists, so no row is inserted and the
-      -- lift never runs on its own. The owner's re-grant must still lift his
-      -- own denial, or a successful re-grant silently leaves the code denied.
-      IF v_owner THEN
-        DELETE FROM public.admin_permission_denials d
-         WHERE d.admin_id = p_admin_id AND d.permission = p_permission
-        RETURNING d.reason, d.denied_by, d.denied_at
-             INTO v_denial_reason, v_denial_by, v_denial_at;
-        IF FOUND THEN
-          PERFORM public.write_audit(
-            'PERMISSION_DENIAL_LIFTED', 'admin_permission_denials', p_admin_id::text,
-            jsonb_build_object('permission', p_permission, 'actor', v_actor::text,
-                               'denial_reason', v_denial_reason,
-                               'denied_by', v_denial_by::text,
-                               'denied_at', v_denial_at, 'path', 'regrant'));
-        END IF;
-      END IF;
+  v_def := replace(v_def, $q4$      -- 876: a retry is not a decision. The exact grant already exists, so this
+      -- call inserts nothing and changes nothing - and in particular it does not
+      -- lift a denial made after that grant. Lifting is the owner's explicit act,
+      -- not a side effect of repeating an earlier one. /* 876 R1 */
 $q4$, '');
   EXECUTE v_def;
   v_def := pg_get_functiondef(v_oid);

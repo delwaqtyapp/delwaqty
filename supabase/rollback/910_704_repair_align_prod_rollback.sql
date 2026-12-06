@@ -314,6 +314,7 @@ BEGIN
   SELECT had_product_images_public INTO v_had FROM public.migration_910_marker WHERE id;
   IF v_had IS NOT FALSE
      AND to_regclass('public.product_images_public') IS NULL
+     AND to_regclass('public.products_public') IS NOT NULL
      AND to_regclass('public.product_images') IS NOT NULL THEN
     EXECUTE $v$
       CREATE VIEW public.product_images_public

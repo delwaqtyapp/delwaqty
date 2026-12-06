@@ -220,10 +220,10 @@ BEGIN
   SELECT EXISTS (SELECT 1 FROM pg_policies
                   WHERE schemaname = 'public' AND tablename = 'product_selling_units'
                     AND policyname = 'product_selling_units_owner_manage') INTO v_policy;
-  SELECT EXISTS (SELECT 1 FROM pg_proc p
-                   JOIN pg_namespace n ON n.oid = p.pronamespace
-                  WHERE n.nspname = 'public'
-                    AND p.proname = 'get_my_product_units') INTO v_rpc;
+  -- By signature, not by name: a function of the same name with a different
+  -- argument list is a different object, and recording it as "the RPC was
+  -- already here" would leave ours standing on a rollback that should drop it.
+  SELECT to_regprocedure('public.get_my_product_units(uuid)') IS NOT NULL INTO v_rpc;
   SELECT to_regclass('public.products_public') IS NOT NULL INTO v_ppub;
   SELECT to_regclass('public.product_images_public') IS NOT NULL INTO v_pimg;
   -- The single decision the guard reads. It is the OR of the same conditions
@@ -260,6 +260,7 @@ SET search_path TO 'public', 'pg_temp'
 AS $fn$
 DECLARE
   v_changed boolean;
+  v_obj     jsonb;
 BEGIN
   IF to_regclass('public.migration_910_marker') IS NULL THEN
     RAISE EXCEPTION 'ROLLBACK_910_REFUSED: public.migration_910_marker is absent, so 910 never ran on this database';
@@ -269,6 +270,23 @@ BEGIN
   -- else, so widening the apply's condition cannot leave the guard refusing a
   -- database the apply repaired. The four per-column flags are the operator's
   -- record, not an input here.
+  -- The object record, read as jsonb so a marker table that has not been
+  -- widened (a marker written before this file, or a rollback run against an
+  -- older schema) reports absent instead of raising undefined_column.
+  -- Absent means the rollback cannot tell which of the eight indexes, four
+  -- constraints, policy, RPC and two views 910 created. It must not guess:
+  -- dropping the columns those objects sit on while keeping the objects either
+  -- fails or takes them with it, so this refuses before anything is dropped.
+  SELECT to_jsonb(m) INTO v_obj FROM public.migration_910_marker m WHERE m.id;
+  IF v_obj IS NULL
+     OR (v_obj->>'had_psu_indexes') IS NULL
+     OR (v_obj->>'had_psu_constraints') IS NULL
+     OR (v_obj->>'had_policy') IS NULL
+     OR (v_obj->>'had_rpc') IS NULL
+     OR (v_obj->>'had_products_public') IS NULL
+     OR (v_obj->>'had_product_images_public') IS NULL THEN
+    RAISE EXCEPTION 'ROLLBACK_910_REFUSED: the marker carries no object record (had_psu_indexes and the five beside it), so this rollback cannot tell which indexes, constraints, policy, RPC and views 910 created. Refusing rather than dropping objects that may predate it';
+  END IF;
   SELECT changed_something INTO v_changed
     FROM public.migration_910_marker WHERE id;
   IF v_changed IS NOT TRUE THEN

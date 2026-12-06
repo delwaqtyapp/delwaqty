@@ -20,7 +20,7 @@
 -- migration by its repo path. Everything below rolls back.
 
 BEGIN;
-SELECT plan(68);
+SELECT plan(66);
 
 CREATE TEMP TABLE _r910_expected (label_en text, label_ar text);
 
@@ -507,16 +507,27 @@ SELECT is(to_regclass('public.products_public') IS NULL, true,
 ROLLBACK TO SAVEPOINT r910c;
 
 -- 13. A marker written before the object record existed: the six fields are
---     absent, which is not the same as false. Unknown means the rollback keeps
---     its hands off every one of them - leaving something behind is a cleanup,
---     removing something that was already there is an outage.
+--     absent, which is not the same as false. Unknown cannot be acted on - the
+--     rollback would have to drop the columns those objects sit on while
+--     keeping the objects, which fails or takes them with it - so the guard
+--     refuses before anything is dropped, and nothing is.
 UPDATE public.migration_910_marker
    SET had_psu_indexes = NULL, had_psu_constraints = NULL,
        had_policy = NULL, had_rpc = NULL,
        had_products_public = NULL, had_product_images_public = NULL
  WHERE id;
-SAVEPOINT r910d;
-\i supabase/rollback/910_704_repair_align_prod_rollback.sql
+
+SELECT lives_ok($g$
+  DO $do$
+  BEGIN
+    BEGIN
+      PERFORM public._910_rollback_guard();
+      RAISE EXCEPTION 'the guard did not refuse';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT LIKE 'ROLLBACK_910_REFUSED%' THEN RAISE; END IF;
+    END;
+  END $do$;
+$g$, 'an absent object record makes the guard refuse, rather than drop objects it cannot identify');
 
 SELECT is(
   (SELECT count(*)::int FROM pg_indexes
@@ -529,36 +540,33 @@ SELECT is(
                         'uq_product_selling_units_money',
                         'uq_product_selling_units_weight',
                         'idx_product_selling_units_product')), 8,
-  'an absent object record leaves the eight indexes standing, because absent is unknown');
-
-SELECT is(
-  (SELECT count(*)::int FROM pg_constraint
-    WHERE conrelid = 'public.product_selling_units'::regclass
-      AND conname IN ('product_selling_units_money_ladder_chk',
-                      'product_selling_units_weight_ladder_chk',
-                      'product_selling_units_unit_kind_chk',
-                      'product_selling_units_kind_value_chk')), 4,
-  'and the four constraints');
-
-SELECT is(
-  (SELECT count(*)::int FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'product_selling_units'
-      AND policyname = 'product_selling_units_owner_manage'), 1,
-  'and the policy');
+  'and the eight indexes are still there, because the refusal ran before any drop');
 
 SELECT is(
   (SELECT count(*)::int FROM pg_proc p
      JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname = 'get_my_product_units'), 1,
-  'and the RPC');
+  'and so is the RPC');
 
-SELECT is(to_regclass('public.products_public') IS NOT NULL, true,
-  'and restores products_public, because a database without a view is the loss');
+-- 14. A marker table that has not been widened at all: the six columns are
+--     absent from the schema, not merely null. The guard must refuse on that
+--     too rather than raise undefined_column halfway through a rollback.
+SAVEPOINT r910e;
+ALTER TABLE public.migration_910_marker DROP COLUMN had_policy;
 
-SELECT is(to_regclass('public.product_images_public') IS NOT NULL, true,
-  'and product_images_public with it');
+SELECT lives_ok($g$
+  DO $do$
+  BEGIN
+    BEGIN
+      PERFORM public._910_rollback_guard();
+      RAISE EXCEPTION 'the guard did not refuse';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT LIKE 'ROLLBACK_910_REFUSED%' THEN RAISE; END IF;
+    END;
+  END $do$;
+$g$, 'a marker table without the object columns is refused, not a runtime error mid-rollback');
 
-ROLLBACK TO SAVEPOINT r910d;
+ROLLBACK TO SAVEPOINT r910e;
 
 -- The guard has to agree with the apply about what 910 changed. This database
 -- is the partial shape: the apply backed up and repaired it, so the guard must

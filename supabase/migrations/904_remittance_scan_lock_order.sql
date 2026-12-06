@@ -88,6 +88,27 @@ DECLARE
   FOREACH v_ob_id IN ARRAY COALESCE(v_ob_ids, ARRAY[]::uuid[]) LOOP
     SELECT * INTO ob FROM public.driver_obligations WHERE id = v_ob_id;$q$;
 
+  -- The loop's tail: the token must have been applied in full before the call
+  -- reports success.
+  v_qr_full_a constant text := $q$  END LOOP;
+
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;$q$;
+  v_qr_full_b constant text := $q$  END LOOP;
+
+  -- 904: the token is marked used before the loop, and the amount was compared
+  -- with the open set before that. The set is locked only when the loop starts,
+  -- so an obligation that leaves it in between - a reassignment is one way -
+  -- leaves part of the token unapplied while the token is already spent and the
+  -- caller is told ok. Rescanning then answers 'already', so the captain is short
+  -- and nothing says so. Raising rolls the whole scan back, used_at included:
+  -- nothing is settled, the token stays usable, and the next scan sees the set as
+  -- it is. A partial application is worse than a refusal.
+  IF v_cash_left > 0 THEN
+    RAISE EXCEPTION '904: one of these orders changed while the token was being scanned, so nothing was taken and nothing was settled (% of % left unapplied). The token is still unused; scan again', round(v_cash_left, 2), tok.amount;
+  END IF;
+
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;$q$;
+
   -- 894's lock pair inside confirm_handoff: obligation, then the handoff row
   v_hf_lock_a constant text := $q$  PERFORM 1 FROM public.driver_obligations
    WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
@@ -201,6 +222,10 @@ BEGIN
       RAISE EXCEPTION '904: the scan''s loop header is not in the deployed body. This file must run after 749; nothing has been changed by this attempt';
     END IF;
     v_new := replace(v_new, v_qr_loop_a, v_qr_loop_b);
+    IF position(v_qr_full_a in v_new) = 0 THEN
+      RAISE EXCEPTION '904: the scan''s loop tail is not in the deployed body. This file must run after 749; nothing has been changed by this attempt';
+    END IF;
+    v_new := replace(v_new, v_qr_full_a, v_qr_full_b);
     -- the replacement must be in the body exactly once, and the account lock
     -- must come after the set lock, or the install refuses
     IF (length(v_new) - length(replace(v_new, 'FOREACH v_ob_id IN ARRAY', ''))) / length('FOREACH v_ob_id IN ARRAY') <> 1 THEN
@@ -236,6 +261,9 @@ BEGIN
   END IF;
   IF position('FOR UPDATE LOOP' in v_def) > 0 THEN
     RAISE EXCEPTION '904 postcheck: the scan still has a FOR ... FOR UPDATE loop';
+  END IF;
+  IF position('one of these orders changed while the token was being scanned' in v_def) = 0 THEN
+    RAISE EXCEPTION '904 postcheck: the scan can still report success with part of the token unapplied';
   END IF;
 
   v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);

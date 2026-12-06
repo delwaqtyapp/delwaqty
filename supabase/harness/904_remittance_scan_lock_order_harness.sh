@@ -488,6 +488,56 @@ echo "   live mismatch: refused, and the message names the row"
 # the refused install left the pre-904 bodies in place: clear the row, put it back
 reset_fixture 2 off
 psql_db -f "$MIG_NEW" >/dev/null || fail_case "could not put 904 back after the check arm"
+
+# ── the token applies in full or it applies nothing ─────────────────────────
+# The token is marked used and the amount is compared with the open set before
+# the set is locked, so an obligation that leaves the set in that window leaves
+# part of the token unapplied while the call reports success and a rescan answers
+# 'already'. The device below is that window made deterministic: the token's own
+# used_at update moves one open obligation to another captain, which is what a
+# reassignment does from the other session.
+echo
+echo "== a token whose set shrinks before the locked loop applies nothing"
+reset_fixture 2 on
+psql_db -c "CREATE OR REPLACE FUNCTION harness_reassign_during_scan() RETURNS trigger LANGUAGE plpgsql AS \$\$
+BEGIN
+  IF NEW.used_at IS NOT NULL AND OLD.used_at IS NULL THEN
+    UPDATE driver_obligations SET driver_id = gen_random_uuid()
+     WHERE order_id = (SELECT order_id FROM driver_obligations
+                        WHERE driver_id = '$DRV' AND kind = 'goods' AND status = 'open'
+                        ORDER BY due_at DESC LIMIT 1);
+  END IF;
+  RETURN NEW;
+END \$\$;
+CREATE TRIGGER harness_reassign_during_scan_trg BEFORE UPDATE ON merchant_remittance_tokens
+  FOR EACH ROW EXECUTE FUNCTION harness_reassign_during_scan();" >/dev/null \
+  || fail_case "could not install the mid-scan reassignment device"
+tok=$(psql_db -c "SELECT token FROM merchant_remittance_tokens LIMIT 1")
+[ -n "$tok" ] || fail_case "the fixture has no remittance token"
+psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null
+out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.captain_confirm_remittance_qr('$tok');" 2>&1)
+case "$out" in
+  *"one of these orders changed while the token was being scanned"*) ;;
+  *) fail_case "the scan reported success with part of the token unapplied: $out" ;;
+esac
+unused=$(psql_db -c "SELECT used_at IS NULL FROM merchant_remittance_tokens WHERE token = '$tok'")
+[ "$unused" = "t" ] || fail_case "the refused scan left the token marked used, so the captain cannot scan again"
+open_n=$(psql_db -c "SELECT count(*) FROM driver_obligations WHERE kind = 'goods' AND status = 'open'")
+[ "$open_n" = "2" ] || fail_case "the refused scan left $open_n open obligations instead of rolling back to 2"
+echo "   partial application: refused, nothing settled, the token still usable"
+psql_db -c "DROP TRIGGER harness_reassign_during_scan_trg ON merchant_remittance_tokens;
+            DROP FUNCTION harness_reassign_during_scan();" >/dev/null \
+  || fail_case "could not remove the mid-scan reassignment device"
+# the everyday shape beside it: the same token, nothing moving, applies in full
+psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null
+out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.captain_confirm_remittance_qr('$tok');" 2>&1)
+case "$out" in
+  *'"ok": true'*) ;;
+  *) fail_case "the everyday scan did not apply: $out" ;;
+esac
+used=$(psql_db -c "SELECT used_at IS NOT NULL FROM merchant_remittance_tokens WHERE token = '$tok'")
+[ "$used" = "t" ] || fail_case "a full application did not mark the token used"
+echo "   full application: settled in full, and the token marked used"
 install_bodies new
 
 RESULTS="$TMP/results.txt"

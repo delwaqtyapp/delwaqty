@@ -191,7 +191,7 @@ SELECT ok((SELECT count(*) FROM public.order_delivery_pulls
 -- ══ one identity: every pull row carries the ride of its order ═══════════
 SELECT ok(NOT EXISTS (SELECT 1 FROM public.order_delivery_pulls p
                        JOIN public.rides rr ON rr.id = p.ride_id
-                      WHERE rr.order_id <> p.order_id),
+                      WHERE rr.order_id IS DISTINCT FROM p.order_id),
   'no pull row carries a ride that belongs to another order');
 SELECT ok(NOT EXISTS (SELECT 1 FROM public.order_delivery_pulls WHERE ride_id IS NULL),
   'every pull row carries the ride it belongs to');

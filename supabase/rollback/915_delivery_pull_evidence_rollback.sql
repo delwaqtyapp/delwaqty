@@ -169,3 +169,45 @@ DROP TABLE IF EXISTS public.delivery_evidence;
 DROP TABLE IF EXISTS public.order_delivery_pulls;
 
 DROP FUNCTION IF EXISTS public._915_log_pull(uuid, uuid, uuid, text, text, integer);
+
+-- The restore is checked, not assumed. The body that came back must be 896's
+-- without the pull logging, and it must keep the assignment guard that refuses
+-- an unassigned order: a rollback that quietly reinstates the hole is the same
+-- defect as a migration that quietly reverts a fix.
+DO $rbev_check$
+DECLARE
+  v_bad text[] := ARRAY[]::text[];
+  v_def text;
+BEGIN
+  IF to_regprocedure('public.captain_confirm_delivery_code(uuid,text)') IS NULL THEN
+    v_bad := array_append(v_bad, 'the confirm path was not restored');
+  ELSE
+    v_def := pg_get_functiondef('public.captain_confirm_delivery_code(uuid,text)'::regprocedure);
+    IF position('o.driver_id IS DISTINCT FROM v_d' in v_def) = 0 THEN
+      v_bad := array_append(v_bad, 'the restored confirm path does not refuse an unassigned order');
+    END IF;
+    IF position('o.driver_id <> v_d' in v_def) > 0 THEN
+      v_bad := array_append(v_bad, 'the restored confirm path compares the assignment with <>');
+    END IF;
+    IF position('order_delivery_pulls' in v_def) > 0 THEN
+      v_bad := array_append(v_bad, 'the restored confirm path still writes pulls');
+    END IF;
+    IF position('_749_settle_obligation' in v_def) = 0 THEN
+      v_bad := array_append(v_bad, 'the restored confirm path lost its settlement');
+    END IF;
+  END IF;
+  IF to_regprocedure('public.captain_confirm_delivery_code_for_ride(uuid,text)') IS NOT NULL THEN
+    v_bad := array_append(v_bad, 'the ride-addressed wrapper survived the rollback');
+  END IF;
+  IF to_regprocedure('public._915_log_pull(uuid,uuid,uuid,text,text,integer)') IS NOT NULL THEN
+    v_bad := array_append(v_bad, 'the internal pull writer survived the rollback');
+  END IF;
+  IF to_regclass('public.order_delivery_pulls') IS NOT NULL
+     OR to_regclass('public.delivery_evidence') IS NOT NULL THEN
+    v_bad := array_append(v_bad, 'an evidence table survived the rollback');
+  END IF;
+  IF array_length(v_bad, 1) > 0 THEN
+    RAISE EXCEPTION '915 rollback postcheck: %', array_to_string(v_bad, '; ');
+  END IF;
+END
+$rbev_check$;

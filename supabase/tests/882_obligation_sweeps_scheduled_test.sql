@@ -283,7 +283,39 @@ BEGIN
   SELECT count(*) INTO n FROM public.drivers WHERE id=dlive AND is_online=false;
   ASSERT n=1, '882: the suspended captain is still flagged online';
 
-  -- 7c. the suspension threshold is an EGP figure, so the sum that meets it counts EGP only.
+  -- 7c. the table enforces the rule the threshold relies on. The sweeps count EGP only, so a
+  --     writer that passes another currency must fail at the insert instead of quietly taking a
+  --     captain out of the suspension path. The constraint must be there, validated on a table with
+  --     no foreign-currency rows, and it must refuse both an insert and an update into another
+  --     currency.
+  SELECT count(*) INTO n FROM pg_constraint
+   WHERE conrelid='public.driver_obligations'::regclass
+     AND conname='driver_obligations_currency_egp' AND contype='c';
+  ASSERT n=1, '882: driver_obligations has no currency CHECK, so the EGP-only rule is a convention';
+  SELECT count(*) INTO n FROM pg_constraint
+   WHERE conrelid='public.driver_obligations'::regclass
+     AND conname='driver_obligations_currency_egp' AND convalidated;
+  ASSERT n=1, '882: the currency CHECK is NOT VALID on a table with no foreign-currency rows';
+  blocked:=false;
+  BEGIN
+    INSERT INTO public.driver_obligations(driver_id,kind,amount,currency,owed_to,status,due_at)
+     VALUES (dcap,'commission',10,'SAR','platform','open',now()+interval '1 day');
+  EXCEPTION WHEN check_violation THEN blocked:=true;
+  END;
+  ASSERT blocked, '882: a SAR obligation was accepted, so the threshold rule is only a convention';
+  blocked:=false;
+  BEGIN
+    UPDATE public.driver_obligations SET currency='AED' WHERE id=o_late;
+  EXCEPTION WHEN check_violation THEN blocked:=true;
+  END;
+  ASSERT blocked, '882: an existing obligation was moved to AED, so the threshold rule is only a convention';
+
+  -- 7c-2. the counting rule still matters, because a row written before the constraint existed can
+  --       still be there. The constraint is dropped inside this transaction to place such a row and
+  --       this whole block rolls back, so nothing outlives it.
+  ALTER TABLE public.driver_obligations DROP CONSTRAINT driver_obligations_currency_egp;
+
+  -- 7c-3. the threshold is an EGP figure, so the sum that meets it counts EGP only.
   --     The two amounts are derived from the threshold the function actually reads, not written in,
   --     so this stays a test of the currency rule if the owner moves the threshold: 0.6 of it in
   --     EGP plus 0.6 of it in SAR adds up to 1.2 thresholds if you ignore the currency, which is

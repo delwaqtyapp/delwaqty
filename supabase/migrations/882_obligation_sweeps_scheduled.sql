@@ -438,6 +438,47 @@ BEGIN
 END;
 $g$;
 
+-- The EGP-only threshold is a rule of this schema, so the table enforces it instead of every future
+-- writer being expected to remember it. Both the renewal and the escalation count EGP obligations
+-- only, because there is no FX source here; without this constraint, the day someone adds a writer
+-- that passes 'SAR' the debt silently stops counting toward the threshold and a captain stops being
+-- suspended - a behaviour change with no error anywhere. With it, that writer fails at the insert.
+--
+-- NOT VALID first, then validated. A plain ADD CONSTRAINT would abort this migration on a tree that
+-- still holds a legacy non-EGP row, and the right answer to legacy data is to surface it, not to
+-- block the deploy or relabel a debt silently (606 relabelled two label-only tables; a debt is not a
+-- label). So the constraint is added, which binds every new insert and update immediately, and then
+-- validated if the table is already clean. If it is not clean, this says so with the count and the
+-- currencies it found, leaves the constraint binding new writes, and the legacy rows are an owner
+-- decision.
+-- The ADD and the VALIDATE run in one transaction, so the validate scan happens under the lock the
+-- ADD took. On a large table that is a short block on writes; if the owner would rather not take it,
+-- the constraint can stay NOT VALID and be validated later by hand.
+DO $cur$
+DECLARE
+  v_bad integer;
+  v_kinds text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.driver_obligations'::regclass
+                    AND conname = 'driver_obligations_currency_egp') THEN
+    ALTER TABLE public.driver_obligations
+      ADD CONSTRAINT driver_obligations_currency_egp CHECK (currency = 'EGP') NOT VALID;
+  END IF;
+
+  SELECT count(*), string_agg(DISTINCT currency, ', ' ORDER BY currency)
+    INTO v_bad, v_kinds
+    FROM public.driver_obligations WHERE currency IS DISTINCT FROM 'EGP';
+
+  IF v_bad = 0 THEN
+    ALTER TABLE public.driver_obligations VALIDATE CONSTRAINT driver_obligations_currency_egp;
+  ELSE
+    RAISE WARNING '882: % driver_obligation row(s) carry a currency other than EGP (%); the constraint binds new writes and is left NOT VALID - those rows are an owner decision',
+      v_bad, v_kinds;
+  END IF;
+END;
+$cur$;
+
 DO $cron$
 BEGIN
   PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'settlement-obligation-sweeps';

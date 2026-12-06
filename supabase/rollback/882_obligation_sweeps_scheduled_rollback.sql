@@ -1,5 +1,5 @@
 -- Rollback for 882: unschedule the job, drop the gate and the two helpers this migration added,
--- put the escalation sweep back the way 830 left it, and DISARM the switch.
+-- put the escalation sweep back the way 830 left it, drop the currency CHECK, and DISARM the switch.
 --
 -- Disarming matters as much as unscheduling. If the owner had turned the sweeps on, a rollback that
 -- left `settlement_sweeps_enabled` set would let a later re-apply resume reminders and suspensions
@@ -43,6 +43,12 @@ DROP FUNCTION IF EXISTS public._obligation_sweeps_daily();
 DROP FUNCTION IF EXISTS public._settlement_expiry_recheck(boolean);
 DROP FUNCTION IF EXISTS public._settlement_suspend_captain(uuid, uuid, numeric, text, numeric, integer);
 DROP FUNCTION IF EXISTS public._settlement_grant_timer_callers();
+
+-- The currency constraint goes with the sweeps that made it a rule: without the EGP-only threshold
+-- nothing reads the currency to decide a suspension, so leaving a CHECK behind would block writers
+-- this rollback was supposed to put back the way they were. Rows are not touched.
+ALTER TABLE public.driver_obligations
+  DROP CONSTRAINT IF EXISTS driver_obligations_currency_egp;
 
 -- 830's body, verbatim: the expiry re-check is inline again, so nothing calls the dropped helpers.
 CREATE OR REPLACE FUNCTION public._settlement_escalation_sweep()

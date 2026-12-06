@@ -1,4 +1,12 @@
--- Migration 752: repair prod's diverged 704 — align prod with repo 704.
+-- Migration 910: repair prod's diverged 704 — align prod with repo 704.
+--
+-- Numbered 910, not 752. It was 752, which is below prod's highest applied
+-- version (757) and below master's high-water, so a plain `supabase db push`
+-- would not include it: `--include-all` is what pushes migrations missing
+-- from the history table, and nothing in this repo passes it. A repair that
+-- needs a flag remembered at run time is a repair that silently does not run.
+-- 910 is the CI team's next free number (issue #792). Its body is unchanged
+-- apart from this note and its own name in the notices below.
 --
 -- BACKGROUND (verified live 2026-12-05 09:37 EET by the DB browser task):
 -- the 704 applied to prod is NOT the repo file
@@ -105,11 +113,11 @@ BEGIN
     FROM public.product_selling_units
    WHERE unit_kind NOT IN ('weight','money','bundle','piece','pack','carton','liter');
   IF v_n > 0 THEN
-    RAISE NOTICE '752: remapping % rows with unrecognized unit_kind (%) to piece', v_n, v_vals;
+    RAISE NOTICE '910: remapping % rows with unrecognized unit_kind (%) to piece', v_n, v_vals;
     UPDATE public.product_selling_units SET unit_kind = 'piece'
      WHERE unit_kind NOT IN ('weight','money','bundle','piece','pack','carton','liter');
   ELSE
-    RAISE NOTICE '752: no unrecognized unit_kind rows';
+    RAISE NOTICE '910: no unrecognized unit_kind rows';
   END IF;
 END $$;
 
@@ -134,7 +142,7 @@ BEGIN
   UPDATE public.product_selling_units SET liters = 1
    WHERE unit_kind = 'liter' AND liters IS NULL;
   GET DIAGNOSTICS v_liter = ROW_COUNT;
-  RAISE NOTICE '752 backfill: weight=% money=% pack=% carton=% liter=%', v_weight, v_money, v_pack, v_carton, v_liter;
+  RAISE NOTICE '910 backfill: weight=% money=% pack=% carton=% liter=%', v_weight, v_money, v_pack, v_carton, v_liter;
 END $$;
 
 -- Dedup: keep one row per (product, kind, value), preferring is_default
@@ -175,7 +183,7 @@ DECLARE
   v_rows int;
 BEGIN
   SELECT count(*) INTO v_rows FROM public.product_selling_units;
-  RAISE NOTICE '752: product_selling_units rows after backfill+dedup: %', v_rows;
+  RAISE NOTICE '910: product_selling_units rows after backfill+dedup: %', v_rows;
 END $$;
 
 -- ─── C. Repo constraints + indexes (704 §A, byte-for-byte where named) ───
@@ -278,7 +286,7 @@ BEGIN
       FROM public.products WHERE selling_unit_default IS NOT NULL
        AND selling_unit_default NOT IN ('kg','kilo','g','gram','piece','liter','l','carton','bundle');
     IF v_n > 0 THEN
-      RAISE NOTICE '752: % products have unmapped selling_unit_default values (%) — falling back to piece', v_n, v_vals;
+      RAISE NOTICE '910: % products have unmapped selling_unit_default values (%) — falling back to piece', v_n, v_vals;
     END IF;
     UPDATE public.products SET base_unit_kind = CASE selling_unit_default
       WHEN 'kg' THEN 'weight' WHEN 'kilo' THEN 'weight'
@@ -287,9 +295,9 @@ BEGIN
       WHEN 'carton' THEN 'carton' WHEN 'bundle' THEN 'bundle'
       ELSE 'piece' END
      WHERE selling_unit_default IS NOT NULL;
-    RAISE NOTICE '752: migrated selling_unit_default to base_unit_kind';
+    RAISE NOTICE '910: migrated selling_unit_default to base_unit_kind';
   ELSE
-    RAISE NOTICE '752: selling_unit_default already gone (re-run)';
+    RAISE NOTICE '910: selling_unit_default already gone (re-run)';
   END IF;
 END $$;
 
@@ -448,7 +456,7 @@ ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
 DO $$
 BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
-    '752: a 471 policy pin drifted (re-pin missing or incomplete)';
+    '910: a 471 policy pin drifted (re-pin missing or incomplete)';
 END $$;
 
 -- ─── I. Repo comments (704 §A/§B, byte-for-byte) ───

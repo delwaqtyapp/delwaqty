@@ -1,4 +1,4 @@
--- Rollback for migration 752: 704 repair (align prod with repo 704).
+-- Rollback for migration 910: 704 repair (align prod with repo 704).
 -- Restores prod to its pre-repair state as far as it is recoverable:
 -- the 449-era products_public view, the 704 columns dropped, and the
 -- wrong-704 columns re-added. Run only if 705 has NOT been applied

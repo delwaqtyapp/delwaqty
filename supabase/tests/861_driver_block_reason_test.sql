@@ -77,9 +77,15 @@ BEGIN
            (d2, m, o2, 'goods', 900, 'EGP', 'merchant', 'open', now() - interval '25 hours');
 
   -- d1 tapped "سلّمت الكاش" an hour ago; the shop has not answered. d2 has stamped nothing.
-  INSERT INTO public.direct_handoffs(order_id, merchant_id, driver_id, amount, state, driver_confirmed_at)
-    VALUES (o1, m, d1, 900, 'driver_confirmed', now() - interval '1 hour'),
-           (o2, m, d2, 900, 'pending', NULL);
+  -- The rows themselves come from the producer 894 adds, which turns a goods
+  -- obligation into the handoff the two sides confirm; inserting them here as
+  -- well would be a second row for the same order. The fixture sets the states.
+  UPDATE public.direct_handoffs
+     SET state = 'driver_confirmed', driver_confirmed_at = now() - interval '1 hour'
+   WHERE order_id = o1;
+  UPDATE public.direct_handoffs
+     SET state = 'pending', driver_confirmed_at = NULL
+   WHERE order_id = o2;
 
   -- ═══ A. the helper answers the two captains differently ═══════════════════
   v_b := public.driver_block_reason(d1);

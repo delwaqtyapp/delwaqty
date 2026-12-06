@@ -8,5 +8,8 @@ Notes:
   reservation second. The harness therefore asserts "exactly one session
   carries 40P01", not "B fails". The harm is the same either way: a caller
   doing nothing wrong is aborted by a cycle that should not exist.
-- case2's block time depends on the pause; the harness asserts only that B
-  waited at least BLOCK_MIN_MS before completing.
+- case2 asserts the wait itself, not its duration: while B runs, the harness
+  reads pg_blocking_pids for B's backend and requires that it names A's
+  backend, the session holding the account row. A millisecond floor measured
+  the runner rather than the lock order, and it flaked on CI at 2238ms
+  against a 2500ms floor (#739's Harness suites run on aefd1692).

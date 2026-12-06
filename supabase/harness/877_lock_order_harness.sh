@@ -17,7 +17,10 @@
 #
 #   case2  877 body. Same session A. B asks for the account first, so it just
 #          waits; A finishes, B proceeds, and the release returns true.
-#          Expected: no deadlock, B waits at least the pause, then succeeds.
+#          Expected: no deadlock, B is seen waiting on the lock A holds, then
+#          succeeds. The wait is observed, never measured against a clock:
+#          elapsed time measures the runner, not the lock order, and a
+#          millisecond threshold flakes on a busy machine.
 #
 # Keep this harness with the migration. The next person to add a lock to an
 # insurance helper should have something to run, not a paragraph to trust.
@@ -40,7 +43,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 MIG_OLD="$HERE/../migrations/749_settlement_fix.sql"
 MIG_NEW="$HERE/../migrations/877_insurance_release_lock_order.sql"
 PAUSE=4          # seconds session A holds the account before asking for the reservation
-BLOCK_MIN_MS=2500 # case2: B must have waited at least this long to count as "blocked"
+POLL_TENTHS=60    # case2: how long to look for B waiting on A's lock, in tenths of a second
 
 DRV='11111111-1111-1111-1111-111111111111'
 ORD='22222222-2222-2222-2222-222222222222'
@@ -158,7 +161,7 @@ reset_fixture() {
 # seconds, then asks for the reservation. Account first is the order 877
 # establishes, so A is the well-behaved session in both cases.
 session_a() { # out
-  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "
+  PGAPPNAME=h877_a psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "
     BEGIN;
     SELECT 1 FROM public.driver_insurance_accounts WHERE driver_id = '$DRV' FOR UPDATE;
     SELECT pg_sleep($PAUSE);
@@ -169,7 +172,7 @@ session_a() { # out
 
 # Session B: the release call under test.
 session_b() { # out
-  timeout 90 psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "
+  PGAPPNAME=h877_b timeout 90 psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "
     SELECT public._driver_insurance_release('$DRV', '$ORD');
   " >"$1" 2>&1
 }
@@ -182,6 +185,26 @@ state_summary() {
   "
 }
 
+backend_of() { # application_name
+  psql_db -c "select pid from pg_stat_activity where application_name = '$1'" 2>/dev/null | head -1
+}
+
+# Wait until B is seen blocked BY THE SESSION THAT HOLDS THE ACCOUNT. This is
+# the lock-order claim itself: not "B was slow", but "B was waiting on A's
+# lock". pg_blocking_pids resolves the holder's backend pid, so a row lock, a
+# tuple lock or the holder's transactionid all answer the same question.
+watch_blocked() { # a_backend b_backend
+  local a_backend="$1" b_backend="$2" i blockers
+  for ((i = 0; i < POLL_TENTHS; i++)); do
+    blockers="$(psql_db -c "select coalesce(array_to_string(pg_blocking_pids($b_backend), ','), '')" 2>/dev/null | head -1)"
+    case ",${blockers}," in
+      *",${a_backend},"*) return 0;;
+    esac
+    sleep 0.1
+  done
+  return 1
+}
+
 run_case() { # label body_file
   local label="$1" body="$2"
   psql_db -f "$body" >/dev/null || fail_case "$label: applying the shipped body failed"
@@ -189,9 +212,24 @@ run_case() { # label body_file
   session_a "$TMP/${label}_a.out" &
   local a_pid=$!
   sleep 1
-  local t0 t1 b_rc a_rc
+  local t0 t1 b_rc a_rc a_backend b_backend i blocked=no
+  for ((i = 0; i < 20; i++)); do
+    a_backend="$(backend_of h877_a)"
+    [ -n "$a_backend" ] && break
+    sleep 0.1
+  done
   t0="$(date +%s%3N)"
-  session_b "$TMP/${label}_b.out"
+  session_b "$TMP/${label}_b.out" &
+  local b_pid=$!
+  for ((i = 0; i < 20; i++)); do
+    b_backend="$(backend_of h877_b)"
+    [ -n "$b_backend" ] && break
+    sleep 0.1
+  done
+  if [ -n "$a_backend" ] && [ -n "$b_backend" ] && watch_blocked "$a_backend" "$b_backend"; then
+    blocked=yes
+  fi
+  wait "$b_pid"
   b_rc=$?
   t1="$(date +%s%3N)"
   wait "$a_pid"
@@ -199,6 +237,7 @@ run_case() { # label body_file
   B_MS=$((t1 - t0))
   B_RC=$b_rc
   A_RC=$a_rc
+  BLOCKED=$blocked
   B_OUT="$(cat "$TMP/${label}_b.out")"
   A_OUT="$(cat "$TMP/${label}_a.out")"
   STATE="$(state_summary)"
@@ -233,6 +272,7 @@ run_case case2 "$TMP/body_877.sql"
 echo "case2-session-a: exit $A_RC $(printf '%s' "$A_OUT" | tr '\n' ' ' | cut -c1-160)"
 echo "case2-session-b: exit $B_RC after ${B_MS}ms $(printf '%s' "$B_OUT" | tr '\n' ' ' | cut -c1-160)"
 echo "case2-state: $STATE"
+echo "case2-block: blocked_by_account_holder=$BLOCKED"
 
 if printf '%s%s' "$A_OUT" "$B_OUT" | grep -q '40P01'; then
   fail_case "case2: the 877 body still deadlocks"
@@ -240,8 +280,8 @@ fi
 [ "$B_RC" -eq 0 ] || fail_case "case2: release failed (exit $B_RC): $B_OUT"
 [ "$(printf '%s' "$B_OUT" | tr -d '[:space:]')" = "t" ] \
   || fail_case "case2: release did not return true: $B_OUT"
-[ "$B_MS" -ge "$BLOCK_MIN_MS" ] \
-  || fail_case "case2: release was not blocked behind the account lock (${B_MS}ms < ${BLOCK_MIN_MS}ms)"
+[ "$BLOCKED" = yes ] \
+  || fail_case "case2: never saw the release waiting on the account lock (pg_blocking_pids did not name the account holder; B finished in ${B_MS}ms)"
 [ "$A_RC" -eq 0 ] || fail_case "case2: the account-first session failed (exit $A_RC): $A_OUT"
 case "$STATE" in
   *'reservation=released ledger_release=1'*) ;;

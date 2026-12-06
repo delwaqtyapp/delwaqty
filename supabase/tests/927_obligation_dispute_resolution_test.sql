@@ -15,15 +15,31 @@ DECLARE
   d1  uuid := gen_random_uuid();
   ob  uuid := gen_random_uuid();
   ob2 uuid := gen_random_uuid();
+  ob3 uuid := gen_random_uuid();
+  rg  uuid := gen_random_uuid();
   v jsonb; v_caught boolean; n integer; v_row record;
-  v_status text; v_due timestamptz; v_esc timestamptz; v_disp timestamptz;
+  v_status text; v_due timestamptz; v_esc timestamptz; v_disp timestamptz; v_body text;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (adm, 'adm@example.invalid'), (u1, 'u1@example.invalid');
-  INSERT INTO public.users(id,email,role) VALUES (adm,'adm@example.invalid','admin'), (u1,'u1@example.invalid','customer');
+  -- The auth insert fires handle_new_user, which already writes both profiles,
+  -- so a plain INSERT here collides on users_pkey before the first assertion.
+  -- An upsert is right either way: it sets the role the test needs and it works
+  -- on a database where the trigger is the only writer.
+  INSERT INTO public.users(id,email,role) VALUES (adm,'adm@example.invalid','admin'), (u1,'u1@example.invalid','customer')
+    ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, role = EXCLUDED.role;
   INSERT INTO public.drivers(id,user_id,full_name,phone) VALUES (d1,u1,'927 captain','+201000000927');
+  -- A users.role of 'admin' is not what _is_country_admin_uid checks: it wants an
+  -- active admin_management row AND a descendants assignment on a root region
+  -- (356:38-47). A fixture that is easier than the real thing tests a thing that
+  -- does not exist, and this one aborted at the first admin queue call.
+  INSERT INTO public.regions(id, code, parent_region_id, type, name_ar)
+    VALUES (rg, '927-root', NULL, 'country', '927 root');
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (adm, adm, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (adm, rg, 'descendants');
   INSERT INTO public.driver_obligations(id,driver_id,amount,owed_to,due_at,status)
-    VALUES (ob,  d1, 250, 'platform', now() - interval '3 days', 'open'),
-           (ob2, d1, 90,  'platform', now() - interval '3 days', 'open');
+    VALUES (ob,  d1, 250,  'platform', now() - interval '3 days', 'open'),
+           (ob2, d1, 90,   'platform', now() - interval '3 days', 'open'),
+           (ob3, d1, 12.5, 'platform', now() - interval '3 days', 'open');
 
   -- ── 1. the captain disputes, and the dispute is dated ────────────────────
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
@@ -83,7 +99,7 @@ BEGIN
     '927: both reminder stamps must be cleared so the ladder restarts';
   ASSERT v_due >= now() + interval '23 hours', '927: due_at must be at least 24 hours out, got '||v_due;
   ASSERT v_disp IS NOT NULL, '927: disputed_at must survive the decision as the record';
-  ASSERT EXISTS (SELECT 1 FROM public.admin_actions
+  ASSERT EXISTS (SELECT 1 FROM public.audit_log
                   WHERE action = 'OBLIGATION_DISPUTE_RESOLVED' AND resource_id = ob::text
                     AND after->>'outcome' = 'debt_stands'),
     '927: the refusal must be audited as a resolution';
@@ -91,9 +107,33 @@ BEGIN
                   WHERE user_id = u1 AND type = 'settlement' AND data->>'obligation_id' = ob::text),
     '927: the captain must be told the dispute was refused';
 
-  -- ── 6. a decided dispute cannot be decided again ────────────────────────
+  ASSERT (SELECT dispute_decided_at IS NOT NULL FROM public.driver_obligations WHERE id = ob),
+    '927: the decision must be stamped, or the debt can be disputed again';
+
+  -- ── 5b. the captain reads a debt in pounds, not in format characters ────
+  -- 12.50 used to arrive as '#13': the '#' is not a numeric template character
+  -- and the format had no decimal positions. This is the only item in this file
+  -- that reaches a person who is not us, about his own money.
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  v := public.dispute_obligation(ob3, 'the shop paid me back in cash');
+  ASSERT (v->>'ok')::boolean, '927: the fractional debt must be disputable, got '||v::text;
+  PERFORM set_config('request.jwt.claim.sub', adm::text, true);
+  v := public.admin_resolve_obligation_dispute(ob3, true, 'the merchant confirms the shortfall');
+  ASSERT (v->>'ok')::boolean, '927: the fractional debt must be decidable, got '||v::text;
+  SELECT body INTO v_body FROM public.notifications
+   WHERE user_id = u1 AND data->>'obligation_id' = ob3::text ORDER BY id DESC LIMIT 1;
+  ASSERT v_body IS NOT NULL, '927: the captain must be told the fractional debt stands';
+  ASSERT position('#' IN v_body) = 0, '927: the notice still prints a format character: '||v_body;
+  ASSERT position('12.50' IN v_body) > 0, '927: the notice must print 12.50, not a rounded figure: '||v_body;
+
+  -- ── 6. a decided dispute cannot be decided again, nor disputed again ────
   v := public.admin_resolve_obligation_dispute(ob, true, 'again');
   ASSERT (v->>'code') = 'INVALID_STATE', '927: a decided dispute must be final, got '||v::text;
+  PERFORM set_config('request.jwt.claim.sub', u1::text, true);
+  v := public.dispute_obligation(ob, 'i want another hearing');
+  ASSERT (v->>'code') = 'ALREADY_DECIDED',
+    '927: a captain must not reopen a decided dispute; the door is a hearing, not a loop, got '||v::text;
+  PERFORM set_config('request.jwt.claim.sub', adm::text, true);
 
   -- ── 7. the waiver goes through the one waive path ───────────────────────
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
@@ -104,10 +144,10 @@ BEGIN
   ASSERT (v->>'ok')::boolean AND (v->>'status') = 'waived', '927: the waiver branch must waive, got '||v::text;
   SELECT status INTO v_status FROM public.driver_obligations WHERE id = ob2;
   ASSERT v_status = 'waived', '927: the obligation must be waived, got '||v_status;
-  ASSERT EXISTS (SELECT 1 FROM public.admin_actions
+  ASSERT EXISTS (SELECT 1 FROM public.audit_log
                   WHERE action = 'OBLIGATION_WAIVED' AND resource_id = ob2::text),
     '927: the waiver must leave admin_waive_obligation''s own audit row';
-  ASSERT EXISTS (SELECT 1 FROM public.admin_actions
+  ASSERT EXISTS (SELECT 1 FROM public.audit_log
                   WHERE action = 'OBLIGATION_DISPUTE_RESOLVED' AND resource_id = ob2::text
                     AND after->>'outcome' = 'waived'),
     '927: the waiver must also be recorded as a dispute resolution';

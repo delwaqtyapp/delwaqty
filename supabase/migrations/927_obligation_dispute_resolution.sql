@@ -42,6 +42,18 @@ UPDATE public.driver_obligations
    SET disputed_at = updated_at
  WHERE status = 'disputed' AND disputed_at IS NULL;
 
+-- One hearing per debt. A decision is stamped where it is made, and
+-- dispute_obligation refuses a debt that already carries the stamp: without
+-- this, an adverse decision returns the debt to 'open', the captain disputes
+-- again, and the door becomes a loop in which each round buys another pause.
+-- A captain with a genuinely new fact has no route through this function; the
+-- honest answer to that is a support decision, not a second hearing.
+ALTER TABLE public.driver_obligations
+  ADD COLUMN IF NOT EXISTS dispute_decided_at timestamptz;
+
+COMMENT ON COLUMN public.driver_obligations.dispute_decided_at IS
+  'When an admin decided the dispute on this obligation, either way. Stamped by admin_resolve_obligation_dispute; dispute_obligation refuses a row that carries it, so a debt is heard once.';
+
 -- ─── the dispute stamps itself ────────────────────────────────────────────
 -- dispute_obligation is re-emitted to write disputed_at. Everything else in the
 -- body is 000_baseline:8167 unchanged; no later migration re-emits it (checked
@@ -83,6 +95,12 @@ BEGIN
   IF v_ob.status <> 'open' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
   END IF;
+  -- 927: the debt has already had its hearing. Reopening it after a decision
+  -- would turn the door into a loop, so the second attempt is refused by name.
+  IF v_ob.dispute_decided_at IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_DECIDED',
+                              'decided_at', v_ob.dispute_decided_at);
+  END IF;
   UPDATE public.driver_obligations
      SET status = 'disputed', dispute_reason = p_reason, updated_at = now(),
          disputed_at = now()
@@ -90,6 +108,32 @@ BEGIN
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;
+
+-- ─── precondition: 914's suspension gate is installed ─────────────────────
+-- This file is the door; 914 is the gate behind it. A decision here clears
+-- escalated_at and moves due_at at least 24 hours out, and those two writes buy
+-- the captain nothing unless the suspension branch honours them. 830's branch
+-- counts every open platform debt above the threshold and checks neither field,
+-- so on a database without 914 an upheld-then-refused dispute suspends the
+-- captain on the next sweep, on the same run that told him he had time.
+--
+-- That is an ordering constraint between two migrations, and the class of thing
+-- that halts a deploy pass halfway. Refused here rather than documented, for the
+-- same reason 920 refuses without 855's column: a release that installs the door
+-- without the gate is worse than one that installs neither.
+DO $check_914$
+DECLARE
+  v_src text;
+BEGIN
+  IF to_regprocedure('public._settlement_escalation_sweep()') IS NULL THEN
+    RAISE EXCEPTION '927 precondition: public._settlement_escalation_sweep() does not exist, so the ladder 927 depends on is not installed. Apply 830 first.';
+  END IF;
+  v_src := pg_get_functiondef('public._settlement_escalation_sweep()'::regprocedure);
+  IF position('AND o.escalated_at IS NOT NULL' IN v_src) = 0
+     OR position('AND o.status <> ''disputed''' IN v_src) = 0 THEN
+    RAISE EXCEPTION '927 precondition: the settlement sweep does not carry 914''s suspension gate (escalated_at IS NOT NULL AND status <> ''disputed''). Without it, a decision here clears the escalation and moves the due date out while the sweep suspends the captain anyway: the grace this file promises would not exist. Apply 914 before 927.';
+  END IF;
+END $check_914$;
 
 -- ─── the decision ─────────────────────────────────────────────────────────
 -- Two outcomes, and each one is somebody else's existing code where it can be.
@@ -148,6 +192,7 @@ BEGIN
     IF NOT COALESCE((v_res->>'ok')::boolean, false) THEN
       RETURN v_res;
     END IF;
+    UPDATE public.driver_obligations SET dispute_decided_at = now() WHERE id = p_obligation_id;
     PERFORM public.log_admin_action('OBLIGATION_DISPUTE_RESOLVED', 'driver_obligation',
       p_obligation_id::text,
       jsonb_build_object('status', 'disputed', 'disputed_at', v_ob.disputed_at,
@@ -164,6 +209,7 @@ BEGIN
          reminded_due_soon_at = NULL,
          reminded_overdue_at = NULL,
          due_at = GREATEST(due_at, now() + interval '24 hours'),
+         dispute_decided_at = now(),
          updated_at = now()
    WHERE id = p_obligation_id
   RETURNING due_at INTO v_due;
@@ -183,7 +229,13 @@ BEGIN
     INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
     VALUES (v_user,
             'تم رفض الاعتراض على مديونيتك',
-            'مديونية ' || trim(to_char(v_ob.amount, 'FM999990.##')) || ' ' || v_ob.currency ||
+            -- The old template printed a literal hash and rounded the fraction
+            -- away, so 12.50 arrived as a hash and 13. The scale now comes from
+            -- the amount itself, never below the currency's two decimals, so
+            -- every fractional digit a debt carries is printed and no format
+            -- character ever is.
+            'مديونية ' || trim(to_char(v_ob.amount,
+                 'FM999999999.' || repeat('0', GREATEST(2, scale(v_ob.amount))))) || ' ' || v_ob.currency ||
               ' لسه مستحقة عليك، وميعاد التوريد بقى ' || to_char(v_due, 'YYYY-MM-DD HH24:MI') || '.',
             'settlement',
             jsonb_build_object('obligation_id', p_obligation_id, 'due_at', v_due,
@@ -269,5 +321,15 @@ BEGIN
   END IF;
   IF position('admin_waive_obligation' IN v_src) = 0 THEN
     RAISE EXCEPTION '927 postcheck: the waiver branch does not go through admin_waive_obligation';
+  END IF;
+  IF position('dispute_decided_at = now()' IN v_src) = 0 THEN
+    RAISE EXCEPTION '927 postcheck: the resolver does not stamp dispute_decided_at, so a decided debt could be disputed again';
+  END IF;
+  IF position('FM999990.##' IN v_src) > 0 THEN
+    RAISE EXCEPTION '927 postcheck: the captain notice still carries the old format template, which prints a literal hash and rounds the debt away';
+  END IF;
+  v_src := pg_get_functiondef('public.dispute_obligation(uuid,text)'::regprocedure);
+  IF position('ALREADY_DECIDED' IN v_src) = 0 THEN
+    RAISE EXCEPTION '927 postcheck: dispute_obligation does not refuse a debt that has already been decided, so the door is a loop';
   END IF;
 END $check_927$;

@@ -1,14 +1,15 @@
 -- Rollback for 927: the obligation dispute decision door and its queue.
 --
 -- What this removes: admin_resolve_obligation_dispute, admin_disputed_obligations
--- and the disputed_at column. What it restores: dispute_obligation's baseline
--- body (000_baseline:8167), which does not stamp disputed_at.
+-- and the disputed_at and dispute_decided_at columns. What it restores:
+-- dispute_obligation's baseline body (000_baseline:8167), which stamps neither.
 --
--- What it loses, said plainly: disputed_at on every row. It is a timestamp this
--- file introduced and nothing else reads it once the column is gone, so the
--- history of how long a dispute waited goes with it. The decisions themselves do
+-- What it loses, said plainly: disputed_at and dispute_decided_at on every row.
+-- They are timestamps this file introduced and nothing else reads them once the
+-- columns are gone, so the history of how long a dispute waited, and of which
+-- debts have had their hearing, goes with it. The decisions themselves do
 -- not: a debt that was refused is an 'open' row with its audit row in
--- admin_actions, and a debt that was waived is 'waived'. Neither is undone here.
+-- audit_log, and a debt that was waived is 'waived'. Neither is undone here.
 --
 -- It deliberately does not undo a decision. Rolling back the door does not
 -- re-dispute anything, and it does not put a refused debt back into the freeze
@@ -47,4 +48,5 @@ BEGIN
 END;
 $function$;
 
+ALTER TABLE public.driver_obligations DROP COLUMN IF EXISTS dispute_decided_at;
 ALTER TABLE public.driver_obligations DROP COLUMN IF EXISTS disputed_at;

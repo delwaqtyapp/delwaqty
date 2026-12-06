@@ -13,7 +13,7 @@ DECLARE
   v_to   int;
 
   v_qr_decl_b constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
-  v_ob_row_ids uuid[]; v_ob_row_id uuid;$q$;
+  v_ob_row_ids uuid[]; v_ob_row_id uuid; v_ob_order_ids uuid[];$q$;
   v_qr_decl_a constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;$q$;
   v_qr_loop_b constant text := $q$  -- The whole open set is locked in one statement before the first
   -- insurance lock. The scan takes the captain's account with every order it
@@ -55,6 +55,19 @@ BEGIN
       -- is byte for byte the text 904 found
       v_def := substr(v_def, 1, v_from - 1)
             || substr(v_def, v_to + length('  -- 904:ACCOUNT:END') + 1);
+    END IF;
+    -- The orders block sits before the obligations read, not inside the account
+    -- span, so it is cut by markers of its own. Cutting it before the guard
+    -- below is what makes that guard match: with the block still in the body,
+    -- the patched text it names has the block in the middle of it.
+    v_from := position('  -- 904:ORDERS:START' in v_def);
+    v_to   := position('  -- 904:ORDERS:END' in v_def);
+    IF v_from > 0 OR v_to > 0 THEN
+      IF v_from = 0 OR v_to = 0 OR v_to < v_from THEN
+        RAISE EXCEPTION '904 rollback: the scan carries one of the orders-lock markers but not the other (start=%, end=%); nothing has been changed by this attempt', v_from, v_to;
+      END IF;
+      v_def := substr(v_def, 1, v_from - 1)
+            || substr(v_def, v_to + length('  -- 904:ORDERS:END') + 1);
     END IF;
     -- the guard reads the body after the cut: the account block sits inside the
     -- loop span, so the patched text it names only matches once the block is gone

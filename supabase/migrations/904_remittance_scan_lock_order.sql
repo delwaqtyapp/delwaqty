@@ -85,7 +85,7 @@ DECLARE
   -- 749's declarations line: the loop becomes a FOREACH over a locked set
   v_qr_decl_a constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;$q$;
   v_qr_decl_b constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
-  v_ob_row_ids uuid[]; v_ob_row_id uuid;$q$;
+  v_ob_row_ids uuid[]; v_ob_row_id uuid; v_ob_order_ids uuid[];$q$;
 
   -- 749's loop header
   v_qr_loop_a constant text := $q$  FOR ob IN SELECT * FROM public.driver_obligations
@@ -99,6 +99,25 @@ DECLARE
   -- rows, so the boundary is 10 and 11 open obligations, as the harness measures
   -- and as this file's header states. See this file's
   -- header and the harness beside it.
+  -- 904:ORDERS:START
+  -- The orders rows of the set come first, before the obligations they carry.
+  -- 894's list puts orders at the head of the global order because the
+  -- reassignment trigger forces it: ab_order_driver_insurance_reserve is an
+  -- AFTER trigger on public.orders (749:4401), so the transaction that fires it
+  -- already holds that orders row and takes the obligation second (907:519). A
+  -- settlement that took the obligation first and reached the orders row later,
+  -- through the commission post (616:195), would meet that trigger head on.
+  -- The ids are read unlocked, the rows are locked, and only then are the
+  -- obligations locked below. A set that moved in between is not settled
+  -- half-way: the loop walks the locked set, and the tail refuses a token that
+  -- did not apply in full.
+  SELECT array_agg(o.order_id) INTO v_ob_order_ids
+    FROM public.driver_obligations o
+   WHERE o.driver_id = v_d AND o.merchant_id = v_m AND o.kind = 'goods' AND o.status = 'open';
+  PERFORM 1 FROM public.orders o
+   WHERE o.id = ANY (COALESCE(v_ob_order_ids, ARRAY[]::uuid[]))
+     FOR UPDATE;
+  -- 904:ORDERS:END
   SELECT array_agg(s.id) INTO v_ob_row_ids FROM (
     SELECT id FROM public.driver_obligations
      WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
@@ -117,17 +136,9 @@ DECLARE
   -- captain's insurance account before any wallet in the set. The release inside
   -- the loop then finds the row already held. The rollback cuts this span by its
   -- markers rather than carrying a copy of it.
-  -- The orders rows of the same set come before the account. Settling a
-  -- direct-payment order confirms its order_direct_payments row, which fires a
-  -- trigger that locks the orders row (616:195); the refusal path takes an orders
-  -- row first and the captain's account second (749:3621, 3658). A scan that took
-  -- the account first and an orders row later would meet that path head on. The
-  -- obligations above are already locked; these are the rows the settlement
-  -- reaches through them, taken in the order the refusal takes them.
-  PERFORM 1 FROM public.orders o
-   WHERE o.id IN (SELECT ob2.order_id FROM public.driver_obligations ob2
-                   WHERE ob2.id = ANY (v_ob_row_ids) AND ob2.order_id IS NOT NULL)
-     FOR UPDATE;
+  -- The orders rows of this set are already held: they were locked above, before
+  -- the obligations, which is where 894's list puts them. Nothing here needs to
+  -- take them again.
   -- The set is read again here rather than compared with v_ob_row_ids: that array
   -- holds the obligations' row ids and a reservation names the order, so
   -- comparing the two matches nothing and the lock is silently skipped - the
@@ -211,6 +222,14 @@ DECLARE
     v_refusal := public._904_handoff_refusal(p_order_id, v_settles);
     IF v_refusal IS NOT NULL THEN RETURN v_refusal; END IF;
 
+    -- The orders row comes first. ab_order_driver_insurance_reserve is an AFTER
+    -- trigger on public.orders (749:4401), so the transaction that fires it
+    -- already holds that orders row and takes the obligation second (907:519).
+    -- A confirmation that took the obligation first and reached the orders row
+    -- later, through the commission post (616:195), would meet that trigger head
+    -- on. This is the same reason the scan takes its orders rows before its
+    -- obligations.
+    PERFORM 1 FROM public.orders o WHERE o.id = p_order_id FOR UPDATE;
     PERFORM 1 FROM public.driver_obligations
      WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
     -- 894's header states the rule: the captain's insurance account before any
@@ -341,6 +360,12 @@ $c$;
   -- ── 2. confirm_handoff ───────────────────────────────────────────────────
   v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
   IF position('public.driver_insurance_accounts a' in v_def) > 0 THEN
+    -- A body patched by the earlier version of this file carries the account lock
+    -- without the orders lock in front of it. Skipping it would leave the one
+    -- lock order this file exists to fix half installed, so say so instead.
+    IF position('PERFORM 1 FROM public.orders o WHERE o.id = p_order_id FOR UPDATE;' in v_def) = 0 THEN
+      RAISE EXCEPTION '904: confirm_handoff carries the account lock without the orders lock that must precede it. This database was patched by an earlier version of 904 and its body has to be replaced, not skipped; nothing has been changed by this attempt';
+    END IF;
     RAISE NOTICE '904: confirm_handoff already takes the account before the handoff row';
   ELSE
     IF position(v_hf_lock_a in v_def) = 0 THEN
@@ -358,6 +383,17 @@ $c$;
   v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
   IF position('array_agg(s.id) INTO v_ob_row_ids' in v_def) = 0 THEN
     RAISE EXCEPTION '904 postcheck: the scan does not lock its set in one statement';
+  END IF;
+  -- 894's list puts orders at the head of the global order, and the reassignment
+  -- trigger is why it has to stay there: it runs AFTER an orders row is written,
+  -- so it holds that row and takes the obligation second (907:519). The scan must
+  -- reach the orders rows of its set before the obligations, or the two paths meet
+  -- on the same two rows in opposite orders.
+  IF position('-- 904:ORDERS:START' in v_def) = 0 THEN
+    RAISE EXCEPTION '904 postcheck: the scan does not lock the orders rows of its set';
+  END IF;
+  IF position('-- 904:ORDERS:START' in v_def) > position('array_agg(s.id) INTO v_ob_row_ids' in v_def) THEN
+    RAISE EXCEPTION '904 postcheck: the scan locks its obligations before the orders rows they carry';
   END IF;
   IF position('array_agg(s.id) INTO v_ob_row_ids' in v_def) > position('_driver_insurance_release' in v_def) THEN
     RAISE EXCEPTION '904 postcheck: the scan still takes the account before it locks its set';
@@ -378,6 +414,11 @@ $c$;
   v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
   IF position('public.driver_insurance_accounts a' in v_def) = 0 THEN
     RAISE EXCEPTION '904 postcheck: confirm_handoff does not lock the account';
+  END IF;
+  IF position('PERFORM 1 FROM public.orders o WHERE o.id = p_order_id FOR UPDATE;' in v_def) = 0
+     OR position('PERFORM 1 FROM public.orders o WHERE o.id = p_order_id FOR UPDATE;' in v_def)
+        > position('PERFORM 1 FROM public.driver_obligations' in v_def) THEN
+    RAISE EXCEPTION '904 postcheck: confirm_handoff does not take the orders row before the obligation';
   END IF;
   IF position('public.driver_insurance_accounts a' in v_def) > position('SELECT * INTO h FROM public.direct_handoffs' in v_def) THEN
     RAISE EXCEPTION '904 postcheck: confirm_handoff still takes the handoff row before the account';

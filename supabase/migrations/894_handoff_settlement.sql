@@ -63,23 +63,32 @@
 -- because the orders row is what tells it which captain; the scan is the side
 -- that moves, and it takes the orders rows of its captured set before the
 -- account.
--- The settlement paths take it in that order: captain_confirm_remittance_qr,
--- merchant_stop_remittance and admin_settle_from_insurance each take the
--- obligations row, then the insurance pair, then the handoff row. A path that
--- takes the handoff row before the insurance pair is the reversal this order
--- exists to prevent. captain_confirm_delivery_code is not on that list: it takes
--- the orders row, writes delivery_code_used_at and calls the no-scan penalty, and
--- takes neither the obligations row, nor the insurance pair, nor the handoff row.
--- confirm_handoff takes the obligation, then the captain's insurance account,
--- then the handoff row, which is the order this list names. It used to be the
--- exception - it took the account before the handoff row while the other paths
--- take the handoff last - and 904 makes it take the obligation first as well, so
--- it is an exception no longer. The handoff row is still the one row in this list
--- that comes before the wallets in one path and after them in another, and that
--- stays safe for the same reason it always was: every path that touches a handoff
--- row holds that order's obligation first, so two paths meet at the obligation
--- before either holds anything the other wants. A path that wrote a handoff
--- without the obligation first would reopen the cycle 904 closes.
+-- captain_confirm_remittance_qr and confirm_handoff take it in that order.
+-- The scan takes the orders rows of its open set, then their obligations, then
+-- the captain's insurance account, then the handoff row of each order it settles;
+-- confirm_handoff takes the orders row, then the obligation, then the account,
+-- then the handoff row. A path that takes the handoff row before the insurance
+-- pair is the reversal this order exists to prevent.
+-- The orders row comes first because the reassignment trigger cannot come second:
+-- ab_order_driver_insurance_reserve is an AFTER trigger on public.orders
+-- (749:4401), so the transaction that fires it already holds that orders row and
+-- takes the obligation after it (907:519). A settlement that took the obligation
+-- first and reached the orders row later, through the commission post (616:195),
+-- would meet that trigger on the same two rows in the opposite order.
+-- merchant_stop_remittance (749:2256) and admin_settle_from_insurance (749:2355)
+-- still take the obligation first and reach the orders row afterwards. That is
+-- the remaining inversion in this set, it is known, and it is the next change:
+-- until it lands, a settlement on one of those two paths can meet a scan or a
+-- confirmation in the opposite order on the same order.
+-- captain_confirm_delivery_code is not on that list: it takes the orders row,
+-- writes delivery_code_used_at and calls the no-scan penalty, and takes neither
+-- the obligations row, nor the insurance pair, nor the handoff row.
+-- The handoff row is still the one row in this list that comes before the wallets
+-- in one path and after them in another, and that stays safe for the same reason
+-- it always was: every path that touches a handoff row holds that order's
+-- obligation first, so two paths meet at the obligation before either holds
+-- anything the other wants. A path that wrote a handoff without the obligation
+-- first would reopen the cycle 904 closes.
 -- Inside the insurance pair the account row comes before the reservation row:
 -- 749's rule for every helper in it, and 877's for the release. This list had
 -- those two the wrong way round until it was corrected here.
@@ -95,9 +104,9 @@
 -- supabase/harness/877_lock_order_harness.sh proves the pair by probing it from
 -- a third session while the release is blocked.
 -- confirm_handoff used to take the handoff row first and the obligation second;
--- the QR scan, stop_remittance and admin_settle_from_insurance take the
--- obligation first and touch the handoff last. confirm_handoff now takes the
--- obligation first too. The wallet pair is fixed in the poster, which every one
+-- it now takes the orders row, then the obligation, and touches the handoff last,
+-- the way the QR scan does. stop_remittance and admin_settle_from_insurance still
+-- take the obligation first and touch the handoff last, which is the next change. The wallet pair is fixed in the poster, which every one
 -- of these paths calls: it now takes the merchant wallet before the driver
 -- wallet, and stop_remittance and admin_settle_from_insurance already take the
 -- merchant wallet first through _merchant_cash_credit.

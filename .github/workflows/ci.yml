@@ -568,6 +568,33 @@ jobs:
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
           echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # The quarantine directory is not on any list: discovery skips it, and the
+          # quarantine array above is a different set. A file dropped there runs
+          # nowhere and appears on nothing, so its size is pinned the same way.
+          QUARANTINE_DIR_CEILING=1
+          qdir=$(find supabase/tests/quarantine -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')
+          if [ "$qdir" -ne "$QUARANTINE_DIR_CEILING" ]; then
+            echo "::error::supabase/tests/quarantine holds $qdir .sql file(s) but QUARANTINE_DIR_CEILING is $QUARANTINE_DIR_CEILING. Files there do not run and are on no list: moving one in needs its own PR and a raised ceiling, or add it to the quarantine array above, where it runs on purpose."
+            exit 1
+          fi
+          # Nothing under supabase/tests may fall out of every bucket. Each .sql file
+          # must be run, excluded with a reason, in the quarantine directory, or the
+          # vendor helper. A file in none of them is a test that runs nowhere and is
+          # on no list, which is how a ceiling stops meaning anything.
+          accounted=("${run[@]}" "${excluded[@]}")
+          unaccounted=()
+          while IFS= read -r bucketf; do
+            case "$bucketf" in
+              supabase/tests/vendor/*|supabase/tests/quarantine/*) continue ;;
+            esac
+            bucketkeep=0
+            for r in "${accounted[@]}"; do if [ "$bucketf" = "$r" ]; then bucketkeep=1; break; fi; done
+            if [ "$bucketkeep" -eq 0 ]; then unaccounted+=("$bucketf"); fi
+          done < <(find supabase/tests -name '*.sql' | sort)
+          if [ "${#unaccounted[@]}" -gt 0 ]; then
+            echo "::error::${#unaccounted[@]} SQL file(s) under supabase/tests are in no bucket, neither run nor excluded nor quarantine nor vendor: ${unaccounted[*]}"
+            exit 1
+          fi
           # Fixtures a suite needs in the SAME session, applied in order:
           # <pre-sql>|<fixture file>. 449_seed.sql creates public.zz449 and the
           # personas the 449 and 451 suites read; a global seed step would leave

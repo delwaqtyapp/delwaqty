@@ -1,6 +1,7 @@
 name: Flutter web build check
 
-# Answers one question and nothing else: does this tree compile for web today.
+# Answers one question and nothing else: does this tree compile for web today,
+# and which entry points compile.
 #
 # Why it exists: no lane in the fleet has a Flutter toolchain or an emulator, so
 # every client pull request tonight was merged on a read of its diff by something
@@ -8,12 +9,16 @@ name: Flutter web build check
 # builds for web, its screens can be rendered and screenshotted by headless
 # Chrome, and "render owed" becomes "render attached".
 #
+# There is no lib/main.dart. This repo has five entry points, so the build is a
+# matrix over them and each one reports separately: a failure in one app must
+# not hide the answer for the other four.
+#
 # It is deliberately NOT a required check and it uploads no artifact. It is a
 # measurement, not a gate: a web build failing does not mean the phone build is
 # broken, and it must never be able to block a merge it cannot speak to.
 #
 # Cost note: this repository is public, so runner minutes are not billed. If it
-# is ever made private, this workflow is one more matrix slot to reconsider.
+# is ever made private, this workflow is five more matrix slots to reconsider.
 
 on:
   pull_request:
@@ -34,9 +39,24 @@ permissions:
 
 jobs:
   web-build:
-    name: flutter build web
+    name: web build (${{ matrix.app }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: customer
+            entry: lib/customer/main.dart
+          - app: provider
+            entry: lib/provider/main.dart
+          - app: driver
+            entry: lib/driver/main.dart
+          - app: admin
+            entry: lib/admin/main.dart
+          - app: web
+            entry: lib/web/main.dart
     env:
       FLUTTER_VERSION: '3.50.1'
     steps:
@@ -47,8 +67,6 @@ jobs:
           cache: true
       - name: Install dependencies
         run: flutter pub get
-      # Same binary the Test job caches: pdfium_dart downloads ~5 MB in its build
-      # hook and that download has flaked before.
       - name: Cache PDFium binary
         uses: actions/cache@v4
         with:
@@ -56,28 +74,24 @@ jobs:
           key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
-      - name: Build for web
-        # No --base-href and no artifact: this run exists to answer whether the
-        # tree compiles for the web target, and to print why when it does not.
+      - name: Build ${{ matrix.app }} for web
         run: |
           set -o pipefail
-          flutter build web --release 2>&1 | tee "$RUNNER_TEMP/web-build.log"
+          flutter build web --release -t "${{ matrix.entry }}" 2>&1 | tee "$RUNNER_TEMP/web-build.log"
       - name: Report the result
         if: always()
         run: |
           {
-            echo "### flutter build web"
+            echo "### flutter build web - ${{ matrix.app }} (${{ matrix.entry }})"
             echo ""
             if [ -f build/web/index.html ]; then
-              echo "- result: built. \`build/web/index.html\` exists, $(find build/web -type f | wc -l) files."
+              echo "- result: **built**. \`build/web/index.html\` exists, $(find build/web -type f | wc -l) files."
               echo "- a screenshot pipeline can open this build in headless Chrome."
             else
-              echo "- result: no \`build/web/index.html\`. The web target did not produce a build."
-              echo "- the last 40 lines of the log are printed below; the first error is the answer."
+              echo "- result: **no build**. No \`build/web/index.html\` was produced; the first error follows."
+              echo ""
+              echo '```text'
+              tail -40 "$RUNNER_TEMP/web-build.log" 2>/dev/null || echo 'no log was written'
+              echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ ! -f build/web/index.html ]; then
-            echo '```text'
-            tail -40 "$RUNNER_TEMP/web-build.log" 2>/dev/null || echo 'no log was written'
-            echo '```'
-          fi >> "$GITHUB_STEP_SUMMARY"

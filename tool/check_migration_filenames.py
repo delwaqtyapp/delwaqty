@@ -120,30 +120,70 @@ PINNED_IN = (".github/workflows/ci.yml", ".github/workflows/harness-suites.yml")
 SETUP_CLI_ACTION = "supabase/setup-cli@"
 
 
-def pinned_version(text):
-    """Return the version value inside the setup-cli step's block, or None.
+ACTION_REF = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[^\s@]+$")
+SETUP_CLI_REPO = "supabase/setup-cli"
 
-    The block is found by indentation, not by a fixed number of lines after the
-    action line, so reordering the step (with: before the other keys, a comment
-    inside it, a quoted value) does not change the answer. Only the value does.
+
+def _yaml():
+    """Import PyYAML, installing it once if the job's Python has no copy.
+
+    The workflows are YAML, and reading YAML by searching strings is the same
+    mistake as hand-writing a filename pattern next to the CLI's: it is right
+    until the file is written another valid way, and then it is wrong silently.
+    A real parse is the answer; this only makes sure a parse can happen.
     """
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.startswith("#") or SETUP_CLI_ACTION not in stripped:
+    try:
+        import yaml  # noqa: PLC0415 - deliberately lazy, so the filename check runs without it
+    except ImportError:
+        import subprocess  # noqa: PLC0415
+
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "pyyaml"],
+            check=False,
+        )
+        import yaml  # noqa: PLC0415
+    return yaml
+
+
+def pinned_version(text):
+    """Return (version, problem) for the setup-cli step, read from parsed YAML.
+
+    Key order does not matter because the file is parsed, not searched: `with:`
+    may come before `uses:`, a comment may sit inside the block, the version may
+    be quoted. What is required is a real action reference - owner/repo@ref - and
+    a version value inside that step. Anything else is a problem with its own
+    sentence, not a None that reads the same as "no pin at all".
+    """
+    yaml = _yaml()
+    try:
+        document = yaml.safe_load(text)
+    except yaml.YAMLError as err:
+        return None, f"it is not valid YAML, so its steps cannot be read ({str(err).splitlines()[0]})"
+    if not isinstance(document, dict):
+        return None, "it does not parse as a workflow (no top-level mapping)"
+    jobs = document.get("jobs") or {}
+    if not isinstance(jobs, dict):
+        return None, "its jobs key is not a mapping"
+    for job_name, job in jobs.items():
+        steps = (job or {}).get("steps") or []
+        if not isinstance(steps, list):
             continue
-        base = len(line) - len(line.lstrip())
-        for follow in lines[i + 1:]:
-            inner = follow.strip()
-            if not inner or inner.startswith("#"):
+        for step in steps:
+            if not isinstance(step, dict):
                 continue
-            indent = len(follow) - len(follow.lstrip())
-            # a new list item at or above the action's indent ends this step
-            if indent <= base and inner.startswith("-"):
-                break
-            if inner.startswith("version:"):
-                return inner.split(":", 1)[1].strip().strip("\"'")
-    return None
+            uses = step.get("uses")
+            if not isinstance(uses, str) or not uses.startswith(SETUP_CLI_REPO):
+                continue
+            if not ACTION_REF.match(uses):
+                return None, (
+                    f"the step in job {job_name!r} has uses: {uses!r}, which is not a real action "
+                    f"reference - it has to be {SETUP_CLI_REPO}@<tag-or-sha>"
+                )
+            with_block = step.get("with") or {}
+            if not isinstance(with_block, dict) or with_block.get("version") is None:
+                return None, f"the {SETUP_CLI_REPO} step in job {job_name!r} names no version"
+            return str(with_block["version"]).strip(), None
+    return None, f"no step uses {SETUP_CLI_REPO}"
 
 
 def pin_problems(root, paths=PINNED_IN, mirrored=CLI_VERSION_MIRRORED):
@@ -154,12 +194,12 @@ def pin_problems(root, paths=PINNED_IN, mirrored=CLI_VERSION_MIRRORED):
         if not path.is_file():
             problems.append(("pin", f"{rel} is missing, so the CLI version this pattern mirrors cannot be checked"))
             continue
-        version = pinned_version(path.read_text())
-        if version is None:
+        version, problem = pinned_version(path.read_text())
+        if problem is not None:
             problems.append(
-                ("pin", f"{rel} has no supabase/setup-cli step naming a version, so the CLI version this "
-                        f"pattern mirrors cannot be checked. If the CLI is now installed another way, say so "
-                        f"here and update PINNED_IN in the same change")
+                ("pin", f"{rel}: {problem}, so the CLI version this pattern mirrors cannot be checked. "
+                        f"If the CLI is installed another way now, say so here and update PINNED_IN in "
+                        f"the same change")
             )
             continue
         found[rel] = version
@@ -178,9 +218,32 @@ def pin_problems(root, paths=PINNED_IN, mirrored=CLI_VERSION_MIRRORED):
     return problems
 
 
+# Everything a filename may print as. Anything else is escaped, so the printed
+# form can carry no meaning to any log parser: no line break, no colon, no
+# workflow-command prefix, no terminal escape.
+SAFE_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+
+
 def display(name):
-    """Escape control characters so a filename cannot forge a line in the log."""
-    return "".join(c if 32 <= ord(c) < 127 else f"\\x{ord(c):02x}" for c in name)
+    """Print a filename so it can only be read as a filename.
+
+    The log is a protocol, not a text file: GitHub Actions parses a line that
+    starts with `::` as a command (`::error::`, `::add-mask::`, `::stop-commands::`),
+    and a contributor controls the filename this line prints. So the name is not
+    prefixed, it is escaped into a closed character set - letters, digits, dot,
+    underscore, hyphen - and everything else becomes \\xHH (or \\uHHHH above Latin-1).
+    A prefix is a rule someone has to remember; a closed set is a property of the
+    output, and it holds for parsers nobody has written yet.
+    """
+    out = []
+    for c in name:
+        if c in SAFE_CHARS:
+            out.append(c)
+        elif ord(c) < 0x100:
+            out.append(f"\\x{ord(c):02x}")
+        else:
+            out.append(f"\\u{ord(c):04x}")
+    return "".join(out)
 
 
 def forbidden_char(name):
@@ -459,11 +522,19 @@ def self_test():
 
     # The pin: both workflows name the CLI version, and the pattern above mirrors
     # one of them. These cases prove the guard refuses a tree where they drift.
-    def workflow(version=None, ref="v1", extra=""):
-        body = f"      - uses: supabase/setup-cli@{ref}\n"
+    def workflow(version=None, ref="v1", extra="", uses_first=True):
+        """A real workflow document, so the pin is read by a YAML parse."""
+        step = []
+        uses_line = f"      - uses: supabase/setup-cli@{ref}" if ref is not None else "      - uses: supabase/setup-cli"
         if version is not None:
-            body += f"        with:\n{extra}          version: {version}\n"
-        return body
+            block = ["        with:"] + ([extra] if extra else []) + [f"          version: {version}"]
+            if uses_first:
+                step = [uses_line] + block
+            else:
+                step = ["      - with:"] + ([extra] if extra else []) + [f"          version: {version}", uses_line.replace("      - ", "        ", 1)]
+        else:
+            step = [uses_line]
+        return "\n".join(["name: t", "on: [pull_request]", "jobs:", "  build:", "    runs-on: ubuntu-latest", "    steps:"] + step) + "\n"
 
     pin_cases = [
         # name, {filename: workflow body}, expected problems, use the repo's own path list
@@ -483,6 +554,12 @@ def self_test():
         ("the setup-cli step is gone", {"a.yml": "      - uses: actions/checkout@v4\n", "b.yml": workflow("3.2.0")}, 1, False),
         # the repo's own path list, with one of the two workflow files absent
         ("one pin file missing", {"ci.yml": workflow("3.2.0")}, 1, True),
+        # key order inside the step is a YAML detail, not a finding: with: before uses:
+        ("with before uses", {"a.yml": workflow("3.2.0", uses_first=False), "b.yml": workflow("3.2.0")}, 0, False),
+        # a reference with no tag is not a real action reference
+        ("a uses with no tag", {"a.yml": workflow("3.2.0", ref=None), "b.yml": workflow("3.2.0")}, 1, False),
+        # a workflow that does not parse cannot be read, and says so rather than passing
+        ("a workflow that is not YAML", {"a.yml": "jobs: [unclosed\n", "b.yml": workflow("3.2.0")}, 1, False),
     ]
     for name, files, want, use_default in pin_cases:
         with tempfile.TemporaryDirectory() as tmp:

@@ -46,7 +46,7 @@ The bucket's public origin appears in exactly two places:
 
 1. `R2_PUBLIC_BASE` - the edge function secret (what new uploads are given).
 2. `_product_image_storage_prefixes()` - the database gate that decides which
-   origins a product image may come from (migration 970).
+   origins a product image may come from (migration 1011).
 
 Both must be updated together, and the old origin stays in the list while
 objects still live under it. The client needs no change: it stores whatever URL

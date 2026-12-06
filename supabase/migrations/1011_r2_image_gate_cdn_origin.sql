@@ -1,5 +1,5 @@
--- 970: product images may come from the Cloudflare R2 CDN, not only Supabase
--- Storage. Migration number assigned at merge.
+-- 1011: product images may come from the Cloudflare R2 CDN, not only Supabase
+-- Storage. Migration number 1011, assigned by the DB keeper (970 was taken).
 --
 -- DRAFT: the CDN origin below is the placeholder <R2_CDN_ORIGIN> until the
 -- bucket's public origin exists (it is created in the Cloudflare dashboard).
@@ -25,7 +25,7 @@
 -- prefix stays in the list, because those objects are still there and old
 -- links, cached pages and order snapshots still point at them.
 --
--- Rollback: supabase/rollback/970_product_image_r2_origin_rollback.sql
+-- Rollback: supabase/rollback/1011_r2_image_gate_cdn_origin_rollback.sql
 
 -- 1. The origins the gate accepts. A list rather than one prefix, so the next
 --    move (a custom domain on the bucket) is one more entry here.
@@ -49,7 +49,7 @@ GRANT EXECUTE ON FUNCTION public._product_image_storage_prefixes() TO postgres, 
 --    carries is replaced, and the file aborts before the first write if either
 --    anchor is not there exactly once (CONTRIBUTING, "A patch migration does
 --    not rewrite a whole function").
-DO $m970$
+DO $m1011$
 DECLARE
   v_def    text;
   v_hits   integer;
@@ -61,7 +61,7 @@ BEGIN
   v_anchor := '     WHERE NOT starts_with(u.url, public._product_image_storage_prefix())';
   v_hits := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
   IF v_hits <> 1 THEN
-    RAISE EXCEPTION '970: set_product_images anchor found % times, expected 1', v_hits;
+    RAISE EXCEPTION '1011: set_product_images anchor found % times, expected 1', v_hits;
   END IF;
   v_repl := '     WHERE NOT EXISTS (' || chr(10) ||
             '             SELECT 1' || chr(10) ||
@@ -77,7 +77,7 @@ BEGIN
               '                         public._product_image_storage_prefix()) THEN';
   v_hits := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
   IF v_hits <> 1 THEN
-    RAISE EXCEPTION '970: _sync_product_image_url anchor found % times, expected 1', v_hits;
+    RAISE EXCEPTION '1011: _sync_product_image_url anchor found % times, expected 1', v_hits;
   END IF;
   v_repl := '     AND NOT EXISTS (' || chr(10) ||
             '           SELECT 1' || chr(10) ||
@@ -86,26 +86,26 @@ BEGIN
             '         ) THEN';
   EXECUTE replace(v_def, v_anchor, v_repl);
 END
-$m970$;
+$m1011$;
 
 -- 3. Postcheck: both bodies now read the list, and the old single-prefix gate
 --    is gone from them. Read from the live definitions, not from this file.
-DO $m970_check$
+DO $m1011_check$
 DECLARE
   v_rpc text := pg_get_functiondef('public.set_product_images(uuid,text[])'::regprocedure);
   v_trg text := pg_get_functiondef('public._sync_product_image_url()'::regprocedure);
 BEGIN
   IF position('_product_image_storage_prefixes()' in v_rpc) = 0 THEN
-    RAISE EXCEPTION '970: set_product_images does not read the origin list';
+    RAISE EXCEPTION '1011: set_product_images does not read the origin list';
   END IF;
   IF position('_product_image_storage_prefixes()' in v_trg) = 0 THEN
-    RAISE EXCEPTION '970: _sync_product_image_url does not read the origin list';
+    RAISE EXCEPTION '1011: _sync_product_image_url does not read the origin list';
   END IF;
   IF position('public._product_image_storage_prefix())' in v_rpc) > 0 THEN
-    RAISE EXCEPTION '970: set_product_images still carries the single-prefix gate';
+    RAISE EXCEPTION '1011: set_product_images still carries the single-prefix gate';
   END IF;
   IF position('public._product_image_storage_prefix())' in v_trg) > 0 THEN
-    RAISE EXCEPTION '970: _sync_product_image_url still carries the single-prefix gate';
+    RAISE EXCEPTION '1011: _sync_product_image_url still carries the single-prefix gate';
   END IF;
 END
-$m970_check$;
+$m1011_check$;

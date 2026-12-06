@@ -185,7 +185,10 @@ BEGIN
   PERFORM public.reactivate_admin(va2, '886 A owner restore');
   PERFORM public.reactivate_admin(va, '886 A owner restore');
 
-  -- a peer: same level, subordinate in the tree
+  -- a peer: same level, subordinate in the tree. The owner block above left the
+  -- session as the owner, so the actor is set again here - a case that runs as the
+  -- owner tests the owner, not the rule it names
+  PERFORM pg_temp.as_user(ga);
   BEGIN
     PERFORM public.deactivate_admin(ga2, '886 A peer');
     RAISE EXCEPTION '886 A: a peer must be refused';

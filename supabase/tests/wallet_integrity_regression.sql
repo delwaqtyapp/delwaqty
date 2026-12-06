@@ -71,11 +71,18 @@ BEGIN
     RAISE EXCEPTION 'direct wallet_transactions INSERT was allowed';
   END IF;
 
-  -- Legitimate flows still work: server-side credit via owner adjustment path
-  -- is exercised through wallet_pay after a service-style balance seed.
-  PERFORM set_config('role', 'none', true);
-  UPDATE public.wallets SET balance = 100 WHERE id = v_wallet;
-  PERFORM set_config('role', 'authenticated', true);
+  -- Legitimate flows still work. The starting balance is seeded through the
+  -- user-facing top-up RPC, not a back-door UPDATE: 601 gates every wallet
+  -- balance write behind the transaction-local delwaqty.ledger_write flag,
+  -- which only the sanctioned ledger callers (558/559/601) set, so a plain
+  -- UPDATE is refused even for the owner. Seeding through an admin-only path
+  -- would prove the invariants hold on a route no customer ever uses;
+  -- wallet_topup is the route real money takes, so this is where the ledger
+  -- invariants below get checked.
+  a := public.wallet_topup(100::numeric, 'manual'::text, NULL::text, 'seed-wallet-integrity'::text);
+  IF a->>'ok' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'wallet_topup seed failed: %', a;
+  END IF;
 
   a := public.wallet_pay(40, 'synthetic fare', 'test', NULL);
   IF a->>'ok' IS DISTINCT FROM 'true' THEN

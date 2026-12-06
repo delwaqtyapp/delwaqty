@@ -415,24 +415,31 @@ jobs:
         run: |
           set -euo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          # Written to a work directory and published only as a whole set. A failed
+          # capture can leave a partial schema.sql behind, and an artifact that is
+          # present is read as the applied schema: publishing half of one would be
+          # silently wrong, which is worse than publishing nothing, because nothing
+          # is obvious.
+          work="$RUNNER_TEMP/applied-schema-work"
           out="$RUNNER_TEMP/applied-schema"
-          mkdir -p "$out"
+          rm -rf "$work" "$out"
+          mkdir -p "$work"
           # Dump with the server's own pg_dump: a client older than the server refuses,
           # and the runner's client is whatever Ubuntu happens to ship.
           container=$(docker ps --format '{{.Names}}' | grep -m1 '^supabase_db_') || true
           if [ -n "$container" ]; then
             echo "pg_dump from container $container"
-            docker exec -i "$container" pg_dump -U postgres --schema-only --no-owner --no-privileges postgres > "$out/schema.sql"
+            docker exec -i "$container" pg_dump -U postgres --schema-only --no-owner --no-privileges postgres > "$work/schema.sql"
           else
             echo "::warning::no supabase_db_* container found; using the runner's pg_dump"
-            pg_dump "$DB" --schema-only --no-owner --no-privileges > "$out/schema.sql"
+            pg_dump "$DB" --schema-only --no-owner --no-privileges > "$work/schema.sql"
           fi
           psql "$DB" -X -q -At -v ON_ERROR_STOP=1 -c "
             select '-- ' || p.oid::regprocedure::text || E'\n' || pg_get_functiondef(p.oid)
             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname not in ('pg_catalog', 'information_schema')
               and p.prokind in ('f', 'p')
-            order by p.oid::regprocedure::text;" > "$out/functions.sql"
+            order by p.oid::regprocedure::text;" > "$work/functions.sql"
           psql "$DB" -X -q -At -v ON_ERROR_STOP=1 -c "
             select format('functions %s | tables %s | views %s | policies %s | triggers %s | migrations recorded %s',
               (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -444,12 +451,22 @@ jobs:
               (select count(*) from pg_policies),
               (select count(*) from pg_trigger where not tgisinternal),
               (case when to_regclass('supabase_migrations.schema_migrations') is null then 'unknown'
-                    else (select count(*)::text from supabase_migrations.schema_migrations) end));" > "$out/summary.txt"
+                    else (select count(*)::text from supabase_migrations.schema_migrations) end));" > "$work/summary.txt"
+          for f in schema.sql functions.sql summary.txt; do
+            if [ ! -s "$work/$f" ]; then
+              echo "::error::$f is missing or empty, so nothing will be published; the artifact's presence is its claim that it is whole."
+              exit 1
+            fi
+          done
+          mv "$work" "$out"
           cat "$out/summary.txt"
           wc -c "$out"/*
 
       - name: Upload the applied schema and function bodies
         id: applied-schema-upload
+        # Only a complete capture is uploaded. Nothing partial reaches the artifact
+        # list, so the artifact existing means the capture finished.
+        if: steps.applied-schema.outcome == 'success'
         # Same reasoning as the dump above: the artifact is for readers, so a
         # failed upload must not turn the SQL tests' verdict into a failure. It
         # is reported below instead of swallowed.
@@ -490,7 +507,10 @@ jobs:
           if [ ${#missing[@]} -ne 0 ]; then
             echo "::warning::applied-schema artifact incomplete: ${missing[*]} (dump step: ${dump:-not reached})"
           fi
-          if [ "$upload" != "success" ]; then
+          if [ "$dump" != "success" ]; then
+            echo "- **nothing was uploaded**: the capture did not finish, so there is no artifact for this run rather than a partial one."
+          fi
+          if [ "$upload" != "success" ] && [ "$dump" = "success" ]; then
             echo "::warning::applied-schema upload did not succeed (upload step: ${upload:-not reached}); the artifact will not be attached to this run"
           fi
 

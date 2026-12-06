@@ -13,6 +13,13 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 6 Dec 16:33. Wallet balances at cutover: NOT SETTLED until one count is confirmed
+- **Decision:** the customer wallet is retired before launch. The platform has only ever run a closed family trial, so no customer holds money in the retired wallet at cutover, and any balance that exists is test data. No customer wallet credits are accepted after the flag ships, and no wallet table changes until this entry is settled.
+- **Decided by:** Main, from facts already known. Recorded by the decision team. The owner was not asked.
+- **Condition, not yet confirmed:** the count of nonzero customer wallet balances on production is zero. A production read on 6 Dec showed nothing owed, but the count must be taken as its own recorded number and re-run at cutover, because a balance could appear before then. Until someone records that number, treat this decision as provisional.
+- **If the count is not zero:** this is no wording problem. It means real people are owed real money by a wallet that is about to stop accepting credits. It goes to Main at once, and nothing about the wallet tables changes until those people are dealt with.
+- **Cost if wrong:** owed money that nobody notices. That is why the count is the gate.
+
 ## 6 Dec 15:53. Low-stock lead time default
 - **Decision:** a shopkeeper gets a visible default of 3 days of cover before he sets his own. It is shown in his settings, labelled as the default, and editable. Not silent.
 - **Decided by:** decision team (فريق القرار الحر).
@@ -42,15 +49,15 @@ Times are Cairo time (EET), 2026.
 - **Decided by:** Main.
 - **Rests on:** the repository is public, so a branch is as public as master. A force-push leaves old commits reachable through the PR history, so the branch was recreated. The first head was 93 commits behind master and unmergeable.
 
-## 6 Dec 10:56. History is not rewritten for earlier exposed ids. RECONSTRUCTED
-- **Decision:** eleven lines in the frozen 749 migration and its test already publish message ids. They stay. Nothing new joins them. A guard for the next one goes on the credential-guard lane. The known disclosure is recorded in the PR body and the corrections document.
-- **Decided by:** Main.
-- **Rests on:** applied migrations are byte-frozen, and this repository does not rewrite history because it breaks every clone.
-
 ## 6 Dec 11:02. Citation check design choices. RECONSTRUCTED
 - **Decision:** a block comment is one claim with one citation anywhere inside it. The baseline ceiling is pinned to the number the regenerated file holds (144 on master 2a2e1703). The baseline only shrinks. Message times stay in the corrections file.
 - **Decided by:** Main.
 - **Rests on:** per-line judging inside a block would fail honest multi-line comments. A ceiling chosen before the file exists is a guess.
+
+## 6 Dec 10:56. History is not rewritten for earlier exposed ids. RECONSTRUCTED
+- **Decision:** eleven lines in the frozen 749 migration and its test already publish message ids. They stay. Nothing new joins them. A guard for the next one goes on the credential-guard lane. The known disclosure is recorded in the PR body and the corrections document.
+- **Decided by:** Main.
+- **Rests on:** applied migrations are byte-frozen, and this repository does not rewrite history because it breaks every clone.
 
 ## 6 Dec 10:14. Rollback review duty for the 946 package. RECONSTRUCTED
 - **Decision:** every rollback in the chain is suspect until it is run and its restored md5 compared to the true pre-state. The 913 rollback restores the wrong generation. That is a wrong target, not a missing guard. Review also covers the trigger at the 913 boundary, the poster splice, and 907's wholesale re-emits. Hashes stay provisional until 913 and 946 land on master.
@@ -82,11 +89,13 @@ Times are Cairo time (EET), 2026.
 ## 5 Dec. Two driver block-reason notes both land. RECONSTRUCTED
 - **Decision:** PR 742 and PR 740 touch different notes in different files. Both land, 740 first.
 - **Decided by:** decision team.
+- **Rests on:** the two PRs change different notes in different files, so they cannot conflict. 740 goes first so 742 folds onto it with nothing to resolve.
 
 ## 5 Dec. Standing engineering rules. RECONSTRUCTED
 - Settlement goes only through `_749_settle_obligation`. No new ledger kinds. Tests assert ledger rows, not function return values.
 - A server rule that blocks a person must name the surface that unblocks them. No surface, no ship.
 - The platform is the bookkeeper, not the banker: commission only, no goods money to a shop wallet. Money follows the ruling, not the complaint.
-- A test not named in `ci.yml` does not run. A green PR is not mergeable until its ordering condition holds.
+- CI discovers SQL tests by itself: every `.sql` file under `supabase/tests` runs because it exists (the step "Run every SQL test under supabase/tests" in `ci.yml`), including `749_settlement_fix_test.sql`. A new test needs no CI entry. A file stops running only if it is listed with a reason in that step's exclusion list, and a known failing test goes in the quarantine list, whose ceiling must equal its line count. A green PR is not mergeable until its ordering condition holds. (Correction, same unmerged PR: the first draft of this line said the opposite, that a test not named in `ci.yml` does not run. That was wrong, checked against `ci.yml` at master 462c65f.)
 - Push branches only, never master. Merging stays with the one merger.
 - **Decided by:** the owner and Main, applied by the decision team.
+- **Rests on:** the owner's standing rules for how this project is built and Main's instructions to the teams, as the decision team recorded them. The individual origin of each rule was not kept, which is why this entry is RECONSTRUCTED. CI behaviour is checked against `.github/workflows/ci.yml`.

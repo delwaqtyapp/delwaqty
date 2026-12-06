@@ -127,6 +127,7 @@ Job logs are readable with the token this repository already uses: a classic PAT
 | --- | --- |
 | Sends the token, follows the redirect, forwards `Authorization` | **401** from Azure, `InvalidAuthenticationInfo` |
 | Sends no token | **403** from GitHub, `Must have admin rights to Repository` - misleading, and not a permission problem |
+| Exports `TOKEN` but leaves it empty | **401** from GitHub, `Bad credentials` - the header is sent with nothing after `Bearer`, so this is not the 403 row above |
 | Sends the token, then fetches the redirect target with no `Authorization` header | **200**, the log |
 | Asks for the log of a job that started seconds ago | **404** `BlobNotFound` - the blob is not written yet, not forbidden |
 

@@ -22,6 +22,7 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/order_c
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/refund_request_section.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
 import 'package:delwaqty/features/customer/delivery/data/datasources/remote/delivery_trip_tracking_source.dart';
+import 'package:delwaqty/features/customer/ride/domain/entities/ride.dart';
 import 'package:delwaqty/features/_shared/order_payments/customer_order_payments_card.dart';
 import 'package:delwaqty/features/_shared/privacy/phone_share_prompt.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -774,6 +775,7 @@ class _EstimatedArrivalSection extends StatelessWidget {
 /// delivery ride linked to this order (same providers as the live map).
 /// Nothing is hardcoded — no name, rating or photo is invented here. While
 /// no captain is assigned yet, it keeps the previous "assigned soon" state.
+/// Vehicle and call button disappear once the trip ends (Abqar 02:13 EET).
 class _DriverSection extends ConsumerWidget {
   const _DriverSection({required this.orderId});
 
@@ -789,9 +791,19 @@ class _DriverSection extends ConsumerWidget {
         ? null
         : ref.watch(deliveryTripStreamProvider(linked.id)).value;
 
-    final driverName = ride?.driverName ?? linked?.driverName;
-    final hasDriver = linked?.driverId != null;
-    final vehicleLabel = ride == null
+    // One snapshot for ALL driver data: the live trip. The linked row is
+    // only the lookup key (order -> trip id); its driver fields must not
+    // mix with the trip's, or the card can claim a driver from one
+    // snapshot while showing another snapshot's photo, phone or vehicle
+    // (or none at all). Before the trip's first event the card keeps the
+    // "assigned soon" state.
+    final hasDriver = ride?.driverId != null;
+    final driverName = ride?.driverName;
+    // After the trip ends the captain is gone: no vehicle, no call
+    // button. Same terminal-ride condition as the map's driver card
+    // (shouldShowLiveMap); the card itself stays, showing the name.
+    final tripEnded = ride?.status.isTerminal ?? false;
+    final vehicleLabel = ride == null || tripEnded
         ? ''
         : [
             ride.vehicleType,
@@ -888,7 +900,8 @@ class _DriverSection extends ConsumerWidget {
                       ),
                     ),
                     if (ride?.driverPhone != null &&
-                        ride!.driverPhone!.isNotEmpty)
+                        ride!.driverPhone!.isNotEmpty &&
+                        !tripEnded)
                       FilledButton.icon(
                         onPressed: () async {
                           final uri = Uri.parse('tel:${ride.driverPhone!}');

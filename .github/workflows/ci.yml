@@ -345,6 +345,21 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  null-assertion-lint:
+    name: Null assertion lint
+    # A test that reads a row into a variable and then asserts on it compares
+    # nothing when the read returned NULL, and passes. tool/test_null_assertion_lint.py
+    # reads the suites and fails on any such assertion that is not in
+    # tool/null_assertion_baseline.txt, so a new one cannot land while the
+    # existing ones are fixed at their own pace. No database, a few seconds.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Self-test the lint
+        run: python3 tool/test_null_assertion_lint.py --self-test
+      - name: Every value read from a table is checked before it is asserted on
+        run: python3 tool/test_null_assertion_lint.py --baseline tool/null_assertion_baseline.txt
+
   pgtap-rls:
     # The job name is historical and kept on purpose: it is a required check on
     # master, and renaming it here would leave branch protection waiting for a

@@ -147,6 +147,7 @@ BEGIN
     'Not authorized: ADMIN_SUSPEND has not been granted to you');
   -- the holder is untouched: still an active admin with the grant.
   SELECT role INTO v_text FROM public.users WHERE id = a2;
+  IF v_text IS NULL THEN RAISE EXCEPTION '610_admin_sweep_leftovers: v_text came back NULL, so this session could not see the users row and the assertion below would have compared nothing'; END IF;
   IF v_text <> 'admin' THEN RAISE EXCEPTION '610 M3: failed demote must not change the role, got %', v_text; END IF;
   SELECT count(*) INTO n FROM public.admin_permission_grants
     WHERE admin_id = a2 AND permission = 'VERIFICATION_GRANT';
@@ -169,6 +170,7 @@ BEGIN
     WHERE admin_id = a1 AND permission IN ('ADMIN_ROLE_ASSIGN','ADMIN_SUSPEND');
   -- still untouched after the granted attempts too
   SELECT role INTO v_text FROM public.users WHERE id = a2;
+  IF v_text IS NULL THEN RAISE EXCEPTION '610_admin_sweep_leftovers: v_text came back NULL, so this session could not see the users row and the assertion below would have compared nothing'; END IF;
   IF v_text <> 'admin' THEN RAISE EXCEPTION '610 A2: failed demote must not change the role, got %', v_text; END IF;
   SELECT count(*) INTO n FROM public.admin_permission_grants
     WHERE admin_id = a2 AND permission = 'VERIFICATION_GRANT';
@@ -213,6 +215,7 @@ BEGIN
   PERFORM public.grant_admin_permission(a5, 'MEMBER_VIEW', r2);
   PERFORM public._admin_exec_role(o, a5, 'customer', '610 test');
   SELECT role INTO v_text FROM public.users WHERE id = a5;
+  IF v_text IS NULL THEN RAISE EXCEPTION '610_admin_sweep_leftovers: v_text came back NULL, so this session could not see the users row and the assertion below would have compared nothing'; END IF;
   IF v_text <> 'customer' THEN RAISE EXCEPTION '610 M9: owner demote must set customer, got %', v_text; END IF;
   SELECT details INTO j FROM public.activity_logs
     WHERE action = 'ADMIN_PERMISSIONS_CLEARED_ON_ROLE_CHANGE' AND resource_id = a5::text

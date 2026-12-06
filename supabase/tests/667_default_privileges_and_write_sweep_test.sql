@@ -1,10 +1,13 @@
 -- Run after migrations 448, 449 and 667. Fixtures rolled back.
 -- Verifies:
---   A. the postgres/public default ACL is prod's hardened set: tables ->
---      authenticated rxtm and no anon, functions -> postgres and service_role
---      only, sequences -> no anon;
---   B. a table created after 667 is born hardened (anon nothing, authenticated
---      rxtm), and a new sequence likewise; a new function carries no explicit
+--   A. the postgres/public default ACL is the hardened set: tables ->
+--      authenticated SELECT and MAINTAIN (906 removed REFERENCES and TRIGGER
+--      from it, because neither client role creates foreign keys or triggers),
+--      no anon, functions -> postgres and service_role only, sequences -> no
+--      anon;
+--   B. a table created after 667 and 906 is born hardened (anon nothing,
+--      authenticated SELECT and MAINTAIN, no REFERENCES and no TRIGGER), and a
+--      new sequence likewise; a new function carries no explicit
 --      anon/authenticated EXECUTE (the built-in PUBLIC EXECUTE survives 667 -
 --      it cannot be revoked by naming those roles - and closing it is its own
 --      change, with the lint that would enforce it);
@@ -41,11 +44,14 @@ BEGIN
     JOIN pg_roles g ON g.oid = x.grantee
    WHERE d.defaclrole = 'postgres'::regrole AND d.defaclnamespace = 'public'::regnamespace
      AND d.defaclobjtype = 'r' AND g.rolname = 'authenticated';
-  -- MAINTAIN is PG17; on an older server the row is rxt without it
+  -- 906 removed REFERENCES and TRIGGER from this row: authenticated never
+  -- creates a foreign key or a trigger, and holding the two privileges on every
+  -- new table was how this class of finding kept coming back. MAINTAIN is PG17;
+  -- on an older server the row is SELECT alone.
   IF v_privs IS DISTINCT FROM (CASE WHEN current_setting('server_version_num')::int >= 170000
-                                    THEN ARRAY['MAINTAIN','REFERENCES','SELECT','TRIGGER']
-                                    ELSE ARRAY['REFERENCES','SELECT','TRIGGER'] END) THEN
-    RAISE EXCEPTION '667 A: authenticated table default must be rxtm, got %', v_privs;
+                                    THEN ARRAY['MAINTAIN','SELECT']
+                                    ELSE ARRAY['SELECT'] END) THEN
+    RAISE EXCEPTION '667 A: authenticated table default must be SELECT and MAINTAIN after 906, got %', v_privs;
   END IF;
 
   SELECT array_agg(x.privilege_type ORDER BY x.privilege_type) INTO v_privs
@@ -96,10 +102,15 @@ BEGIN
      OR has_table_privilege('anon','public._667_probe','TRIGGER') THEN
     RAISE EXCEPTION '667 B: a new table must not grant anon anything';
   END IF;
-  IF NOT (has_table_privilege('authenticated','public._667_probe','SELECT')
-          AND has_table_privilege('authenticated','public._667_probe','REFERENCES')
-          AND has_table_privilege('authenticated','public._667_probe','TRIGGER')) THEN
-    RAISE EXCEPTION '667 B: a new table must grant authenticated rxtm';
+  IF NOT (has_table_privilege('authenticated','public._667_probe','SELECT')) THEN
+    RAISE EXCEPTION '667 B: a new table must grant authenticated SELECT';
+  END IF;
+  -- 906: the default no longer hands out REFERENCES or TRIGGER, so a table born
+  -- after it carries neither. This is the assertion that proves the default
+  -- changed rather than only the existing grants being swept.
+  IF has_table_privilege('authenticated','public._667_probe','REFERENCES')
+     OR has_table_privilege('authenticated','public._667_probe','TRIGGER') THEN
+    RAISE EXCEPTION '667 B: a new table must not grant authenticated REFERENCES or TRIGGER after 906';
   END IF;
   -- MAINTAIN is PG17 only, so both sides of it are guarded
   IF current_setting('server_version_num')::int >= 170000 THEN

@@ -1,0 +1,345 @@
+-- 886: the same hierarchy gate on the seven admin-management actions that
+-- change a person, not a region.
+--
+-- WHY. 885 gated the five appointing wrappers, so an admin can now put someone
+-- beneath himself. The actions that change an existing admin - role, supervisor,
+-- suspend, reactivate, grant a permission, revoke a permission - are still
+-- owner-only or, for the two permission RPCs, gated by 610's own scope rules with
+-- no level comparison at all. Levels exist so a supervisor manages the people
+-- below him; if these stay owner-only the ladder is decoration and every admin
+-- action queues behind the owner.
+--
+-- WHAT. The same gate 885 built, called by seven functions:
+--   assign_admin_role(uuid,text,text)      ADMIN_ROLE_ASSIGN
+--   assign_admin_role(text,text,text)      ADMIN_ROLE_ASSIGN
+--   change_admin_supervisor(uuid,uuid,text) ADMIN_SUPERVISOR_ASSIGN
+--   deactivate_admin(uuid,text)            ADMIN_SUSPEND
+--   reactivate_admin(uuid,text)            ADMIN_SUSPEND
+--   grant_admin_permission(uuid,text,uuid) ADMIN_ROLE_ASSIGN
+--   revoke_admin_permission(uuid,text,uuid) ADMIN_ROLE_ASSIGN
+--
+-- Two shapes, because the functions are not the same shape:
+--   * the five 534 wrappers carry one owner-only guard and nothing else. The
+--     guard is replaced in place, exactly once per function or the migration
+--     aborts, with the gate plus the row lock below. assign_admin_role(text,...)
+--     is recreated whole instead: its target is an email, a uuid or a phone and
+--     has to be resolved before the gate can be asked about it, and a
+--     single-statement guard swap has nowhere to put that.
+--   * grant_admin_permission and revoke_admin_permission already have their own
+--     guards from 610 - active admin, supervisor of the target, region in scope,
+--     and for a grant the actor must already hold that permission by explicit
+--     grant. 886 does not remove any of them. It inserts the gate beside them,
+--     after they have run, so every refusal 610 produces keeps its own error and
+--     the level rule is added on top. A copy of the pattern into a place the
+--     pattern does not fit is how a guard ends up protecting nothing.
+--
+-- WHO CAN REACH IT, BEFORE AND AFTER.
+--   assign_admin_role (both forms), change_admin_supervisor, deactivate_admin,
+--   reactivate_admin: before, the owner alone. After, the owner or an admin whose
+--   own level is strictly above the target's and whose region scope covers the
+--   target's. This is a widening, and it is the widening the owner asked for:
+--   the two absolute rules hold - the owner can act everywhere, and nobody can
+--   act on a peer or a superior.
+--   grant_admin_permission, revoke_admin_permission: before, 610's rules. After,
+--   the same rules plus the level comparison, so these only narrow. No caller
+--   gains a right it did not have.
+--   Nobody anonymous gains anything: every wrapper refuses a null actor with
+--   APPOINT_NO_PERMISSION before it reads anything.
+--
+-- LOCK ORDER. _assert_may_appoint (885) takes no row locks: it reads the actor's
+-- level and scope, then writes its audit row. So without a lock the target's
+-- level and region can change between the check and the write, and a target can
+-- be demoted, re-regioned or deactivated by someone else in the window. Every one
+-- of the seven therefore locks the target's admin_management row FOR UPDATE
+-- before asking the gate, through public._lock_admin_row, and that row is always
+-- taken before admin_permission_grants: grant and revoke touch the grants table
+-- only after the same lock. One order everywhere, so two admins deactivating each
+-- other do not deadlock - one waits and then loses cleanly with a refusal.
+--
+-- The audit row comes from 885's gate, so it keeps that event name
+-- (ADMIN_APPOINTED). Each action's own body still writes its own audit row; 886
+-- adds one gate row, it does not replace them.
+--
+-- NO top-level BEGIN/COMMIT: the applier owns the transaction.
+
+-- ------------------------------------------------------------- preconditions --
+DO $a0$
+DECLARE
+  v_old constant text := $q$  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'forbidden: owner only' USING ERRCODE = '42501';
+  END IF;$q$;
+  v_def text;
+  n int;
+  r record;
+BEGIN
+  IF to_regprocedure('public._assert_may_appoint(uuid,uuid,text,uuid,text)') IS NULL
+     OR to_regprocedure('public._admin_level_uid(uuid)') IS NULL
+     OR to_regprocedure('public._region_level(uuid)') IS NULL THEN
+    RAISE EXCEPTION '886 aborted: 885 is not applied, so there is no gate to call';
+  END IF;
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('public.assign_admin_role(uuid,text,text)'),
+      ('public.change_admin_supervisor(uuid,uuid,text)'),
+      ('public.deactivate_admin(uuid,text)'),
+      ('public.reactivate_admin(uuid,text)')
+    ) AS t(sig)
+  LOOP
+    IF to_regprocedure(r.sig) IS NULL THEN
+      RAISE EXCEPTION '886 aborted: % is missing', r.sig;
+    END IF;
+    v_def := pg_get_functiondef(r.sig::regprocedure);
+    IF position('_assert_may_appoint' in v_def) > 0 THEN
+      RAISE EXCEPTION '886 aborted: % already carries the gate', r.sig;
+    END IF;
+    n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+    IF n <> 1 THEN
+      RAISE EXCEPTION '886 aborted: the owner-only guard appears % times in % (expected 1)', n, r.sig;
+    END IF;
+  END LOOP;
+  IF to_regprocedure('public.assign_admin_role(text,text,text)') IS NULL THEN
+    RAISE EXCEPTION '886 aborted: assign_admin_role(text,text,text) is missing';
+  END IF;
+  v_def := pg_get_functiondef('public.assign_admin_role(text,text,text)'::regprocedure);
+  IF position('_assert_may_appoint' in v_def) > 0 THEN
+    RAISE EXCEPTION '886 aborted: assign_admin_role(text,text,text) already carries the gate';
+  END IF;
+  IF position('public._legacy_assign_admin_role(p_email => p_email' in v_def) = 0 THEN
+    RAISE EXCEPTION '886 aborted: assign_admin_role(text,text,text) no longer passes through to its legacy body';
+  END IF;
+  FOREACH v_def IN ARRAY ARRAY[
+      pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure),
+      pg_get_functiondef('public.revoke_admin_permission(uuid,text,uuid)'::regprocedure)]
+  LOOP
+    IF position('_assert_may_appoint' in v_def) > 0 THEN
+      RAISE EXCEPTION '886 aborted: a permission RPC already carries the gate';
+    END IF;
+  END LOOP;
+END
+$a0$;
+
+-- ------------------------------------------------------------- the row lock --
+-- One helper so the order is written once and cannot drift between the seven.
+-- SECURITY DEFINER because the wrappers call it as the definer; EXECUTE is
+-- service_role only, so no signed-in client can call it directly.
+CREATE OR REPLACE FUNCTION public._lock_admin_row(p_admin_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $f$
+BEGIN
+  IF p_admin_id IS NULL THEN
+    RETURN;
+  END IF;
+  PERFORM 1 FROM public.admin_management WHERE admin_id = p_admin_id FOR UPDATE;
+END;
+$f$;
+REVOKE ALL ON FUNCTION public._lock_admin_row(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._lock_admin_row(uuid) TO service_role;
+
+-- ------------------------------------------------- the five 534 wrappers --
+DO $b0$
+DECLARE
+  v_old constant text := $q$  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'forbidden: owner only' USING ERRCODE = '42501';
+  END IF;$q$;
+  v_def text;
+  n int;
+  r record;
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('public.assign_admin_role(uuid,text,text)', 'ADMIN_ROLE_ASSIGN', $q$  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._lock_admin_row(p_admin_id);
+  PERFORM public._assert_may_appoint(auth.uid(), p_admin_id,
+    public._admin_level_uid(p_admin_id),
+    (SELECT a.region_id FROM public.admin_region_assignments a
+      WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
+    'ADMIN_ROLE_ASSIGN');$q$),
+      ('public.change_admin_supervisor(uuid,uuid,text)', 'ADMIN_SUPERVISOR_ASSIGN', $q$  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._lock_admin_row(p_admin_id);
+  PERFORM public._assert_may_appoint(auth.uid(), p_admin_id,
+    public._admin_level_uid(p_admin_id),
+    (SELECT a.region_id FROM public.admin_region_assignments a
+      WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
+    'ADMIN_SUPERVISOR_ASSIGN');$q$),
+      ('public.deactivate_admin(uuid,text)', 'ADMIN_SUSPEND', $q$  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._lock_admin_row(p_admin_id);
+  PERFORM public._assert_may_appoint(auth.uid(), p_admin_id,
+    public._admin_level_uid(p_admin_id),
+    (SELECT a.region_id FROM public.admin_region_assignments a
+      WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
+    'ADMIN_SUSPEND');$q$),
+      ('public.reactivate_admin(uuid,text)', 'ADMIN_SUSPEND', $q$  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._lock_admin_row(p_admin_id);
+  PERFORM public._assert_may_appoint(auth.uid(), p_admin_id,
+    public._admin_level_uid(p_admin_id),
+    (SELECT a.region_id FROM public.admin_region_assignments a
+      WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
+    'ADMIN_SUSPEND');$q$)
+    ) AS t(sig, code, repl)
+  LOOP
+    v_def := pg_get_functiondef(r.sig::regprocedure);
+    n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+    IF n <> 1 THEN
+      RAISE EXCEPTION '886 aborted: the owner-only guard appears % times in % (expected 1)', n, r.sig;
+    END IF;
+    EXECUTE replace(v_def, v_old, r.repl);
+    v_def := pg_get_functiondef(r.sig::regprocedure);
+    IF position('_assert_may_appoint' in v_def) = 0
+       OR position('_lock_admin_row' in v_def) = 0 THEN
+      RAISE EXCEPTION '886 postcheck: % did not take the gate and the lock', r.sig;
+    END IF;
+    -- the legacy call must survive the rewrite: the gate changes who reaches it,
+    -- never what it does
+    IF position('_legacy_' in v_def) = 0 THEN
+      RAISE EXCEPTION '886 postcheck: % lost its legacy call', r.sig;
+    END IF;
+  END LOOP;
+END
+$b0$;
+
+-- ------------------------------- assign_admin_role(text,text,text), recreated --
+-- The target is an email, a member uuid or a phone (the #35 lookup contract 385
+-- wrote), so it is resolved once, locked, then judged. The legacy call and its
+-- argument names are exactly 534's, and the precheck above refuses to run if that
+-- call is not still there.
+CREATE OR REPLACE FUNCTION public.assign_admin_role(p_email text, p_role text, p_reason text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_target uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
+  END IF;
+  SELECT u.id INTO v_target
+    FROM public.users u
+   WHERE lower(u.email) = lower(btrim(p_email))
+      OR u.id::text = btrim(p_email)
+      OR u.phone = btrim(p_email)
+   LIMIT 1;
+  PERFORM public._lock_admin_row(v_target);
+  PERFORM public._assert_may_appoint(auth.uid(), v_target,
+    public._admin_level_uid(v_target),
+    (SELECT a.region_id FROM public.admin_region_assignments a
+      WHERE a.admin_id = v_target ORDER BY a.region_id LIMIT 1),
+    'ADMIN_ROLE_ASSIGN');
+  PERFORM public._legacy_assign_admin_role(p_email => p_email, p_role => p_role, p_reason => p_reason);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.assign_admin_role(text,text,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.assign_admin_role(text,text,text) TO authenticated, service_role;
+
+-- ------------------------------------- grant_admin_permission and revoke --
+-- Beside 610's guards, never instead of them: the insert goes in after the
+-- function's own checks have run, so every refusal 610 produces keeps its own
+-- error, and the level rule is added on top. The lock is taken first, in the same
+-- order as the five wrappers.
+DO $c0$
+DECLARE
+  v_def text;
+  n int;
+  r record;
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('public.grant_admin_permission(uuid,text,uuid)',
+       $q$  INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by, region_id)$q$,
+       $q$  PERFORM public._lock_admin_row(p_admin_id);
+  PERFORM public._assert_may_appoint(v_actor, p_admin_id,
+    public._admin_level_uid(p_admin_id),
+    COALESCE(p_region_id, (SELECT a.region_id FROM public.admin_region_assignments a
+                            WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1)),
+    'ADMIN_ROLE_ASSIGN');
+
+  INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by, region_id)$q$),
+      ('public.revoke_admin_permission(uuid,text,uuid)',
+       $q$  -- 610 L9: capture the (permission, region) pairs actually deleted$q$,
+       $q$  PERFORM public._lock_admin_row(p_admin_id);
+  PERFORM public._assert_may_appoint(v_actor, p_admin_id,
+    public._admin_level_uid(p_admin_id),
+    COALESCE(p_region_id, (SELECT a.region_id FROM public.admin_region_assignments a
+                            WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1)),
+    'ADMIN_ROLE_ASSIGN');
+
+  -- 610 L9: capture the (permission, region) pairs actually deleted$q$)
+    ) AS t(sig, anchor, repl)
+  LOOP
+    v_def := pg_get_functiondef(r.sig::regprocedure);
+    n := (length(v_def) - length(replace(v_def, r.anchor, ''))) / length(r.anchor);
+    IF n <> 1 THEN
+      RAISE EXCEPTION '886 aborted: the anchor appears % times in % (expected 1)', n, r.sig;
+    END IF;
+    EXECUTE replace(v_def, r.anchor, r.repl);
+    v_def := pg_get_functiondef(r.sig::regprocedure);
+    IF position('_assert_may_appoint' in v_def) = 0
+       OR position('_lock_admin_row' in v_def) = 0 THEN
+      RAISE EXCEPTION '886 postcheck: % did not take the gate and the lock', r.sig;
+    END IF;
+    -- 610's own refusals must all still be there: this migration narrows those
+    -- two functions, it does not replace their rules.
+    IF position('Not authorized for this admin' in v_def) = 0 THEN
+      RAISE EXCEPTION '886 postcheck: % lost 610''s supervisor refusal', r.sig;
+    END IF;
+  END LOOP;
+  IF position('You do not hold this permission'
+              in pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '886 postcheck: grant_admin_permission lost 610''s explicit-grant rule';
+  END IF;
+  IF position('Nothing to revoke in your scope'
+              in pg_get_functiondef('public.revoke_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '886 postcheck: revoke_admin_permission lost 610''s scope refusal';
+  END IF;
+END
+$c0$;
+
+-- -------------------------------------------------------------- postchecks --
+DO $d0$
+DECLARE
+  v_def text;
+  r record;
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('public.assign_admin_role(uuid,text,text)'),
+      ('public.assign_admin_role(text,text,text)'),
+      ('public.change_admin_supervisor(uuid,uuid,text)'),
+      ('public.deactivate_admin(uuid,text)'),
+      ('public.reactivate_admin(uuid,text)'),
+      ('public.grant_admin_permission(uuid,text,uuid)'),
+      ('public.revoke_admin_permission(uuid,text,uuid)')
+    ) AS t(sig)
+  LOOP
+    v_def := pg_get_functiondef(r.sig::regprocedure);
+    IF position('_assert_may_appoint' in v_def) = 0 THEN
+      RAISE EXCEPTION '886 postcheck: % does not call the gate', r.sig;
+    END IF;
+  END LOOP;
+  -- creation stays owner-only, exactly as 885 left it
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('public.create_admin_account(uuid,uuid,uuid,text)'),
+      ('public.admin_promote_and_configure_member(uuid,text,uuid,text[])')
+    ) AS t(sig)
+  LOOP
+    v_def := pg_get_functiondef(r.sig::regprocedure);
+    IF position('forbidden: owner only' in v_def) = 0
+       OR position('_assert_may_appoint' in v_def) > 0 THEN
+      RAISE EXCEPTION '886 postcheck: % no longer carries the owner-only guard', r.sig;
+    END IF;
+  END LOOP;
+END
+$d0$;

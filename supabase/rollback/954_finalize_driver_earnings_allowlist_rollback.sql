@@ -1,9 +1,9 @@
--- Rollback for 918: restore finalize_driver_earnings' baseline body, byte for
+-- Rollback for 954: restore finalize_driver_earnings' baseline body, byte for
 -- byte, so the sweep again settles every 'computed' row for the member.
 --
 -- Postcheck: the restored body's md5 must equal the baseline pin, so a rollback
 -- that half-applies fails here instead of reporting success. The guard refuses
--- to run against any body that is neither 918's nor the baseline's: the file
+-- to run against any body that is neither 954's nor the baseline's: the file
 -- must not overwrite a body it does not recognise.
 DO $guard$
 DECLARE
@@ -13,10 +13,10 @@ BEGIN
     FROM pg_proc
    WHERE oid = 'public.finalize_driver_earnings(timestamp with time zone)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '918 rollback: finalize_driver_earnings is missing';
+    RAISE EXCEPTION '954 rollback: finalize_driver_earnings is missing';
   END IF;
   IF v_md5 NOT IN ('f490f92daba8e76114fc7b7fffa448f0', '86e71a325a1bb7623a40501e0a3e74f6') THEN
-    RAISE EXCEPTION '918 rollback: body is % - neither 918''s nor the baseline body; review by hand', v_md5;
+    RAISE EXCEPTION '954 rollback: body is % - neither 954''s nor the baseline body; review by hand', v_md5;
   END IF;
 END
 $guard$;
@@ -116,7 +116,7 @@ BEGIN
     FROM pg_proc
    WHERE oid = 'public.finalize_driver_earnings(timestamp with time zone)'::regprocedure;
   IF v_md5 IS DISTINCT FROM '86e71a325a1bb7623a40501e0a3e74f6' THEN
-    RAISE EXCEPTION '918 rollback postcheck: body is % - expected the baseline body 86e71a325a1bb7623a40501e0a3e74f6', v_md5;
+    RAISE EXCEPTION '954 rollback postcheck: body is % - expected the baseline body 86e71a325a1bb7623a40501e0a3e74f6', v_md5;
   END IF;
 END
 $post$;

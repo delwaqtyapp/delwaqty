@@ -1,4 +1,4 @@
--- 918: finalize_driver_earnings settles driver earnings only. Run after 918.
+-- 954: finalize_driver_earnings settles driver earnings only. Run after 954.
 -- Every fixture and resulting row is rolled back.
 --
 -- The fixture is the case the sweep got wrong: one member is a captain (drivers
@@ -7,16 +7,16 @@
 -- written directly because the sweep reads only platform_commissions; no order
 -- or POS sale has to exist for the sweep to take them.
 --
--- Red on the pre-918 body: the payout includes the merchant 'order' and the
+-- Red on the pre-954 body: the payout includes the merchant 'order' and the
 -- 'pos_sale' net amounts, and both rows are marked 'settled', which the rest of
 -- the system reads as commission collected.
--- Green on 918: only 'order_driver' and 'ride' settle, the payout equals the
+-- Green on 954: only 'order_driver' and 'ride' settle, the payout equals the
 -- driver net exactly, and the merchant rows stay 'computed' and unlinked.
 BEGIN;
 
--- Deterministic rule fixtures: staging may intentionally have no default rules.
-INSERT INTO public.commission_rules(entity_type,entity_key,rate,is_active,effective_from)
-VALUES('account_type','driver',7,true,current_date),('account_type','merchant',3,true,current_date);
+-- No commission_rules fixture: the finaliser pays the commission amounts written
+-- below, and commission_rules_one_active_idx (entity_type, entity_key) WHERE
+-- is_active is unique, so inserting a rule here collides with the one CI seeds.
 
 DO $$
 DECLARE
@@ -28,6 +28,7 @@ DECLARE
   v_res      jsonb;
   v_status   text;
   v_link     uuid;
+  v_payout   uuid;
   v_amount   numeric;
   v_n        int;
 BEGIN
@@ -69,7 +70,7 @@ BEGIN
   PERFORM set_config('role','none',true);
 
   IF v_res->>'ok' IS DISTINCT FROM 'true' THEN
-    RAISE EXCEPTION '918: payout refused: %', v_res;
+    RAISE EXCEPTION '954: payout refused: %', v_res;
   END IF;
 
   -- 1. The captain's driver row settled and linked.
@@ -77,16 +78,18 @@ BEGIN
     FROM public.platform_commissions
    WHERE member_id=v_captain AND reference_type='order_driver';
   IF v_status <> 'settled' OR v_link IS NULL THEN
-    RAISE EXCEPTION '918: order_driver row not settled (status %, link %)', v_status, v_link;
+    RAISE EXCEPTION '954: order_driver row not settled (status %, link %)', v_status, v_link;
   END IF;
+  -- Held in its own variable: the assertions below reuse v_link for other rows.
+  v_payout := v_link;
 
-  -- 2. His POS sale row is untouched. This is the assertion the pre-918 body
+  -- 2. His POS sale row is untouched. This is the assertion the pre-954 body
   --    fails: it settled this row and paid its net amount out.
   SELECT status, settlement_id INTO v_status, v_link
     FROM public.platform_commissions
    WHERE member_id=v_captain AND reference_type='pos_sale';
   IF v_status <> 'computed' OR v_link IS NOT NULL THEN
-    RAISE EXCEPTION '918: pos_sale row was taken by the driver payout (status %, link %)', v_status, v_link;
+    RAISE EXCEPTION '954: pos_sale row was taken by the driver payout (status %, link %)', v_status, v_link;
   END IF;
 
   -- 3. Same for the merchant order row.
@@ -94,13 +97,13 @@ BEGIN
     FROM public.platform_commissions
    WHERE member_id=v_captain AND reference_type='order';
   IF v_status <> 'computed' OR v_link IS NOT NULL THEN
-    RAISE EXCEPTION '918: merchant order row was taken by the driver payout (status %, link %)', v_status, v_link;
+    RAISE EXCEPTION '954: merchant order row was taken by the driver payout (status %, link %)', v_status, v_link;
   END IF;
 
   -- 4. The payout is the driver net and nothing else. 93, not 93+194+485.
-  SELECT amount INTO v_amount FROM public.platform_settlements WHERE member_id=v_captain;
+  SELECT amount INTO v_amount FROM public.platform_settlements WHERE id = v_payout;
   IF v_amount IS DISTINCT FROM 93 THEN
-    RAISE EXCEPTION '918: captain payout is %, expected 93', v_amount;
+    RAISE EXCEPTION '954: captain payout is %, expected 93', v_amount;
   END IF;
 
   -- 5. The allowlist does not stop paying captains: the second one still settles,
@@ -110,20 +113,23 @@ BEGIN
     FROM public.platform_commissions
    WHERE member_id=v_d2_user AND status='settled' AND settlement_id IS NOT NULL;
   IF v_n <> 2 THEN
-    RAISE EXCEPTION '918: second captain has % settled rows, expected 2', v_n;
+    RAISE EXCEPTION '954: second captain has % settled rows, expected 2', v_n;
   END IF;
-  SELECT amount INTO v_amount FROM public.platform_settlements WHERE member_id=v_d2_user;
+  SELECT s.amount INTO v_amount
+    FROM public.platform_settlements s
+    JOIN public.platform_commissions pc ON pc.settlement_id = s.id
+   WHERE pc.member_id = v_d2_user AND pc.reference_type = 'order_driver';
   IF v_amount IS DISTINCT FROM 120.9 THEN
-    RAISE EXCEPTION '918: second captain payout is %, expected 120.9', v_amount;
+    RAISE EXCEPTION '954: second captain payout is %, expected 120.9', v_amount;
   END IF;
 
   -- 6. The run reports the rows it settled: 1 + 2.
   IF (v_res->>'commissions')::int <> 3 THEN
-    RAISE EXCEPTION '918: run reported % commissions, expected 3', v_res->>'commissions';
+    RAISE EXCEPTION '954: run reported % commissions, expected 3', v_res->>'commissions';
   END IF;
 
-  RAISE NOTICE '918_finalize_driver_earnings_allowlist_test: all assertions passed';
+  RAISE NOTICE '954_finalize_driver_earnings_allowlist_test: all assertions passed';
 END $$;
 
-SELECT 'PASS: 918_finalize_driver_earnings_allowlist_test.sql' AS result;
+SELECT 'PASS: 954_finalize_driver_earnings_allowlist_test.sql' AS result;
 ROLLBACK;

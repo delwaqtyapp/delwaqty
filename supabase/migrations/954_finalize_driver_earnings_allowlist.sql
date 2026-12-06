@@ -1,4 +1,4 @@
--- 918: finalize_driver_earnings settles driver earnings and nothing else.
+-- 954: finalize_driver_earnings settles driver earnings and nothing else.
 --
 -- The defect. The payout SELECT and the settling UPDATE both filtered on
 -- member_id, status and settlement_id and on no reference type at all. A member
@@ -26,9 +26,9 @@
 -- (f490f92daba8e76114fc7b7fffa448f0), so a re-run is a no-op and a body that moved since is refused instead of
 -- silently overwritten.
 --
--- Rollback: supabase/rollback/918_finalize_driver_earnings_allowlist_rollback.sql
+-- Rollback: supabase/rollback/954_finalize_driver_earnings_allowlist_rollback.sql
 -- restores the baseline body byte for byte and postchecks its md5.
--- Test: supabase/tests/918_finalize_driver_earnings_allowlist_test.sql. Red on
+-- Test: supabase/tests/954_finalize_driver_earnings_allowlist_test.sql. Red on
 -- the baseline body, green on this one.
 DO $guard$
 DECLARE
@@ -38,10 +38,10 @@ BEGIN
     FROM pg_proc
    WHERE oid = 'public.finalize_driver_earnings(timestamp with time zone)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '918: finalize_driver_earnings is missing';
+    RAISE EXCEPTION '954: finalize_driver_earnings is missing';
   END IF;
   IF v_md5 NOT IN ('86e71a325a1bb7623a40501e0a3e74f6', 'f490f92daba8e76114fc7b7fffa448f0') THEN
-    RAISE EXCEPTION '918: finalize_driver_earnings body is % - neither the pinned baseline body nor this migration''s body. Re-pin against the current body before replacing it.', v_md5;
+    RAISE EXCEPTION '954: finalize_driver_earnings body is % - neither the pinned baseline body nor this migration''s body. Re-pin against the current body before replacing it.', v_md5;
   END IF;
 END
 $guard$;
@@ -58,7 +58,7 @@ DECLARE
   v_drivers   int := 0;
   v_commissions int := 0;
   v_rec       record;
-  -- 918: the only reference types that are driver earnings. 'order' and
+  -- 954: the only reference types that are driver earnings. 'order' and
   -- 'pos_sale' are merchant money, 'service_booking' is a provider leg.
   v_driver_types constant text[] := ARRAY['order_driver', 'ride'];
 BEGIN

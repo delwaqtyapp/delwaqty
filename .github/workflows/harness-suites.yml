@@ -93,20 +93,10 @@ jobs:
             fi
           done
           echo "held back $(ls /tmp/later-migrations | wc -l) later migration files"
-          # The runner sometimes hands us a host with 54322 already bound, which fails the container
-          # start before any test runs. Retry the START only, never the tests, and print who holds
-          # the ports so the cause can be found. Fails after 3 failed starts.
-          echo "listeners on 54320-54323 before start:"
-          ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo none
-          started=0
-          for attempt in 1 2 3; do
-            if supabase db start; then started=1; break; fi
-            echo "supabase db start failed (attempt $attempt of 3)"
-            ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo 'no listener on 54320-54323'
-            supabase stop --no-backup || true
-            sleep 5
-          done
-          [ "$started" = 1 ]
+          # The same probe, reclaim and retry the pgTAP job uses. The old loop
+          # retried a start that had left its own port reservation behind, so a
+          # single collision became three failures.
+          tool/start_local_db.sh
           # Put them back: the harness scripts apply 439, 441 and the rest by
           # path, so the working tree has to carry them again.
           mv /tmp/later-migrations/* supabase/migrations/

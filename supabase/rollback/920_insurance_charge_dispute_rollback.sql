@@ -19,8 +19,8 @@
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
 DROP FUNCTION IF EXISTS public.captain_insurance_charges(integer);
-DROP FUNCTION IF EXISTS public.captain_withdraw_insurance_charge_dispute(bigint);
-DROP FUNCTION IF EXISTS public.owner_resolve_insurance_charge_dispute(bigint, boolean, text, text);
+DROP FUNCTION IF EXISTS public.captain_withdraw_insurance_charge_dispute(uuid);
+DROP FUNCTION IF EXISTS public.owner_resolve_insurance_charge_dispute(uuid, boolean, text, text);
 DROP FUNCTION IF EXISTS public.captain_dispute_insurance_charge(bigint, text);
 
 -- The table's own triggers and policy go with it. What does NOT go is

@@ -59,7 +59,10 @@ END $check_855$;
 -- table and a dispute must still say what it was about if that row is ever
 -- archived. ledger_id stays as the link and as the one-open-dispute key.
 CREATE TABLE IF NOT EXISTS public.insurance_charge_disputes (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- uuid, not an identity: a rolled-back refile hands an identity's value to the
+  -- next complaint, and two different complaints would then share one id in the
+  -- audit trail. gen_random_uuid never repeats.
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   ledger_id bigint NOT NULL REFERENCES public.driver_insurance_ledger(id),
   driver_id uuid NOT NULL,
   order_id uuid,
@@ -118,7 +121,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS insurance_charge_disputes_one_upheld_uidx
 -- that may not survive, and a reference would take this record with it.
 CREATE TABLE IF NOT EXISTS public.insurance_charge_refunds (
   ledger_id bigint PRIMARY KEY,
-  dispute_id bigint NOT NULL,
+  dispute_id uuid NOT NULL,
   driver_id uuid NOT NULL,
   charge_amount numeric(12,2) NOT NULL CHECK (charge_amount > 0),
   decided_by uuid,
@@ -217,9 +220,9 @@ DECLARE
   v_uid   uuid := auth.uid();
   v_l     public.driver_insurance_ledger%ROWTYPE;
   v_mine  uuid;
-  v_open  bigint;
-  v_upheld bigint;
-  v_id    bigint;
+  v_open  uuid;
+  v_upheld uuid;
+  v_id    uuid;
   v_notify_prev text;
 BEGIN
   IF v_uid IS NULL THEN
@@ -332,7 +335,7 @@ GRANT EXECUTE ON FUNCTION public.captain_dispute_insurance_charge(bigint, text) 
 -- ─── the captain withdraws it ─────────────────────────────────────────────
 -- Withdrawing is his own act and needs no decision. It exists so an owner's
 -- queue does not hold a complaint the captain no longer stands behind.
-CREATE OR REPLACE FUNCTION public.captain_withdraw_insurance_charge_dispute(p_dispute_id bigint)
+CREATE OR REPLACE FUNCTION public.captain_withdraw_insurance_charge_dispute(p_dispute_id uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
@@ -371,8 +374,8 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'status', 'withdrawn');
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.captain_withdraw_insurance_charge_dispute(bigint) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.captain_withdraw_insurance_charge_dispute(bigint) TO authenticated;
+REVOKE ALL ON FUNCTION public.captain_withdraw_insurance_charge_dispute(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.captain_withdraw_insurance_charge_dispute(uuid) TO authenticated;
 
 -- ─── the owner decides it ─────────────────────────────────────────────────
 -- Upheld posts the refund through 855's owner correction, so the money path is
@@ -382,7 +385,7 @@ GRANT EXECUTE ON FUNCTION public.captain_withdraw_insurance_charge_dispute(bigin
 -- "upheld" with no refund behind it would tell the captain he was right and pay
 -- him nothing.
 CREATE OR REPLACE FUNCTION public.owner_resolve_insurance_charge_dispute(
-    p_dispute_id bigint, p_upheld boolean, p_note text, p_idempotency_key text)
+    p_dispute_id uuid, p_upheld boolean, p_note text, p_idempotency_key text)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
@@ -491,8 +494,8 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'status', v_st, 'refund_ledger_id', v_led);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.owner_resolve_insurance_charge_dispute(bigint, boolean, text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.owner_resolve_insurance_charge_dispute(bigint, boolean, text, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.owner_resolve_insurance_charge_dispute(uuid, boolean, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.owner_resolve_insurance_charge_dispute(uuid, boolean, text, text) TO authenticated;
 
 -- ─── what the captain reads ───────────────────────────────────────────────
 -- His charges, newest first, each with its dispute and the age of an open one.
@@ -622,7 +625,7 @@ DECLARE
 BEGIN
   FOREACH v_fn IN ARRAY ARRAY[
       'public.captain_dispute_insurance_charge(bigint,text)',
-      'public.owner_resolve_insurance_charge_dispute(bigint,boolean,text,text)'] LOOP
+      'public.owner_resolve_insurance_charge_dispute(uuid,boolean,text,text)'] LOOP
     v_src := pg_get_functiondef(v_fn::regprocedure);
     IF position('FM999990.##' IN v_src) > 0 THEN
       RAISE EXCEPTION '920 postcheck: % still carries the old amount template, which prints a literal hash and rounds the debt away', v_fn;

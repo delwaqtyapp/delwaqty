@@ -28,7 +28,7 @@ DECLARE
   d2 uuid := gen_random_uuid();
   o1 uuid := gen_random_uuid();
   l_charge bigint; l_credit bigint; l_charge2 bigint;
-  v jsonb; v2 jsonb; n integer; v_bal numeric; v_caught boolean; v_id bigint; v_status text; v_msg text;
+  v jsonb; v2 jsonb; n integer; v_bal numeric; v_caught boolean; v_id uuid; v_status text; v_msg text;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid'
     FROM unnest(ARRAY[ow,au,u1,u2]) x;
@@ -81,9 +81,9 @@ BEGIN
   -- ── 4. one open dispute per charge; a second tap returns the first ────────
   v := public.captain_dispute_insurance_charge(l_charge, 'the shop refused the return, i did deliver');
   ASSERT (v->>'ok')::boolean, 'the captain must be able to dispute his own charge, got '||v::text;
-  v_id := (v->>'dispute_id')::bigint;
+  v_id := (v->>'dispute_id')::uuid;
   v2 := public.captain_dispute_insurance_charge(l_charge, 'again');
-  ASSERT (v2->>'already')::boolean AND (v2->>'dispute_id')::bigint = v_id,
+  ASSERT (v2->>'already')::boolean AND (v2->>'dispute_id')::uuid = v_id,
     'a second dispute of the same charge must return the first, got '||v2::text;
   SELECT count(*) INTO n FROM public.insurance_charge_disputes WHERE ledger_id = l_charge;
   ASSERT n = 1, 'one open dispute per charge, found '||n;
@@ -201,7 +201,7 @@ BEGIN
 
   -- ── 13. the captain can withdraw an open dispute ──────────────────────────
   v := public.captain_dispute_insurance_charge(l_charge2, 'this one i am not sure about');
-  v_id := (v->>'dispute_id')::bigint;
+  v_id := (v->>'dispute_id')::uuid;
   v2 := public.captain_withdraw_insurance_charge_dispute(v_id);
   ASSERT (v2->>'status') = 'withdrawn', 'the captain must be able to withdraw, got '||v2::text;
   v2 := public.captain_withdraw_insurance_charge_dispute(v_id);
@@ -217,8 +217,8 @@ BEGIN
   SELECT count(*) INTO n FROM jsonb_array_elements(v2->'charges') e
    WHERE (e->>'ledger_id')::bigint = l_charge2;
   ASSERT n = 1, 'the refiled charge must appear once, found '||n;
-  ASSERT (SELECT (e->'dispute'->>'id')::bigint FROM jsonb_array_elements(v2->'charges') e
-           WHERE (e->>'ledger_id')::bigint = l_charge2) = (v->>'dispute_id')::bigint,
+  ASSERT (SELECT (e->'dispute'->>'id')::uuid FROM jsonb_array_elements(v2->'charges') e
+           WHERE (e->>'ledger_id')::bigint = l_charge2) = (v->>'dispute_id')::uuid,
     'the charge must carry its latest dispute';
   PERFORM set_config('role','none',true);
   SELECT count(*) INTO n FROM public.notifications
@@ -231,7 +231,7 @@ BEGIN
   -- merely that the call returned.
   SELECT count(*) INTO n FROM public.notifications
    WHERE idempotency_key LIKE 'insurance-dispute-charge-' || l_charge2::text || '-%'
-     AND (data->>'dispute_id')::bigint = (v->>'dispute_id')::bigint;
+     AND (data->>'dispute_id')::uuid = (v->>'dispute_id')::uuid;
   ASSERT n >= 1,
     'the owner notification must point at the live dispute after a refile, got '||
     (SELECT string_agg(data->>'dispute_id', ',') FROM public.notifications
@@ -239,7 +239,7 @@ BEGIN
   -- leave nothing open for the next section
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
-  v2 := public.captain_withdraw_insurance_charge_dispute((v->>'dispute_id')::bigint);
+  v2 := public.captain_withdraw_insurance_charge_dispute((v->>'dispute_id')::uuid);
   ASSERT (v2->>'status') = 'withdrawn', 'the refiled dispute must be withdrawable, got '||v2::text;
   PERFORM set_config('role','none',true);
 
@@ -265,7 +265,7 @@ BEGIN
   -- assertion fail on this section's own fixture.
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
-  v2 := public.captain_withdraw_insurance_charge_dispute((v->>'dispute_id')::bigint);
+  v2 := public.captain_withdraw_insurance_charge_dispute((v->>'dispute_id')::uuid);
   ASSERT (v2->>'ok')::boolean, 'the two-owner filing must be withdrawable, got '||v2::text;
   PERFORM set_config('role','none',true);
 
@@ -284,7 +284,7 @@ BEGIN
   v := public.captain_dispute_insurance_charge(l_charge, 'i want another refund');
   ASSERT (v->>'code') = 'ALREADY_REFUNDED',
     'an upheld charge must not be disputable again, got '||v::text;
-  ASSERT (v->>'dispute_id')::bigint = (SELECT id FROM public.insurance_charge_disputes
+  ASSERT (v->>'dispute_id')::uuid = (SELECT id FROM public.insurance_charge_disputes
                                         WHERE ledger_id = l_charge AND status = 'upheld'),
     'the refusal must name the dispute that refunded it, got '||v::text;
   PERFORM set_config('role','none',true);
@@ -370,7 +370,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
   v := public.captain_dispute_insurance_charge(l_charge2, 'first try, wrong photo');
-  v_id := (v->>'dispute_id')::bigint;
+  v_id := (v->>'dispute_id')::uuid;
   v2 := public.captain_withdraw_insurance_charge_dispute(v_id);
   ASSERT (v2->>'status') = 'withdrawn', '920: the first filing must be withdrawable, got '||v2::text;
   v := public.captain_dispute_insurance_charge(l_charge2, 'refiled with the photo');
@@ -379,8 +379,8 @@ BEGIN
   ASSERT (SELECT count(*) FROM public.notifications
            WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = 1,
     '920: one notification per charge, not one per dispute';
-  ASSERT (SELECT (data->>'dispute_id')::bigint FROM public.notifications
-           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = (v->>'dispute_id')::bigint,
+  ASSERT (SELECT (data->>'dispute_id')::uuid FROM public.notifications
+           WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = (v->>'dispute_id')::uuid,
     '920: the owner notification must point at the live dispute, not the withdrawn one';
   ASSERT (SELECT is_read FROM public.notifications
            WHERE idempotency_key = 'insurance-dispute-charge-' || l_charge2::text) = false,
@@ -409,7 +409,7 @@ BEGIN
       '920: the owner notice must print 12.50, not a rounded figure: '||v_body;
     PERFORM set_config('request.jwt.claim.sub', ow::text, true);
     v := public.owner_resolve_insurance_charge_dispute(
-           (v_disp3->>'dispute_id')::bigint, true, 'the captain is right', 'key-920-frac-1');
+           (v_disp3->>'dispute_id')::uuid, true, 'the captain is right', 'key-920-frac-1');
     ASSERT (v->>'ok')::boolean, '920: the fractional refund must post, got '||v::text;
     SELECT body INTO v_body FROM public.notifications
      WHERE idempotency_key = 'insurance-dispute-decision-' || (v_disp3->>'dispute_id');

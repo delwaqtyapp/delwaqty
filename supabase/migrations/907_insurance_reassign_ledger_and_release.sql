@@ -676,12 +676,20 @@ BEGIN
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
-  IF NOT (
+  -- An order with no captain is refused outright. The predicate below compares
+  -- against o.driver_id, and a comparison with NULL is NULL, not false: IF NOT
+  -- (NULL) is NULL, the branch is not taken, and the call would fall through to a
+  -- release. The release matches the hold by order_id alone, so that would free a
+  -- hold on an order whose captain nobody can name. COALESCE turns the whole
+  -- predicate into a deny, and the explicit branch says why.
+  IF o.driver_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_CAPTAIN');
+  END IF;
+  IF NOT COALESCE(
     (v_d IS NOT NULL AND o.driver_id = v_d)
     OR EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = o.merchant_id AND m.owner_user_id = auth.uid())
     OR public._is_owner_uid(auth.uid())
-    OR public.is_admin()
-  ) THEN
+    OR public.is_admin(), false) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   v_released := public._driver_insurance_release(o.driver_id, p_order_id);

@@ -814,7 +814,13 @@ st15=$(psql_db -c "SELECT status FROM driver_insurance_reservations WHERE order_
 # (O1 is not usable here: the reassignment arm above legitimately reserves for the
 # incoming captain, so a release there does release something.)
 o2drv=$(psql_db -c "SELECT driver_id FROM orders WHERE id = '$O2'")
-case "$o2drv" in "$A") u2=$A_USER ;; *) u2=$B_USER ;; esac
+case "$o2drv" in
+  "$A") u2=$A_USER ;;
+  "")   # an unassigned order is refused outright now, which is arm 19's subject, so
+        # this case needs an order that has a captain and no cover
+        psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O2';" >/dev/null; u2=$B_USER ;;
+  *) u2=$B_USER ;;
+esac
 psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id = '$O2'; UPDATE harness_ctx SET uid = '$u2';" >/dev/null
 none15=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O2');" 2>&1)
 case "$none15" in
@@ -830,12 +836,34 @@ held_fixture
 # from elapsed time.
 psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN; SELECT 1 FROM public.orders WHERE id = '$O1' FOR UPDATE; SELECT pg_sleep(8); UPDATE public.orders SET driver_id = '$B' WHERE id = '$O1'; COMMIT;" >"$TMP/a15_hold.out" 2>&1 &
 h15=$!
+# wait until the holder is actually inside its sleep, which is proof the row is
+# held: starting the request first makes the arm depend on which psql started
+# sooner, and a request that arrives before the lock is taken waits for nothing
+held15=no
+for i in $(seq 1 200); do
+  if [ "$(psql_db -c "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(8)%' AND wait_event = 'PgSleep'")" != "0" ]; then
+    held15=yes; break
+  fi
+  if ! kill -0 "$h15" 2>/dev/null; then
+    sed 's/^/      /' "$TMP/a15_hold.out" | head -4
+    fail_case "arm 15: the reassignment session ended before it held the row; its output is above"
+  fi
+  sleep 0.05
+done
+[ "$held15" = yes ] || { kill "$h15" 2>/dev/null; wait "$h15" 2>/dev/null; fail_case "arm 15: the reassignment never reached its hold on the order row"; }
 psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O1');" >"$TMP/a15_call.out" 2>&1 &
 c15=$!
 waited15=no
-for i in $(seq 1 300); do
+for i in $(seq 1 200); do
   if [ "$(psql_db -c "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%driver_release_insurance_for_order%'")" != "0" ]; then
-    waited15=yes; break
+waited15=yes; break
+  fi
+  # a holder that has already ended released the row, and the request then has
+  # nothing to wait for: report that rather than reading it as "the request never
+  # waits"
+  if ! kill -0 "$h15" 2>/dev/null; then
+    sed 's/^/      /' "$TMP/a15_hold.out" | head -4
+    fail_case "arm 15: the reassignment session ended before the request arrived; its output is above"
   fi
   sleep 0.05
 done
@@ -939,6 +967,36 @@ case "$o18" in
 esac
 reconcile "arm 18"
 echo "  arm 18 ok: the expected captain is enforced when supplied, refused when it disagrees, and absent it behaves as before"
+
+echo
+echo "-- arm 19: an order with no captain cannot have its hold released"
+reset_fixture
+# the order is never assigned: orders.driver_id stays NULL, and a hold is put on it
+# directly, which is the state the authorization has to refuse rather than fall
+# through. The caller is a driver unrelated to the order.
+psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id = '$O2';
+            UPDATE orders SET driver_id = NULL WHERE id = '$O2';
+            INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status)
+            VALUES ('$B', '$O2', 1000, 'held');
+            INSERT INTO driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+            VALUES ('$B', 'reserve', '$O2', 1000, 5000, 1000, 'fixture');
+            UPDATE driver_insurance_accounts SET reserved = 1000 WHERE driver_id = '$B';
+            UPDATE harness_ctx SET uid = '$B_USER';" >/dev/null \
+  || fail_case "arm 19: could not put a hold on an order with no captain"
+n19=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O2');" 2>&1)
+case "$n19" in
+  *NO_CAPTAIN*|*FORBIDDEN*) ;;
+  *) fail_case "arm 19: a release on an order with no captain answered $n19 instead of refusing" ;;
+esac
+s19=$(psql_db -c "SELECT status FROM driver_insurance_reservations WHERE order_id = '$O2'")
+[ "$s19" = "held" ] || fail_case "arm 19: the hold is $s19; a refused release freed it"
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O2';" >/dev/null
+# the fixture's own rows come back out before the reconciliation the other arms rely on
+psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id = '$O2';
+            DELETE FROM driver_insurance_ledger WHERE order_id = '$O2';
+            UPDATE driver_insurance_accounts a SET reserved = COALESCE((SELECT sum(r.amount) FROM driver_insurance_reservations r WHERE r.driver_id = a.driver_id AND r.status = 'held'), 0);" >/dev/null
+reconcile "arm 19"
+echo "  arm 19 ok: an order with no captain refuses the release and the hold stays held"
 
 echo "ALL 907 ARMS PASSED"
 exit 0

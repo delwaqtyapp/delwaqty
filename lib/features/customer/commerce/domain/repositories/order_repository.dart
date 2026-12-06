@@ -26,6 +26,10 @@ abstract interface class OrderRepository {
     // 672: set only for the stores of one multi-store checkout (flag on);
     // the server links the per-store orders and computes the +5 surcharge.
     String? checkoutGroupId,
+    // 788: the person the captain calls at the door. NULL means "use my
+    // profile", which the server does by itself.
+    String? recipientName,
+    String? recipientPhone,
   });
   Future<Order> cancelOrder({required String orderId, String? reason});
 }

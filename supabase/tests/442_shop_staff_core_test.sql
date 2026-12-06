@@ -189,6 +189,32 @@ BEGIN
     'a staff function is still PUBLIC-executable';
 END $$;
 
+-- 556 revoked table-level SELECT on products from anon and authenticated and
+-- re-granted only the id column. These suites read fixture columns - stock,
+-- preset keys - as the caller, to check state after a sale. That is plumbing,
+-- not the subject under test, so the transaction takes back the read it needs
+-- below and the rollback at the end of the file puts it back.
+--
+-- This file runs in two schemas. In the full pgTAP list every migration has
+-- been applied; in the 442 harness it is applied on a clone of 439-442, which
+-- predates 556 by a hundred migrations, so authenticated still holds the
+-- table-level grant there. The surface 556 left is asserted only where 556 has
+-- run, keyed on a table 556 creates, and the skip says so in the log instead of
+-- passing quietly. Asserting it unconditionally fails the one run where it
+-- cannot be true, which is what the first version of this block did.
+DO $$
+BEGIN
+  IF to_regclass('public._556_revoked_grants') IS NULL THEN
+    RAISE NOTICE '442: 556 is not applied in this database (pre-556 harness); products SELECT surface not asserted here';
+  ELSE
+    ASSERT NOT has_table_privilege('authenticated', 'public.products', 'SELECT'),
+      'authenticated regained table-level SELECT on products; 556 revoked it';
+    ASSERT has_column_privilege('authenticated', 'public.products', 'id', 'SELECT'),
+      'authenticated lost the id column 556 left on products';
+  END IF;
+END $$;
+GRANT SELECT ON public.products TO authenticated;
+
 -- ============ 2) flags OFF: every operational RPC refuses ============
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT cashier FROM zz442))::text, true);

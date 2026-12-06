@@ -1,7 +1,8 @@
 -- 604: top full-platform vulnerabilities. Fixtures roll back.
 -- Covers: (1) deliveries view trigger — ownership, transition chain, server
 -- timestamps, proof before delivered; (2) direct commission — settled-state
--- only, single-source rate, no double post; (3) pickup OTP — the deliveries
+-- only, resolved three-level merchant rate (749 §4f), driver leg removed
+-- (Q-5), no double post; (3) pickup OTP — the deliveries
 -- view carries no pickup_otp column and the offer RPC returns a fixed
 -- column list without it; (5) WhatsApp OTP — a verified code is consumed on
 -- first confirmation and a locked code stays locked; (6) service bookings —
@@ -72,7 +73,17 @@ BEGIN
 
   -- ── (1) deliveries view trigger ──────────────────────────────────────────
   -- The caller is c: the rider (sees the row) and a driver (passes the driver check).
+  -- 966 revokes UPDATE on this view from authenticated, so the trigger chain below
+  -- is driven as service_role, which keeps the privilege. The client's door is
+  -- asserted shut first, because that is what 966 bought.
   PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+  BEGIN
+    UPDATE public.deliveries SET status = 'arrived' WHERE id = r1;
+    RAISE EXCEPTION '604-1z: authenticated still UPDATEs the deliveries view (966 did not land)';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  PERFORM set_config('role','service_role',true);
   -- (a) unassigned ride, non-accept step: the old NULL-driver hole let any driver do this.
   BEGIN
     UPDATE public.deliveries SET status = 'arrived' WHERE id = r1;
@@ -96,7 +107,7 @@ BEGIN
   ASSERT st = 'matched', '604-1b: accept did not match: '||st;
   ASSERT did = drc, '604-1b: accept did not assign the caller';
   ASSERT acc_at > now() - interval '2 minutes' AND acc_at > '2002-01-01'::timestamptz, '604-1b: client timestamp was trusted: '||acc_at;
-  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','service_role',true);
   -- (c) illegal jump accepted -> delivered.
   BEGIN
     UPDATE public.deliveries SET status = 'delivered' WHERE id = r1;
@@ -136,7 +147,7 @@ BEGIN
   SELECT status INTO st FROM public.rides WHERE id = r1;
   ASSERT st = 'cancelled', '604-1g: cancel did not land: '||st;
   -- (h) reject from accepted returns the ride to searching and clears the driver.
-  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','service_role',true);
   UPDATE public.deliveries SET status = 'accepted' WHERE id = r4;
   UPDATE public.deliveries SET status = 'rejected' WHERE id = r4;
   PERFORM set_config('role','none',true);
@@ -153,22 +164,42 @@ BEGIN
   PERFORM public._direct_commission_post(o1);
   SELECT amount INTO amt FROM public.merchant_commission_ledger WHERE order_id = o1 AND kind = 'commission';
   ASSERT amt = -30, '604-2c: merchant commission is not 3% of 1000: '||coalesce(amt::text,'null');
-  SELECT amount INTO amt FROM public.merchant_commission_ledger WHERE order_id = o1 AND kind = 'delivery_commission';
-  ASSERT amt = -3.5, '604-2c: driver commission is not 7% of 50: '||coalesce(amt::text,'null');
+  -- 749 (Q-5, §4f): the 5% driver leg is REMOVED — no delivery_commission
+  -- ledger row and no 'order_driver' platform row for a direct order.
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o1 AND kind = 'delivery_commission'), '604-2c: driver leg posted after 749';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order_driver'), '604-2c: order_driver row posted after 749';
   PERFORM public._direct_commission_post(o1);
   SELECT count(*) INTO n FROM public.merchant_commission_ledger WHERE order_id = o1 AND kind = 'commission';
   ASSERT n = 1, '604-2d: repeated post double-debited';
-  -- missing driver rate fails loud and posts nothing (the merchant leg rolls back with it)
+  -- 749 (Q-5, §4f): the driver leg is REMOVED from _direct_commission_post,
+  -- so the driver rate is irrelevant to direct posts now — deactivating it
+  -- must NOT fail the post, and only the merchant leg posts (o2: 3% of 200).
   UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='driver' AND effective_from = CURRENT_DATE - 30;
+  PERFORM public._direct_commission_post(o2);
+  SELECT amount INTO amt FROM public.merchant_commission_ledger WHERE order_id = o2 AND kind = 'commission';
+  ASSERT amt = -6, '604-2e: merchant commission is not 3% of 200 with the driver rule off: '||coalesce(amt::text,'null');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o2 AND kind = 'delivery_commission'), '604-2e: driver leg posted with the driver rule off';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id = o2 AND reference_type = 'order_driver'), '604-2e: order_driver row posted with the driver rule off';
+  UPDATE public.commission_rules SET is_active = true WHERE entity_type='account_type' AND entity_key='driver' AND effective_from = CURRENT_DATE - 30;
+  -- the fail-loud property moved to the merchant rate (resolved three-level
+  -- rate, §4f): with no platform merchant rate the post raises and nothing
+  -- posts (the merchant leg rolls back with it). o4 is fresh (never posted).
+  -- NOTE (749): the old 2e used `ASSERT msg LIKE '604-2e%' OR ...` in the
+  -- handler, which passes VACUOUSLY on its own marker raise (the marker
+  -- itself matches the first LIKE) — the strict form below re-raises the
+  -- marker, as 595 does with ZZ595.
+  DELETE FROM public.commission_rates WHERE scope = 'platform' AND entity_type = 'merchant' AND entity_id IS NULL;
   BEGIN
-    PERFORM public._direct_commission_post(o2);
-    RAISE EXCEPTION '604-2e: missing driver rate did not fail';
+    PERFORM public._direct_commission_post(o4);
+    RAISE EXCEPTION '604-2e: missing merchant rate did not fail';
   EXCEPTION WHEN raise_exception THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
-    ASSERT msg LIKE '604-2e%' OR msg LIKE 'COMMISSION_RATE_MISSING driver%', '604-2e: wrong error: '||msg;
+    IF msg LIKE '604-2e%' THEN RAISE; END IF;
+    ASSERT msg LIKE '749: no platform commission rate for merchant%', '604-2e: wrong error: '||msg;
   END;
-  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o2), '604-2e: partial post survived the fail-loud raise';
-  UPDATE public.commission_rules SET is_active = true WHERE entity_type='account_type' AND entity_key='driver' AND effective_from = CURRENT_DATE - 30;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o4), '604-2e: partial post survived the fail-loud raise';
+  INSERT INTO public.commission_rates (scope, entity_type, entity_id, rate_pct, set_by, reason)
+    VALUES ('platform', 'merchant', NULL, 3, '00000000-0000-0000-0000-000000000000'::uuid, 'migration 749 seed');
 
   -- ── (3) pickup OTP ───────────────────────────────────────────────────────
   ASSERT NOT EXISTS (

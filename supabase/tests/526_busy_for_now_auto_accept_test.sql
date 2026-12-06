@@ -20,6 +20,7 @@ BEGIN
     (o,o::text||'@example.invalid','merchant'),
     (o2,o2::text||'@example.invalid','merchant')
     ON CONFLICT(id) DO NOTHING;
+  UPDATE public.users SET full_name='zz526 customer', phone='+201000000526' WHERE id=c;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
     VALUES (mer, o, 'Busy Fixture Store', 15, 20, 'active', true);
   INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)

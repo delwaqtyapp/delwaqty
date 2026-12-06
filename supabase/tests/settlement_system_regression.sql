@@ -1,9 +1,11 @@
 -- Run after migration 390. Every fixture and resulting row is rolled back.
--- Verifies: cash completion creates goods + commission obligations and the
--- merchant ledger credit; the dispatch gate excludes overdue/over-ceiling
--- drivers from CASH dispatches only; the admin-code and merchant-confirm
--- settlement flows; dispute half-weight; escalation + suspension-review
--- sweeps; payout request/approval; RLS and privilege guards.
+-- Verifies: cash completion creates the goods obligation (owed to the
+-- merchant, due at collection + 3h) and the settlement notification — and,
+-- after 749 (§4e/§4b, Q-5): NO 'commission' obligation row and NO merchant
+-- ledger credit for cash goods; the dispatch gate excludes overdue/
+-- over-ceiling drivers from CASH dispatches only; the admin-code and
+-- merchant-confirm settlement flows; dispute half-weight; escalation +
+-- suspension-review sweeps; payout request/approval; RLS and privilege guards.
 BEGIN;
 -- Deterministic rule fixtures: staging may intentionally have no default rules.
 INSERT INTO public.commission_rules(entity_type,entity_key,rate,is_active,effective_from)
@@ -26,6 +28,7 @@ DECLARE
   v_count int;
   v_balance numeric;
   v_payout uuid;
+  v_ts timestamptz;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (c,c::text||'@example.invalid'),(m_user,m_user::text||'@example.invalid'),
@@ -39,6 +42,9 @@ BEGIN
     VALUES (adm, m_user, true);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,current_latitude,current_longitude)
     VALUES (d1,u1,'Synthetic settlement driver','online',true,true,true,30,31);
+  -- 749: the fixture captain needs insurance cover, or the P-DISPATCH
+  -- capacity gate (§4m) skips him for every cash dispatch below.
+  INSERT INTO public.driver_insurance_accounts(driver_id, balance) VALUES (d1, 10000);
   INSERT INTO public.vehicles(id,driver_id,category,plate_number,is_active)
     VALUES (v1,d1,'motorcycle','AUDIT-S',true);
   UPDATE public.drivers SET active_vehicle_id=v1, location_updated_at=now() WHERE id=d1;
@@ -89,26 +95,27 @@ BEGIN
   PERFORM set_config('role','none',true);
   IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'completion failed: %', a; END IF;
 
-  -- Goods obligation: total(120) - fee(20) = 100, owed to platform, due ~12h.
+  -- Goods obligation: subtotal 100 (§4b), owed to the merchant (§4n),
+  -- due at collection + 3h (§4a, fixed window).
+  SELECT cash_collected_at INTO v_ts FROM public.orders WHERE id=o;
   SELECT id INTO v_ob FROM public.driver_obligations
    WHERE order_id=o AND kind='goods';
   IF v_ob IS NULL THEN RAISE EXCEPTION 'no goods obligation for cash order'; END IF;
   PERFORM 1 FROM public.driver_obligations
-   WHERE id=v_ob AND amount=100 AND owed_to='platform' AND status='open'
-     AND due_at > now() + interval '11 hours';
+   WHERE id=v_ob AND amount=100 AND owed_to='merchant' AND status='open'
+     AND due_at = v_ts + interval '3 hours';
   IF NOT FOUND THEN RAISE EXCEPTION 'goods obligation wrong: %',
     (SELECT row_to_json(x) FROM public.driver_obligations x WHERE id=v_ob); END IF;
 
-  -- Commission obligation: 7% of fare(20) = 1.40 to platform.
+  -- 749 (§4e, Q-5): the 'commission' obligation row is NO LONGER created.
   PERFORM 1 FROM public.driver_obligations
-   WHERE order_id=o AND kind='commission' AND amount=round(20*0.07,2)
-     AND owed_to='platform' AND status='open';
-  IF NOT FOUND THEN RAISE EXCEPTION 'no commission obligation for cash order'; END IF;
+   WHERE order_id=o AND kind='commission';
+  IF FOUND THEN RAISE EXCEPTION 'commission obligation must not exist after 749'; END IF;
 
-  -- Merchant ledger credit: subtotal 100 less 3% = 97.
+  -- 749 (§4b): NO merchant ledger credit for cash goods.
   PERFORM 1 FROM public.merchant_ledger
-   WHERE merchant_id=m AND order_id=o AND entry_type='credit' AND amount=97;
-  IF NOT FOUND THEN RAISE EXCEPTION 'no merchant ledger credit'; END IF;
+   WHERE merchant_id=m AND order_id=o AND entry_type='credit';
+  IF FOUND THEN RAISE EXCEPTION 'merchant ledger credit must not exist for cash goods after 749'; END IF;
 
   -- Driver got the settlement notification.
   PERFORM 1 FROM public.notifications
@@ -118,7 +125,7 @@ BEGIN
   -- Idempotency: a second earnings pass creates nothing new.
   PERFORM public._record_delivery_earnings(r);
   SELECT count(*) INTO v_count FROM public.driver_obligations WHERE order_id=o;
-  IF v_count <> 2 THEN RAISE EXCEPTION 'obligation idempotency broken: %', v_count; END IF;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'obligation idempotency broken: %', v_count; END IF;
 
   -- ============ 2. Dispatch gate ========================================
   -- Not overdue, under ceiling: a fresh cash order still dispatches to d1.
@@ -248,6 +255,9 @@ BEGIN
     INSERT INTO public.users(id,email) VALUES (u2,u2::text||'@example.invalid') ON CONFLICT(id) DO NOTHING;
     INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,current_latitude,current_longitude)
       VALUES (d2,u2,'Synthetic dispute driver','online',true,true,true,30,31);
+    -- 749: d2 needs insurance cover too, or the P-DISPATCH capacity gate
+    -- (§4m) skips him and the half-weight dispatch below never reaches him.
+    INSERT INTO public.driver_insurance_accounts(driver_id, balance) VALUES (d2, 10000);
     INSERT INTO public.vehicles(id,driver_id,category,plate_number,is_active)
       VALUES (v2,d2,'motorcycle','AUDIT-D',true);
     UPDATE public.drivers SET active_vehicle_id=v2, location_updated_at=now() WHERE id=d2;
@@ -292,6 +302,12 @@ BEGIN
   END;
 
   -- ============ 6. Merchant model switch guard ==========================
+  -- 749: the §1 settlement credit no longer exists for cash goods (§4b),
+  -- so seed the balance the guard needs — switching to direct is blocked
+  -- while the merchant has an unpaid ledger balance (the §7/§8 payout
+  -- flow below reads the same 97).
+  INSERT INTO public.merchant_ledger(merchant_id, order_id, entry_type, amount, currency, description)
+    VALUES (m, o, 'credit', 97, 'EGP', '749: seeded for the §6 model-switch guard');
   -- m has a 97 ledger credit: switching to direct is blocked.
   PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
   PERFORM set_config('role','authenticated',true);
@@ -361,6 +377,9 @@ BEGIN
     INSERT INTO public.users(id,email) VALUES (u3,u3::text||'@example.invalid') ON CONFLICT(id) DO NOTHING;
     INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,current_latitude,current_longitude)
       VALUES (d3,u3,'Synthetic model-B driver','online',true,true,true,30,31);
+    -- 749: d3 needs insurance cover too, or the P-DISPATCH capacity gate
+    -- (§4m) skips him and the model-B dispatch below never reaches him.
+    INSERT INTO public.driver_insurance_accounts(driver_id, balance) VALUES (d3, 10000);
     INSERT INTO public.vehicles(id,driver_id,category,plate_number,is_active)
       VALUES (v3,d3,'motorcycle','AUDIT-B',true);
     UPDATE public.drivers SET active_vehicle_id=v3, location_updated_at=now() WHERE id=d3;

@@ -52,6 +52,8 @@ class OrderRepositoryImpl implements OrderRepository {
     String? couponCode,
     String? idempotencyKey,
     String? checkoutGroupId,
+    String? recipientName,
+    String? recipientPhone,
   }) async {
     try {
       return await _dataSource.createOrder(
@@ -70,6 +72,8 @@ class OrderRepositoryImpl implements OrderRepository {
         couponCode: couponCode,
         idempotencyKey: idempotencyKey,
         checkoutGroupId: checkoutGroupId,
+        recipientName: recipientName,
+        recipientPhone: recipientPhone,
       );
     } catch (e) {
       throw ServerException(message: e.toString());

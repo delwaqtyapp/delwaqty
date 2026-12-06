@@ -2247,7 +2247,7 @@
   "paymentInstapay": "InstaPay",
   "paymentVodafoneCash": "Vodafone Cash",
   "paymentWallet": "Wallet",
-  "walletPaymentFailed": "Insufficient wallet balance",
+  "walletPaymentFailed": "Insufficient wallet balance, top up first",
   "paymentCash": "Cash",
   "proofOfPayment": "Proof of payment",
   "tapToAddProof": "Tap to attach transfer proof",
@@ -2883,6 +2883,14 @@
   "@checkoutAccountSuspended": {
     "description": "Checkout RPC error mapping"
   },
+  "checkoutRecipientPhoneRequired": "Add a phone number the captain can call, then try again",
+  "@checkoutRecipientPhoneRequired": {
+    "description": "Checkout RPC error mapping (788: the delivery needs a reachable recipient)"
+  },
+  "checkoutRecipientNameRequired": "Add the name of the person receiving the order, then try again",
+  "@checkoutRecipientNameRequired": {
+    "description": "Checkout RPC error mapping (788: the recipient name is required)"
+  },
   "checkoutItemOutOfStock": "This item is out of stock",
   "@checkoutItemOutOfStock": {
     "description": "Checkout RPC error mapping (no product detail)"
@@ -3445,6 +3453,11 @@
   "adminReturnApproveBody": "Cash back to the customer (goods minus return delivery):",
   "adminReturnConfirmHanded": "Confirm cash handed",
   "adminReturnHanded": "Cash handover recorded",
+  "referralTitle": "Invite friends",
+  "referralInviteCodeHint": "Invite code (optional)",
+  "referralCopyCode": "Copy code",
+  "referralCodeCopied": "Code copied",
+  "referralFreeDeliveryActive": "Free delivery this week",
   "adminRefundRequests": "Refund requests",
   "adminRefundNone": "No pending refund requests",
   "adminRefundApproveBody": "Credit this amount to the customer's wallet:",
@@ -4196,6 +4209,13 @@
   "adminOwnerOnly": "Only the account owner can do this for now.",
   "walletTitle": "Commission",
   "walletOwed": "You owe the platform",
+  "walletAvailable": "Available",
+  "walletAvailableUnknown": "Not available yet",
+  "walletDues": "You owe",
+  "walletDuesLine": "You owe {amount}",
+  "walletDuesUnknown": "Not final yet",
+  "walletCompensations": "Compensations",
+  "walletPrepaidCredit": "Prepaid credit",
   "walletCredit": "Your credit",
   "walletSettled": "Account is clear",
   "walletStateGrace": "Pay within the grace period to keep taking orders.",
@@ -4291,6 +4311,13 @@
     }
   },
   "@walletDebtCap": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "@walletDuesLine": {
     "placeholders": {
       "amount": {
         "type": "String"
@@ -4581,5 +4608,891 @@
   "storeShareCopied": "Link copied",
   "acceptDeliveries": "Accept deliveries",
   "acceptingDeliveries": "You accept new deliveries",
-  "notAcceptingDeliveries": "You don't accept new deliveries"
+  "notAcceptingDeliveries": "You don't accept new deliveries",
+  "driverApplicationTitle": "Driver application",
+  "plateOnRegistration": "Plate on the registration",
+  "plateOnProfile": "Plate on the profile",
+  "plateMismatch": "The plate on the profile does not match the registration photo",
+  "duplicateIdentityBanner": "Possible duplicate captain",
+  "duplicatePhoneMatches": "Another captain has the same phone number",
+  "duplicateNationalIdMatches": "Another captain has the same national ID",
+  "identityReviewTitle": "Review identity",
+  "nationalIdHint": "14 digits, typed from the photo",
+  "nationalIdInvalid": "The national ID must be 14 digits",
+  "nationalIdRequired": "Record the national ID number before approving",
+  "identityDocumentMissing": "No identity document on file",
+  "duplicateNationalId": "This national ID already belongs to another captain",
+  "duplicateIdentity": "Another captain already has this phone or national ID",
+  "identityOnFile": "Identity document",
+  "identityGraceUntil": "Identity grace until",
+  "identitySuspended": "New offers are stopped until the identity is approved",
+  "backgroundCheckTitle": "Background check",
+  "backgroundCheckNotChecked": "Not checked",
+  "backgroundCheckInProgress": "In progress",
+  "backgroundCheckClean": "Checked - clear",
+  "backgroundCheckNotClean": "Checked - not clear",
+  "backgroundCheckRecord": "Record background check",
+  "backgroundCheckStatus": "Result",
+  "backgroundCheckNote": "Note",
+  "backgroundNoteMissing": "A note is required for a background check",
+  "rejectReasonMissing": "A reason is required to reject",
+  "insuranceExpires": "Expires",
+  "insuranceExpired": "Insurance expired",
+  "readyToApproveHint": "The application is missing required documents",
+  "activeVehicleRequired": "An active vehicle is required",
+  "driverNotFound": "Captain not found",
+  "noPermission": "You do not have permission for this",
+  "backgroundStatusInvalid": "Pick a valid background check result",
+  "notRecorded": "Not recorded",
+  "rereviewRequired": "Needs re-review",
+  "expiryRequired": "Set the document expiry before approving",
+  "plateShared": "This plate is also on another captain's vehicle",
+  "documentExpiryMissing": "No expiry set",
+  "offersOnHold": "Add a phone number or renew your document to turn offers back on",
+  "addPhoneNumber": "Add phone number",
+  "renewDocument": "Renew document",
+  "setExpiryDate": "Set expiry",
+  "missingDocuments": "Missing documents",
+  "homeMoreCategories": "+{count}",
+  "@homeMoreCategories": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "customerRefusedAction": "Customer refused the delivery",
+  "customerRefusedTitle": "Customer refused the delivery",
+  "customerRefusedBody": "The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.",
+  "customerRefusedNoteHint": "Note (optional, up to 300 characters)",
+  "customerRefusedRecorded": "Recorded. The delivery fee is counted for you and the platform pays it.",
+  "customerRefusedAlready": "This refusal was already reported. Nothing else was done.",
+  "customerRefusedDeliveryProven": "The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.",
+  "customerRefusedFailed": "Could not record the refusal. Try again.",
+  "insInsuranceIsStoppedRightNow": "Insurance is stopped right now.",
+  "@insInsuranceIsStoppedRightNow": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheAmountIsNotValid": "The amount is not valid.",
+  "@insTheAmountIsNotValid": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAddTheTransferScreenshotFirst": "Add the transfer screenshot first.",
+  "@insAddTheTransferScreenshotFirst": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheTransferImageWasNot": "The transfer image was not accepted. Upload it again.",
+  "@insTheTransferImageWasNot": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheAmountIsBelowThe": "The amount is below the minimum insurance.",
+  "@insTheAmountIsBelowThe": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insYouHaveTooManyTop": "You have too many top-up requests still under review. Wait until they finish.",
+  "@insYouHaveTooManyTop": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insThereIsNoFreeBalance": "There is no free balance to settle.",
+  "@insThereIsNoFreeBalance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insYouAlreadyHaveASettlement": "You already have a settlement request under review.",
+  "@insYouAlreadyHaveASettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insEnterTheAccountNumberThe": "Enter the account number the money should go to.",
+  "@insEnterTheAccountNumberThe": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheTimeYouPickedHas": "The time you picked has already passed.",
+  "@insTheTimeYouPickedHas": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheHalfHourForEditing": "The half hour for editing is over.",
+  "@insTheHalfHourForEditing": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insThisOrderHasNoCaptain": "This order has no captain yet.",
+  "@insThisOrderHasNoCaptain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insThisOrderIsInsideA": "This order is inside a batch. Accept it from the batch screen.",
+  "@insThisOrderIsInsideA": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insNotAMerchant": "This account is not a merchant.",
+  "@insNotAMerchant": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insNotACaptain": "This account is not a captain.",
+  "@insNotACaptain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheOrderChangedRefreshThe": "The order changed. Refresh the screen.",
+  "@insTheOrderChangedRefreshThe": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSomethingWentWrongTryAgain": "Something went wrong. Try again.",
+  "@insSomethingWentWrongTryAgain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insCaptain": "Captain",
+  "@insCaptain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insMerchant": "Merchant",
+  "@insMerchant": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insCancel": "Cancel",
+  "@insCancel": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insConfirm": "Confirm",
+  "@insConfirm": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insInsuranceManagement": "Insurance management",
+  "@insInsuranceManagement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTryAgain": "Try again",
+  "@insTryAgain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insInsuranceIsOn": "Insurance is on",
+  "@insInsuranceIsOn": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insStoppedBalancesStillOut": "Insurance is stopped (balances can still be withdrawn through settlement)",
+  "@insStoppedBalancesStillOut": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insCaptainsMoneyEgpMerchantsMoney": "Captains' money: {p1} EGP · Merchants' money: {p2} EGP",
+  "@insCaptainsMoneyEgpMerchantsMoney": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "insTopUpRequests": "Top-up requests",
+  "@insTopUpRequests": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insOnlyTheOwnerCanApprove": "Only the owner can approve top-ups.",
+  "@insOnlyTheOwnerCanApprove": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insPartyLine": "{p1}: {p2} · {p3} EGP",
+  "@insPartyLine": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      },
+      "p3": {
+        "type": "String"
+      }
+    }
+  },
+  "insReferenceNumber": "Reference number: {p1}",
+  "@insReferenceNumber": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insTopUpApproved": "Top-up approved.",
+  "@insTopUpApproved": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insRejectTopUp": "Reject top-up",
+  "@insRejectTopUp": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insReason": "Reason",
+  "@insReason": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTopUpRejected": "Top-up rejected.",
+  "@insTopUpRejected": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlementRequests": "Settlement requests",
+  "@insSettlementRequests": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAccountRequestedTime": "Account: {p1}\nRequested time: {p2}",
+  "@insAccountRequestedTime": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "insApproveSettlement": "Approve settlement",
+  "@insApproveSettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTransferTimeForExampleToday": "Transfer time (for example: today after the afternoon prayer)",
+  "@insTransferTimeForExampleToday": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlementApproved": "Settlement approved.",
+  "@insSettlementApproved": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insPostponeSettlement": "Postpone settlement",
+  "@insPostponeSettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insReasonForPostponing": "Reason for postponing",
+  "@insReasonForPostponing": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlementPostponed": "Settlement postponed.",
+  "@insSettlementPostponed": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTransfersWaiting": "Transfers waiting",
+  "@insTransfersWaiting": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAccountPromisedTime": "Account: {p1}\nPromised time: {p2}",
+  "@insAccountPromisedTime": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "insTransferRecorded": "Transfer recorded.",
+  "@insTransferRecorded": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insRejectTransfer": "Reject transfer",
+  "@insRejectTransfer": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTransferRejected": "Transfer rejected.",
+  "@insTransferRejected": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insOrdersWithoutFullCover14": "Orders without full cover (14 days)",
+  "@insOrdersWithoutFullCover14": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insOrdersShortByEgp": "{p1} orders · short by {p2} EGP",
+  "@insOrdersShortByEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "insCaptainInsurance": "Captain insurance",
+  "@insCaptainInsurance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insShopInsurance": "Shop insurance",
+  "@insShopInsurance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insInsurance": "Insurance",
+  "@insInsurance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insBalanceEgp": "Balance {p1} EGP",
+  "@insBalanceEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insStoppedYourBalanceIsEgp": "Stopped. Your balance is {p1} EGP and you can withdraw it",
+  "@insStoppedYourBalanceIsEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insMoneyEgp": "{p1} EGP",
+  "@insMoneyEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insTopUp": "Top-up",
+  "@insTopUp": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insWithdrawal": "Withdrawal",
+  "@insWithdrawal": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insHeldForAnOrder": "Held for an order",
+  "@insHeldForAnOrder": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insHoldReleased": "Hold released",
+  "@insHoldReleased": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insGuaranteePaidToTheMerchant": "Guarantee paid to the merchant",
+  "@insGuaranteePaidToTheMerchant": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insRefundToACustomer": "Refund to a customer",
+  "@insRefundToACustomer": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlement": "Settlement",
+  "@insSettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insUnderReview": "Under review",
+  "@insUnderReview": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insApproved": "Approved",
+  "@insApproved": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insRejected": "Rejected",
+  "@insRejected": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTransferred": "Transferred",
+  "@insTransferred": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insPostponed": "Postponed",
+  "@insPostponed": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insEnterAValidAmount": "Enter a valid amount.",
+  "@insEnterAValidAmount": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAttachTheTransferImageFirst": "Attach the transfer image first.",
+  "@insAttachTheTransferImageFirst": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheTopUpRequestWas": "The top-up request was sent. After review the balance goes up.",
+  "@insTheTopUpRequestWas": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlementRequestTitle": "Settlement request",
+  "@insSettlementRequestTitle": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAmountLine": "Amount: {p1}",
+  "@insAmountLine": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insAccountNumberForTheTransfer": "Account number for the transfer",
+  "@insAccountNumberForTheTransfer": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insNow": "Now",
+  "@insNow": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTomorrow": "Tomorrow",
+  "@insTomorrow": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAnotherDay": "Another day",
+  "@insAnotherDay": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insContinue": "Continue",
+  "@insContinue": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insConfirmTheNumber": "Confirm the number",
+  "@insConfirmTheNumber": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheMoneyWillBeSent": "The money will be sent to exactly this number:\n{p1}\nIs it correct?",
+  "@insTheMoneyWillBeSent": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insFinalConfirmation": "Final confirmation",
+  "@insFinalConfirmation": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insYouAreAskingToSettle": "You are asking to settle {p1}. After the transfer you have a grace period to top up again, otherwise the account stops.",
+  "@insYouAreAskingToSettle": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insTheSettlementRequestWasSent": "The settlement request was sent. You can edit the number within half an hour.",
+  "@insTheSettlementRequestWasSent": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insNo": "No",
+  "@insNo": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insYes": "Yes",
+  "@insYes": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insEditAccountNumber": "Edit account number",
+  "@insEditAccountNumber": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSave": "Save",
+  "@insSave": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheNumberWasUpdated": "The number was updated.",
+  "@insTheNumberWasUpdated": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insThisServiceIsNotAvailable": "This service is not available right now.",
+  "@insThisServiceIsNotAvailable": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insStoppedBanner": "Insurance is stopped right now. Your money is safe and you can request a settlement to withdraw it. There is no top-up or new cover until it runs again.",
+  "@insStoppedBanner": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insInsuranceBalance": "Insurance balance",
+  "@insInsuranceBalance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insHeldForActiveOrders": "Held for active orders: {p1}",
+  "@insHeldForActiveOrders": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insFreeForNewOrders": "Free for new orders: {p1}",
+  "@insFreeForNewOrders": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insMinimum": "Minimum: {p1}",
+  "@insMinimum": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insBelowMinimumCaptain": "Your balance is below the minimum. Top up to take cash orders.",
+  "@insBelowMinimumCaptain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insBelowMinimumMerchant": "Your balance is below the minimum. Top up to keep insurance running.",
+  "@insBelowMinimumMerchant": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAfterTheLastSettlementThe": "After the last settlement the top-up grace period passed. Top up to the minimum.",
+  "@insAfterTheLastSettlementThe": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTopUpInsurance": "Top up insurance",
+  "@insTopUpInsurance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insInstapay": "InstaPay",
+  "@insInstapay": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insVodafoneCash": "Vodafone Cash",
+  "@insVodafoneCash": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSendTheAmountToOne": "Send the amount to one of these accounts and upload the transfer screenshot. The balance goes up after the owner reviews it.",
+  "@insSendTheAmountToOne": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAmountEgp": "Amount (EGP)",
+  "@insAmountEgp": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insReferenceNumberOptional": "Reference number (optional)",
+  "@insReferenceNumberOptional": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAddTheTransferScreenshot": "Add the transfer screenshot",
+  "@insAddTheTransferScreenshot": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insScreenshotAdded": "Screenshot added: {p1}",
+  "@insScreenshotAdded": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insSendTheTopUpRequest": "Send the top-up request",
+  "@insSendTheTopUpRequest": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insWithdrawBalance": "Withdraw balance",
+  "@insWithdrawBalance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insYouCanRequestASettlement": "You can request a settlement of your free balance. The owner reviews it and sets the transfer time.",
+  "@insYouCanRequestASettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insRequestASettlement": "Request a settlement",
+  "@insRequestASettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlementRequestAmount": "Settlement request {p1}",
+  "@insSettlementRequestAmount": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insEditTheNumber": "Edit the number",
+  "@insEditTheNumber": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTransfers": "Transfers",
+  "@insTransfers": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insOrdersDeliveredToYouWithout": "Orders delivered to you without full cover",
+  "@insOrdersDeliveredToYouWithout": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insShortBy": "Short by {p1}",
+  "@insShortBy": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insFromGoodsValue": "From {p1} · {p2}",
+  "@insFromGoodsValue": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "insActivity": "Activity",
+  "@insActivity": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insNoActivityYet": "No activity yet.",
+  "@insNoActivityYet": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAcceptedTheShortfallIsOn": "Accepted. The shortfall is on you if the captain delivers less.",
+  "@insAcceptedTheShortfallIsOn": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insCaptainCoverIncomplete": "The captain's insurance does not cover the whole order",
+  "@insCaptainCoverIncomplete": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insCoverLine": "Covers {p1} of {p2} EGP. Short by {p3} EGP.",
+  "@insCoverLine": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      },
+      "p3": {
+        "type": "String"
+      }
+    }
+  },
+  "insYouAcceptedThisDifference": "You accepted this difference.",
+  "@insYouAcceptedThisDifference": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAcceptAndCarryTheDifference": "Accept and carry the difference",
+  "@insAcceptAndCarryTheDifference": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchTurnOnQuestion": "Turn on {p1}?",
+  "@pswitchTurnOnQuestion": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchStopQuestion": "Stop {p1}?",
+  "@pswitchStopQuestion": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchReasonRequired": "Reason (required)",
+  "@pswitchReasonRequired": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchTurnOnAction": "Turn on",
+  "@pswitchTurnOnAction": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchStopAction": "Stop",
+  "@pswitchStopAction": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchCaptainsHoldEgp": "{p1} captains hold {p2} EGP",
+  "@pswitchCaptainsHoldEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchMerchantsHoldEgp": "{p1} merchants hold {p2} EGP",
+  "@pswitchMerchantsHoldEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchPeopleStillHoldMoneyInside": "People still hold money inside this service",
+  "@pswitchPeopleStillHoldMoneyInside": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchIfYouStopItTheir": "{p1}\n\nIf you stop it: their wallet disappears from their app and there is no top-up or new cover. Their money is not touched, and each of them can still open their wallet, request a settlement and withdraw their balance.\n\nContinue stopping it?",
+  "@pswitchIfYouStopItTheir": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchNoKeepItRunning": "No, keep it running",
+  "@pswitchNoKeepItRunning": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchStopNamed": "Stop {p1}",
+  "@pswitchStopNamed": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchTurnedOnDone": "{p1} turned on",
+  "@pswitchTurnedOnDone": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchStoppedDone": "{p1} stopped",
+  "@pswitchStoppedDone": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchNothingChangedTryAgain": "Nothing changed. Try again.",
+  "@pswitchNothingChangedTryAgain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchLastChange": "Last change: {p1}, {p2}",
+  "@pswitchLastChange": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchPlatformSwitches": "Platform switches",
+  "@pswitchPlatformSwitches": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchRefresh": "Refresh",
+  "@pswitchRefresh": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchCouldNotLoadTheSwitches": "Could not load the switches",
+  "@pswitchCouldNotLoadTheSwitches": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchOn": "On",
+  "@pswitchOn": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchStopped": "Stopped",
+  "@pswitchStopped": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchWhenOn": "When on: {p1}",
+  "@pswitchWhenOn": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchWhenStopped": "When stopped: {p1}",
+  "@pswitchWhenStopped": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchMoneyHeldRightNowEgp": "Money held right now: {p1} EGP in {p2} accounts",
+  "@pswitchMoneyHeldRightNowEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "denialCardTitle": "Denied permissions",
+  "denialCardEmpty": "No permission is denied to this admin.",
+  "denialDeny": "Deny a permission",
+  "denialDenyTitle": "Deny a permission",
+  "denialDenied": "Permission denied.",
+  "denialLift": "Lift",
+  "denialLiftTitle": "Lift a denial",
+  "denialLiftBody": "The denial of {permission} for this admin will be lifted. Continue?",
+  "@denialLiftBody": {"placeholders": {"permission": {"type": "String"}}},
+  "denialLifted": "Denial lifted.",
+  "denialReasonLabel": "Reason",
+  "denialReasonHelper": "Write why, so the decision can be understood later",
+  "denialPermissionLabel": "Permission",
+  "denialReplaced": "A newer denial exists for the same permission. Review it and lift again.",
+  "denialNotIdentified": "The denial you are lifting is not identified. Open the screen again.",
+  "denialOwnerCannotBeDenied": "A permission cannot be denied to the owner.",
+  "denialUnknownPermission": "That permission does not exist.",
+  "appointmentCardTitle": "Appointment rights",
+  "appointmentCardEmpty": "This admin holds no appointment rights.",
+  "appointmentGrant": "Grant a right",
+  "appointmentGrantTitle": "Grant an appointment right",
+  "appointmentGranted": "Right granted.",
+  "appointmentRevokePathMissing": "This server cannot take an appointment right back yet, so granting one would be irreversible. Update the server first.",
+  "appointmentRevoke": "Revoke",
+  "appointmentRevokeTitle": "Revoke an appointment right",
+  "appointmentRevokeBody": "The right to {permission} for {region} will be revoked from this admin. Continue?",
+  "@appointmentRevokeBody": {"placeholders": {"permission": {"type": "String"}, "region": {"type": "String"}}},
+  "appointmentRevoked": "Right revoked.",
+  "appointmentAllRegions": "Every region",
+  "appointmentUnknownRegion": "Unknown region",
+  "appointmentGrantChanged": "That grant was replaced since you opened it. The list has been refreshed; check it before revoking again.",
+  "ownerCheckFailed": "Could not check whether this is the owner account.",
+  "appointmentChooseRegion": "Choose a region",
+  "appointmentRightLabel": "Right",
+  "appointmentNoSuchRight": "That right is already gone.",
+  "posCustomersTitle": "Customers and debts",
+  "posCustomersEmpty": "No customers yet. Add the first one below.",
+  "posCustomersSearchHint": "Search by name or phone",
+  "posCustomerNew": "New customer",
+  "posCustomerSaved": "Customer saved",
+  "posCustomerOwes": "Owes",
+  "posCustomerTotalOutstanding": "Total outstanding",
+  "posDebtLedgerTitle": "Account activity",
+  "posDebtEmpty": "No activity on this account yet",
+  "posDebtCharge": "On credit",
+  "posDebtPayment": "Payment",
+  "posDebtReversal": "Reversal",
+  "posCustomerErrorGeneric": "Could not load the customers. Try again.",
+  "posCustomerErrorSave": "Could not save the customer. Try again.",
+  "posCustomerErrorNoShop": "No shop is linked to your account.",
+  "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner."
 }

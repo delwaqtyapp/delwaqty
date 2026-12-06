@@ -23,6 +23,15 @@ permissions:
   pull-requests: read
   issues: write
 
+# One sweep at a time. The window between "no tracker found" and "create one" is
+# short, but a scheduled run and a hand-run can both stand in it, and then there are
+# two trackers, one of which nobody updates. cancel-in-progress is false on purpose:
+# a cancelled sweep can stop between writing an issue and printing why, and the next
+# run reads the issue rather than the log.
+concurrency:
+  group: dead-base-sweep
+  cancel-in-progress: false
+
 jobs:
   sweep:
     name: Open pull requests whose base is dead

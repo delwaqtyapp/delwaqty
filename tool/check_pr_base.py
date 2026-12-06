@@ -122,10 +122,16 @@ def api(path, method="GET", payload=None):
 
 
 def prs_for_head(repo, branch):
-    """Every pull request, in any state, whose head is branch in this repo."""
+    """Every pull request, in any state, whose head is branch in this repo.
+
+    The branch goes through urlencode, not into an f-string. Git allows '#' and
+    '&' in a branch name; '#' would end the URL at the fragment and the request
+    would quietly look up a shorter branch, and a wrong answer here is what
+    decides whether a base is called dead.
+    """
     owner = repo.split("/")[0]
-    path = f"/repos/{repo}/pulls?head={owner}:{branch}&state=all&per_page=100"
-    return api(path)
+    query = urllib.parse.urlencode({"head": f"{owner}:{branch}", "state": "all", "per_page": 100})
+    return api(f"/repos/{repo}/pulls?{query}")
 
 
 def event_pr():
@@ -186,9 +192,20 @@ def sweep_rows(repo, dead_only=False):
     return rows
 
 
+TRACKER_TITLE = "Open pull requests whose base branch is dead"
+# The marker is what says an issue was made to be rewritten by this sweep; the
+# title alone is a string anyone can type.
+TRACKER_MARKER = "<!-- dead-base-sweep:tracker -->"
+# GITHUB_TOKEN cannot read /user - installation tokens get 403 there - so the
+# identity is the one Actions creates issues under. If that ever changes, the
+# sweep opens a fresh issue instead of writing into one it cannot prove it owns.
+TOKEN_LOGIN = "github-actions[bot]"
+
+
 def render_markdown(rows):
     """The body of the tracking issue: what is wrong, and what to do about it."""
     lines = [
+        TRACKER_MARKER,
         "Open pull requests whose base branch has already been merged or closed. Merging one of "
         "these writes its change into a branch master no longer follows, reports success, and leaves "
         "master unchanged - and every check on it is green, because the checks ran against the same "
@@ -210,37 +227,70 @@ def render_markdown(rows):
     return "\n".join(lines)
 
 
-def upsert_issue(repo, rows):
-    """Keep exactly one open tracking issue, in step with the list."""
-    title = "Open pull requests whose base branch is dead"
-    open_issues = []
+def choose_tracker(issues, me):
+    """Split marker-carrying issues into (the one to write, duplicates to close, not ours).
+
+    A title is not an identity: anyone who can open an issue can copy the title,
+    and this run writes a body, a comment and a close. The marker says an issue
+    was made for this purpose; the author says it is this workflow's to rewrite.
+    Both, or the issue is left alone.
+    """
+    mine = [i for i in issues if ((i.get("user") or {}).get("login")) == me]
+    foreign = [i for i in issues if ((i.get("user") or {}).get("login")) != me]
+    mine.sort(key=lambda i: i["number"])
+    return (mine[0] if mine else None), mine[1:], foreign
+
+
+def tracker_issues(repo):
+    """Every issue, open or closed, that carries this sweep's marker."""
+    found = []
     page = 1
     while True:
-        batch = api(f"/repos/{repo}/issues?state=open&per_page=100&page={page}")
+        batch = api(f"/repos/{repo}/issues?state=all&per_page=100&page={page}")
         if not batch:
             break
-        open_issues += [i for i in batch if "pull_request" not in i]
+        found += [i for i in batch
+                  if "pull_request" not in i and TRACKER_MARKER in (i.get("body") or "")]
         if len(batch) < 100:
             break
         page += 1
-    existing = next((i for i in open_issues if i["title"] == title), None)
+    return found
+
+
+def upsert_issue(repo, rows):
+    """Keep exactly one tracking issue, in step with the list, across open and closed."""
+    keep, duplicates, foreign = choose_tracker(tracker_issues(repo), TOKEN_LOGIN)
+    for issue in foreign:
+        print(f"leaving #{issue['number']} alone: it carries the marker but was opened by "
+              f"{(issue.get('user') or {}).get('login')!r}, not {TOKEN_LOGIN!r}. A copied marker "
+              f"is not authority to rewrite someone else's issue")
+    for issue in duplicates:
+        api(f"/repos/{repo}/issues/{issue['number']}/comments", "POST",
+            {"body": f"Duplicate tracker; #{keep['number']} is the one the sweep keeps current."})
+        api(f"/repos/{repo}/issues/{issue['number']}", "PATCH", {"state": "closed"})
+        print(f"closed duplicate tracker #{issue['number']} in favour of #{keep['number']}")
 
     if not rows:
-        if existing:
-            api(f"/repos/{repo}/issues/{existing['number']}/comments", "POST",
+        if keep and keep["state"] == "open":
+            api(f"/repos/{repo}/issues/{keep['number']}/comments", "POST",
                 {"body": "The last dead base is gone. Closing; the sweep reopens this if one comes back."})
-            api(f"/repos/{repo}/issues/{existing['number']}", "PATCH", {"state": "closed"})
-            print(f"no dead bases left; closed issue #{existing['number']}")
+            api(f"/repos/{repo}/issues/{keep['number']}", "PATCH", {"state": "closed"})
+            print(f"no dead bases left; closed issue #{keep['number']}")
             return 0
-        print(f"OK: no open pull request targets a dead base, and there is no issue to close.")
+        print("OK: no open pull request targets a dead base, and there is no issue to close.")
         return 0
 
     body = render_markdown(rows)
-    if existing:
-        api(f"/repos/{repo}/issues/{existing['number']}", "PATCH", {"body": body})
-        print(f"updated issue #{existing['number']} with {len(rows)} pull request(s)")
+    if keep:
+        # Closed is a state, not a new issue: reopening keeps the subscribers and
+        # the history, which is what the previous open-only lookup threw away.
+        patch = {"body": body, "state": "open"}
+        api(f"/repos/{repo}/issues/{keep['number']}", "PATCH", patch)
+        verb = "reopened" if keep["state"] == "closed" else "updated"
+        print(f"{verb} issue #{keep['number']} with {len(rows)} pull request(s)")
     else:
-        created = api(f"/repos/{repo}/issues", "POST", {"title": title, "body": body})
+        created = api(f"/repos/{repo}/issues", "POST",
+                      {"title": TRACKER_TITLE, "body": body})
         print(f"opened issue #{created['number']} with {len(rows)} pull request(s)")
     for row in rows:
         print(f"  #{row['number']} targets {row['base']} ({row['state']}: {row['detail']})")
@@ -338,7 +388,32 @@ def self_test():
     else:
         print("  self-test ok: one table row per pull request")
 
-    total = len(cases) + 1 + 4 + 3
+    # Ownership: a copied title and a copied marker are not authority to rewrite
+    # an issue, and a second tracker is closed in favour of the first.
+    mine = {"number": 12, "state": "closed", "user": {"login": TOKEN_LOGIN}, "body": TRACKER_MARKER}
+    dup = {"number": 15, "state": "open", "user": {"login": TOKEN_LOGIN}, "body": TRACKER_MARKER}
+    stranger = {"number": 9, "state": "open", "user": {"login": "someone"}, "body": TRACKER_MARKER}
+    keep, extras, foreign = choose_tracker([dup, stranger, mine], TOKEN_LOGIN)
+    tracker_cases = 0
+    for name, ok in [
+        ("the issue this run owns is the one written, oldest first", keep is mine),
+        ("a second tracker of ours is closed", [i["number"] for i in extras] == [15]),
+        ("an issue someone else opened with our marker is left alone", [i["number"] for i in foreign] == [9]),
+    ]:
+        tracker_cases += 1
+        if ok:
+            print(f"  self-test ok: {name}")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL {name}: keep={keep}, extras={extras}, foreign={foreign}")
+    tracker_cases += 1
+    if TRACKER_MARKER not in render_markdown(rows):
+        failures += 1
+        print("  SELF-TEST FAIL: the issue body does not carry the marker, so the next run cannot find it")
+    else:
+        print("  self-test ok: the issue body carries the marker that makes it findable after it closes")
+
+    total = len(cases) + 1 + 4 + 3 + tracker_cases
     if failures:
         print(f"SELF-TEST FAILED: {failures} of {total} cases")
         return 1
@@ -352,6 +427,9 @@ def main():
     parser.add_argument("--dead-only", action="store_true", help="with --sweep, only the ones on a dead base")
     parser.add_argument("--tracking-issue", action="store_true",
                         help="keep one open issue in step with the open PRs on a dead base")
+    parser.add_argument("--pr", type=int,
+                        help="check this pull request number, reading its base from the API "
+                             "(workflow_dispatch has no pull_request payload)")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
 
@@ -365,6 +443,15 @@ def main():
             if args.tracking_issue:
                 return upsert_issue(repo, sweep_rows(repo, dead_only=True))
             return sweep(repo, dead_only=args.dead_only)
+        if args.pr is not None:
+            # workflow_dispatch has no pull_request payload: the number is given
+            # and the base is read from the API, so the guard can be proved on
+            # master before anyone makes its status required.
+            repo = os.environ.get("GITHUB_REPOSITORY", "")
+            if not repo:
+                raise RuntimeError("GITHUB_REPOSITORY is missing, so there is no repository to check")
+            pr = api(f"/repos/{repo}/pulls/{args.pr}")
+            return check_one(repo, pr["base"]["ref"], pr["number"])
         repo, base, number = event_pr()
         return check_one(repo, base, number)
     except Exception as err:  # noqa: BLE001 - a check that cannot run must not pass

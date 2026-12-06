@@ -21,8 +21,10 @@ migration replaced. So there are two modes, and only one of them may fail a job:
                            compare against the literals. It over-reports (an
                            overload created dynamically looks missing) and
                            under-reports (a dead copy looks present), so it is a
-                           hint for a pre-database fast path and exits 0 unless
-                           --strict is passed. It must never be the only gate.
+                           hint for a pre-database fast path and always exits 0:
+                           there is no way to wire it as a gate, because a
+                           false red here would earn an exemption list and the
+                           real check would be lost behind it.
 
 Usage:
     python3 tool/check_regprocedure_signatures.py --dsn "$DB"
@@ -184,7 +186,7 @@ def run_dsn(dsn, casts):
     return 1
 
 
-def run_static(casts, defs, unreadable, strict):
+def run_static(casts, defs, unreadable):
     missing = [c for c in casts if c['name'] in defs and c['types'] not in defs[c['name']]]
     unknown = [c for c in casts if c['name'] not in defs]
     print('regprocedure (static hint, not a gate): %d literal(s); %d name a signature the tree '
@@ -196,8 +198,9 @@ def run_static(casts, defs, unreadable, strict):
             ', '.join('(' + ', '.join(t) + ')' for t in sorted(defs[c['name']])) or 'nothing'))
     for c in unknown:
         print('  %s:%d  %s  (name not defined anywhere in the tree)' % (c['file'], c['line'], c['literal']))
-    if strict and (missing or unknown):
-        return 1
+    # Never a failure: the static pass over-reports dynamically created
+    # overloads and under-reports dead copies, so it cannot decide. Only --dsn
+    # can, and only --dsn exits non-zero.
     return 0
 
 
@@ -227,8 +230,7 @@ def self_test():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dsn', help='connection string of a database the chain built; the gate')
-    ap.add_argument('--static', action='store_true', help='parse the tree; a hint, exits 0')
-    ap.add_argument('--strict', action='store_true', help='with --static, exit 1 on a finding')
+    ap.add_argument('--static', action='store_true', help='parse the tree; a hint, always exits 0')
     ap.add_argument('--emit-sql', action='store_true', help='print the query instead of running it')
     ap.add_argument('--self-test', action='store_true', help='prove the parser without a database')
     args = ap.parse_args()
@@ -244,7 +246,7 @@ def main():
     if args.dsn:
         return run_dsn(args.dsn, casts)
     if args.static:
-        return run_static(casts, defs, unreadable, args.strict)
+        return run_static(casts, defs, unreadable)
     ap.error('one of --dsn, --static or --emit-sql is required')
 
 

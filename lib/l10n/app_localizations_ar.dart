@@ -12713,4 +12713,111 @@ class AppLocalizationsAr extends AppLocalizations {
   String pswitchMoneyHeldRightNowEgp(String p1, String p2) {
     return 'فلوس عند الناس دلوقتي: $p1 جنيه في $p2 حساب';
   }
+
+  @override
+  String get denialCardTitle => 'صلاحيات ممنوعة';
+
+  @override
+  String get denialCardEmpty => 'مفيش صلاحية ممنوعة للأدمن ده';
+
+  @override
+  String get denialDeny => 'امنع صلاحية';
+
+  @override
+  String get denialDenyTitle => 'منع صلاحية';
+
+  @override
+  String get denialDenied => 'الصلاحية اتمنعت';
+
+  @override
+  String get denialLift => 'الغاء المنع';
+
+  @override
+  String get denialLiftTitle => 'الغاء منع صلاحية';
+
+  @override
+  String denialLiftBody(String permission) {
+    return 'هيتم الغاء منع $permission للأدمن ده. متأكد؟';
+  }
+
+  @override
+  String get denialLifted => 'المنع اتلغى';
+
+  @override
+  String get denialReasonLabel => 'السبب';
+
+  @override
+  String get denialReasonHelper => 'اكتب السبب، عشان القرار يتفهم بعدين';
+
+  @override
+  String get denialPermissionLabel => 'الصلاحية';
+
+  @override
+  String get denialReplaced =>
+      'فيه منع أحدث لنفس الصلاحية. افتح الشاشة تاني وحدد المنع الصح';
+
+  @override
+  String get denialNotIdentified =>
+      'المنع اللي بتحاول تلغيه مش محدد. افتح الشاشة تاني';
+
+  @override
+  String get denialOwnerCannotBeDenied => 'مش ممكن تمنع صلاحية عن المالك';
+
+  @override
+  String get denialUnknownPermission => 'الصلاحية دي مش موجودة';
+
+  @override
+  String get appointmentCardTitle => 'حقوق التعيين';
+
+  @override
+  String get appointmentCardEmpty => 'الأدمن ده مش معاه حقوق تعيين';
+
+  @override
+  String get appointmentGrant => 'امنح حق';
+
+  @override
+  String get appointmentGrantTitle => 'منح حق تعيين';
+
+  @override
+  String get appointmentGranted => 'الحق اتمنح';
+
+  @override
+  String get appointmentRevokePathMissing =>
+      'نسخة السيرفر الحالية لا تستطيع سحب صلاحية التعيين بعد، فمنحها سيكون بلا رجعة. حدّث السيرفر أولًا.';
+
+  @override
+  String get appointmentRevoke => 'اسحب';
+
+  @override
+  String get appointmentRevokeTitle => 'سحب حق تعيين';
+
+  @override
+  String appointmentRevokeBody(String permission, String region) {
+    return 'هيتم سحب صلاحية $permission على $region من الأدمن ده. متأكد؟';
+  }
+
+  @override
+  String get appointmentRevoked => 'الحق اتسحب';
+
+  @override
+  String get appointmentAllRegions => 'كل المناطق';
+
+  @override
+  String get appointmentUnknownRegion => 'منطقة غير معروفة';
+
+  @override
+  String get appointmentGrantChanged =>
+      'حق التعيين ده اتغير من ساعة ما فتحته. القائمة اتحدثت، بص عليها قبل ما تسحب تاني.';
+
+  @override
+  String get ownerCheckFailed => 'مش عارفين نتأكد إن ده حساب المالك.';
+
+  @override
+  String get appointmentChooseRegion => 'اختار منطقة';
+
+  @override
+  String get appointmentRightLabel => 'الحق';
+
+  @override
+  String get appointmentNoSuchRight => 'الحق ده مش موجود خلاص';
 }

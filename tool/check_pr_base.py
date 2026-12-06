@@ -206,49 +206,28 @@ def _branch_matches(patterns, branch):
     return decided is not False
 
 
-def base_guard_status(repo, base):
-    """Will the guard run by itself for a pull request based on this branch?
-
-    Returns (runs, why). `runs` is True only when the copy of the guard GitHub will
-    actually read is on `base` and can start there for a pull request based on it.
-
-    Which branch that is, and why it is not the default branch: a
-    `pull_request_target` workflow is taken from the pull request's BASE branch -
-    the branch the pull request targets - not from the default branch. That is the
-    whole reason a pull request on an older branch gets no run: GitHub looks on
-    that older branch and finds nothing. Asking the default branch would answer a
-    different question ("does master carry the guard", always yes once this lands)
-    and would then suppress the verdict exactly where it is needed.
-
-    And the file being there is not the same as the guard having reported. The copy
-    on the base carries its own triggers and its own job names, so an older copy
-    can exist and start on nothing, or carry a job under another name, or filter
-    the branches it starts on. So the copy is read and all three are checked: a
-    `pull_request_target` trigger whose branches filter admits this base, and a job
-    whose name is the one this check publishes under. A file that cannot start is
-    the same silence this verdict exists to break.
-
-    The limit, stated rather than hidden: this reads text, and text is not a
-    report. A workflow definition substituted under the same job name would satisfy
-    every check here without enforcing the policy. That needs write access to the
-    base branch, and it is a limit of reading a workflow instead of its results.
-    """
-    raw = api_maybe(f"/repos/{repo}/contents/{GUARD_WORKFLOW}?ref={quote(base, safe='')}")
+def _read_workflow(repo, path, ref):
+    """The text of a workflow at a ref, or None when there is no such file there."""
+    raw = api_maybe(f"/repos/{repo}/contents/{path}?ref={quote(ref, safe='')}")
     if raw is None:
-        return False, f"`{GUARD_WORKFLOW}` is not on `{base}`"
+        return None
     try:
-        text = base64.b64decode(raw.get("content") or "").decode("utf-8", "replace")
+        return base64.b64decode(raw.get("content") or "").decode("utf-8", "replace")
     except Exception as err:  # noqa: BLE001 - an unreadable copy is not a verdict either way
-        raise RuntimeError(f"could not read {GUARD_WORKFLOW} on {base}: {type(err).__name__}: {err}")
+        raise RuntimeError(f"could not read {path} on {ref}: {type(err).__name__}: {err}")
 
+
+def _trigger_block(text, event):
+    """The lines under `on: <event>:` in a workflow, or None if it does not start on it."""
     lines = text.splitlines()
-    trigger = None
     for i, line in enumerate(lines):
-        if re.match(r"^\s+pull_request_target:\s*$", line):
-            trigger = _block(lines, i)
-            break
-    if trigger is None:
-        return False, f"the copy on `{base}` does not start on `pull_request_target`"
+        if re.match(rf"^\s+{event}:\s*$", line):
+            return _block(lines, i)
+    return None
+
+
+def _filters_admit(trigger, base):
+    """(ok, why) for the branches filters under a trigger block."""
     branches, collecting = [], False
     ignored, collecting_ignore = [], False
 
@@ -277,15 +256,128 @@ def base_guard_status(repo, base):
                 continue
             collecting = collecting_ignore = False
     if branches and not _branch_matches(branches, base):
-        return False, (f"the copy on `{base}` starts only on {branches}, which does not include "
-                       f"`{base}`")
+        return False, (f"starts only on {branches}, which does not include `{base}`")
     if ignored and any(_glob(pattern, base) for pattern in ignored):
-        return False, f"the copy on `{base}` ignores `{base}`, so it never starts for it"
-    names = _workflow_jobs(text)
-    if not any(name == GUARD_CHECK or (name is None and job_id == GUARD_CHECK)
-               for job_id, name in names):
-        return False, f"the copy on `{base}` has no job named `{GUARD_CHECK}`"
-    return True, f"`{base}` carries the guard, which starts on its own"
+        return False, f"ignores `{base}`, so it never starts for it"
+    return True, ""
+
+
+def _caller_job(text):
+    """(job id, job name, pinned ref) for the job that calls the guard, or None.
+
+    The ref is what the reusable workflow is pinned to. It is the reason a pull
+    request cannot judge itself: the caller says where the code comes from, and
+    the caller is read from the base branch, which the pull request does not
+    write to.
+    """
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if not re.match(r"^jobs:\s*$", line):
+            continue
+        job_indent = 2
+        current, ref = None, None
+        for indent, content in _block(lines, i):
+            if indent == job_indent and re.match(r"^[A-Za-z0-9_-]+:\s*$", content):
+                if current is not None and ref is not None:
+                    return current[0], current[1], ref
+                current, ref = [content.rstrip(":").strip(), None], None
+                continue
+            if current is None:
+                continue
+            m = re.match(r"^name:\s*(.+)$", content)
+            if m and current[1] is None:
+                value = m.group(1).strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    value = value[1:-1]
+                current[1] = value
+                continue
+            m = re.match(r"^uses:\s*(\S+)\s*$", content)
+            if m and ref is None:
+                target = m.group(1).strip("\"'")
+                head, _, pin = target.partition("@")
+                if head.endswith(GUARD_WORKFLOW):
+                    ref = pin or None
+        if current is not None and ref is not None:
+            return current[0], current[1], ref
+    return None
+
+
+def base_guard_status(repo, base):
+    """Will the guard run by itself for a pull request based on this branch?
+
+    Returns (runs, why). `runs` is True only when the files GitHub will actually
+    read can start the guard for a pull request based on `base`, and would
+    report it under the name this sweep publishes.
+
+    Which branch that is, and why it is not the default branch: the caller's
+    trigger is read from the pull request's BASE branch - the branch the pull
+    request targets - not from the default branch. That is the whole reason a
+    pull request on an older branch gets no run: GitHub looks on that older
+    branch and finds nothing. Asking the default branch would answer a different
+    question ("does master carry the caller", always yes once this lands) and
+    would then suppress the verdict exactly where it is needed.
+
+    And the file being there is not the same as the guard having reported. So
+    four things are read, not one:
+
+    * the caller starts on `pull_request` - the event this repository can
+      actually run, since GitHub blocks `pull_request_target` by default in a
+      public repository and a blocked run leaves no check at all;
+    * its branches filter admits `base`;
+    * it calls the guard from a job, pinned to a ref, so the code comes from
+      somewhere other than the pull request;
+    * that ref carries the guard as a reusable workflow with a job named
+      `GUARD_JOB`, and the calling job's name composes with it to the exact
+      check name this sweep publishes under.
+
+    The last one is not pedantry. A verdict published under a name the guard
+    never uses is a red that no required context reads and that the guard's own
+    run can never supersede - the sweep would be manufacturing a permanent
+    failure. When the names do not compose, this raises instead of answering:
+    the caller treats that as "could not read the guard state", counts it, and
+    the run goes red without publishing anything.
+
+    The limit, stated rather than hidden: this reads text, and text is not a
+    report. A workflow definition substituted under the same names would satisfy
+    every check here without enforcing the policy. That needs write access to
+    the base branch, and it is a limit of reading a workflow instead of its
+    results.
+    """
+    text = _read_workflow(repo, CALLER_WORKFLOW, base)
+    if text is None:
+        return False, f"`{CALLER_WORKFLOW}` is not on `{base}`"
+    trigger = _trigger_block(text, "pull_request")
+    if trigger is None:
+        if _trigger_block(text, "pull_request_target") is not None:
+            return False, (f"the copy on `{base}` still starts on `pull_request_target`, which "
+                           f"GitHub blocks by default in a public repository, so it starts on "
+                           f"nothing")
+        return False, f"the copy on `{base}` does not start on `pull_request`"
+    admits, why = _filters_admit(trigger, base)
+    if not admits:
+        return False, f"the copy on `{base}` {why}"
+    found = _caller_job(text)
+    if found is None:
+        return False, (f"the copy on `{base}` has no job that calls `{GUARD_WORKFLOW}`, so the "
+                       f"guard's code never runs")
+    job_id, job_name, ref = found
+    reusable = _read_workflow(repo, GUARD_WORKFLOW, ref)
+    if reusable is None:
+        return False, (f"the copy on `{base}` pins the guard to `{ref}`, and `{GUARD_WORKFLOW}` "
+                       f"is not on `{ref}`")
+    if _trigger_block(reusable, "workflow_call") is None:
+        return False, f"the copy of `{GUARD_WORKFLOW}` on `{ref}` is not a reusable workflow"
+    names = [name or job for job, name in _workflow_jobs(reusable)]
+    if GUARD_JOB not in names:
+        return False, f"the copy of `{GUARD_WORKFLOW}` on `{ref}` has no job named `{GUARD_JOB}`"
+    composed = f"{job_name or job_id} / {GUARD_JOB}"
+    if composed != GUARD_CHECK:
+        raise RuntimeError(
+            f"the copy on `{base}` calls the guard from a job named `{job_name or job_id}`, so "
+            f"GitHub reports the check as `{composed}`; this sweep publishes under "
+            f"`{GUARD_CHECK}` and a verdict under another name could never be withdrawn or "
+            f"superseded, so it published none")
+    return True, f"`{base}` carries the caller, which starts on its own and calls the guard at `{ref}`"
 
 
 def verdict_key(pr, base, sha):
@@ -456,13 +548,13 @@ def mark_unjudged(repo, rows):
         if not runs and not any(run.get("conclusion") == "failure" for run in current):
             summary = (
                 f"This pull request targets `{base}`, and the guard cannot start there: {why}. "
-                f"GitHub reads a `pull_request_target` workflow from the pull request's base "
-                f"branch, so where that branch has no copy that can start, there is no run, no "
-                f"pass and no failure. That is not a pass, and it is not a skip - it is a pull "
-                f"request nobody has checked.\n\n"
+                f"GitHub reads the workflow that starts the guard from the pull request's base "
+                f"branch, so where that branch carries nothing that can start it, there is no "
+                f"run, no pass and no failure. That is not a pass, and it is not a skip - it is "
+                f"a pull request nobody has checked.\n\n"
                 f"Two ways to fix it, both of them on the branch rather than in this check:\n"
                 f"1. Retarget the pull request to `master`.\n"
-                f"2. Merge `master` into `{base}` so the branch carries the guard, then the "
+                f"2. Merge `master` into `{base}` so the branch carries the caller, then the "
                 f"guard runs for real on the next push.\n\n"
                 f"This verdict is posted by the nightly sweep, which runs from `master`."
             )
@@ -693,8 +785,22 @@ def sweep_rows(repo, dead_only=False, include_master=False):
 
 
 TRACKER_TITLE = "Open pull requests that are not based on master"
+# Two files, and the split matters for everything below. The caller is the thin
+# file that carries the trigger; it sits in the pull request, so the copy GitHub
+# reads is the one on the pull request's BASE branch. The reusable workflow is
+# the code, pinned to a ref, so what judges a pull request is never the pull
+# request's own copy of it.
 GUARD_WORKFLOW = ".github/workflows/pr-base-guard.yml"
-GUARD_CHECK = "PR base branch"
+CALLER_WORKFLOW = ".github/workflows/pr-base-guard-call.yml"
+# The job name inside the reusable workflow.
+GUARD_JOB = "PR base branch"
+# What GitHub calls the check: "<caller job> / <reusable job>". A reusable
+# workflow's check run is named for the calling job first, so the name this
+# sweep publishes under has to be the composed one - a verdict under any other
+# name is a red nobody's required context looks at, and nothing the guard's own
+# run can ever supersede. base_guard_status() refuses to publish if the two
+# files stop composing to this.
+GUARD_CHECK = "base / PR base branch"
 # The marker is what says an issue was made to be rewritten by this sweep; the
 # title alone is a string anyone can type.
 TRACKER_MARKER = "<!-- dead-base-sweep:tracker -->"
@@ -756,10 +862,10 @@ def render_markdown(rows):
         lines += [
             f"**{len(alive)} on a branch that is still open.** A stack on another branch is a "
             "merge-order decision, not a dead base - but it is also a pull request whose per-PR "
-            "check this sweep cannot count on. GitHub reads a `pull_request_target` workflow from "
-            "the pull request's *base* branch, so a base that predates "
-            "`.github/workflows/pr-base-guard.yml` cannot start the guard, and a branch cut from "
-            "master after the guard landed does carry it and does run. Which of the two a given "
+            "check this sweep cannot count on. GitHub reads the workflow that starts the guard "
+            "from the pull request's *base* branch, so a base that predates "
+            "`.github/workflows/pr-base-guard-call.yml` cannot start the guard, and a branch cut "
+            "from master after the caller landed does carry it and does run. Which of the two a given "
             "pull request is, is not claimed here: the verdict pass reads it, leaves a real guard "
             "result alone, and posts a failing verdict where there is none.",
             "",
@@ -1100,17 +1206,26 @@ def self_test():
         globals()["tracker_issues"] = saved_trackers
 
     # ---- the unjudged verdict: what is published, what is withdrawn, in what order ----
-    guard_file = ("on:\n"
-                  "  pull_request_target:\n"
-                  "    types: [opened]\n"
-                  "jobs:\n"
-                  "  base:\n"
-                  "    name: PR base branch\n")
-    encoded = base64.b64encode(guard_file.encode()).decode()
+    # Two files now. The caller carries the trigger and sits in the pull request,
+    # so the copy that matters is the one on the base branch; the reusable
+    # workflow carries the code and is pinned to a ref. Both are read, and a base
+    # is only "carrying a guard that runs" when the pair composes to the check
+    # name this sweep publishes under.
+    REUSABLE_OK = ("on:\n"
+                   "  workflow_call:\n"
+                   "jobs:\n"
+                   "  base:\n"
+                   "    name: PR base branch\n")
+    CALLER_OK = ("on:\n"
+                 "  pull_request:\n"
+                 "    types: [opened, edited]\n"
+                 "jobs:\n"
+                 "  base:\n"
+                 "    uses: o/r/.github/workflows/pr-base-guard.yml@master\n")
     verdict_cases = 0
 
-    def guard_with(text):
-        return {"content": base64.b64encode(text.encode()).decode()}
+    def files(caller, guard=REUSABLE_OK):
+        return {"call": caller, "guard": guard}
 
     class Fake:
         """A recorder standing in for the API, so the assertions are about calls made."""
@@ -1139,6 +1254,14 @@ def self_test():
             if "/contents/" in path:
                 if self.contents is None:
                     raise urllib.error.HTTPError(path, 404, "Not Found", {}, None)
+                if "call" in self.contents or "guard" in self.contents:
+                    # The caller is read from the base branch, the reusable
+                    # workflow from the ref the caller pins. Two reads, two files.
+                    key = "call" if "pr-base-guard-call.yml" in path else "guard"
+                    text = self.contents.get(key)
+                    if text is None:
+                        raise urllib.error.HTTPError(path, 404, "Not Found", {}, None)
+                    return {"content": base64.b64encode(text.encode()).decode()}
                 return self.contents
             if "/check-runs" in path and method == "GET":
                 runs = list(self.runs)
@@ -1170,8 +1293,9 @@ def self_test():
             globals()["api"] = fake
             return mark_unjudged("o/r", rows or target)
 
-        # A base that carries a guard that starts: nothing to say.
-        fake = Fake(contents={"content": encoded})
+        # A base that carries a caller which starts and a reusable guard it can
+        # reach: nothing to say.
+        fake = Fake(contents=files(CALLER_OK))
         published, withdrawn, failed = run(fake)
         verdict_cases += 1
         if fake.posts() or fake.patches() or published or failed:
@@ -1181,16 +1305,29 @@ def self_test():
             print("  self-test ok: nothing is published where the base carries a guard that starts")
 
         # Presence is not a report, and text is not a report either.
-        for name, text in [
-            ("a copy with no pull_request_target trigger",
-             "on:\n  push:\njobs:\n  base:\n    name: PR base branch\n"),
-            ("a copy with the job renamed",
-             "on:\n  pull_request_target:\njobs:\n  base:\n    name: Something else\n"),
-            ("a copy whose branches filter excludes the base",
-             "on:\n  pull_request_target:\n    branches: [master, 'release/**']\n"
-             "jobs:\n  base:\n    name: PR base branch\n"),
+        for name, contents in [
+            ("a caller with no pull_request trigger",
+             files("on:\n  push:\njobs:\n  base:\n"
+                   "    uses: o/r/.github/workflows/pr-base-guard.yml@master\n")),
+            ("a caller still on pull_request_target",
+             files("on:\n  pull_request_target:\njobs:\n  base:\n"
+                   "    uses: o/r/.github/workflows/pr-base-guard.yml@master\n")),
+            ("a caller whose branches filter excludes the base",
+             files("on:\n  pull_request:\n    branches: [master, 'release/**']\n"
+                   "jobs:\n  base:\n"
+                   "    uses: o/r/.github/workflows/pr-base-guard.yml@master\n")),
+            ("a caller whose job never calls the guard",
+             files("on:\n  pull_request:\njobs:\n  base:\n    runs-on: ubuntu-latest\n"
+                   "    steps:\n      - run: echo hi\n")),
+            ("a caller pinning a ref that does not carry the guard",
+             files(CALLER_OK, guard=None)),
+            ("a pinned copy that is not a reusable workflow",
+             files(CALLER_OK, guard="on:\n  push:\njobs:\n  base:\n    name: PR base branch\n")),
+            ("a pinned copy with the job renamed",
+             files(CALLER_OK, guard="on:\n  workflow_call:\njobs:\n  base:\n"
+                                    "    name: Something else\n")),
         ]:
-            fake = Fake(contents=guard_with(text))
+            fake = Fake(contents=contents)
             published, withdrawn, failed = run(fake)
             verdict_cases += 1
             if len(fake.posts()) == 1 and published == 1 and failed == 0:
@@ -1200,14 +1337,16 @@ def self_test():
                 print(f"  SELF-TEST FAIL {name}: {fake.calls}")
 
         # A branches filter that admits the base, and a quoted job name, both count.
-        for name, text in [
+        for name, contents in [
             ("a branches filter that admits the base",
-             "on:\n  pull_request_target:\n    branches: [master, 'w1-*']\n"
-             "jobs:\n  base:\n    name: PR base branch\n"),
+             files("on:\n  pull_request:\n    branches: [master, 'w1-*']\n"
+                   "jobs:\n  base:\n"
+                   "    uses: o/r/.github/workflows/pr-base-guard.yml@master\n")),
             ("a quoted job name",
-             'on:\n  pull_request_target:\njobs:\n  base:\n    name: "PR base branch"\n'),
+             files('on:\n  pull_request:\njobs:\n  base:\n    name: "base"\n'
+                   "    uses: o/r/.github/workflows/pr-base-guard.yml@master\n")),
         ]:
-            fake = Fake(contents=guard_with(text))
+            fake = Fake(contents=contents)
             published, withdrawn, failed = run(fake)
             verdict_cases += 1
             if not fake.posts() and not published and failed == 0:
@@ -1215,6 +1354,22 @@ def self_test():
             else:
                 failures += 1
                 print(f"  SELF-TEST FAIL {name} (failed={failed}): {fake.calls}")
+
+        # The names must compose to the name this sweep publishes under. A caller
+        # whose job would produce a different check name gets no verdict at all:
+        # a red under a name nothing reads could never be withdrawn or superseded,
+        # so the sweep says it could not read the state and the run goes red.
+        fake = Fake(contents=files('on:\n  pull_request:\njobs:\n  base:\n'
+                                   '    name: guard\n'
+                                   "    uses: o/r/.github/workflows/pr-base-guard.yml@master\n"))
+        published, withdrawn, failed = run(fake)
+        verdict_cases += 1
+        if not fake.posts() and failed == 1:
+            print("  self-test ok: a caller whose check name would differ publishes nothing and "
+                  "fails the run")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: published under a name the guard never uses: {fake.calls}")
 
         # The published verdict: its name, its head, and a key carrying all three parts.
         fake = Fake()
@@ -1275,7 +1430,7 @@ def self_test():
         # The guard has reported on the head: our verdict is superseded and withdrawn.
         current_key = [{"id": 9, "external_id": verdict_key(71, "w1-old", "a" * 40),
                         "conclusion": "failure"}]
-        fake = Fake(contents={"content": encoded}, runs=current_key, guard_run="success")
+        fake = Fake(contents=files(CALLER_OK), runs=current_key, guard_run="success")
         published, withdrawn, failed = run(fake)
         verdict_cases += 1
         if len(fake.patches()) == 1 and not fake.posts():
@@ -1285,7 +1440,7 @@ def self_test():
             print(f"  SELF-TEST FAIL: {fake.calls}")
 
         # The base carries the guard but the guard has not reported: the verdict stays.
-        fake = Fake(contents={"content": encoded}, runs=current_key)
+        fake = Fake(contents=files(CALLER_OK), runs=current_key)
         published, withdrawn, failed = run(fake)
         verdict_cases += 1
         if not fake.patches() and not fake.posts():
@@ -1298,7 +1453,7 @@ def self_test():
         master_row = [{"number": 71, "base": MASTER, "sha": "a" * 40, "state": "alive",
                        "title": "t", "detail": "d", "url": "u"}]
         fake = Fake(pr={"state": "open", "base": {"ref": MASTER}, "head": {"sha": "a" * 40}},
-                    contents={"content": encoded}, runs=stale)
+                    contents=files(CALLER_OK), runs=stale)
         published, withdrawn, failed = run(fake, master_row)
         verdict_cases += 1
         if len(fake.patches()) == 1 and not fake.posts():
@@ -1368,7 +1523,7 @@ def self_test():
         globals()["api"] = saved_api
 
         # A guard run produced for another pull request does not judge this one.
-        shared_head = Fake(contents={"content": encoded},
+        shared_head = Fake(contents=files(CALLER_OK),
                            runs=current_key, guard_run="success")
         shared_head.run_prs = [72]
         published, withdrawn, failed = run(shared_head)
@@ -1381,9 +1536,10 @@ def self_test():
             print(f"  SELF-TEST FAIL: withdrew on another PR's guard run: {shared_head.calls}")
 
         # branches-ignore: a base the workflow ignores gets no run, so it needs a verdict.
-        fake = Fake(contents=guard_with(
-            "on:\n  pull_request_target:\n    branches-ignore: [w1-old]\n"
-            "jobs:\n  base:\n    name: PR base branch\n"))
+        fake = Fake(contents=files(
+            "on:\n  pull_request:\n    branches-ignore: [w1-old]\n"
+            "jobs:\n  base:\n"
+            "    uses: o/r/.github/workflows/pr-base-guard.yml@master\n"))
         published, withdrawn, failed = run(fake)
         verdict_cases += 1
         if len(fake.posts()) == 1:
@@ -1394,10 +1550,11 @@ def self_test():
 
         # Ordered branch filters: the last match decides, so a later positive
         # pattern re-includes a branch an earlier negation excluded.
-        ordered = guard_with(
-            "on:\n  pull_request_target:\n"
+        ordered = files(
+            "on:\n  pull_request:\n"
             "    branches: [release/**, '!release/private/**', release/private/hotfix]\n"
-            "jobs:\n  base:\n    name: PR base branch\n")
+            "jobs:\n  base:\n"
+            "    uses: o/r/.github/workflows/pr-base-guard.yml@master\n")
         fake = Fake(contents=ordered,
                     pr={"state": "open", "base": {"ref": "release/private/hotfix"},
                         "head": {"sha": "a" * 40}})

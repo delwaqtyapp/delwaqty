@@ -41,13 +41,14 @@ name: PR base branch
 # The price of pull_request is that the caller comes from the pull request. The
 # reusable pin is what makes that acceptable: the caller cannot change what this
 # job does, only whether it runs, and not running blocks the merge.
+#
+# It takes no input. The pull request it judges is the one in the event the
+# caller was triggered by, read here from `github.event.pull_request.number`,
+# because a caller that can name the pull request can name a different one and
+# get a verdict about that instead of about itself. A caller may choose to
+# invoke the guard; it may not tell the guard what to guard.
 on:
   workflow_call:
-    inputs:
-      pr_number:
-        description: Pull request number to check
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -68,5 +69,12 @@ jobs:
       - name: The base must be master, and must not be a dead branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ inputs.pr_number }}
-        run: python3 tool/check_pr_base.py --pr "$PR_NUMBER"
+          # From the event, never from the caller.
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PR_NUMBER:-}" ]; then
+            echo "::error::this run has no pull request in its event, so there is nothing to judge. The guard reads the number from the event and will not accept one from a caller. To check a single pull request by hand, run the manual workflow."
+            exit 1
+          fi
+          python3 tool/check_pr_base.py --pr "$PR_NUMBER"

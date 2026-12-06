@@ -13,18 +13,20 @@ name: Dead base sweep
 #
 #   dead base   - the base is already merged or closed. No further event will ever
 #                 fire for the PR, so the guard cannot run on it at all.
-#   live stack  - the base is still open, but GitHub reads a pull_request_target
-#                 workflow from the PR's *base* branch. Where that branch predates
-#                 .github/workflows/pr-base-guard.yml, the guard does not run, and a
-#                 check that never ran is indistinguishable from one that passed.
+#   live stack  - the base is still open, but GitHub reads the workflow that starts
+#                 the guard from the PR's *base* branch. Where that branch predates
+#                 .github/workflows/pr-base-guard-call.yml, the guard does not run, and
+#                 a check that never ran is indistinguishable from one that passed.
 #
 # The second kind is why --mark-unjudged exists. For every pull request whose base
 # cannot start the guard, this run posts a failing check run under the guard's own
-# name ("PR base branch") on the PR's head. Same name, same meaning, and the message
-# says the pull request could not be judged. Nothing from the pull request is read
-# or run to decide it: the only question asked is whether the base branch carries a
-# copy of the guard that starts, and that is asked of the base branch, because that
-# is where GitHub reads the workflow from.
+# check name ("base / PR base branch") on the PR's head. Same name, same meaning, and
+# the message says the pull request could not be judged. Nothing from the pull request
+# is read or run to decide it: the only question asked is whether the base branch
+# carries a caller that starts and a guard it can reach, and that is asked of the base
+# branch, because that is where GitHub reads the workflow from. The name is the
+# composed one on purpose: a verdict under any other name would be a red no required
+# context reads, and nothing the guard's own run could supersede.
 #
 # The rule this whole file is held to: it must never report success for work it did
 # not do. So a tracker it could not write, a guard lookup that errored, and a verdict

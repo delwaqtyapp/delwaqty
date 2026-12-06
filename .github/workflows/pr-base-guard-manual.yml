@@ -23,10 +23,21 @@ permissions:
   pull-requests: read
 
 jobs:
+  # Not the reusable workflow, deliberately. A dispatch has no pull_request
+  # event, and the reusable guard refuses to be told which pull request to judge
+  # - so this route carries the three lines itself, from master's script, under
+  # its own check name. It can never be mistaken for the gate: a different name
+  # is not a required context.
   base:
-    uses: delwaqtyapp/delwaqty/.github/workflows/pr-base-guard.yml@master
-    permissions:
-      contents: read
-      pull-requests: read
-    with:
-      pr_number: ${{ inputs.pr_number }}
+    name: PR base branch (manual)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: The base must be master, and must not be a dead branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: python3 tool/check_pr_base.py --pr "$PR_NUMBER"

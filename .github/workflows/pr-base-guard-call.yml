@@ -27,7 +27,5 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    with:
-      # format() because a reusable workflow input typed as a string will not
-      # accept a number, and the event hands us a number.
-      pr_number: ${{ format('{0}', github.event.pull_request.number) }}
+    # No inputs. The guard reads the pull request from the event itself; all
+    # this job contributes is the decision to run it.

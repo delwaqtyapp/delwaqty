@@ -64,6 +64,8 @@ A='aaaaaaaa-0000-0000-0000-000000000001'
 B='bbbbbbbb-0000-0000-0000-000000000002'
 C='cccccccc-0000-0000-0000-000000000003'
 D='dddddddd-0000-0000-0000-000000000004'
+M='cccccccc-0000-0000-0000-000000000003'
+M_USER='cccccccc-0000-0000-0000-0000000000c3'
 O1='11111111-0000-0000-0000-000000000001'
 O2='22222222-0000-0000-0000-000000000002'
 O3='33333333-0000-0000-0000-000000000003'
@@ -188,6 +190,21 @@ CREATE TABLE driver_obligations (
   merchant_id uuid, kind text NOT NULL, status text NOT NULL, amount numeric NOT NULL,
   due_at timestamptz DEFAULT now());
 CREATE UNIQUE INDEX ON driver_obligations (order_id, kind);
+CREATE FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $msr$
+DECLARE ob public.driver_obligations%ROWTYPE; v_m uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
+  IF NOT FOUND OR ob.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF ob.kind <> 'goods' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_KIND'); END IF;
+  IF round(p_actual_amount, 2) > ob.amount THEN RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_HIGH'); END IF;
+  RETURN jsonb_build_object('ok', true, 'settled_for', ob.driver_id);
+END $msr$;
 CREATE TABLE direct_handoffs (
   order_id uuid PRIMARY KEY, merchant_id uuid, driver_id uuid, amount numeric,
   merchant_confirmed_at timestamptz, driver_confirmed_at timestamptz,
@@ -889,6 +906,39 @@ q17=$(psql_db -c "SELECT driver_id || '/' || state || '/' || complaint_filed_by 
   || fail_case "arm 17: the row is $q17; a complaint filed in the same statement as a change of captain was lost"
 reconcile "arm 17"
 echo "  arm 17 ok: the complaint and its record survive a change of captain made in the same statement"
+
+echo
+echo "-- arm 18: merchant_stop_remittance enforces the captain it is given, and the wrapper keeps today's behaviour"
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';
+            DELETE FROM driver_obligations WHERE order_id = '$O1';
+            INSERT INTO driver_obligations (order_id, driver_id, merchant_id, kind, status, amount)
+            VALUES ('$O1', '$A', '$M', 'goods', 'open', 1000);
+            INSERT INTO merchants (id, owner_user_id) VALUES ('$M', '$M_USER') ON CONFLICT (id) DO NOTHING;
+            UPDATE harness_ctx SET uid = '$M_USER';" >/dev/null \
+  || fail_case "arm 18: could not build an open obligation for the merchant"
+ob18=$(psql_db -c "SELECT id FROM driver_obligations WHERE order_id = '$O1' AND kind = 'goods'")
+[ -n "$ob18" ] || fail_case "arm 18: the obligation row has no id"
+g18=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.merchant_stop_remittance('$ob18', 900, 'short delivery', 'cash', '$A');" 2>&1)
+case "$g18" in
+  *"$A"*) ;;
+  *) fail_case "arm 18: naming the captain the obligation holds answered $g18" ;;
+esac
+w18=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.merchant_stop_remittance('$ob18', 900, 'short delivery', 'cash', '$B');" 2>&1)
+case "$w18" in
+  *CAPTAIN_CHANGED*) ;;
+  *) fail_case "arm 18: naming another captain answered $w18 instead of CAPTAIN_CHANGED" ;;
+esac
+# the four-argument call is the one today's builds make. With a defaulted fifth
+# parameter present, a call whose arguments are untyped literals is ambiguous
+# between the two forms, so the arm passes the types the app's client sends.
+o18=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.merchant_stop_remittance('$ob18'::uuid, 900::numeric, 'short delivery'::text, 'cash'::text);" 2>&1)
+case "$o18" in
+  *'"ok": true'*) ;;
+  *) fail_case "arm 18: the four-argument wrapper answered $o18" ;;
+esac
+reconcile "arm 18"
+echo "  arm 18 ok: the expected captain is enforced when supplied, refused when it disagrees, and absent it behaves as before"
 
 echo "ALL 907 ARMS PASSED"
 exit 0

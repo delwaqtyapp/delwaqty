@@ -434,4 +434,34 @@ BEGIN
   IF to_regprocedure('public._direct_handoff_captain_change()') IS NOT NULL THEN
     RAISE EXCEPTION '907 rollback postcheck: the captain-change function is still present';
   END IF;
+
 END $do$;
+
+DO $msr907rb$
+DECLARE
+  v_def text; v_from int; v_to int;
+BEGIN
+-- ── merchant_stop_remittance back to the four-argument body it had ───────
+-- The five-argument form is the real function; the four-argument one delegates
+-- to it. Rolling back takes the guard out of the real body, renames it back and
+-- drops the five-argument form, so the four-argument function is the body 749
+-- shipped again and nothing delegates.
+IF to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL THEN
+  v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'::regprocedure);
+  v_from := position('  -- 907:EXPECT:START' in v_def);
+  v_to   := position('  -- 907:EXPECT:END' in v_def);
+  IF v_from = 0 OR v_to = 0 OR v_to < v_from THEN
+    RAISE EXCEPTION '907 rollback: merchant_stop_remittance takes the captain but the guard this file removes is not in the body; nothing has been changed by this attempt';
+  END IF;
+  v_def := substr(v_def, 1, v_from - 1)
+        || substr(v_def, v_to + length('  -- 907:EXPECT:END') + 1);
+  v_def := replace(v_def, ', p_expected_driver_id uuid)', ')');
+  IF position('p_expected_driver_id' in v_def) > 0 THEN
+    RAISE EXCEPTION '907 rollback: the five-argument body still names p_expected_driver_id after the guard was cut; nothing has been changed by this attempt';
+  END IF;
+  EXECUTE v_def;
+  DROP FUNCTION public.merchant_stop_remittance(uuid,numeric,text,text,uuid);
+  RAISE NOTICE '907 rollback: merchant_stop_remittance is the four-argument body again';
+END IF;
+END
+$msr907rb$;

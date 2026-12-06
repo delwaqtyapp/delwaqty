@@ -801,3 +801,82 @@ BEGIN
     RAISE EXCEPTION '907 postcheck: the complaint rate limit counts the captain the row names rather than the captain who filed';
   END IF;
 END $do$;
+
+-- ── (j) merchant_stop_remittance can name the captain it expects ───────────
+-- A merchant's stop-remittance settles an obligation and releases the captain's
+-- insurance hold, and it learns the captain from the obligation row alone. A
+-- merchant whose screen still shows the captain he accepted can therefore stop a
+-- remittance against an order that has moved since, and the settlement lands on
+-- the captain who holds it now. The call can say which captain it means:
+-- p_expected_driver_id is enforced when it is supplied, and a mismatch answers
+-- CAPTAIN_CHANGED with nothing settled.
+--
+-- It is optional on purpose. The build that sends it is not the one in the store,
+-- and a required parameter would break every current caller the moment this file
+-- lands. The four-argument form stays as a wrapper that delegates with NULL, so
+-- today's builds behave exactly as they do now and the guard does not apply to
+-- them. The build that starts sending the parameter removes the wrapper, in its
+-- own change; until then this is a known, dated gap and not a silent one.
+DO $msr$
+DECLARE
+  v_def text; v_new text; v_sig_a text; v_sig_b text; v_anchor text; v_guard text; v_n int; r record;
+BEGIN
+  IF to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NOT NULL THEN
+    RAISE NOTICE '907: merchant_stop_remittance already takes the captain it expects';
+    RETURN;
+  END IF;
+  v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure);
+  v_sig_a := 'FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)';
+  -- no DEFAULT on the fifth parameter, deliberately: a defaulted parameter makes
+  -- every existing four-argument call ambiguous between the two forms, and
+  -- PostgreSQL answers that with "function is not unique" rather than picking one.
+  -- Required, the four-argument call reaches the wrapper and the five-argument one
+  -- reaches this body, with no resolution rule in between.
+  v_sig_b := 'FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text, p_expected_driver_id uuid)';
+  v_anchor := '  IF round(p_actual_amount, 2) > ob.amount THEN';
+  v_guard := '  -- 907:EXPECT:START
+  -- the captain the caller means, checked against the row this call locked: a
+  -- merchant whose screen still shows the captain he accepted cannot settle
+  -- against the captain who holds the order now. Absent, the guard does not apply.
+  IF p_expected_driver_id IS NOT NULL AND ob.driver_id IS DISTINCT FROM p_expected_driver_id THEN
+    RETURN jsonb_build_object(''ok'', false, ''code'', ''CAPTAIN_CHANGED'');
+  END IF;
+  -- 907:EXPECT:END
+';
+  IF position(v_sig_a in v_def) = 0 THEN
+    RAISE EXCEPTION '907: merchant_stop_remittance does not carry the signature this file expects; nothing has been changed by this attempt';
+  END IF;
+  v_n := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '907: the settlement anchor appears % times in merchant_stop_remittance, not once; nothing has been changed by this attempt', v_n;
+  END IF;
+  v_new := replace(v_def, v_sig_a, v_sig_b);
+  v_new := replace(v_new, v_anchor, v_guard || v_anchor);
+  EXECUTE v_new;
+  -- the five-argument form carries what the four-argument form was granted, so a
+  -- caller that already had the RPC does not lose it when it starts sending the
+  -- parameter
+  FOR r IN SELECT (a).grantee AS g, (a).privilege_type AS p
+             FROM pg_proc, LATERAL aclexplode(COALESCE(proacl, acldefault('f', proowner))) a
+            WHERE oid = 'public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure LOOP
+    IF r.g = 0 THEN
+      EXECUTE format('GRANT %s ON FUNCTION public.merchant_stop_remittance(uuid,numeric,text,text,uuid) TO PUBLIC', r.p);
+    ELSE
+      EXECUTE format('GRANT %s ON FUNCTION public.merchant_stop_remittance(uuid,numeric,text,text,uuid) TO %I', r.p, pg_get_userbyid(r.g));
+    END IF;
+  END LOOP;
+  -- the four-argument form stays, delegating with no expectation: today's callers
+  -- keep the behaviour they have, and the wrapper is what the next build removes
+  CREATE OR REPLACE FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)
+   RETURNS jsonb LANGUAGE sql SECURITY DEFINER
+   SET search_path TO 'public', 'pg_temp'
+  AS $wrapper$ SELECT public.merchant_stop_remittance(p_obligation_id, p_actual_amount, p_reason, p_mode, NULL::uuid) $wrapper$;
+  IF position('907:EXPECT:START' in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: merchant_stop_remittance does not enforce the captain it is given';
+  END IF;
+  IF position('merchant_stop_remittance(p_obligation_id, p_actual_amount, p_reason, p_mode, NULL::uuid)'
+              in pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: the four-argument merchant_stop_remittance is not delegating to the five-argument form';
+  END IF;
+END
+$msr$;

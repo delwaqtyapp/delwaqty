@@ -376,6 +376,21 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
             );
           }
 
+          // The merchant's real delivery time (merchants.delivery_time_min),
+          // from the single store's merchant; 30-40 stays the fallback when
+          // the merchant sets none (null or zero). The row shows only when
+          // active.length == 1, so active.first is that store's merchant.
+          final deliveryMinutes = ref
+              .watch(
+                cartMerchantDeliveryMinutesProvider(active.first.merchantId),
+              )
+              .asData
+              ?.value;
+          final deliveryTimeValue =
+              deliveryMinutes != null && deliveryMinutes > 0
+              ? l10n.estimatedDeliveryTime('$deliveryMinutes')
+              : l10n.estimatedDeliveryTime('30-40');
+
           // 395: pull to refresh re-reads the gift balance (and the fee),
           // so credit granted or spent elsewhere never stays stale here.
           return RefreshIndicator(
@@ -653,13 +668,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                               color: colorScheme.primary,
                             ),
                           if (active.length == 1)
-                            // Delivery time is one fixed promise
-                            // everywhere: 30-40 minutes. The merchant's
-                            // own number is never shown, so a 45 can
-                            // never leak into checkout.
+                            // One delivery time everywhere: the merchant's real
+                            // time, 30-40 only when the merchant sets none.
                             _SummaryRow(
                               label: l10n.estimatedDelivery,
-                              value: l10n.estimatedDeliveryTime('30-40'),
+                              value: deliveryTimeValue,
                             ),
                           if (checkoutContactPhone(ref.watch(authStateProvider))
                               case final phone?)

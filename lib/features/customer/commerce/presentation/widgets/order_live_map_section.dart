@@ -98,7 +98,10 @@ class OrderLiveMapSection extends ConsumerWidget {
                         Text(
                           l10n.estimatedDeliveryTime('30-40'),
                           style: AppTextStyles.bodySmall.copyWith(
-                            color: AppColors.textMuted,
+                            // Theme-aware muted token: the fixed slate is
+                            // ~3.5:1 on a dark card; onSurfaceVariant is
+                            // ~10:1 dark / ~9:1 light.
+                            color: colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],

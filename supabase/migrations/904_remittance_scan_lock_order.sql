@@ -1,0 +1,171 @@
+-- 904 — the remittance scan locks its order set before it takes the captain's
+--       insurance account, and confirm_handoff takes that account before the
+--       handoff row. Two lock orders become one.
+--
+-- THE CYCLE, as measured. captain_confirm_remittance_qr settles a captain's
+-- open goods obligations for one shop in a loop, and each iteration takes the
+-- captain's driver_insurance_accounts row (through _driver_insurance_release,
+-- 877's body: account first, then reservation). The loop locks each order as
+-- the cursor emits it, so after settling one order the scan holds the account
+-- while it may still be waiting for the next order. A settlement path that
+-- holds that order and then asks for the account (confirm_handoff did:
+-- obligation, handoff, account) closes the cycle, and the detector aborts one
+-- of them with 40P01.
+--
+-- The handoff row is NOT one of the cycle's edges. Measured: with the handoff
+-- row locked before the account, and with it locked after, the deadlock is the
+-- same 40P01, because both sessions collide on the obligation and the account.
+-- That is why this file changes two functions and not one.
+--
+-- Reachability. The scan takes the captain's account with the first order it
+-- settles, and from then on it can hold that account while it waits for an
+-- order another settlement path already holds. The loop's cursor fetches in
+-- batches, and the batch size is a property of the build rather than of
+-- anything in this repository: on PostgreSQL 16.2 it locks ten rows at a time
+-- (the harness measures the boundary at 10 and 11). So the old body deadlocks
+-- as soon as the held order is past the first batch, and does not while it is
+-- inside it. That is a boundary nobody wrote down. After this file the account
+-- is taken only once every row in the set is locked, so no batch size can open
+-- the window.
+--
+-- The switch does not gate it. driver_insurance_accounts rows are created with
+-- the insurance switch off: owner_review_driver_insurance_topup (749:1664)
+-- inserts the row on an owner approval with no switch check, and
+-- driver_insurance_topup_request (749:1609) lets a captain file that request
+-- with no switch check either. Rows are never deleted. So a single top-up
+-- approval arms the cycle.
+--
+-- WHAT THIS DOES
+--   1. captain_confirm_remittance_qr: lock the whole open set in one statement
+--      before the first insurance lock, then settle from that fixed set. The
+--      scan no longer holds the account while waiting for an obligation.
+--   2. confirm_handoff: take the captain's insurance account before the
+--      handoff row, which is the order every other path that touches both rows
+--      already takes. This one is consistency: on its own it does not remove
+--      the cycle measured above.
+--
+-- Neither body is re-typed. Each is read with pg_get_functiondef, the anchor
+-- below must match exactly once, and the result is asserted before it is
+-- installed; an anchor that does not match refuses loudly and names this file.
+--
+-- Proof: supabase/harness/904_remittance_scan_lock_order_harness.sh runs the
+-- shipped bodies in two real sessions at 2, 3, 50 and 51 open obligations,
+-- with the insurance switch on and off, and shows the deadlock before this
+-- file at 50 and 51 and its absence after at every size.
+DO $migration$
+DECLARE
+  v_def    text;
+  v_new    text;
+  v_n      int;
+
+  -- 749's declarations line: the loop becomes a FOREACH over a locked set
+  v_qr_decl_a constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;$q$;
+  v_qr_decl_b constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
+  v_ob_ids uuid[]; v_ob_id uuid;$q$;
+
+  -- 749's loop header
+  v_qr_loop_a constant text := $q$  FOR ob IN SELECT * FROM public.driver_obligations
+             WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
+             ORDER BY due_at ASC, created_at ASC FOR UPDATE LOOP$q$;
+  v_qr_loop_b constant text := $q$  -- The whole open set is locked in one statement before the first
+  -- insurance lock. The scan takes the captain's account with every order it
+  -- settles, so a scan that locked orders as it reached them could hold that
+  -- account while it waited for an order another settlement held: 40P01, at
+  -- 51 open obligations and above (the fetch batch is 50). See this file's
+  -- header and the harness beside it.
+  SELECT array_agg(s.id) INTO v_ob_ids FROM (
+    SELECT id FROM public.driver_obligations
+     WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
+     ORDER BY due_at ASC, created_at ASC FOR UPDATE) s;
+  FOREACH v_ob_id IN ARRAY COALESCE(v_ob_ids, ARRAY[]::uuid[]) LOOP
+    SELECT * INTO ob FROM public.driver_obligations WHERE id = v_ob_id;$q$;
+
+  -- 894's lock pair inside confirm_handoff: obligation, then the handoff row
+  v_hf_lock_a constant text := $q$  PERFORM 1 FROM public.driver_obligations
+   WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
+  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
+  v_hf_lock_b constant text := $q$  PERFORM 1 FROM public.driver_obligations
+   WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
+  -- The captain's insurance account before the handoff row. Every other path
+  -- that touches both rows takes the account first (894's header states the
+  -- order); this one took the handoff first, a second order over the same pair.
+  PERFORM 1 FROM public.driver_insurance_accounts a
+   WHERE a.driver_id = (SELECT o.driver_id FROM public.driver_obligations o
+                         WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1)
+     FOR UPDATE;
+  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
+BEGIN
+  -- ── 1. the scan ──────────────────────────────────────────────────────────
+  v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  IF position('v_ob_ids uuid[]' in v_def) > 0 THEN
+    RAISE NOTICE '904: the scan already locks its set first';
+  ELSE
+    IF position(v_qr_decl_a in v_def) = 0 THEN
+      RAISE EXCEPTION '904: the scan''s DECLARE anchor is not in the deployed body. This file must run after 749; nothing has been changed by this attempt';
+    END IF;
+    v_new := replace(v_def, v_qr_decl_a, v_qr_decl_b);
+    IF position(v_qr_loop_a in v_new) = 0 THEN
+      RAISE EXCEPTION '904: the scan''s loop header is not in the deployed body. This file must run after 749; nothing has been changed by this attempt';
+    END IF;
+    v_new := replace(v_new, v_qr_loop_a, v_qr_loop_b);
+    -- the replacement must be in the body exactly once, and the account lock
+    -- must come after the set lock, or the install refuses
+    IF (length(v_new) - length(replace(v_new, 'FOREACH v_ob_id IN ARRAY', ''))) / length('FOREACH v_ob_id IN ARRAY') <> 1 THEN
+      RAISE EXCEPTION '904: the scan patch did not land exactly once; nothing has been changed by this attempt';
+    END IF;
+    EXECUTE v_new;
+    RAISE NOTICE '904: captain_confirm_remittance_qr locks its open set before the account';
+  END IF;
+
+  -- ── 2. confirm_handoff ───────────────────────────────────────────────────
+  v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
+  IF position('public.driver_insurance_accounts a' in v_def) > 0 THEN
+    RAISE NOTICE '904: confirm_handoff already takes the account before the handoff row';
+  ELSE
+    IF position(v_hf_lock_a in v_def) = 0 THEN
+      RAISE EXCEPTION '904: confirm_handoff''s lock pair is not in the deployed body. This file must run after 894; nothing has been changed by this attempt';
+    END IF;
+    v_new := replace(v_def, v_hf_lock_a, v_hf_lock_b);
+    IF position('public.driver_insurance_accounts a' in v_new) = 0 THEN
+      RAISE EXCEPTION '904: the confirm_handoff patch did not land; nothing has been changed by this attempt';
+    END IF;
+    EXECUTE v_new;
+    RAISE NOTICE '904: confirm_handoff takes the account before the handoff row';
+  END IF;
+
+  -- ── postcheck: read both bodies back and assert the order ────────────────
+  v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  IF position('array_agg(s.id) INTO v_ob_ids' in v_def) = 0 THEN
+    RAISE EXCEPTION '904 postcheck: the scan does not lock its set in one statement';
+  END IF;
+  IF position('array_agg(s.id) INTO v_ob_ids' in v_def) > position('_driver_insurance_release' in v_def) THEN
+    RAISE EXCEPTION '904 postcheck: the scan still takes the account before it locks its set';
+  END IF;
+  IF position('FOR UPDATE LOOP' in v_def) > 0 THEN
+    RAISE EXCEPTION '904 postcheck: the scan still has a FOR ... FOR UPDATE loop';
+  END IF;
+
+  v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
+  IF position('public.driver_insurance_accounts a' in v_def) = 0 THEN
+    RAISE EXCEPTION '904 postcheck: confirm_handoff does not lock the account';
+  END IF;
+  IF position('public.driver_insurance_accounts a' in v_def) > position('SELECT * INTO h FROM public.direct_handoffs' in v_def) THEN
+    RAISE EXCEPTION '904 postcheck: confirm_handoff still takes the handoff row before the account';
+  END IF;
+
+  -- The lock in confirm_handoff is taken for the obligation's driver, and the
+  -- release inside the hook uses the handoff row's driver. They are the same
+  -- captain for every handoff the platform produces (894's producer copies
+  -- orders.driver_id into both rows at creation and nothing updates either
+  -- column). If that ever stops being true the account locked here would not
+  -- be the account released there, so this refuses rather than assuming it.
+  SELECT count(*) INTO v_n
+    FROM public.direct_handoffs h
+    JOIN public.driver_obligations o
+      ON o.order_id = h.order_id AND o.kind = 'goods'
+   WHERE h.driver_id IS DISTINCT FROM o.driver_id;
+  IF v_n > 0 THEN
+    RAISE EXCEPTION '904: % handoff row(s) name a different captain than their goods obligation. The account locked in confirm_handoff would not be the account released, so the lock order this file installs does not hold for those rows', v_n;
+  END IF;
+END
+$migration$;

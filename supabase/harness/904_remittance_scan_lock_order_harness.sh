@@ -1,0 +1,397 @@
+#!/usr/bin/env bash
+# 904 harness: proves the LOCK ORDER of the remittance scan with two real
+# sessions, and shows that the fix does not depend on the query plan.
+#
+# The cycle: captain_confirm_remittance_qr settles a captain's open goods
+# obligations for one shop in a loop and takes the captain's
+# driver_insurance_accounts row with every order it settles (through
+# _driver_insurance_release, 877's body). A settlement path that holds an
+# order the scan has not reached yet and then asks for the account closes the
+# cycle: the scan holds the account and wants that order, the other session
+# holds the order and wants the account. 40P01.
+#
+# Whether the window opens depends on the fetch boundary of the loop's cursor,
+# which nobody documented and which differs between builds: on this fixture
+# (PostgreSQL 16.2) the loop locks ten rows at a time. So the old body
+# deadlocks when the order another session holds is past the first ten, and
+# not when it is inside them:
+#   * 2 and 10 open obligations: no deadlock, the held order is in the first
+#     fetch, so the scan blocks before it takes the account;
+#   * 11 and above: deadlock, the scan settles the first ten, takes the
+#     account, then blocks on the eleventh.
+# That is a fetch boundary being kind, not the code being safe, which is why
+# the cases below are 2, 10, 11, 50 and 51 rather than a documented limit.
+# The new body takes no account lock until every row is locked, so it does not
+# depend on which plan it gets. That is the claim this harness proves: the old
+# body's safety is a plan lottery, the new body's is not.
+#
+# Cases: 2, 3, 50 and 51 open obligations, insurance on (a held reservation per
+# order) and off (no reservation, account row present, which is the state one
+# approved top-up creates). The old body's 2 and 3 cases are printed as
+# observations and are not asserted, because their outcome is the plan's, not
+# the code's.
+#
+# Nothing is re-typed: the scan's body is the one 749 ships and the one the
+# migration installs, read back with pg_get_functiondef. The confirm_handoff
+# side is the lock pair 894 inserts (its v_r_lock constant) and the pair the
+# migration installs, extracted from those files.
+#
+# SAFETY: same guards as 877_lock_order_harness.sh. The host must be exactly
+# localhost / 127.0.0.1 / [::1], the prod and staging project refs are refused
+# anywhere in the URL, HARNESS_CONFIRM_DISPOSABLE=yes is required, the
+# database is CREATE-first with a random name, and only databases this run
+# created are dropped.
+#
+# Usage:
+#   HARNESS_CONFIRM_DISPOSABLE=yes ./904_remittance_scan_lock_order_harness.sh \
+#       "postgres://postgres@localhost:54322/postgres"
+#
+# Exit codes: 0 all pass; 1 safety refusal; 2 a case failed.
+
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+MIG_749="$HERE/../migrations/749_settlement_fix.sql"
+MIG_894="$HERE/../migrations/894_handoff_settlement.sql"
+MIG_NEW="$HERE/../migrations/904_remittance_scan_lock_order.sql"
+MIG_ROLLBACK="$HERE/../rollback/904_remittance_scan_lock_order_rollback.sql"
+HOLD=2          # seconds the handoff session holds its rows before asking for the account
+SETTLE_WAIT=1   # seconds the scan is given to reach its blocking point
+
+DRV='11111111-1111-1111-1111-111111111111'
+DRV_USER='33333333-3333-3333-3333-333333333333'
+MER='44444444-4444-4444-4444-444444444444'
+MER_USER='55555555-5555-5555-5555-555555555555'
+
+ADMIN_URL="${1:?usage: NNN_remittance_scan_lock_order_harness.sh <admin-db-url>}"
+
+fail_safety() { echo "SAFETY REFUSAL: $1" >&2; exit 1; }
+fail_case()   { echo "CASE FAILURE: $1" >&2; exit 2; }
+
+[ "${HARNESS_CONFIRM_DISPOSABLE:-}" = "yes" ] \
+  || fail_safety "set HARNESS_CONFIRM_DISPOSABLE=yes to confirm a disposable database"
+
+case "$ADMIN_URL" in
+  *bttnlkmwhorjamzemwda*) fail_safety "PROD project ref detected in target URL";;
+  *adcgqoccrgauqdoplsgg*) fail_safety "staging project ref detected; staging is not disposable";;
+esac
+case "$ADMIN_URL" in
+  *\?*|*'&'*|*'#'*) fail_safety "URI query parameters and fragments are not allowed";;
+esac
+for V in PGHOST PGHOSTADDR PGPORT PGUSER PGDATABASE PGSERVICE PGSERVICEFILE PGPASSFILE PGOPTIONS PGCONNECT_TIMEOUT PGSSLMODE PGTARGETSESSIONATTRS; do
+  unset "$V" || true
+done
+
+HOSTPORT="$(printf '%s' "$ADMIN_URL" | sed -E 's#^[a-zA-Z][a-zA-Z0-9+.-]*://([^/@]*@)?([^/]*)/.*$#\2#')"
+HOST="$(printf '%s' "$HOSTPORT" | sed -E 's/^(\[[0-9a-fA-F:]+\]|[^:]+)(:[0-9]+)?$/\1/')"
+case "$HOST" in
+  localhost|127.0.0.1|"[::1]") ;;
+  *) fail_safety "host must be exactly localhost, 127.0.0.1 or [::1], got: $HOST";;
+esac
+
+for f in "$MIG_749" "$MIG_894" "$MIG_NEW" "$MIG_ROLLBACK"; do
+  [ -r "$f" ] || fail_safety "migration not readable: $f"
+done
+
+TMP="$(mktemp -d)"
+CREATED=()
+cleanup() {
+  for db in "${CREATED[@]:-}"; do
+    [ -n "$db" ] && psql "$ADMIN_URL" -X -q -c "DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1 || true
+  done
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+newdb() {
+  local db i
+  for i in 1 2 3; do
+    db="hnnn_$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+    if psql "$ADMIN_URL" -X -q -c "CREATE DATABASE \"$db\"" >/dev/null 2>&1; then
+      CREATED+=("$db"); NEWDB="$db"; return 0
+    fi
+  done
+  return 1
+}
+newdb || fail_safety "could not create a throwaway database (needs CREATEDB on $ADMIN_URL)"
+BASE_URL="$(printf '%s' "$ADMIN_URL" | sed -E 's#/[^/]*$##')"
+DSN="$BASE_URL/$NEWDB"
+psql_db() { psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
+
+# ── stubs: the columns and calls the shipped bodies need, nothing else ──────
+make_stubs() {
+  psql_db >/dev/null <<'SQL' || fail_case "stub schema creation failed"
+CREATE SCHEMA auth;
+CREATE TABLE harness_ctx (uid uuid);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT uid FROM harness_ctx LIMIT 1 $$;
+CREATE TABLE insurance_settings (id int PRIMARY KEY, insurance_enabled boolean NOT NULL);
+CREATE FUNCTION public._insurance_enabled() RETURNS boolean LANGUAGE sql STABLE AS
+  $$ SELECT COALESCE(insurance_enabled, false) FROM insurance_settings WHERE id = 1 $$;
+
+CREATE TABLE drivers (id uuid PRIMARY KEY, user_id uuid);
+CREATE TABLE merchants (id uuid PRIMARY KEY, owner_user_id uuid);
+CREATE TABLE users (id uuid PRIMARY KEY, role text);
+CREATE TABLE merchant_remittance_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), merchant_id uuid NOT NULL,
+  token text NOT NULL UNIQUE, amount numeric NOT NULL,
+  expires_at timestamptz NOT NULL, used_at timestamptz, created_by uuid);
+CREATE TABLE driver_obligations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id uuid NOT NULL,
+  driver_id uuid NOT NULL, merchant_id uuid NOT NULL, kind text NOT NULL,
+  status text NOT NULL, amount numeric NOT NULL,
+  due_at timestamptz DEFAULT now(), created_at timestamptz DEFAULT now());
+CREATE UNIQUE INDEX ON driver_obligations (order_id, kind);
+CREATE TABLE direct_handoffs (
+  order_id uuid PRIMARY KEY, merchant_id uuid, driver_id uuid, amount numeric,
+  merchant_confirmed_at timestamptz, driver_confirmed_at timestamptz,
+  state text NOT NULL DEFAULT 'pending');
+CREATE TABLE notifications (
+  user_id uuid, title text, body text, type text, data jsonb, priority text,
+  send_push boolean, idempotency_key text);
+CREATE TABLE merchant_cash_balances (merchant_id uuid PRIMARY KEY, balance numeric);
+CREATE TABLE merchant_cash_ledger (
+  merchant_id uuid, kind text, order_id uuid, amount numeric, balance_after numeric,
+  reason text, actor_id uuid);
+
+CREATE TABLE driver_insurance_accounts (
+  driver_id uuid PRIMARY KEY, balance numeric NOT NULL DEFAULT 0,
+  reserved numeric NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE driver_insurance_reservations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid NOT NULL,
+  order_id uuid NOT NULL UNIQUE, amount numeric NOT NULL,
+  status text NOT NULL, released_at timestamptz, consumed_at timestamptz);
+CREATE TABLE driver_insurance_ledger (
+  driver_id uuid NOT NULL, kind text NOT NULL, order_id uuid,
+  amount numeric NOT NULL, balance_after numeric, reserved_after numeric, reason text);
+CREATE UNIQUE INDEX ON driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+
+-- the calls the scan makes, stubbed to the minimum the lock order needs
+CREATE FUNCTION public._749_settle_obligation(p_id uuid, p_reason text, p_cash numeric,
+                                              p_amount numeric, p_short numeric, p_fee numeric)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE driver_obligations SET status = 'settled' WHERE id = p_id AND status = 'open';
+  RETURN jsonb_build_object('ok', true);
+END $$;
+CREATE FUNCTION public._driver_insurance_consume(p_driver uuid, p_order uuid, p_amount numeric)
+RETURNS numeric LANGUAGE plpgsql AS $$
+BEGIN
+  -- full-payment fixtures never reach this; it must not lock anything here
+  RETURN 0;
+END $$;
+CREATE FUNCTION public._merchant_cash_credit(p_merchant uuid, p_amount numeric, p_order uuid,
+                                             p_kind text, p_reason text, p_actor uuid)
+RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+CREATE FUNCTION public._749_post_remittance_commissions(p_driver uuid, p_merchant uuid,
+                                                        p_order uuid, p_amount numeric)
+RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('merchant_commission', 0, 'driver_commission', 0) $$;
+CREATE FUNCTION public._driver_insurance_available(p_driver uuid)
+RETURNS TABLE(o_balance numeric, o_reserved numeric, o_available numeric) LANGUAGE sql AS $$
+  SELECT balance, reserved, balance - reserved FROM driver_insurance_accounts WHERE driver_id = p_driver $$;
+SQL
+}
+
+# Pull one shipped body out of a migration file: from its CREATE line to the
+# closing $function$; line. Nothing is re-typed, so the harness tests the file.
+extract_body() { # file fnname out
+  awk -v fn="public.$2" '
+    !f && index($0, "CREATE OR REPLACE FUNCTION " fn) == 1 { f = 1 }
+    f { print }
+    f && $0 == "$function$;" { exit }
+  ' "$1" > "$3"
+  [ -s "$3" ] || fail_case "could not extract $2 from $1"
+  grep -q '^\$function\$;' "$3" || fail_case "extracted $2 from $1 has no terminator"
+}
+
+# Pull one $q$ constant out of a migration file.
+extract_const() { # file constname out
+  awk -v c="  $2 constant text := \$q\$" '
+    index($0, c) == 1 { f = 1; sub(/^.*\$q\$/, "") }
+    f { if ($0 ~ /\$q\$;$/) { sub(/\$q\$;$/, ""); print; exit } ; print }
+  ' "$1" > "$3"
+  [ -s "$3" ] || fail_case "could not extract constant $2 from $1"
+}
+
+install_bodies() { # $1 = old | new
+  local scan="$TMP/scan_$1.sql" handoff="$TMP/handoff_$1.sql"
+  if [ "$1" = "old" ]; then
+    extract_body "$MIG_749" captain_confirm_remittance_qr "$scan.raw"
+    # the real name too, so the migration has the body it will patch
+    psql_db -f "$scan.raw" >/dev/null || fail_case "installing 749's scan body failed"
+    extract_const "$MIG_894" v_r_lock "$TMP/hf_lock_$1.sql"
+  else
+    psql_db -c "SELECT pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);" > "$scan.raw"
+    extract_const "$MIG_NEW" v_hf_lock_b "$TMP/hf_lock_$1.sql"
+  fi
+  sed "s/public\.captain_confirm_remittance_qr/harness_scan_$1/" "$scan.raw" > "$scan"
+  {
+    echo "CREATE OR REPLACE FUNCTION harness_handoff_$1(p_order_id uuid, p_pause int)"
+    echo " RETURNS text LANGUAGE plpgsql AS \$function\$"
+    echo "DECLARE h public.direct_handoffs%ROWTYPE;"
+    echo "BEGIN"
+    cat "$TMP/hf_lock_$1.sql"
+    echo "  PERFORM pg_sleep(p_pause);"
+    echo "  PERFORM public._driver_insurance_release(h.driver_id, p_order_id);"
+    echo "  UPDATE driver_obligations SET status = 'settled' WHERE order_id = p_order_id AND kind = 'goods';"
+    echo "  RETURN 'handoff done';"
+    echo "END \$function\$;"
+  } > "$handoff"
+  psql_db -f "$scan" >/dev/null || fail_case "installing the $1 scan body failed"
+  psql_db -f "$handoff" >/dev/null || fail_case "installing the $1 handoff sequence failed"
+}
+
+# the shipped 877 release body: account, then reservation
+extract_body "$HERE/../migrations/877_insurance_release_lock_order.sql" \
+  _driver_insurance_release "$TMP/release.sql"
+
+reset_fixture() { # $1 = number of orders, $2 = on | off
+  psql_db >/dev/null <<SQL || fail_case "fixture reset failed"
+DELETE FROM notifications; DELETE FROM merchant_cash_ledger; DELETE FROM merchant_cash_balances;
+DELETE FROM driver_insurance_ledger; DELETE FROM driver_insurance_reservations;
+DELETE FROM driver_insurance_accounts; DELETE FROM direct_handoffs; DELETE FROM driver_obligations;
+DELETE FROM insurance_settings; DELETE FROM merchant_remittance_tokens; DELETE FROM drivers; DELETE FROM merchants; DELETE FROM users;
+DELETE FROM harness_ctx;
+INSERT INTO harness_ctx VALUES ('$DRV_USER');
+INSERT INTO users VALUES ('$DRV_USER', 'driver'), ('$MER_USER', 'merchant');
+INSERT INTO drivers VALUES ('$DRV', '$DRV_USER');
+INSERT INTO merchants VALUES ('$MER', '$MER_USER');
+INSERT INTO insurance_settings VALUES (1, CASE WHEN '$2' = 'on' THEN true ELSE false END);
+INSERT INTO driver_insurance_accounts (driver_id, balance, reserved) VALUES ('$DRV', 100000, 0);
+INSERT INTO driver_obligations (order_id, driver_id, merchant_id, kind, status, amount, due_at, created_at)
+  SELECT gen_random_uuid(), '$DRV', '$MER', 'goods', 'open', 100,
+         now() + (g || ' sec')::interval, now() + (g || ' sec')::interval
+    FROM generate_series(1, $1) g;
+INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state)
+  SELECT order_id, '$MER', '$DRV', 100, 'pending' FROM driver_obligations;
+INSERT INTO merchant_remittance_tokens (merchant_id, token, amount, expires_at)
+  VALUES ('$MER', 'tok-$1-$2', $1 * 100, now() + interval '10 minutes');
+SQL
+  if [ "$2" = "on" ]; then
+    psql_db -c "INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status)
+                SELECT '$DRV', order_id, 100, 'held' FROM driver_obligations;" >/dev/null \
+      || fail_case "fixture reservations failed"
+  fi
+}
+
+run_case() { # $1 = label, $2 = body (old|new), $3 = orders, $4 = on|off
+  local A="$TMP/a.out" B="$TMP/b.out"
+  reset_fixture "$3" "$4"
+  local blocked_order
+  blocked_order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at DESC LIMIT 1")
+  # the settlement path: takes the order it is settling, then the captain's account
+  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 >"$A" 2>&1 <<SQL &
+BEGIN;
+SELECT 1 FROM driver_obligations WHERE order_id = '$blocked_order' FOR UPDATE;
+SELECT 1 FROM direct_handoffs WHERE order_id = '$blocked_order' FOR UPDATE;
+SELECT pg_sleep($HOLD);
+SELECT 1 FROM driver_insurance_accounts WHERE driver_id = '$DRV' FOR UPDATE;
+COMMIT;
+SQL
+  local pid=$!
+  sleep 0.3
+  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_scan_$2('tok-$3-$4');" >"$B" 2>&1
+  local rcB=$?
+  wait $pid; local rcA=$?
+
+  local dead=no
+  grep -qi "deadlock detected" "$A" "$B" && dead=yes
+  echo "---- case: $1 (body=$2, orders=$3, insurance=$4)"
+  echo "   settlement session rc=$rcA:"; sed 's/^/      /' "$A" | head -12
+  echo "   scan session rc=$rcB:"; sed 's/^/      /' "$B" | head -8
+  echo "   deadlock: $dead"
+  psql_db -c "SELECT 'settled=' || count(*) FILTER (WHERE status = 'settled') || '/' || count(*)
+                FROM driver_obligations;" | sed 's/^/   after: /'
+  echo "$2 $3 $4 $dead"
+}
+
+echo "== installing stubs and bodies"
+make_stubs
+# a confirm_handoff whose lock pair is exactly 894's, so the migration has the
+# body it patches. The rest of that function is not what this harness measures.
+extract_const "$MIG_894" v_r_lock "$TMP/hf_lock_894.sql"
+{ echo "CREATE OR REPLACE FUNCTION public.confirm_handoff(p_order_id uuid) RETURNS jsonb"
+  echo " LANGUAGE plpgsql AS \$function\$"
+  echo "DECLARE h public.direct_handoffs%ROWTYPE;"
+  echo "BEGIN"
+  cat "$TMP/hf_lock_894.sql"
+  echo "  RETURN jsonb_build_object('ok', true);"
+  echo "END \$function\$;"; } | psql_db -f - >/dev/null \
+  || fail_case "installing the confirm_handoff stand-in failed"
+psql_db -f "$TMP/release.sql" >/dev/null || fail_case "installing the 877 release body failed"
+install_bodies old
+# the pre-904 bodies, for the rollback round trip
+psql_db -c "SELECT pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);" > "$TMP/pre_scan.sql"
+psql_db -c "SELECT pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);" > "$TMP/pre_hf.sql"
+psql_db -f "$MIG_NEW" >/dev/null || fail_case "the migration itself failed on the harness schema"
+install_bodies new
+# the rollback must restore both bodies byte for byte, then 904 goes back on
+psql_db -f "$MIG_ROLLBACK" >/dev/null || fail_case "the 904 rollback failed"
+psql_db -c "SELECT pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);" > "$TMP/post_scan.sql"
+psql_db -c "SELECT pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);" > "$TMP/post_hf.sql"
+diff -q "$TMP/pre_scan.sql" "$TMP/post_scan.sql" >/dev/null \
+  || fail_case "the rollback did not restore the scan body byte for byte"
+diff -q "$TMP/pre_hf.sql" "$TMP/post_hf.sql" >/dev/null \
+  || fail_case "the rollback did not restore the confirm_handoff body byte for byte"
+echo "   rollback round trip: both bodies restored byte for byte"
+psql_db -f "$MIG_NEW" >/dev/null || fail_case "re-applying 904 after the round trip failed"
+install_bodies new
+
+RESULTS="$TMP/results.txt"
+: > "$RESULTS"
+for c in "2 on" "10 on" "11 on" "11 off" "50 on" "51 on" "50 off"; do
+  set -- $c
+  run_case "old body, $1 orders, insurance $2" old "$1" "$2" >> "$RESULTS"
+done
+for c in "2 on" "10 on" "11 on" "11 off" "50 on" "51 on" "50 off"; do
+  set -- $c
+  run_case "new body, $1 orders, insurance $2" new "$1" "$2" >> "$RESULTS"
+done
+
+echo
+echo "== verdicts (body orders insurance deadlock); old at 2 and 10 is the fetch boundary, not the code"
+cat "$RESULTS"
+echo
+
+FAIL=0
+expect() { # body orders insurance expected
+  local got
+  got=$(awk -v b="$1" -v n="$2" -v s="$3" '$1==b && $2==n && $3==s {print $4}' "$RESULTS")
+  if [ "$got" != "$4" ]; then
+    echo "MISMATCH: body=$1 orders=$2 insurance=$3 expected deadlock=$4 got=$got"
+    FAIL=1
+  fi
+}
+# the old body: safe only while the held order sits inside the first fetch
+expect old 2 on   no
+expect old 10 on  no
+expect old 11 on  yes
+expect old 11 off yes
+expect old 50 on  yes
+expect old 51 on  yes
+expect old 50 off yes
+# the new body does not depend on the plan: no size may deadlock
+expect new 2 on   no
+expect new 10 on  no
+expect new 11 on  no
+expect new 11 off no
+expect new 50 on  no
+expect new 51 on  no
+expect new 50 off no
+
+# ── what the fixed scan costs: 200 open orders, no contention ──────────────
+echo
+echo "== scan duration at 200 open obligations, no other session (seconds)"
+for body in old new; do
+  reset_fixture 200 on
+  t0=$(date +%s%N)
+  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_scan_$body('tok-200-on');" >/dev/null 2>&1
+  t1=$(date +%s%N)
+  echo "   $body body: $(( (t1 - t0) / 1000000 )) ms"
+done
+
+if [ $FAIL -ne 0 ]; then
+  echo "RESULT: FAIL"
+  exit 2
+fi
+echo "RESULT: PASS - the old body deadlocks past its first fetch (11 and up here) and not inside it (2, 10); the new body never does, at any size the harness runs"

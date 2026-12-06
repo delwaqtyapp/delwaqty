@@ -33,8 +33,10 @@ name: PR base branch
 # pass, no failure, nothing at all. That is not a skip this job can turn into a
 # failure - GitHub never starts it. It is covered from outside: the nightly sweep
 # (.github/workflows/dead-base-sweep.yml) asks, for every open pull request whose
-# base is not master, whether that base carries this file, and where it does not it
-# posts a failing check run under this same name on the pull request's head. The
+# base is not master, whether that base carries a copy of this file that can start
+# (the trigger and the job name are checked in the copy GitHub would read), and where
+# it cannot, it posts a failing check run under this same name on the pull request's
+# head. The
 # wording there is "this pull request cannot be judged", because that is the honest
 # answer, and an unjudged pull request must not look like a passing one.
 #

@@ -844,6 +844,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get payCaptainCashReminder => 'هتدفع كاش للكابتن لما الطلب يوصلك.';
 
   @override
+  String get payCaptainCashPerOrder =>
+      'كل طلب ليه كابتن لوحده، وهتدفع له كاش المبلغ اللي مكتوب على طلبه.';
+
+  @override
   String get totalIncludesDelivery => 'الإجمالي شامل التوصيل';
 
   @override

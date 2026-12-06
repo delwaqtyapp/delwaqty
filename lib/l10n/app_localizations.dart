@@ -1718,6 +1718,12 @@ abstract class AppLocalizations {
   /// **'You pay the captain in cash when your order arrives.'**
   String get payCaptainCashReminder;
 
+  /// No description provided for @payCaptainCashPerOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Each order has its own captain. Pay each one, in cash, the amount shown on that order.'**
+  String get payCaptainCashPerOrder;
+
   /// No description provided for @totalIncludesDelivery.
   ///
   /// In en, this message translates to:

@@ -299,6 +299,7 @@
     }
   },
   "payCaptainCashReminder": "You pay the captain in cash when your order arrives.",
+  "payCaptainCashPerOrder": "Each order has its own captain. Pay each one, in cash, the amount shown on that order.",
   "totalIncludesDelivery": "Total, delivery included",
   "creditCard": "Credit Card",
   "digitalWallet": "Digital Wallet",

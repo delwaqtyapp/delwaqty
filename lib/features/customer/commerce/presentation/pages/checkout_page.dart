@@ -537,8 +537,16 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                       // 911: the wallet is closed, so the one thing the
                       // customer has to be told plainly is who takes the
                       // money and when. It never mentions a wallet.
+                      //
+                      // The amount is only one number when there is only one
+                      // order: a multi-store checkout places one order per
+                      // store (673), each dispatched with its own captain, so
+                      // a group total would be a total no captain can take.
+                      // There the note says the money is per order instead.
                       _PayCaptainCashNote(
-                        amount: '${orderTotal.toStringAsFixed(0)} ${l10n.egp}',
+                        amount: active.length == 1
+                            ? '${orderTotal.toStringAsFixed(0)} ${l10n.egp}'
+                            : null,
                       ),
                     ],
                   ),
@@ -1223,9 +1231,12 @@ class _SummaryRow extends StatelessWidget {
 /// the money, so the copy has to name the captain and the cash in words a
 /// first-time customer reads once and understands.
 class _PayCaptainCashNote extends StatelessWidget {
-  const _PayCaptainCashNote({required this.amount});
+  const _PayCaptainCashNote({this.amount});
 
-  final String amount;
+  /// The single order's total, when the checkout holds one order. Null for a
+  /// multi-store checkout, where each order is collected by its own captain
+  /// and no single number is true.
+  final String? amount;
 
   @override
   Widget build(BuildContext context) {
@@ -1248,7 +1259,9 @@ class _PayCaptainCashNote extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              l10n.payCaptainCashHint(amount),
+              amount == null
+                  ? l10n.payCaptainCashPerOrder
+                  : l10n.payCaptainCashHint(amount!),
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),

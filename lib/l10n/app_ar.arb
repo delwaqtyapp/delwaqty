@@ -294,6 +294,7 @@
     }
   },
   "payCaptainCashReminder": "هتدفع كاش للكابتن لما الطلب يوصلك.",
+  "payCaptainCashPerOrder": "كل طلب ليه كابتن لوحده، وهتدفع له كاش المبلغ اللي مكتوب على طلبه.",
   "totalIncludesDelivery": "الإجمالي شامل التوصيل",
   "creditCard": "بطاقة ائتمان",
   "digitalWallet": "المحفظة الرقمية",

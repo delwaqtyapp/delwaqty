@@ -851,6 +851,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'You pay the captain in cash when your order arrives.';
 
   @override
+  String get payCaptainCashPerOrder =>
+      'Each order has its own captain. Pay each one, in cash, the amount shown on that order.';
+
+  @override
   String get totalIncludesDelivery => 'Total, delivery included';
 
   @override

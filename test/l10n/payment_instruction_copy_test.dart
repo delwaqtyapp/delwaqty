@@ -45,6 +45,16 @@ void main() {
       expect(ar.payCaptainCashHint('75 ج.م'), contains('75'));
       expect(ar.payCaptainCashHint('120.5 ج.م'), contains('120.5'));
     });
+
+    test('a multi-store checkout is told the money is per order', () {
+      // Two stores are two orders with two captains, so this copy must not
+      // stand in for one number: it points at each order's own amount.
+      expect(ar.payCaptainCashPerOrder, contains('كل طلب'));
+      expect(ar.payCaptainCashPerOrder, contains('كابتن'));
+      expect(ar.payCaptainCashPerOrder, contains('كاش'));
+      expect(ar.payCaptainCashPerOrder, isNot(contains('محفظة')));
+      expect(ar.payCaptainCashPerOrder, isNot(contains('رصيد')));
+    });
   });
 
   group('the English payment instruction', () {
@@ -58,10 +68,17 @@ void main() {
       expect(en.payCaptainCashReminder, contains('captain'));
     });
 
+    test('the multi-store copy is per order too', () {
+      expect(en.payCaptainCashPerOrder.toLowerCase(), contains('each order'));
+      expect(en.payCaptainCashPerOrder.toLowerCase(), contains('captain'));
+      expect(en.payCaptainCashPerOrder.toLowerCase(), contains('cash'));
+    });
+
     test('never sends the customer to a wallet', () {
       for (final text in [
         en.payCaptainCashHint('75 EGP'),
         en.payCaptainCashReminder,
+        en.payCaptainCashPerOrder,
       ]) {
         expect(text.toLowerCase(), isNot(contains('wallet')));
         expect(text.toLowerCase(), isNot(contains('balance')));

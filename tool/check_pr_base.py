@@ -878,7 +878,11 @@ def sweep_rows(repo, dead_only=False, include_master=False):
                 guard_state, guard_path, guard_why = guard_state_for(repo, base, guard_cache)
                 if guard_state == GUARD_UNREAD:
                     lookup_failed = True
-            if dead_only and state not in DEAD:
+            # A row whose guard state could not be read is kept even when the filter
+            # would drop it: --dead-only is a view, not a reason to lose the one
+            # finding that says this run did not establish what it claims. Dropping
+            # it here let the sweep print OK and exit 0 with a lookup failure in hand.
+            if dead_only and state not in DEAD and not lookup_failed:
                 continue
             rows.append(
                 {
@@ -1161,11 +1165,24 @@ def sweep(repo, dead_only=False):
     if not rows:
         print(f"OK: no open pull request targets a dead base." if dead_only else f"OK: every open pull request targets {MASTER}.")
         return 0
+    # A lookup that failed is its own verdict, and it is not a dead base: the run
+    # goes red for it whatever the filter was asked for, because the answer this
+    # sweep exists to give was not obtained.
+    unread = [row for row in rows if row.get("lookup_failed")]
+    for row in unread:
+        print(f"FAIL: #{row['number']} on {row['base']}: the guard state could not be read "
+              f"({row.get('guard_why') or row.get('detail')}), so this run cannot say whether "
+              f"that base is guarded")
+    rows = [row for row in rows if not row.get("lookup_failed")]
+    if unread and not rows:
+        print(f"\nFAIL: {len(unread)} pull request(s) could not be read; nothing was confirmed.")
+        return 1
     for row in rows:
         print(f"#{row['number']} {row['title']!r} targets {row['base']} ({row['state']}: {row['detail']})")
         for line in problems(row["base"], row["state"], row["detail"], row["number"]):
             print(f"  {line}")
-    print(f"\nFAIL: {len(rows)} open pull request(s) with a base that is not {MASTER}.")
+    print(f"\nFAIL: {len(rows) + len(unread)} finding(s): {len(rows)} open pull request(s) with a "
+          f"base that is not {MASTER}, {len(unread)} that could not be read.")
     return 1
 
 
@@ -1922,6 +1939,34 @@ def self_test():
         else:
             failures += 1
             print(f"  SELF-TEST FAIL: published a fallback verdict for master: {fake.calls}")
+
+        # A lookup that failed must survive the filter. With --dead-only, a live base
+        # whose guard state could not be read was dropped from the row list, and the
+        # sweep printed OK and exited 0 - a permissions failure diagnosed as a clean
+        # result, which is the exact class this whole morning has been about.
+        class SweepFake(Fake):
+            def __call__(self, path, method="GET", payload=None):
+                if re.search(r"/pulls\?state=open", path):
+                    self.calls.append((method, path, payload))
+                    return [{"number": 71, "title": "t", "base": {"ref": "w1-old"},
+                             "head": {"sha": "a" * 40}, "html_url": "u"}]
+                if "/pulls?" in path and "head=" in path:
+                    self.calls.append((method, path, payload))
+                    return []
+                return super().__call__(path, method, payload)
+
+        sweep_fake = SweepFake(contents=guard_with(working), guard_error="502 Bad Gateway")
+        globals()["api"] = sweep_fake
+        try:
+            kept = sweep_rows("o/r", dead_only=True)
+        finally:
+            globals()["api"] = saved_api
+        verdict_cases += 1
+        if len(kept) == 1 and kept[0]["lookup_failed"]:
+            print("  self-test ok: --dead-only keeps a row whose guard state could not be read")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: a failed lookup was filtered out of the sweep: {kept}")
 
         # The verdict says which of the three it found, not just "the guard cannot
         # start": a copy that is there and cannot start is a different problem from

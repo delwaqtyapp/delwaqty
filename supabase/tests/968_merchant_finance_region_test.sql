@@ -19,6 +19,9 @@
 --   O   a scoped admin cannot take a shop that currently lives outside their scope
 --   P   a scoped admin cannot claim an unassigned shop
 --   Q   the owner can claim it, and R the claim writes an audit row (finding 3)
+--   T   an approval survives a reassignment: it is paid by the same admin, and the
+--       request still names the region that approved it (finding 2)
+--   U   an unassigned shop's request is listed and marked, not hidden (finding 4)
 --
 -- PRECONDITION: at least two GOVERNORATE regions. The stored finance region is a
 -- governorate, so a fixture built from two arbitrary regions could put both inside
@@ -31,7 +34,7 @@
 -- wrong role and can pass for the wrong reason.
 BEGIN;
 
-SELECT plan(27);
+SELECT plan(32);
 
 -- Two distinct GOVERNORATES, taken from the table rather than invented: the stored
 -- finance region is the governorate ancestor of the polygon the pin falls in, so
@@ -293,6 +296,81 @@ SELECT ok(EXISTS (SELECT 1 FROM public.audit_log
 
 SELECT set_config('request.jwt.claims', '{}', true);
 SELECT set_config('request.jwt.claim.sub', '', true);
+
+-- ------------------------------------------------- T, U (fixes 2 and 4) ------
+-- A scoped admin cannot reach this surface at all: every payout RPC opens with
+-- _is_country_admin_uid, which requires the owner or a 'descendants' assignment on
+-- a ROOT region (356:40-48). So the approver below is country-level, and the region
+-- pair still matters: it is the record that stays honest if the gate ever widens.
+CREATE TEMP TABLE t968_country AS
+SELECT gen_random_uuid() AS adm,
+       (SELECT id FROM public.regions WHERE parent_region_id IS NULL
+         ORDER BY created_at LIMIT 1) AS root_region;
+INSERT INTO auth.users (id, email)
+  SELECT adm, adm::text || '@zz968-country.invalid' FROM t968_country;
+INSERT INTO public.users (id, email, full_name, role)
+  SELECT adm, adm::text || '@zz968-country.invalid', 'zz968 country admin', 'admin'
+    FROM t968_country;
+INSERT INTO public.admin_management (admin_id, supervisor_id, is_active)
+  SELECT adm, (SELECT adm_owner FROM t968_admins), true FROM t968_country;
+INSERT INTO public.admin_region_assignments (admin_id, region_id, scope)
+  SELECT adm, root_region, 'descendants' FROM t968_country;
+INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by)
+  SELECT adm, 'FINANCIAL_SETTLEMENT_APPROVE', (SELECT adm_owner FROM t968_admins)
+    FROM t968_country;
+
+-- Fix 2: approve, then reassign the shop, then mark paid as the same admin.
+CREATE TEMP TABLE t968_req AS SELECT gen_random_uuid() AS rid;
+INSERT INTO public.merchant_ledger (merchant_id, entry_type, amount, currency, description)
+  VALUES ((SELECT mid FROM t968_shop), 'credit', 100, 'EGP', 'zz968 fixture');
+INSERT INTO public.merchant_payout_requests (id, merchant_id, amount, currency, status, requested_by)
+  SELECT rid, (SELECT mid FROM t968_shop), 40, 'EGP', 'pending', (SELECT uid FROM t968_owner)
+    FROM t968_req;
+
+DO $t1$
+BEGIN
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', (SELECT adm FROM t968_country))::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT adm FROM t968_country)::text, true);
+END $t1$;
+SELECT is(public.admin_review_payout((SELECT rid FROM t968_req), true) ->> 'ok', 'true',
+  '968T1: the country admin approves the request');
+SELECT is((SELECT finance_region_id FROM public.merchant_payout_requests
+            WHERE id = (SELECT rid FROM t968_req)),
+          (SELECT region_b FROM t968_regions),
+  '968T2: the request records the region that approved it');
+
+-- The reassignment: the shop moves to the other governorate.
+UPDATE public.merchants SET finance_region_id = (SELECT region_a FROM t968_regions)
+ WHERE id = (SELECT mid FROM t968_shop);
+
+SELECT is(public.admin_mark_payout_paid((SELECT rid FROM t968_req), 'zz968 paid') ->> 'ok', 'true',
+  '968T3: marking paid still succeeds after the shop was reassigned');
+SELECT ok(
+  (SELECT finance_region_id FROM public.merchant_payout_requests WHERE id = (SELECT rid FROM t968_req))
+    = (SELECT region_b FROM t968_regions)
+  AND (SELECT finance_region_id FROM public.merchants WHERE id = (SELECT mid FROM t968_shop))
+    = (SELECT region_a FROM t968_regions),
+  '968T4: the request still names the region that approved it while the shop names the new one');
+
+-- Fix 4: an unassigned shop's request appears in the list, marked, instead of
+-- being dropped for everyone but the owner. Built the same way as 968N0, because
+-- an active shop with no finance region is exactly the shape that is at risk.
+CREATE TEMP TABLE t968_unassigned2 AS SELECT gen_random_uuid() AS mid;
+ALTER TABLE public.merchants DISABLE TRIGGER trg_merchants_require_coordinates;
+INSERT INTO public.merchants (id, name, status, owner_user_id, latitude, longitude)
+  SELECT mid, 'zz968 unassigned two', 'active', (SELECT uid FROM t968_owner), 30.0444, 31.2357
+    FROM t968_unassigned2;
+ALTER TABLE public.merchants ENABLE TRIGGER trg_merchants_require_coordinates;
+CREATE TEMP TABLE t968_req2 AS SELECT gen_random_uuid() AS rid;
+INSERT INTO public.merchant_payout_requests (id, merchant_id, amount, currency, status, requested_by)
+  SELECT rid, (SELECT mid FROM t968_unassigned2), 10, 'EGP', 'pending', (SELECT uid FROM t968_owner)
+    FROM t968_req2;
+SELECT ok((SELECT bool_or((x ->> 'region_unassigned')::boolean)
+             FROM jsonb_array_elements(
+                    public.admin_list_payout_requests('pending', 200) -> 'requests') x
+            WHERE (x ->> 'id')::uuid = (SELECT rid FROM t968_req2)),
+  '968U: an unassigned shop''s request is listed and marked region_unassigned, not hidden');
 
 SELECT * FROM finish();
 ROLLBACK;

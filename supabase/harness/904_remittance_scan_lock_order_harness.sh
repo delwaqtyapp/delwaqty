@@ -132,8 +132,11 @@ psql_db() { psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
 wait_for_advisory() { # $1 = key; 0 once a session holds it
   local i
   for i in $(seq 1 $((SYNC_TIMEOUT * 20))); do
+    # pg_locks spans the whole server, so another run's lock on the same key
+    # would answer this one: filter to the database the run owns
     if [ "$(psql_db -c "SELECT count(*) FROM pg_locks
-                          WHERE locktype = 'advisory' AND objid = $1 AND granted")" = "1" ]; then
+                          WHERE locktype = 'advisory' AND objid = $1 AND granted
+                            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")" = "1" ]; then
       return 0
     fi
     sleep 0.05
@@ -146,6 +149,7 @@ make_stubs() {
   psql_db >/dev/null <<'SQL' || fail_case "stub schema creation failed"
 CREATE SCHEMA auth;
 CREATE TABLE harness_ctx (uid uuid);
+CREATE TABLE harness_barrier (name text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT uid FROM harness_ctx LIMIT 1 $$;
 CREATE TABLE insurance_settings (id int PRIMARY KEY, insurance_enabled boolean NOT NULL);
 CREATE FUNCTION public._insurance_enabled() RETURNS boolean LANGUAGE sql STABLE AS
@@ -240,17 +244,34 @@ extract_const() { # file constname out
 make_handoff_wrapper() { # $1 = function name, $2 = lock text file
   {
     echo "CREATE OR REPLACE FUNCTION $1(p_order_id uuid, p_pause int)"
-    echo " RETURNS text LANGUAGE plpgsql AS \$function\$"
+    echo " RETURNS jsonb LANGUAGE plpgsql AS \$function\$"
     echo "DECLARE h public.direct_handoffs%ROWTYPE;"
     echo "BEGIN"
     cat "$2"
     # announced after the lock text has run: the gate arm waits for this instead of
     # sleeping and hoping the statement got that far
     echo "  PERFORM pg_advisory_lock($ADV_GATE);"
-    echo "  PERFORM pg_sleep(p_pause);"
+    # The probe closes this window. A sleep closes it by timing: a probe that
+    # arrives late finds the rows already released and reports free, which reads
+    # as "the caller took no lock" when the caller simply finished first.
+    # a nested block, not a DO block: DO cannot see the function's parameters.
+    # p_pause > 0 means a probe is coming and the caller holds its rows until it
+    # has run; 0 means this call is not probed and must not wait for one.
+    echo "  IF p_pause > 0 THEN"
+    echo "  DECLARE i int; v_seen boolean := false;"
+    echo "  BEGIN"
+    echo "    FOR i IN 1..(GREATEST(p_pause, 1) * 20) LOOP"
+    echo "      IF EXISTS (SELECT 1 FROM harness_barrier WHERE name = 'probe_done') THEN v_seen := true; EXIT; END IF;"
+    echo "      PERFORM pg_sleep(0.05);"
+    echo "    END LOOP;"
+    echo "    IF NOT v_seen THEN"
+    echo "      RAISE EXCEPTION '904 harness: the probe never signalled within % s, so this arm would decide by timing', p_pause;"
+    echo "    END IF;"
+    echo "  END;"
+    echo "  END IF;"
     echo "  PERFORM public._driver_insurance_release(h.driver_id, p_order_id);"
     echo "  UPDATE driver_obligations SET status = 'settled' WHERE order_id = p_order_id AND kind = 'goods';"
-    echo "  RETURN 'handoff done';"
+    echo "  RETURN '\"handoff done\"'::jsonb;"
     echo "END \$function\$;"
   }
 }
@@ -267,8 +288,7 @@ install_bodies() { # $1 = old | new
     extract_const "$MIG_NEW" v_hf_lock_b "$TMP/hf_lock_$1.sql"
     # 904's own lock text with the participation gate cut out, so the arm below can
     # show the state before the gate rather than a retyped copy of it
-    sed '/AND (EXISTS (SELECT 1 FROM public.direct_handoffs h2$/,/d\.user_id = auth\.uid()))$/d' \
-      "$TMP/hf_lock_$1.sql" > "$TMP/hf_lock_gateoff.sql"
+    sed '/-- GATE:START/,/-- GATE:END/d' "$TMP/hf_lock_$1.sql" > "$TMP/hf_lock_gateoff.sql"
     if grep -q 'm.owner_user_id = auth.uid()' "$TMP/hf_lock_gateoff.sql"; then
       fail_case "could not cut the participation gate out of 904's lock text"
     fi
@@ -293,6 +313,7 @@ DELETE FROM driver_insurance_ledger; DELETE FROM driver_insurance_reservations;
 DELETE FROM driver_insurance_accounts; DELETE FROM direct_handoffs; DELETE FROM driver_obligations;
 DELETE FROM insurance_settings; DELETE FROM merchant_remittance_tokens; DELETE FROM drivers; DELETE FROM merchants; DELETE FROM users;
 DELETE FROM harness_ctx;
+DELETE FROM harness_barrier;
 INSERT INTO harness_ctx VALUES ('$DRV_USER');
 INSERT INTO users VALUES ('$DRV_USER', 'driver'), ('$MER_USER', 'merchant');
 INSERT INTO drivers VALUES ('$DRV', '$DRV_USER');
@@ -337,8 +358,12 @@ BEGIN
     -- a row-lock wait shows up as an ungranted transactionid lock, measured on
     -- PostgreSQL 16.2 rather than assumed: a FOR UPDATE conflict on another
     -- session's row is not a tuple entry in pg_locks
-    IF EXISTS (SELECT 1 FROM pg_locks
-                WHERE NOT granted AND pid <> pg_backend_pid()) THEN
+    -- and it must be waiting on THIS session: a wait caused by anything else on
+    -- the server would satisfy a bare "someone is blocked" test, and the case
+    -- would then pass without the two sessions ever meeting
+    IF EXISTS (SELECT 1 FROM pg_locks l
+                WHERE NOT l.granted AND l.pid <> pg_backend_pid()
+                  AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid))) THEN
       RETURN;
     END IF;
     PERFORM pg_sleep(0.05);
@@ -413,8 +438,11 @@ psql_db -c "SELECT pg_get_functiondef('public.captain_confirm_remittance_qr(text
 psql_db -c "SELECT pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);" > "$TMP/post_hf.sql"
 diff -q "$TMP/pre_scan.sql" "$TMP/post_scan.sql" >/dev/null \
   || fail_case "the rollback did not restore the scan body byte for byte"
-diff -q "$TMP/pre_hf.sql" "$TMP/post_hf.sql" >/dev/null \
-  || fail_case "the rollback did not restore the confirm_handoff body byte for byte"
+diff -q "$TMP/pre_hf.sql" "$TMP/post_hf.sql" >/dev/null || {
+  echo "      the two bodies differ:"
+  diff -u "$TMP/pre_hf.sql" "$TMP/post_hf.sql" | sed 's/^/      /' | head -20
+  fail_case "the rollback did not restore the confirm_handoff body byte for byte"
+}
 echo "   rollback round trip: both bodies restored byte for byte"
 psql_db -f "$MIG_NEW" >/dev/null || fail_case "re-applying 904 after the round trip failed"
 install_bodies new
@@ -477,6 +505,9 @@ reset_fixture 2 on
 mismatch_order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at LIMIT 1")
 psql_db -c "UPDATE direct_handoffs SET driver_id = gen_random_uuid() WHERE order_id = '$mismatch_order';" >/dev/null \
   || fail_case "could not build the mismatch fixture"
+# the merchant is a party to this handoff, so this is the caller who is owed the
+# detail: the ids are how he learns which captain the row disagrees about
+psql_db -c "UPDATE harness_ctx SET uid = '$MER_USER';" >/dev/null
 old_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_old('$mismatch_order', 0);" 2>&1)
 new_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
 case "$old_out" in
@@ -486,6 +517,16 @@ esac
 case "$new_out" in
   *"names captain"*) echo "   new sequence: refuses with the order and both captains" ;;
   *) echo "   new sequence: DOES NOT REFUSE"; FAIL=1 ;;
+esac
+# and a caller who is not a party hears nothing. The refusal names the handoff and
+# both captains, and it runs before the body's own participant check, so before
+# this fix a stranger holding an order id was told what he was refused.
+psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null
+leak_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
+case "$leak_out" in
+  *"names captain"*) echo "   non-party caller: LEAKS the handoff id and both captains"; FAIL=1 ;;
+  *NOT_FOUND*) echo "   non-party caller: NOT_FOUND, the same answer a handoff that does not exist gives" ;;
+  *) echo "   non-party caller: unexpected output: $leak_out"; FAIL=1 ;;
 esac
 
 # ── a direct order: a handoff and no goods obligation at all ───────────────
@@ -515,20 +556,31 @@ esac
 # run, and probes the account from a second session: locked means the caller took it.
 echo
 echo "== a caller who is not a party to the handoff does not take the captain's account lock"
-probe_account() { # prints free | locked
+probe_account() { # prints free | locked, then releases the caller waiting on it
   if psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c \
        "BEGIN; SELECT 1 FROM driver_insurance_accounts WHERE driver_id = '$DRV' FOR UPDATE NOWAIT; COMMIT;" >/dev/null 2>&1; then
     echo free
   else
     echo locked
   fi
+  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c \
+       "INSERT INTO harness_barrier (name) VALUES ('probe_done') ON CONFLICT (name) DO NOTHING;" >/dev/null 2>&1 || true
 }
 GATE_RESULT=unset
-run_gate() { # $1 = function, $2 = uid, $3 = label
+run_gate() { # $1 = function, $2 = uid, $3 = label, $4 = settling | first | settled
   reset_fixture 2 on
-  psql_db -c "UPDATE harness_ctx SET uid = '$2';" >/dev/null
   local order
   order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at LIMIT 1")
+  # what the caller walks into: nothing confirmed, one side confirmed so this call
+  # settles, or both confirmed with the obligation already settled
+  case "$4" in
+    settling) psql_db -c "UPDATE direct_handoffs SET driver_confirmed_at = now(), state = 'driver_confirmed' WHERE order_id = '$order';" >/dev/null ;;
+    first)    : ;;
+    settled)  psql_db -c "UPDATE direct_handoffs SET driver_confirmed_at = now(), merchant_confirmed_at = now(), state = 'both_confirmed' WHERE order_id = '$order';
+                          UPDATE driver_obligations SET status = 'settled' WHERE order_id = '$order' AND kind = 'goods';" >/dev/null ;;
+    *) fail_case "run_gate: unknown fixture '$4'" ;;
+  esac
+  psql_db -c "UPDATE harness_ctx SET uid = '$2';" >/dev/null
   psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 >"$TMP/gate_$3.out" 2>&1 <<SQL &
 BEGIN;
 SELECT $1('$order', 3);
@@ -544,20 +596,31 @@ SQL
   wait $gp || true
 }
 party_uid=$(psql_db -c "SELECT user_id FROM drivers WHERE id = '$DRV'")
+merchant_uid=$(psql_db -c "SELECT user_id FROM merchants WHERE id = '$MER'")
 stranger_uid=$(psql_db -c "SELECT gen_random_uuid()")
-run_gate harness_handoff_new "$party_uid" party;      gate_party=$GATE_RESULT
-run_gate harness_handoff_new "$stranger_uid" stranger; gate_stranger=$GATE_RESULT
-run_gate harness_handoff_gateoff "$stranger_uid" ungated; gate_ungated=$GATE_RESULT
+# the merchant is the side that has not confirmed in the settling fixture, so the
+# merchant's call is the one that settles and releases the captain's hold
+run_gate harness_handoff_new "$merchant_uid" party      settling; gate_party=$GATE_RESULT
+run_gate harness_handoff_new "$stranger_uid" stranger   settling; gate_stranger=$GATE_RESULT
+run_gate harness_handoff_gateoff "$stranger_uid" ungated settling; gate_ungated=$GATE_RESULT
+run_gate harness_handoff_new "$party_uid" first          first;    gate_first=$GATE_RESULT
+run_gate harness_handoff_new "$merchant_uid" settled     settled;  gate_settled=$GATE_RESULT
 psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null
-echo "   party caller, 904 as shipped:    account $gate_party (must be locked)"
-echo "   stranger caller, 904 as shipped: account $gate_stranger (must be free)"
-echo "   stranger caller, gate removed:   account $gate_ungated (must be locked: that is the state before this change)"
+echo "   party caller, settling:             account $gate_party (must be locked)"
+echo "   stranger caller, settling:          account $gate_stranger (must be free)"
+echo "   stranger caller, gate removed:      account $gate_ungated (must be locked: that is the state before this change)"
+echo "   party caller, first confirmation:   account $gate_first (must be free: nothing moves)"
+echo "   party caller, retry after settling: account $gate_settled (must be free: nothing moves)"
 [ "$gate_party" = locked ] \
-  || { echo "GATE FAILURE: a party caller no longer takes the account lock, so the gate is not what keeps a stranger out"; FAIL=1; }
+  || { echo "GATE FAILURE: a party caller whose call settles no longer takes the account lock, so the gate is not what keeps a stranger out"; FAIL=1; }
 [ "$gate_stranger" = free ] \
   || { echo "GATE FAILURE: a caller who is not a party took the captain's account lock"; FAIL=1; }
 [ "$gate_ungated" = locked ] \
   || { echo "GATE FAILURE: the ungated text did not take the account lock, so this arm proves nothing about the gate"; FAIL=1; }
+[ "$gate_first" = free ] \
+  || { echo "GATE FAILURE: a first confirmation took the captain's account lock, so a retry or a half-confirmation queues the captain's whole workload"; FAIL=1; }
+[ "$gate_settled" = free ] \
+  || { echo "GATE FAILURE: a retry of an already-settled handoff took the captain's account lock"; FAIL=1; }
 
 # ── what the fixed scan costs: 200 open orders, no contention ──────────────
 echo

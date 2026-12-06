@@ -101,11 +101,13 @@ def split_array_line(body):
     i = 0
     while i < len(body):
         ch = body[i]
-        if ch == "\\":
-            # Outside quotes a backslash escapes the next character, so an
-            # escaped paren is an entry character and not the terminator. This
-            # matters only for files that have one, and a list is exactly where
-            # someone writes one.
+        if quote != "'" and ch == "\\" and i + 1 < len(body):
+            # A backslash escapes the next character outside quotes and inside
+            # double quotes, so an escaped paren is an entry character and not
+            # the terminator. Inside single quotes it is a literal character:
+            # 'a\\' is an entry ending in a backslash, and skipping the closing
+            # quote there left the string open, so the array's closing paren was
+            # read as text and every entry after it went unread.
             i += 2
             continue
         if quote:
@@ -122,8 +124,9 @@ def split_array_line(body):
 
 
 def parse_arrays(text):
-    """Return {name: [(line, [entry, ...]), ...]} for every bash array assignment."""
+    """Return ({name: [(line, [entry, ...]), ...]}, [unterminated start lines])."""
     found = {}
+    unterminated = []
     lines = text.splitlines()
     i = 0
     while i < len(lines):
@@ -153,8 +156,14 @@ def parse_arrays(text):
                 words, closed = split_array_line(body)
                 entries.extend(words)
             i += 1
+        if not closed:
+            # An array that never closes swallowed the rest of the file, and the
+            # checks below then reported the arrays they did read as if that were
+            # all of them. A guard that cannot tell "nothing to check" from "the
+            # check stopped early" has to say so.
+            unterminated.append(line_no)
         found.setdefault(name, []).append((line_no, entries))
-    return found
+    return found, unterminated
 
 
 def duplicates(entries):
@@ -167,8 +176,15 @@ def duplicates(entries):
 
 def check_workflow(path, out=sys.stdout):
     text = Path(path).read_text(encoding="utf-8")
-    arrays = parse_arrays(text)
+    arrays, unterminated = parse_arrays(text)
     problems = 0
+    for line_no in unterminated:
+        print(
+            "%s:%d: an array is never closed, so every entry after this line was "
+            "read as part of it and nothing below was checked" % (path, line_no),
+            file=out,
+        )
+        problems += 1
     for name in sorted(arrays):
         blocks = arrays[name]
         if len(blocks) > 1:
@@ -214,6 +230,69 @@ def enforced_items(node):
         return None
 
 
+def effective_enforced(tree):
+    """ENFORCED as Python runs it, and the changes this cannot follow.
+
+    Returns (items, problems). `items` is the list Python ends up with - the
+    assignments and every `+=` extension, in source order - or None when it
+    cannot be read statically.
+
+    This has to match what the coverage check sees. That check imports the
+    module, so it enforces the list Python builds; a reader that stopped at the
+    last plain assignment would compare a shorter list against the base branch
+    and call the difference a dropped enforcement. Anything that changes the
+    name in a way this cannot follow is a problem rather than something to skip
+    quietly.
+    """
+    items = None
+    problems = []
+    for node in tree.body:
+        is_assign = isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "ENFORCED" for t in node.targets
+        )
+        is_augment = (
+            isinstance(node, ast.AugAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "ENFORCED"
+        )
+        if is_assign:
+            values = enforced_items(node)
+            if values is None:
+                problems.append(
+                    "ENFORCED is not a literal list of strings (line %d)" % node.lineno
+                )
+                items = None
+                continue
+            items = list(values)
+            continue
+        if is_augment:
+            values = enforced_items(node)
+            if items is None or not isinstance(node.op, ast.Add) or values is None:
+                problems.append(
+                    "ENFORCED is changed at line %d in a way this check cannot read "
+                    "as a list of strings" % node.lineno
+                )
+                items = None
+                continue
+            items.extend(values)
+            continue
+        if (
+            isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and isinstance(node.value.func.value, ast.Name)
+            and node.value.func.value.id == "ENFORCED"
+        ):
+            problems.append(
+                "ENFORCED is changed by .%s() at line %d; the coverage check "
+                "imports the module and enforces that change, so this reader "
+                "would compare a different list - write ENFORCED as literal "
+                "assignments or +=" % (node.value.func.attr, node.lineno)
+            )
+            items = None
+    return items, problems
+
+
 def check_enforced(path, out=sys.stdout):
     """One ENFORCED, with no duplicate entries (a plain list of strings)."""
     source = Path(path).read_text(encoding="utf-8")
@@ -234,10 +313,15 @@ def check_enforced(path, out=sys.stdout):
             file=out,
         )
         problems += 1
-    items = enforced_items(nodes[-1])
+    items, unreadable = effective_enforced(tree)
+    for problem in unreadable:
+        print("%s: %s" % (path, problem), file=out)
+    problems += len(unreadable)
     if items is None:
-        print("%s: ENFORCED is not a literal list of strings" % path, file=out)
-        return problems + 1
+        if not unreadable:
+            print("%s: ENFORCED is not a literal list of strings" % path, file=out)
+            problems += 1
+        return problems
     for entry, indexes in sorted(duplicates(items).items()):
         print(
             "%s:%d: ENFORCED lists %s twice (entries %s)"
@@ -320,11 +404,10 @@ def enforced_stems_from_git(base_ref, path, out=sys.stdout):
         tree = ast.parse(source)
     except SyntaxError:
         return None
-    nodes = enforced_assignments(tree)
-    if not nodes:
+    if not enforced_assignments(tree):
         return None
-    items = enforced_items(nodes[-1])
-    return None if items is None else set(items)
+    items, problems = effective_enforced(tree)
+    return None if problems or items is None else set(items)
 
 
 def enforced_stems(path, out=sys.stdout):
@@ -333,13 +416,13 @@ def enforced_stems(path, out=sys.stdout):
         print("%s: no ENFORCED list found" % path, file=out)
         return None
     tree = ast.parse(Path(path).read_text(encoding="utf-8"))
-    nodes = enforced_assignments(tree)
-    if not nodes:
+    if not enforced_assignments(tree):
         print("%s: no ENFORCED list found" % path, file=out)
         return None
-    items = enforced_items(nodes[-1])
-    if items is None:
-        print("%s: ENFORCED is not a literal list of strings" % path, file=out)
+    items, problems = effective_enforced(tree)
+    for problem in problems:
+        print("%s: %s" % (path, problem), file=out)
+    if problems or items is None:
         return None
     return set(items)
 
@@ -401,6 +484,16 @@ def self_test():
         ("escaped quote keeps the rest of the line",
          ["x=(", '  "a\\" # b" dup dup', ")"], 1),
         ("an escaped paren does not end the array", ["x=(", "  \\) dup dup", ")"], 1),
+        # Inside single quotes a backslash is a literal character. Skipping the
+        # character after it swallowed the closing quote, so the paren was read
+        # as text and the entries after it - including this duplicate - went
+        # unread.
+        ("a backslash in single quotes does not escape the closing quote",
+         ["x=(", "  'a\\' b b)"], 1),
+        # An array that never closes eats the rest of the file. Reporting the
+        # arrays it did read as if that were all of them is the shape this guard
+        # exists to end.
+        ("an array that never closes is a problem", ["x=(", "  a"], 1),
     ]
     failures = 0
     for label, lines, expected in cases:
@@ -421,6 +514,14 @@ def self_test():
         # own right: the rollback check would read the list that does not run.
         ("ENFORCED assigned twice",
          'ENFORCED = [\n    "a",\n]\nENFORCED = [\n    "b",\n    "b",\n]\n', 2),
+        # Python builds one list from the assignment and every +=. The coverage
+        # check imports the module and enforces that list; a reader that stopped
+        # at the assignment would compare a shorter list and call the difference
+        # a dropped enforcement.
+        ("ENFORCED extended with += is one list",
+         'ENFORCED = [\n    "a",\n]\nENFORCED += [\n    "b",\n    "b",\n]\n', 1),
+        ("ENFORCED changed by a method call cannot be read",
+         'ENFORCED = ["a"]\nENFORCED.append("b")\n', 1),
     ]
     for label, source, expected in enforced_cases:
         with tempfile.TemporaryDirectory() as tmp:
@@ -456,6 +557,21 @@ def self_test():
         failures += 1
     print("self-test %s: the effective ENFORCED is the last assignment (got %r)"
           % ("ok" if ok else "FAIL", got))
+    # The effective list is what the coverage check enforces, so += entries are
+    # part of it - and a change that cannot be read must return None, not a
+    # short list.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "tool.py"
+        path.write_text('ENFORCED = ["a"]\nENFORCED += ["b"]\n', encoding="utf-8")
+        got = enforced_stems(path, out=open("/dev/null", "w"))
+        unreadable = Path(tmp) / "other.py"
+        unreadable.write_text('ENFORCED = ["a"]\nENFORCED.append("b")\n', encoding="utf-8")
+        got_unreadable = enforced_stems(unreadable, out=open("/dev/null", "w"))
+    ok = got == {"a", "b"} and got_unreadable is None
+    if not ok:
+        failures += 1
+    print("self-test %s: += is part of the effective list, an unreadable change is not a short list (got %r, %r)"
+          % ("ok" if ok else "FAIL", got, got_unreadable))
     # A base ref that cannot be read must fail the guard. Skipping the
     # dropped-line check and reporting success is the shape this guard exists
     # to end.
@@ -474,7 +590,7 @@ def self_test():
         failures += 1
     print("self-test %s: an unreadable base ref fails instead of skipping (got %d)"
           % ("ok" if ok else "FAIL", got))
-    total = len(cases) + len(enforced_cases) + len(reverse_cases) + 2
+    total = len(cases) + len(enforced_cases) + len(reverse_cases) + 3
     if failures:
         print("self-test: %d of %d cases wrong" % (failures, total))
         return 1

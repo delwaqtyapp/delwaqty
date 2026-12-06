@@ -2255,8 +2255,7 @@ BEGIN
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   IF p_actual_amount IS NULL OR p_actual_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   -- The order row, then the obligation (round 27). admin_settle_customer_refusal
-  -- takes the orders row first and the captain's account after it, and 904's
-  -- scan takes the orders rows of its set before the account as well; a settle
+  -- takes the orders row first and the captain's account after it; a settle
   -- that locked the obligation first and asked for the order afterwards would
   -- hold one row the other path locks second and wait for the row it locks
   -- first - one pair of rows in two orders, which is a deadlock, not a wait.
@@ -2369,9 +2368,9 @@ BEGIN
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   -- The order row, then the obligation (round 27), for the reason spelled out in
-  -- merchant_stop_remittance: admin_settle_customer_refusal and 904's scan both
-  -- take the orders row before the captain's account, and a path that took the
-  -- obligation first would meet them with the pair in the other order.
+  -- merchant_stop_remittance: admin_settle_customer_refusal takes the orders row
+  -- before the captain's account, and a path that took the obligation first
+  -- would meet it with the pair in the other order.
   SELECT o.order_id INTO v_order_id FROM public.driver_obligations o WHERE o.id = p_obligation_id;
   IF v_order_id IS NOT NULL THEN
     PERFORM 1 FROM public.orders WHERE id = v_order_id FOR UPDATE;
@@ -5006,7 +5005,7 @@ $check_null_guards$;
 -- due_at and created_at are not unique - two obligations can share both - and a
 -- sort is not stable, so on those keys alone the scan locks tied rows in an
 -- order nothing pins and two scans can disagree. The id is what makes the order
--- total; 904 replaces this loop with a set lock that keeps the same three keys.
+-- total; 896's pre-lock takes the same set on the same three keys.
 DO $check_loop_order$
 DECLARE
   v_def text;

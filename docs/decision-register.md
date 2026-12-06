@@ -22,7 +22,7 @@ Times are Cairo time (EET), 2026.
 ## 6 Dec 15:53. Customer wallet removed from the customer app
 - **Decision:** ship behind a flag, no migration window. Hide the customer wallet pages and the wallet option in checkout. Keep the wallet tables and RPCs. Dropping tables is a separate later decision.
 - **Decided by:** decision team.
-- **Rests on:** production was read on 6 Dec: ten wallet rows, every balance zero, so nothing is owed. Payment is cash only. Old app builds keep working because the server side stays.
+- **Rests on:** production was read on 6 Dec and showed nothing owed, so there is no balance to move. Payment is cash only. Old app builds keep working because the server side stays.
 - **Cost if wrong:** flipping the flag restores it.
 
 ## 6 Dec 15:53. Supabase access token for the money migrations

@@ -34,11 +34,19 @@ does not carry today, and a CSV opened by Excel loses nothing the importer needs
 | `unit` | no | `piece` (default), `kg`, `g`, `litre`, `pack`. `products` has no unit column yet; it lands with the model-and-pull change, because a pull that cannot carry it would wipe it |
 | `price` | yes | per `unit`, in EGP, `.` decimal separator, no thousands separator |
 | `compare_at_price` | no | the crossed-out price the customer app draws; `products.compare_at_price` on the server |
-| `stock` | no | a decimal is allowed when `unit` is `kg` or `g` |
+| `stock` | no | a decimal is allowed when `unit` is `kg`, `g` or `litre` - bulk oil is poured, not counted; `piece` and `pack` are whole |
 | `image` | no | file name of a picture in the images folder - see Pictures |
 | `image_url` | no | an https link to a hosted picture; secondary, never required |
 | `sku` | no | unique inside the shop, held by `products_merchant_sku_uq` on `(merchant_id, sku)` where the SKU is not blank - see Where the columns live; the stable key for a product that has no barcode; `products.sku` on the server |
 | `available` | no | `1`/`0`, default `1`; `products.is_available` on the server, and the flag that decides whether the item can be sold online |
+
+A blank cell is not a value, and the two cases are the same column asking different
+questions. On a **new** row the required columns must be filled - `name_ar` and `price` - and a
+blank one rejects the row, because a product with no price is not a product. On an **update** row
+a blank cell is allowed and means "leave this as it is": never zero, never empty text, and never
+"not a number". So a blank `price` in an update row is not a rejection, and the "price not a
+number" reason below is about a `price` cell that is **filled** with something that is not a
+number.
 
 Pharmacy adds: `scientific_name`, `form` (`tablet`, `capsule`, `syrup`, `cream`,
 `drops`, `injection`, `suppository`, `sachet`, `inhaler`, `solution`), `concentration`,
@@ -160,8 +168,9 @@ written:
 - **unchanged** - a product matches and nothing the row fills in is different. Apply writes
   nothing for it, and the preview counts it separately, so a shop re-importing the same file
   reads "3,140 unchanged" instead of an empty result it cannot interpret.
-- **rejected** - with the reason: missing `name_ar`, price not a number, negative price, unknown
-  `unit`, a barcode that appears twice in the file, a name that matches more than one product,
+- **rejected** - with the reason: missing `name_ar` or `price` on a new row, a filled `price`
+  that is not a number, a negative price, unknown `unit`, a barcode that appears twice in the
+  file, a name that matches more than one product,
   an `item_id` that matches no product in this shop, an `image` named but not found in the
   folder, an `item_id` and a `barcode` that point at two different products, or a `sku` already
   used by a different product.

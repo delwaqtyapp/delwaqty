@@ -67,7 +67,9 @@ namespace Delwaqty.Pos.Core.Sales
             foreach (var l in sale.Lines)
             {
                 sb.AppendLine(TrimTo(l.Name, Width));
-                sb.AppendLine("   " + Pad("", Fmt(l.Qty), Fmt(l.UnitPrice), Fmt(l.Total)));
+                // 0.75 kg of meat has to read as a weight on the paper, not as "1".
+                var qtyText = l.UnitLabel.Length > 0 ? Fmt(l.Qty) + " " + l.UnitLabel : Fmt(l.Qty);
+                sb.AppendLine("   " + Pad("", qtyText, Fmt(l.UnitPrice), Fmt(l.Total)));
             }
             sb.AppendLine(Line('-'));
             sb.AppendLine(RowTotal("الإجمالي قبل الخصم", sale.Subtotal));

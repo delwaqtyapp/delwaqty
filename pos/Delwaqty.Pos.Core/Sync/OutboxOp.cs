@@ -92,6 +92,9 @@ namespace Delwaqty.Pos.Core.Sync
                 ["discount_amount"] = l.DiscountAmount,
                 ["total"] = l.Total,
                 ["is_weight_based"] = l.IsWeightBased,
+                // The unit rides with the line so nothing downstream has to infer it from
+                // the quantity: 1 kg and 1 piece are the same number and different things.
+                ["unit"] = l.Unit,
             }).ToList();
             var payments = sale.Payments.Select(p => new Dictionary<string, object>
             { ["method"] = p.Method, ["amount"] = p.Amount }).ToList();

@@ -12,6 +12,12 @@ namespace Delwaqty.Pos.Core.Catalog
         public decimal Price;
         public decimal? Stock;
         public string Barcode;
+        /// <summary>
+        /// What one unit of this product is: kg, g, litre, pack, or null/empty for a
+        /// piece. A shop that sells meat and vegetables prices by the kilo, so the till
+        /// has to know before it can ask for a weight instead of a count.
+        /// </summary>
+        public string Unit;
         public string SearchNorm;
         public string UpdatedAt;
     }

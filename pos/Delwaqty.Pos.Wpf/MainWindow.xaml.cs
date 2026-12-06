@@ -36,6 +36,9 @@ namespace Delwaqty.Pos.Wpf
             public string DisplayStock { get; set; }
             public string Barcode { get; set; }
             public decimal Price;
+            /// <summary>kg / g / litre / pack, or null for a piece. Decides whether
+            /// adding this product asks for a weight or a count.</summary>
+            public string Unit;
         }
 
         private readonly ActivationService _activation;
@@ -338,6 +341,7 @@ namespace Delwaqty.Pos.Wpf
                     DisplayStock = h.Product.Stock.HasValue ? h.Product.Stock.Value.ToString("0.##") : "-",
                     Barcode = h.Product.Barcode,
                     Price = h.Product.Price,
+                    Unit = h.Product.Unit,
                 });
             }
             return rows;
@@ -367,12 +371,24 @@ namespace Delwaqty.Pos.Wpf
         private void AddRow(SearchRow row)
         {
             if (row == null) return;
+            // Meat and vegetables are sold by the kilo: for a product whose unit is a weight,
+            // adding it asks for the weight instead of counting one. A piece keeps one tap.
+            var qty = 1m;
+            var weight = SaleLine.IsWeightUnit(row.Unit);
+            if (weight)
+            {
+                var asked = InputDialog.AskAmount(this, "الوزن", "الوزن بالكيلو (مثال 0.75):", "1");
+                if (!asked.HasValue || asked.Value <= 0) return;
+                qty = asked.Value;
+            }
             var line = new SaleLine
             {
                 ProductId = row.ProductId,
                 Name = row.DisplayName,
-                Qty = 1,
+                Qty = qty,
                 UnitPrice = row.Price,
+                Unit = row.Unit,
+                IsWeightBased = weight || qty != Math.Floor(qty),
             };
             _sale.AddLine(line);
             _cart.Add(line);

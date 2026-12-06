@@ -12,6 +12,36 @@ namespace Delwaqty.Pos.Core.Sales
         public decimal UnitPrice;
         public decimal DiscountAmount;
         public bool IsWeightBased;
+        /// <summary>
+        /// What one unit is: kg, g, litre, pack, or null for a piece. The line's money does
+        /// not depend on it - Qty is already a decimal and the total is rounded once - but the
+        /// receipt and the cart have to say "0.75 كجم × 340" instead of "1 × 340", and the
+        /// server's line jsonb carries the same word so nothing has to guess later.
+        /// </summary>
+        public string Unit;
+
+        /// <summary>kg and g are sold by weight; everything else is a count.</summary>
+        public static bool IsWeightUnit(string unit)
+        {
+            var u = (unit ?? "").Trim().ToLowerInvariant();
+            return u == "kg" || u == "g";
+        }
+
+        /// <summary>The Arabic word for the unit, for the cart and the receipt.</summary>
+        public string UnitLabel
+        {
+            get
+            {
+                switch ((Unit ?? "").Trim().ToLowerInvariant())
+                {
+                    case "kg": return "كجم";
+                    case "g": return "جم";
+                    case "litre": return "لتر";
+                    case "pack": return "عبوة";
+                    default: return "";
+                }
+            }
+        }
 
         public decimal Total
         {

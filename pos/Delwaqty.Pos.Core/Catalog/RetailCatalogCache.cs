@@ -31,9 +31,19 @@ namespace Delwaqty.Pos.Core.Catalog
                 cmd.CommandText =
                     "CREATE TABLE IF NOT EXISTS products (" +
                     " id TEXT PRIMARY KEY, name TEXT, name_ar TEXT, price REAL NOT NULL DEFAULT 0," +
-                    " stock REAL, barcode TEXT, search_norm TEXT, updated_at TEXT);" +
+                    " stock REAL, barcode TEXT, search_norm TEXT, updated_at TEXT, unit TEXT);" +
                     "CREATE INDEX IF NOT EXISTS products_norm ON products(search_norm);";
                 cmd.ExecuteNonQuery();
+                // A database created before products carried a unit: add the column
+                // rather than recreating the table, so a shop keeps its catalogue.
+                if (!HasUnitColumn(_db))
+                {
+                    using (var alter = _db.CreateCommand())
+                    {
+                        alter.CommandText = "ALTER TABLE products ADD COLUMN unit TEXT;";
+                        alter.ExecuteNonQuery();
+                    }
+                }
             }
             }
             catch
@@ -45,14 +55,31 @@ namespace Delwaqty.Pos.Core.Catalog
             }
         }
 
+        private static bool HasUnitColumn(SqliteConnection db)
+        {
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA table_info(products);";
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
+                    {
+                        if (string.Equals(r.GetString(1), "unit", StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         public void Upsert(RetailProduct p)
         {
             using (var cmd = _db.CreateCommand())
             {
                 cmd.CommandText =
                     "INSERT OR REPLACE INTO products" +
-                    " (id, name, name_ar, price, stock, barcode, search_norm, updated_at)" +
-                    " VALUES ($id, $name, $ar, $price, $stock, $bc, $norm, $upd);";
+                    " (id, name, name_ar, price, stock, barcode, search_norm, updated_at, unit)" +
+                    " VALUES ($id, $name, $ar, $price, $stock, $bc, $norm, $upd, $unit);";
                 cmd.Parameters.AddWithValue("$id", p.Id ?? "");
                 cmd.Parameters.AddWithValue("$name", (object)p.Name ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("$ar", (object)p.NameAr ?? DBNull.Value);
@@ -62,6 +89,7 @@ namespace Delwaqty.Pos.Core.Catalog
                 cmd.Parameters.AddWithValue("$norm", p.SearchNorm ?? ArabicNormalizer.Normalize(
                     (p.NameAr ?? "") + " " + (p.Name ?? "")) ?? "");
                 cmd.Parameters.AddWithValue("$upd", (object)p.UpdatedAt ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("$unit", (object)NormalizeUnit(p.Unit) ?? DBNull.Value);
                 cmd.ExecuteNonQuery();
             }
         }
@@ -81,7 +109,7 @@ namespace Delwaqty.Pos.Core.Catalog
             using (var cmd = _db.CreateCommand())
             {
                 cmd.CommandText =
-                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at" +
+                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at, unit" +
                     " FROM products" +
                     " WHERE barcode = $raw OR search_norm LIKE '%' || $q || '%'" +
                     " LIMIT 500;";
@@ -110,7 +138,7 @@ namespace Delwaqty.Pos.Core.Catalog
                 using (var cmd = _db.CreateCommand())
                 {
                     cmd.CommandText =
-                        "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at" +
+                        "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at, unit" +
                         " FROM products;";
                     using (var r = cmd.ExecuteReader())
                     {
@@ -162,7 +190,7 @@ namespace Delwaqty.Pos.Core.Catalog
             using (var cmd = _db.CreateCommand())
             {
                 cmd.CommandText =
-                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at" +
+                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at, unit" +
                     " FROM products WHERE id = $id;";
                 cmd.Parameters.AddWithValue("$id", id ?? "");
                 using (var r = cmd.ExecuteReader())
@@ -181,6 +209,14 @@ namespace Delwaqty.Pos.Core.Catalog
             }
         }
 
+        /// <summary>kg and g are weights; anything else is a count. Lower-cased so a
+        /// catalogue that says "KG" behaves like one that says "kg".</summary>
+        public static string NormalizeUnit(string unit)
+        {
+            if (string.IsNullOrWhiteSpace(unit)) return null;
+            return unit.Trim().ToLowerInvariant();
+        }
+
         private static RetailProduct Read(SqliteDataReader r)
         {
             return new RetailProduct
@@ -193,6 +229,7 @@ namespace Delwaqty.Pos.Core.Catalog
                 Barcode = r.IsDBNull(5) ? null : r.GetString(5),
                 SearchNorm = r.IsDBNull(6) ? null : r.GetString(6),
                 UpdatedAt = r.IsDBNull(7) ? null : r.GetString(7),
+                Unit = r.IsDBNull(8) ? null : r.GetString(8),
             };
         }
 

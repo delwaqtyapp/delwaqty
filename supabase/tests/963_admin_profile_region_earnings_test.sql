@@ -34,6 +34,7 @@ DECLARE
   v_scope uuid[];
   v_kpi uuid[];
   v_p jsonb;
+  v_sum jsonb;
 BEGIN
   INSERT INTO public.regions(id,code,parent_region_id,type,name_ar,name_en)
   VALUES (v_country,'963-COUNTRY',NULL,'country','963 country','963 Country'),
@@ -123,8 +124,11 @@ BEGIN
 
   -- Grant the permission and the same card carries the figure: the permission is
   -- the gate, not the identity.
+  -- MEMBER_VIEW too: platform_commission_summary returns NULL without it, and the
+  -- point of the comparison below is the money, not that gate.
   INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by)
-  VALUES (v_admin, 'PLATFORM_REVENUE', v_owner);
+  VALUES (v_admin, 'PLATFORM_REVENUE', v_owner),
+         (v_admin, 'MEMBER_VIEW',      v_owner);
   v_p := public.get_admin_profile(v_admin::text||'@example.invalid');
   IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM 30 THEN
     RAISE EXCEPTION '963: the admin holding PLATFORM_REVENUE sees total_earnings %, expected 30 (10 settled + 20 computed; reversed and the other governorate excluded)', v_p->>'total_earnings';
@@ -132,7 +136,24 @@ BEGIN
   IF (v_p->>'revenue_visible')::boolean IS DISTINCT FROM true THEN
     RAISE EXCEPTION '963: revenue_visible is %, expected true for a caller holding PLATFORM_REVENUE', v_p->>'revenue_visible';
   END IF;
-  DELETE FROM public.admin_permission_grants WHERE admin_id = v_admin AND permission = 'PLATFORM_REVENUE';
+  -- Same number on both surfaces, or the platform tells two totals for one figure.
+  -- The window is the summary's own default (1970-01-01 .. now()), which is what
+  -- the profile's all-time figure covers; the region scope is the caller's own in
+  -- both, because this is the self-view. Both must equal 30, so an equality of two
+  -- zeroes cannot pass this.
+  v_sum := public.platform_commission_summary();
+  IF v_sum ? 'error' THEN
+    RAISE EXCEPTION '963: platform_commission_summary refused the comparison: %', v_sum;
+  END IF;
+  IF (v_sum->>'total_commission')::numeric IS DISTINCT FROM 30 THEN
+    RAISE EXCEPTION '963: platform_commission_summary reports total_commission %, expected 30 for this admin''s scope', v_sum->>'total_commission';
+  END IF;
+  IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM (v_sum->>'total_commission')::numeric THEN
+    RAISE EXCEPTION '963: the profile says total_earnings % and platform_commission_summary says total_commission % - two surfaces, two totals, one figure',
+      v_p->>'total_earnings', v_sum->>'total_commission';
+  END IF;
+
+  DELETE FROM public.admin_permission_grants WHERE admin_id = v_admin AND permission IN ('PLATFORM_REVENUE','MEMBER_VIEW');
 
   -- The owner sees the same card scoped to that admin, not platform-wide.
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
@@ -146,6 +167,19 @@ BEGIN
   v_p := public.get_admin_profile(v_owner::text||'@example.invalid');
   IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM 130 THEN
     RAISE EXCEPTION '963: the owner card is %, expected 130 (every region, reversed excluded)', v_p->>'total_earnings';
+  END IF;
+
+  -- And on the unrestricted scope the two surfaces still agree. A second scope is
+  -- worth asserting because the region filter is the part the two functions
+  -- resolve differently: the profile uses the subject's regions, the summary the
+  -- caller's, and they coincide here only because this is the self-view.
+  v_sum := public.platform_commission_summary();
+  IF (v_sum->>'total_commission')::numeric IS DISTINCT FROM 130 THEN
+    RAISE EXCEPTION '963: as the owner, platform_commission_summary reports total_commission %, expected 130', v_sum->>'total_commission';
+  END IF;
+  IF (v_p->>'total_earnings')::numeric IS DISTINCT FROM (v_sum->>'total_commission')::numeric THEN
+    RAISE EXCEPTION '963: on the owner card the profile says % and the summary says % - two surfaces, two totals, one figure',
+      v_p->>'total_earnings', v_sum->>'total_commission';
   END IF;
 
   -- An active admin with no assignment reads 0, never the platform-wide number.

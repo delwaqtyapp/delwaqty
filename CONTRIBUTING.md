@@ -104,6 +104,18 @@ It costs nothing, the merge API takes a custom message (`commit_message`), and i
 
 The trailer is a claim by whoever wrote it, not proof: it is worth exactly what the convention is worth, which is that everyone holding a token has agreed to it. It is still the only record there is, so a merge commit without one is worth asking about.
 
+### Ask the remote for a head, not your cache
+
+`git fetch origin <branch>` does not move a tracking ref that would not fast-forward. On a branch that was rewritten it refuses, exits without an error you would notice, and leaves the tracking ref at the old commit. A stale ref then reads exactly like "the branch has not moved". On 2026-12-06 a lane reported a head unchanged since 08:07 when the branch had been rewritten twice and the real head was `278bf88d`.
+
+So before believing anything about a head:
+
+```
+git ls-remote origin refs/heads/<branch>
+```
+
+`git fetch --force` works too, but `ls-remote` is the honest one: it asks the remote instead of asking your cache. A check that lies in the reassuring direction is worse than a check that fails.
+
 ### After a merge, the branch is closed
 
 A merged PR's branch is closed: a push to it still succeeds and still reports the new head, and the commit lands nowhere. Ask the forge before you push, not after:

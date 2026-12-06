@@ -9574,7 +9574,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'These orders were already placed. You\'ll find them in My Orders.';
 
   @override
-  String get fulfillmentTypeLabel => 'Fulfillment type';
+  String get fulfillmentTypeLabel => 'Fulfillment';
 
   @override
   String get fulfillmentTypeDelivery => 'Delivery';

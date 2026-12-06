@@ -3510,7 +3510,7 @@
   "cartOtherStoresLabel": "Your cart has items from other stores",
   "checkoutOrdersPartialFailure": "Orders from {count} stores went through, but the rest hit a problem. The placed ones are in My Orders.",
   "checkoutOrdersAlreadyPlaced": "These orders were already placed. You'll find them in My Orders.",
-  "fulfillmentTypeLabel": "Fulfillment type",
+  "fulfillmentTypeLabel": "Fulfillment",
   "fulfillmentTypeDelivery": "Delivery",
   "fulfillmentTypeShipping": "Shipping",
   "fulfillmentTypeHelper": "A store that ships to governorates never shares a cart with other stores.",

@@ -187,7 +187,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
               decoration: InputDecoration(
                 labelText: l10n.fulfillmentTypeLabel,
                 helperText: l10n.fulfillmentTypeHelper,
-                helperMaxLines: 3,
+                helperMaxLines: 6,
                 contentPadding: const EdgeInsetsDirectional.fromSTEB(
                   16,
                   22,

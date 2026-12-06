@@ -1,11 +1,208 @@
--- 901 rollback: restore the two readers 901 merged.
+-- 901 rollback: restore the readers 901 merged, and leave the money path working.
 --
--- Puts back 749's commission_rates-only resolver (3 arguments), 590's
--- get_commission_rate (commission_rules only) and 590's my_commission_rate,
--- and drops the resolution function that reports the level. After this the
--- screen and settlement read different tables again, which is the state 901
--- exists to end - it is a rollback, not a fix.
+-- ORDER IS THE POINT. Every body 901 rewrote is put back FIRST, and only then is
+-- anything dropped. The previous version of this file dropped both resolver
+-- functions at the top, then a few statements later found that its backfill
+-- anchor no longer matched the body 901 installs, and raised. These files run
+-- without an enclosing transaction, so those drops had already committed: the
+-- database was left with both resolvers gone, the backfill still calling one of
+-- them, and every goods settlement failing on a missing function. An undo that
+-- cannot undo is worse than no undo, because it is the thing everyone reaches
+-- for after a bad deploy. With this order a stale anchor costs a refusal and
+-- changes nothing.
+--
+-- WHAT IS RESTORED. 749's commission_rates-only resolver (3 arguments), 590's
+-- get_commission_rate (commission_rules only) and 590's my_commission_rate; the
+-- POS call sites; the two delivery-time writers; the backfill's rate question;
+-- and the two money-path writers 901 pointed at _require_commission_rate. After
+-- this the screen and settlement read different tables again, which is the state
+-- 901 exists to end - it is a rollback, not a fix.
+--
+-- WHAT IS NOT. 901 writes no rows, so there is no data to put back: this is a
+-- schema and function rollback. The backfill's own writes, when an admin has run
+-- it, are not reversed here.
+--
 
+-- ── The money path: the two writers that must refuse go back to the reader ─
+-- 901 pointed these at _require_commission_rate so a missing rate stops the
+-- post. That helper is dropped further down, so the calls have to come back to
+-- the plain resolver, which raises 749's own missing-rate error for a merchant
+-- with no commission_rates row.
+DO $money$
+DECLARE
+  v_def text;
+  v_n int;
+  v_a_rd constant text := $q$  v_dr := public._require_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
+  v_r_rd constant text := $q$  v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
+  v_a_rm constant text := $q$  v_mr := public._require_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
+  v_r_rm constant text := $q$  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
+  v_a_dp constant text := $q$  v_m_rate := public._require_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
+  v_r_dp constant text := $q$  v_m_rate := public._resolve_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
+  v_a_dp616 constant text := $q$  v_m_rate := public._require_commission_rate('merchant', NULL, NULL, v_merchant_owner, 'direct_payment');$q$;
+  v_r_dp616 constant text := $q$  v_m_rate := public.get_commission_rate('merchant', 'direct_payment', v_merchant_owner);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  IF position(v_a_rd in v_def) = 0 AND position(v_a_rm in v_def) = 0 THEN
+    RAISE NOTICE '901 rollback: the posting body already reads the plain resolver';
+  ELSE
+    IF position(v_a_rd in v_def) > 0 THEN
+      v_n := (length(v_def) - length(replace(v_def, v_a_rd, ''))) / length(v_a_rd);
+      IF v_n <> 1 THEN
+        RAISE EXCEPTION '901 rollback: the captain rate line appears % times in the posting body, expected 1', v_n;
+      END IF;
+      v_def := replace(v_def, v_a_rd, v_r_rd);
+    END IF;
+    IF position(v_a_rm in v_def) > 0 THEN
+      v_n := (length(v_def) - length(replace(v_def, v_a_rm, ''))) / length(v_a_rm);
+      IF v_n <> 1 THEN
+        RAISE EXCEPTION '901 rollback: the merchant rate line appears % times in the posting body, expected 1', v_n;
+      END IF;
+      v_def := replace(v_def, v_a_rm, v_r_rm);
+    END IF;
+    EXECUTE v_def;
+  END IF;
+
+  v_def := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
+  IF position(v_a_dp in v_def) = 0 AND position(v_a_dp616 in v_def) = 0 THEN
+    RAISE NOTICE '901 rollback: the direct post already reads the plain resolver';
+  ELSE
+    IF position(v_a_dp in v_def) > 0 THEN
+      v_n := (length(v_def) - length(replace(v_def, v_a_dp, ''))) / length(v_a_dp);
+      IF v_n <> 1 THEN
+        RAISE EXCEPTION '901 rollback: the direct post rate line appears % times, expected 1', v_n;
+      END IF;
+      v_def := replace(v_def, v_a_dp, v_r_dp);
+    ELSE
+      v_n := (length(v_def) - length(replace(v_def, v_a_dp616, ''))) / length(v_a_dp616);
+      IF v_n <> 1 THEN
+        RAISE EXCEPTION '901 rollback: the direct post rate line appears % times, expected 1', v_n;
+      END IF;
+      v_def := replace(v_def, v_a_dp616, v_r_dp616);
+    END IF;
+    EXECUTE v_def;
+  END IF;
+END $money$;
+
+-- ── The two delivery-time writers go back to the owner-id call ────────────
+-- 901 passed the merchant row so a two-shop owner's sale keeps its shop rate.
+-- get_commission_rate takes a user id and nothing else, so the rollback puts
+-- the owner-id call back; that is the reader 590 installed.
+DO $settle_shop$
+DECLARE
+  v_def text;
+  v_n int;
+  v_a_os constant text := $q$      v_rate := public._resolve_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
+  v_r_os constant text := $q$      v_rate := public.get_commission_rate('merchant', v_merchant_type, v_merchant_uid);$q$;
+  v_a_de constant text := $q$        v_rate := public._resolve_commission_rate('merchant', v_order.merchant_id, public._merchant_region(v_order.merchant_id));$q$;
+  v_r_de constant text := $q$        v_rate := public.get_commission_rate('merchant', v_merchant_type, v_merchant_uid);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position(v_a_os in v_def) = 0 THEN
+    RAISE NOTICE '901 rollback: the order settlement already passes the owner id';
+  ELSE
+    v_n := (length(v_def) - length(replace(v_def, v_a_os, ''))) / length(v_a_os);
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '901 rollback: the order settlement merchant line appears % times, expected 1', v_n;
+    END IF;
+    EXECUTE replace(v_def, v_a_os, v_r_os);
+  END IF;
+
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position(v_a_de in v_def) = 0 THEN
+    RAISE NOTICE '901 rollback: the delivery earnings already pass the owner id';
+  ELSE
+    v_n := (length(v_def) - length(replace(v_def, v_a_de, ''))) / length(v_a_de);
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '901 rollback: the delivery earnings merchant line appears % times, expected 1', v_n;
+    END IF;
+    EXECUTE replace(v_def, v_a_de, v_r_de);
+  END IF;
+END $settle_shop$;
+
+-- ── The POS call sites: put the owner-id call back ─────────────────────────
+-- 901 patched pos_create_sale and cashier_sync_push to pass the merchant row
+-- instead of its owner's user id, because the resolver can no longer pick a
+-- shop for an owner with more than one. Rolling the readers back without
+-- rolling these back leaves the till on the three-argument, commission_rates-
+-- only resolver: an explicit 0% account rule in commission_rules stops applying
+-- at the till while every other path still honours it. Both bodies go back, and
+-- the postcheck below proves it.
+DO $pos$
+DECLARE
+  v_sig text;
+  v_def text;
+  v_n int;
+  v_patched constant text := $q$v_rate := public._resolve_commission_rate('merchant', v_merchant.id, NULL);$q$;
+  v_orig constant text := $q$v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
+BEGIN
+  FOREACH v_sig IN ARRAY ARRAY['pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)',
+                               'cashier_sync_push(uuid,jsonb,uuid,text)'] LOOP
+    v_def := pg_get_functiondef(('public.'||v_sig)::regprocedure);
+    IF position(v_orig in v_def) > 0 THEN
+      RAISE NOTICE '901 rollback: % already calls get_commission_rate', v_sig;
+      CONTINUE;
+    END IF;
+    v_n := (length(v_def) - length(replace(v_def, v_patched, ''))) / length(v_patched);
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '901 rollback: % has % uses of the 901 commission call, expected exactly 1 (body drifted)', v_sig, v_n;
+    END IF;
+    EXECUTE replace(v_def, v_patched, v_orig);
+    IF position(v_orig in pg_get_functiondef(('public.'||v_sig)::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '901 rollback: % still does not call get_commission_rate after the rewrite', v_sig;
+    END IF;
+  END LOOP;
+END $pos$;
+
+-- ── The backfill 901 taught to ask for a level ────────────────────────────
+-- 901 patched admin_backfill_missing_commissions to ask the resolution for the
+-- level instead of asking the till's reader for a rate. Dropping the resolver
+-- without putting that body back leaves an authorised backfill calling a
+-- function that no longer exists, so the first person to use the rollback for
+-- its purpose finds the backfill broken. A rollback that leaves a live function
+-- pointing at a dropped one is worse than no rollback, because it is the thing
+-- everyone trusts after a bad deploy.
+--
+-- The body goes back to the 607 shape: ask get_commission_rate, treat NULL as
+-- still missing. 607's classification order is untouched.
+DO $backfill$
+DECLARE
+  v_def text;
+  v_a_decl constant text := $q$  v_res jsonb;   -- 901: the resolution, with the level that says whether a rule exists$q$;
+  v_a_rate constant text := $q$    -- 901: the backfill acts only on a rule recorded for this merchant. A
+    -- platform-wide rate is an answer about the platform, not about this shop,
+    -- so a sale from before that decision existed stays missing instead of
+    -- being charged after the fact.
+    v_res := public._commission_rate_resolution('merchant', v_merchant.id, NULL, v_merchant.owner_user_id, v_merchant.type);
+    v_rate := (v_res->>'rate')::numeric;
+    IF v_rate IS NULL OR (v_res->>'level') NOT IN
+         ('account_rule', 'individual_rate', 'service_category', 'governorate') THEN$q$;
+  v_r_rate constant text := $q$    v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);
+    IF v_rate IS NULL THEN$q$;
+BEGIN
+  IF to_regprocedure('public.admin_backfill_missing_commissions(uuid[])') IS NULL THEN
+    RAISE NOTICE '901 rollback: no backfill on this environment';
+    RETURN;
+  END IF;
+  v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
+  IF position('_commission_rate_resolution' in v_def) = 0 THEN
+    RAISE NOTICE '901 rollback: the backfill already asks the till reader';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a_rate, ''))) / length(v_a_rate) <> 1 THEN
+    RAISE EXCEPTION '901 rollback: backfill rate anchor not found exactly once (body drifted). Nothing has been changed by this attempt; sync the anchor in this file with the body 901 installs before running it again.';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a_decl, ''))) / length(v_a_decl) <> 1 THEN
+    RAISE EXCEPTION '901 rollback: backfill DECLARE anchor not found exactly once (body drifted). Nothing has been changed by this attempt.';
+  END IF;
+  EXECUTE replace(replace(v_def, v_a_rate, v_r_rate), v_a_decl, '');
+  IF position('_commission_rate_resolution' in
+       pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '901 rollback: the backfill still calls the dropped resolver';
+  END IF;
+END $backfill$;
+
+-- ── Only now: drop what 901 created and put the old readers back ──────────
+DROP FUNCTION IF EXISTS public._require_commission_rate(text, uuid, uuid, uuid, text);
 DROP FUNCTION IF EXISTS public._resolve_commission_rate(text, uuid, uuid, uuid, text);
 DROP FUNCTION IF EXISTS public._commission_rate_resolution(text, uuid, uuid, uuid, text);
 
@@ -135,91 +332,14 @@ BEGIN
 END;
 $function$;
 
--- ── The POS call sites: put the owner-id call back ─────────────────────────
--- 901 patched pos_create_sale and cashier_sync_push to pass the merchant row
--- instead of its owner's user id, because the resolver can no longer pick a
--- shop for an owner with more than one. Rolling the readers back without
--- rolling these back leaves the till on the three-argument, commission_rates-
--- only resolver: an explicit 0% account rule in commission_rules stops applying
--- at the till while every other path still honours it. Both bodies go back, and
--- the postcheck below proves it.
-DO $pos$
-DECLARE
-  v_sig text;
-  v_def text;
-  v_n int;
-  v_patched constant text := $q$v_rate := public._resolve_commission_rate('merchant', v_merchant.id, NULL);$q$;
-  v_orig constant text := $q$v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
-BEGIN
-  FOREACH v_sig IN ARRAY ARRAY['pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)',
-                               'cashier_sync_push(uuid,jsonb,uuid,text)'] LOOP
-    v_def := pg_get_functiondef(('public.'||v_sig)::regprocedure);
-    IF position(v_orig in v_def) > 0 THEN
-      RAISE NOTICE '901 rollback: % already calls get_commission_rate', v_sig;
-      CONTINUE;
-    END IF;
-    v_n := (length(v_def) - length(replace(v_def, v_patched, ''))) / length(v_patched);
-    IF v_n <> 1 THEN
-      RAISE EXCEPTION '901 rollback: % has % uses of the 901 commission call, expected exactly 1 (body drifted)', v_sig, v_n;
-    END IF;
-    EXECUTE replace(v_def, v_patched, v_orig);
-    IF position(v_orig in pg_get_functiondef(('public.'||v_sig)::regprocedure)) = 0 THEN
-      RAISE EXCEPTION '901 rollback: % still does not call get_commission_rate after the rewrite', v_sig;
-    END IF;
-  END LOOP;
-END $pos$;
-
--- ── The backfill 901 taught to ask for a level ────────────────────────────
--- 901 patched admin_backfill_missing_commissions to ask the resolution for the
--- level instead of asking the till's reader for a rate. Dropping the resolver
--- without putting that body back leaves an authorised backfill calling a
--- function that no longer exists, so the first person to use the rollback for
--- its purpose finds the backfill broken. A rollback that leaves a live function
--- pointing at a dropped one is worse than no rollback, because it is the thing
--- everyone trusts after a bad deploy.
---
--- The body goes back to the 607 shape: ask get_commission_rate, treat NULL as
--- still missing. 607's classification order is untouched.
-DO $backfill$
-DECLARE
-  v_def text;
-  v_a_decl constant text := $q$  v_res jsonb;   -- 901: the resolution, with the level that says whether a rule exists$q$;
-  v_a_rate constant text := $q$    -- 901: the backfill acts only on a rule recorded for this merchant. The
-    -- platform-wide rate and the stated default are both answers about the
-    -- platform, not about this shop, so a sale from before either existed stays
-    -- missing instead of being charged after the fact.
-    v_res := public._commission_rate_resolution('merchant', v_merchant.id, NULL, v_merchant.owner_user_id, v_merchant.type);
-    v_rate := (v_res->>'rate')::numeric;
-    IF v_rate IS NULL OR (v_res->>'level') NOT IN
-         ('account_rule', 'individual_rate', 'service_category', 'governorate') THEN$q$;
-  v_r_rate constant text := $q$    v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);
-    IF v_rate IS NULL THEN$q$;
-BEGIN
-  IF to_regprocedure('public.admin_backfill_missing_commissions(uuid[])') IS NULL THEN
-    RAISE NOTICE '901 rollback: no backfill on this environment';
-    RETURN;
-  END IF;
-  v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
-  IF position('_commission_rate_resolution' in v_def) = 0 THEN
-    RAISE NOTICE '901 rollback: the backfill already asks the till reader';
-    RETURN;
-  END IF;
-  IF (length(v_def) - length(replace(v_def, v_a_rate, ''))) / length(v_a_rate) <> 1 THEN
-    RAISE EXCEPTION '901 rollback: backfill rate anchor not found exactly once (body drifted)';
-  END IF;
-  IF (length(v_def) - length(replace(v_def, v_a_decl, ''))) / length(v_a_decl) <> 1 THEN
-    RAISE EXCEPTION '901 rollback: backfill DECLARE anchor not found exactly once (body drifted)';
-  END IF;
-  EXECUTE replace(replace(v_def, v_a_rate, v_r_rate), v_a_decl, '');
-  IF position('_commission_rate_resolution' in
-       pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) > 0 THEN
-    RAISE EXCEPTION '901 rollback: the backfill still calls the dropped resolver';
-  END IF;
-END $backfill$;
-
+-- ── Postcheck: the readers are back and nothing points at the dropped ones ─
 DO $check$
 DECLARE
   v_bad text[] := ARRAY[]::text[];
+  v_post text;
+  v_direct text;
+  v_settle text;
+  v_earn text;
 BEGIN
   IF position('commission_rules' in pg_get_functiondef('public._resolve_commission_rate(text,uuid,uuid)'::regprocedure)) > 0 THEN
     v_bad := array_append(v_bad, 'the resolver still reads commission_rules');
@@ -229,6 +349,9 @@ BEGIN
   END IF;
   IF to_regprocedure('public._commission_rate_resolution(text,uuid,uuid,uuid,text)') IS NOT NULL THEN
     v_bad := array_append(v_bad, 'the resolution function still exists');
+  END IF;
+  IF to_regprocedure('public._require_commission_rate(text,uuid,uuid,uuid,text)') IS NOT NULL THEN
+    v_bad := array_append(v_bad, 'the refusing entry point still exists');
   END IF;
   -- effective privileges, not just the definition: 749 revoked this from clients
   IF has_function_privilege('anon', 'public._resolve_commission_rate(text,uuid,uuid)', 'EXECUTE')
@@ -244,14 +367,30 @@ BEGIN
        pg_get_functiondef('public.cashier_sync_push(uuid,jsonb,uuid,text)'::regprocedure)) = 0 THEN
     v_bad := array_append(v_bad, 'cashier_sync_push still bypasses commission_rules after rollback');
   END IF;
-  -- the backfill asks a reader that still exists
-  IF position('_commission_rate_resolution' in
-       pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) > 0 THEN
-    v_bad := array_append(v_bad, 'the backfill still calls the dropped resolver');
+  -- the money path no longer names a function this rollback dropped
+  v_post := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  v_direct := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
+  v_settle := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  v_earn := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position('_require_commission_rate' in v_post) > 0 OR position('_commission_rate_resolution' in v_post) > 0 THEN
+    v_bad := array_append(v_bad, 'the remittance poster still calls a function this rollback dropped');
   END IF;
-  IF position('public.get_commission_rate(' in
-       pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) = 0 THEN
-    v_bad := array_append(v_bad, 'the backfill does not ask get_commission_rate after the rollback');
+  IF position('_require_commission_rate' in v_direct) > 0 OR position('_commission_rate_resolution' in v_direct) > 0 THEN
+    v_bad := array_append(v_bad, 'the direct post still calls a function this rollback dropped');
+  END IF;
+  IF position('_commission_rate_resolution' in v_settle) > 0 OR position('_commission_rate_resolution' in v_earn) > 0 THEN
+    v_bad := array_append(v_bad, 'a delivery-time writer still calls a function this rollback dropped');
+  END IF;
+  -- the backfill asks a reader that still exists, when the backfill exists
+  IF to_regprocedure('public.admin_backfill_missing_commissions(uuid[])') IS NOT NULL THEN
+    IF position('_commission_rate_resolution' in
+         pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) > 0 THEN
+      v_bad := array_append(v_bad, 'the backfill still calls the dropped resolver');
+    END IF;
+    IF position('public.get_commission_rate(' in
+         pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) = 0 THEN
+      v_bad := array_append(v_bad, 'the backfill does not ask get_commission_rate after the rollback');
+    END IF;
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '901 rollback postcheck: %', array_to_string(v_bad, '; ');

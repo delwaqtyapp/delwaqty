@@ -6,6 +6,7 @@ import 'package:delwaqty/features/driver/domain/entities/vehicle.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_document.dart';
 import 'package:delwaqty/features/driver/domain/entities/wallet_detail.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_performance.dart';
+import 'package:delwaqty/features/driver/domain/entities/driver_wallet_summary.dart';
 
 final supabaseDriverPlatformDataSourceProvider =
     Provider<SupabaseDriverPlatformDataSource>((ref) {
@@ -269,6 +270,19 @@ class SupabaseDriverPlatformDataSource {
       pendingWithdrawals: (map['pending_withdrawals'] as num?)?.toDouble() ?? 0,
       currency: map['currency'] as String? ?? 'EGP',
     );
+  }
+
+  /// 851: the wallet the server actually computes. my_wallet_summary resolves
+  /// the caller to his own account, so [driverId] is a check on which account,
+  /// never the authority for it.
+  Future<DriverWalletSummary> getWalletSummary(String driverId) async {
+    final map = _checkRpc(
+      await _client.rpc(
+        'my_wallet_summary',
+        params: {'p_account_type': 'captain', 'p_account_id': driverId},
+      ),
+    );
+    return DriverWalletSummary.fromJson(map);
   }
 }
 

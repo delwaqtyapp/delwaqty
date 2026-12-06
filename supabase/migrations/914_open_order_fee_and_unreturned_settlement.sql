@@ -359,7 +359,7 @@ BEGIN
     END IF;
   ELSIF v_remainder > 0 THEN
     -- The goods leg's window is 749's, not one this file picks: the owner set a
-    -- fixed 2h remittance window for goods obligations (749:3731-3734, his 2h of
+    -- fixed 2h remittance window for goods obligations (749:3755-3758, his 2h of
     -- 2026-12-03 00:48:51 recorded there), and a 'goods' row with a different
     -- window would be treated differently by the reminder and escalation state
     -- machine (854's _open_obligation_state) for no stated reason.

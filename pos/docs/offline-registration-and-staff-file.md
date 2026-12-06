@@ -1,0 +1,103 @@
+# Offline registration, offline sign-in, and the staff file
+
+Three requests, and they are not the same problem:
+
+1. register a shop with no network,
+2. sign in with no network,
+3. keep the shop owner's and the employees' passwords in a file on the PC that is
+   hard to get at.
+
+The first two are about working without the network. The third is about who can read
+the passwords, and it is the one where the answer changes the security model.
+
+## What exists today, so the tradeoff is real
+
+- **The roster is cached, the secrets are not.** `cashier_sync_pull` returns the shop's
+  staff with roles and flags and no secrets at all (`StaffRoster` says so in its own
+  words). Sign-in goes to the server (`cashier-staff-login`). So today **offline sign-in
+  does not work**: with no network there is nothing on the device to check a password
+  against. That is the gap, and it is bigger than it looks, because a till that cannot
+  sign anyone in after a router reboot is a till that stops a shop.
+- **The device already holds a sealed secret.** `DeviceCredential` (device id + secret)
+  is sealed with DPAPI in CurrentUser scope through `LocalProtector`, written tmp+rename
+  so a crash cannot leave a torn file. The pattern for "a secret on this PC" already
+  exists and is used.
+- **DPAPI is user-bound, not process-bound.** Any process running as the same Windows
+  user can unprotect what that user protected. The data folder's ACL keeps other local
+  users out; nothing keeps the owner's own processes out. This is documented in
+  `LocalProtector` today and it is the honest boundary.
+
+## The two options for the staff file
+
+### Option A - sealed local credentials (extend what exists)
+
+Each staff member gets a verifier in the sealed local store: a slow hash (PBKDF2 with a
+per-person salt, or Argon2 if a library is acceptable) of their password, sealed with
+DPAPI for this Windows user on this PC. Sign-in offline checks the verifier; online it
+still asks the server.
+
+- **Buys:** no plaintext and no reversible form on disk; a copied folder is useless on
+  another PC and under another Windows user; tampering shows up as a decrypt failure, not
+  as a wrong password; reuses `LocalProtector`, so there is one protection story.
+- **Costs:** it is not portable. Move the till to a new PC, or run it under a second
+  Windows user, and every staff password has to be set again. A forgotten owner password
+  is recovered through the server, not through the file.
+- **Honest limit:** a process running as that Windows user can read the verifiers and
+  attack them offline. A slow hash makes that expensive, not impossible.
+
+### Option B - one portable file protected by a shop password (what he described)
+
+One file, encrypted with a shop password (AES-GCM, key from a KDF over that password),
+holding the staff list and their passwords. Copy it to another PC, type the shop password,
+everything works.
+
+- **Buys:** it matches the mental model he already has - a file he can carry, a password
+  he knows; survives a Windows reinstall; works on any PC the shop owns.
+- **Costs, and they are the reason I would not make it the live store:**
+  - the shop password becomes a master key over every employee's password. One person
+    knowing it reads all of them;
+  - it is a portable file by design, so it can leave on a USB stick, in a backup, in a
+    WhatsApp message. A file that is meant to be copied is a file that gets copied;
+  - a weak shop password - and it will be weak, because it is typed at a till - is the
+    entire security of the staff list;
+  - it invites a false sense of safety: "protected by a password" reads as safe, while the
+    real risk (a keylogger on the PC, or the file being copied) is untouched by it.
+- **Where it is genuinely better:** recovery. If the PC dies, Option B still opens. Under
+  Option A the staff passwords are gone with the PC, and the shop re-sets them.
+
+## What I recommend
+
+**A as the live store, with an explicit export for moving.** The daily authentication path
+stays sealed to the PC and the Windows user; the shop's staff passwords are never in a
+portable file. When the till moves to a new PC, the owner types a shop password once and
+the export is re-sealed on the new machine - portability where it is needed, without
+making a copyable file the thing that guards every password every day.
+
+If he insists on B, the honest version of it is B *with* A: the portable file exists for
+recovery and moving, and the daily sign-in still checks the sealed local verifiers.
+
+## Offline registration - what it costs
+
+Creating a shop with no network means the shop exists only on that PC until it is claimed.
+
+- **The shop gets a local id** (`local-...`, the same shape `ProductCreator` already uses
+  for a local-only item) and a flag saying it is unclaimed.
+- **Sales queue in the outbox as they do now**, and they sync only after the shop is
+  claimed by an account on the platform. Nothing is lost; everything is late.
+- **A claim window.** An unclaimed shop that never reaches the platform is a shop whose
+  money is invisible to its owner. I would put a visible banner and a deadline (say 14
+  days) after which the till keeps selling but says, on every receipt and on the close
+  screen, that the shop is not linked yet.
+- **The type question he asked about** belongs here: a shop created at the till picks its
+  type from the platform's own list (`grocery, supermarket, vegetables, meat, butcher,
+  home, pharmacy, ...`), and a shop that came from the platform never picks - its type is
+  read, not asked.
+
+## What I need decided
+
+1. **A or B** for the live store. My recommendation is A with an export path.
+2. **The claim window** for an unclaimed shop - 14 days, or his number.
+3. **Whether an employee's password may be reset offline** by the owner. Today a reset is
+   a server action; offline it would have to be a local write to the sealed store, and
+   that is the one place where "the owner can do anything on his own PC" is true by
+   design rather than by accident.

@@ -1,4 +1,12 @@
--- Migration 752: repair prod's diverged 704 — align prod with repo 704.
+-- Migration 910: repair prod's diverged 704 — align prod with repo 704.
+--
+-- Numbered 910, not 752. It was 752, which is below prod's highest applied
+-- version (757) and below master's high-water, so a plain `supabase db push`
+-- would not include it: `--include-all` is what pushes migrations missing
+-- from the history table, and nothing in this repo passes it. A repair that
+-- needs a flag remembered at run time is a repair that silently does not run.
+-- 910 is the CI team's next free number (issue #792). Its body is unchanged
+-- apart from this note and its own name in the notices below.
 --
 -- BACKGROUND (verified live 2026-12-05 09:37 EET by the DB browser task):
 -- the 704 applied to prod is NOT the repo file
@@ -68,6 +76,133 @@
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint.sh).
 
+-- ─── 0. Run marker, and the rollback's guard ───
+-- 910 records that it ran here, in BOTH branches: on prod, where label_en
+-- exists and the backup copies rows, and on a database already at canonical
+-- 704, where every guarded block is a no-op. Without the marker the rollback
+-- cannot tell "910 never ran here" from "910 ran and had nothing to copy", and
+-- it would drop columns, a policy, an RPC and a view that on a canonical-704
+-- database are 704's work rather than 910's.
+-- Written once: a re-run keeps the first record, which is the one that says
+-- what 910 actually found.
+-- `changed_something` is the one field the rollback guard reads: the apply
+-- decides here whether it had anything to repair, so widening the apply's
+-- condition cannot leave the guard asking a different question. The four
+-- per-column flags and the two row counts are the operator's record of the
+-- shape 910 found, and `had_psu_columns`/`had_products_columns` name which of
+-- the twelve canonical columns were already there, so the rollback drops only
+-- the ones 910 created. A database at canonical 704 that also carries
+-- selling_unit_default passes the guard, and without this record the rollback
+-- would drop columns 704 made.
+CREATE TABLE IF NOT EXISTS public.migration_910_marker (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  applied_at timestamptz NOT NULL DEFAULT now(),
+  had_label_en boolean NOT NULL,
+  had_products_unit_columns boolean NOT NULL,
+  had_selling_unit_default boolean NOT NULL,
+  had_allows_kg boolean NOT NULL,
+  had_allows_piece boolean NOT NULL,
+  changed_something boolean NOT NULL,
+  had_psu_columns text[] NOT NULL,
+  had_products_columns text[] NOT NULL,
+  product_selling_units_rows int NOT NULL,
+  products_rows int NOT NULL
+);
+ALTER TABLE public.migration_910_marker ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.migration_910_marker FROM PUBLIC, anon, authenticated;
+
+DO $$
+DECLARE
+  v_le   boolean;
+  v_pu   boolean;
+  v_psu  int;
+  v_prod int;
+  v_ins  int;
+  v_sud  boolean;
+  v_kg   boolean;
+  v_piece boolean;
+  v_changed boolean;
+  v_psu_cols text[];
+  v_prod_cols text[];
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'product_selling_units'
+                    AND column_name = 'label_en') INTO v_le;
+  SELECT (SELECT count(*) FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'products'
+             AND column_name IN ('selling_unit_default','selling_unit_allows_kg',
+                                 'selling_unit_allows_piece')) = 3 INTO v_pu;
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_default') INTO v_sud;
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_allows_kg') INTO v_kg;
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_allows_piece') INTO v_piece;
+  SELECT count(*) INTO v_psu FROM public.product_selling_units;
+  SELECT count(*) INTO v_prod FROM public.products;
+  SELECT coalesce(array_agg(column_name::text ORDER BY column_name), '{}'::text[])
+    INTO v_psu_cols
+    FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name = 'product_selling_units'
+     AND column_name IN ('grams','amount_egp','item_count','liters',
+                         'fixed_price_egp','approx_weight_grams','is_active',
+                         'sort_order','updated_at');
+  SELECT coalesce(array_agg(column_name::text ORDER BY column_name), '{}'::text[])
+    INTO v_prod_cols
+    FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name = 'products'
+     AND column_name IN ('base_unit_kind','min_money_amount','stock_grams');
+  -- The single decision the guard reads. It is the OR of the same conditions
+  -- the two backup branches below work under; if one of those widens, this
+  -- widens with it in the same place.
+  v_changed := coalesce(v_le, false) OR coalesce(v_sud, false)
+            OR coalesce(v_kg, false) OR coalesce(v_piece, false);
+  INSERT INTO public.migration_910_marker(id, had_label_en, had_products_unit_columns,
+                                          had_selling_unit_default, had_allows_kg,
+                                          had_allows_piece, changed_something,
+                                          had_psu_columns, had_products_columns,
+                                          product_selling_units_rows, products_rows)
+  VALUES (true, v_le, v_pu, v_sud, v_kg, v_piece, v_changed,
+          v_psu_cols, v_prod_cols, v_psu, v_prod)
+  ON CONFLICT (id) DO NOTHING;
+  GET DIAGNOSTICS v_ins = ROW_COUNT;
+  IF v_ins = 1 THEN
+    RAISE NOTICE '910: marker written (label_en present: %, products unit columns present: %, product_selling_units rows: %, products rows: %)',
+      v_le, v_pu, v_psu, v_prod;
+  ELSE
+    RAISE NOTICE '910: marker already present from an earlier run, left as written';
+  END IF;
+END $$;
+
+-- The rollback's guard, as a function so the rehearsal can prove it refuses.
+CREATE OR REPLACE FUNCTION public._910_rollback_guard()
+RETURNS void
+LANGUAGE plpgsql
+SET search_path TO 'public', 'pg_temp'
+AS $fn$
+DECLARE
+  v_changed boolean;
+BEGIN
+  IF to_regclass('public.migration_910_marker') IS NULL THEN
+    RAISE EXCEPTION 'ROLLBACK_910_REFUSED: public.migration_910_marker is absent, so 910 never ran on this database';
+  END IF;
+  -- One source for the decision. The apply computed changed_something from the
+  -- shape it found and wrote it in the marker; this reads that and nothing
+  -- else, so widening the apply's condition cannot leave the guard refusing a
+  -- database the apply repaired. The four per-column flags are the operator's
+  -- record, not an input here.
+  SELECT changed_something INTO v_changed
+    FROM public.migration_910_marker WHERE id;
+  IF v_changed IS NOT TRUE THEN
+    RAISE EXCEPTION 'ROLLBACK_910_REFUSED: the marker says 910 found nothing to repair here (no label_en, none of the three products unit columns), so it changed nothing and this rollback would drop what 704 created';
+  END IF;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public._910_rollback_guard() FROM PUBLIC, anon, authenticated;
+
 -- ─── A. product_selling_units — add the 9 missing columns ───
 ALTER TABLE public.product_selling_units
   ADD COLUMN IF NOT EXISTS grams int CHECK (grams > 0);
@@ -89,9 +224,74 @@ ALTER TABLE public.product_selling_units
   ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 
 -- ─── B. Normalize unit_kind, backfill values, dedup ───
--- 'kg' is the wrong-704 variant of 'weight' (its substituted expressions
--- used selling_unit_default <> 'kg').
-UPDATE public.product_selling_units SET unit_kind = 'weight' WHERE unit_kind = 'kg';
+-- 1. Pre-change snapshot of every row this section rewrites or deletes (§B
+--    remap, backfill, dedup; §D label_en drop). A row count or a checksum
+--    cannot give a merchant's typed text back, so this is a per-row copy of
+--    the seven columns prod carries today, plus the time it was taken.
+--    Restoring is a plain INSERT ... SELECT from the latest snapshot. The DDL is
+--    EXECUTEd behind the label_en check rather than declared unconditionally
+--    because on the repo shape (CI, a fresh DB) label_en does not exist and
+--    there is nothing to preserve.
+DO $$
+DECLARE
+  v_rows int;
+  v_bak  int;
+  v_snap uuid;
+  v_at   timestamptz;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'product_selling_units'
+                   AND column_name = 'label_en') THEN
+    RAISE NOTICE '910: product_selling_units has no label_en (repo shape) - nothing to back up';
+    RETURN;
+  END IF;
+  EXECUTE $ddl$
+    CREATE TABLE IF NOT EXISTS public.product_selling_units_910_backup AS
+      SELECT gen_random_uuid() AS snapshot_id, clock_timestamp() AS snapshot_at,
+             id, product_id, unit_kind, label_en, label_ar, is_default, created_at
+        FROM public.product_selling_units
+       WHERE false
+  $ddl$;
+  EXECUTE $ddl$ALTER TABLE public.product_selling_units_910_backup ENABLE ROW LEVEL SECURITY$ddl$;
+  EXECUTE $ddl$REVOKE ALL ON public.product_selling_units_910_backup FROM anon, authenticated$ddl$;
+  SELECT count(*) INTO v_rows FROM public.product_selling_units;
+  -- One snapshot per apply, not one snapshot ever. clock_timestamp(), not now():
+  -- now() is the transaction's start time, so two applies inside one
+  -- transaction would be indistinguishable. A rollback keeps this table,
+  -- so an operator who rolls back, changes data and re-applies would otherwise
+  -- hit a non-empty backup, skip the copy, and lose the newer values to the
+  -- drop while the old row count still looked right.
+  -- One id and one timestamp for the whole snapshot, not one per row: a
+  -- per-row gen_random_uuid()/clock_timestamp() would give every row its own
+  -- snapshot identity, and "the latest snapshot" would then select a single row
+  -- out of an apply rather than the apply.
+  v_snap := gen_random_uuid();
+  v_at   := clock_timestamp();
+  EXECUTE format($ddl$
+    INSERT INTO public.product_selling_units_910_backup
+      (snapshot_id, snapshot_at, id, product_id, unit_kind, label_en, label_ar,
+       is_default, created_at)
+    SELECT %L::uuid, %L::timestamptz, id, product_id, unit_kind, label_en,
+           label_ar, is_default, created_at
+      FROM public.product_selling_units
+  $ddl$, v_snap, v_at);
+  SELECT count(*) INTO v_bak FROM public.product_selling_units_910_backup
+   WHERE snapshot_id = (SELECT snapshot_id FROM public.product_selling_units_910_backup
+                         ORDER BY snapshot_at DESC, snapshot_id DESC LIMIT 1);
+  RAISE NOTICE '910: latest backup snapshot holds % rows; source product_selling_units holds % rows', v_bak, v_rows;
+END $$;
+
+-- 2. 'kg' is the wrong-704 variant of 'weight' (its substituted expressions
+-- used selling_unit_default <> 'kg'). Counted, so the log shows whether it
+-- touched anything real.
+DO $$
+DECLARE
+  v_n int;
+BEGIN
+  UPDATE public.product_selling_units SET unit_kind = 'weight' WHERE unit_kind = 'kg';
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RAISE NOTICE '910: remapped % rows from unit_kind ''kg'' to ''weight''', v_n;
+END $$;
 
 -- Any other unit_kind outside the repo list becomes 'piece' (the most
 -- permissive kind — it requires no value). Logged so the DB holder can
@@ -105,11 +305,11 @@ BEGIN
     FROM public.product_selling_units
    WHERE unit_kind NOT IN ('weight','money','bundle','piece','pack','carton','liter');
   IF v_n > 0 THEN
-    RAISE NOTICE '752: remapping % rows with unrecognized unit_kind (%) to piece', v_n, v_vals;
+    RAISE NOTICE '910: remapping % rows with unrecognized unit_kind (%) to piece', v_n, v_vals;
     UPDATE public.product_selling_units SET unit_kind = 'piece'
      WHERE unit_kind NOT IN ('weight','money','bundle','piece','pack','carton','liter');
   ELSE
-    RAISE NOTICE '752: no unrecognized unit_kind rows';
+    RAISE NOTICE '910: no unrecognized unit_kind rows';
   END IF;
 END $$;
 
@@ -134,7 +334,7 @@ BEGIN
   UPDATE public.product_selling_units SET liters = 1
    WHERE unit_kind = 'liter' AND liters IS NULL;
   GET DIAGNOSTICS v_liter = ROW_COUNT;
-  RAISE NOTICE '752 backfill: weight=% money=% pack=% carton=% liter=%', v_weight, v_money, v_pack, v_carton, v_liter;
+  RAISE NOTICE '910 backfill: weight=% money=% pack=% carton=% liter=%', v_weight, v_money, v_pack, v_carton, v_liter;
 END $$;
 
 -- Dedup: keep one row per (product, kind, value), preferring is_default
@@ -173,9 +373,18 @@ DELETE FROM public.product_selling_units u USING (
 DO $$
 DECLARE
   v_rows int;
+  v_before int;
 BEGIN
   SELECT count(*) INTO v_rows FROM public.product_selling_units;
-  RAISE NOTICE '752: product_selling_units rows after backfill+dedup: %', v_rows;
+  IF to_regclass('public.product_selling_units_910_backup') IS NOT NULL THEN
+    SELECT count(*) INTO v_before FROM public.product_selling_units_910_backup
+     WHERE snapshot_id = (SELECT snapshot_id FROM public.product_selling_units_910_backup
+                           ORDER BY snapshot_at DESC, snapshot_id DESC LIMIT 1);
+    RAISE NOTICE '910: product_selling_units rows after backfill+dedup: % (backup holds %; % removed by dedup)',
+      v_rows, v_before, v_before - v_rows;
+  ELSE
+    RAISE NOTICE '910: product_selling_units rows after backfill+dedup: %', v_rows;
+  END IF;
 END $$;
 
 -- ─── C. Repo constraints + indexes (704 §A, byte-for-byte where named) ───
@@ -270,6 +479,7 @@ DO $$
 DECLARE
   v_n int;
   v_vals text;
+  v_mig int;
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
              WHERE table_schema = 'public' AND table_name = 'products'
@@ -278,7 +488,7 @@ BEGIN
       FROM public.products WHERE selling_unit_default IS NOT NULL
        AND selling_unit_default NOT IN ('kg','kilo','g','gram','piece','liter','l','carton','bundle');
     IF v_n > 0 THEN
-      RAISE NOTICE '752: % products have unmapped selling_unit_default values (%) — falling back to piece', v_n, v_vals;
+      RAISE NOTICE '910: % products have unmapped selling_unit_default values (%) — falling back to piece', v_n, v_vals;
     END IF;
     UPDATE public.products SET base_unit_kind = CASE selling_unit_default
       WHEN 'kg' THEN 'weight' WHEN 'kilo' THEN 'weight'
@@ -287,9 +497,10 @@ BEGIN
       WHEN 'carton' THEN 'carton' WHEN 'bundle' THEN 'bundle'
       ELSE 'piece' END
      WHERE selling_unit_default IS NOT NULL;
-    RAISE NOTICE '752: migrated selling_unit_default to base_unit_kind';
+    GET DIAGNOSTICS v_mig = ROW_COUNT;
+    RAISE NOTICE '910: migrated selling_unit_default to base_unit_kind for % products', v_mig;
   ELSE
-    RAISE NOTICE '752: selling_unit_default already gone (re-run)';
+    RAISE NOTICE '910: selling_unit_default already gone (re-run)';
   END IF;
 END $$;
 
@@ -298,6 +509,84 @@ END $$;
 -- have no repo equivalent to migrate to — the repo design expresses
 -- "allowed units" as the absence/presence of rows in
 -- product_selling_units, so nothing is lost.
+-- Snapshot of the prod-only columns before they go, for the same reason as
+-- §B's: selling_unit_default holds the merchant's own base-unit word and no
+-- count can restore it. Taken when ANY of the three exists, not only when all
+-- three do: a database carrying selling_unit_default without its companion
+-- flags would otherwise skip the snapshot and then drop the column that holds
+-- data. The absent columns are written as NULL, so the backup table keeps one
+-- fixed shape and the restore still reads the latest snapshot.
+DO $$
+DECLARE
+  v_sud   boolean;
+  v_kg    boolean;
+  v_piece boolean;
+  v_rows  int;
+  v_bak   int;
+  v_fill  text := '';
+  v_n     int;
+  v_snap  uuid;
+  v_at    timestamptz;
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_default') INTO v_sud;
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_allows_kg') INTO v_kg;
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'products'
+                    AND column_name = 'selling_unit_allows_piece') INTO v_piece;
+  IF NOT (v_sud OR v_kg OR v_piece) THEN
+    RAISE NOTICE '910: products has none of the prod-only unit columns (repo shape) - nothing to back up';
+    RETURN;
+  END IF;
+  EXECUTE $ddl$
+    CREATE TABLE IF NOT EXISTS public.products_910_unit_columns_backup AS
+      SELECT gen_random_uuid() AS snapshot_id, clock_timestamp() AS snapshot_at, id,
+             NULL::text AS selling_unit_default,
+             NULL::boolean AS selling_unit_allows_kg,
+             NULL::boolean AS selling_unit_allows_piece
+        FROM public.products
+       WHERE false
+  $ddl$;
+  EXECUTE $ddl$ALTER TABLE public.products_910_unit_columns_backup ENABLE ROW LEVEL SECURITY$ddl$;
+  EXECUTE $ddl$REVOKE ALL ON public.products_910_unit_columns_backup FROM anon, authenticated$ddl$;
+  SELECT count(*) INTO v_rows FROM public.products;
+  v_snap := gen_random_uuid();
+  v_at   := clock_timestamp();
+  EXECUTE format($f$
+    INSERT INTO public.products_910_unit_columns_backup
+      (snapshot_id, snapshot_at, id, selling_unit_default, selling_unit_allows_kg,
+       selling_unit_allows_piece)
+    SELECT %L::uuid, %L::timestamptz, id, %s, %s, %s
+      FROM public.products
+  $f$, v_snap, v_at,
+    CASE WHEN v_sud   THEN 'selling_unit_default'     ELSE 'NULL::text'    END,
+    CASE WHEN v_kg    THEN 'selling_unit_allows_kg'   ELSE 'NULL::boolean' END,
+    CASE WHEN v_piece THEN 'selling_unit_allows_piece' ELSE 'NULL::boolean' END);
+  SELECT count(*) INTO v_bak FROM public.products_910_unit_columns_backup
+   WHERE snapshot_id = (SELECT snapshot_id FROM public.products_910_unit_columns_backup
+                         ORDER BY snapshot_at DESC, snapshot_id DESC LIMIT 1);
+  -- Counts per column through EXECUTE: a static reference to a column that
+  -- does not exist would be planned even on the branch that never runs.
+  v_fill := '';
+  IF v_sud THEN
+    EXECUTE 'SELECT count(*) FROM public.products WHERE selling_unit_default IS NOT NULL' INTO v_n;
+    v_fill := v_fill || format('selling_unit_default=%s ', v_n);
+  END IF;
+  IF v_kg THEN
+    EXECUTE 'SELECT count(*) FROM public.products WHERE selling_unit_allows_kg IS NOT NULL' INTO v_n;
+    v_fill := v_fill || format('selling_unit_allows_kg=%s ', v_n);
+  END IF;
+  IF v_piece THEN
+    EXECUTE 'SELECT count(*) FROM public.products WHERE selling_unit_allows_piece IS NOT NULL' INTO v_n;
+    v_fill := v_fill || format('selling_unit_allows_piece=%s ', v_n);
+  END IF;
+  RAISE NOTICE '910: latest backup snapshot holds % rows; source products holds % rows (non-null: %)',
+    v_bak, v_rows, coalesce(nullif(v_fill, ''), 'none');
+END $$;
+
 ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_default;
 ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_allows_kg;
 ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_allows_piece;
@@ -440,15 +729,34 @@ GRANT EXECUTE ON FUNCTION public.get_my_product_units(uuid) TO authenticated;
 -- (repo 704 §F, byte-for-byte). The three new products columns add
 -- column-privilege entries to the pinned snapshot, so the pin is retaken
 -- after the columns land.
+-- What was already drifted on arrival, before the re-pin can absorb it. A
+-- re-pin that fixes a pre-existing drift silently makes the postcheck report
+-- on what this migration did rather than on the state it found.
+DO $$
+DECLARE v_before text;
+BEGIN
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_before
+    FROM public.cashier_policy_pin_drift() d;
+  IF v_before IS NULL THEN
+    RAISE NOTICE '910: no 471 pin drift before the re-pin';
+  ELSE
+    RAISE NOTICE '910: 471 pin drift BEFORE the re-pin (pre-existing, not caused here): %', v_before;
+  END IF;
+END $$;
+
 INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('products', public._cashier_policy_set_md5('products'))
 ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
 
--- Postcheck: no 471 pin drifts after this migration.
+-- Postcheck: assert the STATE (nothing drifts anywhere) and name what drifts
+-- when it fails, rather than reporting that the re-pin ran.
 DO $$
+DECLARE v_after text;
 BEGIN
-  ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
-    '752: a 471 policy pin drifted (re-pin missing or incomplete)';
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_after
+    FROM public.cashier_policy_pin_drift() d;
+  ASSERT v_after IS NULL,
+    '910: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
 END $$;
 
 -- ─── I. Repo comments (704 §A/§B, byte-for-byte) ───

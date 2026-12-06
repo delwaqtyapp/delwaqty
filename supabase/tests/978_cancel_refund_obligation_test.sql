@@ -17,11 +17,11 @@
 --
 -- Run after migration 978.
 BEGIN;
-SELECT plan(31);
+SELECT plan(34);
 
 CREATE TEMP TABLE _t978 (cu uuid, cu2 uuid, mow uuid, own uuid, m1 uuid,
                          o_a uuid, o_b uuid, o_c uuid, o_d uuid, o_e uuid, o_f uuid,
-                         o_h uuid);
+                         o_h uuid, o_k uuid);
 GRANT SELECT ON _t978 TO anon, authenticated;
 CREATE TEMP TABLE _t978_fxerr (step text, msg text);
 CREATE TEMP TABLE _t978_out (k text PRIMARY KEY, v jsonb);
@@ -36,6 +36,7 @@ DECLARE
   o_c uuid := gen_random_uuid(); o_d uuid := gen_random_uuid();
   o_e uuid := gen_random_uuid(); o_f uuid := gen_random_uuid();
   o_h uuid := gen_random_uuid();
+  o_k uuid := gen_random_uuid();
 BEGIN
   v_step := 'auth.users';
   INSERT INTO auth.users(id, email)
@@ -63,7 +64,8 @@ BEGIN
            (o_d, cu2, m1, 'pending', 35, 15, 50, 'paid'),
            (o_e, cu,  m1, 'pending', 45, 15, 60, 'paid'),
            (o_f, cu2, m1, 'pending', 55, 15, 70, 'paid'),
-           (o_h, cu,  m1, 'pending', 15, 15, 30, 'paid');
+           (o_h, cu,  m1, 'pending', 15, 15, 30, 'paid'),
+           (o_k, cu,  m1, 'pending', 40, 15, 55, 'paid');
 
   -- the refusals: an earlier credit for the same order, for a different amount
   v_step := 'wallet conflicts';
@@ -77,8 +79,17 @@ BEGIN
   INSERT INTO public.refund_requests (order_id, user_id, amount, reason_code, details, status)
     VALUES (o_h, cu, 30, 'other', 'customer asked for a refund', 'pending');
 
+  -- o_k: the refund for this order is already APPROVED, and an earlier credit
+  -- for a different amount exists, so the helper's idempotency branch runs with a
+  -- shortfall and nowhere to file it.
+  v_step := 'approved refund for o_k';
+  INSERT INTO public.refund_requests (order_id, user_id, amount, reason_code, status, approved_amount)
+    VALUES (o_k, cu, 40, 'other', 'approved', 40);
+  INSERT INTO public.wallet_transactions (wallet_id, type, amount, reference_type, reference_id, description)
+    VALUES (public._ensure_wallet(cu), 'credit', 20, 'refund', o_k, 'earlier partial credit');
+
   v_step := 'fixture table';
-  INSERT INTO _t978 VALUES (cu, cu2, mow, own, m1, o_a, o_b, o_c, o_d, o_e, o_f, o_h);
+  INSERT INTO _t978 VALUES (cu, cu2, mow, own, m1, o_a, o_b, o_c, o_d, o_e, o_f, o_h, o_k);
 EXCEPTION WHEN OTHERS THEN
   INSERT INTO _t978_fxerr VALUES (v_step, SQLSTATE || ' ' || SQLERRM);
 END
@@ -342,6 +353,26 @@ SELECT is(pg_temp.t978_audits((SELECT own FROM _t978)) ->> 'ok', 'true',
 SELECT is(pg_temp.t978_list((SELECT own FROM _t978)) ->> 'obligation_audit_count',
          pg_temp.t978_audits((SELECT own FROM _t978)) ->> 'count',
   'the refunds list carries the audit-only count, so the fallback is seen where the rows are reviewed');
+
+-- ── an approved row is not "on the queue" ───────────────────────────────────
+INSERT INTO _t978_out SELECT 'approved_live', public._refund_obligation_record(
+  (SELECT o_k FROM _t978), (SELECT cu FROM _t978), 55, 't978 approved live');
+
+SELECT is((SELECT (v ->> 'recorded')::boolean::text FROM _t978_out WHERE k = 'approved_live'),
+  'false', 'an approved refund row is not counted as the obligation being on the queue');
+
+SELECT is((SELECT a.action FROM public.activity_logs a, _t978 t
+            WHERE a.resource_id = t.o_k::text
+            ORDER BY a."timestamp" DESC LIMIT 1),
+  'REFUND_OBLIGATION_UNRECORDED_SHORTFALL',
+  'the shortfall that could not be filed gets its own audit action instead of a recorded line');
+
+SELECT is((SELECT (a.details ->> 'live_request_id') IS NOT NULL
+                  AND (a.details ->> 'unrecorded_owed')::numeric > 0
+             FROM public.activity_logs a, _t978 t
+            WHERE a.resource_id = t.o_k::text
+            ORDER BY a."timestamp" DESC LIMIT 1)::text,
+  'true', 'and that audit line names the approved row and the amount left unrecorded');
 
 -- ── the invariant, not the current callers ──────────────────────────────────
 SELECT is((SELECT count(*)::int

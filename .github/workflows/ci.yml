@@ -105,6 +105,12 @@ jobs:
         run: |
           python3 tool/check_rollback_sql.py --self-test
           python3 tool/check_rollback_sql.py
+          # The runner refuses a file that would end its transaction, and that
+          # refusal is only as good as the scanner behind it: a nested comment,
+          # an E-string or a dollar sign inside an identifier each hid a COMMIT
+          # from it once. The self-test is the only thing that proves the
+          # scanner still reads SQL the way PostgreSQL does.
+          python3 tool/check_rollback_file.py --self-test
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py

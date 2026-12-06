@@ -97,7 +97,17 @@ A rollback is proven only through `scripts/run_rollback.sh`, because plain psql 
     ROLLBACK_DB_URL='postgresql://user@host:5432/dbname' \
       scripts/run_rollback.sh supabase/rollback/449_customer_surface_hardening_rollback.sql
 
-The runner applies the file with `ON_ERROR_STOP=1` and `--single-transaction`, so a raise aborts the whole file and nothing commits, and it fails the run on an `ERROR` line even when psql exits 0. Before connecting it refuses a file with a top-level `COMMIT`/`ROLLBACK`, a top-level `BEGIN` that is not one of the named exceptions in `tool/check_rollback_file.py`, an empty file, or a run with no explicit `ROLLBACK_DB_URL`.
+The runner applies the file with `ON_ERROR_STOP=1` and `--single-transaction`, so a raise aborts the whole file and nothing commits, and it fails the run on an `ERROR` line even when psql exits 0.
+
+**Running a rollback by hand is unsupported.** No rollback file carries its own `BEGIN`/`COMMIT` any more, so a file applied by hand outside the runner has no all-or-nothing behaviour at all: the first error leaves the statements before it applied and the ones after it skipped. The runner is the only supported path, and it is the only one that refuses the files that would defeat it.
+
+Before connecting it refuses:
+- a path that resolves outside `supabase/rollback`, including `../` and a symlink pointing out, or a file that is not `.sql`;
+- a top-level `COMMIT`, `ROLLBACK`, `END` or `ABORT`, and a top-level `BEGIN` that is not a named exception in `tool/check_rollback_file.py`;
+- a psql meta-command: `\set ON_ERROR_STOP off` turns the stop off, and `\i` runs a file the check never sees;
+- an empty file, or a run with no explicit `ROLLBACK_DB_URL` naming both a host and a database.
+
+What it does not claim: a nonzero exit means the outcome is **unknown**, not that nothing committed. psql returns nonzero for a lost connection as readily as for a failed statement. When that happens, look at what is actually in the database before running the file again.
 
 ## Reporting Issues
 

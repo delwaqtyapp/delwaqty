@@ -3,15 +3,27 @@
 
 `scripts/run_rollback.sh` applies a rollback with psql in one transaction and
 ON_ERROR_STOP set. A guard that raises then aborts the whole file, and nothing
-commits. Two things in the file itself can undo that, and this is the check that
+commits. Things in the file itself can undo that, and this is the check that
 refuses them before psql connects:
 
-  * a top-level COMMIT or ROLLBACK. It ends the runner's transaction early, so
-    every statement after it runs outside one - including the DDL that follows a
-    guard. That is the exact defect the runner exists to end, just moved inside
-    the file.
+  * a top-level COMMIT, ROLLBACK, END or ABORT. Each ends the runner's
+    transaction early, so every statement after it runs outside one - including
+    the DDL that follows a guard. That is the exact defect the runner exists to
+    end, just moved inside the file.
   * a top-level BEGIN, for the same reason: psql already opened a transaction,
     and the file's own COMMIT closes that one.
+  * a psql meta-command. psql ends a meta-command at the end of its line, not at
+    a semicolon, so `\\set ON_ERROR_STOP off` turns off the stop the runner set,
+    and a COMMIT on the next line is never checked because it sits in the same
+    ';'-fragment as the meta-command. `\\i` and `\\ir` are worse: they run
+    another file in the same session, and this checker never sees it, so a
+    COMMIT in the included file ends the runner's transaction.
+
+Reading a statement's first word only works if the scanner agrees with
+PostgreSQL about what is a string, a comment and an identifier. It has to handle
+nested block comments, escape strings (E'...'), and dollar signs inside
+identifiers (t$archive$ is one identifier, not the start of a dollar-quoted
+body); each of those, got wrong, hides a COMMIT from this check.
 
 BEGIN_EXCEPTIONS is empty, and that is the point. It held four files (449, 451,
 556, 601) whose BEGIN/COMMIT was taken for a hand-applied transaction. It was
@@ -36,9 +48,18 @@ from pathlib import Path
 
 BEGIN_EXCEPTIONS = {}
 
-ENDING = {"commit", "rollback", "end"}
+ENDING = {"commit", "rollback", "end", "abort"}
 OPENING = {"begin"}
 DOLLAR_TAG = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$")
+
+
+def _blanked(segment):
+    """A skipped segment's replacement: nothing but its line breaks.
+
+    The line breaks are kept so that a line-oriented scan - the meta-command
+    check - still sees the same lines PostgreSQL does.
+    """
+    return "\n" * segment.count("\n")
 
 
 def strip_sql(text):
@@ -59,13 +80,39 @@ def strip_sql(text):
             out.append("\n")
             continue
         if text.startswith("/*", i):
-            j = text.find("*/", i + 2)
-            i = n if j == -1 else j + 2
-            out.append(" ")
+            # PostgreSQL block comments nest: /* a /* b */ c */ is one comment.
+            # Stopping at the first */ would read the tail as code, and a
+            # string opened there swallows the COMMIT that follows.
+            start = i + 2
+            depth = 1
+            i = start
+            while i < n and depth:
+                if text.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif text.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(_blanked(text[start:i]))
             continue
-        if ch == "'":
+        escape_string = ch in "eE" and i + 1 < n and text[i + 1] == "'" and (
+            i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "_$")
+        )
+        if ch == "'" or escape_string:
+            # In an escape string a backslash quotes the next character, so
+            # \' does not close the literal. Read as a plain string, the quote
+            # after the backslash ends it and the rest of the file is taken for
+            # one string - which hides every statement after it.
+            start = i
+            if escape_string:
+                i += 1
             i += 1
             while i < n:
+                if escape_string and text[i] == "\\":
+                    i += 2
+                    continue
                 if text[i] == "'":
                     if text.startswith("''", i):
                         i += 2
@@ -73,9 +120,10 @@ def strip_sql(text):
                     i += 1
                     break
                 i += 1
-            out.append("''")
+            out.append(_blanked(text[start:i]))
             continue
         if ch == '"':
+            start = i
             i += 1
             while i < n:
                 if text[i] == '"':
@@ -85,19 +133,39 @@ def strip_sql(text):
                     i += 1
                     break
                 i += 1
-            out.append('""')
+            out.append(_blanked(text[start:i]))
             continue
         if ch == "$":
+            # A dollar sign continues an identifier (t$archive$ is one name),
+            # and only at a lexical boundary does it open a dollar-quoted body.
+            # Read inside an identifier, the tag never closes and the rest of
+            # the file - COMMIT included - is discarded.
+            previous = text[i - 1] if i else ""
+            if previous and (previous.isalnum() or previous in "_$"):
+                out.append(ch)
+                i += 1
+                continue
             m = DOLLAR_TAG.match(text, i)
             if m:
                 tag = m.group(0)
                 j = text.find(tag, m.end())
-                i = n if j == -1 else j + len(tag)
-                out.append("''")
+                end = n if j == -1 else j + len(tag)
+                out.append(_blanked(text[i:end]))
+                i = end
                 continue
         out.append(ch)
         i += 1
     return "".join(out)
+
+
+def meta_commands(text):
+    """Every psql meta-command line in the file, outside strings and comments."""
+    found = []
+    for line in strip_sql(text).splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("\\"):
+            found.append(stripped.split()[0] if stripped.split() else "\\")
+    return found
 
 
 def top_level_words(text):
@@ -137,6 +205,14 @@ def problems_for(name, text):
             "rollback is meant to be applied by hand as its own transaction, add "
             "it to BEGIN_EXCEPTIONS in tool/check_rollback_file.py with the reason"
         )
+    for command in sorted(set(meta_commands(text))):
+        problems.append(
+            "it has a psql meta-command (%s). psql ends a meta-command at the end "
+            "of its line, not at a ';', so a statement after one is never checked "
+            "and \\set ON_ERROR_STOP off turns the stop off; \\i runs another file "
+            "this check never sees. Remove the meta-command and run the file "
+            "without it" % command
+        )
     return problems
 
 
@@ -163,6 +239,8 @@ def self_test():
          "ROLLBACK;\nDROP TABLE u;\n", 2),
         ("top-level END is refused", "999_x_rollback.sql",
          "END;\nDROP TABLE u;\n", 2),
+        ("top-level ABORT is refused: it is ROLLBACK's alias", "999_x_rollback.sql",
+         "ABORT;\nDROP TABLE u;\nSELECT 1/0;\n", 2),
         ("top-level BEGIN is refused", "999_x_rollback.sql",
          "BEGIN;\nDROP TABLE u;\nCOMMIT;\n", 2),
         ("the exception list is empty: a former exception is refused too",
@@ -174,6 +252,23 @@ def self_test():
          "-- COMMIT;\nDROP TABLE u;\n", 0),
         ("a COMMIT in a string is not top level", "999_x_rollback.sql",
          "SELECT 'COMMIT;';\n", 0),
+        ("a COMMIT after a nested block comment is top level",
+         "999_x_rollback.sql",
+         "/* outer /* inner */ x */ COMMIT; DROP TABLE u;\n", 2),
+        ("a COMMIT after an escape string is top level", "999_x_rollback.sql",
+         "SELECT E'it\\'s';\nCOMMIT;\nDROP TABLE u;\n", 2),
+        ("a dollar sign inside an identifier does not open a dollar quote",
+         "999_x_rollback.sql",
+         "DROP TABLE IF EXISTS t$archive$;\nCOMMIT;\nDROP TABLE u;\n", 2),
+        ("a dollar-quoted body still hides a COMMIT", "999_x_rollback.sql",
+         "DO $body$ BEGIN EXECUTE 'COMMIT;'; END $body$;\n", 0),
+        ("a psql meta-command is refused", "999_x_rollback.sql",
+         "\\set ON_ERROR_STOP off\nCOMMIT;\nDROP TABLE u;\n", 2),
+        ("an include is refused: the checker never sees the included file",
+         "999_x_rollback.sql",
+         "\\i /tmp/end_session.sql\n", 2),
+        ("a backslash inside a string is not a meta-command", "999_x_rollback.sql",
+         "SELECT '\\i not_a_command';\n", 0),
         ("a comment-only file is empty", "999_x_rollback.sql",
          "-- nothing to do\n", 2),
         ("an empty file is refused", "999_x_rollback.sql", "", 2),

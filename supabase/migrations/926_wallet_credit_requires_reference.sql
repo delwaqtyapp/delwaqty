@@ -179,13 +179,25 @@ begin
       'wallet_id', v_wallet_id, 'new_balance', v_balance, 'transaction_id', v_existing_id);
   END IF;
   v_after := v_balance + p_amount;
-  update public.wallets set balance = v_after, updated_at = now() where id = v_wallet_id;
-  -- 610 M4: the ledger row carries user_id, so 558's (user_id, type,
-  -- reference_id) index covers it. This line is 610's and is carried forward
-  -- unchanged; the precondition refuses to apply without it.
-  insert into public.wallet_transactions (wallet_id, user_id, type, amount, reference_type, reference_id, description, balance_after) -- 610 M4
-  values (v_wallet_id, p_user_id, 'credit', p_amount, p_reference_type, p_reference_id, p_description, v_after)
-  returning id into v_tx_id;
+  -- 926: a unique violation here is a conflict, not a crash. The lookup above
+  -- answers the ordinary case, but the DB backstops are wider than that lookup:
+  -- 601's index keys (wallet_id, type, reference_type, reference_id) and 558's
+  -- keys (user_id, type, reference_id) with no reference_type at all, so a
+  -- second credit for the same reference_id collides there whatever its type.
+  -- Either way a caller gets ok:false with a code instead of a Postgres error
+  -- escaping a money function. The update and the insert share one sub-block so
+  -- a refused insert cannot leave the balance moved.
+  BEGIN
+    update public.wallets set balance = v_after, updated_at = now() where id = v_wallet_id;
+    -- 610 M4: the ledger row carries user_id, so 558's (user_id, type,
+    -- reference_id) index covers it. This line is 610's and is carried forward
+    -- unchanged; the precondition refuses to apply without it.
+    insert into public.wallet_transactions (wallet_id, user_id, type, amount, reference_type, reference_id, description, balance_after) -- 610 M4
+    values (v_wallet_id, p_user_id, 'credit', p_amount, p_reference_type, p_reference_id, p_description, v_after)
+    returning id into v_tx_id;
+  EXCEPTION WHEN unique_violation THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'IDEMPOTENCY_CONFLICT');
+  END;
   return jsonb_build_object('ok', true, 'code', 'OK', 'wallet_id', v_wallet_id, 'new_balance', v_after, 'transaction_id', v_tx_id);
 end;
 $function$
@@ -222,6 +234,11 @@ BEGIN
   END IF;
   IF position('-- 610 M4' in v_def) = 0 OR position('user_id' in v_def) = 0 THEN
     RAISE EXCEPTION '926 postcheck: 610''s user_id patch did not survive the rewrite';
+  END IF;
+  -- A money function must answer, not raise: a unique violation from either
+  -- credit index is a conflict the caller can read.
+  IF position('EXCEPTION WHEN unique_violation' in v_def) = 0 THEN
+    RAISE EXCEPTION '926 postcheck: the unique-violation catch is gone, so a refused credit raises instead of answering';
   END IF;
   SELECT proargdefaults IS NOT NULL INTO v_has_defaults FROM pg_proc WHERE oid = v_oid;
   IF v_has_defaults THEN

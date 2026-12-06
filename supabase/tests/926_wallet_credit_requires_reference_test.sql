@@ -199,27 +199,23 @@ $j$, '926j/k the real caller refunds once and a repeated call credits nothing');
 -- call whether 558's index should exempt credit rows.
 SELECT lives_ok($h$
 DO $d$
-DECLARE v jsonb; v_caught boolean := false; v_msg text;
+DECLARE v jsonb;
 BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-  BEGIN
-    v := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
-                               '926 second type, same order', 'delay_apology',
-                               (SELECT val FROM _t926 WHERE k='o1'));
-  EXCEPTION WHEN unique_violation THEN
-    v_caught := true; v_msg := SQLERRM;
-  END;
-  IF NOT v_caught THEN
-    RAISE EXCEPTION '926n: expected the older index to refuse a second credit on the same reference_id, got %', v::text;
+  v := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
+                             '926 second type, same order', 'delay_apology',
+                             (SELECT val FROM _t926 WHERE k='o1'));
+  IF COALESCE((v->>'ok')::boolean, true) THEN
+    RAISE EXCEPTION '926n: the 558 index refuses a second credit on the same reference_id, so this must not answer ok, got %', v::text;
   END IF;
-  IF position('wallet_transactions_user_type_ref_uniq' in v_msg) = 0 THEN
-    RAISE EXCEPTION '926n: the refusal must come from wallet_transactions_user_type_ref_uniq, got %', v_msg;
+  IF (v->>'code') IS DISTINCT FROM 'IDEMPOTENCY_CONFLICT' THEN
+    RAISE EXCEPTION '926n: a refused credit must answer with a code, not raise; got %', v::text;
   END IF;
   IF (SELECT balance FROM public.wallets w WHERE w.user_id = (SELECT val FROM _t926 WHERE k='c1')) <> 200 THEN
     RAISE EXCEPTION '926n: the refused credit must not move the balance';
   END IF;
 END $d$;
-$h$, '926n a second reference_type on the same reference_id is refused by the 558 index, not by a code');
+$h$, '926n a second reference_type on the same reference_id is refused with a code, not a Postgres error');
 
 -- ── the shape ─────────────────────────────────────────────────────────────
 SELECT is((SELECT proargdefaults IS NOT NULL FROM pg_proc

@@ -42,9 +42,9 @@ abstract final class AppGlass {
   /// measures 6.22:1, 4.82:1 and 6.41:1 over those same three points against
   /// the theme's onSurface. 55% measures 3.52:1 over the horizon glow - a
   /// failure one palette change away, which is why the token is floored at
-  /// 65% and the test asserts the alpha itself. (Against pure white the same
-  /// composites read 8.45:1, 6.54:1 and 8.71:1; onSurface is not white, so the
-  /// theme's own figure is the one that matters.)
+  /// 65% and the test asserts the alpha itself. Earlier figures here were
+  /// taken against pure white rather than onSurface; onSurface is not white,
+  /// so the theme's own figures above are the ones that hold.
   static Color fillOverImage(Brightness brightness) =>
       brightness == Brightness.light
       ? const Color(0xB8FFFFFF) // white 72%

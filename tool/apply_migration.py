@@ -45,6 +45,16 @@ THE GUARANTEES
   * Refuses a file whose checksum does not match the text recorded for that
     version (--verify), which is the check that would have caught the
     substituted apply of 704.
+
+  * --verify reads and only reads. Every statement it sends is checked to be a
+    read, the session is set read-only by the server so a write fails with 25006
+    instead of landing, and the code path cannot reach the write function at all.
+    Where the registry kept no text for a version - 317 of production's 557 rows,
+    the 295 that 212 backfilled and the 22 from 676 up - it falls back to a
+    name-level probe of the objects the file creates, which proves presence and
+    not content. A file with neither is listed under COULD NOT CHECK rather than
+    counted as verified: a verify that quietly skips what it cannot do reports a
+    clean run over the part it looked at.
   * Refuses a file that is not the one on origin/master (--allow-uncommitted
     overrides; the reason is printed), and refuses a file that contains its own
     transaction control or a psql meta-command.
@@ -103,7 +113,8 @@ USAGE
         --target project:bttnlkmwhorjamzemwda --apply --confirm 878 \
         supabase/migrations/878_x.sql
 
-    # Do the recorded texts still match these files? Read-only.
+    # Does the database agree with these files? Read-only: the statements are
+    # checked to be reads and the session is set read-only by the server.
     tool/apply_migration.py --target ... --verify supabase/migrations/*.sql
 
     tool/apply_migration.py --self-test
@@ -111,7 +122,8 @@ USAGE
 EXIT CODES
 
     0  planned, applied and verified, or verified clean
-    1  refused, or the apply failed and the registry shows it did not land
+    1  refused, the apply failed and the registry shows it did not land, or
+       --verify found a file that disagrees with the database
     2  usage error, or a file refused before connecting
     3  outcome unknown: the registry could not be read after the failure
 
@@ -131,6 +143,7 @@ Access Tokens.
 
 import argparse
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -185,6 +198,32 @@ PGLAST_MISSING = (
     "Install it with: pip install pglast"
 )
 
+# --verify reads and nothing else. Two independent guards, because a bug in one
+# is not a licence for the other: the statement text has to be a read, and the
+# session it runs in is set read-only by the server, so a write that got past the
+# text check fails with 25006 instead of landing.
+READ_ONLY_HEADS = ("select", "with", "values", "show", "explain", "table")
+
+# Objects a file creates that a name-level probe can look for afterwards. A
+# CREATE inside a DO block's dynamic SQL is a string this parser never sees,
+# which is why a file with no probeable object is reported as unchecked rather
+# than as fine.
+PROBE_MAX_PER_FILE = 200
+
+# What verify can say about one file. The failing set is only the two states
+# where the registry and the database disagree; the rest are coverage
+# statements, and they are printed as loudly as a verdict.
+V_MATCH = "matches the recorded text"
+V_DIFFERS = "DIFFERS from the recorded text"
+V_TEXT_GONE = "recorded, no text kept, objects present"
+V_TEXT_GONE_MISSING = "recorded, no text kept, objects MISSING"
+V_UNCLEAR = "recorded, nothing to check it against"
+V_PRESENT_UNRECORDED = "not recorded, objects present"
+V_PENDING = "not recorded"
+V_PENDING_NO_PROBE = "not recorded, no object probe"
+
+FAILING_VERDICTS = (V_DIFFERS, V_TEXT_GONE_MISSING)
+
 
 # ---------------------------------------------------------------------------
 # File checks
@@ -234,6 +273,29 @@ def require_pglast(importer=None):
     except ImportError:
         raise Refused(PGLAST_MISSING)
     return pglast, TransactionStmt
+
+
+def require_read_only(sql):
+    """Refuse to send a statement that is not a single read.
+
+    The session is also set read-only on the server, so this is the cheap guard
+    in front of the one that cannot be argued with: the read-only session is what
+    stops a write, and this is what stops a mistake from reaching it.
+    """
+    body = sql.strip()
+    if not body:
+        raise Refused("refused: an empty statement is not a read")
+    head = re.split(r"[\s(]", body, 1)[0].lower()
+    if head not in READ_ONLY_HEADS:
+        raise Refused(
+            "refused: --verify only reads, and this statement starts with %r. A "
+            "verification run that can write is a verification run nobody can "
+            "trust to leave production alone" % head)
+    if ";" in body.rstrip().rstrip(";"):
+        raise Refused(
+            "refused: --verify sends one statement at a time, and this one carries "
+            "a second inside it")
+    return sql
 
 
 def transaction_control(pglast, TransactionStmt, text):
@@ -451,11 +513,23 @@ class PsqlTransport:
         self.expected_database = database
         self.target = "%s@%s/%s" % (parts.username or "", host, database)
 
-    def _run(self, args, sql=None):
+    def _run(self, args, sql=None, read_only=False):
         cmd = ["psql", self.url, "-X", "-q", "-v", "ON_ERROR_STOP=1"] + args
+        env = None
+        if read_only:
+            # The server enforces this, not the tool: a write from a read-only
+            # session fails with 25006 whatever the caller meant to do.
+            opts = os.environ.get("PGOPTIONS", "").strip()
+            if "default_transaction_read_only" in opts:
+                raise Refused(
+                    "refused: PGOPTIONS already sets default_transaction_read_only, "
+                    "so a read-only session cannot be proven here. Unset it and "
+                    "re-run")
+            env = dict(os.environ)
+            env["PGOPTIONS"] = (opts + " -c default_transaction_read_only=on").strip()
         try:
             proc = subprocess.run(cmd, input=sql, capture_output=True, text=True,
-                                  timeout=1800)
+                                  timeout=1800, env=env)
         except FileNotFoundError:
             raise Refused("psql is not installed. Use --target project:<ref> with "
                           "SUPABASE_ACCESS_TOKEN, or install the postgres client")
@@ -463,8 +537,9 @@ class PsqlTransport:
             return None, "", str(exc)
         return proc.returncode, proc.stdout, proc.stderr
 
-    def rows(self, sql):
-        rc, out, err = self._run(["-t", "-A", "-F", "\x1f", "-c", sql])
+    def _rows(self, sql, read_only=False):
+        rc, out, err = self._run(["-t", "-A", "-F", "\x1f", "-c", sql],
+                                 read_only=read_only)
         if rc != 0:
             raise Refused("registry read failed: %s" % (err or out).strip()[:400])
         result = []
@@ -472,6 +547,12 @@ class PsqlTransport:
             if line.strip():
                 result.append(line.split("\x1f"))
         return result
+
+    def rows(self, sql):
+        return self._rows(sql)
+
+    def read_only_rows(self, sql):
+        return self._rows(require_read_only(sql), read_only=True)
 
     def execute_batch(self, batch):
         """(state, detail), where state is committed, rolled_back or unknown.
@@ -538,7 +619,7 @@ class ApiTransport:
         except Exception as exc:  # noqa: BLE001 - reported, not raised
             return None, str(exc)
 
-    def rows(self, sql):
+    def _rows_of(self, sql):
         status, body = self._post(sql)
         if status != 200 and status != 201:
             raise Refused("registry read failed (HTTP %s): %s"
@@ -559,6 +640,20 @@ class ApiTransport:
             result.append(["" if row.get(k) is None else str(row.get(k))
                            for k in row])
         return result
+
+    def rows(self, sql):
+        return self._rows_of(sql)
+
+    def read_only_rows(self, sql):
+        """A read the server is told to refuse writes for, in the same session.
+
+        The SET goes first in the same request, so the statement after it runs in
+        a read-only session. The management API cannot be asked for a read-only
+        connection, and this is the closest equivalent that is enforced by the
+        server rather than by this tool.
+        """
+        return self._rows_of("SET default_transaction_read_only = on;\n"
+                             + require_read_only(sql))
 
     def execute_batch(self, batch):
         """(state, detail). A timeout or a 5xx is unknown, never a rollback."""
@@ -621,7 +716,14 @@ def high_water(transport):
         raise Refused("the registry high-water could not be read: %r" % (rows,))
 
 
-def recorded(transport, versions):
+def read(transport, sql, read_only=False):
+    """One read. read_only=True goes through the guard and the read-only session."""
+    if read_only:
+        return transport.read_only_rows(sql)
+    return transport.rows(sql)
+
+
+def recorded(transport, versions, read_only=False):
     """{version: (name, md5_of_statements_or_None)} for the versions asked about."""
     if not versions:
         return {}
@@ -629,11 +731,13 @@ def recorded(transport, versions):
     # The columns are named. Two unnamed coalesce columns come back under one
     # JSON key from the management API, and the row that collapses is the one
     # that decides whether a version is recorded - a silent drop, not an error.
-    rows = transport.rows(
+    rows = read(
+        transport,
         "SELECT version, "
         "coalesce(name, '') AS recorded_name, "
         "coalesce(md5(statements[1]), '') AS recorded_md5 "
-        "FROM %s WHERE version IN (%s)" % (LEDGER, literal)
+        "FROM %s WHERE version IN (%s)" % (LEDGER, literal),
+        read_only=read_only,
     )
     return {row[0]: (row[1], row[2] or None) for row in rows if len(row) >= 3}
 
@@ -795,26 +899,225 @@ def settle(transport, migration):
     return True
 
 
-def verify(transport, migrations):
-    """Compare each file against the text recorded for its version."""
-    existing = recorded(transport, [m.version for m in migrations])
-    failures = 0
+def created_objects(text):
+    """([(kind, schema, name, on_name)], truncated) for what this file creates.
+
+    Top-level statements only, at name level. A CREATE inside a DO block's
+    dynamic SQL is a string this parser never sees, so a file with no probeable
+    object is reported as unchecked rather than as verified. That is why the
+    method is printed next to every verdict.
+    """
+    pglast, _ = require_pglast()
+    from pglast import ast
+
+    def kind(name):
+        # An older pglast without the node simply never matches it, instead of
+        # raising TypeError from isinstance().
+        return getattr(ast, name, ())
+
+    def rel(node):
+        if node is None:
+            return None, None
+        return (getattr(node, "schemaname", None) or "public",
+                getattr(node, "relname", None))
+
+    found = []
+    truncated = False
+    for raw in pglast.parse_sql(text):
+        if len(found) > PROBE_MAX_PER_FILE:
+            truncated = True
+            break
+        node = raw.stmt
+        if isinstance(node, kind("CreateStmt")):
+            schema, name = rel(node.relation)
+            if name:
+                found.append(("table", schema, name, None))
+        elif isinstance(node, kind("ViewStmt")):
+            schema, name = rel(node.view)
+            if name:
+                found.append(("view", schema, name, None))
+        elif isinstance(node, kind("CreateTableAsStmt")):
+            into = getattr(node, "into", None)
+            schema, name = rel(getattr(into, "rel", None))
+            if name:
+                found.append(("matview", schema, name, None))
+        elif isinstance(node, kind("CreateFunctionStmt")):
+            parts = [p.sval for p in (node.funcname or []) if hasattr(p, "sval")]
+            if parts:
+                found.append(("function",
+                              parts[0] if len(parts) > 1 else "public",
+                              parts[-1], None))
+        elif isinstance(node, kind("CreatePolicyStmt")):
+            schema, name = rel(node.table)
+            if name:
+                found.append(("policy", schema, str(node.policy_name), name))
+        elif isinstance(node, kind("CreateEnumStmt")):
+            parts = [p.sval for p in (node.typeName or []) if hasattr(p, "sval")]
+            if parts:
+                found.append(("type", parts[0] if len(parts) > 1 else "public",
+                              parts[-1], None))
+    unique = []
+    for item in found:
+        if item not in unique:
+            unique.append(item)
+    return unique, truncated
+
+
+def probe_objects(transport, wanted):
+    """{(version, kind, schema, name, on_name): present} from one read-only read.
+
+    One query for the whole run: a per-object round trip would be hundreds of
+    connections to production for a check that has to be cheap enough to run
+    every time.
+    """
+    if not wanted:
+        return {}
+    values = ",\n      ".join(
+        "(%s, %s, %s, %s, %s)" % (
+            sql_literal(version), sql_literal(kind), sql_literal(schema),
+            sql_literal(name),
+            sql_literal(on_name) if on_name else "NULL::text")
+        for version, kind, schema, name, on_name in wanted)
+    sql = (
+        "WITH want(version, kind, sch, nm, on_nm) AS (VALUES\n      %s\n)\n"
+        "SELECT w.version, w.kind, w.sch, w.nm, coalesce(w.on_nm, ''),\n"
+        "       CASE w.kind\n"
+        "         WHEN 'function' THEN EXISTS (SELECT 1 FROM pg_proc p"
+        " JOIN pg_namespace n ON n.oid = p.pronamespace"
+        " WHERE n.nspname = w.sch AND p.proname = w.nm)\n"
+        "         WHEN 'type' THEN EXISTS (SELECT 1 FROM pg_type t"
+        " JOIN pg_namespace n ON n.oid = t.typnamespace"
+        " WHERE n.nspname = w.sch AND t.typname = w.nm)\n"
+        "         WHEN 'policy' THEN EXISTS (SELECT 1 FROM pg_policies pp"
+        " WHERE pp.schemaname = w.sch AND pp.tablename = w.on_nm"
+        " AND pp.policyname = w.nm)\n"
+        "         ELSE to_regclass(quote_ident(w.sch) || '.' || quote_ident(w.nm))"
+        " IS NOT NULL\n"
+        "       END AS present\n"
+        "FROM want w" % values)
+    present = {}
+    for row in transport.read_only_rows(sql):
+        if len(row) >= 6:
+            present[(row[0], row[1], row[2], row[3], row[4] or None)] = (
+                row[5] in ("t", "true", "True"))
+    return present
+
+
+def verdict_for(version, text_md5, existing, objects, present):
+    """(verdict, failure) for one file, from the registry row and the probe.
+
+    Pure, so the self-test can drive every branch without a database. Only the
+    two states where the registry and the database disagree are failures.
+    """
+    if version in existing:
+        name, md5 = existing[version]
+        if md5:
+            return ((V_MATCH if md5 == text_md5 else V_DIFFERS), md5 != text_md5)
+        if not objects:
+            return (V_UNCLEAR, False)
+        if any(not present.get(key) for key in objects):
+            return (V_TEXT_GONE_MISSING, True)
+        return (V_TEXT_GONE, False)
+    if not objects:
+        return (V_PENDING_NO_PROBE, False)
+    if any(present.get(key) for key in objects):
+        return (V_PRESENT_UNRECORDED, False)
+    return (V_PENDING, False)
+
+
+def verify(transport, migrations, probe=True):
+    """Say, per file, whether the file and the database agree. Reads only.
+
+    Read-only in three senses: every statement is checked to be a read, the
+    session it runs in is set read-only by the server, and this function has no
+    path to the write function at all.
+
+    What it cannot check is reported as loudly as what it can. The registry kept
+    no text for most of production's rows, so for those the text comparison is
+    impossible and the fallback is a name-level probe of the objects the file
+    creates, which proves presence and not content. A file with neither is
+    listed under COULD NOT CHECK.
+    """
+    existing = recorded(transport, [m.version for m in migrations], read_only=True)
+
+    objects = {}
+    truncated = set()
+    wanted = []
     for migration in migrations:
-        if migration.version not in existing:
-            print("%-52s not recorded" % migration.name)
-            continue
-        name, md5 = existing[migration.version]
-        if md5 is None:
-            print("%-52s recorded, no text kept (nothing to compare)"
-                  % migration.name)
-            continue
-        if md5 == migration.md5:
-            print("%-52s matches the recorded text" % migration.name)
+        if probe:
+            found, cut = created_objects(migration.text)
+            objects[migration.version] = [
+                (migration.version, kind, schema, name, on_name)
+                for kind, schema, name, on_name in found]
+            if cut:
+                truncated.add(migration.version)
         else:
+            objects[migration.version] = []
+        wanted.extend(objects[migration.version])
+
+    present = probe_objects(transport, wanted) if wanted else {}
+
+    print("verifying %d file(s) against %s on %s"
+          % (len(migrations), LEDGER, transport.target))
+    print("method: md5 of the text the registry kept, where it kept any; otherwise "
+          "a name-level probe of the objects the file creates%s"
+          % ("" if probe else " (probe off: text only)"))
+    print("")
+
+    failures = 0
+    counts = {}
+    unchecked = []
+    for migration in migrations:
+        verdict, failed = verdict_for(migration.version, migration.md5, existing,
+                                      objects[migration.version], present)
+        counts[verdict] = counts.get(verdict, 0) + 1
+        if failed:
             failures += 1
-            print("%-52s DIFFERS from the recorded text (recorded md5 %s, file %s)"
-                  % (migration.name, md5, migration.md5))
-    return 1 if failures else 0
+        line = "%-56s %s" % (migration.name, verdict)
+        if verdict in (V_TEXT_GONE, V_TEXT_GONE_MISSING) and objects[migration.version]:
+            keys = objects[migration.version]
+            line += " (%d/%d probed objects found)" % (
+                sum(1 for key in keys if present.get(key)), len(keys))
+        if migration.version in truncated:
+            line += " (probe stopped at %d objects)" % PROBE_MAX_PER_FILE
+        print(line)
+        if verdict in (V_UNCLEAR, V_PENDING_NO_PROBE):
+            unchecked.append(migration.name)
+
+    compared = counts.get(V_MATCH, 0) + counts.get(V_DIFFERS, 0)
+    probed = sum(counts.get(v, 0) for v in
+                 (V_TEXT_GONE, V_TEXT_GONE_MISSING, V_PRESENT_UNRECORDED, V_PENDING))
+    print("")
+    for verdict in (V_MATCH, V_DIFFERS, V_TEXT_GONE, V_TEXT_GONE_MISSING,
+                    V_UNCLEAR, V_PRESENT_UNRECORDED, V_PENDING, V_PENDING_NO_PROBE):
+        if counts.get(verdict):
+            print("  %-46s %d" % (verdict, counts[verdict]))
+    print("")
+    print("coverage: %d of %d file(s) compared by text, %d by object probe, "
+          "%d by the registry row alone"
+          % (compared, len(migrations), probed,
+             len(migrations) - compared - probed))
+    if unchecked:
+        print("")
+        print("COULD NOT CHECK (%d): no recorded text and no object this tool can "
+              "probe, so the registry row is the only evidence these ran:"
+              % len(unchecked))
+        for name in unchecked:
+            print("  %s" % name)
+    if counts.get(V_PRESENT_UNRECORDED):
+        print("")
+        print("RECORDED NOWHERE BUT PRESENT (%d): no registry row, and at least one "
+              "object the file creates exists. Do not apply these blind - read the "
+              "file and the object before deciding."
+              % counts[V_PRESENT_UNRECORDED])
+    if failures:
+        print("")
+        print("%d file(s) disagree with the database. Nothing was written."
+              % failures)
+        return 1
+    print("")
+    print("no disagreement found in what could be checked.")
+    return 0
 
 
 def describe(migration, hw, reason):
@@ -991,6 +1294,71 @@ def self_test():
         globals()["transport_for"] = saved_transport
         globals()["MIGRATIONS_DIR"] = saved_dir
 
+    # --verify reads and only reads, and says what it could not read.
+    case("a read passes the read-only guard",
+         require_read_only("SELECT 1") == "SELECT 1")
+    case("a WITH query passes the read-only guard",
+         require_read_only("WITH w AS (VALUES (1)) SELECT * FROM w") is not None)
+    case("a trailing semicolon is not a second statement",
+         require_read_only("SELECT 1;") is not None)
+    case("an INSERT is refused by the read-only guard",
+         refused(lambda: require_read_only("INSERT INTO t VALUES (1)")))
+    case("a SET is refused by the read-only guard",
+         refused(lambda: require_read_only("SET default_transaction_read_only = off")))
+    case("a DO block is refused by the read-only guard",
+         refused(lambda: require_read_only("DO $$ BEGIN PERFORM 1; END $$")))
+    case("two statements are refused by the read-only guard",
+         refused(lambda: require_read_only("SELECT 1; DELETE FROM t")))
+
+    # The object probe sees what a file creates, at name level.
+    probed, cut = created_objects(
+        "CREATE TABLE public.a (id int);\n"
+        "CREATE OR REPLACE VIEW public.b AS SELECT 1 AS x;\n"
+        "CREATE OR REPLACE FUNCTION public.c(p int) RETURNS int LANGUAGE sql "
+        "AS 'SELECT 1';\n"
+        "CREATE POLICY p ON public.a FOR SELECT USING (true);\n")
+    case("the probe finds a table", ("table", "public", "a", None) in probed)
+    case("the probe finds a view", ("view", "public", "b", None) in probed)
+    case("the probe finds a function", ("function", "public", "c", None) in probed)
+    case("the probe finds a policy and its table",
+         ("policy", "public", "p", "a") in probed)
+    case("the probe is not truncated on a small file", not cut)
+    dynamic, _ = created_objects(
+        "DO $$ BEGIN EXECUTE 'CREATE TABLE public.d (id int)'; END $$;\n")
+    case("a CREATE inside a DO block is not claimed as probeable", dynamic == [])
+
+    # The verdicts, every branch, without a database.
+    key = ("794", "table", "public", "x", None)
+    case("recorded text that matches is a match",
+         verdict_for("794", "abc", {"794": ("794_x", "abc")}, [key], {})
+         == (V_MATCH, False))
+    case("recorded text that differs is a failure",
+         verdict_for("794", "abc", {"794": ("794_x", "def")}, [key], {})
+         == (V_DIFFERS, True))
+    case("recorded without text and the object is there is not a failure",
+         verdict_for("794", "abc", {"794": ("794_x", None)}, [key], {key: True})
+         == (V_TEXT_GONE, False))
+    case("recorded without text and the object is gone is a failure",
+         verdict_for("794", "abc", {"794": ("794_x", None)}, [key], {key: False})
+         == (V_TEXT_GONE_MISSING, True))
+    case("recorded with nothing to check is reported as unchecked",
+         verdict_for("794", "abc", {"794": ("794_x", None)}, [], {})
+         == (V_UNCLEAR, False))
+    case("unrecorded with the object present is flagged",
+         verdict_for("794", "abc", {}, [key], {key: True})
+         == (V_PRESENT_UNRECORDED, False))
+    case("unrecorded with the object absent is pending",
+         verdict_for("794", "abc", {}, [key], {key: False})
+         == (V_PENDING, False))
+    case("unrecorded with no probeable object is reported as unchecked",
+         verdict_for("794", "abc", {}, [], {}) == (V_PENDING_NO_PROBE, False))
+
+    # --verify cannot reach the write path, whatever a caller passes it.
+    case("verify has no path to execute_batch",
+         "execute_batch" not in inspect.getsource(verify))
+    case("--verify with --apply is refused",
+         main(["x.sql", "--target", "project:abc", "--verify", "--apply"]) == 2)
+
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
         print("self-test %s: %s" % ("ok" if ok else "FAIL", label))
@@ -1012,7 +1380,10 @@ def main(argv):
     parser.add_argument("--confirm", help="the versions being applied, restated: 878,879")
     parser.add_argument("--print-sql", action="store_true", help="print the exact batch")
     parser.add_argument("--verify", action="store_true",
-                        help="compare files to the recorded text; read-only")
+                        help="compare files to the database; read-only")
+    parser.add_argument("--no-probe", action="store_true",
+                        help="--verify by text only: every file the registry kept "
+                             "no text for becomes COULD NOT CHECK")
     parser.add_argument("--allow-uncommitted", action="store_true",
                         help="apply a file that is not the one on origin/master")
     parser.add_argument("--self-test", action="store_true")
@@ -1027,6 +1398,10 @@ def main(argv):
         print("refused: --target is required. There is no default target and no "
               "fallback to DATABASE_URL or SUPABASE_DB_URL: the database a "
               "migration lands on has to be named on purpose.", file=sys.stderr)
+        return 2
+    if args.verify and args.apply:
+        print("refused: --verify reads and does not write. Drop --apply.",
+              file=sys.stderr)
         return 2
     if args.apply and not args.confirm:
         print("refused: --apply needs --confirm <versions>, restating what is about "
@@ -1043,9 +1418,7 @@ def main(argv):
         prove_target(transport)
 
         if args.verify:
-            print("verifying %d file(s) against %s on %s"
-                  % (len(migrations), LEDGER, transport.target))
-            return verify(transport, migrations)
+            return verify(transport, migrations, probe=not args.no_probe)
 
         hw, decisions = plan(transport, migrations)
         print("%s -> %s" % (attribution(), transport.target))

@@ -17432,6 +17432,18 @@ abstract class AppLocalizations {
   /// **'Refund request rejected'**
   String get refundStatusRejected;
 
+  /// No description provided for @refundStatusSettledCash.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid to you in cash:'**
+  String get refundStatusSettledCash;
+
+  /// No description provided for @refundOwedCash.
+  ///
+  /// In en, this message translates to:
+  /// **'We owe you, and it is paid in cash:'**
+  String get refundOwedCash;
+
   /// No description provided for @refundErrorAlready.
   ///
   /// In en, this message translates to:

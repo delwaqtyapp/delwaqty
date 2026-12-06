@@ -138,19 +138,28 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final order = widget.order;
-    if (order.status != OrderStatus.delivered) return const SizedBox.shrink();
+    // The owed line is not tied to a delivered order: a cancelled paid order is
+    // exactly where the platform owes the customer money. Only the request
+    // button needs the delivered state.
     final latest = ref
         .watch(refundRequestForOrderProvider(order.id))
         .asData
         ?.value;
     final lines = <Widget>[];
     if (latest != null) {
+      // Every status the server can return has a branch of its own. The default
+      // is "under review", never "rejected": a status this build does not know
+      // is not a refusal, and telling a customer his refund was rejected when it
+      // was paid would be the worst possible reading of an unknown value.
+      final amount =
+          (latest.approvedAmount ?? latest.amount).toStringAsFixed(2);
       final text = switch (latest.status) {
-        'pending' => l10n.refundStatusPending,
-        'approved' =>
-          '${l10n.refundStatusApproved} ${(latest.approvedAmount ?? latest.amount).toStringAsFixed(2)}',
-        _ =>
+        'pending' => '${l10n.refundOwedCash} $amount',
+        'approved' => '${l10n.refundStatusApproved} $amount',
+        'settled_cash' => '${l10n.refundStatusSettledCash} $amount',
+        'rejected' =>
           '${l10n.refundStatusRejected}${(latest.reviewNote ?? '').isEmpty ? '' : ': ${latest.reviewNote}'}',
+        _ => l10n.refundStatusPending,
       };
       lines.add(
         Card(

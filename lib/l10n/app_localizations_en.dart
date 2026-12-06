@@ -9267,10 +9267,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refundStatusPending => 'Refund request under review';
 
   @override
-  String get refundStatusApproved => 'Refund added to your wallet:';
+  String get refundStatusApproved => 'Refund approved:';
 
   @override
   String get refundStatusRejected => 'Refund request rejected';
+
+  @override
+  String get refundStatusSettledCash => 'Paid to you in cash:';
+
+  @override
+  String get refundOwedCash => 'We owe you, and it is paid in cash:';
 
   @override
   String get refundErrorAlready =>

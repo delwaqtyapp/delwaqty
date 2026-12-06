@@ -9184,10 +9184,16 @@ class AppLocalizationsAr extends AppLocalizations {
   String get refundStatusPending => 'طلب الاسترداد قيد المراجعة';
 
   @override
-  String get refundStatusApproved => 'تمت إضافة المبلغ إلى محفظتك:';
+  String get refundStatusApproved => 'تمت الموافقة على الاسترداد:';
 
   @override
   String get refundStatusRejected => 'تم رفض طلب الاسترداد';
+
+  @override
+  String get refundStatusSettledCash => 'اتصرف ليك نقدًا:';
+
+  @override
+  String get refundOwedCash => 'مستحق ليك وهيتصرف نقدًا:';
 
   @override
   String get refundErrorAlready => 'يوجد طلب استرداد لهذا الطلب بالفعل.';

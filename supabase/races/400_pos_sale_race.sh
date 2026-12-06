@@ -124,16 +124,22 @@ fi
 # winner was already committed and the two calls were serial. The two facts
 # together - nothing visible before, then a call that took time - are the overlap,
 # and neither on its own is.
+# The snapshot is the proof and the duration is corroboration, in that order. Zero
+# sales visible when the loser started IS the overlap: the winner had not committed.
+# The duration then says the loser actually waited rather than arriving early enough
+# to see nothing and finishing fast. A loser that died in the call has no duration -
+# it failed on the unique index, which is the defect this race exists to expose - and
+# the overlap it proved is still proven.
 loser_wait=$(grep -oE 'RACE_ELAPSED_MS=[0-9]+' "$LOG/loser.out" | tail -1 | cut -d= -f2)
 loser_seen=$(grep -oE 'RACE_SEEN_BEFORE=[0-9]+' "$LOG/loser.out" | tail -1 | cut -d= -f2)
 if [ -z "$loser_seen" ]; then
   fail "the loser did not report what it saw before its call, so overlap is unproven"
 elif [ "$loser_seen" -ne 0 ]; then
   fail "the loser could already see $loser_seen sale(s) under the raced key when it started: the winner had committed, so the sessions were serial"
-elif [ -n "$loser_wait" ] && [ "$loser_wait" -ge 500 ]; then
-  ok "loser overlapped the winner (nothing visible before its call, then ${loser_wait}ms waiting)"
 elif [ -z "$loser_wait" ]; then
-  fail "the loser did not report how long its call took, so overlap is unproven"
+  ok "loser overlapped the winner (nothing visible under the raced key before its call; its call then failed, which is the defect)"
+elif [ "$loser_wait" -ge 500 ]; then
+  ok "loser overlapped the winner (nothing visible before its call, then ${loser_wait}ms waiting)"
 else
   fail "the loser's call took ${loser_wait}ms with no sale visible before it: it neither waited nor replayed, so the sessions may have been serial"
 fi

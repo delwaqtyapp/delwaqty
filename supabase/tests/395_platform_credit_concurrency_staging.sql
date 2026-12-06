@@ -27,11 +27,31 @@
 -- as "nothing was written". On a database that is reused, the next attempt then
 -- failed on those rows and the race could never start.
 begin;
+-- A reserved fixture id that is already occupied is not ours to take over.
+--
+-- This used to be `on conflict (id) do nothing`, which adopted whatever account was
+-- sitting at the id: the updates below then rewrote its profile, the race spent its
+-- credit, and cleanup deleted the rows by user id - an account this run did not
+-- create, changed and then removed. A reserved id that is occupied means somebody
+-- else's state is in the way, and the right answer to that is a red here, not a
+-- takeover. Nothing is adopted and nothing is deleted: the whole setup is one
+-- transaction, so a refusal writes nothing at all.
+do $$
+declare taken text;
+begin
+  select string_agg(id::text, ', ' order by id::text) into taken
+    from auth.users
+   where id in ('face0000-0000-4000-8000-0000000000c2',
+                'face0000-0000-4000-8000-0000000000c3',
+                'face0000-0000-4000-8000-0000000000aa');
+  assert taken is null,
+    '395 race: reserved fixture id(s) already occupied: ' || taken
+    || ' - refusing to adopt an account this run did not create';
+end $$;
 insert into auth.users(id,email) values
   ('face0000-0000-4000-8000-0000000000c2','zz-race-c2@example.invalid'),
   ('face0000-0000-4000-8000-0000000000c3','zz-race-c3@example.invalid'),
-  ('face0000-0000-4000-8000-0000000000aa','zz-race-m@example.invalid')
-on conflict (id) do nothing;
+  ('face0000-0000-4000-8000-0000000000aa','zz-race-m@example.invalid');
 -- 788: a delivery checkout needs a reachable recipient - a name that is not the
 -- 'user' placeholder and a phone matching ^\+201[0125][0-9]{8}$ - read from the
 -- profile when the call does not pass one. Without these two columns the first

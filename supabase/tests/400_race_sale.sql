@@ -9,16 +9,20 @@
 -- arrived while the winner was still open, and the runner requires the wait.
 begin;
 select set_config('request.jwt.claim.sub','40000000-0000-0000-0000-0000000000a1',true);
--- t is when this call started; seen_before is what this session could see under
--- the raced key at that instant, in its own Read Committed snapshot. Zero means the
--- winner had not committed yet, which is the overlap the race needs; one would mean
--- it had, and the two calls were serial. The runner reads both.
-create temp table race_probe on commit drop as
-select clock_timestamp() as t,
-       (select count(*) from public.pos_sales
-         where idempotency_key='zz-400-race-key'
-           and merchant_id=(select id from merchants
-                             where owner_user_id='40000000-0000-0000-0000-0000000000a1')) as seen_before;
+-- What this session can see under the raced key at the instant it starts, in its
+-- own Read Committed snapshot: zero means the winner has not committed yet, which is
+-- the overlap the race needs; one means it has, and the two calls were serial.
+--
+-- Printed BEFORE the call, in its own statement. It used to be printed after it, in
+-- the same transaction - and the call this race exists to catch fails with 23505,
+-- which aborts the transaction and took the evidence down with it. The verdict then
+-- read "overlap unproven" on a run that had proved it, which is a second failure
+-- invented by the reporting order and sitting on top of the real one.
+select 'RACE_SEEN_BEFORE=' || count(*) from public.pos_sales
+ where idempotency_key='zz-400-race-key'
+   and merchant_id=(select id from merchants
+                     where owner_user_id='40000000-0000-0000-0000-0000000000a1');
+create temp table race_t0 on commit drop as select clock_timestamp() as t;
 select public.pos_create_sale(
   (select id from merchants where owner_user_id='40000000-0000-0000-0000-0000000000a1'),
   jsonb_build_array(jsonb_build_object(
@@ -28,6 +32,5 @@ select public.pos_create_sale(
     'qty',2)),
   0,'cash',null,null,'zz-400-race-key') as result;
 select 'RACE_ELAPSED_MS=' || round(extract(epoch from clock_timestamp() - t) * 1000)::bigint
-       || ' RACE_SEEN_BEFORE=' || seen_before
-  from race_probe;
+  from race_t0;
 commit;

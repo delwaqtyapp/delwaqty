@@ -11,6 +11,15 @@
 -- pattern also matched rows a previous run of another fixture left behind, so this
 -- setup could approve accounts and create storefronts it had not created.
 begin;
+-- A reserved fixture id that is already occupied is a red, not a takeover: the
+-- updates below would rewrite that account's profile and the runner's cleanup would
+-- delete it by id, so an occupied id means someone else's state is in the way.
+do $$
+begin
+  assert not exists(select 1 from auth.users
+                     where id = '40000000-0000-0000-0000-0000000000a1'),
+    '400 race: the reserved fixture id 40000000-0000-0000-0000-0000000000a1 is already occupied - refusing to adopt an account this run did not create';
+end $$;
 insert into auth.users(id,email,raw_user_meta_data)
 values('40000000-0000-0000-0000-0000000000a1','zz-test-400-race-owner@example.invalid','{"full_name":"zz-test-400-race","user_type":"merchant"}'::jsonb);
 -- 475: signup metadata no longer picks a role. Promote fixtures as the

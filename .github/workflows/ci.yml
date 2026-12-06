@@ -55,10 +55,7 @@ jobs:
           if [ "$EVENT" != "pull_request" ]; then
             echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          # -z plus core.quotePath=false: without them git quotes a path with
-          # non-ASCII bytes ("lib/caf\303\251.dart"), the anchored class greps below
-          # match nothing, and a Dart change would skip the APK builds it needs.
-          files=$(git -c core.quotePath=false diff --name-only -z "origin/$BASE_REF...HEAD" | tr '\0' '\n')
+          files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
           # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
           # pgTAP line to ci.yml) used to set android=true and so built all four APKs,

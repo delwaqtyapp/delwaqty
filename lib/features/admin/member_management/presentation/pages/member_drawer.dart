@@ -16,7 +16,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/pages/member_capability_editor_page.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/admin_permission_picker.dart';
+import 'package:delwaqty/features/admin/member_management/presentation/widgets/appointment_rights_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/extra_roles_section.dart';
+import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_denials_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/verified_badge_section.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
@@ -113,6 +115,12 @@ class MemberDrawer extends ConsumerWidget {
                 memberId: memberId,
                 profile: adapted,
               ),
+            ),
+            SliverToBoxAdapter(
+              child: PermissionDenialsSection(memberId: memberId),
+            ),
+            SliverToBoxAdapter(
+              child: AppointmentRightsSection(memberId: memberId),
             ),
             SliverToBoxAdapter(
               child: _AdminActionsSection(

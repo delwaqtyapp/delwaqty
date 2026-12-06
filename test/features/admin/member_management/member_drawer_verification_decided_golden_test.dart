@@ -7,6 +7,8 @@ import 'package:delwaqty/features/admin/financial/presentation/providers/admin_f
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/pages/member_drawer.dart';
+import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_denials_section.dart'
+    show viewerIsOwnerProvider;
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/verified_badge_section.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -74,6 +76,9 @@ void main() {
             (ref, id) async => <String, dynamic>{},
           ),
           adminIsOwnerProvider.overrideWith((ref) async => false),
+          // Both owner-only cards watch this. Unstubbed it errors, and the
+          // drawer renders the could-not-check card instead of the baseline.
+          viewerIsOwnerProvider.overrideWith((ref) async => false),
           adminDetailProvider.overrideWith((ref, id) async => null),
           adminPermissionsProvider.overrideWith(
             (ref, id) async => <String, dynamic>{'grants': <String>[]},

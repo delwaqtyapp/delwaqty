@@ -60,6 +60,18 @@ AS $function$
 DECLARE
   v_count integer := 0;
 BEGIN
+  -- A captain holding a live ride is not suspended mid-delivery. 614's _driver_operational()
+  -- blocks arrive, start and complete for a suspended account, and redispatch only re-offers rides
+  -- that are still searching, so suspending here would strand the ride with the food already in the
+  -- bag: nobody can finish it and nothing reassigns it. The suspension is deferred to the first fire
+  -- after the ride closes; the hold is not created and the debt is not forgiven. 'matched' counts:
+  -- the captain is assigned but has not arrived, and redispatch will not take it back.
+  IF EXISTS (SELECT 1 FROM public.rides r
+              WHERE r.driver_id = p_driver_id
+                AND r.status IN ('matched','arrived','inTrip')) THEN
+    RETURN 0;
+  END IF;
+
   UPDATE public.drivers
      SET settlement_suspended_until = now() + make_interval(days => p_days),
          is_online = false
@@ -313,10 +325,22 @@ BEGIN
 
   -- Punishment is gated, including the renewal of a hold that has already expired: a captain whose
   -- debt is still over the threshold gets a new window here, with the notice and the ops review.
-  v_count := v_count + public._settlement_expiry_recheck(true);
+  -- Every gated call sits in its own exception block, which plpgsql makes an implicit savepoint:
+  -- a failure in any of them undoes that block only, so nothing downstream of a successful recovery
+  -- can take the recovery back. Each failure is logged as a WARNING (the job log carries it) and the
+  -- next hourly fire retries it. A durable record and a surface a person sees are 893's job.
+  BEGIN
+    v_count := v_count + public._settlement_expiry_recheck(true);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING '882: the gated renewal failed and was skipped this fire: %', SQLERRM;
+  END;
 
   -- Reminders: every hour the job fires. The due-soon rung lives inside a four hour window.
-  v_count := v_count + public._obligation_reminder_sweep();
+  BEGIN
+    v_count := v_count + public._obligation_reminder_sweep();
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING '882: the reminder sweep failed and was skipped this fire: %', SQLERRM;
+  END;
 
   -- Escalation: once per Cairo day, in the hour the flag names. A non-numeric or out-of-range value
   -- reads as 9 rather than failing the cast.
@@ -327,7 +351,11 @@ BEGIN
   END IF;
   v_cairo := extract(hour FROM (now() AT TIME ZONE 'Africa/Cairo'))::integer;
   IF v_cairo = v_hour THEN
-    v_count := v_count + public._settlement_escalation_sweep();
+    BEGIN
+      v_count := v_count + public._settlement_escalation_sweep();
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING '882: the escalation sweep failed and was skipped this fire: %', SQLERRM;
+    END;
   END IF;
 
   RETURN v_count;
@@ -337,20 +365,51 @@ $function$;
 REVOKE ALL ON FUNCTION public._obligation_sweeps_daily() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._obligation_sweeps_daily() TO postgres, service_role;
 
--- _settlement_escalation_sweep() calls the re-check and runs as its own owner, so that owner needs
--- EXECUTE on it. CREATE OR REPLACE keeps the owner the function already had, which is whoever
--- applied 830, so the grant is made to that role rather than assumed.
-DO $grant$
+-- Every function the timer calls runs as its own owner (they are SECURITY DEFINER), so each
+-- caller's owner needs EXECUTE on each callee. CREATE OR REPLACE keeps the owner a function already
+-- had, which is whoever applied the migration that created it, and 830, 879 and 882 need not have
+-- been applied by the same role. The grants are therefore made to the owners of the two callers
+-- rather than to a role assumed from the applying identity, and the escalation sweep's call to the
+-- suspension helper is covered too: it was not, and a sweep whose owner lacked EXECUTE would have
+-- errored every hour while its owner-visible work silently did not happen.
+CREATE OR REPLACE FUNCTION public._settlement_grant_timer_callers()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 DECLARE
   v_owner text;
+  v_count integer := 0;
 BEGIN
-  SELECT pg_get_userbyid(proowner) INTO v_owner
-    FROM pg_proc WHERE oid = 'public._settlement_escalation_sweep()'::regprocedure;
-  IF v_owner IS NOT NULL THEN
+  FOR v_owner IN
+    SELECT DISTINCT pg_get_userbyid(proowner)
+      FROM pg_proc
+     WHERE oid IN ('public._obligation_sweeps_daily()'::regprocedure,
+                   'public._settlement_escalation_sweep()'::regprocedure)
+  LOOP
     EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_expiry_recheck(boolean) TO %I', v_owner);
-  END IF;
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_suspend_captain(uuid, uuid, numeric, text, numeric, integer) TO %I', v_owner);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public._obligation_reminder_sweep() TO %I', v_owner);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_escalation_sweep() TO %I', v_owner);
+    v_count := v_count + 1;
+  END LOOP;
+  RETURN v_count;
 END;
-$grant$;
+$function$;
+
+REVOKE ALL ON FUNCTION public._settlement_grant_timer_callers() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._settlement_grant_timer_callers() TO postgres, service_role;
+
+-- Called here, and callable again after an owner change. It is a function rather than a DO block so
+-- the test can move the functions to a second owner, show the check red, call this, and show it
+-- green: a check that cannot go red is not a check. The test calls this same function, so deleting
+-- one of the four grants above turns the test red.
+DO $g$
+BEGIN
+  PERFORM public._settlement_grant_timer_callers();
+END;
+$g$;
 
 DO $cron$
 BEGIN

@@ -7,15 +7,20 @@ DECLARE
   ucap uuid:=gen_random_uuid(); ubroke uuid:=gen_random_uuid();
   urecov uuid:=gen_random_uuid(); usanctioned uuid:=gen_random_uuid();
   uover uuid:=gen_random_uuid(); uwarn uuid:=gen_random_uuid();
+  ulive uuid:=gen_random_uuid(); uiso uuid:=gen_random_uuid(); urem uuid:=gen_random_uuid();
   dcap uuid; dbroke uuid; drecov uuid; dsanctioned uuid; dover uuid; dwarn uuid;
+  dlive uuid; diso uuid; drem uuid; r_live uuid; o_rem uuid;
   o_soon uuid; o_late uuid; o_big uuid;
-  n int; n_before int; cnt int; jobs int; sched text; cmd text; body text;
+  n int; n_before int; cnt int; jobs int; sched text; cmd text; body text; r record;
   cairo_hour int; other_hour int; blocked boolean; flagval text;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (ucap,ucap::text||'@example.invalid'),(ubroke,ubroke::text||'@example.invalid'),
     (urecov,urecov::text||'@example.invalid'),(usanctioned,usanctioned::text||'@example.invalid'),
     (uwarn,uwarn::text||'@example.invalid');
+  INSERT INTO auth.users(id,email) VALUES
+    (ulive,ulive::text||'@example.invalid'),(uiso,uiso::text||'@example.invalid'),
+    (urem,urem::text||'@example.invalid');
   INSERT INTO public.users(id,email,role,role_key) VALUES
     (ucap,ucap::text||'@example.invalid','delivery',NULL),
     (ubroke,ubroke::text||'@example.invalid','delivery',NULL),
@@ -24,12 +29,20 @@ BEGIN
     (uover,uover::text||'@example.invalid','delivery',NULL),
     (uwarn,uwarn::text||'@example.invalid','delivery',NULL)
     ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
+  INSERT INTO public.users(id,email,role,role_key) VALUES
+    (ulive,ulive::text||'@example.invalid','delivery',NULL),
+    (uiso,uiso::text||'@example.invalid','delivery',NULL),
+    (urem,urem::text||'@example.invalid','delivery',NULL)
+    ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
   INSERT INTO public.drivers(user_id,full_name) VALUES (ucap,'Cap 882') RETURNING id INTO dcap;
   INSERT INTO public.drivers(user_id,full_name) VALUES (ubroke,'Broke 882') RETURNING id INTO dbroke;
   INSERT INTO public.drivers(user_id,full_name) VALUES (urecov,'Recovered 882') RETURNING id INTO drecov;
   INSERT INTO public.drivers(user_id,full_name) VALUES (usanctioned,'Sanctioned 882') RETURNING id INTO dsanctioned;
   INSERT INTO public.drivers(user_id,full_name) VALUES (uover,'Over 882') RETURNING id INTO dover;
   INSERT INTO public.drivers(user_id,full_name) VALUES (uwarn,'Warned 882') RETURNING id INTO dwarn;
+  INSERT INTO public.drivers(user_id,full_name) VALUES (ulive,'Live 882') RETURNING id INTO dlive;
+  INSERT INTO public.drivers(user_id,full_name) VALUES (uiso,'Iso 882') RETURNING id INTO diso;
+  INSERT INTO public.drivers(user_id,full_name) VALUES (urem,'Rem 882') RETURNING id INTO drem;
   -- due in 3 hours: the due-soon rung
   INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,status,due_at)
    VALUES (dcap,'goods',120,'merchant','open',now()+interval '3 hours') RETURNING id INTO o_soon;
@@ -235,6 +248,60 @@ BEGIN
     ASSERT n=1, '882: a second run in the same hour opened a second suspension review, count '||n;
   END IF;
 
+  -- 7b. a captain holding a live ride is not suspended mid-delivery. 614 blocks arrive, start and
+  --     complete for a suspended account and redispatch only re-offers rides that are still
+  --     searching, so suspending here would strand the ride with the food already picked up. The
+  --     suspension is deferred to the first fire after the ride closes, not forgiven.
+  INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,status,due_at)
+   VALUES (dlive,'commission',999999999,'platform','open',now()-interval '48 hours');
+  INSERT INTO public.rides(driver_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
+   VALUES (dlive,'inTrip',30.0,31.2,30.1,31.3) RETURNING id INTO r_live;
+  cnt := public._obligation_sweeps_daily();
+  SELECT count(*) INTO n FROM public.drivers WHERE id=dlive AND settlement_suspended_until IS NOT NULL;
+  ASSERT n=0, '882: a captain holding a live ride was suspended mid-delivery';
+  SELECT count(*) INTO n FROM public.users WHERE id=ulive AND account_status='active';
+  ASSERT n=1, '882: the account of a captain holding a live ride was suspended';
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id=ulive AND type='settlement_suspension';
+  ASSERT n=0, '882: a captain holding a live ride was told he was suspended, '||n||' notice(s)';
+  -- the ride closes: the next fire suspends him, so deferring is not a way out
+  UPDATE public.rides SET status='completed' WHERE id=r_live;
+  cnt := public._obligation_sweeps_daily();
+  SELECT count(*) INTO n FROM public.drivers WHERE id=dlive AND settlement_suspended_until > now();
+  ASSERT n=1, '882: the suspension was never applied after the ride closed';
+  SELECT count(*) INTO n FROM public.users WHERE id=ulive AND account_status='suspended';
+  ASSERT n=1, '882: the account was not suspended after the ride closed';
+
+  -- 7c. a failure downstream of a recovery cannot take the recovery back. The reminder sweep is
+  --     made to fail on one captain's obligation; the recovery in the same fire must still commit,
+  --     and the run must return instead of raising.
+  INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,status,due_at)
+   VALUES (drem,'commission',10,'platform','open',now()+interval '2 hours') RETURNING id INTO o_rem;
+  UPDATE public.users SET account_status='suspended' WHERE id=uiso;
+  UPDATE public.drivers SET settlement_suspended_until = now()-interval '1 day' WHERE id=diso;
+  CREATE OR REPLACE FUNCTION public._test_boom_882() RETURNS trigger LANGUAGE plpgsql AS $b$
+  BEGIN
+    IF OLD.id = TG_ARGV[0]::uuid THEN
+      RAISE EXCEPTION '882 test: forced failure in the reminder sweep';
+    END IF;
+    RETURN NEW;
+  END $b$;
+  EXECUTE format('CREATE TRIGGER test_boom_882 BEFORE UPDATE ON public.driver_obligations FOR EACH ROW EXECUTE FUNCTION public._test_boom_882(%L)', o_rem::text);
+  BEGIN
+    cnt := public._obligation_sweeps_daily();
+  EXCEPTION WHEN others THEN
+    RAISE EXCEPTION '882: a failing downstream sweep took the whole run down: %', SQLERRM;
+  END;
+  SELECT count(*) INTO n FROM public.drivers WHERE id=diso AND settlement_suspended_until IS NULL;
+  ASSERT n=1, '882: a failing reminder rolled back a recovery that had already succeeded';
+  SELECT count(*) INTO n FROM public.users WHERE id=uiso AND account_status='active';
+  ASSERT n=1, '882: the recovered captain was left suspended because a later call failed';
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id=uiso AND type='settlement_reactivation';
+  ASSERT n=1, '882: the recovered captain was not told, '||n||' notice(s)';
+  SELECT count(*) INTO n FROM public.driver_obligations WHERE id=o_rem AND reminded_due_soon_at IS NOT NULL;
+  ASSERT n=0, '882: the forced failure did not stop the reminder, so this test proves nothing';
+  DROP TRIGGER test_boom_882 ON public.driver_obligations;
+  DROP FUNCTION public._test_boom_882();
+
   -- 8. only the owner can flip the switch
   PERFORM set_config('request.jwt.claim.sub',ucap::text,true);
   PERFORM set_config('role','authenticated',true);
@@ -283,6 +350,38 @@ BEGIN
     '882: the reactivation notice is gone from the expiry re-check';
   ASSERT strpos(body,'settlement_reactivation') < strpos(body,'settlement_suspended_until = NULL'),
     '882: the expiry re-check clears the marker before it writes the notice';
+
+  -- 11. every owner of a timer-called function can execute every callee it reaches, and the check
+  --     can actually fail. In this fixture one role owns every function, so has_function_privilege
+  --     would be trivially true and would prove nothing - a green that could not have been red. So a
+  --     second owner is created, the two timer-called functions are moved to it, the check is shown
+  --     red, and then 882's own grant function is called and the check is shown green. Deleting one
+  --     of the four grants inside _settlement_grant_timer_callers() turns this red, which is the
+  --     whole point: the test calls the migration's function, not a copy of it.
+  BEGIN
+    CREATE ROLE r882_owner NOLOGIN;
+  EXCEPTION WHEN duplicate_object THEN NULL;
+  END;
+  ALTER FUNCTION public._obligation_sweeps_daily() OWNER TO r882_owner;
+  ALTER FUNCTION public._settlement_escalation_sweep() OWNER TO r882_owner;
+  ASSERT NOT has_function_privilege('r882_owner','public._settlement_suspend_captain(uuid,uuid,numeric,text,numeric,integer)','EXECUTE'),
+    '882: a second owner could already execute the suspension helper, so this check cannot fail and proves nothing';
+  PERFORM public._settlement_grant_timer_callers();
+  FOR r IN
+    SELECT DISTINCT pg_get_userbyid(proowner) AS o
+      FROM pg_proc
+     WHERE oid IN ('public._obligation_sweeps_daily()'::regprocedure,
+                   'public._settlement_escalation_sweep()'::regprocedure)
+  LOOP
+    ASSERT has_function_privilege(r.o,'public._settlement_suspend_captain(uuid,uuid,numeric,text,numeric,integer)','EXECUTE'),
+      '882: '||r.o||' owns a timer-called function but cannot execute _settlement_suspend_captain';
+    ASSERT has_function_privilege(r.o,'public._settlement_expiry_recheck(boolean)','EXECUTE'),
+      '882: '||r.o||' owns a timer-called function but cannot execute _settlement_expiry_recheck';
+    ASSERT has_function_privilege(r.o,'public._obligation_reminder_sweep()','EXECUTE'),
+      '882: '||r.o||' owns a timer-called function but cannot execute _obligation_reminder_sweep';
+    ASSERT has_function_privilege(r.o,'public._settlement_escalation_sweep()','EXECUTE'),
+      '882: '||r.o||' owns a timer-called function but cannot execute _settlement_escalation_sweep';
+  END LOOP;
 
   RAISE NOTICE '882 obligation sweeps scheduled: all assertions passed';
 END $$;

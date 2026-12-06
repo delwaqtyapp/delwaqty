@@ -73,6 +73,13 @@ CREATE TABLE IF NOT EXISTS public.insurance_charge_disputes (
     CHECK (status IN ('open', 'upheld', 'rejected', 'withdrawn')),
   opened_by uuid NOT NULL,
   opened_at timestamptz NOT NULL DEFAULT now(),
+  -- The order disputes were opened in. opened_at is now(), the START of the
+  -- transaction, so two disputes opened in one transaction tie on it, and the
+  -- only other key was a random uuid: "the latest dispute" was then a coin flip
+  -- (a withdraw and a refile in one transaction showed the withdrawn one about
+  -- half the time). An identity is never reused and never ties, so ordering by
+  -- it is total. It is the tie-break; opened_at stays the timestamp people read.
+  opened_seq bigint GENERATED ALWAYS AS IDENTITY,
   decided_by uuid,
   decided_at timestamptz,
   decision_note text,
@@ -179,7 +186,8 @@ BEGIN
      OR NEW.ledger_kind IS DISTINCT FROM OLD.ledger_kind
      OR NEW.reason IS DISTINCT FROM OLD.reason
      OR NEW.opened_by IS DISTINCT FROM OLD.opened_by
-     OR NEW.opened_at IS DISTINCT FROM OLD.opened_at THEN
+     OR NEW.opened_at IS DISTINCT FROM OLD.opened_at
+     OR NEW.opened_seq IS DISTINCT FROM OLD.opened_seq THEN
     RAISE EXCEPTION 'the charge a dispute names cannot be edited';
   END IF;
   RETURN NEW;
@@ -263,7 +271,7 @@ BEGIN
   END IF;
   SELECT id INTO v_upheld FROM public.insurance_charge_disputes
    WHERE ledger_id = p_ledger_id AND status = 'upheld'
-   ORDER BY decided_at DESC NULLS LAST, id DESC LIMIT 1;
+   ORDER BY decided_at DESC NULLS LAST, opened_seq DESC LIMIT 1;
   IF v_upheld IS NOT NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_REFUNDED', 'dispute_id', v_upheld);
   END IF;
@@ -536,7 +544,7 @@ BEGIN
       LEFT JOIN LATERAL (
         SELECT c2.* FROM public.insurance_charge_disputes c2
          WHERE c2.ledger_id = l.id
-         ORDER BY c2.opened_at DESC, c2.id DESC LIMIT 1) c ON true
+         ORDER BY c2.opened_seq DESC LIMIT 1) c ON true
      WHERE l.driver_id = v_drv AND l.amount < 0
      ORDER BY l.created_at DESC, l.id DESC
      LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200)) s;
@@ -588,7 +596,7 @@ BEGIN
   SELECT COALESCE(jsonb_agg(x ORDER BY x->>'day' DESC), '[]'::jsonb) INTO v_short FROM (
     SELECT jsonb_build_object('day', day, 'assignments', sum(assignments), 'uncovered_amount', sum(uncovered_amount)) AS x
       FROM public.driver_insurance_shortfall_daily WHERE day >= now() - interval '14 days' GROUP BY day) s;
-  SELECT COALESCE(jsonb_agg(x ORDER BY x->>'opened_at'), '[]'::jsonb),
+  SELECT COALESCE(jsonb_agg(x ORDER BY s.opened_at, s.opened_seq), '[]'::jsonb),
          COALESCE(max(round(extract(epoch FROM (now() - s.opened_at)) / 3600.0, 1)), 0)
     INTO v_dis, v_old
     FROM (SELECT jsonb_build_object(
@@ -596,7 +604,7 @@ BEGIN
             'order_id', c.order_id, 'amount', c.charge_amount, 'kind', c.ledger_kind,
             'reason', c.reason, 'opened_at', c.opened_at,
             'age_hours', round(extract(epoch FROM (now() - c.opened_at)) / 3600.0, 1)) AS x,
-            c.opened_at
+            c.opened_at, c.opened_seq
             FROM public.insurance_charge_disputes c JOIN public.drivers d ON d.id = c.driver_id
            WHERE c.status = 'open') s;
   v_tot := public._platform_feature_holdings('insurance');

@@ -9436,6 +9436,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get payoutRegionSaved => 'Location saved. Request your payout again.';
 
   @override
+  String get payoutRegionChanged => 'Your location was already set elsewhere, so nothing was changed. Request your payout again.';
+
+  @override
   String get adminPayoutRequests => 'Payout requests';
 
   @override

@@ -3480,6 +3480,7 @@
   "payoutRegionNeeded": "Set your location first, then request your payout.",
   "payoutSetLocation": "Set location",
   "payoutRegionSaved": "Location saved. Request your payout again.",
+  "payoutRegionChanged": "Your location was already set elsewhere, so nothing was changed. Request your payout again.",
   "adminPayoutRequests": "Payout requests",
   "adminPayoutNone": "No pending payout requests",
   "adminPayoutApproveBody": "Approve and debit the merchant ledger by:",

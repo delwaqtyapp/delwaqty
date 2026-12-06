@@ -17732,6 +17732,12 @@ abstract class AppLocalizations {
   /// **'Location saved. Request your payout again.'**
   String get payoutRegionSaved;
 
+  /// No description provided for @payoutRegionChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Your location was already set elsewhere, so nothing was changed. Request your payout again.'**
+  String get payoutRegionChanged;
+
   /// No description provided for @adminPayoutRequests.
   ///
   /// In en, this message translates to:

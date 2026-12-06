@@ -76,8 +76,24 @@ jobs:
                   bad += 1
                   continue
               for name, job in (doc.get("jobs") or {}).items():
-                  if not isinstance(job, dict) or not job.get("steps"):
-                      print("::error file=%s::job %r has no steps" % (path, name))
+                  if not isinstance(job, dict):
+                      print("::error file=%s::job %r is not a mapping" % (path, name))
+                      bad += 1
+                      continue
+                  # A job is a runnable job in one of two shapes: it has steps, or
+                  # it calls a reusable workflow with `uses`. Requiring steps
+                  # rejected every caller of a reusable workflow, which is a valid
+                  # and now the recommended shape - the check failed a file that
+                  # GitHub loads happily. The converse is also a load error on
+                  # GitHub, and it is the one that matters: a job with both `uses`
+                  # and `steps` does not run at all.
+                  has_steps = bool(job.get("steps"))
+                  has_uses = bool(job.get("uses"))
+                  if not has_steps and not has_uses:
+                      print("::error file=%s::job %r has neither steps nor uses" % (path, name))
+                      bad += 1
+                  elif has_steps and has_uses:
+                      print("::error file=%s::job %r calls a reusable workflow and also has steps, which GitHub refuses" % (path, name))
                       bad += 1
               print("ok %s (%d jobs)" % (path, len(doc.get("jobs") or {})))
           if bad:

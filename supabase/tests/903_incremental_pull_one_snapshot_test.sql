@@ -58,12 +58,13 @@ BEGIN
   IF cur IS NULL THEN bad := array_append(bad, '903: a non-empty catalogue produced no cursor'); END IF;
 
   -- C: an incremental pull carries only what changed, out of the same one statement.
+  -- The stock write goes through the real path and the test does NOT stamp updated_at
+  -- itself: 898's BEFORE UPDATE trigger owns that column (it fills it in when the statement
+  -- left it alone), so this case proves the pull sees a stock change made the way the
+  -- merchant app makes it. That is also why this file needs #782 merged: on master without
+  -- 898 the write carries no new timestamp and this case fails, which is the defect 898
+  -- closes, not a defect in 903.
   PERFORM public.set_stock_absolute(live, 7, NULL);
-  -- set_stock_absolute writes stock_quantity but not updated_at (898, which makes the
-  -- products trigger maintain it, is not on master yet), so the stock write stamps its own
-  -- time here: a stock change that carries no new timestamp is not a change the pull can
-  -- see, on either body.
-  UPDATE public.products SET updated_at = now() WHERE id = live;
   r := public.cashier_sync_pull(mer, cur, NULL, NULL);
   SELECT count(*) INTO n_live FROM jsonb_array_elements(r->'products') x
    WHERE (x->>'id')::uuid = live AND (x->>'stock')::numeric = 7;

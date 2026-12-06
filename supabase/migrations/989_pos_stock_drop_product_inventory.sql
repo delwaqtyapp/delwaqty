@@ -25,6 +25,7 @@
 DO $g989$
 DECLARE
   v_left text;
+  v_note text;
 BEGIN
   IF to_regclass('public.pos_stock_reconcile') IS NULL THEN
     RAISE EXCEPTION '989: pos_stock_reconcile is missing - 983 must run before the copy is dropped';
@@ -34,13 +35,39 @@ BEGIN
     RAISE EXCEPTION '989: 983 recorded no reconcile snapshot - refusing to drop a table whose disagreements would go with it';
   END IF;
 
-  SELECT string_agg(p.proname, ', ' ORDER BY p.proname) INTO v_left
-    FROM pg_proc p
-    JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public'
-     AND p.prosrc ILIKE '%product_inventory%';
+  -- Matching prosrc directly fired on 983's own note ('reconcile from product_inventory copy')
+  -- and would have refused this file for a string that reads nothing. A guard that aborts on a
+  -- note gets "fixed" by editing the note, and then it is not a guard. So: strip block comments,
+  -- then line comments, then string literals, and decide on what is left - and say which form
+  -- each function was found in, because the two need different work.
+  -- Blocked: a function whose CODE names the table (it breaks at 42P01 once the table is gone).
+  -- Reported, not blocked: the name survives only inside a literal or a comment.
+  WITH src AS (
+    SELECT p.proname,
+           p.prosrc AS raw,
+           regexp_replace(
+             regexp_replace(
+               regexp_replace(p.prosrc, $re$/\*.*?\*/$re$, '', 'gn'),
+               $re$--[^\n]*$re$, '', 'g'),
+             $re$'([^']|'')*'$re$, $rep$''$rep$, 'g') AS code
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public'
+       AND p.prosrc ILIKE '%product_inventory%'
+  ), hit AS (
+    SELECT proname,
+           code ILIKE '%product_inventory%' AS in_code
+      FROM src
+  )
+  SELECT string_agg(proname, ', ' ORDER BY proname) FILTER (WHERE in_code),
+         string_agg(proname, ', ' ORDER BY proname) FILTER (WHERE NOT in_code)
+    INTO v_left, v_note
+    FROM hit;
   IF v_left IS NOT NULL THEN
-    RAISE EXCEPTION '989: these functions still name product_inventory: %', v_left;
+    RAISE EXCEPTION '989: these functions still name product_inventory in CODE, not in a note: % - rewrite them before dropping the table, or they raise 42P01 the first time they run', v_left;
+  END IF;
+  IF v_note IS NOT NULL THEN
+    RAISE NOTICE '989: product_inventory is named only inside a string literal or comment in: % (not code; the drop does not break them)', v_note;
   END IF;
 END
 $g989$;

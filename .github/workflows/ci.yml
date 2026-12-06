@@ -359,6 +359,20 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  owner-citations:
+    name: Owner decision citations
+    runs-on: ubuntu-latest
+    # Cheap (seconds, no dependencies) and never skipped: a comment that claims
+    # an owner decision without a wamid or a dated source is unreadable to the
+    # next person either way, because a dropped citation and an invented
+    # instruction look identical. Reads comments only, so it cannot fail on DDL.
+    # Lines already uncited on master are in scripts/owner-citations-baseline.txt;
+    # that list only shrinks.
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every owner-decision comment carries a citation
+        run: python3 scripts/check_owner_citations.py
   pgtap-rls:
     # The job name is historical and kept on purpose: it is a required check on
     # master, and renaming it here would leave branch protection waiting for a

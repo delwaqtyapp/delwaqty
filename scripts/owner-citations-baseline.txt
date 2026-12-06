@@ -1,0 +1,140 @@
+# Owner-decision comment lines already uncited on master.
+# path <TAB> sha1(comment text)[:12] <TAB> count <TAB> line and excerpt when recorded
+# Regenerate with --write-baseline. Drop an entry when the line is fixed;
+# a fixed line whose entry stays is reported as stale, not as a failure.
+pos/Delwaqty.Pos.Core.Tests/LicenseGuardTests.cs	a265f7604ef6	1	67: Owner decision, Dec 3 2026 12:00 ("زى الفل اعتمد"): the paid
+pos/Delwaqty.Pos.Core.Tests/LockPausedTests.cs	20b8500aea19	1	8: / The paused-by-admin lock (approved mockup, Dec 3 2026). The card has to
+pos/Delwaqty.Pos.Core.Tests/LockScreenTests.cs	88cc4160ca54	1	9: / The approved lock screen (Dec 3 2026): both themes follow the Windows
+pos/Delwaqty.Pos.Core.Tests/ReceiptSellerTests.cs	c0cdafdcd34d	1	77: Above the date, as the owner asked.
+pos/Delwaqty.Pos.Core.Tests/ReceiptSellerTests.cs	e64996bec877	1	14: / owner's footer line. Owner decision, 2026-12-03.
+pos/Delwaqty.Pos.Core.Tests/ServerClockGuardTests.cs	e5404d36698b	1	10: / Owner anti-crack rules (voice notes, Dec 2 2026): the Windows clock is
+pos/Delwaqty.Pos.Core.Tests/StartupGateTests.cs	bef9b1b47f4b	1	114: Owner decision, Dec 3 2026 12:00: never stop a sale over
+pos/Delwaqty.Pos.Core/Licensing/AccountStatusMap.cs	778eeadcdf5c	1	14: / The policy (owner decisions, Dec 3 2026 12:00): only a definite no from
+pos/Delwaqty.Pos.Core/Licensing/LockCopy.cs	b75b3af22732	1	7: / cannot drift. Approved mockup, Dec 3 2026 ("صح وكمل").
+pos/Delwaqty.Pos.Core/Licensing/LockCopy.cs	c398f7bd3dcc	1	157: ---- The paused-by-admin state (approved mockup, Dec 3 2026) ----------
+pos/Delwaqty.Pos.Core/Licensing/StartupGate.cs	567039abb968	1	133: verification failure, not a "no": the owner's decision of Dec 3
+pos/Delwaqty.Pos.Core/Licensing/StartupGate.cs	65ee90faec5f	1	35: / The startup rules in one tested place (owner voice notes, Dec 2 2026):
+pos/Delwaqty.Pos.Core/Licensing/StartupGate.cs	d287e4bff8db	1	45: / instead of guessing that the subscription is gone (owner decision,
+pos/Delwaqty.Pos.Core/Licensing/StatusStrip.cs	90b1e6722675	1	30: / The 42px strip under the top bar (approved mockup, Dec 3 2026): it only
+pos/Delwaqty.Pos.Core/Sales/ReceiptBuilder.cs	93c651e35003	1	18: / <summary>The line the owner asked for at the bottom of every receipt.</summary>
+pos/Delwaqty.Pos.Core/Sales/ReceiptBuilder.cs	cf1d10368011	1	35: the till the sale was rung on (owner decision)
+pos/Delwaqty.Pos.Core/Sales/SaleBuilder.cs	ac66c326abc6	1	108: / of that method. Only the two transfer methods carry them (owner decision: a
+pos/Delwaqty.Pos.Core/Sales/SellerLabel.cs	36fef94c7a94	1	7: / Owner decision (2026-12-03): the owner prints as مدير, a branch manager as
+pos/Delwaqty.Pos.Core/Theme/WindowsTheme.cs	b2d12c8e91dd	1	5: / <summary>The two looks the cashier ships in (owner-approved mockups, Dec 3 2026).</summa
+pos/Delwaqty.Pos.Core/Time/ServerClockGuard.cs	ab2d7c45dbee	1	9: / <summary>Owner policy for the anti-crack clock (voice notes, Dec 2 2026).</summary>
+pos/Delwaqty.Pos.Wpf/AddProductDialog.xaml	dc1a09f63f7c	1	8: The approved add-product dialog (Dec 3 2026). One card, labelled fields big enough for a t
+pos/Delwaqty.Pos.Wpf/App.Accounts.cs	9095e6ff8c88	1	391: One paid level (owner decision, Dec 3 2026 12:00): pro is
+pos/Delwaqty.Pos.Wpf/AuthWindow.xaml.cs	b91bc526f0e3	1	8: / Login and create-account, per the approved mockup: one identifier field
+pos/Delwaqty.Pos.Wpf/BuyWindow.xaml	80dce7b6370a	1	9: The approved buy/renew screen (Dec 3 2026): six cards in the order the owner set, one prim
+pos/Delwaqty.Pos.Wpf/CustomerDialog.xaml	637cc53556a3	1	8: The approved customer dialog (Dec 3 2026): search on top, the list in the middle, and a st
+pos/Delwaqty.Pos.Wpf/InputDialog.xaml	49a33c2940ec	1	8: The approved one-field prompt (Dec 3 2026): amounts, reasons and notes. Same card as the r
+pos/Delwaqty.Pos.Wpf/InstaPayQr.cs	a5298b7fd993	1	11: / second screen, and never on paper (owner decision, Dec 3 17:53: delivery orders
+pos/Delwaqty.Pos.Wpf/LockWindow.xaml	23c278e7412f	1	10: The approved lock design (Dec 3 2026), in both states: the subscription ran out / the cloc
+pos/Delwaqty.Pos.Wpf/LockWindow.xaml.cs	47648e7eaea6	1	10: / The lock screen (approved mockup, Dec 3 2026), in two states:
+pos/Delwaqty.Pos.Wpf/MainWindow.xaml	803af3d908c5	1	47: The 42px strip: zero height unless there is something to say (approved mockup).
+pos/Delwaqty.Pos.Wpf/MainWindow.xaml	eefb434b4dcf	1	211: New selling screen (approved mockup v1). Same x:Names and handlers as before, so MainWindo
+pos/Delwaqty.Pos.Wpf/MainWindow.xaml.cs	7b5ccdc6ba9d	1	1426: / The 42px strip under the top bar (approved mockup, Dec 3 2026). It is
+pos/Delwaqty.Pos.Wpf/MainWindow.xaml.cs	9568eb2c6e24	1	542: / Show the shop's InstaPay QR to the customer, full screen (owner decision: the
+pos/Delwaqty.Pos.Wpf/MainWindow.xaml.cs	cdae501d4ee4	1	164: / failure never is (owner rule, 2026-12-03). Reads the decision the
+pos/Delwaqty.Pos.Wpf/OwnerActivateWindow.xaml	fae753e8e289	1	9: The owner's activation panel, approved mockup Dec 3 2026: the same card language as the re
+pos/Delwaqty.Pos.Wpf/OwnerActivateWindow.xaml.cs	c03816a05e2b	1	10: / The platform owner's panel (approved mockup): activate a customer's
+pos/Delwaqty.Pos.Wpf/ReceiptWindow.xaml.cs	6b1371ed842a	1	163: (owner decision): a picture in it would carry the QR to the customer.
+pos/Delwaqty.Pos.Wpf/ReceiptWindow.xaml.cs	902e2024c3c2	1	19: / goes on paper (owner decision, Dec 3 17:53): delivery orders travel with the
+pos/Delwaqty.Pos.Wpf/UpdateDialog.xaml	c0a91bc503bd	1	9: The approved update dialog (Dec 3 2026). It has to be readable by someone who does not rea
+supabase/migrations/000_baseline.sql	d118e7869d5b	1	5958: Customer self-cancel policy (owner-confirmed 2026-11-21, mig 185):
+supabase/migrations/232_hide_owner_stores_from_customers.sql	511ed7313677	1	1: 232 (owner decision 2026-11-22): platform-owner stores must not appear to
+supabase/migrations/336_drug_catalog_arabic_cleanup.sql	f09cded7412d	1	1: 336 (owner request 2026-11-22): Arabic drug-name cleanup in the shared
+supabase/migrations/340_cashier_core.sql	763efdc0681b	1	1: 340 (owner GO 2026-11-22 03:16): pharmacy/retail cashier CORE schema.
+supabase/migrations/343_cashier_pro.sql	762eaf066d12	1	1: 343: cashier PRO stage (second owner GO relayed via main 2026-11-22 03:45).
+supabase/migrations/361_lab_f06_f07_f08_regional_isolation.sql	d118e7869d5b	1	2705: Customer self-cancel policy (owner-confirmed 2026-11-21, mig 185):
+supabase/migrations/378_cashier_pro_enforcement.sql	eaa5861fd6d4	1	1: 378: cashier PRO enforcement (owner decision Nov 22, 2026; pricing v1 final).
+supabase/migrations/392_cash_handoff_collection_gate.sql	d26de8edbe39	1	3: Owner decision (2026-11-23): when the captain hands over a cash order he
+supabase/migrations/393_cancel_suspension_duration_config.sql	0245ff21028b	1	1: 393: Owner-controlled cancellation + refusal penalties (owner decision
+supabase/migrations/393_cancel_suspension_duration_config.sql	d118e7869d5b	1	308: Customer self-cancel policy (owner-confirmed 2026-11-21, mig 185):
+supabase/migrations/395_delay_apology_platform_credit.sql	526f1ff6b394	1	13: (owner decision: driver remits pre-credit goods minus the gift, merchant
+supabase/migrations/395_delay_apology_platform_credit.sql	8985cbbb1a32	1	2: v6 (owner decision 2026-11-23, relayed via Instinct): each customer
+supabase/migrations/395_delay_apology_platform_credit.sql	940384cc660c	1	114: How the gift is split at settlement time (owner decision 2026-11-23):
+supabase/migrations/395_delay_apology_platform_credit.sql	c539fe37d12c	2	948: 395 (owner decision 2026-11-23): the gift is netted INTO
+supabase/migrations/395_delay_apology_platform_credit.sql	de565a72a9a1	1	169: Africa/Cairo). Owner-tunable; default 2 per the 2026-11-23 decision.
+supabase/migrations/400_pos_barcode_uniqueness.sql	c47c566723dd	1	1: 400 (owner GO 2026-11-23): barcode cashier hardening — one canonical
+supabase/migrations/403_integrate_checkout_credit_hours.sql	d118e7869d5b	1	274: Customer self-cancel policy (owner-confirmed 2026-11-21, mig 185):
+supabase/migrations/415_coupon_usage_race_and_wallet_checkout_guard.sql	8838c8cf4db9	1	3: card rejected per owner decision 2026-11-23).
+supabase/migrations/415_coupon_usage_race_and_wallet_checkout_guard.sql	e58c2f7008e7	1	15: Vodafone Cash only was decided by the owner on 2026-11-20 in his own words
+supabase/migrations/415_coupon_usage_race_and_wallet_checkout_guard.sql	fba6cbf2bab5	1	19: same rejection to 'card' by main 2026-11-23, both under the owner's
+supabase/migrations/428_suggestions.sql	ec9c3bd976f8	1	1: 428: platform suggestions (owner request, 2026-11-23).
+supabase/migrations/431_pharmacy_retirement.sql	29d1f281c356	1	3: Owner decision 2026-11-24: pharmacy removed everywhere ahead of the
+supabase/migrations/435_pharmacy_purge.sql	54ea43cdc9e1	1	74: (prod is test data only per the owner) may then be deleted in FK
+supabase/migrations/435_pharmacy_purge.sql	72077fc70fbd	1	3: Owner decision 2026-11-24: pharmacy removed from Supabase completely.
+supabase/migrations/441_login_identifier_no_email.sql	e731a10fbcd3	1	4: Owner decision (2026-11-25): no real user has ever joined with an
+supabase/migrations/442_shop_staff_core.sql	10f97447bf7f	1	3: Owner decision 2026-11-25 (relayed by the main agent): build the
+supabase/migrations/445_cashier_type_gates.sql	371ada142385	1	110: food joins the cashier list (owner decision; juice_shop was already in
+supabase/migrations/445_cashier_type_gates.sql	e2c8fd415d2d	1	3: * food + juice_shop cashier eligibility (owner decision Nov 26 00:12:
+supabase/migrations/454_cashier_short_license_keys.sql	9c045e677b19	1	1: 454: short numeric cashier license keys (owner order, 2026-11-26).
+supabase/migrations/455_cashier_retire_long_keys.sql	6de084ed6631	1	1: 455: retire the long DLWQ1 cashier license keys (owner order 2026-11-26
+supabase/migrations/460_remove_sos.sql	00304e1b4416	1	1: 460: remove the SOS feature (owner decision 2026-11-27: delivery and services app, no ride
+supabase/migrations/467_email_facebook_signup.sql	699ab483cdb8	1	1: NOTE: this migration supersedes the header of 441 ("login identifiers are username or phon
+supabase/migrations/467_email_facebook_signup.sql	c5e2c93a53cf	1	3: Owner decision 2026-11-28 18:07: phone-number signup is removed; email
+supabase/migrations/472_contact_phone_verified_login.sql	8494f1f62db9	1	4: Context: the owner wants sign-up (email path) to collect the mobile number
+supabase/migrations/477_verified_badge.sql	e173d1a6bb12	1	13: Existing accounts start WITHOUT the badge (owner decision 2026-11-29).
+supabase/migrations/503_admin_order_hardening.sql	d118e7869d5b	1	126: Customer self-cancel policy (owner-confirmed 2026-11-21, mig 185):
+supabase/migrations/514_kom_el_nour_single_unit.sql	0414d0c03273	1	2: Evidence (owner decision 2026-11-30): OCHA COD-AB has one pcode (EG121345), the 2006 censu
+supabase/migrations/528_merchant_direct_payment.sql	1ea2ef472abf	1	8: Owner decisions (2026-11-30): direct transfer is opt-in per merchant; owner-set fee min/ma
+supabase/migrations/529_direct_dues_and_cash_warning.sql	7a2b394e89c8	1	3: Owner decisions (2026-11-30), netting option B: the platform keeps crediting the driver ex
+supabase/migrations/529_direct_dues_and_cash_warning.sql	d573fdc5c7c8	1	498: window becomes a dispute for the owner (owner decision 2026-11-30).
+supabase/migrations/533_merchant_commission_wallet.sql	c539fe37d12c	2	966: 395 (owner decision 2026-11-23): the gift is netted INTO
+supabase/migrations/533_merchant_commission_wallet.sql	ef1dd85596d2	1	2: 529 monthly merchant_fee_dues model. Owner decisions are in the PR description (relayed by
+supabase/migrations/535_wallet_followup.sql	8112bb918d09	1	1: 535: merchant wallet follow-up (owner decisions via main, 21:58).
+supabase/migrations/544_topup_manual_review.sql	801acb08d059	1	1: 544: manual top-up review (owner-settled flow, 2026-11-30). No OCR or matching.
+supabase/migrations/565_fk_covering_indexes.sql	e5fc09771290	1	5: Scope (owner decision): order_items.order_id, delivery_incidents.order_id,
+supabase/migrations/568_reject_settlement_audit.sql	c0f7c5ecde96	1	8: no money (owner decision).
+supabase/migrations/595_settlement_fail_loud.sql	c539fe37d12c	2	137: 395 (owner decision 2026-11-23): the gift is netted INTO
+supabase/migrations/611_badge_owner_docless_grant.sql	64396b319ed1	1	3: DOCUMENTS_INCOMPLETE blocks the grant. Per the owner (owner request via
+supabase/migrations/611_badge_owner_docless_grant.sql	698772a0332b	1	4: WhatsApp 2026-12-02, reconfirmed by owner): when the PLATFORM OWNER grants
+supabase/migrations/611_badge_owner_docless_grant.sql	8fafc3a939a9	1	43: request via WhatsApp 2026-12-02, reconfirmed by owner).
+supabase/migrations/612_cashier_platform_owner_exemption.sql	3b8ee313cfe9	1	17: Owner request via WhatsApp 2026-12-02 (to be reconfirmed by owner).
+supabase/migrations/612_cashier_platform_owner_exemption.sql	4c0e92472e33	1	138: without a license row (owner request via WhatsApp 2026-12-02, to be
+supabase/migrations/612_cashier_platform_owner_exemption.sql	85155ca2e159	1	61: licensing entirely (owner request via WhatsApp 2026-12-02, to be
+supabase/migrations/612_cashier_platform_owner_exemption.sql	c05020009e41	1	106: license row (owner request via WhatsApp 2026-12-02, to be reconfirmed
+supabase/migrations/622_review_reviewer_avatar.sql	725a1facad30	1	15: public review is the product decision the owner approved.
+supabase/migrations/622_review_reviewer_avatar.sql	c7a0af374057	1	2: Owner-approved S2 design (review screen): each review row shows the
+supabase/migrations/624_cashier_accounts_subscriptions.sql	82978f725f14	1	4: Owner voice note, Dec 2 2026 15:12 (WhatsApp) for the prices and the
+supabase/migrations/638_cashier_plan_prices_6_and_12_months.sql	72e73470137b	1	5: owner's decision. He set them on 2026-12-03: 480 EGP for six months, 960 EGP
+supabase/migrations/654_backfill_user_region_from_location.sql	cf46a2181583	1	6: exist in their region, never members from another one. The owner decided
+supabase/migrations/669_cashier_receipt_profile.sql	603eab9f019d	1	4: Owner decisions (2026-12-03): the receipt names the seller (title + name), shows
+supabase/migrations/669_cashier_receipt_profile.sql	dea1980aa72f	1	116: owner decision: off until he turns it on
+supabase/migrations/670_cashier_payment_ref_proof.sql	52b062bf5a77	1	4: Owner decision (2026-12-03 17:53, voice): the InstaPay QR never prints. The QR
+supabase/migrations/673_multi_store_cart.sql	5f469a77500c	1	1: 673: multi-store cart, phase 1 (server). Owner decision 2026-12-03
+supabase/migrations/673_multi_store_cart.sql	7441bdc216ad	1	201: +5 EGP surcharge on every store after the first (owner decision
+supabase/migrations/673_multi_store_cart.sql	7fc004aa0855	1	376: Owner decision 2026-12-03 (owner WhatsApp 21:51): the owner flips a store between delivery
+supabase/migrations/673_multi_store_cart.sql	c585afeb1b3e	1	202: 2026-12-03, owner WhatsApp 21:51: +5 per extra store, not cumulative).
+supabase/migrations/693_pos_transfer_reference.sql	efe96c783b1d	1	41: the app. The owner approved "mandatory"; this is what it means.
+supabase/migrations/706_merchant_captain_chat.sql	a54a168e1772	1	3: Owner decision 2026-12-04 08:00 EET: the merchant and the captain agree on the
+supabase/migrations/708_cash_settlement_after_collection.sql	a79a3d96b009	1	3: Owner decision 2026-12-04 00:33 EET (V1-005, confirmed alive in Round 4):
+supabase/migrations/726_demo_shop_removal.sql	5e270467aa14	1	1: 726: demo-shop removal tool — BOTH hide and delete (owner decisions
+supabase/migrations/749_settlement_fix.sql	29a4c0a1fa1c	1	1994: NOTE (owner decision 2026-12-05 14:40:58): the captain's platform_commissions
+supabase/migrations/749_settlement_fix.sql	40263b7c86b9	1	8: owner 01:35 EET 2026-12-05 (v11 was approved 00:47; v12 revises the
+supabase/migrations/749_settlement_fix.sql	437a11c15e55	1	2017: owner 2026-12-05 12:19:44 — zero dependence on the direct-payments
+supabase/migrations/749_settlement_fix.sql	5b288a7b5f59	1	462: Owner ruling 2026-12-05: the feature ships OFF. Cover can only be created by
+supabase/migrations/749_settlement_fix.sql	6b4d783ce521	1	2001: machine) — it never gates the money (owner model 2026-12-05 12:19:44).
+supabase/migrations/749_settlement_fix.sql	79f516a99a57	1	167: The owner decided the MERCHANT bears the excess (the platform sent him
+supabase/migrations/749_settlement_fix.sql	86c4d51510a3	1	1985: Owner decision 2026-12-05: the captain's commission base is the DELIVERY FEE,
+supabase/migrations/749_settlement_fix.sql	8bd0fcf09c82	1	4295: product failed for every captain without an owner-approved top-up, and no
+supabase/migrations/749_settlement_fix.sql	930258c24c78	1	3385: merchant pays nothing for the captain forgetting (owner decision
+supabase/migrations/749_settlement_fix.sql	a8fdd9947312	1	4665: and once they reach 100 EGP the 7% comes off (owner ruling 2026-12-05
+supabase/migrations/749_settlement_fix.sql	b510743aabb0	1	3467: punished for the captain forgetting to scan (owner decision 2026-12-05
+supabase/migrations/749_settlement_fix.sql	cd407ee01a28	1	4599: Insurance ships OFF until the app can top a captain up (owner ruling
+supabase/migrations/749_settlement_fix.sql	edd5d4edc24d	1	2202: Q2 (owner 2026-12-05 12:19:44,
+supabase/migrations/749_settlement_fix.sql	ef838f42d655	1	4655: ── Owner decision 2026-12-05 14:52:10 (wamid …QUNBNTMyOUIw…): ONE
+supabase/migrations/749_settlement_fix.sql	f0b0dc4fa0fa	1	165: A19 TENSION RESOLVED 01:21 EET (owner's decision): §4q says the merchant
+supabase/migrations/788_delivery_recipient_contact.sql	b4f3ee565ee9	1	11: Owner rule (main, 2026-12-05): a delivery order cannot be created without a
+supabase/migrations/788_delivery_recipient_contact.sql	dab827eba57e	1	71: dispatching. Tightening 653 is a separate owner decision with its own tests.
+supabase/migrations/789_nearby_merchants.sql	fe087ec9ee5b	1	9: Owner rule (main, 2026-12-05): shops serving the customer's delivery area,
+supabase/migrations/794_receiver_resolver_role_gate.sql	0c26d49d59c3	1	7: (owner decision #13). 610 already gates resolve_topup_receivers; this
+supabase/migrations/798_audit_tail.sql	ca9751b4165b	1	2: 2026-12-05 review). Finding 1 (public.users INSERT -> owner) is 797;
+supabase/migrations/830_settlement_sweep_exclude_merchant_owed.sql	d573fdc5c7c8	1	235: window becomes a dispute for the owner (owner decision 2026-11-30).
+supabase/migrations/849_captain_customer_refused.sql	94617f3dfa6d	1	9: THE RULE (owner's ruling, 5 Dec)
+supabase/migrations/853_platform_switches_and_insurance_complete.sql	0c9257526fba	1	3: Owner order 2026-12-05 20:42 (voice): the insurance system in the merchant
+supabase/migrations/853_platform_switches_and_insurance_complete.sql	b92030ee3156	1	266: his own money out (owner ruling). settlement_requests gets no trigger either:
+supabase/migrations/861_driver_block_reason.sql	0e35232a89fc	1	71: holds; the platform is the bookkeeper, not the banker (owner ruling 2026-12-05, 9:18).
+supabase/migrations/872_id_card_approval_grants_badge.sql	abbccd4b841b	1	34: through any path. After: exactly a customer whose ID card an owner approved,
+supabase/migrations/879_driver_obligations_code_hidden.sql	a7882ed68626	1	38: scheduling an automatic suspension of captains is an owner decision, not a side effect of

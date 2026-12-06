@@ -110,41 +110,64 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin master:refs/remotes/origin/master
-          git diff --name-only "origin/master...HEAD" -- '*.dart' > /tmp/dart-files.txt
-          echo "changed dart files:"; cat /tmp/dart-files.txt
-          if [ ! -s /tmp/dart-files.txt ]; then
+          # -z, so the list is NUL-separated and unquoted. Two git commands
+          # describe the same path differently: `git diff --name-only` prints
+          # `lib/two words.dart` and `git status --porcelain` prints
+          # `"lib/two words.dart"`, because porcelain quotes a path it considers
+          # special. Comparing one to the other with grep -Fx refused a file this
+          # branch had legitimately changed - a guard that compares a transformed
+          # path to an untransformed one. Raw bytes on both sides is the only
+          # comparison that cannot differ by encoding.
+          git diff --name-only -z "origin/master...HEAD" -- '*.dart' > /tmp/dart-files.z
+          if [ ! -s /tmp/dart-files.z ]; then
             echo "::error::this branch changes no Dart file, so there is nothing for this workflow to do. It does not format the whole tree: that would reformat files the branch never touched and turn one fix into a hundred."
             exit 1
           fi
+          echo "changed dart files:"
+          tr '\0' '\n' < /tmp/dart-files.z | sed 's/^/  /'
       - name: Format them
         run: |
           set -euo pipefail
           flutter pub get
           # Only the files this branch changed, read one per line and passed as
           # arguments: the list is data, so it is never word-split by the shell.
-          mapfile -t FILES < /tmp/dart-files.txt
+          # -d '': read the NUL-separated list, so a path containing a space or
+          # a newline stays one path.
+          mapfile -d '' -t FILES < /tmp/dart-files.z
           dart format -- "${FILES[@]}"
       - name: Refuse to stage anything that is not one of those Dart sources
         run: |
           set -euo pipefail
-          git status --porcelain > /tmp/porcelain.txt
-          echo "modified by this run:"; cat /tmp/porcelain.txt
+          # -z on this side too: raw bytes in, raw bytes compared. The two lists
+          # are produced by different git commands, and only the -z forms are
+          # guaranteed to be the same representation of the same path.
+          git status --porcelain -z > /tmp/porcelain.z
+          echo "modified by this run:"
+          tr '\0' '\n' < /tmp/porcelain.z | sed 's/^/  /'
           # Every modified path must be one this run was authorised to touch: a
           # Dart file the branch already changed. `git commit -am` would stage any
           # tracked file the toolchain happened to rewrite.
-          : > /tmp/unauthorised.txt
-          while IFS= read -r line; do
-            [ -n "$line" ] || continue
-            path=${line:3}
-            if ! grep -Fxq -- "$path" /tmp/dart-files.txt; then
-              printf '%s\n' "$path" >> /tmp/unauthorised.txt
-            fi
-          done < /tmp/porcelain.txt
-          if [ -s /tmp/unauthorised.txt ]; then
-            echo "::error::this run modified files it was not asked to touch:"
-            cat /tmp/unauthorised.txt
-            exit 1
-          fi
+          #
+          # A path git reports that this cannot parse as `<XY> <path>` - a rename
+          # source record, say - is refused rather than guessed at: this workflow
+          # formats, it does not rename, so anything that looks like a rename is
+          # not something it did.
+          python3 - <<'PY'
+          import sys
+          allowed = {p for p in open('/tmp/dart-files.z', 'rb').read().split(b'\0') if p}
+          records = [r for r in open('/tmp/porcelain.z', 'rb').read().split(b'\0') if r]
+          unauthorised = []
+          for record in records:
+              path = record[3:] if len(record) > 3 and record[2:3] == b' ' else record
+              if path not in allowed:
+                  unauthorised.append(path)
+          if unauthorised:
+              print('::error::this run modified files it was not asked to touch:', file=sys.stderr)
+              for path in unauthorised:
+                  print('  ' + path.decode('utf-8', 'backslashreplace'), file=sys.stderr)
+              sys.exit(1)
+          print(f'  all {len(records)} modified path(s) are dart files this branch already changed')
+          PY
       - name: Commit and push, or say there was nothing to do
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -158,7 +181,7 @@ jobs:
             echo "::error::dart format changed nothing on $BRANCH. No commit was made, because an empty commit on a pull request branch is noise that looks like activity. If the branch was expected to need formatting, check that this is the branch you meant."
             exit 1
           fi
-          mapfile -t FILES < /tmp/dart-files.txt
+          mapfile -d '' -t FILES < /tmp/dart-files.z
           git add -- "${FILES[@]}"
           git -c user.name="ci" -c user.email="ci@instinct.local" \
             commit -m "format: dart format on the Dart files this branch changed" \
@@ -195,7 +218,7 @@ jobs:
             echo ""
             echo "- branch: \`$BRANCH\`"
             echo "- result: $JOB_STATUS"
-            echo "- dart files this run was authorised to format: \`$(tr '\n' ' ' < /tmp/dart-files.txt 2>/dev/null || echo none)\`"
+            echo "- dart files this run was authorised to format: \`$(tr '\0' ' ' < /tmp/dart-files.z 2>/dev/null || echo none)\`"
             echo "- still uncommitted after the run: \`$(git status --porcelain 2>/dev/null | tr '\n' ' ' || echo none)\`"
             echo ""
             echo "The checks are dispatched at this branch by the last step, because a push with the workflow token does not start them."

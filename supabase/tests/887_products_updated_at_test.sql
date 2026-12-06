@@ -62,7 +62,7 @@ BEGIN
   SELECT count(*) INTO seen FROM jsonb_array_elements(r->'products') x
    WHERE (x->>'id')::uuid = p1 AND (x->>'stock')::numeric = 7;
   IF seen <> 1 THEN
-    bad := bad || 'A: set_stock_absolute did not move products.updated_at, so the stock change never reached the incremental pull';
+    bad := array_append(bad, 'A: set_stock_absolute did not move products.updated_at, so the stock change never reached the incremental pull');
   END IF;
   cur := (r->'cursor'->>'products_since')::timestamptz;
 
@@ -74,7 +74,7 @@ BEGIN
   SELECT count(*) INTO seen FROM jsonb_array_elements(r->'products') x
    WHERE (x->>'id')::uuid = p1 AND (x->>'stock')::numeric = 5;
   IF seen <> 1 THEN
-    bad := bad || 'B: adjust_stock did not move products.updated_at, so the adjusted stock never reached the incremental pull';
+    bad := array_append(bad, 'B: adjust_stock did not move products.updated_at, so the adjusted stock never reached the incremental pull');
   END IF;
   cur := (r->'cursor'->>'products_since')::timestamptz;
 
@@ -86,7 +86,7 @@ BEGIN
   SELECT count(*) INTO seen FROM jsonb_array_elements(r->'products') x
    WHERE (x->>'id')::uuid = p1 AND (x->>'stock')::numeric = 3;
   IF seen <> 1 THEN
-    bad := bad || 'C: a plain stock write never reached the incremental pull';
+    bad := array_append(bad, 'C: a plain stock write never reached the incremental pull');
   END IF;
   cur := (r->'cursor'->>'products_since')::timestamptz;
 
@@ -94,7 +94,7 @@ BEGIN
   UPDATE public.products SET stock_quantity = 4,
          updated_at = timestamptz '2020-01-01 00:00:00+00' WHERE id = p1;
   IF (SELECT updated_at FROM public.products WHERE id = p1) <> timestamptz '2020-01-01 00:00:00+00' THEN
-    bad := bad || 'D: the trigger overwrote a timestamp the writer set on purpose';
+    bad := array_append(bad, 'D: the trigger overwrote a timestamp the writer set on purpose');
   END IF;
 
   IF coalesce(array_length(bad, 1), 0) > 0 THEN

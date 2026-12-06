@@ -77,6 +77,17 @@ its second argument — `scripts/sprint_commit.sh "<description>"
 
 8. **Merge** after approval
 
+### Only one agent merges, and nothing here enforces it
+
+Master takes merges only from agents that respect the rule, and nothing in the repository enforces it.
+
+- No required review: the single account authors every pull request, and GitHub refuses self-approval, so a required review would block every merge rather than control it.
+- No merge queue.
+- Auto-merge is off.
+- The four required checks are the only gate.
+
+So if you hold a token for this account, you are inside the convention. That is the whole mechanism: everyone who can merge has agreed not to. A merge you did not expect is worth reporting rather than assuming it was someone else's - on 2026-12-06 a merge landed three hours early, and the only thing that caught it was someone noticing, within four minutes, that nobody had announced it.
+
 ### After a merge, the branch is closed
 
 A merged PR's branch is closed: a push to it still succeeds and still reports the new head, and the commit lands nowhere. Ask the forge before you push, not after:
@@ -438,6 +449,16 @@ So write an anchor against the body as it will exist at that migration's own pos
 ### Allocated, not yet in a file
 
 An allocation is a number the CI team has promised to an open PR before that PR's file carries it. The command above cannot see one, because there is nothing in the tree yet. Allocations live in the pinned issue [Migration number allocations](https://github.com/delwaqtyapp/delwaqty/issues/792), edited in place rather than by commit; the command above stays the check, and an allocation is a promise rather than a fact about a file.
+
+### Who allocates a number
+
+One agent owns migration number allocation, so that two people looking at a free number at the same minute cannot both take it - which happened on 2026-12-06, when 922 was claimed twice within a minute and neither claim was wrong when it was made.
+
+- The release queue reserves **928 to 940** as a block. Nobody else uses a number in that range.
+- Everything outside that block is allocated by the allocation owner: the next free number from the guard, not from memory.
+- An allocation is recorded in two places at once: the pinned allocations issue, and the PR body in the same push that carries the file. A number that exists only in a branch is invisible to everyone who is not looking at that branch.
+
+`python3 tool/check_migration_numbers.py --next-free --include-fork-heads` is the authority, and it needs a token for the pull request listing. It reads every branch and every open pull request head, fork heads included, and refuses to answer from a list it did not refresh.
 
 ## Reporting Issues
 

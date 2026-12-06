@@ -98,7 +98,7 @@ HOSTPORT="$(printf '%s' "$ADMIN_URL" | sed -E 's#^[a-zA-Z][a-zA-Z0-9+.-]*://([^/
 HOST="$(printf '%s' "$HOSTPORT" | sed -E 's/^(\[[0-9a-fA-F:]+\]|[^:]+)(:[0-9]+)?$/\1/')"
 case "$HOST" in
   localhost|127.0.0.1|"[::1]") ;;
-  *) fail_safety "host must be exactly localhost, 127.0.0.1 or [::1], got: $HOST";;
+  *) fail_safety "host must be exactly localhost, 127.0.0.1 or [::1]; refusing to run against this URL";;
 esac
 
 for f in "$MIG_749" "$MIG_877" "$MIG_907" "$MIG_ROLLBACK"; do
@@ -376,7 +376,9 @@ reconcile "arm 5"
 # Arm 5 left two reserve events on one order, which is exactly what the unique
 # (order_id, kind) index cannot represent. The rollback must say so and change
 # nothing, not fail on a bare unique violation after restoring half the bodies.
-out="$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -f "$MIG_ROLLBACK" 2>&1)"
+# the rollback restores the index before the bodies, which is only safe inside
+# one transaction: it is run the way its header requires
+out="$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -1 -f "$MIG_ROLLBACK" 2>&1)"
 case "$out" in
   *"907 rollback refused"*) ;;
   *) fail_case "arm 6a: the rollback did not refuse a table carrying two reserve events for one order: $out";;
@@ -387,7 +389,7 @@ echo "  arm 6a ok: the rollback refuses rather than discarding a second reserve 
 
 # ── ARM 6b: the rollback round trip on a table it can rebuild ─────────────
 reset_fixture
-psql_db -f "$MIG_ROLLBACK" >/dev/null || fail_case "the 907 rollback failed on the harness schema"
+psql_db -1 -f "$MIG_ROLLBACK" >/dev/null || fail_case "the 907 rollback failed on the harness schema"
 [ "$(psql_db -c "SELECT (to_regclass('public.driver_insurance_ledger_order_kind_uidx') IS NOT NULL)::text;")" = "true" ] \
   || fail_case "arm 6b: the rollback did not restore the unique index"
 psql_db -c "INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES ('$A','$O1',10,'held');" >/dev/null
@@ -526,14 +528,31 @@ SELECT public._driver_insurance_release('$1','$2');
 COMMIT;
 SQL
 }
-settle "$A" "$O1" >"$TMP/settle_a.out" 2>&1 &
+PGAPPNAME=arm9_a settle "$A" "$O1" >"$TMP/settle_a.out" 2>&1 &
 a_pid=$!
 wait_for_account_lock "arm 9"
-t0="$(date +%s%3N)"
-settle "$B" "$O2" >"$TMP/settle_b.out" 2>&1
-rcb=$?
-t1="$(date +%s%3N)"
+# B runs in the background so the arm can see it waiting on A rather than
+# inferring contention from how long B took: B's own pg_sleep is inside the
+# measured interval, so an elapsed-time assertion passes even when the two
+# sessions never overlapped.
+PGAPPNAME=arm9_b settle "$B" "$O2" >"$TMP/settle_b.out" 2>&1 &
+b_pid=$!
+seen_blocked=0
+for i in $(seq 1 60); do
+  if [ "$(psql_db -c "SELECT count(*) FROM pg_stat_activity b
+                        WHERE b.application_name = 'arm9_b'
+                          AND EXISTS (SELECT 1 FROM pg_stat_activity a
+                                       WHERE a.application_name = 'arm9_a'
+                                         AND a.pid = ANY (pg_blocking_pids(b.pid)))")" = "1" ]; then
+    seen_blocked=1
+    break
+  fi
+  sleep 0.05
+done
+[ "$seen_blocked" = "1" ] \
+  || fail_case "arm 9: the second settlement was never seen waiting on the first, so this arm would only be measuring a sleep"
 wait "$a_pid"; rca=$?
+wait "$b_pid"; rcb=$?
 if grep -qi "deadlock detected" "$TMP/settle_a.out" "$TMP/settle_b.out"; then
   sed 's/^/      /' "$TMP/settle_a.out" | head -10
   sed 's/^/      /' "$TMP/settle_b.out" | head -10
@@ -545,7 +564,7 @@ ms=$((t1 - t0))
 [ "$ms" -ge 2000 ] \
   || fail_case "arm 9: the second settlement did not wait (${ms}ms), so the two sessions never overlapped and this arm proves nothing"
 reconcile "arm 9"
-echo "  arm 9 ok: the second settlement waited ${ms}ms behind the first, both completed, no deadlock"
+echo "  arm 9 ok: the second settlement was seen waiting on the first, both completed, no deadlock"
 
 echo
 echo "-- arm 10: a reassign re-keys the open obligation and its handoff (owner decision 06:10)"
@@ -611,6 +630,32 @@ c12=$(psql_db -c "SELECT driver_id || '/' || state FROM direct_handoffs WHERE or
 [ "$c12" = "$A/complaint" ] \
   || fail_case "arm 12: the complaint is now $c12; it belongs to the captain who filed it, not the one who took the order"
 echo "  arm 12 ok: a change of captain voids the previous captain's confirmation, keeps the merchant's, and leaves a complaint with the captain who filed it"
+
+echo
+# arm 13: unassign then reassign. The re-key used to compare the previous order
+# holder with the new one, so a move to NULL and then to the new captain ran
+# neither step and left the obligation and its handoff with the captain who no
+# longer holds the order. It compares the obligation's own holder now.
+echo "-- arm 13: an order unassigned and then reassigned still moves the open obligation"
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';" >/dev/null \
+  || fail_case "arm 13: the first assignment failed"
+psql_db -c "INSERT INTO driver_obligations (order_id, driver_id, merchant_id, kind, status, amount)
+            VALUES ('$O1', '$A', gen_random_uuid(), 'goods', 'open', 1000);
+            INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state)
+            VALUES ('$O1', gen_random_uuid(), '$A', 1000, 'pending');" >/dev/null \
+  || fail_case "arm 13: could not build the open pair"
+psql_db -c "UPDATE orders SET driver_id = NULL WHERE id = '$O1';" >/dev/null \
+  || fail_case "arm 13: the unassign failed"
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O1';" >/dev/null \
+  || fail_case "arm 13: the reassign failed"
+o13=$(psql_db -c "SELECT driver_id FROM driver_obligations WHERE order_id = '$O1' AND kind = 'goods'")
+h13=$(psql_db -c "SELECT driver_id FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$o13" = "$B" ] \
+  || fail_case "arm 13: the open obligation still names $o13 after an unassign and a reassign, so the commission would post to the captain who no longer holds the order"
+[ "$h13" = "$B" ] \
+  || fail_case "arm 13: the handoff still names $h13, so 904 would refuse the new captain's confirmation"
+echo "  arm 13 ok: an unassign followed by a reassign moves the obligation and its handoff together"
 
 echo "ALL 907 ARMS PASSED"
 exit 0

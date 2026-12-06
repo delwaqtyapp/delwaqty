@@ -444,8 +444,7 @@ BEGIN
   EXECUTE replace(v_def, v_old, v_new);
 END $batch907$;
 
--- ── (f) the obligation follows the cash ────────────────────────────────────
--- After a reassign, _749_settle_obligation posts the commission from
+-- ── (f) the obligation follows the cash ────────────────────────────────────-- After a reassign, _749_settle_obligation posts the commission from
 -- driver_obligations.driver_id, so an open obligation left keyed to the captain
 -- who was reassigned away pays the commission to someone who may never have
 -- collected the cash. The owner decided on 2026-12-06 06:10 (option B): the
@@ -477,16 +476,34 @@ DECLARE
   -- has not settled belongs to the captain who now holds the order, and 894's
   -- handoff is its receipt, so the two move together. A settled obligation stays
   -- with whoever collected it.
-  IF NEW.driver_id IS NOT NULL AND v_prev IS NOT NULL AND v_prev <> NEW.driver_id
+  IF NEW.driver_id IS NOT NULL
      AND EXISTS (SELECT 1 FROM public.driver_obligations o
-                  WHERE o.order_id = NEW.id AND o.kind = 'goods' AND o.status = 'open') THEN
-    UPDATE public.driver_obligations
-       SET driver_id = NEW.driver_id
-     WHERE order_id = NEW.id AND kind = 'goods' AND status = 'open'
-       AND driver_id IS DISTINCT FROM NEW.driver_id;
-    UPDATE public.direct_handoffs
-       SET driver_id = NEW.driver_id
-     WHERE order_id = NEW.id AND driver_id IS DISTINCT FROM NEW.driver_id;
+                  WHERE o.order_id = NEW.id AND o.kind = 'goods' AND o.status = 'open'
+                    AND o.driver_id IS DISTINCT FROM NEW.driver_id) THEN
+    -- The obligation is locked before anything is decided about it: a settlement
+    -- running beside this reassign either finishes first (and the row is no
+    -- longer open, so nothing moves) or waits for this transaction. Without the
+    -- lock the check and the move are two reads of the same row, and a settle
+    -- between them would leave the obligation and its handoff on different
+    -- captains.
+    PERFORM 1 FROM public.driver_obligations o
+     WHERE o.order_id = NEW.id AND o.kind = 'goods' AND o.status = 'open'
+       AND o.driver_id IS DISTINCT FROM NEW.driver_id
+     FOR UPDATE;
+    IF FOUND THEN
+      UPDATE public.driver_obligations
+         SET driver_id = NEW.driver_id
+       WHERE order_id = NEW.id AND kind = 'goods' AND status = 'open'
+         AND driver_id IS DISTINCT FROM NEW.driver_id;
+      -- The pair moves together or not at all: 904 refuses a confirmation when
+      -- the handoff and the obligation name different captains, so a handoff
+      -- moved on its own would strand the order it belongs to.
+      IF FOUND THEN
+        UPDATE public.direct_handoffs
+           SET driver_id = NEW.driver_id
+         WHERE order_id = NEW.id AND driver_id IS DISTINCT FROM NEW.driver_id;
+      END IF;
+    END IF;
   END IF;
   -- 907:END$q$;
   v_n int;

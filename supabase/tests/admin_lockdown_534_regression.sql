@@ -49,11 +49,14 @@ BEGIN
       RAISE EXCEPTION 'allowed: %', f;
     EXCEPTION WHEN insufficient_privilege THEN
       -- wrappers must fail on their own gate, not inside the legacy body; the _legacy_ call fails on EXECUTE privilege
-      -- 885: the five appointing wrappers it re-gated refuse with APPOINT_NO_PERMISSION
-      -- (the action's own code is missing); creation and the rest stay owner-only.
+      -- 885 re-gated the five appointing wrappers and 886 the four person actions
+      -- (role, supervisor, suspend, reactivate): those refuse with
+      -- APPOINT_NO_PERMISSION because this admin holds none of the action codes.
+      -- Creation stays owner-only, so it keeps 534's text.
       IF f NOT LIKE '%_legacy_%' THEN
         v_expected := CASE
           WHEN f ~ 'admin_assign_region_by_id|assign_admin_region\(|admin_set_user_role|admin_apply_role_template'
+                 || '|assign_admin_role|change_admin_supervisor|deactivate_admin|reactivate_admin'
             THEN 'APPOINT_NO_PERMISSION'
           ELSE 'forbidden: owner only'
         END;

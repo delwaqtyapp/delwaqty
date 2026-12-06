@@ -15,8 +15,27 @@
 --   change_admin_supervisor(uuid,uuid,text) ADMIN_SUPERVISOR_ASSIGN
 --   deactivate_admin(uuid,text)            ADMIN_SUSPEND
 --   reactivate_admin(uuid,text)            ADMIN_SUSPEND
---   grant_admin_permission(uuid,text,uuid) ADMIN_ROLE_ASSIGN
---   revoke_admin_permission(uuid,text,uuid) ADMIN_ROLE_ASSIGN
+--   grant_admin_permission(uuid,text,uuid)  610's rules, audit ADMIN_ROLE_ASSIGN
+--   revoke_admin_permission(uuid,text,uuid) 610's rules, audit ADMIN_ROLE_ASSIGN
+--
+-- THE RULE, ONE LINE PER RPC. Two rules, not seven, and the difference is what the
+-- action moves:
+--   grant_admin_permission, revoke_admin_permission
+--     NOT ABOVE. Authority moves sideways and down; it does not change the shape of
+--     the ladder. A supervisor may hand a permission to a same-level subordinate and
+--     only a superior target is refused. A center admin who had to ask someone above
+--     them for every grant is the bottleneck the hierarchy exists to remove.
+--   assign_admin_role (both forms), change_admin_supervisor, deactivate_admin,
+--   reactivate_admin
+--     STRICTLY BELOW. These change who is above whom, so a peer and a superior are
+--     both refused. This is where the ladder earns its keep.
+--   All seven: the owner passes everywhere and a null actor is refused before
+--   anything is read. The actor must also hold what the action requires: for the
+--   five that is the action's own code, and for grant/revoke it is 610's rule - the
+--   actor must already hold the very permission it is handing out. Requiring
+--   ADMIN_ROLE_ASSIGN on top of that would have refused the delegation path 610
+--   built, where a supervisor holds the code's permission and no appointing code at
+--   all, and 603, 744 and user_roles_554 all exercise exactly that path.
 --
 -- Two shapes, because the functions are not the same shape:
 --   * the five 534 wrappers carry one owner-only guard and nothing else. The
@@ -28,10 +47,13 @@
 --   * grant_admin_permission and revoke_admin_permission already have their own
 --     guards from 610 - active admin, supervisor of the target, region in scope,
 --     and for a grant the actor must already hold that permission by explicit
---     grant. 886 does not remove any of them. It inserts the gate beside them,
---     after they have run, so every refusal 610 produces keeps its own error and
---     the level rule is added on top. A copy of the pattern into a place the
---     pattern does not fit is how a guard ends up protecting nothing.
+--     grant. 886 does not remove any of them, and it does not repeat them: it
+--     inserts the not-above gate (_assert_may_delegate) beside them, after they
+--     have run, so every refusal 610 produces keeps its own error and only the
+--     level rule is added on top. 610 already decides the action - a region is
+--     required, the actor must supervise the target, and the actor must hold the
+--     very permission it grants - and asking that a second time in different words
+--     is how the two answers drift apart.
 --
 -- WHO CAN REACH IT, BEFORE AND AFTER.
 --   assign_admin_role (both forms), change_admin_supervisor, deactivate_admin,
@@ -41,8 +63,9 @@
 --   the two absolute rules hold - the owner can act everywhere, and nobody can
 --   act on a peer or a superior.
 --   grant_admin_permission, revoke_admin_permission: before, 610's rules. After,
---   the same rules plus the level comparison, so these only narrow. No caller
---   gains a right it did not have.
+--   the same rules plus the not-above comparison, so a same-level subordinate stays
+--   reachable and a superior target does not. These only narrow: no caller gains a
+--   right it did not have.
 --   Nobody anonymous gains anything: every wrapper refuses a null actor with
 --   APPOINT_NO_PERMISSION before it reads anything.
 --
@@ -55,6 +78,15 @@
 -- taken before admin_permission_grants: grant and revoke touch the grants table
 -- only after the same lock. One order everywhere, so two admins deactivating each
 -- other do not deadlock - one waits and then loses cleanly with a refusal.
+--
+-- EVERY REGION, NOT THE FIRST. The five person actions act on the person, so the
+-- region check cannot be the gate's single region: a target assigned to a center
+-- inside the actor's scope and to a village outside it would pass a first-region
+-- proxy. The gate is still asked about one region, and
+-- public._assert_admin_regions_in_scope then requires every region the target holds
+-- to be inside the actor's scope. A target with no region rows is a global admin -
+-- _region_in_scope answers true for one - and the level rule refuses the person
+-- actions on him anyway.
 --
 -- The audit row comes from 885's gate, so it keeps that event name
 -- (ADMIN_APPOINTED). Each action's own body still writes its own audit row; 886
@@ -138,6 +170,76 @@ $f$;
 REVOKE ALL ON FUNCTION public._lock_admin_row(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._lock_admin_row(uuid) TO service_role;
 
+-- --------------------------------------- every region the target holds --
+-- One region is not a scope proxy for an action that changes the person. A target
+-- holding one region inside the actor's scope and another outside it is refused;
+-- the gate cannot see that on its own, because it is asked about a single region.
+CREATE OR REPLACE FUNCTION public._assert_admin_regions_in_scope(p_actor uuid, p_target uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_outside uuid[];
+BEGIN
+  IF p_actor IS NULL THEN
+    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
+  END IF;
+  IF public._is_owner_uid(p_actor) THEN
+    RETURN;
+  END IF;
+  SELECT array_agg(a.region_id ORDER BY a.region_id) INTO v_outside
+    FROM public.admin_region_assignments a
+   WHERE a.admin_id = p_target
+     AND NOT public._region_in_scope(p_actor, a.region_id);
+  IF v_outside IS NOT NULL THEN
+    RAISE EXCEPTION 'APPOINT_OUTSIDE_REGION' USING ERRCODE = 'P0001';
+  END IF;
+END;
+$f$;
+REVOKE ALL ON FUNCTION public._assert_admin_regions_in_scope(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._assert_admin_regions_in_scope(uuid, uuid) TO service_role;
+
+-- ------------------------------------------------ not-above, for the two --
+-- 885's gate with one comparison changed: a target whose level is strictly above
+-- the actor's is refused, a same-level target is not. Only grant_admin_permission
+-- and revoke_admin_permission use it, and only for that comparison: 610 has already
+-- refused a caller that does not supervise the target, a region outside scope, and a
+-- grant of a permission the actor does not hold, each with its own error. Repeating
+-- those here would give two answers to one question.
+CREATE OR REPLACE FUNCTION public._assert_may_delegate(
+  p_actor uuid, p_target uuid, p_target_level text, p_action text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_actor_level text;
+BEGIN
+  IF p_actor IS NULL THEN
+    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
+  END IF;
+  IF public._is_owner_uid(p_actor) THEN
+    PERFORM public.write_audit('ADMIN_APPOINTED', 'users', coalesce(p_target::text, ''),
+      jsonb_build_object('actor', p_actor::text, 'target', p_target::text,
+                         'level', p_target_level, 'action', p_action, 'by', 'owner'));
+    RETURN;
+  END IF;
+  v_actor_level := public._admin_level_uid(p_actor);
+  IF public._admin_level_rank(p_target_level) > public._admin_level_rank(v_actor_level) THEN
+    RAISE EXCEPTION 'APPOINT_NOT_BELOW' USING ERRCODE = 'P0001';
+  END IF;
+  PERFORM public.write_audit('ADMIN_APPOINTED', 'users', coalesce(p_target::text, ''),
+    jsonb_build_object('actor', p_actor::text, 'target', p_target::text,
+                       'level', p_target_level, 'action', p_action, 'by', 'admin',
+                       'actor_level', v_actor_level, 'rule', 'not_above'));
+END;
+$f$;
+REVOKE ALL ON FUNCTION public._assert_may_delegate(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._assert_may_delegate(uuid, uuid, text, text) TO service_role;
+
 -- ------------------------------------------------- the five 534 wrappers --
 DO $b0$
 DECLARE
@@ -158,7 +260,8 @@ BEGIN
     public._admin_level_uid(p_admin_id),
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
-    'ADMIN_ROLE_ASSIGN');$q$),
+    'ADMIN_ROLE_ASSIGN');
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
       ('public.change_admin_supervisor(uuid,uuid,text)', 'ADMIN_SUPERVISOR_ASSIGN', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -167,7 +270,8 @@ BEGIN
     public._admin_level_uid(p_admin_id),
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
-    'ADMIN_SUPERVISOR_ASSIGN');$q$),
+    'ADMIN_SUPERVISOR_ASSIGN');
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
       ('public.deactivate_admin(uuid,text)', 'ADMIN_SUSPEND', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -176,7 +280,8 @@ BEGIN
     public._admin_level_uid(p_admin_id),
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
-    'ADMIN_SUSPEND');$q$),
+    'ADMIN_SUSPEND');
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
       ('public.reactivate_admin(uuid,text)', 'ADMIN_SUSPEND', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -185,7 +290,8 @@ BEGIN
     public._admin_level_uid(p_admin_id),
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
-    'ADMIN_SUSPEND');$q$)
+    'ADMIN_SUSPEND');
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$)
     ) AS t(sig, code, repl)
   LOOP
     v_def := pg_get_functiondef(r.sig::regprocedure);
@@ -237,6 +343,7 @@ BEGIN
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = v_target ORDER BY a.region_id LIMIT 1),
     'ADMIN_ROLE_ASSIGN');
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), v_target);
   PERFORM public._legacy_assign_admin_role(p_email => p_email, p_role => p_role, p_reason => p_reason);
 END;
 $function$;
@@ -259,21 +366,15 @@ BEGIN
       ('public.grant_admin_permission(uuid,text,uuid)',
        $q$  INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by, region_id)$q$,
        $q$  PERFORM public._lock_admin_row(p_admin_id);
-  PERFORM public._assert_may_appoint(v_actor, p_admin_id,
-    public._admin_level_uid(p_admin_id),
-    COALESCE(p_region_id, (SELECT a.region_id FROM public.admin_region_assignments a
-                            WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1)),
-    'ADMIN_ROLE_ASSIGN');
+  PERFORM public._assert_may_delegate(v_actor, p_admin_id,
+    public._admin_level_uid(p_admin_id), 'ADMIN_ROLE_ASSIGN');
 
   INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by, region_id)$q$),
       ('public.revoke_admin_permission(uuid,text,uuid)',
        $q$  -- 610 L9: capture the (permission, region) pairs actually deleted$q$,
        $q$  PERFORM public._lock_admin_row(p_admin_id);
-  PERFORM public._assert_may_appoint(v_actor, p_admin_id,
-    public._admin_level_uid(p_admin_id),
-    COALESCE(p_region_id, (SELECT a.region_id FROM public.admin_region_assignments a
-                            WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1)),
-    'ADMIN_ROLE_ASSIGN');
+  PERFORM public._assert_may_delegate(v_actor, p_admin_id,
+    public._admin_level_uid(p_admin_id), 'ADMIN_ROLE_ASSIGN');
 
   -- 610 L9: capture the (permission, region) pairs actually deleted$q$)
     ) AS t(sig, anchor, repl)
@@ -312,20 +413,41 @@ DECLARE
   v_def text;
   r record;
 BEGIN
+  -- the four person actions and the two role forms: strictly below, and every
+  -- region the target holds
   FOR r IN
     SELECT * FROM (VALUES
       ('public.assign_admin_role(uuid,text,text)'),
       ('public.assign_admin_role(text,text,text)'),
       ('public.change_admin_supervisor(uuid,uuid,text)'),
       ('public.deactivate_admin(uuid,text)'),
-      ('public.reactivate_admin(uuid,text)'),
+      ('public.reactivate_admin(uuid,text)')
+    ) AS t(sig)
+  LOOP
+    v_def := pg_get_functiondef(r.sig::regprocedure);
+    IF position('_assert_may_appoint' in v_def) = 0 THEN
+      RAISE EXCEPTION '886 postcheck: % does not call the strictly-below gate', r.sig;
+    END IF;
+    IF position('_assert_admin_regions_in_scope' in v_def) = 0 THEN
+      RAISE EXCEPTION '886 postcheck: % does not check every region of the target', r.sig;
+    END IF;
+    IF position('_assert_may_delegate' in v_def) > 0 THEN
+      RAISE EXCEPTION '886 postcheck: % took the not-above gate instead of strictly below', r.sig;
+    END IF;
+  END LOOP;
+  -- the two permission RPCs: not above, and none of the strictly-below rule
+  FOR r IN
+    SELECT * FROM (VALUES
       ('public.grant_admin_permission(uuid,text,uuid)'),
       ('public.revoke_admin_permission(uuid,text,uuid)')
     ) AS t(sig)
   LOOP
     v_def := pg_get_functiondef(r.sig::regprocedure);
-    IF position('_assert_may_appoint' in v_def) = 0 THEN
-      RAISE EXCEPTION '886 postcheck: % does not call the gate', r.sig;
+    IF position('_assert_may_delegate' in v_def) = 0 THEN
+      RAISE EXCEPTION '886 postcheck: % does not call the not-above gate', r.sig;
+    END IF;
+    IF position('_assert_may_appoint' in v_def) > 0 THEN
+      RAISE EXCEPTION '886 postcheck: % still carries the strictly-below rule', r.sig;
     END IF;
   END LOOP;
   -- creation stays owner-only, exactly as 885 left it

@@ -1,5 +1,6 @@
 -- Rollback for 886: put the five 534 wrappers back to the owner-only guard,
--- take the gate out of the two permission RPCs, and drop the row lock helper.
+-- take the not-above gate out of the two permission RPCs, and drop the three
+-- helpers 886 added (the row lock, the every-region check, the not-above gate).
 --
 -- Each change runs inside the block that checks it: a raise in one statement does
 -- not stop the next one when the file runs without ON_ERROR_STOP, so a guard that
@@ -32,7 +33,8 @@ BEGIN
     public._admin_level_uid(p_admin_id),
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
-    'ADMIN_ROLE_ASSIGN');$q$),
+    'ADMIN_ROLE_ASSIGN');
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
       ('public.change_admin_supervisor(uuid,uuid,text)', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -41,7 +43,8 @@ BEGIN
     public._admin_level_uid(p_admin_id),
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
-    'ADMIN_SUPERVISOR_ASSIGN');$q$),
+    'ADMIN_SUPERVISOR_ASSIGN');
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
       ('public.deactivate_admin(uuid,text)', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -50,7 +53,8 @@ BEGIN
     public._admin_level_uid(p_admin_id),
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
-    'ADMIN_SUSPEND');$q$),
+    'ADMIN_SUSPEND');
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
       ('public.reactivate_admin(uuid,text)', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -59,7 +63,8 @@ BEGIN
     public._admin_level_uid(p_admin_id),
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
-    'ADMIN_SUSPEND');$q$)
+    'ADMIN_SUSPEND');
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$)
     ) AS t(sig, inserted)
   LOOP
     v_def := pg_get_functiondef(r.sig::regprocedure);
@@ -73,6 +78,7 @@ BEGIN
     EXECUTE replace(v_def, r.inserted, v_old);
     v_def := pg_get_functiondef(r.sig::regprocedure);
     IF position('_assert_may_appoint' in v_def) > 0
+       OR position('_assert_admin_regions_in_scope' in v_def) > 0
        OR position('forbidden: owner only' in v_def) = 0 THEN
       RAISE EXCEPTION 'r886 postcheck: % did not go back to the owner-only guard', r.sig;
     END IF;
@@ -121,27 +127,21 @@ BEGIN
     SELECT * FROM (VALUES
       ('public.grant_admin_permission(uuid,text,uuid)',
        $q$  PERFORM public._lock_admin_row(p_admin_id);
-  PERFORM public._assert_may_appoint(v_actor, p_admin_id,
-    public._admin_level_uid(p_admin_id),
-    COALESCE(p_region_id, (SELECT a.region_id FROM public.admin_region_assignments a
-                            WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1)),
-    'ADMIN_ROLE_ASSIGN');
+  PERFORM public._assert_may_delegate(v_actor, p_admin_id,
+    public._admin_level_uid(p_admin_id), 'ADMIN_ROLE_ASSIGN');
 
 $q$, ''),
       ('public.revoke_admin_permission(uuid,text,uuid)',
        $q$  PERFORM public._lock_admin_row(p_admin_id);
-  PERFORM public._assert_may_appoint(v_actor, p_admin_id,
-    public._admin_level_uid(p_admin_id),
-    COALESCE(p_region_id, (SELECT a.region_id FROM public.admin_region_assignments a
-                            WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1)),
-    'ADMIN_ROLE_ASSIGN');
+  PERFORM public._assert_may_delegate(v_actor, p_admin_id,
+    public._admin_level_uid(p_admin_id), 'ADMIN_ROLE_ASSIGN');
 
 $q$, '')
     ) AS t(sig, inserted, repl)
   LOOP
     v_def := pg_get_functiondef(r.sig::regprocedure);
-    IF position('_assert_may_appoint' in v_def) = 0 THEN
-      RAISE EXCEPTION 'r886: % does not carry the gate, nothing to undo', r.sig;
+    IF position('_assert_may_delegate' in v_def) = 0 THEN
+      RAISE EXCEPTION 'r886: % does not carry the not-above gate, nothing to undo', r.sig;
     END IF;
     n := (length(v_def) - length(replace(v_def, r.inserted, ''))) / length(r.inserted);
     IF n <> 1 THEN
@@ -149,8 +149,9 @@ $q$, '')
     END IF;
     EXECUTE replace(v_def, r.inserted, r.repl);
     v_def := pg_get_functiondef(r.sig::regprocedure);
-    IF position('_assert_may_appoint' in v_def) > 0 THEN
-      RAISE EXCEPTION 'r886 postcheck: % still carries the gate', r.sig;
+    IF position('_assert_may_delegate' in v_def) > 0
+       OR position('_lock_admin_row' in v_def) > 0 THEN
+      RAISE EXCEPTION 'r886 postcheck: % still carries the gate or the lock', r.sig;
     END IF;
     -- 610's rules are the reason these two functions work; they must survive
     IF position('Not authorized for this admin' in v_def) = 0 THEN
@@ -160,25 +161,37 @@ $q$, '')
 END
 $r886_rpcs$;
 
--- the helper goes last, after nothing calls it
-DO $r886_lock$
+-- the helpers go last, after nothing calls them, and each drop is guarded by its
+-- own no-callers check: a runner that continues after an error must not reach a
+-- DROP that something still depends on
+DO $r886_helpers$
 DECLARE
+  v_helper text;
   v_left text;
 BEGIN
-  SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
-    INTO v_left
-    FROM pg_proc p
-    JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public'
-     AND p.prokind = 'f'
-     AND p.proname <> '_lock_admin_row'
-     AND pg_get_functiondef(p.oid) ~ '_lock_admin_row[[:space:]]*\(';
-  IF v_left IS NOT NULL THEN
-    RAISE EXCEPTION 'r886 refused: these functions still call the row lock, so nothing was dropped: %', v_left;
-  END IF;
-  EXECUTE 'DROP FUNCTION IF EXISTS public._lock_admin_row(uuid)';
-  IF to_regprocedure('public._lock_admin_row(uuid)') IS NOT NULL THEN
-    RAISE EXCEPTION 'r886 postcheck: the row lock helper is still present';
-  END IF;
+  FOREACH v_helper IN ARRAY ARRAY[
+      'public._assert_admin_regions_in_scope(uuid,uuid)',
+      'public._assert_may_delegate(uuid,uuid,text,text)',
+      'public._lock_admin_row(uuid)']
+  LOOP
+    IF to_regprocedure(v_helper) IS NULL THEN
+      CONTINUE;  -- already gone: an earlier run finished this part
+    END IF;
+    SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
+      INTO v_left
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public'
+       AND p.prokind = 'f'
+       AND p.oid <> v_helper::regprocedure
+       AND pg_get_functiondef(p.oid) ~ (split_part(v_helper, '(', 1) || '[[:space:]]*\(');
+    IF v_left IS NOT NULL THEN
+      RAISE EXCEPTION 'r886 refused: these functions still call %, so nothing was dropped: %', v_helper, v_left;
+    END IF;
+    EXECUTE 'DROP FUNCTION IF EXISTS ' || v_helper;
+    IF to_regprocedure(v_helper) IS NOT NULL THEN
+      RAISE EXCEPTION 'r886 postcheck: % is still present', v_helper;
+    END IF;
+  END LOOP;
 END
-$r886_lock$;
+$r886_helpers$;

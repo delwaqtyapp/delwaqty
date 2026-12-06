@@ -30,6 +30,17 @@ name: Dead base sweep
 # not do. So a tracker it could not write, a guard lookup that errored, and a verdict
 # GitHub rejected all turn this run red, even though finding wrong-base pull requests
 # does not. Finding work is not failing. Failing to publish what it found is.
+#
+# The verdicts themselves are bookkeeping with three rules:
+#   * a verdict is keyed by pull request, base and head, never by the head alone,
+#     because two pull requests can share a commit and one can be retargeted
+#     without a new one;
+#   * the replacement is published before the old verdict is withdrawn, so a pull
+#     request never sits with no verdict at all;
+#   * a verdict is withdrawn only when it no longer describes that pull request, or
+#     when the guard has itself reported on that head. A base becoming eligible is
+#     not enough - until something judges the head, "nobody checked this" is still
+#     the truth.
 
 on:
   schedule:

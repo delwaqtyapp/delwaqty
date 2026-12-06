@@ -326,9 +326,14 @@ BEGIN
   SELECT COALESCE(s.settlement_suspension_amount, 1500) INTO v_amt FROM public._settlement_settings() s;
   INSERT INTO auth.users(id,email) VALUES
     (umix,umix::text||'@example.invalid'),(upure,upure::text||'@example.invalid');
+  -- ON CONFLICT because the real schema's auth trigger already creates the public.users row when the
+  -- auth.users row goes in; without it this insert dies on users_email_key, which is exactly what the
+  -- first CI run of this test did. The local stub has no such trigger, so this line is the difference
+  -- between a fixture that runs on a real database and one that only runs on mine.
   INSERT INTO public.users(id,email,role,role_key) VALUES
     (umix,umix::text||'@example.invalid','delivery',NULL),
-    (upure,upure::text||'@example.invalid','delivery',NULL);
+    (upure,upure::text||'@example.invalid','delivery',NULL)
+    ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
   INSERT INTO public.drivers(user_id,full_name) VALUES (umix,'Mixed 882') RETURNING id INTO dmix;
   INSERT INTO public.drivers(user_id,full_name) VALUES (upure,'Pure 882') RETURNING id INTO dpure;
   INSERT INTO public.driver_obligations(driver_id,kind,amount,currency,owed_to,status,due_at) VALUES
@@ -436,6 +441,23 @@ BEGIN
     CREATE ROLE r882_owner NOLOGIN;
   EXCEPTION WHEN duplicate_object THEN NULL;
   END;
+  -- Two things the ownership move needs, set up and checked rather than assumed. CI runs these files
+  -- as postgres, which is not a superuser: it can create the role, but it cannot hand a function to a
+  -- role it is not a member of, and the new owner needs CREATE on the schema. Both grants are made
+  -- inside this transaction and roll back with it. A refusal says so instead of leaving a green that
+  -- proved nothing - which is exactly how this failed the first time it ran in CI.
+  BEGIN
+    EXECUTE format('GRANT %I TO %I', 'r882_owner', current_user);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION '882: cannot make % a member of r882_owner, so the second-owner check cannot be set up: %', current_user, SQLERRM;
+  END;
+  BEGIN
+    EXECUTE 'GRANT CREATE ON SCHEMA public TO r882_owner';
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION '882: cannot give r882_owner CREATE on schema public: %', SQLERRM;
+  END;
+  ASSERT has_schema_privilege('r882_owner','public','CREATE'),
+    '882: r882_owner has no CREATE on schema public, so ALTER FUNCTION ... OWNER TO it would fail';
   ALTER FUNCTION public._obligation_sweeps_daily() OWNER TO r882_owner;
   ALTER FUNCTION public._settlement_escalation_sweep() OWNER TO r882_owner;
   ASSERT NOT has_function_privilege('r882_owner','public._settlement_suspend_captain(uuid,uuid,numeric,text,numeric,integer)','EXECUTE'),

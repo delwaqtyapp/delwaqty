@@ -34,7 +34,11 @@
 --   create_order (12-arg) is patched in place, 673-style: the delivery fee
 --     is zeroed when the ordering user has a free week available, and the
 --     usage row is written in the same transaction. A0 pins the live 12-arg
---     body by prosrc length and md5.
+--     body by prosrc length and md5: len 15741, md5
+--     7f210adc14f659b4d2179427c7d0269d, measured on 2026-12-06 by running this
+--     migration with the old pin in place and reading the length and digest it
+--     printed (pgTAP job 146041835260). The first run was red on purpose; the
+--     pin is measured, never guessed.
 --
 --     That pin is MEASURED, not replayed. This migration was authored as 727,
 --     where the ten-argument body could be reproduced offline from 526 -> 566
@@ -55,11 +59,11 @@ BEGIN
   SELECT prosrc INTO v_prosrc FROM pg_proc
    WHERE oid = 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure;
   IF v_prosrc IS NULL THEN
-    RAISE EXCEPTION '941 aborted: 12-arg create_order missing - re-pin from prod';
+    RAISE EXCEPTION '941 aborted: 12-arg create_order missing - re-pin by measuring a database built from every migration';
   END IF;
-  IF length(v_prosrc) <> 14409
-     OR md5(v_prosrc) <> '03b69cb0e99febe29df456d6544e476c' THEN
-    RAISE EXCEPTION '941 aborted: create_order pre-image md5/length mismatch (len %, md5 %) - re-pin from prod',
+  IF length(v_prosrc) <> 15741
+     OR md5(v_prosrc) <> '7f210adc14f659b4d2179427c7d0269d' THEN
+    RAISE EXCEPTION '941 aborted: create_order pre-image md5/length mismatch (len %, md5 %) - re-pin by measuring a database built from every migration',
       length(v_prosrc), md5(v_prosrc);
   END IF;
   IF position('checkout_group:' in v_prosrc) = 0

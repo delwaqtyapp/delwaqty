@@ -1,8 +1,8 @@
 -- Rollback for 941: the invite-code referral goes away and create_order is
--- restored byte-identical to its pre-941 12-arg body (pinned by prosrc length
--- and md5; measured on a database built by applying every migration in order,
--- because 788 rebuilt create_order as a twelve-argument body by string surgery
--- and no file carries that text).
+-- restored byte-identical to its pre-941 12-arg body (prosrc length 15741,
+-- md5 7f210adc14f659b4d2179427c7d0269d; measured on a database built by
+-- applying every migration in order, because 788 rebuilt create_order as a
+-- twelve-argument body by string surgery and no file carries that text).
 --
 -- The three removed fragments below MUST stay byte-identical to the blocks
 -- the 941 migration inserted; the postcheck verifies the restored body by
@@ -57,8 +57,8 @@ BEGIN
     v_new := replace(v_new, v_usage, '');
     EXECUTE v_new;
     SELECT prosrc INTO v_prosrc FROM pg_proc WHERE oid = v_oid;
-    IF length(v_prosrc) <> 14409
-       OR md5(v_prosrc) <> '03b69cb0e99febe29df456d6544e476c' THEN
+    IF length(v_prosrc) <> 15741
+       OR md5(v_prosrc) <> '7f210adc14f659b4d2179427c7d0269d' THEN
       RAISE EXCEPTION '941 rollback: restored create_order body (md5 %, length %) is not the 941 pre-image - review by hand',
         md5(v_prosrc), length(v_prosrc);
     END IF;

@@ -13,10 +13,30 @@ name: Format a branch
 # like anything else.
 #
 # What it refuses to do, and each refusal is a line rather than a shrug:
-#   - an empty branch, or master itself;
-#   - touching anything that is not a Dart source;
+#   - an empty branch, master itself, or a name that is not a plain branch;
+#   - touching anything that is not a Dart source the branch already changed;
 #   - pushing an empty commit when nothing needed formatting, because an empty
 #     commit on a pull request branch is noise that looks like activity.
+#
+# SECURITY, because this job holds contents: write.
+#
+#   * The branch name arrives as data. It is never written inside a `run:` block;
+#     it comes through `env:` and is read as "$BRANCH". A dispatch input
+#     interpolated into shell source is executed by the job, after an earlier
+#     step has already failed, with whatever authority the job has.
+#   * The name is validated as a plain branch, not as the thing that gets pushed.
+#     `git push origin "HEAD:$BRANCH"` will happily push to `refs/heads/master`
+#     or to a forced ref if the string says so, so the shape is checked, the
+#     destination is resolved to refs/heads/<branch> explicitly, and the branch
+#     has to exist on the remote before anything is written.
+#   * No credential is persisted. The checkout leaves no token in .git/config,
+#     because the steps after it run `flutter pub get`, which executes code from
+#     packages; a token sitting in the repository's config is reachable from
+#     there. The push step gets the token from the environment and installs it as
+#     an http header for that one command.
+#   * A push made with the workflow's own token does not trigger workflows, so the
+#     commit it writes has no checks. That is not silent: the commit message, the
+#     job summary and a warning annotation all say the head is unverified.
 
 on:
   workflow_dispatch:
@@ -34,6 +54,7 @@ env:
   # the one that judged the branch, which would turn this into a second failure
   # rather than a fix.
   FLUTTER_VERSION: '3.50.1'
+  BRANCH: ${{ inputs.branch }}
 
 concurrency:
   # One run per branch: two formatting runs racing on the same branch would
@@ -47,64 +68,80 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Refuse an empty branch or master
-        env:
-          BRANCH: ${{ inputs.branch }}
+      - name: Refuse an empty branch, master, or a name that is not a plain branch
         run: |
           set -euo pipefail
           if [ -z "${BRANCH// /}" ]; then
             echo "::error::no branch given. This writes to the branch it is handed, so it will not guess one."
             exit 1
           fi
+          case "$BRANCH" in
+            -*) echo "::error::a branch name does not start with a dash"; exit 1 ;;
+            refs/*|*..*|*/|*.lock) echo "::error::'$BRANCH' is not a plain branch name"; exit 1 ;;
+            *[!A-Za-z0-9._/-]*) echo "::error::'$BRANCH' is not a plain branch name: letters, digits, dot, dash, slash"; exit 1 ;;
+          esac
           if [ "$BRANCH" = "master" ] || [ "$BRANCH" = "main" ]; then
             echo "::error::refusing to format $BRANCH. A formatting commit on the default branch is a push nobody reviewed; dispatch this at the pull request's branch instead."
+            exit 1
+          fi
+          # Asked of the remote by URL: this step runs before the checkout, so
+          # there is no repository here for a remote name to resolve against.
+          if [ -z "$(git ls-remote --heads "https://github.com/${GITHUB_REPOSITORY}.git" "refs/heads/$BRANCH")" ]; then
+            echo "::error::there is no branch refs/heads/$BRANCH on origin. This workflow writes to a branch that already exists; it does not create one."
             exit 1
           fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.branch }}
           fetch-depth: 0
-          persist-credentials: true
+          # No token in .git/config: the steps below run third-party code.
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - name: Find the Dart files this branch changed
-        id: changed
         run: |
           set -euo pipefail
           git fetch --no-tags origin master:refs/remotes/origin/master
-          files=$(git diff --name-only origin/master...HEAD -- '*.dart' | tr '\n' ' ')
-          echo "changed dart files: ${files:-none}"
-          echo "files=$files" >> "$GITHUB_OUTPUT"
-          if [ -z "${files// /}" ]; then
+          git diff --name-only "origin/master...HEAD" -- '*.dart' > /tmp/dart-files.txt
+          echo "changed dart files:"; cat /tmp/dart-files.txt
+          if [ ! -s /tmp/dart-files.txt ]; then
             echo "::error::this branch changes no Dart file, so there is nothing for this workflow to do. It does not format the whole tree: that would reformat files the branch never touched and turn one fix into a hundred."
             exit 1
           fi
       - name: Format them
-        env:
-          FILES: ${{ steps.changed.outputs.files }}
         run: |
           set -euo pipefail
           flutter pub get
-          # Only the files this branch changed. A whole-tree format would reflow
-          # files the branch never touched and make the diff unreadable.
-          dart format $FILES
-      - name: Refuse to push anything that is not a Dart source
+          # Only the files this branch changed, read one per line and passed as
+          # arguments: the list is data, so it is never word-split by the shell.
+          mapfile -t FILES < /tmp/dart-files.txt
+          dart format -- "${FILES[@]}"
+      - name: Refuse to stage anything that is not one of those Dart sources
         run: |
           set -euo pipefail
-          touched=$(git diff --name-only)
-          echo "modified by this run:"
-          echo "${touched:-nothing}"
-          bad=$(echo "$touched" | grep -vE '\.dart$' | grep -v '^$' || true)
-          if [ -n "$bad" ]; then
-            echo "::error::this run modified files that are not Dart sources, which it must never do:"
-            printf '%s\n' "$bad"
+          git status --porcelain > /tmp/porcelain.txt
+          echo "modified by this run:"; cat /tmp/porcelain.txt
+          # Every modified path must be one this run was authorised to touch: a
+          # Dart file the branch already changed. `git commit -am` would stage any
+          # tracked file the toolchain happened to rewrite.
+          : > /tmp/unauthorised.txt
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            path=${line:3}
+            if ! grep -Fxq -- "$path" /tmp/dart-files.txt; then
+              printf '%s\n' "$path" >> /tmp/unauthorised.txt
+            fi
+          done < /tmp/porcelain.txt
+          if [ -s /tmp/unauthorised.txt ]; then
+            echo "::error::this run modified files it was not asked to touch:"
+            cat /tmp/unauthorised.txt
             exit 1
           fi
       - name: Commit and push, or say there was nothing to do
         env:
-          BRANCH: ${{ inputs.branch }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "$(git status --porcelain)" ]; then
@@ -115,17 +152,32 @@ jobs:
             echo "::error::dart format changed nothing on $BRANCH. No commit was made, because an empty commit on a pull request branch is noise that looks like activity. If the branch was expected to need formatting, check that this is the branch you meant."
             exit 1
           fi
+          mapfile -t FILES < /tmp/dart-files.txt
+          git add -- "${FILES[@]}"
           git -c user.name="ci" -c user.email="ci@instinct.local" \
-            commit -am "format: dart format on the Dart files this branch changed" \
-            -m "Applied by the Format a branch workflow, dispatched at $BRANCH. Formatting only: no logic, no renames, no files outside the Dart sources this branch already changed. The lane that owns the branch asked for it because no lane has a dart toolchain."
-          git push origin "HEAD:$BRANCH"
+            commit -m "format: dart format on the Dart files this branch changed" \
+            -m "Applied by the Format a branch workflow, dispatched at $BRANCH. Formatting only: no logic, no renames, no files outside the Dart sources this branch already changed. The lane that owns the branch asked for it because no lane has a dart toolchain." \
+            -m "UNVERIFIED HEAD: this commit was pushed with the workflow's own token, and a push made with that token does not start workflows. No check has run on it. Re-run the checks on this branch, or push an empty commit from a lane, before treating this head as green."
+          # The token goes into an http header for this one command, never into
+          # .git/config and never into the command line.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth" \
+            push origin "HEAD:refs/heads/$BRANCH"
+          echo "::warning::pushed $(git rev-parse HEAD) to refs/heads/$BRANCH with the workflow token. That push does not trigger workflows, so this head has no checks on it."
       - name: Summary
+        # always(), because it reports what the run did and nothing it says is a
+        # claim about a database or a build. Every value arrives through env.
         if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
         run: |
           {
             echo "### Format a branch"
             echo ""
-            echo "- branch: \`${{ inputs.branch }}\`"
-            echo "- result: ${{ job.status }}"
-            echo "- changed by this run: \`$(git diff --name-only HEAD~1 HEAD 2>/dev/null | tr '\n' ' ' || echo none)\`"
+            echo "- branch: \`$BRANCH\`"
+            echo "- result: $JOB_STATUS"
+            echo "- dart files this run was authorised to format: \`$(tr '\n' ' ' < /tmp/dart-files.txt 2>/dev/null || echo none)\`"
+            echo "- still uncommitted after the run: \`$(git status --porcelain 2>/dev/null | tr '\n' ' ' || echo none)\`"
+            echo ""
+            echo "A commit pushed by this workflow does not trigger workflows, so a formatted head has no checks of its own until someone re-runs them."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -26,12 +26,21 @@
 --   supersede its own pending code.
 --   Different requester while an established requester exists and a live pending
 --   code exists: refused, the row is untouched and the budget is not charged.
---   Different requester with no live pending code: allowed, and it does not
---   become the established requester.
+--   Different requester with no live pending code: allowed, and that request
+--   becomes the established one, because establishment is the most recent row
+--   (above) and every allowed request writes one.
 --
 -- Known and accepted consequence: a genuine user whose IP changes between two
 -- requests is refused while her own code is still live. The code she already
 -- holds keeps working, and the refusal is what protects it. This is deliberate.
+--
+-- Second accepted consequence, narrower, written down rather than fixed: once her
+-- code has expired, whoever asks for her number first is established by that
+-- request, and she is refused a NEW code while that request's code is live. The
+-- denial is one code at a time, ten minutes, bounded by the stranger's own 3/hour
+-- and the phone's 10/day. He never receives her code, and hers keeps working. The
+-- alternative - establishment that never moves - gives the number to whoever asks
+-- first, which is worse than a ten-minute refusal.
 --
 -- The cost cap stays per phone, because the WhatsApp bill is real, but it stops
 -- being the refusal a person sees: it answers OTP_BUDGET with a sentence in
@@ -179,7 +188,17 @@ begin
    where phone = v_norm
      and created_at > now() - interval '24 hours';
   if v_phone_day >= 10 then
-    if v_live.id is not null and v_est = v_req then
+    -- 923: returning a live code is a disclosure, so it is decided on the row being
+    -- returned, not on history. v_est is read from an earlier snapshot than v_live:
+    -- without the two predicates below, a request that passes the history check can
+    -- hand back a code another requester wrote between the two reads, and a
+    -- password_reset request can be answered with a registration code that 388's
+    -- consume_whatsapp_reset_challenge (purpose-filtered) can never accept. Both
+    -- fall through to OTP_BUDGET: a refusal, never someone else's code and never a
+    -- success the client cannot use.
+    if v_live.id is not null and v_est = v_req
+       and coalesce(v_live.requester_uid::text, 'ip:' || coalesce(v_live.requester_ip, 'unknown')) = v_req
+       and v_live.purpose = v_purpose then
       return jsonb_build_object('ok', true, 'phone', v_norm,
         'otp_code', v_live.otp_code, 'challenge', v_live.challenge,
         'whatsapp_number', v_number,
@@ -270,5 +289,11 @@ BEGIN
   END IF;
   IF position('OTP_BUDGET' in v_def) = 0 THEN
     RAISE EXCEPTION '923 postcheck: the cost cap does not answer with its own code';
+  END IF;
+  IF position('v_live.purpose = v_purpose' in v_def) = 0 THEN
+    RAISE EXCEPTION '923 postcheck: the reuse branch can return a code issued for another purpose';
+  END IF;
+  IF position('coalesce(v_live.requester_uid::text' in v_def) = 0 THEN
+    RAISE EXCEPTION '923 postcheck: the reuse branch does not check the live row''s own requester';
   END IF;
 END $check923$;

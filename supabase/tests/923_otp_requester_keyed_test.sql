@@ -6,6 +6,9 @@
 --
 --   A-F  the installed body. A stranger against a live code is refused, the code
 --        survives, and nothing of hers is charged.
+--   H    the reuse branch decides on the row it returns: a live code written by
+--        another requester is not handed back, and a capped password_reset request
+--        is not answered with a registration code.
 --   F    the mutation. The same two callers against the same phone, run through
 --        the pre-923 body (473's, verbatim, installed under a _923_mutation_
 --        name). There it must fail both ways: the victim's live code is killed
@@ -46,7 +49,8 @@ CREATE TEMP TABLE IF NOT EXISTS t923 (k text PRIMARY KEY, v text) ON COMMIT DROP
 UPDATE public.platform_settings SET whatsapp_otp_number = '+201555550000' WHERE id = 'default';
 DELETE FROM public.whatsapp_otp_verifications
  WHERE phone IN ('+201092300011','+201092300022','+201092300033','+201092300044',
-                 '+201092300066','+201092300077','+201092300088','+201092300099');
+                 '+201092300066','+201092300077','+201092300088','+201092300099',
+                 '+201092300111','+201092300122');
 DELETE FROM public.identifier_lookup_attempts WHERE k LIKE '%203.0.113.2%';
 
 DO $pre$ BEGIN
@@ -241,6 +245,71 @@ BEGIN
   ASSERT r->>'code' = 'OTP_PENDING_ELSEWHERE',
     'G1: the same IP without the session is a different requester and must be refused: ' || r::text;
 END $g1$;
+
+-- ── H. the reuse branch decides on the row it returns, not on history ────────
+-- H1: a live code written by another requester. The fixture reproduces, without
+-- needing to win a race, the state the two reads can disagree in: the caller is
+-- the phone's most recent attributed requester (a row newer than the live one, and
+-- already verified so it is not live), while the only live row belongs to someone
+-- else, and the phone is at its daily cost cap. On the body at head this call
+-- returns that stranger's otp_code with resent: true; it must refuse.
+DO $h0$ BEGIN
+  INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, expires_at, created_at, requester_ip)
+  SELECT '+201092300111', '444444', 'register', false, now() - interval '3 hours', now() - interval '3 hours', '203.0.113.281'
+    FROM generate_series(1,8);
+  INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, expires_at, created_at, requester_ip)
+  VALUES ('+201092300111', '777777', 'register', false, now() + interval '8 minutes', now(), '203.0.113.282');
+  INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, expires_at, created_at, requester_ip)
+  VALUES ('+201092300111', '888888', 'register', true, now() + interval '1 minute', now() + interval '1 minute', '203.0.113.281');
+END $h0$;
+
+DO $h1$
+DECLARE r jsonb; v_live text;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  PERFORM set_config('request.headers', '{"x-forwarded-for":"203.0.113.281"}', true);
+  r := public.request_whatsapp_otp('+201092300111', 'register');
+  ASSERT r->>'code' = 'OTP_BUDGET',
+    'H1: at the cap, a live row written by another requester must not be returned: ' || r::text;
+  ASSERT coalesce(r->>'otp_code', '') = '',
+    'H1: the refusal must not carry any code, and it carried one: ' || r::text;
+  SELECT otp_code INTO v_live FROM public.whatsapp_otp_verifications
+   WHERE phone = '+201092300111' AND requester_ip = '203.0.113.282' AND verified = false;
+  ASSERT v_live = '777777',
+    'H1: the other requester''s live row must be untouched, found: ' || coalesce(v_live, '<none>');
+END $h1$;
+
+-- H2: a capped request for one purpose answered with a live code issued for
+-- another. 388's consume_whatsapp_reset_challenge filters purpose =
+-- 'password_reset', so a register code returned to a reset request is a success
+-- the client can never use - and a code disclosed. H2b is the control: the same
+-- caller asking for the live row's own purpose still gets it back, so the
+-- predicate narrows the reuse rather than removing it.
+DO $h2a$ BEGIN
+  INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, expires_at, created_at, requester_ip)
+  SELECT '+201092300122', '555555', 'register', false, now() - interval '3 hours', now() - interval '3 hours', '203.0.113.283'
+    FROM generate_series(1,8);
+  INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, expires_at, created_at, requester_ip)
+  VALUES ('+201092300122', '121212', 'register', false, now() - interval '2 hours', now() - interval '2 hours', '203.0.113.284');
+  INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, expires_at, created_at, requester_ip)
+  VALUES ('+201092300122', '666666', 'register', false, now() + interval '9 minutes', now(), '203.0.113.283');
+END $h2a$;
+
+DO $h2$
+DECLARE r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  PERFORM set_config('request.headers', '{"x-forwarded-for":"203.0.113.283"}', true);
+  r := public.request_whatsapp_otp('+201092300122', 'password_reset');
+  ASSERT r->>'code' = 'OTP_BUDGET',
+    'H2: a reset request at the cap must be refused, not answered with a register code: ' || r::text;
+  ASSERT coalesce(r->>'otp_code', '') = '',
+    'H2: the refusal must not carry a code: ' || r::text;
+  r := public.request_whatsapp_otp('+201092300122', 'register');
+  ASSERT (r->>'resent')::boolean IS TRUE,
+    'H2b: the same-purpose reuse must still work: ' || r::text;
+  ASSERT r->>'otp_code' = '666666', 'H2b: the code returned must be the live one: ' || r::text;
+END $h2$;
 
 -- ── F. the mutation: the pre-923 body on the same data ───────────────────────
 -- 473's body, verbatim apart from the name: phone-only budget, phone-only

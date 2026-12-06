@@ -25,9 +25,17 @@ BEGIN
     VALUES (m1, mo, '894 Fixture', 'restaurant', 15, 20, 'active', true);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (dr, du, '894 Driver', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);
-  -- the fixture's own answer is the platform default, whatever the database holds
+  -- the fixture's own answer, whatever the database holds: the defaults are
+  -- switched off and two active rules of the fixture's own are written. Without
+  -- an active rule the order path has nothing to resolve and raises
+  -- COMMISSION_RATE_MISSING, so a fixture that only deactivates never reaches the
+  -- handoff it claims to test. The asserted rates below are read back from these
+  -- rules, not from a number the test remembers.
   UPDATE public.commission_rules SET is_active = false
    WHERE entity_type = 'account_type' AND entity_key IN ('merchant','driver');
+  INSERT INTO public.commission_rules (entity_type, entity_key, rate, description)
+  VALUES ('account_type', 'driver', 7, '894 fixture rule'),
+         ('account_type', 'merchant', 3, '894 fixture rule');
 
   INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,subtotal,delivery_fee,total_amount)
     VALUES (o1,c,m1,'894 Fixture',dr,'delivering','pending','cash',100,20,120),
@@ -45,10 +53,14 @@ BEGIN
   ASSERT n = 1, '894: the delivery transition wrote ' || n || ' earnings rows, not one';
   SELECT commission_rate INTO rr FROM public.platform_commissions
    WHERE reference_id = o1 AND reference_type = 'order_driver';
-  ASSERT rr = 7, '894: the delivery-time captain rate is ' || COALESCE(rr::text,'null') || ', not the 7% default';
+  ASSERT rr = (SELECT rate FROM public.commission_rules
+                WHERE entity_type = 'account_type' AND entity_key = 'driver' AND is_active),
+         '894: the delivery-time captain rate is ' || COALESCE(rr::text,'null') || ', not the active rule''s';
   SELECT commission_rate INTO rr FROM public.platform_commissions
    WHERE reference_id = o1 AND reference_type = 'order';
-  ASSERT rr = 3, '894: the delivery-time merchant rate is ' || COALESCE(rr::text,'null') || ', not the 3% default';
+  ASSERT rr = (SELECT rate FROM public.commission_rules
+                WHERE entity_type = 'account_type' AND entity_key = 'merchant' AND is_active),
+         '894: the delivery-time merchant rate is ' || COALESCE(rr::text,'null') || ', not the active rule''s';
 
   -- the producer: the goods obligation is what creates the handoff row
   SELECT count(*) INTO n FROM public.driver_obligations WHERE order_id = o1 AND kind = 'goods';

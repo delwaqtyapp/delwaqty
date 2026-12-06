@@ -98,19 +98,101 @@ def strip_comments(sql: str) -> str:
             tag = m.group(0)
             j = sql.find(tag, i + len(tag))
             if j < 0:
-                out.append(sql[i:])
-                i = n
+                # A block opened with one tag and closed with another: `AS $function$ ...
+                # END $$;` is a real pattern in this tree, and an extractor that stops
+                # only at its opening tag runs past the close and swallows whatever comes
+                # next - which is how a rollback came to redefine a function its migration
+                # never touched. Accept a bare `$$` close, and fail loudly when there is
+                # no close at all rather than treating end of file as the end of a block.
+                close = sql.find('$$', i + len(tag))
+                if close < 0:
+                    raise Unterminated(tag, sql[i:i + 80])
+                out.append(tag + strip_comments(sql[i + len(tag):close]) + '$$')
+                i = close + 2
             else:
                 # The body is kept, but its comments are stripped first: a
                 # function name that appears only in a -- comment inside a DO
                 # block is not coverage. Without this, a rollback whose whole
                 # body is a commented-out name passed the gate.
-                out.append(tag + strip_comments(sql[i + len(tag):j]) + tag)
+                inner = sql[i + len(tag):j]
+                try:
+                    out.append(tag + strip_comments(inner) + tag)
+                except Unterminated:
+                    # A tag inside another quoted block is data, not a block: 749 builds
+                    # function definitions in `$q$ ... AS $function$ ... $q$` strings,
+                    # where the inner `$function$` never closes because it is text. The
+                    # outer block is what has to close, and that is checked above.
+                    out.append(tag + inner + tag)
                 i = j + len(tag)
         else:
             out.append(sql[i])
             i += 1
     return ''.join(out)
+
+
+class Unterminated(Exception):
+    """A dollar-quoted block that never closes, which must not read as end of file."""
+
+    def __init__(self, tag, where):
+        super().__init__(f'unterminated {tag} block near: {where.splitlines()[0][:60]}')
+
+
+SCOPE_FN = re.compile(r'create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?([a-z0-9_]+)', re.I)
+SCOPE_TBL = re.compile(r'create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?([a-z0-9_]+)', re.I)
+SCOPE_VW = re.compile(r'create\s+(?:or\s+replace\s+)?view\s+(?:public\.)?([a-z0-9_]+)', re.I)
+SCOPE_ALT = re.compile(r'alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(?:public\.)?([a-z0-9_]+)', re.I)
+SCOPE_CON = re.compile(r'(?:add|drop)\s+constraint\s+(?:if\s+exists\s+)?([a-z0-9_]+)', re.I)
+SCOPE_DROP = re.compile(r'drop\s+(?:function|table|view|materialized\s+view)\s+(?:if\s+exists\s+)?(?:public\.)?([a-z0-9_]+)', re.I)
+SKIP = {'pg_temp', 'temp'}
+
+
+def migration_scope(sql: str) -> set:
+    """Everything the migration itself creates, replaces or alters."""
+    out = set()
+    for rx in (SCOPE_FN, SCOPE_TBL, SCOPE_VW, SCOPE_ALT):
+        for m in rx.findall(sql):
+            if m.lower() not in SKIP:
+                out.add(m.lower())
+    for m in SCOPE_CON.findall(sql):
+        out.add(m.lower())
+    return out
+
+
+def rollback_scope(sql: str) -> set:
+    """Everything the rollback restores or drops."""
+    out = set()
+    for rx in (SCOPE_FN, SCOPE_TBL, SCOPE_VW, SCOPE_ALT, SCOPE_DROP):
+        for m in rx.findall(sql):
+            if m.lower() not in SKIP:
+                out.add(m.lower())
+    for m in SCOPE_CON.findall(sql):
+        out.add(m.lower())
+    return out
+
+
+def scope_gaps(stem: str) -> list:
+    """Objects the rollback touches that the migration never did.
+
+    A check about scope, not equality. A rollback that redefines a function the
+    migration never touched carries risk it does not need even when the body it writes
+    is the right one: that body is a guess about a database the author was not looking
+    at, and a pinned guess is how a rollback comes to restore a definition neither
+    database has.
+    """
+    mig_path = MIG / f'{stem}.sql'
+    rb_path = RB / f'{stem}_rollback.sql'
+    if not mig_path.exists() or not rb_path.exists():
+        return []
+    try:
+        mig = strip_comments(mig_path.read_text())
+        rb = strip_comments(rb_path.read_text())
+    except Unterminated as exc:
+        return [f'{stem}: {exc}']
+    extra = sorted(rollback_scope(rb) - migration_scope(mig))
+    if not extra:
+        return []
+    return [f'{stem}: the rollback touches {name}, which the migration never creates, '
+            f'replaces or alters' for name in extra]
 
 
 def check(stem: str) -> list:
@@ -140,6 +222,10 @@ def check(stem: str) -> list:
     for job in sorted(set(CREATE_CRON.findall(mig))):
         if job not in set(UNSCHEDULE.findall(rb)):
             gaps.append(f'{stem}: cron job {job} is scheduled and never unscheduled')
+    # Completeness is not enough: a rollback can remove every object the migration
+    # created and still touch objects the migration never did, which is a guess about a
+    # database nobody was looking at. Scope is checked for the same migrations.
+    gaps.extend(scope_gaps(stem))
     return gaps
 
 
@@ -281,10 +367,22 @@ def main(argv):
             print(f'{stem}: rollback covers every created object')
     if not argv[1:]:
         enforced = set(ENFORCED)
+        scope_findings = 0
         for path in sorted(MIG.glob('*.sql')):
             if path.stem in enforced:
                 continue
             print(f'UNCHECKED {path.stem}: {unchecked(path.stem)}')
+            # Scope findings outside ENFORCED are printed and counted, not failed on:
+            # ten rollbacks in the applied history touch objects their migration never
+            # did, and turning all of them red on the day the rule lands is how a rule
+            # gets deleted instead of followed. They are named so someone can judge
+            # them, and any migration a PR touches is held to the rule by --changed.
+            for gap in scope_gaps(path.stem):
+                scope_findings += 1
+                print(f'SCOPE {gap}')
+        if scope_findings:
+            print(f'SCOPE {scope_findings} out-of-scope object(s) in rollbacks outside ENFORCED; '
+                  f'not failing on history, but a changed migration is held to this')
     for line in failures:
         print('GAP ' + line, file=sys.stderr)
     return 1 if failures else 0

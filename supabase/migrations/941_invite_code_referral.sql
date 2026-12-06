@@ -30,6 +30,10 @@
 --   platform_settings.referral_free_delivery_enabled  kill-switch, DEFAULT false.
 --     It ships OFF: the platform does not yet pay the captain for a waived
 --     delivery, so enabling it today would make a captain deliver for nothing.
+--   referral_waiver_arm       the money guard: a singleton row with no grant
+--     to authenticated and no policy, so the waiver can only be applied once a
+--     service-role action arms it. The kill-switch above lives in a table any
+--     country admin can update from the app; this row does not.
 --   get_or_create_referral_code() / register_referral(code) / referral_status()
 --     app-facing RPCs. referral_inviter_rank() / referral_weekly_free_available()
 --     are internal (no grant to authenticated).
@@ -139,6 +143,32 @@ $$;
 REVOKE ALL ON FUNCTION public.referral_free_delivery_enabled() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.referral_free_delivery_enabled() TO authenticated;
 
+-- ─── 2b. arming gate: the money guard ─────────────────────────────────────
+-- The waiver may only be applied when a second, service-role-only condition
+-- is set, because otherwise a settings write alone can produce a delivery the
+-- platform does not pay for: create_order zeroes the fee, the order row then
+-- stores 0, and _record_order_settlement derives the captain's gross from
+-- that column, so the captain is paid nothing for the trip.
+--
+-- referral_free_delivery_enabled is a column on platform_settings, and a
+-- country admin can update that row straight from the app (live policy
+-- "platform_settings admin update", authenticated holds UPDATE). This table is
+-- different on purpose: RLS on, NO policies, no grant to authenticated or anon.
+-- With RLS enabled and no policy, even a future grant of SELECT/UPDATE would
+-- still refuse every row, so the only ways to arm it are a migration or a
+-- service-role action. Do not remove the check below as redundant: it is the
+-- only thing standing between a settings write and an unpaid delivery.
+CREATE TABLE IF NOT EXISTS public.referral_waiver_arm (
+  id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  armed boolean NOT NULL DEFAULT false,
+  armed_at timestamptz,
+  armed_by uuid
+);
+INSERT INTO public.referral_waiver_arm (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+ALTER TABLE public.referral_waiver_arm ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.referral_waiver_arm FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.referral_waiver_arm TO service_role;
+
 -- ─── 3. rank + eligibility (internal: no grant to authenticated) ─────────
 CREATE OR REPLACE FUNCTION public.referral_inviter_rank(p_inviter uuid)
 RETURNS integer LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $function$
@@ -173,6 +203,14 @@ DECLARE
   v_rank int;
 BEGIN
   IF NOT public.referral_free_delivery_enabled() THEN
+    RETURN false;
+  END IF;
+  -- The money guard. Both conditions are required: the kill-switch is a
+  -- settings row an admin can flip from the app, this one is not. A delivery
+  -- waived while the platform does not pay the captain is a delivery the
+  -- captain works for nothing, so the waiver stays closed until a service-role
+  -- action arms it.
+  IF NOT coalesce((SELECT armed FROM public.referral_waiver_arm WHERE id = 1), false) THEN
     RETURN false;
   END IF;
   SELECT min(invited_at) INTO v_first
@@ -408,6 +446,28 @@ BEGIN
   END IF;
   IF public.referral_free_delivery_enabled() IS NOT FALSE THEN
     RAISE EXCEPTION '941 verify: referral_free_delivery_enabled() must ship false - the platform does not yet pay the captain for a waived delivery';
+  END IF;
+  IF to_regclass('public.referral_waiver_arm') IS NULL THEN
+    RAISE EXCEPTION '941 verify: referral_waiver_arm is missing - the waiver has no money guard';
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.referral_waiver_arm'::regclass) THEN
+    RAISE EXCEPTION '941 verify: RLS is not enabled on referral_waiver_arm';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'referral_waiver_arm') THEN
+    RAISE EXCEPTION '941 verify: referral_waiver_arm carries a policy - the guard must have none';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.referral_waiver_arm', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.referral_waiver_arm', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.referral_waiver_arm', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.referral_waiver_arm', 'DELETE') THEN
+    RAISE EXCEPTION '941 verify: authenticated holds a privilege on referral_waiver_arm - the money guard is writable from the app';
+  END IF;
+  IF coalesce((SELECT armed FROM public.referral_waiver_arm WHERE id = 1), true) IS NOT FALSE THEN
+    RAISE EXCEPTION '941 verify: referral_waiver_arm must ship unarmed - arming it is the deliberate act that turns the waiver on';
+  END IF;
+  IF position('referral_waiver_arm' in (SELECT prosrc FROM pg_proc
+       WHERE oid = 'public.referral_weekly_free_available(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '941 verify: referral_weekly_free_available does not consult the arming gate';
   END IF;
   SELECT prosrc INTO v_prosrc FROM pg_proc
    WHERE oid = 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure;

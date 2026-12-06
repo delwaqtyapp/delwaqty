@@ -70,6 +70,7 @@ GRANT SELECT ON t941_loop TO authenticated;
 GRANT SELECT ON t941_loop TO service_role;
 GRANT SELECT ON t941 TO authenticated;
 DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
+  v_driver uuid; v_paid numeric;
   v_res jsonb; v_oid uuid; v_n int; i int; v_loop_inv uuid;
   v_loop_inee uuid; BEGIN
   SELECT * INTO t FROM t941;
@@ -114,9 +115,14 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   -- C and D need the waiver to be reachable, so the flag goes on here for the
   -- rest of the file. The whole thing rolls back, so the shipped default
   -- (false) is what a fresh database keeps.
+  -- The flag alone is not enough: the waiver is also gated on
+  -- referral_waiver_arm, which authenticated cannot write. Arming it here is
+  -- the deliberate act a service-role caller has to take, and section J proves
+  -- the gate holds when it is not taken.
   PERFORM set_config('role', 'service_role', true);
   PERFORM set_config('request.jwt.claim.sub', '', true);
   UPDATE public.platform_settings SET referral_free_delivery_enabled = true WHERE id = 'default';
+  UPDATE public.referral_waiver_arm SET armed = true, armed_at = now() WHERE id = 1;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
@@ -310,6 +316,67 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   v := public.referral_status();
   ASSERT (v->>'invite_count')::int = 1, '941F: inviter5 has one invitee';
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941F: past 50 is never eligible';
+
+  -- ── J. the money guard: a settings write alone must not waive a fee ──
+  -- The kill-switch is a column on platform_settings, and a country admin can
+  -- update that row from the app. If that were the only gate, an admin could
+  -- turn the waiver on while the platform pays the captain nothing, and every
+  -- free delivery would be a trip the captain works for free. So the waiver is
+  -- also gated on referral_waiver_arm, which has no grant and no policy for
+  -- authenticated. This case disarms the gate, keeps the kill-switch on, and
+  -- checks the captain is paid: with the guard removed the fee would be waived,
+  -- the order row would store 0, and this assertion would read 0 instead of 20.
+  PERFORM set_config('role', 'service_role', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  UPDATE public.referral_waiver_arm SET armed = false, armed_at = now() WHERE id = 1;
+  -- free this week for the inviter, so the waiver would apply if the gate were
+  -- absent. This is what makes the case fail when the guard is removed.
+  DELETE FROM public.referral_free_deliveries WHERE inviter_id = t.inviter_id;
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
+  v := public.referral_status();
+  ASSERT (v->>'eligible')::boolean IS NOT TRUE,
+    '941J: with the arming row false the inviter must not be eligible, even with the kill-switch on';
+  SELECT public.create_order(t.m_id,
+    jsonb_build_array(jsonb_build_object('product_id', t.p_id, 'quantity', 1)),
+    'Test address', 30.0, 31.0, 'cash', null, null, 'zz941-unarmed-1', null, 'Test Recipient', '+201012345678')
+    INTO v_res;
+  ASSERT (v_res->>'ok')::boolean, '941J: the checkout must still succeed';
+  ASSERT (v_res->>'delivery_fee')::numeric = 20,
+    '941J: with the arming row false the fee must NOT be waived';
+  v_oid := (v_res->>'order_id')::uuid;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.referral_free_deliveries WHERE order_id = v_oid),
+    '941J: no waiver row may be written while the money guard is closed';
+
+  -- Settle it and read the captain's pay. Section D checks the fee arithmetic
+  -- but never a captain; this is the assertion the branch was missing.
+  PERFORM set_config('role', 'service_role', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  v_driver := gen_random_uuid();
+  INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active,
+    accepts_deliveries, service_types, max_delivery_distance_km, max_weight_kg)
+    VALUES (v_driver, t.plain_id, 'zz941 driver', 'approved', true, true, true,
+      ARRAY['parcel']::text[], 15, 20);
+  -- Settlement needs a live driver rate and a live merchant rate, or it
+  -- refuses with COMMISSION_RATE_MISSING (595). Set both from this test's own
+  -- rows so the assertion does not depend on what the database already holds;
+  -- the whole file rolls back.
+  UPDATE public.commission_rules SET is_active = false
+   WHERE entity_type = 'account_type' AND entity_key IN ('merchant','driver');
+  INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
+    VALUES ('account_type','merchant',3,'EGP',CURRENT_DATE - 30,true),
+           ('account_type','driver',7,'EGP',CURRENT_DATE - 30,true);
+  UPDATE public.orders
+     SET driver_id = v_driver, status = 'delivered', cash_collected_at = now()
+   WHERE id = v_oid;
+  PERFORM public._record_order_settlement(v_oid);
+  SELECT coalesce(sum(amount), 0) INTO v_paid
+    FROM public.driver_earnings WHERE order_id = v_oid;
+  ASSERT v_paid = 20,
+    '941J: the captain must be paid the full delivery fee; got ' || v_paid::text ||
+    '. A zero here means the fee was waived with the arming row false - the money guard is gone.';
+  UPDATE public.referral_waiver_arm SET armed = true, armed_at = now() WHERE id = 1;
 END $$;
 -- ── I. the patch must survive the migration that rebuilds the body ──────
 -- 788 (delivery recipient contact) drops the ten-argument create_order and

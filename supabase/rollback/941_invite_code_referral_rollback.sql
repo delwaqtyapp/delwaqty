@@ -70,6 +70,7 @@ BEGIN
   DROP FUNCTION IF EXISTS public.referral_weekly_free_available(uuid);
   DROP FUNCTION IF EXISTS public.referral_inviter_rank(uuid);
   DROP FUNCTION IF EXISTS public.referral_free_delivery_enabled();
+  DROP TABLE IF EXISTS public.referral_waiver_arm;
   DROP TABLE IF EXISTS public.referral_free_deliveries;
   DROP TABLE IF EXISTS public.referrals;
   DROP TABLE IF EXISTS public.referral_codes;

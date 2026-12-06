@@ -9348,6 +9348,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get payoutRegionChanged => 'موقعك اتحدد قبل كده، فمفيش حاجة اتغيرت. اطلب السحب تاني.';
 
   @override
+  String get payoutRegionUnconfirmed => 'موقعك اتحفظ بس مقدرناش نتأكد منه. راجعه قبل ما تطلب السحب.';
+
+  @override
   String get adminPayoutRequests => 'طلبات السحب';
 
   @override

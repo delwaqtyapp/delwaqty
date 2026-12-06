@@ -69,7 +69,12 @@ Future<void> maybeAskMerchantRegion(
 /// true only when the server confirms the region for the merchant who started
 /// the flow. Returns false at once if another set-location flow is running.
 Future<bool> askMerchantToSetRegion(BuildContext context) async {
-  if (_flowBusy) return false;
+  if (_flowBusy) {
+    // Another set-location prompt is already open or pending. The payout was
+    // refused for want of a region, so say that, never leave a bare refusal.
+    context.showAppSnackBar(AppLocalizations.of(context).payoutRegionNeeded);
+    return false;
+  }
   _flowBusy = true;
   try {
     return await _runAsk(context);
@@ -144,13 +149,32 @@ Future<bool> _runAsk(BuildContext context) async {
       if (context.mounted) context.showAppSnackBar(l10n.payoutRegionChanged);
       return false;
     }
-    await repository.setUserRegion(
-      userId: userId,
-      regionId: picked.id,
-      source: RegionPreferenceSource.manual,
-    );
-    final saved = (await repository.getUserRegion(userId))?.regionId;
+    try {
+      await repository.setUserRegion(
+        userId: userId,
+        regionId: picked.id,
+        source: RegionPreferenceSource.manual,
+      );
+    } catch (_) {
+      // The write may or may not have landed: drop the cached region so the
+      // app re-reads the server instead of showing a stale value.
+      container.invalidate(currentUserRegionProvider);
+      rethrow;
+    }
+    // The write returned without error, so the server has the pick. Refresh
+    // the app's region from the server now, before and independent of the
+    // confirmation read below; a failed confirmation must not leave the old
+    // value on screen.
     container.invalidate(currentUserRegionProvider);
+    String? saved;
+    try {
+      saved = (await repository.getUserRegion(userId))?.regionId;
+    } catch (_) {
+      if (context.mounted) {
+        context.showAppSnackBar(l10n.payoutRegionUnconfirmed, isError: true);
+      }
+      return false;
+    }
     if (saved != picked.id) {
       failed();
       return false;

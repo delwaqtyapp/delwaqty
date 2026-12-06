@@ -54,7 +54,33 @@ THE GUARANTEES
     name-level probe of the objects the file creates, which proves presence and
     not content. A file with neither is listed under COULD NOT CHECK rather than
     counted as verified: a verify that quietly skips what it cannot do reports a
-    clean run over the part it looked at.
+    clean run over the part it looked at. --strict turns that into a failure - any
+    file whose text could not be compared, any file with nothing to probe, and any
+    file with no registry row whose object is already there - and it is the mode
+    the applier's own gate should use: a gate that can pass while something is
+    unverified is the shape of a scan that checked nothing. Applied to the chain
+    you are about to apply it can pass; applied to all 557 rows of production's
+    history it cannot, because the registry kept no text for 317 of them, and
+    that is the honest answer rather than a clean report.
+
+WHAT A RUN STILL CANNOT CHECK, BY NAME (the 878-945 band, measured 2026-12-06)
+
+  Two files there create nothing a name-level probe can find, because everything
+  they touch is created or altered inside a DO block:
+
+    * 905_cashier_guard_revoke_parity: it revokes from guard functions inside a
+      DO block. Check by hand that every guard function the block names exists in
+      pg_proc and that its ACL already matches, which is what the block's own
+      postcheck asserts.
+    * 909_direct_handoff_follows_order: it rewrites the orders trigger body inside
+      a DO block, and refuses if 907's block is absent. Check by hand that the
+      trigger function on public.orders carries 907's block, which is the
+      precondition the file states.
+
+  Both raise rather than no-op when their precondition is missing, so the risk
+  there is a file that was never applied reading as applied, not a file that
+  half-ran. 942 was on this list until the probe learned to look for indexes; it
+  creates a unique index at the top level, so it is probeable now.
   * Refuses a file that is not the one on origin/master (--allow-uncommitted
     overrides; the reason is printed), and refuses a file that contains its own
     transaction control or a psql meta-command.
@@ -108,6 +134,9 @@ USAGE
     tool/apply_migration.py --target postgresql://... --apply --confirm 878 \
         supabase/migrations/878_x.sql
 
+    # Declared dependencies are checked against the target before anything writes.
+    # The declarations live in supabase/migrations/DEPENDENCIES.txt.
+
     # Same, through the management API instead of psql (no psql needed).
     SUPABASE_ACCESS_TOKEN=... tool/apply_migration.py \
         --target project:bttnlkmwhorjamzemwda --apply --confirm 878 \
@@ -116,6 +145,9 @@ USAGE
     # Does the database agree with these files? Read-only: the statements are
     # checked to be reads and the session is set read-only by the server.
     tool/apply_migration.py --target ... --verify supabase/migrations/*.sql
+
+    # The same, as a gate: a file that could not be verified at all fails too.
+    tool/apply_migration.py --target ... --verify --strict supabase/migrations/*.sql
 
     tool/apply_migration.py --self-test
 
@@ -210,6 +242,12 @@ READ_ONLY_HEADS = ("select", "with", "values", "show", "explain", "table")
 # than as fine.
 PROBE_MAX_PER_FILE = 200
 
+# Declared dependencies, one line per migration. The file is repo truth; the
+# registry is target truth; the gate compares the two. A dependency list in a
+# database table would have to be created by a migration, and it would be per
+# target, which is the wrong half of the comparison.
+DEPENDENCIES_FILE = MIGRATIONS_DIR / "DEPENDENCIES.txt"
+
 # What verify can say about one file. The failing set is only the two states
 # where the registry and the database disagree; the rest are coverage
 # statements, and they are printed as loudly as a verdict.
@@ -221,6 +259,8 @@ V_UNCLEAR = "recorded, nothing to check it against"
 V_PRESENT_UNRECORDED = "not recorded, objects present"
 V_PENDING = "not recorded"
 V_PENDING_NO_PROBE = "not recorded, no object probe"
+V_EXCUSED = "DIFFERS from the recorded text (excused)"
+EXCEPTIONS_FILE = MIGRATIONS_DIR / "VERIFY_EXCEPTIONS.txt"
 
 FAILING_VERDICTS = (V_DIFFERS, V_TEXT_GONE_MISSING)
 
@@ -368,11 +408,27 @@ class Refused(Exception):
     """A decision not to proceed, with the reason."""
 
 
+SHAPE_SOURCE = re.compile(
+    r"^-- SHAPE_DUMP SOURCE (\S+) DATABASE (\S+) SERVER (\S*)", re.M)
+
+
+def shape_source_of(text):
+    """(source, database, server) a shape dump was taken from, or None.
+
+    A shape dump drops and recreates every table it names, so the one target it
+    must never be applied to is the database it was taken from. The line is
+    emitted by tool/shape_dump.py and checked against the proven target.
+    """
+    m = SHAPE_SOURCE.search(text)
+    return (m.group(1), m.group(2), m.group(3)) if m else None
+
+
 class Migration:
     def __init__(self, path, check_transactions=True):
         self.path = path
         self.version, self.name, self.digits = parse_filename(path)
         self.text = path.read_text(encoding="utf-8")
+        self.shape_source = shape_source_of(self.text)
         # --verify is read-only: it compares text and never runs the file, so a
         # file that carries its own BEGIN/COMMIT (000_baseline does) is a file
         # --verify must still be able to check. The wrapper checks apply only
@@ -596,7 +652,13 @@ class ApiTransport:
                           "dashboard under Account -> Access Tokens")
         self.project = project
         self.token = token
-        self.expected_database = None
+        # The endpoint always runs against the project's default database, so the
+        # database name is knowable and prove_target compares it rather than
+        # printing it. What this proves is the database name, not the project:
+        # current_database() is "postgres" on every Supabase project, so it
+        # catches a non-default database or a non-Supabase endpoint and nothing
+        # more. The project binding on this path is the URL the tool builds.
+        self.expected_database = "postgres"
         self.target = "project:%s" % project
 
     def _post(self, sql):
@@ -708,6 +770,32 @@ def prove_target(transport):
 # ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
+def refuse_shape_dump_onto_source(transport, migrations, database, server):
+    """Refuse to apply a shape dump to the database it was taken from.
+
+    Two independent bindings, because a project label is not a database: the
+    source recorded in the file must not be this run's target, and the server
+    address recorded in the file must not be the server this session reached.
+    Either match means the dump is being run back onto its own source, which
+    replaces every table it names.
+    """
+    for m in migrations:
+        if not m.shape_source:
+            continue
+        source, source_db, source_server = m.shape_source
+        same_target = (source == transport.target and source_db == database)
+        same_server = (source_server and source_server == server
+                       and source_db == database)
+        if same_target or same_server:
+            raise Refused(
+                "%s is a shape dump of %s taken from server %s, and this run "
+                "targets that same database. The file drops and recreates every "
+                "table it names, so applying it here would replace the database "
+                "with a copy of itself. Nothing was written."
+                % (m.name, source, source_server or "(unrecorded)"))
+    return None
+
+
 def high_water(transport):
     rows = transport.rows(HIGH_WATER_SQL)
     try:
@@ -956,6 +1044,12 @@ def created_objects(text):
             if parts:
                 found.append(("type", parts[0] if len(parts) > 1 else "public",
                               parts[-1], None))
+        elif isinstance(node, kind("IndexStmt")):
+            # An index lives in pg_class, so the same to_regclass probe finds it.
+            schema, _ = rel(node.relation)
+            index = getattr(node, "idxname", None)
+            if index:
+                found.append(("index", schema, index, None))
     unique = []
     for item in found:
         if item not in unique:
@@ -1003,6 +1097,273 @@ def probe_objects(transport, wanted):
     return present
 
 
+def migration_files():
+    """{version: path} for every migration file in the directory."""
+    found = {}
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        match = FILE_RE.match(path.name)
+        if match:
+            found[match.group(1) + match.group(2)] = path
+    return found
+
+
+def load_dependencies(path=None):
+    """({version: [deps]}, {version: [(dependency, why)]}) from DEPENDENCIES.txt.
+
+    The manifest itself has to be sound: a missing file, a line that is not
+    `V requires D ...`, a self dependency, or the same version declared twice is
+    a refusal, because then the manifest is broken and no run should trust it.
+
+    Two kinds of wrong line are not refused here. A dependency can name a version
+    with no file in this directory - 519:4 says it applies after 517 and 518, and
+    518 is gone from the tree, added and later removed, while 519 is applied on
+    prod - and it can name a version that is not below it. Both are kept as
+    problems against the migration that declared them and refused only when that
+    migration is the one being applied. A declaration can be wrong in the
+    direction of naming something that does not exist, and a gate that refuses
+    on it would refuse a migration that already ran, or stop a run about a
+    different file entirely.
+    """
+    path = Path(path or DEPENDENCIES_FILE)
+    if not path.exists():
+        raise Refused(
+            "%s is missing. The dependency gate reads its declarations from there; "
+            "without it, an undeclared dependency and a satisfied one look exactly "
+            "the same. Restore the file" % path.name)
+    files = migration_files()
+    declared = {}
+    problems = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        text = line.split("#", 1)[0].strip()
+        if not text:
+            continue
+        parts = text.replace(",", " ").split()
+        if len(parts) < 3 or parts[1] != "requires":
+            raise Refused(
+                "%s:%d reads %r. One line per migration: `851 requires 849`, or "
+                "`851 requires 849 881` for more than one"
+                % (path.name, number, line.strip()))
+        version, requires = parts[0], parts[2:]
+        if version in declared:
+            raise Refused(
+                "%s:%d declares %s a second time; put all of its dependencies on "
+                "one line" % (path.name, number, version))
+        declared[version] = requires
+        for dependency in requires:
+            if dependency == version:
+                raise Refused("%s:%d makes %s depend on itself"
+                              % (path.name, number, version))
+            if dependency not in files:
+                problems.setdefault(version, []).append(
+                    (dependency, "%s:%d names %s, which is not a migration file in "
+                                 "this directory. A dependency that is not here "
+                                 "cannot be applied first, and a name that is not "
+                                 "here is a typo"
+                                 % (path.name, number, dependency)))
+            elif (int(re.match(r"[0-9]+", dependency).group(0))
+                    >= int(re.match(r"[0-9]+", version).group(0))):
+                problems.setdefault(version, []).append(
+                    (dependency, "%s:%d puts %s before %s. A dependency has to be a "
+                                 "lower number, or the chain cannot be applied in "
+                                 "order at all"
+                                 % (path.name, number, dependency, version)))
+        if version not in files:
+            problems.setdefault(version, []).append(
+                (None, "%s:%d declares dependencies for %s, which is not a "
+                       "migration file in this directory, so the line is inert"
+                       % (path.name, number, version)))
+    return declared, problems
+
+
+ENDS_WHEN = re.compile(r"(?:^|[.!?]\s+)ends when\b", re.I)
+
+
+def load_exceptions(path=None):
+    """{(target, version): reason} from VERIFY_EXCEPTIONS.txt.
+
+    A registry row records what actually ran on that target. Where a migration
+    was applied from a file that is not the repo's file, the row and the file
+    will disagree forever, and rewriting the row to match would make the registry
+    claim the substitution never happened. The exception is the honest form: this
+    target, this version, why, and what ends it.
+
+    Keyed by target as well as version, so the same drift on another project is
+    not covered by it. An absent file means no exceptions, which is a legitimate
+    state; a line that does not parse is a refusal, because a malformed exception
+    could silently excuse the wrong thing.
+    """
+    path = Path(path or EXCEPTIONS_FILE)
+    if not path.exists():
+        return {}
+    found = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        text = line.split("#", 1)[0].strip()
+        if not text:
+            continue
+        parts = text.split(None, 2)
+        if len(parts) < 3:
+            raise Refused(
+                "%s:%d reads %r. One line per exception: `<target> <version> "
+                "<why it stands, and what ends it>`" % (path.name, number, line.strip()))
+        target, version, reason = parts
+        reason = reason.strip()
+        # The header says a line without a stated end should be refused, so it is
+        # refused here. An exception is a licence to disagree with the registry;
+        # a licence with no expiry written into it is a permanent one.
+        if len(reason) < 40:
+            raise Refused(
+                "%s:%d excuses %s on %s in %d characters. Say why it stands and "
+                "what ends it" % (path.name, number, version, target, len(reason)))
+        if not ENDS_WHEN.search(reason):
+            raise Refused(
+                "%s:%d excuses %s on %s without saying what ends it. Every "
+                "exception carries a sentence beginning 'Ends when ...', so the "
+                "next reader knows when it stops being true"
+                % (path.name, number, version, target))
+        key = (target, version)
+        if key in found:
+            raise Refused("%s:%d excuses %s on %s a second time"
+                          % (path.name, number, version, target))
+        found[key] = reason
+    return found
+
+
+def dependency_state(dependency, recorded_versions, earlier, objects, present):
+    """How one declared dependency stands on this target.
+
+    recorded and in this run are satisfied. 'unrecorded' is the state that
+    matters: no registry row, but the objects the dependency creates are already
+    there, so the target was built outside the registry and "not recorded" does
+    not mean "not applied".
+    """
+    if dependency in recorded_versions:
+        return "recorded"
+    if dependency in earlier:
+        return "in this run"
+    if objects and any(present.get(key) for key in objects):
+        return "unrecorded"
+    return "missing"
+
+
+def declared_cycle(declared, start, goal, nodes):
+    """Whether `start` reaches `goal` through declarations, staying inside nodes.
+
+    A cycle is a real thing in this manifest: 528:7 puts itself after 529 and
+    529:2 says it needs 528, and only one of those directions is a build
+    dependency while the other is an operational note about when the owner may
+    flip a switch. Applying both in one run is fine; refusing the pair would
+    deadlock on a declaration nobody can satisfy first.
+    """
+    seen = set()
+    stack = [start]
+    while stack:
+        current = stack.pop()
+        if current == goal:
+            return True
+        if current in seen:
+            continue
+        seen.add(current)
+        for nxt in declared.get(current, []):
+            if nxt in nodes and nxt not in seen:
+                stack.append(nxt)
+    return False
+
+
+def check_dependencies(transport, migrations, declared, problems=None, probe=True):
+    """Refuse a migration whose declared dependencies this target does not satisfy.
+
+    Only the files about to be applied are gated. A declaration about a
+    migration nobody is applying is reported and otherwise ignored, because a
+    refusal there would block runs that have nothing to do with it - and a
+    migration that is already recorded has already run, whatever its
+    declarations say.
+
+    Read-only: one registry read for the declared versions, and one object probe
+    only for the dependencies that are not recorded. Nothing here can write.
+    """
+    problems = problems or {}
+    run = [m.version for m in migrations]
+    wanted_versions = sorted({dependency for version in run
+                              for dependency in declared.get(version, [])
+                              if dependency is not None})
+    if not wanted_versions:
+        print("dependency gate: 0 declaration(s) apply to this run; nothing to "
+              "check")
+        return 0
+    recorded_versions = recorded(transport, wanted_versions, read_only=True)
+
+    objects = {}
+    if probe:
+        files = migration_files()
+        for dependency in wanted_versions:
+            if dependency in recorded_versions or dependency not in files:
+                continue
+            found, _ = created_objects(files[dependency].read_text(encoding="utf-8"))
+            objects[dependency] = [(dependency, kind, schema, name, on_name)
+                                   for kind, schema, name, on_name in found]
+    wanted = [key for keys in objects.values() for key in keys]
+    present = probe_objects(transport, wanted) if wanted else {}
+
+    known = set(run) | set(recorded_versions)
+    earlier = set()
+    unmet = []
+    pairs = 0
+    satisfied = 0
+    cycles = 0
+    for migration in migrations:
+        for dependency in declared.get(migration.version, []):
+            if dependency is None:
+                continue
+            pairs += 1
+            why = None
+            for bad, reason in problems.get(migration.version, []):
+                if bad == dependency:
+                    why = reason
+            if why:
+                unmet.append((migration, dependency, "declared", why))
+                continue
+            state = dependency_state(dependency, recorded_versions, earlier,
+                                     objects.get(dependency), present)
+            if state in ("recorded", "in this run"):
+                satisfied += 1
+            elif dependency in run and declared_cycle(declared, dependency,
+                                                      migration.version, known):
+                satisfied += 1
+                cycles += 1
+            else:
+                unmet.append((migration, dependency, state, None))
+        earlier.add(migration.version)
+
+    print("dependency gate: %d declaration(s) cover %d dependenc%s for the %d "
+          "file(s) in this run; %d satisfied on this target%s"
+          % (len(declared), pairs, "y" if pairs == 1 else "ies", len(migrations),
+             satisfied,
+             "" if probe else
+             " (object probe off: an unrecorded dependency reads as missing)"))
+    if cycles:
+        print("  %d declared cycle(s) satisfied: every member is applied or in this "
+              "run, so neither direction has to go first" % cycles)
+    for version, bad in sorted(problems.items()):
+        if version not in run:
+            for dependency, reason in bad:
+                print("  not gated: %s" % reason)
+    for migration, dependency, state, why in unmet:
+        if state == "declared":
+            print("  %s requires %s. %s" % (migration.name, dependency, why))
+        elif state == "unrecorded":
+            print("  %s requires %s. %s has no registry row on this target, but "
+                  "the objects it creates are already there, so this target was "
+                  "built outside the registry and its registry cannot say what "
+                  "has run on it. Reconcile %s here before applying %s."
+                  % (migration.name, dependency, dependency, dependency,
+                     migration.name))
+        else:
+            print("  %s requires %s. %s has no registry row on this target and "
+                  "the objects it creates are not there either. Apply %s first."
+                  % (migration.name, dependency, dependency, dependency))
+    return len(unmet)
+
+
 def verdict_for(version, text_md5, existing, objects, present):
     """(verdict, failure) for one file, from the registry row and the probe.
 
@@ -1025,7 +1386,24 @@ def verdict_for(version, text_md5, existing, objects, present):
     return (V_PENDING, False)
 
 
-def verify(transport, migrations, probe=True):
+def fails(verdict, strict=False):
+    """Whether a verdict fails the run.
+
+    A disagreement always fails. Strict also fails every file whose text could
+    not be compared, every file with nothing to probe, and every file with no
+    registry row whose object is already there. That is the mode a gate uses:
+    a file the run could not verify is not a pass, and a gate that passes while
+    something is unverified is the shape of a scan that checked nothing.
+    """
+    if verdict in FAILING_VERDICTS:
+        return True
+    if strict and verdict in (V_TEXT_GONE, V_UNCLEAR, V_PENDING_NO_PROBE,
+                              V_PRESENT_UNRECORDED):
+        return True
+    return False
+
+
+def verify(transport, migrations, probe=True, strict=False):
     """Say, per file, whether the file and the database agree. Reads only.
 
     Read-only in three senses: every statement is checked to be a read, the
@@ -1039,6 +1417,7 @@ def verify(transport, migrations, probe=True):
     listed under COULD NOT CHECK.
     """
     existing = recorded(transport, [m.version for m in migrations], read_only=True)
+    exceptions = load_exceptions()
 
     objects = {}
     truncated = set()
@@ -1062,16 +1441,28 @@ def verify(transport, migrations, probe=True):
     print("method: md5 of the text the registry kept, where it kept any; otherwise "
           "a name-level probe of the objects the file creates%s"
           % ("" if probe else " (probe off: text only)"))
+    print("mode: %s"
+          % ("strict - a file that could not be verified fails the run"
+             if strict else
+             "report only - unverified files are listed and the exit stays 0"))
     print("")
 
     failures = 0
     counts = {}
     unchecked = []
+    excused = []
+    stale = []
     for migration in migrations:
-        verdict, failed = verdict_for(migration.version, migration.md5, existing,
-                                      objects[migration.version], present)
+        verdict, _ = verdict_for(migration.version, migration.md5, existing,
+                                 objects[migration.version], present)
+        excuse = exceptions.get((transport.target, migration.version))
+        if excuse and verdict == V_DIFFERS:
+            verdict = V_EXCUSED
+            excused.append((migration, excuse))
+        elif excuse:
+            stale.append((migration, excuse))
         counts[verdict] = counts.get(verdict, 0) + 1
-        if failed:
+        if fails(verdict, strict):
             failures += 1
         line = "%-56s %s" % (migration.name, verdict)
         if verdict in (V_TEXT_GONE, V_TEXT_GONE_MISSING) and objects[migration.version]:
@@ -1088,7 +1479,7 @@ def verify(transport, migrations, probe=True):
     probed = sum(counts.get(v, 0) for v in
                  (V_TEXT_GONE, V_TEXT_GONE_MISSING, V_PRESENT_UNRECORDED, V_PENDING))
     print("")
-    for verdict in (V_MATCH, V_DIFFERS, V_TEXT_GONE, V_TEXT_GONE_MISSING,
+    for verdict in (V_MATCH, V_DIFFERS, V_EXCUSED, V_TEXT_GONE, V_TEXT_GONE_MISSING,
                     V_UNCLEAR, V_PRESENT_UNRECORDED, V_PENDING, V_PENDING_NO_PROBE):
         if counts.get(verdict):
             print("  %-46s %d" % (verdict, counts[verdict]))
@@ -1104,6 +1495,21 @@ def verify(transport, migrations, probe=True):
               % len(unchecked))
         for name in unchecked:
             print("  %s" % name)
+    if excused:
+        print("")
+        print("EXCUSED (%d): the registry and the file disagree on purpose, and "
+              "the row is not rewritten, because it records what ran:" % len(excused))
+        for migration, excuse in excused:
+            print("  %s on %s: %s" % (migration.name, transport.target, excuse))
+    if stale:
+        print("")
+        print("STALE EXCEPTION (%d): excused for a file that now agrees with the "
+              "registry, so the exception has expired and should be removed:"
+              % len(stale))
+        for migration, excuse in stale:
+            print("  %s on %s: %s" % (migration.name, transport.target, excuse))
+        if strict:
+            failures += len(stale)
     if counts.get(V_PRESENT_UNRECORDED):
         print("")
         print("RECORDED NOWHERE BUT PRESENT (%d): no registry row, and at least one "
@@ -1112,11 +1518,15 @@ def verify(transport, migrations, probe=True):
               % counts[V_PRESENT_UNRECORDED])
     if failures:
         print("")
-        print("%d file(s) disagree with the database. Nothing was written."
-              % failures)
+        print("%d file(s) %s. Nothing was written."
+              % (failures,
+                 "disagree with the database or could not be verified (strict)"
+                 if strict else "disagree with the database"))
         return 1
     print("")
-    print("no disagreement found in what could be checked.")
+    print("no disagreement found in what could be checked%s."
+          % ("" if not excused else
+             ", and %d named disagreement(s) excused above" % len(excused)))
     return 0
 
 
@@ -1359,6 +1769,134 @@ def self_test():
     case("--verify with --apply is refused",
          main(["x.sql", "--target", "project:abc", "--verify", "--apply"]) == 2)
 
+    # --strict: a gate that can pass while something is unverified is not a gate.
+    case("strict does not change a match",
+         fails(V_MATCH) is False and fails(V_MATCH, True) is False)
+    case("strict does not turn a clean pending file into a failure",
+         fails(V_PENDING, True) is False)
+    case("report mode passes an unverifiable file", fails(V_UNCLEAR) is False)
+    case("strict fails an unverifiable file", fails(V_UNCLEAR, True) is True)
+    case("strict fails a file with no probe", fails(V_PENDING_NO_PROBE, True) is True)
+    case("strict fails a file whose text was never kept",
+         fails(V_TEXT_GONE, True) is True)
+    case("report mode passes a file whose text was never kept",
+         fails(V_TEXT_GONE) is False)
+    case("strict fails an unrecorded file whose object is present",
+         fails(V_PRESENT_UNRECORDED, True) is True)
+    case("strict does not soften a disagreement",
+         fails(V_DIFFERS) is True and fails(V_TEXT_GONE_MISSING, True) is True)
+    case("the probe finds an index",
+         ("index", "public", "i", None) in created_objects(
+             "CREATE UNIQUE INDEX IF NOT EXISTS i ON public.a (id);")[0])
+    case("--strict without --verify is refused",
+         main(["x.sql", "--target", "project:abc", "--strict"]) == 2)
+
+    # Declared dependencies: parsing, validation, and the three-state resolution.
+    saved_dir = globals()["MIGRATIONS_DIR"]
+    try:
+        d = Path(tempfile.mkdtemp())
+        (d / "849_a.sql").write_text("SELECT 1;\n", encoding="utf-8")
+        (d / "851_b.sql").write_text("SELECT 1;\n", encoding="utf-8")
+        globals()["MIGRATIONS_DIR"] = d
+        man = d / "DEPENDENCIES.txt"
+        man.write_text("# a comment\n\n851 requires 849\n", encoding="utf-8")
+        case("the manifest reads one dependency",
+             load_dependencies(man)[0] == {"851": ["849"]})
+        man.write_text("851 requires 849, 849\n", encoding="utf-8")
+        case("the manifest reads a comma-separated list",
+             load_dependencies(man)[0] == {"851": ["849", "849"]})
+        man.write_text("# nothing but a comment\n", encoding="utf-8")
+        case("an empty manifest parses to nothing, which main refuses",
+             load_dependencies(man)[0] == {})
+        man.write_text("851 depends on 849\n", encoding="utf-8")
+        case("the manifest refuses an unknown keyword",
+             refused(lambda: load_dependencies(man)))
+        man.write_text("851 requires 999\n", encoding="utf-8")
+        case("a dependency with no file is a problem on its migration, not a "
+             "refusal of the whole manifest",
+             load_dependencies(man)[1].get("851", [(None, "")])[0][0] == "999")
+        man.write_text("999 requires 849\n", encoding="utf-8")
+        case("a declaration for a file that is not here is inert, not a refusal",
+             load_dependencies(man)[1].get("999", [(None, "")])[0][0] is None)
+        man.write_text("851 requires 851\n", encoding="utf-8")
+        case("the manifest refuses a self dependency",
+             refused(lambda: load_dependencies(man)))
+        man.write_text("849 requires 851\n", encoding="utf-8")
+        case("a forward dependency is a problem on its migration, not a refusal "
+             "of the whole manifest",
+             load_dependencies(man)[1].get("849", [(None, "")])[0][0] == "851")
+        man.write_text("851 requires 849\n851 requires 849\n", encoding="utf-8")
+        case("the manifest refuses a version declared twice",
+             refused(lambda: load_dependencies(man)))
+        case("a missing manifest is a refusal",
+             refused(lambda: load_dependencies(d / "absent.txt")))
+    finally:
+        globals()["MIGRATIONS_DIR"] = saved_dir
+
+    dep_object = ("849", "function", "public", "f", None)
+    case("a recorded dependency is satisfied",
+         dependency_state("849", {"849": ("x", None)}, set(), [dep_object], {})
+         == "recorded")
+    case("a dependency earlier in the same run is satisfied",
+         dependency_state("849", {}, {"849"}, [dep_object], {}) == "in this run")
+    case("an unrecorded dependency whose objects are there is not satisfied",
+         dependency_state("849", {}, set(), [dep_object], {dep_object: True})
+         == "unrecorded")
+    case("an unrecorded dependency whose objects are absent is missing",
+         dependency_state("849", {}, set(), [dep_object], {dep_object: False})
+         == "missing")
+    case("an unrecorded dependency with nothing to probe is missing",
+         dependency_state("849", {}, set(), [], {}) == "missing")
+
+    # A cycle is satisfied when every member is applied or in the run, and only
+    # then: 528:7 says it follows 529, 529:2 says it needs 528.
+    two_way = {"528": ["529"], "529": ["528"]}
+    case("a declared cycle closed inside this run is satisfied",
+         declared_cycle(two_way, "529", "528", {"528", "529"}))
+    case("a cycle whose far member is outside the run is not satisfied",
+         not declared_cycle(two_way, "529", "528", {"529"}))
+    case("a one-way declaration is not a cycle",
+         not declared_cycle({"528": ["529"]}, "529", "528", {"528", "529"}))
+
+    # Verify exceptions: named by target and version, and refused when malformed.
+    d2 = Path(tempfile.mkdtemp())
+    exc = d2 / "VERIFY_EXCEPTIONS.txt"
+    exc.write_text("# a comment\n\nproject:abc 704 substituted 704. Ends when 704 "
+                   "is re-applied\n", encoding="utf-8")
+    case("an exception reads as target, version and reason",
+         load_exceptions(exc) == {("project:abc", "704"):
+                                  "substituted 704. Ends when 704 is re-applied"})
+    case("an absent exceptions file is no exceptions",
+         load_exceptions(d2 / "absent.txt") == {})
+    exc.write_text("project:abc 704\n", encoding="utf-8")
+    case("a malformed exception line is refused",
+         refused(lambda: load_exceptions(exc)))
+    exc.write_text("project:abc 704 why\nproject:abc 704 why\n", encoding="utf-8")
+    case("the same exception twice is refused",
+         refused(lambda: load_exceptions(exc)))
+    # A reason with no stated end is a licence with no expiry in it.
+    exc.write_text("project:abc 704 substituted 704 with a seven-column shape\n",
+                   encoding="utf-8")
+    case("an exception with no stated end is refused",
+         refused(lambda: load_exceptions(exc)))
+    # The word inside a sentence is not a sentence: the rule promises one.
+    exc.write_text("project:abc 704 the reviewer asked what ends when 704 returns\n",
+                   encoding="utf-8")
+    case("an exception whose ends-when is mid-sentence is refused",
+         refused(lambda: load_exceptions(exc)))
+    # A shape dump must never be applied to the database it came from.
+    class _ShapeTarget:
+        target = "project:abc"
+    class _ShapeDump:
+        name = "8888_probe"
+        shape_source = ("project:abc", "postgres", "10.0.0.1")
+    case("a shape dump refuses its own source",
+         refused(lambda: refuse_shape_dump_onto_source(
+             _ShapeTarget(), [_ShapeDump()], "postgres", "10.0.0.1")))
+    case("a shape dump passes onto a different database",
+         refuse_shape_dump_onto_source(
+             _ShapeTarget(), [_ShapeDump()], "other", "10.0.0.2") is None)
+
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
         print("self-test %s: %s" % ("ok" if ok else "FAIL", label))
@@ -1384,6 +1922,10 @@ def main(argv):
     parser.add_argument("--no-probe", action="store_true",
                         help="--verify by text only: every file the registry kept "
                              "no text for becomes COULD NOT CHECK")
+    parser.add_argument("--strict", action="store_true",
+                        help="--verify as a gate: fail on any file that could not "
+                             "be verified, and on a file with no registry row "
+                             "whose object is already there")
     parser.add_argument("--allow-uncommitted", action="store_true",
                         help="apply a file that is not the one on origin/master")
     parser.add_argument("--self-test", action="store_true")
@@ -1398,6 +1940,9 @@ def main(argv):
         print("refused: --target is required. There is no default target and no "
               "fallback to DATABASE_URL or SUPABASE_DB_URL: the database a "
               "migration lands on has to be named on purpose.", file=sys.stderr)
+        return 2
+    if args.strict and not args.verify:
+        print("refused: --strict only applies to --verify.", file=sys.stderr)
         return 2
     if args.verify and args.apply:
         print("refused: --verify reads and does not write. Drop --apply.",
@@ -1415,10 +1960,12 @@ def main(argv):
                                  check_transactions=not args.verify)
         versions = [m.version for m in migrations]
         transport = transport_for(args.target)
-        prove_target(transport)
+        database, server, _user = prove_target(transport)
+        refuse_shape_dump_onto_source(transport, migrations, database, server)
 
         if args.verify:
-            return verify(transport, migrations, probe=not args.no_probe)
+            return verify(transport, migrations, probe=not args.no_probe,
+                          strict=args.strict)
 
         hw, decisions = plan(transport, migrations)
         print("%s -> %s" % (attribution(), transport.target))
@@ -1426,6 +1973,24 @@ def main(argv):
         refused = [m for m, reason in decisions if reason]
         for migration, reason in decisions:
             describe(migration, hw, reason)
+
+        # Declared dependencies, checked against this target before anything
+        # writes. A file that patches an object another file creates is a refusal
+        # here rather than a runtime error on somebody's money path.
+        declared, problems = load_dependencies()
+        if not declared:
+            raise Refused(
+                "%s declares no dependencies at all, so this gate would check "
+                "nothing and report clean. That is a check that cannot fail, so "
+                "the run stops instead. Put the declarations back, or say in the "
+                "same change why the file is empty" % DEPENDENCIES_FILE.name)
+        unmet = check_dependencies(transport, migrations, declared, problems,
+                                   probe=not args.no_probe)
+        if unmet:
+            print("\nrefused: %d declared dependenc%s not satisfied on this "
+                  "target. Nothing was written."
+                  % (unmet, "y is" if unmet == 1 else "ies are"), file=sys.stderr)
+            return 1
 
         if args.print_sql:
             for migration in migrations:

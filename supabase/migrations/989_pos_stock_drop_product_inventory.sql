@@ -25,6 +25,7 @@
 DO $g989$
 DECLARE
   v_left text;
+  v_dyn  text;
   v_note text;
 BEGIN
   IF to_regclass('public.pos_stock_reconcile') IS NULL THEN
@@ -40,8 +41,19 @@ BEGIN
   -- note gets "fixed" by editing the note, and then it is not a guard. So: strip block comments,
   -- then line comments, then string literals, and decide on what is left - and say which form
   -- each function was found in, because the two need different work.
-  -- Blocked: a function whose CODE names the table (it breaks at 42P01 once the table is gone).
-  -- Reported, not blocked: the name survives only inside a literal or a comment.
+  -- Three outcomes, not two. Stripping literals would otherwise lose the realistic dynamic
+  -- reference: format('SELECT ... FROM public.%I', 'product_inventory') carries the name in a
+  -- literal, and a body that builds SQL that way really does read the table at runtime.
+  --   * CODE names it                  -> blocks
+  --   * literal only, body has EXECUTE
+  --     or format(                     -> blocks (probable runtime reference)
+  --   * comment, or literal with no
+  --     dynamic SQL in the body        -> named NOTICE, does not block
+  --
+  -- Why a text scan and not the catalog: a plpgsql body is a string, so pg_depend records
+  -- nothing for it. Catalog dependencies exist for SQL-standard bodies and for views. The scan
+  -- is not a lazy substitute for pg_depend - for plpgsql it is the only thing that sees the
+  -- reference at all.
   WITH src AS (
     SELECT p.proname,
            p.prosrc AS raw,
@@ -56,18 +68,24 @@ BEGIN
        AND p.prosrc ILIKE '%product_inventory%'
   ), hit AS (
     SELECT proname,
-           code ILIKE '%product_inventory%' AS in_code
+           (code ILIKE '%product_inventory%')   AS in_code,
+           (raw  ILIKE '%product_inventory%')   AS in_raw,
+           (code ~* '(EXECUTE|format\s*\()')     AS dynamic_sql
       FROM src
   )
   SELECT string_agg(proname, ', ' ORDER BY proname) FILTER (WHERE in_code),
-         string_agg(proname, ', ' ORDER BY proname) FILTER (WHERE NOT in_code)
-    INTO v_left, v_note
+         string_agg(proname, ', ' ORDER BY proname) FILTER (WHERE NOT in_code AND in_raw AND dynamic_sql),
+         string_agg(proname, ', ' ORDER BY proname) FILTER (WHERE NOT in_code AND NOT (in_raw AND dynamic_sql))
+    INTO v_left, v_dyn, v_note
     FROM hit;
   IF v_left IS NOT NULL THEN
-    RAISE EXCEPTION '989: these functions still name product_inventory in CODE, not in a note: % - rewrite them before dropping the table, or they raise 42P01 the first time they run', v_left;
+    RAISE EXCEPTION '989: these functions name product_inventory in CODE, not in a note: % - rewrite them before dropping the table, or they raise 42P01 the first time they run', v_left;
+  END IF;
+  IF v_dyn IS NOT NULL THEN
+    RAISE EXCEPTION '989: these functions name product_inventory only inside a string literal, but the body runs dynamic SQL (EXECUTE or format), so it is a probable runtime reference: % - check it and rewrite it before dropping the table', v_dyn;
   END IF;
   IF v_note IS NOT NULL THEN
-    RAISE NOTICE '989: product_inventory is named only inside a string literal or comment in: % (not code; the drop does not break them)', v_note;
+    RAISE NOTICE '989: product_inventory is named only inside a comment or a literal in a body with no dynamic SQL in: % (not code; the drop does not break them)', v_note;
   END IF;
 END
 $g989$;

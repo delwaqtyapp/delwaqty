@@ -5464,5 +5464,21 @@
   "ownerCheckFailed": "Could not check whether this is the owner account.",
   "appointmentChooseRegion": "Choose a region",
   "appointmentRightLabel": "Right",
-  "appointmentNoSuchRight": "That right is already gone."
+  "appointmentNoSuchRight": "That right is already gone.",
+  "posCustomersTitle": "Customers and debts",
+  "posCustomersEmpty": "No customers yet. Add the first one below.",
+  "posCustomersSearchHint": "Search by name or phone",
+  "posCustomerNew": "New customer",
+  "posCustomerSaved": "Customer saved",
+  "posCustomerOwes": "Owes",
+  "posCustomerTotalOutstanding": "Total outstanding",
+  "posDebtLedgerTitle": "Account activity",
+  "posDebtEmpty": "No activity on this account yet",
+  "posDebtCharge": "On credit",
+  "posDebtPayment": "Payment",
+  "posDebtReversal": "Reversal",
+  "posCustomerErrorGeneric": "Could not load the customers. Try again.",
+  "posCustomerErrorSave": "Could not save the customer. Try again.",
+  "posCustomerErrorNoShop": "No shop is linked to your account.",
+  "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner."
 }

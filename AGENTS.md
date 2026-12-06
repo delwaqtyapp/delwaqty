@@ -173,6 +173,10 @@ Before deleting ANY code, module, service, engine, utility, or abstraction:
 - Follow `analysis_options.yaml` rules
 - No `// ignore:` comments without justification
 
+### 13.1 Verification Scripts
+
+- A checker prints what it counted and what it ignored, so the next reader sees the scope of a number instead of trusting it.
+
 ## 14. Commit Message Format
 
 ```

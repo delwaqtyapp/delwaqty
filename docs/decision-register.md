@@ -14,9 +14,9 @@ Times are Cairo time (EET), 2026.
 ---
 
 ## 6 Dec 16:33. Wallet balances at cutover: NOT SETTLED until one count is confirmed
-- **Decision:** the customer wallet is retired before launch. The platform has only ever run a closed family trial, so no customer holds money in the retired wallet at cutover, and any balance that exists is test data. No customer wallet credits are accepted after the flag ships, and no wallet table changes until this entry is settled.
+- **Decision:** the customer wallet is retired before launch and accepts no new customer credits after the flag ships. No wallet table changes until this entry is settled. The treatment is: no customer holds money in the retired wallet at cutover, and any balance that exists is test data.
 - **Decided by:** Main, from facts already known. Recorded by the decision team. The owner was not asked.
-- **Condition, not yet confirmed:** the count of nonzero customer wallet balances on production is zero. A production read on 6 Dec showed nothing owed, but the count must be taken as its own recorded number and re-run at cutover, because a balance could appear before then. Until someone records that number, treat this decision as provisional.
+- **What this rests on: the count.** The count of nonzero customer wallet balances on production must be zero. That number is the reason, and nothing else is. Even a trial can hold a balance, so a closed trial does not settle it. It is context only: Main states that the platform has only run a closed family trial, and that was not verified. The count has not been recorded yet. Record it here as its own line with the date it was taken, and re-run it at cutover. Until then this decision is provisional.
 - **If the count is not zero:** this is no wording problem. It means real people are owed real money by a wallet that is about to stop accepting credits. It goes to Main at once, and nothing about the wallet tables changes until those people are dealt with.
 - **Cost if wrong:** owed money that nobody notices. That is why the count is the gate.
 
@@ -92,10 +92,11 @@ Times are Cairo time (EET), 2026.
 - **Rests on:** the two PRs change different notes in different files, so they cannot conflict. 740 goes first so 742 folds onto it with nothing to resolve.
 
 ## 5 Dec. Standing engineering rules. RECONSTRUCTED
+- **CORRECTION, 6 Dec 16:40:** the CI test rule in this entry was previously stated as "a test not named in `ci.yml` does not run". That was true on the evening of 5 Dec, when `ci.yml` listed test files in a `files=(` array, and it is no longer true on master. CI now discovers every `.sql` file under `supabase/tests` by itself. Anyone who read the earlier text should not add a CI entry for a new test, and should not assume an unlisted test is dead.
 - Settlement goes only through `_749_settle_obligation`. No new ledger kinds. Tests assert ledger rows, not function return values.
 - A server rule that blocks a person must name the surface that unblocks them. No surface, no ship.
 - The platform is the bookkeeper, not the banker: commission only, no goods money to a shop wallet. Money follows the ruling, not the complaint.
-- CI discovers SQL tests by itself: every `.sql` file under `supabase/tests` runs because it exists (the step "Run every SQL test under supabase/tests" in `ci.yml`), including `749_settlement_fix_test.sql`. A new test needs no CI entry. A file stops running only if it is listed with a reason in that step's exclusion list, and a known failing test goes in the quarantine list, whose ceiling must equal its line count. A green PR is not mergeable until its ordering condition holds. (Correction, same unmerged PR: the first draft of this line said the opposite, that a test not named in `ci.yml` does not run. That was wrong, checked against `ci.yml` at master 462c65f.)
+- CI discovers SQL tests by itself: every `.sql` file under `supabase/tests` runs because it exists (the step "Run every SQL test under supabase/tests" in `ci.yml`), including `749_settlement_fix_test.sql`. A new test needs no CI entry. A file stops running only if it is listed with a reason in that step's exclusion list, and a known failing test goes in the quarantine list, whose ceiling must equal its line count. A green PR is not mergeable until its ordering condition holds.
 - Push branches only, never master. Merging stays with the one merger.
 - **Decided by:** the owner and Main, applied by the decision team.
 - **Rests on:** the owner's standing rules for how this project is built and Main's instructions to the teams, as the decision team recorded them. The individual origin of each rule was not kept, which is why this entry is RECONSTRUCTED. CI behaviour is checked against `.github/workflows/ci.yml`.

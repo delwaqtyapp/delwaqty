@@ -72,6 +72,29 @@ namespace Delwaqty.Pos.Wpf
         private string _serverShiftId;    // real pos_shifts id once the shift_open synced
         private decimal _currentFloat;
         private readonly DispatcherTimer _syncTimer;
+        /// <summary>857: pulls changes every 15 seconds. Separate from _syncTimer so the
+        /// push and the license refresh keep their 60-second cadence.</summary>
+        private readonly DispatcherTimer _pullTimer;
+        /// <summary>861: the ledger is read from the start once per launch. Ledger ids come
+        /// from a sequence, so a transaction that took a lower id and committed after a
+        /// pull had already passed it would otherwise be invisible to this till for ever.</summary>
+        private bool _ledgerFromStart = true;
+        /// <summary>One full product pull per launch, the same medicine the ledger takes.
+        /// A product write stamps updated_at with its transaction start, so a writer that
+        /// started before a pull and committed after it carries a stamp older than the
+        /// cursor that pull saved, and an incremental pull would never send it. A full
+        /// pull at launch repairs that, and every restart repairs it again. Absence from
+        /// a full list is a real deletion, so that one pull may also remove what is gone.</summary>
+        private bool _productsFromStart = true;
+        /// <summary>One gate for the pull itself, whichever path started it. The poll and
+        /// the sync tick each guard their own loop, which still let both call the pull at
+        /// the same time: the older response could then land last and save an older
+        /// cursor over a newer one. Push and license work stay outside this gate.</summary>
+        private readonly System.Threading.SemaphoreSlim _pullGate =
+            new System.Threading.SemaphoreSlim(1, 1);
+        /// <summary>Guards the poll only. It must not share the sync tick's flag, or a pull
+        /// that runs long makes the tick skip itself and take uploads and the clock with it.</summary>
+        private bool _pulling;
 
         // Who is at the till. Null until the app hands over the switch (it does, at
         // startup), and the owner whenever nobody signed in as staff.
@@ -121,6 +144,9 @@ namespace Delwaqty.Pos.Wpf
             _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(PosConfig.SyncIntervalSeconds) };
             _syncTimer.Tick += async (s, e) => await SyncNow();
             _syncTimer.Start();
+            _pullTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(PosConfig.PullIntervalSeconds) };
+            _pullTimer.Tick += async (s, e) => await PullTickAsync();
+            _pullTimer.Start();
 #endif
             _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             _clockTimer.Tick += (s, e) => ClockText.Text = DateTime.Now.ToString("yyyy/MM/dd HH:mm");
@@ -135,7 +161,7 @@ namespace Delwaqty.Pos.Wpf
             Loaded += async (s, e) => await SyncNow();
             Loaded += async (s, e) => await OfferUpdateIfAvailable();
 #endif
-            Closed += (s, e) => { _syncTimer?.Stop(); _clockTimer.Stop(); _localDb.Dispose(); };
+            Closed += (s, e) => { _syncTimer?.Stop(); _pullTimer?.Stop(); _clockTimer.Stop(); _localDb.Dispose(); };
             ApplyMode();
         }
 
@@ -836,11 +862,12 @@ namespace Delwaqty.Pos.Wpf
                 "  فرق: " + (result.Difference ?? 0).ToString("0.##") + "\n" +
                 "سيُقفل على الخادم عند الاتصال." +
                 // 856: the end of the day is where the owner reads what happened, so a
-                // write the server refused for good is counted here too, not only in a
-                // badge nobody opens.
+                // write the server answered for good is counted here too, not only in a
+                // badge nobody opens. "لم تُعَد المحاولة", not "رفضها الخادم": a close
+                // answered SHIFT_NOT_OPEN may have landed, and the detail line says so.
                 (_localDb.Outbox.RejectedCount() > 0
                     ? "\n" + _localDb.Outbox.RejectedCount() +
-                      " عملية رفضها الخادم ولم تُعَد المحاولة — راجع تفاصيل المزامنة."
+                      " عملية لم تُعَد المحاولة — راجع تفاصيل المزامنة."
                     : "");
             _currentShiftId = null;
             _serverShiftId = null;
@@ -1076,6 +1103,15 @@ namespace Delwaqty.Pos.Wpf
                 if (_commissionMissingSales.Count > 0)
                     statusParts.Add("في " + _commissionMissingSales.Count +
                         " فاتورة اترفعت من غير عمولة مسجلة — راجعها مع الإدارة.");
+                // #729 review: while a shift opening this till queued has not been
+                // acknowledged, adoption of a server shift is refused and this shift's
+                // sales wait. A till that waits and says nothing is a cashier staring at
+                // a drawer that will not open, so the state goes on the status line.
+                var stuckOpen = _localDb.Outbox.Pending(200)
+                    .FirstOrDefault(o => o.Type == "shift_open" && o.Attempts > 0);
+                if (stuckOpen != null)
+                    statusParts.Add("فتح الوردية لم يوصل للخادم بعد (" + stuckOpen.Attempts +
+                        " محاولة) — البيع مستمر، والرفع هيكمل أول ما يتأكد");
                 if (statusParts.Count > 0)
                     StatusText.Text = string.Join("؛ ", statusParts);
                 if (flush.AdjustedTotals.Count > 0)
@@ -1104,25 +1140,8 @@ namespace Delwaqty.Pos.Wpf
                     }
                 }
 
-                var pull = await _sync.Pull(_state.MerchantId, null);
-                // 858: the till pulls without a cursor, so this is a full pull. This line is
-                // reached only after the RPC returned (an error or timeout throws above).
-                var summary = PullApplier.Apply(pull, _products, true);
-                if (summary.Removed.Count > 0)
-                    SyncFailureReport.AppendNote(_dataDir, "removed " + summary.Removed.Count +
-                        " not sold anymore: " + string.Join("; ", summary.Removed), DateTimeOffset.UtcNow);
-                if (summary.Warning != null)
-                    SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
-                _customers = summary.CustomerList;
-                CustomersGrid.ItemsSource = _customers;
-                if (summary.OpenShiftId != null && _currentShiftId == null)
-                {
-                    // A shift opened on another device: adopt it locally.
-                    _currentShiftId = summary.OpenShiftId;
-                    _serverShiftId = summary.OpenShiftId;
-                    SaveShiftState();
-                    RefreshShiftUi();
-                }
+                var summary = await PullOnceAsync();
+                ApplyPullUi(summary);
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
                     (summary.Warning != null ? "\n⚠ " + summary.Warning : "") +
@@ -1130,7 +1149,7 @@ namespace Delwaqty.Pos.Wpf
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
                     (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "") +
                     (_localDb.Outbox.RejectedCount() > 0
-                        ? "\nعمليات رفضها الخادم ولم تُعَد المحاولة: " + _localDb.Outbox.RejectedCount() +
+                        ? "\nعمليات لم تُعَد المحاولة: " + _localDb.Outbox.RejectedCount() +
                           " — " + PushRejection.Arabic(
                               _localDb.Outbox.Rejected(1)[0].Type, _localDb.Outbox.Rejected(1)[0].Reason)
                         : "");
@@ -1143,6 +1162,130 @@ namespace Delwaqty.Pos.Wpf
             {
                 _syncing = false;
                 UpdateSyncBadge();
+            }
+        }
+
+        /// <summary>
+        /// One pull, with the cursor the last successful one left (857). Returns the
+        /// summary so the caller can put it on screen.
+        /// </summary>
+        private async System.Threading.Tasks.Task<PullApplier.Summary> PullOnceAsync()
+        {
+            await _pullGate.WaitAsync().ConfigureAwait(true);
+            try
+            {
+                var cursor = _localDb.PullCursor.Read(_state.MerchantId);
+                var ledgerAfter = _ledgerFromStart ? (long?)null : cursor.LedgerAfter;
+                var productsSince = _productsFromStart ? null : cursor.ProductsSince;
+                // This till's order value at the moment the request goes out: the server's
+                // answer describes the shop as of this moment or later, never earlier. A
+                // durable counter, not the clock: a backward step must not make this pull
+                // look newer than a refusal recorded after it.
+                var requestedSeq = _localDb.Outbox.NextSyncSeq();
+                var pull = await _sync.Pull(_state.MerchantId, productsSince, cursor.CustomersSince, ledgerAfter);
+                // A full pull only when this request carried no product cursor. With a
+                // cursor the product list is a change set, so absence from it removes
+                // nothing; a deletion arrives as a tombstone instead (857).
+                var summary = PullApplier.Apply(pull, _products, _productsFromStart || cursor.IsEmpty);
+                summary.RequestedSeq = requestedSeq;
+                // The cursor moves ONLY on ok:true. A pull that failed, or that came back
+                // without an ok, leaves the old cursor in place, so the next poll asks for
+                // the same window again instead of skipping what it never applied.
+                if (summary.Ok && summary.Cursor != null)
+                {
+                    _localDb.PullCursor.Save(_state.MerchantId, summary.Cursor);
+                    _ledgerFromStart = false;
+                    _productsFromStart = false;
+                }
+                return summary;
+            }
+            finally
+            {
+                _pullGate.Release();
+            }
+        }
+
+        /// <summary>
+        /// True while a close of this shift is still queued: the server has not received it
+        /// yet, so it still reports the shift as open, and adopting it back would put the
+        /// next sale on a shift the cashier has already closed.
+        /// </summary>
+        /// <summary>
+        /// Whether the server's open shift may become this till's shift. The rule lives
+        /// in Core (ShiftAdoption) so it can be tested there: a shift this device has
+        /// ever queued a close for is closed, whether that close is still waiting or the
+        /// server already acknowledged it. The old check here compared the op type with
+        /// "daily_close", the till queues "rpc:daily_close", and it never fired at all.
+        /// A store that cannot be read refuses the adoption rather than allowing it: a
+        /// shift wrongly reopened costs money, a shift not adopted costs one tap.
+        /// </summary>
+        private bool ShouldAdoptServerShift(string serverOpenShiftId, long pullRequestedSeq)
+        {
+            try
+            {
+                return ShiftAdoption.ShouldAdopt(serverOpenShiftId, _currentShiftId,
+                    _localDb.Outbox, pullRequestedSeq);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>What a pull changes on screen, whether it came from the sync tick
+        /// or from the 15-second poll.</summary>
+        private void ApplyPullUi(PullApplier.Summary summary)
+        {
+            if (summary == null) return;
+            if (summary.Removed.Count > 0)
+                SyncFailureReport.AppendNote(_dataDir, "removed " + summary.Removed.Count +
+                    " not sold anymore: " + string.Join("; ", summary.Removed), DateTimeOffset.UtcNow);
+            if (summary.Tombstoned.Count > 0)
+                SyncFailureReport.AppendNote(_dataDir, "deleted on the server, dropped here: " +
+                    summary.Tombstoned.Count, DateTimeOffset.UtcNow);
+            if (summary.Warning != null)
+                SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
+            _customers = summary.CustomerList;
+            CustomersGrid.ItemsSource = _customers;
+            if (ShouldAdoptServerShift(summary.OpenShiftId, summary.RequestedSeq))
+            {
+                // A shift opened on another device, or one this till closed and the server
+                // refused to close: adopt it locally.
+                _currentShiftId = summary.OpenShiftId;
+                _serverShiftId = summary.OpenShiftId;
+                // The float comes back with it. Closing a shift clears this till's float
+                // because the close carried it, so an adoption that restored only the ids
+                // would reconcile the drawer against zero - a false short by the float on
+                // the expected-cash line - and the next close would go out saying the
+                // drawer started empty. The server holds the figure in open_shift.
+                _currentFloat = summary.OpenShiftFloat ?? 0m;
+                SaveShiftState();
+                RefreshShiftUi();
+            }
+        }
+
+        /// <summary>
+        /// 857: the 15-second poll. Pull only - no push, no license refresh, no clock
+        /// work, because those belong to the 60-second sync tick. A failure here stays
+        /// quiet and is reported by that tick: a till that flashed an error every 15
+        /// seconds while the internet was down would be worse than one that waits.
+        /// </summary>
+        private async System.Threading.Tasks.Task PullTickAsync()
+        {
+            if (_pulling || _state.LocalOnly || _localDb.RepairState != null) return;
+            _pulling = true;
+            try
+            {
+                if (!await EnsureSession()) return;
+                ApplyPullUi(await PullOnceAsync());
+            }
+            catch (Exception)
+            {
+                // The 60-second tick reports it. Selling continues either way.
+            }
+            finally
+            {
+                _pulling = false;
             }
         }
 
@@ -1371,10 +1514,11 @@ namespace Delwaqty.Pos.Wpf
             var lostProofs = _localDb.Outbox.PaymentMeta.UnuploadedProofCount();
             if (lostProofs > 0) SyncBadge.Text += " · إثبات غير مرفوع: " + lostProofs;
             if (_commissionMissingSales.Count > 0) SyncBadge.Text += " · عمولة ناقصة: " + _commissionMissingSales.Count;
-            // 856: an op the server refused for good is not "pending" — it will never
-            // upload — so it gets its own count instead of vanishing from the badge.
+            // 856: an op the server answered for good is not "pending" — it will never
+            // upload — so it gets its own count instead of vanishing from the badge. The
+            // label does not say "refused": one of these may be a close that landed.
             var rejected = _localDb.Outbox.RejectedCount();
-            if (rejected > 0) SyncBadge.Text += " · رفضها الخادم: " + rejected;
+            if (rejected > 0) SyncBadge.Text += " · تحتاج مراجعة: " + rejected;
             if (!_badgeHooked)
             {
                 _badgeHooked = true;

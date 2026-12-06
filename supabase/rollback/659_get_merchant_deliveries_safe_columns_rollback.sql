@@ -5,6 +5,13 @@
 -- WARNING: this re-exposes pickup_otp, driver_phone, the driver's live
 -- coordinates and cash_collected_* to any merchant owner who calls it.
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
+--
+-- The DROP and the CREATE are inside one DO block, and that is the point: 659
+-- changed the return type from record to SETOF rides, and CREATE OR REPLACE
+-- cannot change a return type, so the function has to be dropped first. Two
+-- top-level statements would commit the DROP on their own under plain psql, and
+-- a CREATE that failed after that would leave the function gone. In one block
+-- the pair is one step: either both happen or neither does.
 
 DO $a0$
 BEGIN
@@ -22,8 +29,10 @@ SELECT pg_get_userbyid(p.proowner)::text AS owner
   FROM pg_proc p
  WHERE p.oid = 'public.get_merchant_deliveries(uuid,text)'::regprocedure;
 
-DROP FUNCTION public.get_merchant_deliveries(uuid, text);
-
+DO $a1$
+BEGIN
+  EXECUTE 'DROP FUNCTION public.get_merchant_deliveries(uuid, text)';
+  EXECUTE $c$
 CREATE FUNCTION public.get_merchant_deliveries(p_merchant_id uuid, p_status text DEFAULT NULL::text)
  RETURNS SETOF public.rides
  LANGUAGE sql
@@ -41,6 +50,8 @@ AS $function$
   ORDER BY created_at DESC
   LIMIT 50;
 $function$;
+  $c$;
+END $a1$;
 
 DO $own$
 DECLARE

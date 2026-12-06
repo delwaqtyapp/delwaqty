@@ -621,12 +621,30 @@ jobs:
               bad=1
             fi
             if [ -n "${quarantined[$f]:-}" ]; then
+              # A quarantined file still runs on every build: it is a canary,
+              # and a canary that cannot say what changed is a silent off
+              # switch. Its failure output is printed like any other failure -
+              # full text inside the detail budget, failing lines after it.
               if [ "$bad" -eq 1 ]; then
                 still_failing+=("$f")
                 echo "QUARANTINED $f (${quarantined[$f]}) still failing, as recorded"
+                if [ "$detailed" -lt "$DETAIL_BUDGET" ]; then
+                  detailed=$((detailed + 1))
+                  echo "    ---- full output of $f ----"
+                  sed 's/^/    /' "$out"
+                  echo "    ---- end of $f ----"
+                else
+                  echo "    (full output not printed: $DETAIL_BUDGET files already printed in full; every failing line follows)"
+                  grep -E '^[[:space:]]*not ok [0-9]+' "$out" | sed 's/^/    /'
+                fi
               else
                 now_passing+=("$f")
                 echo "QUARANTINE-PASSES $f now passes: delete its line and lower QUARANTINE_CEILING in .github/workflows/ci.yml"
+                # This is the alarm the ceiling exists for: somebody has to
+                # decide whether to de-quarantine, so print everything, always.
+                echo "    ---- full output of $f ----"
+                sed 's/^/    /' "$out"
+                echo "    ---- end of $f ----"
               fi
             elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
               errored+=("$f")
@@ -687,7 +705,7 @@ jobs:
             printf '::error::%s\n' "${now_passing[@]}"
           fi
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ]; then
-            echo "full output printed for $detailed file(s); $(( ${#failed[@]} + ${#errored[@]} - detailed )) printed as failing lines only"
+            echo "full output printed for $detailed file(s); $(( ${#failed[@]} + ${#errored[@]} + ${#still_failing[@]} - detailed )) printed as failing lines only, not counting the ${#now_passing[@]} quarantined file(s) that now pass (always printed in full)"
             echo "::error::${#failed[@]} file(s) with failing assertions and ${#errored[@]} file(s) with errors, not counting the ${#still_failing[@]} quarantined"
           fi
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then

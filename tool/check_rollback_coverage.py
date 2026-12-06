@@ -137,12 +137,14 @@ KNOWN_DEBT = {
 
 # A name is not a signature: a rollback that drops another overload of the same
 # name leaves the function the migration created callable.
-CREATE_FN = re.compile(
-    r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)\s*\(([^)]*)\)', re.I)
-FUNCTION_REF = re.compile(
-    r'(?:DROP|ALTER)\s+FUNCTION(?:\s+IF\s+EXISTS)?\s+public\.([a-z0-9_]+)\s*\(([^)]*)\)', re.I)
-REPLACED_FN = re.compile(
-    r'CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.([a-z0-9_]+)\s*\(([^)]*)\)', re.I)
+# A function declaration, up to its opening parenthesis. The argument list is
+# read by _balanced(), not by a regex: `(p_at timestamptz DEFAULT now())` ends at
+# the closing parenthesis of now() if a regex reads it, and the checker then
+# records f(timestamptz) - a signature that does not exist - and reports a
+# rollback that drops f(timestamptz, uuid) as missing.
+DECL = re.compile(
+    r'\b(CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION|DROP\s+FUNCTION|ALTER\s+FUNCTION)'
+    r'\s+(?:IF\s+EXISTS\s+)?public\.([a-z0-9_]+)\s*\(', re.I)
 # Type words that can start an argument with no parameter name in front of it.
 TYPE_WORDS = {
     'text', 'uuid', 'numeric', 'boolean', 'bool', 'integer', 'int', 'int2', 'int4',
@@ -161,6 +163,59 @@ UNSCHEDULE = re.compile(r"cron\.unschedule\(\s*'([a-z0-9_-]+)'", re.I)
 # this one's and marked a job unscheduled that nothing removed.
 UNSCHEDULE_BY_ID = re.compile(r"cron\.unschedule\(\s*jobid\s*\)[^;]{0,300}?jobname\s*=\s*'([a-z0-9_-]+)'", re.I)
 
+
+
+def _balanced(text: str, open_idx: int):
+    """The text inside the parentheses that start at open_idx, and the close index.
+
+    Quoted literals are skipped, including '' escapes and "identifiers", so a
+    parenthesis inside a DEFAULT or a body string does not close the list.
+    """
+    depth = 0
+    i = open_idx
+    while i < len(text):
+        ch = text[i]
+        if ch == "'":
+            i += 1
+            while i < len(text):
+                if text[i] == "'":
+                    if i + 1 < len(text) and text[i + 1] == "'":
+                        i += 2
+                        continue
+                    break
+                i += 1
+        elif ch == '"':
+            i += 1
+            while i < len(text) and text[i] != '"':
+                i += 1
+        elif ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+            if depth == 0:
+                return text[open_idx + 1:i], i
+        i += 1
+    return None, None
+
+
+def function_decls(text: str, kinds=("create", "drop", "alter")):
+    """Every public function declaration in the text, with its full argument list.
+
+    kinds selects what is returned: "create" for CREATE [OR REPLACE], "drop" for
+    DROP, "alter" for ALTER. Creation and removal are read the same way, because
+    a signature has to compare against a signature.
+    """
+    out = []
+    for m in DECL.finditer(text):
+        verb = m.group(1).upper()
+        kind = "create" if verb.startswith("CREATE") else ("drop" if verb.startswith("DROP") else "alter")
+        if kind not in kinds:
+            continue
+        inner, _end = _balanced(text, m.end() - 1)
+        if inner is None:
+            continue
+        out.append((m.group(2).lower(), inner))
+    return out
 
 
 def strip_comments(sql: str) -> str:
@@ -521,7 +576,7 @@ NOARG_DROP = re.compile(
 def removal_signatures(rb: str) -> set:
     """Every (name, argument types) the rollback drops, renames or re-creates."""
     found = set()
-    for name, args in FUNCTION_REF.findall(rb) + REPLACED_FN.findall(rb):
+    for name, args in function_decls(rb, ("drop", "alter", "create")):
         found.add((name.lower(), signature(args)))
     for name in NOARG_DROP.findall(rb):
         found.add((name.lower(), ''))
@@ -606,15 +661,25 @@ def execute_restores(rb: str):
     The name-anywhere rule passed that by accident, because the function's name
     appears in the pg_get_functiondef literal - it never read the EXECUTE, so it
     would have passed just as happily if the statement did nothing. This follows
-    it instead: the variable is resolved from the pg_get_functiondef call in the
-    same block, replace() keeps the same target, and the EXECUTE writes that
-    body back.
+    it instead.
 
-    A restore is only counted when it always happens. Inside an IF, the condition
+    Every read, copy, edit and EXECUTE is walked in source order, and each
+    EXECUTE is resolved against the binding that exists at that position. A block
+    that reads f into v, executes v, reads g into v and executes v again restores
+    both; resolving every EXECUTE against the last read would credit g twice and
+    lose f.
+
+    A restore is only counted when it always happens. Inside an IF the condition
     decides: a precondition - `to_regprocedure(...) IS NOT NULL`, `IF EXISTS` - is
     the rollback asking whether there is anything to restore, and that counts. Any
     other condition is a rollback that restores sometimes, which is a gap and not
-    coverage, so it is returned as conditional and reported.
+    coverage. An unconditional restore is never downgraded by a later conditional
+    one for the same signature.
+
+    A replace() that edits the parameter list names a different function only when
+    the pre-edit signature is dropped in the same block: that is the evidence that
+    the edit renames the function rather than editing its body. Without the drop,
+    the signature that was read is the signature that is restored.
 
     Returns {(name, sig): (line, statement, condition-or-None)}.
     """
@@ -622,66 +687,81 @@ def execute_restores(rb: str):
     for block in DO_BLOCK.finditer(rb):
         body = block.group(2)
         base = block.start(2)
-        targets = {}
+        bindings = {}
+        drops = set()
+        for name, args in function_decls(body, ("drop",)):
+            drops.add((name, signature(args)))
+        steps = []
         for m in FN_DEF_READ.finditer(body):
-            targets[m.group(1).lower()] = (m.group(2).lower(), signature(m.group(3)))
-        # replace() edits the body it was handed, so the target is unchanged.
+            steps.append((m.start(), "read", m))
         for m in FN_DEF_COPY.finditer(body):
-            src = m.group(2).lower()
-            if src in targets:
-                targets[m.group(1).lower()] = targets[src]
-        if not targets:
-            continue
-        # A parameter list edited by replace() names a different function.
-        edited = {}
-        for m in ARG_EDIT.finditer(body):
-            var = m.group(1).lower()
-            if var in targets and m.group(2).strip().startswith(','):
-                name, sig = targets[var]
-                parts = [a for a in (x.strip() for x in sig.split(',')) if a]
-                edited[var] = ((name, ', '.join(parts[:-1])),
-                               f'after its parameter list was cut at line '
-                               f'{rb.count(chr(10), 0, base + m.start()) + 1}')
+            steps.append((m.start(), "copy", m))
         for m in EXEC_VAR.finditer(body):
-            var = m.group(1).lower()
-            if var not in targets:
+            steps.append((m.start(), "exec", m))
+        for _pos, kind, m in sorted(steps, key=lambda x: x[0]):
+            if kind == "read":
+                bindings[m.group(1).lower()] = (m.group(2).lower(), signature(m.group(3)), "")
                 continue
-            name, sig = targets[var]
-            note = ''
-            if var in edited:
-                (name, sig), note = edited[var]
+            if kind == "copy":
+                src = m.group(2).lower()
+                if src in bindings:
+                    bindings[m.group(1).lower()] = bindings[src]
+                continue
+            var = m.group(1).lower()
+            if var not in bindings:
+                continue
+            name, sig, note = bindings[var]
             end = _statement_end(body, m.end())
             statement = ' '.join(body[m.start():end].split())
             line = rb.count('\n', 0, base + m.start()) + 1
             cond = _enclosing_if(body, m.start())
             if cond is not None and PRECONDITION.search(cond):
                 cond = None
-            found[(name, sig)] = (line, statement + (f' {note}' if note else ''), cond)
+            found[(name, sig)] = (line, statement + (f" {note}" if note else ""), cond)
+        # A parameter list edited by replace() names a different function, and
+        # only the drop of the pre-edit signature proves that is what happened.
+        for m in ARG_EDIT.finditer(body):
+            var = m.group(1).lower()
+            if var not in bindings:
+                continue
+            name, sig, _note = bindings[var]
+            if (name, sig) not in drops:
+                continue
+            parts = [a for a in (x.strip() for x in sig.split(',')) if a]
+            edited_sig = ', '.join(parts[:-1])
+            line = rb.count('\n', 0, base + m.start()) + 1
+            for (n2, s2), (l2, st2, c2) in list(found.items()):
+                if n2 != name or s2 != sig:
+                    continue
+                found.pop((n2, s2))
+                found[(name, edited_sig)] = (
+                    l2,
+                    f"{st2} after its parameter list was cut at line {line}",
+                    c2,
+                )
     return found
 
 
 def capture_read(name: str, rb: str):
-    """The statement that reads rows out of the table, or None.
+    """The statement that restores from the table, or None.
 
-    A name is not a read. `WHERE c.relname = 'admin_permission_denials'` and a
-    comment both mention the table and neither knows what is in it. What makes a
-    table a capture table is the rollback reading the rows it saved: a SELECT that
-    selects from it, or an INSERT, UPDATE or DELETE against it.
+    A name is not a read, and a read is not a restore. `WHERE c.relname =
+    'admin_permission_denials'` mentions the table and knows nothing about it; a
+    `SELECT count(*) FROM public.x` reads it and decides nothing; a rollback can
+    leave an ordinary table full of rows behind and still report coverage if any
+    mention counts.
+
+    What makes a table a capture table is the rollback walking the rows it saved
+    and acting on each one: `FOR r IN SELECT ... FROM public.x LOOP`, where the
+    loop body is the restore. That is the shape 880 has, and it is the shape that
+    means dropping the table would destroy the only record of what to put back.
+    Anything less is a gap.
     """
-    # The reference has to be a real relation reference, so a position inside a
-    # string literal does not count: a catalogue query saying
-    # WHERE c.relname = 'public.x' mentions the table and reads nothing from it.
-    mask = _quoted_mask(rb)
-    read_re = re.compile(
-        r'\b(?:FROM|JOIN|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:ONLY\s+)?public\.'
-        + re.escape(name) + r'\b', re.I)
-    for m in read_re.finditer(rb):
-        if mask[m.start()]:
-            continue
-        start = rb.rfind(';', 0, m.start()) + 1
-        end = rb.find(';', m.end())
-        statement = ' '.join(rb[start:end if end != -1 else len(rb)].split())
-        return rb.count('\n', 0, m.start()) + 1, statement
+    loop_re = re.compile(r'\bFOR\s+[A-Za-z_0-9]+\s+IN\b([\s\S]{0,3000}?)\bLOOP\b', re.I)
+    for m in loop_re.finditer(rb):
+        if re.search(r'\bFROM\s+(?:ONLY\s+)?public\.' + re.escape(name) + r'\b', m.group(1), re.I):
+            line = rb.count('\n', 0, m.start()) + 1
+            return line, ' '.join(m.group(0).split())
     return None
 
 
@@ -713,7 +793,7 @@ def coverage(stem: str):
     gaps, notes = [], []
     tables = set(CREATE_TBL.findall(mig))
 
-    for name, args in sorted(set(CREATE_FN.findall(mig))):
+    for name, args in sorted(set(function_decls(mig, ("create",)))):
         name = name.lower()
         sig = signature(args)
         label = f'{name}({sig})'
@@ -816,7 +896,7 @@ def unenforced_with_objects():
         if m and int(m.group(1)) >= ENFORCED_FROM:
             continue
         sql = strip_comments(path.read_text())
-        if (CREATE_FN.search(sql) or CREATE_TRG.search(sql)
+        if (function_decls(sql, ("create",)) or CREATE_TRG.search(sql)
                 or CREATE_TBL.search(sql) or CREATE_CRON.search(sql)):
             out.append(stem)
     return out

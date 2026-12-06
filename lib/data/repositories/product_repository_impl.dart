@@ -30,6 +30,15 @@ class ProductRepositoryImpl implements ProductRepository {
   }
 
   @override
+  Future<List<String>> getProductCategories(String merchantId) async {
+    try {
+      return await _dataSource.getProductCategories(merchantId);
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
   Future<Product?> getProductById(String id) async {
     try {
       return await _dataSource.getProductById(id);

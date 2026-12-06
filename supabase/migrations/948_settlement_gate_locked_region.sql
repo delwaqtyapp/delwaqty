@@ -1,7 +1,18 @@
 -- 948: the seven settlement gates lock the account row before they authorize.
 --
--- DRAFT - the guards and the resolver below are final; the seven bodies are not
--- written into this file yet. Not for commit in this state.
+-- WHAT IS IN THIS FILE
+-- The seven _948 resolvers, which read and lock the account row, and the seven
+-- bodies that call them. Each body is a full CREATE OR REPLACE of the body 749 or
+-- 887 left behind, behind a drift guard that refuses unless the installed body
+-- calls the matching resolver, so this file cannot overwrite a later fix and
+-- cannot be re-run over itself.
+--
+-- WHY THE RESOLVERS ARE VOLATILE
+-- They take a row lock, and Postgres refuses a lock inside a non-volatile
+-- function: "SELECT FOR SHARE is not allowed in a non-volatile function". The
+-- first CI run of this file had them STABLE and every gate that calls one errored
+-- at the lock statement, which is why 601 and 805 error out and six 749
+-- assertions fail on that run. STABLE would also be a lie about what they do.
 --
 -- THE GAP
 -- Each of the seven resolves a region and then asks has_permission about it,
@@ -129,7 +140,7 @@ $pins948$;
 -- grant still cannot touch an account we know nothing about.
 
 CREATE OR REPLACE FUNCTION public._948_withdrawal_request_region_locked(p_request_id uuid)
- RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE v uuid;
@@ -146,7 +157,7 @@ $function$;
 REVOKE ALL ON FUNCTION public._948_withdrawal_request_region_locked(uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._948_driver_withdrawal_region_locked(p_withdrawal_id uuid)
- RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE v uuid;
@@ -163,7 +174,7 @@ $function$;
 REVOKE ALL ON FUNCTION public._948_driver_withdrawal_region_locked(uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._948_obligation_region_locked(p_obligation_id uuid)
- RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE v uuid;
@@ -190,7 +201,7 @@ $function$;
 REVOKE ALL ON FUNCTION public._948_obligation_region_locked(uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._948_settlement_request_region_locked(p_request_id uuid)
- RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE v uuid;
@@ -210,7 +221,7 @@ $function$;
 REVOKE ALL ON FUNCTION public._948_settlement_request_region_locked(uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._948_merchant_insurance_withdraw_region_locked(p_withdrawal_id uuid)
- RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE v uuid;
@@ -227,7 +238,7 @@ $function$;
 REVOKE ALL ON FUNCTION public._948_merchant_insurance_withdraw_region_locked(uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._948_order_merchant_region_locked(p_order_id uuid)
- RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE v uuid;
@@ -244,7 +255,7 @@ $function$;
 REVOKE ALL ON FUNCTION public._948_order_merchant_region_locked(uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._948_order_debit_region_locked(p_order_id uuid)
- RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE v uuid;

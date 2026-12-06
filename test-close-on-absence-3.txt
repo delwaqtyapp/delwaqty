@@ -1,0 +1,4 @@
+Test file for close-on-absence, round 3 (owner order 2026-12-06 09:32).
+Goal: wait for ALL checks to finish (including Test), then read the final
+mergeable_state. Does a skipped pgTAP satisfy the required check?
+Do not merge. Will be closed and the branch deleted after capturing the artifact.

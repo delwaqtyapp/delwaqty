@@ -17,7 +17,8 @@ function Save-AppWindow {
     param(
         [Parameter(Mandatory = $true)][int]$ProcessId,
         [Parameter(Mandatory = $true)][string]$Path,
-        [switch]$Dialog
+        [switch]$Dialog,
+        [string]$Label = ""
     )
 
     if (-not ("TourCapture" -as [type])) {
@@ -100,6 +101,18 @@ public static class TourCapture
     }
 
     $rect = if ($Dialog) { [TourCapture]::Foreground($ProcessId) } else { "" }
+    if ([string]::IsNullOrEmpty($rect) -and $Dialog) {
+        # Loud on purpose: this picture is the till, not the dialog the step
+        # opened, and a quiet fallback would let a reviewer believe they are
+        # looking at a dialog capture when they are not.
+        $step = if ([string]::IsNullOrEmpty($Label)) { "unknown step" } else { $Label }
+        Write-Host "::warning::dialog capture fell back to the main window on step $step - the foreground window belonged to another process"
+        if ($env:GITHUB_STEP_SUMMARY) {
+            "- dialog capture fell back to the main window on step ``$step`` (foreground window belonged to another process)" |
+                Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+        }
+        $rect = [TourCapture]::Largest($ProcessId)
+    }
     if ([string]::IsNullOrEmpty($rect)) { $rect = [TourCapture]::Largest($ProcessId) }
     if ([string]::IsNullOrEmpty($rect)) {
         throw "capture: process $ProcessId has no visible window to capture"

@@ -53,18 +53,22 @@
 --   merchant_commission_accounts, driver_commission_accounts,
 --   platform_commissions.
 -- The settlement paths take it in that order: captain_confirm_remittance_qr,
--- merchant_stop_remittance, admin_settle_from_insurance and
--- captain_confirm_delivery_code each take the obligations row, then the
--- insurance pair, then the handoff row. A path that takes the handoff row
--- before the insurance pair is the reversal this order exists to prevent.
--- confirm_handoff is the exception, and this is what makes it an exception
--- rather than a violation of the order: it takes the captain's insurance account
--- before the handoff row. The handoff row is the one row in this list that comes
--- before the wallets in one path and after them in another, and that is safe only
--- because every path that touches a handoff row holds that order's obligation
--- first, so two paths meet at the obligation before either holds anything the
--- other wants. A path that wrote a handoff without the obligation first would
--- reopen the cycle 904 closes.
+-- merchant_stop_remittance and admin_settle_from_insurance each take the
+-- obligations row, then the insurance pair, then the handoff row. A path that
+-- takes the handoff row before the insurance pair is the reversal this order
+-- exists to prevent. captain_confirm_delivery_code is not on that list: it takes
+-- the orders row, writes delivery_code_used_at and calls the no-scan penalty, and
+-- takes neither the obligations row, nor the insurance pair, nor the handoff row.
+-- confirm_handoff takes the obligation, then the captain's insurance account,
+-- then the handoff row, which is the order this list names. It used to be the
+-- exception - it took the account before the handoff row while the other paths
+-- take the handoff last - and 904 makes it take the obligation first as well, so
+-- it is an exception no longer. The handoff row is still the one row in this list
+-- that comes before the wallets in one path and after them in another, and that
+-- stays safe for the same reason it always was: every path that touches a handoff
+-- row holds that order's obligation first, so two paths meet at the obligation
+-- before either holds anything the other wants. A path that wrote a handoff
+-- without the obligation first would reopen the cycle 904 closes.
 -- Inside the insurance pair the account row comes before the reservation row:
 -- 749's rule for every helper in it, and 877's for the release. This list had
 -- those two the wrong way round until it was corrected here.

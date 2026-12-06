@@ -79,8 +79,17 @@ BEGIN
 END $r875_get_admin_permissions$;
 
 -- get_permission_matrix: the 651 body verbatim (a whole-body restore, so the
--- rollback does not depend on matching the inserted text).
-CREATE OR REPLACE FUNCTION public.get_permission_matrix()
+-- rollback does not depend on matching the inserted text). Its body calls
+-- public._default_admin_permissions(), so the restore runs inside a block that
+-- carries the same order check: as a top-level statement it would still execute
+-- after the guards above had refused, and would leave this function calling a
+-- helper that 884 removed.
+DO $r875_matrix$
+BEGIN
+  IF to_regprocedure('public._default_admin_permissions()') IS NULL THEN
+    RAISE EXCEPTION '875 rollback refused: 884 is still applied, the flat default list is missing, so restoring get_permission_matrix would leave it calling a function that is not here. Undo 884 first, then 876, then this.';
+  END IF;
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.get_permission_matrix()
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -120,9 +129,10 @@ BEGIN
       SELECT c FROM unnest(v_all) c WHERE NOT public._delegable_permission(c) ORDER BY c))
   );
 END;
-$function$;
-REVOKE ALL ON FUNCTION public.get_permission_matrix() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.get_permission_matrix() TO authenticated, service_role;
+$function$;$ddl$;
+  EXECUTE $ddl2$REVOKE ALL ON FUNCTION public.get_permission_matrix() FROM PUBLIC, anon;$ddl2$;
+  EXECUTE $ddl3$GRANT EXECUTE ON FUNCTION public.get_permission_matrix() TO authenticated, service_role;$ddl3$;
+END $r875_matrix$;
 
 -- Before the helpers go, prove nothing in the schema still calls them. The two
 -- restore blocks above check the functions this migration patched; this checks

@@ -20,7 +20,10 @@ variable it executes: the assignment is read, dollar-quoted bodies included, and
 the verb in there decides. That is a reading of the file, not a proof - an
 assignment it cannot follow lands in unknown rather than being guessed at.
 
-It blocks nothing and changes no gate. Its purpose is to size the decision, not
+It blocks nothing and changes no gate. It does fail its own run when a claim has
+gone stale: a claim names a statement by its hash, so an edited or deleted
+statement leaves the claim describing something that is no longer there, and a
+report that printed that and exited 0 would let a claim outlive its statement. Its purpose is to size the decision, not
 to make it: if the remove and create buckets are small, they are read one at a
 time; if they are large, the claim-per-statement change gets a number first.
 
@@ -236,7 +239,8 @@ def main(argv):
             rows[kind].append((stem, line, statement, digest, text, tags_for(stem, text)))
             files[kind].add(stem)
     seen_claims = {(stem, digest) for kind in rows for stem, _l, _s, digest, _t, _g in rows[kind]}
-    for stem, digest in sorted(set(CLAIMS) - seen_claims):
+    stale = sorted(set(CLAIMS) - seen_claims)
+    for stem, digest in stale:
         print('STALE CLAIM %s [%s]: no unreadable statement in this rollback has that hash any '
               'more; delete the claim' % (stem, digest))
     total = sum(len(v) for v in rows.values())
@@ -269,6 +273,12 @@ def main(argv):
             if note:
                 print('    reader: %s' % note)
         print()
+    # A claim outliving its statement is the failure this registry can have, so it
+    # is the one thing here that changes the exit code.
+    if stale:
+        print('\n%d stale claim(s): a claim no longer names a statement in its rollback'
+              % len(stale))
+        return 1
     return 0
 
 

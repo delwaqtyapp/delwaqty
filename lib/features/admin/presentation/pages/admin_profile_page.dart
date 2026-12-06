@@ -205,10 +205,11 @@ class _AdminProfilePageState extends ConsumerState<AdminProfilePage> {
                   if (revenueVisible && earnings != null) ...[
                     Text(
                       '${earnings.toStringAsFixed(2)} EGP',
-                      style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: Colors.green,
-                      ),
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.green,
+                          ),
                     ),
                     const SizedBox(height: 4),
                     Text(

@@ -39,6 +39,12 @@ insert into public.merchants(owner_user_id,name,email,phone,type,status,is_open,
 update public.users set role='owner',user_type='owner',verification_status='approved' where id=(select owner_id from _t393);
 update public.users set role='admin',user_type='admin',verification_status='approved' where id=(select admin_id from _t393);
 update public.users set role='customer',user_type='customer',verification_status='approved' where id in (select cust_a from _t393 union all select cust_b from _t393 union all select cust_c from _t393);
+-- 788: a delivery order needs a reachable recipient; one synthetic number per
+-- customer, distinct across the whole suite (users.phone is uniquely indexed).
+update public.users u set phone=v.phone
+  from (select id, '+2010' || lpad((row_number() over (order by email))::text,8,'0') as phone
+          from public.users where email like 'zz-test-393-cust%') v
+ where u.id=v.id;
 update public.users set role='merchant',user_type='merchant',verification_status='approved' where id=(select merch_owner from _t393);
 
 -- COUNTRY admin: active admin + descendants assignment on a root region
@@ -349,6 +355,7 @@ begin
   insert into auth.users(id,email,raw_user_meta_data)
   values (v_cust_d,'zz-test-393-cust-d@example.invalid','{"full_name":"zz-test-393-cust-d","user_type":"customer"}'::jsonb);
   update public.users set role='customer',user_type='customer',verification_status='approved' where id = v_cust_d;
+  update public.users set phone='+201039309999' where id = v_cust_d; -- 788: needs a reachable recipient
   insert into public.orders(user_id,merchant_id,status,subtotal,total_amount,cancelled_by,cancelled_at)
   values (v_cust_d,t.store,'cancelled',0,0,'customer',now()),
          (v_cust_d,t.store,'cancelled',0,0,'customer',now());

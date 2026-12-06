@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/nearby_merchant.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_provider.dart';
@@ -13,6 +14,30 @@ import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
 final nearbyMerchantsProvider = FutureProvider<List<Merchant>>((ref) async {
   final repo = ref.watch(merchantRepositoryProvider);
   return repo.getMerchants();
+});
+
+/// Shops around the user from the server (789), in the order it returns them.
+///
+/// Empty when there is no position: the caller then keeps the client-side list,
+/// so a guest who never placed himself never gets an empty screen. Also empty
+/// when the call fails, for the same reason - the list falls back rather than
+/// erroring. Nothing auth-only is touched here: no favorites, no session.
+final nearbyShopsProvider = FutureProvider<List<NearbyMerchant>>((ref) async {
+  final origin = await ref.watch(discoveryOriginProvider.future);
+  if (origin == null) return const <NearbyMerchant>[];
+  if (!hasCoordinates(origin.latitude, origin.longitude)) {
+    return const <NearbyMerchant>[];
+  }
+  try {
+    return await ref
+        .watch(merchantRepositoryProvider)
+        .getNearbyMerchants(
+          latitude: origin.latitude,
+          longitude: origin.longitude,
+        );
+  } catch (_) {
+    return const <NearbyMerchant>[];
+  }
 });
 
 final activeCategoriesProvider = FutureProvider<List<PlatformCategory>>((
@@ -39,6 +64,13 @@ sealed class DiscoveryEntry {
 class MerchantDiscoveryEntry extends DiscoveryEntry {
   const MerchantDiscoveryEntry(this.merchant);
   final Merchant merchant;
+}
+
+/// A shop from `nearby_merchants` (789): the server already ordered these and
+/// computed their distance, so the list renders them as they arrive.
+class NearbyShopDiscoveryEntry extends DiscoveryEntry {
+  const NearbyShopDiscoveryEntry(this.shop);
+  final NearbyMerchant shop;
 }
 
 class ProviderDiscoveryEntry extends DiscoveryEntry {

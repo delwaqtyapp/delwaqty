@@ -1,5 +1,6 @@
 import 'package:delwaqty/features/customer/delivery/data/datasources/remote/supabase_delivery_data_source.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/cash_collection.dart';
+import 'package:delwaqty/features/customer/delivery/domain/entities/customer_refused_result.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_order.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/merchant_profile.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/driver_capability.dart';
@@ -77,6 +78,12 @@ class DeliveryRepositoryImpl implements DeliveryRepository {
   @override
   Future<void> reportIncident(String rideId, String kind, {String? note}) =>
       _dataSource.reportIncident(rideId, kind, note: note);
+
+  @override
+  Future<CustomerRefusedResult> reportCustomerRefused(
+    String orderId, {
+    String? note,
+  }) => _dataSource.reportCustomerRefused(orderId, note: note);
 
   @override
   Future<DeliveryPricingModel> getDeliveryPricing(String serviceType) =>

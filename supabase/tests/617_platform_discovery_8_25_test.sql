@@ -36,6 +36,9 @@ UPDATE public.users SET role = 'admin' WHERE id = (SELECT country_admin_id FROM 
 -- already has older root regions; the subselect pins the assignment to
 -- exactly the region the NULL-region path resolves to).
 UPDATE public.users SET role = 'admin' WHERE id = (SELECT region_admin_id FROM t617);
+-- 788: a delivery order needs a reachable recipient.
+UPDATE public.users SET full_name='zz617 customer', phone='+201000000617'
+  WHERE id = (SELECT customer_id FROM t617);
 INSERT INTO public.regions(id, code, type, name_ar, name_en)
   SELECT region_root, 'ZZ617R', 'country', '617 root', 'zz617 root' FROM t617;
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)

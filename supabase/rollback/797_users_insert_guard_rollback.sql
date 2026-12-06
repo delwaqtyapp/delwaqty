@@ -6,10 +6,9 @@
 --
 -- Wrapped in one transaction on purpose: a rollback that fails halfway would
 -- otherwise leave the trigger body and the INSERT policy disagreeing about
--- which shape the table is in. Run it as a file (psql -f), not statement by
--- statement; the COMMIT is at the end of this file, so a rehearsal that wants
--- to undo it must strip both lines and run the body inside its own wrapper.
-BEGIN;
+-- which shape the table is in. The file carries no BEGIN or COMMIT of its own: scripts/run_rollback.sh wraps
+-- it in one transaction with ON_ERROR_STOP set, and a COMMIT here would commit
+-- everything above it and leave whatever follows running outside a transaction.
 
 DROP TRIGGER IF EXISTS users_guard_account_fields ON public.users;
 
@@ -117,4 +116,3 @@ BEGIN
   END IF;
 END
 $pol$;
-COMMIT;

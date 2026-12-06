@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Delwaqty.Pos.Core.Accounts;
 using Delwaqty.Pos.Core.Auth;
 using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Protection;
@@ -58,6 +59,36 @@ namespace Delwaqty.Pos.Wpf
         /// shop's scope folder, so two accounts on one PC cannot read each other's.
         /// </summary>
         public string DataDir { get { return _dataDir; } }
+
+        /// <summary>
+        /// The shop this PC created for the signed-in account, remembered across
+        /// launches. resolve_my_merchant answers nothing for a provider-role account
+        /// whose shop has no approved provider_business_profiles link, and a cashier
+        /// shop is created without one, so the resolver alone loses the shop on
+        /// every restart: the till asks for its name again and "بعدين" leaves it
+        /// unlinked. The stored id is a hint, never an authorization: it is read
+        /// back through get_my_merchant_profile, which decides for itself whether
+        /// this account may see that shop, so a stale or foreign id resolves to
+        /// nothing and is dropped. It is stored against the account id, so a second
+        /// account on the same PC never inherits it.
+        /// </summary>
+        public void RememberCreatedShop(string shopId)
+        {
+            if (!SignedIn) return;
+            CreatedShopStore.Save(_dataDir, Session.UserId, shopId);
+        }
+
+        /// <summary>The remembered shop id for this account, or null.</summary>
+        public string RememberedCreatedShop()
+        {
+            return SignedIn ? CreatedShopStore.Load(_dataDir, Session.UserId) : null;
+        }
+
+        /// <summary>Drop the hint: the server answered and would not give this account the shop.</summary>
+        public void ForgetCreatedShop()
+        {
+            CreatedShopStore.Forget(_dataDir);
+        }
 
         /// <summary>Take a fresh session and persist its refresh token.</summary>
         public void Adopt(AuthSession session)
@@ -316,10 +347,31 @@ namespace Delwaqty.Pos.Wpf
             {
                 return new ShopResolution { Error = "resolve_my_merchant: " + ex.Message };
             }
-            var raw = (idJson ?? "").Trim().Trim(QuoteChar);
-            Guid id;
-            if (!Guid.TryParse(raw, out id)) return new ShopResolution { NoShop = true };
-            var shopId = id.ToString("D");
+            // The classification lives in Core so it can be tested: "no shop" opens
+            // the create-my-shop screen, an unreadable answer must not.
+            var answer = ShopAnswer.Parse(idJson);
+            if (answer.Kind == ShopAnswerKind.Unreadable)
+                return new ShopResolution { Error = "resolve_my_merchant: unreadable answer: " + answer.Raw };
+            if (answer.Kind == ShopAnswerKind.NoShop)
+                return new ShopResolution { NoShop = true };
+            return await ReadProfileAsync(answer.ShopId).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The profile of a shop id the caller already has. The create-my-shop screen
+        /// uses this with the id cashier_create_shop answered, because resolving again
+        /// answers nothing for a provider-role account and would leave the till
+        /// local-only with no message.
+        /// </summary>
+        public async Task<ShopResolution> LoadShopProfileAsync(string shopId)
+        {
+            if (!SignedIn || string.IsNullOrWhiteSpace(shopId)) return new ShopResolution { NoShop = true };
+            return await ReadProfileAsync(shopId).ConfigureAwait(false);
+        }
+
+        /// <summary>get_my_merchant_profile, parsed. No UI state is touched here.</summary>
+        private async Task<ShopResolution> ReadProfileAsync(string shopId)
+        {
             string profileJson;
             try
             {
@@ -355,6 +407,62 @@ namespace Delwaqty.Pos.Wpf
             catch (JsonException ex)
             {
                 return new ShopResolution { Error = "profile parse: " + ex.Message };
+            }
+        }
+
+        /// <summary>What cashier_create_shop answered: the shop id, or why not.</summary>
+        public sealed class CreateShopResult
+        {
+            /// <summary>The shop the server named, or null when the call did not create one.</summary>
+            public string ShopId;
+            /// <summary>Null on success, else the server's reason or the transport error.</summary>
+            public string Error;
+        }
+
+        /// <summary>
+        /// Name the account's shop (cashier_create_shop, migration 796). Hands back the
+        /// shop id the server created, or the server's reason / the transport error. The
+        /// shop is 'pending' and invisible to customers; the server mirrors the owner's
+        /// active cashier license onto it, so a buyer who paid first can sell straight away.
+        /// </summary>
+        public async Task<CreateShopResult> CreateShopAsync(string name, string type)
+        {
+            if (!SignedIn) return new CreateShopResult { Error = "NOT_SIGNED_IN" };
+            var body = "{\"p_name\":" + JsonSerializer.Serialize(name ?? "") +
+                       ",\"p_type\":" + JsonSerializer.Serialize(type ?? "") + "}";
+            string json;
+            try
+            {
+                json = await Rpc.RpcAsync("cashier_create_shop", body).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return new CreateShopResult { Error = ex.Message };
+            }
+            try
+            {
+                using (var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "null" : json))
+                {
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        JsonElement okEl, reasonEl, shopEl;
+                        if (doc.RootElement.TryGetProperty("ok", out okEl) && okEl.ValueKind == JsonValueKind.True)
+                        {
+                            var created = doc.RootElement.TryGetProperty("shop_id", out shopEl)
+                                          && shopEl.ValueKind == JsonValueKind.String
+                                ? shopEl.GetString()
+                                : null;
+                            return new CreateShopResult { ShopId = created };
+                        }
+                        if (doc.RootElement.TryGetProperty("reason", out reasonEl) && reasonEl.ValueKind == JsonValueKind.String)
+                            return new CreateShopResult { Error = reasonEl.GetString() };
+                    }
+                    return new CreateShopResult { Error = "UNEXPECTED_ANSWER" };
+                }
+            }
+            catch (JsonException ex)
+            {
+                return new CreateShopResult { Error = "parse: " + ex.Message };
             }
         }
 

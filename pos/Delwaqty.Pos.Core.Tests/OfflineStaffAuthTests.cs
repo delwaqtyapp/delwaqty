@@ -240,9 +240,14 @@ namespace Delwaqty.Pos.Core.Tests
                 SubjectStaffId = "s1", SubjectUsername = "ahmed", Kind = "reset", Synced = false,
             });
 
+            // Two rows are readable and must be: the first is a complete record that
+            // happened to be followed by a fragment, and the fragment is the only damage.
+            // The point of the test is that the reset appended afterwards is one of them -
+            // before the fix it was joined onto the fragment and thrown away with it.
             var pending = audit.Unsynced();
-            Assert.Single(pending);
-            Assert.Equal("s1", pending[0].SubjectStaffId);
+            Assert.Equal(2, pending.Count);
+            Assert.Equal("s1", pending[1].SubjectStaffId);
+            Assert.Equal("owner-1", pending[1].ActorStaffId);
             Assert.Equal(1, audit.UnreadableLines);   // the torn fragment, counted not hidden
         }
 

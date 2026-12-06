@@ -701,6 +701,12 @@ void _registerOrderPageTests(
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pump();
+      // Scrolling builds new AnimatedFadeIn widgets below the fold whose
+      // 100ms timers are still pending after the single pump above; let
+      // them fire before the test ends, otherwise the framework fails
+      // the test for a pending timer after the body — not a layout
+      // problem, just a leftover animation timer.
+      await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
       // Full amount, never ellipsized.
       expect(find.textContaining('2469.00'), findsWidgets);

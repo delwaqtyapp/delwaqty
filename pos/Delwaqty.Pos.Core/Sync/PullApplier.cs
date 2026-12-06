@@ -187,6 +187,7 @@ namespace Delwaqty.Pos.Core.Sync
                     shift.ValueKind == JsonValueKind.Object)
                 {
                     summary.OpenShiftId = Str(shift, "id");
+                    summary.OpenShiftFloat = Dec(shift, "opening_float");
                 }
             }
             return summary;

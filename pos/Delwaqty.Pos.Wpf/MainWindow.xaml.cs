@@ -1246,9 +1246,16 @@ namespace Delwaqty.Pos.Wpf
             CustomersGrid.ItemsSource = _customers;
             if (ShouldAdoptServerShift(summary.OpenShiftId, summary.RequestedAt))
             {
-                // A shift opened on another device: adopt it locally.
+                // A shift opened on another device, or one this till closed and the server
+                // refused to close: adopt it locally.
                 _currentShiftId = summary.OpenShiftId;
                 _serverShiftId = summary.OpenShiftId;
+                // The float comes back with it. Closing a shift clears this till's float
+                // because the close carried it, so an adoption that restored only the ids
+                // would reconcile the drawer against zero - a false short by the float on
+                // the expected-cash line - and the next close would go out saying the
+                // drawer started empty. The server holds the figure in open_shift.
+                _currentFloat = summary.OpenShiftFloat ?? 0m;
                 SaveShiftState();
                 RefreshShiftUi();
             }

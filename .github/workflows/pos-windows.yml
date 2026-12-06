@@ -243,7 +243,7 @@ jobs:
             # context, but a 560pt dialog inside a 1920pt window is a picture
             # whose words cannot be read.
             $dialogStep = $slug.StartsWith("dialog-") -or $slug.StartsWith("screen-")
-            Save-AppWindow -ProcessId $proc.Id -Path (Join-Path $PWD "screenshots\$slug.png") -Dialog:$dialogStep
+            Save-AppWindow -ProcessId $proc.Id -Path (Join-Path $PWD "screenshots\$slug.png") -Dialog:$dialogStep -Label $slug
             "captured: $slug.png <- $(Get-Content $ready -Raw)"
             New-Item -ItemType File -Force (Join-Path $env:DELWAQTY_TOUR_DIR "ack-$slug") | Out-Null
           }

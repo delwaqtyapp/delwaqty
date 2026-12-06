@@ -84,7 +84,9 @@ Exit 1 on the first migration with a gap.
 """
 
 import hashlib
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -875,6 +877,39 @@ def check(stem: str) -> list:
     return coverage(stem)[0]
 
 
+def new_against(ref: str):
+    """Migration stems that are new in this tree relative to ref's merge base.
+
+    The merge base, not the tip: a long-lived branch is judged by what it adds,
+    not by everything that moved on master while it was open.
+
+    A rename is a removal plus an addition - the new path is new - so a migration
+    that was renumbered at merge time is enforced here under the number it landed
+    with, whatever it was called when its pull request was checked. That is why
+    this rule does not care about the numbering scheme at all: a file that is new
+    is new.
+
+    Returns None when the answer cannot be computed, which the caller must not
+    read as "nothing is new".
+    """
+    try:
+        mb = subprocess.run(["git", "merge-base", "HEAD", ref],
+                            capture_output=True, text=True, check=False)
+        if mb.returncode != 0 or not mb.stdout.strip():
+            return None
+        sha = mb.stdout.strip()
+        ls = subprocess.run(["git", "ls-tree", "--name-only", "-r", "--full-tree", sha,
+                             "--", "supabase/migrations"],
+                            capture_output=True, text=True, check=False)
+        if ls.returncode != 0:
+            return None
+        there = {Path(line).stem for line in ls.stdout.splitlines() if line.endswith(".sql")}
+        here = {path.stem for path in MIG.glob("*.sql")}
+        return here - there
+    except OSError:
+        return None
+
+
 def automatic():
     """Every migration at or above ENFORCED_FROM that is in this tree."""
     out = []
@@ -903,8 +938,29 @@ def unenforced_with_objects():
 
 
 def main(argv):
-    explicit = argv[1:]
-    targets = explicit or (ENFORCED + automatic() + sorted(KNOWN_DEBT))
+    args = [a for a in argv[1:] if not a.startswith("--")]
+    base = None
+    for a in argv[1:]:
+        if a.startswith("--base="):
+            base = a.split("=", 1)[1]
+    explicit = args
+    fresh = set()
+    if base:
+        found = new_against(base)
+        if found is None:
+            # Not "nothing is new". A rule that could not run must not look like
+            # a rule that found nothing, so in CI this is a failure.
+            print(f"could not compare this tree against {base}: the new-file rule did not run",
+                  file=sys.stderr)
+            if os.environ.get("GITHUB_ACTIONS"):
+                return 1
+        else:
+            fresh = found
+            if fresh:
+                print(f"{len(fresh)} migration(s) are new against {base}'s merge base and are "
+                      f"enforced whatever their number "
+                      f"(oldest {sorted(fresh)[0]}, newest {sorted(fresh)[-1]})")
+    targets = explicit or (ENFORCED + automatic() + sorted(fresh) + sorted(KNOWN_DEBT))
     failures = []
     for stem in targets:
         if not explicit and stem in KNOWN_DEBT:

@@ -27,17 +27,17 @@ does not carry today, and a CSV opened by Excel loses nothing the importer needs
 | column | required | notes |
 |---|---|---|
 | `item_id` | no | the product's own id in this cashier. An export fills it; a supplier file does not. The one key a rename cannot change - see Matching |
-| `barcode` | no | unique inside the shop (`400_pos_barcode_uniqueness`); empty is allowed for loose goods. Two shops may use the same barcode for different goods. Stored canonical: leading and trailing spaces, tabs and line breaks are trimmed, and an empty value becomes "no barcode", exactly as migration 400 does it |
+| `barcode` | no | unique inside the shop (`products_merchant_barcode_uq`, a unique index on `(merchant_id, barcode)` where the barcode is not blank); empty is allowed for loose goods. Two shops may use the same barcode for different goods. Stored canonical: leading and trailing spaces, tabs and line breaks are trimmed, and an empty value becomes "no barcode", exactly as migration 400 does it |
 | `name_ar` | yes | what the cashier searches and prints |
 | `name_en` | no | the product's primary `name` - the server calls this column `name`, and the cashier calls it `Name` |
 | `category` | no | free text on the product, and the text is the category - see Categories |
-| `unit` | no | `piece` (default), `kg`, `g`, `litre`, `pack` |
+| `unit` | no | `piece` (default), `kg`, `g`, `litre`, `pack`. `products` has no unit column yet; it lands with the model-and-pull change, because a pull that cannot carry it would wipe it |
 | `price` | yes | per `unit`, in EGP, `.` decimal separator, no thousands separator |
 | `compare_at_price` | no | the crossed-out price the customer app draws; `products.compare_at_price` on the server |
 | `stock` | no | a decimal is allowed when `unit` is `kg` or `g` |
 | `image` | no | file name of a picture in the images folder - see Pictures |
 | `image_url` | no | an https link to a hosted picture; secondary, never required |
-| `sku` | no | unique inside the shop; the stable key for a product that has no barcode; `products.sku` on the server |
+| `sku` | no | unique inside the shop, held by `products_merchant_sku_uq` on `(merchant_id, sku)` where the SKU is not blank - see Where the columns live; the stable key for a product that has no barcode; `products.sku` on the server |
 | `available` | no | `1`/`0`, default `1`; `products.is_available` on the server, and the flag that decides whether the item can be sold online |
 
 Pharmacy adds: `scientific_name`, `form` (`tablet`, `capsule`, `syrup`, `cream`,
@@ -192,14 +192,34 @@ can be sold online. So the contract keeps them and the model gains them; droppin
 the import lossy by design.
 
 Gaining them is two-sided, and the second side is the one that bites. `cashier_sync_pull` sends
-seven fields today - `id`, `name`, `name_ar`, `price`, `stock`, `barcode`, `updated_at` - and
-`RetailCatalogCache.Upsert` is `INSERT OR REPLACE`. A pull after an import therefore **replaces
-the row and blanks every column the pull does not send**. An imported SKU, crossed-out price or
-availability flag disappears at the next sync unless the pull carries it too.
+eight fields today - `id`, `name`, `name_ar`, `price`, `stock`, `reorder_level`, `barcode`,
+`updated_at` - and `RetailCatalogCache.Upsert` is `INSERT OR REPLACE`. A pull after an import
+therefore **replaces the row and blanks every column the pull does not send**. An imported SKU,
+crossed-out price, category, unit or availability flag disappears at the next sync unless the pull
+carries it too.
 
 So the model extension and the widened pull land in one change, not two, and the pull is a
 server-side function, which means it needs a migration number. Until that change lands the runner
-may write these three on the device but nothing may rely on them surviving a sync.
+may write these on the device but nothing may rely on them surviving a sync.
+
+Three things belong in that same change, because each one is only cheap while the pull is already
+being rewritten:
+
+- **`products.unit`**, a server column. `unit` is the one field the model needs that `products`
+  does not have at all, and a widened pull cannot carry a column that does not exist - so without
+  it every imported unit is wiped by the next pull, exactly like the three above.
+- **`products_merchant_sku_uq`**, a unique index on `(merchant_id, sku)` where the SKU is not
+  blank, mirroring `products_merchant_barcode_uq` on the barcode. The importer rejects a duplicate
+  SKU inside the shop; if the database does not hold that rule, one merchant-form edit or any
+  second writer puts two products on one SKU, and from then on every import rejects **both** rows
+  and nothing tells the shop which one is wrong. A rule enforced per file and not in the database
+  is the worst of both.
+- **The widened payload itself**, carrying every column the model holds: `id`, `name`, `name_ar`,
+  `category`, `unit`, `price`, `compare_at_price`, `stock`, `image_url`, `sku`, `available`,
+  `barcode`, `updated_at`. `reorder_level` keeps travelling (it is an integer on `products` and
+  the shortage list reads it) but the till does not hold it: nothing in the cashier reads a
+  reorder level yet, and a column nothing reads that a pull keeps overwriting is a column that
+  goes quietly wrong. It joins the model the day the shortage list lands in the till.
 
 The same columns go the other way: an export writes the shop's current catalogue as a file of
 this shape, `item_id` filled. That is what makes a catalogue portable between tills, and it is

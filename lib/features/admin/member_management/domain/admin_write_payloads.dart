@@ -120,6 +120,14 @@ Map<String, dynamic> grantAppointmentRightParams({
 /// The parameters `revoke_appointment_right` expects: the right this row names,
 /// region included. Revoking the unscoped right and the one scoped to a region
 /// are different decisions, so the region comes from the row.
+/// The parameters `revoke_appointment_right` expects since 917.
+///
+/// `p_expected_granted_at` is the version of the row the confirmation was shown
+/// for. Without it the server deletes whatever sits in that scope, so a revoke
+/// and a re-grant in the same scope between the screen loading and the owner
+/// confirming would remove the replacement instead. It goes out as UTC
+/// ISO-8601 for the same reason the denial lift does: a local timestamp
+/// compared against a timestamptz is the quiet way to name the wrong row.
 Map<String, dynamic> revokeAppointmentRightParams({
   required String adminId,
   required AdminAppointmentRight right,
@@ -127,4 +135,5 @@ Map<String, dynamic> revokeAppointmentRightParams({
   'p_admin_id': adminId,
   'p_permission': right.permission,
   'p_region_id': right.regionId,
+  'p_expected_granted_at': right.grantedAt.toUtc().toIso8601String(),
 };

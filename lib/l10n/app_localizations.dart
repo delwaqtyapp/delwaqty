@@ -23874,6 +23874,12 @@ abstract class AppLocalizations {
   /// **'Unknown region'**
   String get appointmentUnknownRegion;
 
+  /// No description provided for @appointmentGrantChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'That grant was replaced since you opened it. The list has been refreshed; check it before revoking again.'**
+  String get appointmentGrantChanged;
+
   /// No description provided for @ownerCheckFailed.
   ///
   /// In en, this message translates to:

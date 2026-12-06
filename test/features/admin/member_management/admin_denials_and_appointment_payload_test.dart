@@ -104,6 +104,8 @@ void main() {
         ),
       );
       expect(scoped['p_region_id'], 'region-giza');
+      // 917: the revoke names the version of the row the confirmation was for
+      expect(scoped['p_expected_granted_at'], '2026-12-01T00:00:00.000Z');
 
       final unscoped = revokeAppointmentRightParams(
         adminId: 'admin-1',

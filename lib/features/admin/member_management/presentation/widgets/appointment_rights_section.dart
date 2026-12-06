@@ -81,7 +81,17 @@ class _AppointmentRightsSectionState
     } catch (e) {
       if (!mounted) return;
       final text = appErrorDetail(e);
-      final message = text.contains('No such appointment right')
+      // Both answers mean the screen's row is not the server's row: the grant
+      // was replaced, or it is already gone. Re-read before the owner can act
+      // on it again, and say which happened - a silent no-op would leave him
+      // believing a right was removed when the one he confirmed was not there.
+      if (text.contains('APPOINTMENT_GRANT_CHANGED') ||
+          text.contains('No such appointment right')) {
+        ref.invalidate(adminAppointmentRightsProvider(widget.memberId));
+      }
+      final message = text.contains('APPOINTMENT_GRANT_CHANGED')
+          ? l10n.appointmentGrantChanged
+          : text.contains('No such appointment right')
           ? l10n.appointmentNoSuchRight
           : adminActionErrorMessage(l10n, e);
       context.showAppSnackBar(message, isError: true);

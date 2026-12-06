@@ -12956,6 +12956,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appointmentUnknownRegion => 'Unknown region';
 
   @override
+  String get appointmentGrantChanged =>
+      'That grant was replaced since you opened it. The list has been refreshed; check it before revoking again.';
+
+  @override
   String get ownerCheckFailed =>
       'Could not check whether this is the owner account.';
 

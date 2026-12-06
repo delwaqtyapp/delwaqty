@@ -12802,6 +12802,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get appointmentUnknownRegion => 'منطقة غير معروفة';
 
   @override
+  String get appointmentGrantChanged =>
+      'الحق ده اتغير من ساعة ما فتحته. القائمة اتحدثت، بص عليها قبل ما تسحب تاني.';
+
+  @override
   String get ownerCheckFailed => 'مش عارفين نتأكد إن ده حساب المالك.';
 
   @override

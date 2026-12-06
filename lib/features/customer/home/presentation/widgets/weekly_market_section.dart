@@ -1,4 +1,4 @@
-// WeeklyMarketSection — the home-screen weekly-market strip (migration 754).
+// WeeklyMarketSection — the home-screen weekly-market strip (migration 756).
 // Inserted as a SliverToBoxAdapter between the promo carousel and the
 // discovery section (home_page.dart) — empty space only, no existing sliver
 // is touched. Hides itself (SizedBox.shrink) when loading fails or when

@@ -138,10 +138,25 @@ namespace Delwaqty.Pos.Core.Sync
             return new OutboxOp("rpc:daily_close", Json(d));
         }
 
-        public static OutboxOp DebtPayment(string customerId, decimal amount, string note)
+        /// <summary>
+        /// A repayment the shop took offline. 953's ledger records HOW the money arrived,
+        /// so the op must carry it: before 980 the method never left the device and every
+        /// offline payment reached the server as an unlabelled amount the owner could
+        /// never match to a transfer. The method is a required argument rather than an
+        /// optional one so no caller can forget it, and a transfer reference is refused
+        /// here if the server would refuse it - the till never queues an op that bounces.
+        /// </summary>
+        public static OutboxOp DebtPayment(string customerId, decimal amount, string note,
+                                           string method, string transferRef)
         {
+            if (method != "cash" && !Delwaqty.Pos.Core.Sales.TransferRefRule.IsTransfer(method))
+                throw new ArgumentException("طريقة الدفع غير معروفة: " + method, "method");
+            var problem = Delwaqty.Pos.Core.Sales.TransferRefRule.Validate(method, transferRef, true);
+            if (problem != null) throw new ArgumentException(problem, "transferRef");
             return new OutboxOp("debt_payment", Json(new Dictionary<string, object>
-            { ["customer_id"] = customerId, ["amount"] = amount, ["note"] = note }));
+            { ["customer_id"] = customerId, ["amount"] = amount, ["note"] = note,
+              ["method"] = method,
+              ["transfer_ref"] = Delwaqty.Pos.Core.Sales.TransferRefRule.Normalize(transferRef) }));
         }
 
         public static OutboxOp StockCount(string productId, decimal counted, string note)

@@ -24,7 +24,12 @@
 BEGIN;
 SELECT plan(9);
 
-CREATE TEMP TABLE _t926 (k text PRIMARY KEY, v uuid);
+-- The column is val, not v: the blocks below declare v jsonb, and a column
+-- called v inside a plpgsql block makes every reference to it ambiguous
+-- (plpgsql.variable_conflict = error). That failed three assertions on the
+-- real schema while a hand-written harness passed: the harness did not
+-- use this table.
+CREATE TEMP TABLE _t926 (k text PRIMARY KEY, val uuid);
 
 SELECT lives_ok($f$
 DO $d$
@@ -40,7 +45,7 @@ BEGIN
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status,
                             payment_method, subtotal, delivery_fee, total_amount)
     VALUES (o1, c2, m1, 'confirmed', 'paid', 'card', 10, 15, 25);
-  INSERT INTO _t926(k, v) VALUES ('c1', c1), ('c2', c2), ('m1', m1), ('o1', o1);
+  INSERT INTO _t926(k, val) VALUES ('c1', c1), ('c2', c2), ('m1', m1), ('o1', o1);
 END $d$;
 $f$, '926 fixture: two customers, one shop, one paid order');
 
@@ -50,7 +55,7 @@ DO $d$
 DECLARE v jsonb;
 BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-  v := public._wallet_credit((SELECT v FROM _t926 WHERE k='c1'), 100,
+  v := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
                              '926 no reference', 'refund', NULL);
   IF COALESCE((v->>'ok')::boolean, true) THEN
     RAISE EXCEPTION '926a: a credit with no reference_id must not answer ok, got %', v::text;
@@ -61,7 +66,7 @@ BEGIN
 END $d$;
 $a$, '926a a credit with no reference_id is refused with REFERENCE_REQUIRED');
 
-SELECT is((SELECT count(*) FROM public.wallets w WHERE w.user_id = (SELECT v FROM _t926 WHERE k='c1')),
+SELECT is((SELECT count(*) FROM public.wallets w WHERE w.user_id = (SELECT val FROM _t926 WHERE k='c1')),
   0::bigint, '926b the refusal wrote nothing at all, not even a wallet row');
 
 SELECT lives_ok($c$
@@ -69,13 +74,13 @@ DO $d$
 DECLARE v jsonb;
 BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-  v := public._wallet_credit((SELECT v FROM _t926 WHERE k='c1'), 100,
-                             '926 no type', NULL, (SELECT v FROM _t926 WHERE k='o1'));
+  v := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
+                             '926 no type', NULL, (SELECT val FROM _t926 WHERE k='o1'));
   IF (v->>'code') IS DISTINCT FROM 'REFERENCE_REQUIRED' OR (v->>'field') IS DISTINCT FROM 'reference_type' THEN
     RAISE EXCEPTION '926c: a credit with a NULL reference_type must be refused naming the type, got %', v::text;
   END IF;
-  v := public._wallet_credit((SELECT v FROM _t926 WHERE k='c1'), 100,
-                             '926 blank type', '   ', (SELECT v FROM _t926 WHERE k='o1'));
+  v := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
+                             '926 blank type', '   ', (SELECT val FROM _t926 WHERE k='o1'));
   IF (v->>'code') IS DISTINCT FROM 'REFERENCE_REQUIRED' OR (v->>'field') IS DISTINCT FROM 'reference_type' THEN
     RAISE EXCEPTION '926d: a blank reference_type must be refused naming the type, got %', v::text;
   END IF;
@@ -84,7 +89,7 @@ $c$, '926c/d a NULL or blank reference_type is refused, naming the field');
 
 SELECT is((SELECT count(*) FROM public.wallet_transactions t
             JOIN public.wallets w ON w.id = t.wallet_id
-           WHERE w.user_id = (SELECT v FROM _t926 WHERE k='c1')),
+           WHERE w.user_id = (SELECT val FROM _t926 WHERE k='c1')),
   0::bigint, '926e the three refusals wrote no ledger row');
 
 -- ── the behaviour that must survive: credit once, dedupe on retry ─────────
@@ -94,8 +99,8 @@ DECLARE v jsonb; v_first uuid; v_second uuid; v_conflict jsonb; v_other jsonb;
         v_wallet uuid;
 BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-  v := public._wallet_credit((SELECT v FROM _t926 WHERE k='c1'), 100,
-                             '926 credit', 'refund', (SELECT v FROM _t926 WHERE k='o1'));
+  v := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
+                             '926 credit', 'refund', (SELECT val FROM _t926 WHERE k='o1'));
   IF COALESCE((v->>'ok')::boolean, false) IS NOT TRUE OR (v->>'code') IS DISTINCT FROM 'OK' THEN
     RAISE EXCEPTION '926f: a named credit must succeed, got %', v::text;
   END IF;
@@ -106,8 +111,8 @@ BEGIN
   v_wallet := (v->>'wallet_id')::uuid;
 
   -- the retry: same wallet, same type, same id, same amount
-  v := public._wallet_credit((SELECT v FROM _t926 WHERE k='c1'), 100,
-                             '926 credit retried', 'refund', (SELECT v FROM _t926 WHERE k='o1'));
+  v := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
+                             '926 credit retried', 'refund', (SELECT val FROM _t926 WHERE k='o1'));
   IF COALESCE((v->>'duplicate')::boolean, false) IS NOT TRUE THEN
     RAISE EXCEPTION '926g: the retry must be answered as a duplicate, got %', v::text;
   END IF;
@@ -123,8 +128,8 @@ BEGIN
   END IF;
 
   -- same key, different amount: a conflict, not a second credit
-  v_conflict := public._wallet_credit((SELECT v FROM _t926 WHERE k='c1'), 50,
-                                      '926 credit changed', 'refund', (SELECT v FROM _t926 WHERE k='o1'));
+  v_conflict := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 50,
+                                      '926 credit changed', 'refund', (SELECT val FROM _t926 WHERE k='o1'));
   IF (v_conflict->>'code') IS DISTINCT FROM 'IDEMPOTENCY_CONFLICT' THEN
     RAISE EXCEPTION '926h: the same key with a different amount must be a conflict, got %', v_conflict::text;
   END IF;
@@ -133,8 +138,8 @@ BEGIN
   END IF;
 
   -- same id, different type: different money, and it must land
-  v_other := public._wallet_credit((SELECT v FROM _t926 WHERE k='c1'), 100,
-                                   '926 delay apology', 'delay_apology', (SELECT v FROM _t926 WHERE k='o1'));
+  v_other := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
+                                   '926 delay apology', 'delay_apology', (SELECT val FROM _t926 WHERE k='o1'));
   IF COALESCE((v_other->>'ok')::boolean, false) IS NOT TRUE OR (v_other->>'duplicate') IS NOT NULL THEN
     RAISE EXCEPTION '926i: a different reference_type for the same id must credit, got %', v_other::text;
   END IF;
@@ -152,9 +157,9 @@ DECLARE v_wallet uuid;
 BEGIN
   -- _finalize_order_cancel is one of the three callers; it refunds a paid
   -- order's total into the customer's wallet with ('refund', order id).
-  PERFORM public._finalize_order_cancel((SELECT v FROM _t926 WHERE k='o1'),
+  PERFORM public._finalize_order_cancel((SELECT val FROM _t926 WHERE k='o1'),
                                         '926 test', '926 cancel', false, true, false, 'system');
-  SELECT id INTO v_wallet FROM public.wallets WHERE user_id = (SELECT v FROM _t926 WHERE k='c2');
+  SELECT id INTO v_wallet FROM public.wallets WHERE user_id = (SELECT val FROM _t926 WHERE k='c2');
   IF v_wallet IS NULL THEN
     RAISE EXCEPTION '926j: the cancel did not open the customer wallet';
   END IF;
@@ -164,13 +169,13 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM public.wallet_transactions
        WHERE wallet_id = v_wallet AND type = 'credit'
-         AND reference_type = 'refund' AND reference_id = (SELECT v FROM _t926 WHERE k='o1')) <> 1 THEN
+         AND reference_type = 'refund' AND reference_id = (SELECT val FROM _t926 WHERE k='o1')) <> 1 THEN
     RAISE EXCEPTION '926j: the cancel must leave exactly one refund row for the order';
   END IF;
 
   -- and a second finalize of the same order credits nothing: the order is
   -- closed, so the caller returns before the credit
-  PERFORM public._finalize_order_cancel((SELECT v FROM _t926 WHERE k='o1'),
+  PERFORM public._finalize_order_cancel((SELECT val FROM _t926 WHERE k='o1'),
                                         '926 test', '926 cancel again', false, true, false, 'system');
   IF (SELECT balance FROM public.wallets WHERE id = v_wallet) <> 25 THEN
     RAISE EXCEPTION '926k: a repeated cancel must not credit twice, balance is %',

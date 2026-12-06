@@ -20,11 +20,6 @@ DECLARE
   v_bad_role  text;
   v_bad_priv  text;
   v_bad_fn    text;
-  v_known     text[] := ARRAY[
-    'public._storage_doc_admin_scope(uuid,text)',
-    'public.is_admin(uuid)',
-    'public.is_supervisor_of(uuid,uuid)',
-    'public._is_global_admin_uid(uuid)'];
 BEGIN
   IF to_regclass('public._acl_tightening_880_prestate') IS NULL THEN
     RAISE EXCEPTION 'ROLLBACK REFUSED: public._acl_tightening_880_prestate is absent, so this rollback cannot know what to restore. It restores the pre-state 880 captured and must not run on a database where 880 never applied.';
@@ -54,10 +49,19 @@ BEGIN
     RAISE EXCEPTION 'ROLLBACK REFUSED: the captured pre-state carries privilege %, and this rollback only restores EXECUTE.', v_bad_priv;
   END IF;
 
+  -- Resolve the saved name rather than comparing its text: regprocedure::text is
+  -- unqualified when public is on the search path and qualified when it is not,
+  -- so a text comparison rejects the very rows the migration wrote.
   SELECT function_name INTO v_bad_fn FROM public._acl_tightening_880_prestate
-   WHERE NOT (function_name = ANY (v_known)) LIMIT 1;
+   WHERE to_regprocedure(function_name) IS NULL
+      OR to_regprocedure(function_name) NOT IN (
+           'public._storage_doc_admin_scope(uuid,text)'::regprocedure,
+           'public.is_admin(uuid)'::regprocedure,
+           'public.is_supervisor_of(uuid,uuid)'::regprocedure,
+           'public._is_global_admin_uid(uuid)'::regprocedure)
+   LIMIT 1;
   IF v_bad_fn IS NOT NULL THEN
-    RAISE EXCEPTION 'ROLLBACK REFUSED: the captured pre-state names function %, which 880 does not touch.', v_bad_fn;
+    RAISE EXCEPTION 'ROLLBACK REFUSED: the captured pre-state names function %, which is not one of the four 880 touches.', v_bad_fn;
   END IF;
 END $$;
 

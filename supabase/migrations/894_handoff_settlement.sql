@@ -48,10 +48,21 @@
 -- Lock order (review on #759). Two pairs of functions took the same two rows in
 -- opposite order, which is a deadlock, and a deadlock in settlement holds a
 -- wallet lock while it hangs. One global order, highest first:
---   driver_obligations, driver_insurance_accounts,
+--   orders, driver_obligations, driver_insurance_accounts,
 --   driver_insurance_reservations, direct_handoffs,
 --   merchant_commission_accounts, driver_commission_accounts,
 --   platform_commissions.
+-- orders is on this list because the commission hook locks it: confirming an
+-- order_direct_payments row fires direct_commission_after_payment, and
+-- _direct_commission_post takes the orders row before it reads its state
+-- (616:195). It was missing from the first version of this list, which named the
+-- obligations, the insurance pair, the handoff and the wallets and nothing the
+-- hook itself locks, so an audit against the list could not have found the
+-- inversion between a scan holding the captain's account and a refusal holding an
+-- orders row (749:3621 then 3658). The refusal cannot take the account first,
+-- because the orders row is what tells it which captain; the scan is the side
+-- that moves, and it takes the orders rows of its captured set before the
+-- account.
 -- The settlement paths take it in that order: captain_confirm_remittance_qr,
 -- merchant_stop_remittance and admin_settle_from_insurance each take the
 -- obligations row, then the insurance pair, then the handoff row. A path that

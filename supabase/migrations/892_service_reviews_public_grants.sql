@@ -119,7 +119,7 @@ $mig$;
 DO $mig$
 DECLARE
   v_sql        text := $q$
-    SELECT string_agg(x, ',' ORDER BY x) FROM (
+    SELECT array_agg(x ORDER BY x) FROM (
       SELECT 'priv:' || r || '.' || p || '=' ||
              (CASE WHEN $2 AND p IN ('REFERENCES', 'TRIGGER') THEN false
                    ELSE has_table_privilege(r, $1, p) END)::text AS x
@@ -142,9 +142,9 @@ DECLARE
     ) AS s
   $q$;
   v_oid        oid := to_regclass('public.service_reviews_public');
-  v_pre        text;
-  v_after      text;
-  v_expected   text;
+  v_after      text[];
+  v_expected   text[];
+  v_delta      text[];
   v_pin_old    text;
   v_pin_new    text;
   v_moved      text[] := '{}';
@@ -156,7 +156,6 @@ BEGIN
     RETURN;
   END IF;
 
-  EXECUTE v_sql INTO v_pre      USING v_oid, false;
   EXECUTE v_sql INTO v_expected USING v_oid, true;
 
   REVOKE REFERENCES, TRIGGER ON TABLE public.service_reviews_public FROM anon, authenticated;
@@ -169,12 +168,29 @@ BEGIN
       SELECT pin INTO v_pin_old FROM public.cashier_policy_pins
        WHERE table_name = 'service_reviews_public';
     END IF;
-    RAISE EXCEPTION E'892: the access surface of public.service_reviews_public changed in a way this revoke does not explain, so its pin will not be re-taken.\n'
-      'recorded pin: %\nlive pin:     %\nsurface before the revoke: %\nsurface after the revoke:  %\nsurface this revoke should have produced: %\n'
-      'Re-take the pin as a separate, reviewed change once you know what moved the surface.',
+
+    -- Name the entries that differ, one per line, so whoever reads this at 3am
+    -- sees what moved without opening the diff. Entries read key=value, except a
+    -- policy or RLS line, which carries no '=': those are compared whole and
+    -- reported as present or absent.
+    WITH e AS (SELECT CASE WHEN position('=' in x) > 0 THEN split_part(x, '=', 1) ELSE x END AS k,
+                      CASE WHEN position('=' in x) > 0 THEN split_part(x, '=', 2) ELSE '(present)' END AS v
+                 FROM unnest(v_expected) AS x),
+         l AS (SELECT CASE WHEN position('=' in x) > 0 THEN split_part(x, '=', 1) ELSE x END AS k,
+                      CASE WHEN position('=' in x) > 0 THEN split_part(x, '=', 2) ELSE '(present)' END AS v
+                 FROM unnest(v_after) AS x)
+    SELECT array_agg(format('%s: expected %s, live %s',
+                            coalesce(e.k, l.k), coalesce(e.v, '(absent)'), coalesce(l.v, '(absent)'))
+                     ORDER BY coalesce(e.k, l.k))
+      INTO v_delta
+      FROM e FULL JOIN l USING (k)
+     WHERE e.v IS DISTINCT FROM l.v;
+
+    RAISE EXCEPTION E'892: the access surface of public.service_reviews_public changed in a way this revoke does not explain, so its pin is not re-taken.\n'
+      'recorded pin: %\nlive pin:     %\nwhat changed:\n  %',
       coalesce(v_pin_old, '(not pinned)'),
       public._cashier_policy_set_md5('service_reviews_public'),
-      v_pre, v_after, v_expected;
+      array_to_string(v_delta, E'\n  ');
   END IF;
 
   IF NOT v_has_pins THEN

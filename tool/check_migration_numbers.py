@@ -484,10 +484,20 @@ def self_test():
         print("self-test ok: a migration name with a space holds its number")
 
     # --include-fork-heads with --no-fetch is a contradiction, not a preference.
+    #
+    # Run it from an empty directory, not from the checkout this test is sitting
+    # in. The first version ran it in place, and it passed on a developer clone
+    # because that clone has origin refs - while in CI the checkout has none, so
+    # the run stopped at "no origin branches found" instead. The refusal was real
+    # in both places but for a different reason, and the case only failed on the
+    # runner. An argument contradiction must be refused before anything is read,
+    # so the test proves that from a directory where there is nothing to read.
     import subprocess as _sp
+    import tempfile as _tf
     here = str(Path(__file__).resolve())
-    out = _sp.run([sys.executable, here, "--next-free", "--include-fork-heads", "--no-fetch"],
-                  capture_output=True, text=True)
+    with _tf.TemporaryDirectory() as empty:
+        out = _sp.run([sys.executable, here, "--next-free", "--include-fork-heads", "--no-fetch"],
+                      capture_output=True, text=True, cwd=empty)
     if out.returncode == 0 or "--include-fork-heads needs a fetch" not in out.stdout:
         failures += 1
         print("self-test FAIL: --include-fork-heads with --no-fetch must refuse and say why")
@@ -535,17 +545,23 @@ def main():
     else:
         print("migration number guard: --no-fetch given, so this reads only the refs already in "
               "this clone. A branch pushed a minute ago is not in it.")
-    refs = list_refs()
-    if not refs:
-        print("migration number guard: no origin branches found; run from a clone with a remote")
-        return 1
     if args.include_fork_heads and args.no_fetch:
         # Reading pull request heads requires a fetch, so the two flags contradict
         # each other. Doing one and not the other silently would produce a list
         # that looks like every ref and is not.
+        #
+        # Refused here, before the ref list is read, and not after it: when this
+        # check sat below the "no origin branches found" return, a clone with no
+        # remote refs answered that error instead, so the same contradiction was
+        # reported as a missing remote and the flags were never named. Which
+        # mistake you got depended on the clone you ran it in.
         print("migration number guard: --include-fork-heads needs a fetch, and --no-fetch "
               "forbids one. Drop one of them; a list of branches without the pull requests "
               "is not the answer this asks for.")
+        return 1
+    refs = list_refs()
+    if not refs:
+        print("migration number guard: no origin branches found; run from a clone with a remote")
         return 1
     if args.include_fork_heads:
         slug = repo_slug()

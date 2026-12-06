@@ -719,8 +719,12 @@ jobs:
                 # or a test that prints someone else's notice - count as this
                 # file's evidence, which is the difference between proving a file
                 # ran and proving some file ran.
+                # psql prints a raised notice as "NOTICE:  <message>", with two
+                # spaces after the label, so a marker emitted that way has to be
+                # allowed its prefix. The number is still required exactly, so a
+                # longer number cannot claim a shorter one's marker.
                 if [[ "$num" =~ ^[0-9]+$ ]] \
-                   && grep -qE "^[[:space:]]*${num}: all assertions passed([[:space:]]|$)" "$out"; then
+                   && grep -qE "^[[:space:]]*(NOTICE:[[:space:]]+)?${num}: all assertions passed([[:space:]]|$)" "$out"; then
                   marked=$((marked + 1))
                 else
                   no_evidence+=("$f")

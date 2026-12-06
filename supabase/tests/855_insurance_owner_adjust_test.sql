@@ -2,9 +2,25 @@
 -- Proves: only the owner adjusts; the adjustment writes one ledger row of kind
 -- adjust and moves the balance; a retry with the same key posts once and a
 -- reused key with other content is refused; it cannot go below zero or below the
--- captain reserved amount; the ceiling is empty by default and binds once set;
--- the audit and adjustment rows say whether the switch was on. Fixtures rolled back.
+-- captain reserved amount; a non-finite amount never goes in; a colliding insert
+-- is undone rather than half-applied; the ceiling is empty by default, refuses a
+-- non-finite value and binds once set; the audit and adjustment rows say whether
+-- the switch was on. Fixtures rolled back.
 BEGIN;
+
+-- A stand-in for the other session in step 4c: when armed, the adjustment insert
+-- collides after the function's own key read has already run, which is the window
+-- a real concurrent retry commits in. It raises the same SQLSTATE a unique key
+-- raises, so the function's handler runs exactly as it would there.
+CREATE OR REPLACE FUNCTION public._zz855_collide() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN
+  IF current_setting('zz855.collide', true) IS DISTINCT FROM 'armed' THEN RETURN NEW; END IF;
+  PERFORM set_config('zz855.collide', 'fired', true);
+  RAISE EXCEPTION 'duplicate key value violates unique constraint "insurance_adjustments_idem_key_key"'
+    USING ERRCODE = 'unique_violation';
+END $f$;
+CREATE TRIGGER zz855_collide BEFORE INSERT ON public.insurance_adjustments
+  FOR EACH ROW EXECUTE FUNCTION public._zz855_collide();
 
 DO $$
 DECLARE
@@ -54,12 +70,12 @@ BEGIN
   IF n <> 1 THEN RAISE EXCEPTION '855: expected one adjust ledger row, got %', n; END IF;
   SELECT count(*) INTO n FROM public.insurance_adjustments WHERE holder_id = m1 AND NOT insurance_on;
   IF n <> 1 THEN RAISE EXCEPTION '855: the adjustment row must record the switch as off'; END IF;
-  SELECT count(*) INTO n FROM public.audit_log WHERE action = 'INSURANCE_ADJUST' AND (details->>'insurance_on')::boolean IS FALSE;
+  SELECT count(*) INTO n FROM public.audit_log WHERE action = 'INSURANCE_ADJUST' AND (after->>'insurance_on')::boolean IS FALSE;
   IF n < 1 THEN RAISE EXCEPTION '855: the audit row must record the switch as off'; END IF;
 
   SELECT count(*) INTO n FROM public.insurance_adjustments WHERE holder_id = m1 AND actor_role = 'owner';
   IF n <> 1 THEN RAISE EXCEPTION '855: the adjustment row must record the caller role (owner)'; END IF;
-  SELECT count(*) INTO n FROM public.audit_log WHERE action = 'INSURANCE_ADJUST' AND details->>'actor_role' = 'owner';
+  SELECT count(*) INTO n FROM public.audit_log WHERE action = 'INSURANCE_ADJUST' AND after->>'actor_role' = 'owner';
   IF n < 1 THEN RAISE EXCEPTION '855: the audit row must record the caller role'; END IF;
 
   -- 3. same key and content again posts nothing; same key with other content is refused
@@ -69,7 +85,7 @@ BEGIN
   v2 := public.owner_adjust_insurance_balance('merchant', m1, -60, 'other', 'key-855-merchant-1');
   PERFORM set_config('role','none',true);
   IF (v->>'already')::boolean IS NOT TRUE THEN RAISE EXCEPTION '855: retry should report already: %', v::text; END IF;
-  IF v2->>'code' <> 'KEY_REUSED' THEN RAISE EXCEPTION '855: reused key must be refused: %', v2::text; END IF;
+  IF v2->>'code' IS DISTINCT FROM 'KEY_REUSED' THEN RAISE EXCEPTION '855: reused key must be refused: %', v2::text; END IF;
   SELECT balance INTO bal FROM public.merchant_insurance_accounts WHERE merchant_id = m1;
   IF bal <> 200 THEN RAISE EXCEPTION '855: retry moved the balance, got %', bal; END IF;
 
@@ -77,18 +93,57 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('role','authenticated',true);
   v := public.owner_adjust_insurance_balance('merchant', m1, -500, 'too much', 'key-855-merchant-2');
-  IF v->>'code' <> 'BELOW_ZERO' THEN RAISE EXCEPTION '855: below zero must be refused: %', v::text; END IF;
+  IF v->>'code' IS DISTINCT FROM 'BELOW_ZERO' THEN RAISE EXCEPTION '855: below zero must be refused: %', v::text; END IF;
   v := public.owner_adjust_insurance_balance('driver', d1, -250, 'strip cover', 'key-855-driver-1');
-  IF v->>'code' <> 'BELOW_RESERVED' THEN RAISE EXCEPTION '855: below reserved must be refused: %', v::text; END IF;
+  IF v->>'code' IS DISTINCT FROM 'BELOW_RESERVED' THEN RAISE EXCEPTION '855: below reserved must be refused: %', v::text; END IF;
   v := public.owner_adjust_insurance_balance('driver', d1, 20, '', 'key-855-driver-2');
-  IF v->>'code' <> 'REASON_REQUIRED' THEN RAISE EXCEPTION '855: reason is required: %', v::text; END IF;
+  IF v->>'code' IS DISTINCT FROM 'REASON_REQUIRED' THEN RAISE EXCEPTION '855: reason is required: %', v::text; END IF;
   v := public.owner_adjust_insurance_balance('cashier', d1, 20, 'x y z', 'key-855-driver-3');
-  IF v->>'code' <> 'INVALID_PARTY' THEN RAISE EXCEPTION '855: bad party must be refused: %', v::text; END IF;
+  IF v->>'code' IS DISTINCT FROM 'INVALID_PARTY' THEN RAISE EXCEPTION '855: bad party must be refused: %', v::text; END IF;
   v := public.owner_adjust_insurance_balance('driver', d1, -200, 'wrong captain', 'key-855-driver-4');
   PERFORM set_config('role','none',true);
   IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION '855: a valid captain debit failed: %', v::text; END IF;
   SELECT balance INTO bal FROM public.driver_insurance_accounts WHERE driver_id = d1;
   IF bal <> 100 THEN RAISE EXCEPTION '855: captain balance should be 100, got %', bal; END IF;
+
+  -- 4b. a non-finite amount never goes in: NaN sorts above every number, so it
+  -- passes the zero test, the floor, the reserved test and a NULL ceiling, and a
+  -- numeric(12,2) balance column would store it
+  SELECT count(*) INTO n FROM public.insurance_adjustments WHERE holder_id = d1;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.owner_adjust_insurance_balance('driver', d1, 'NaN'::numeric, 'nan amount', 'key-855-nan-1');
+  IF v->>'code' IS DISTINCT FROM 'INVALID_AMOUNT' THEN RAISE EXCEPTION '855: NaN must be refused: %', v::text; END IF;
+  v := public.owner_adjust_insurance_balance('driver', d1, 'Infinity'::numeric, 'infinite amount', 'key-855-inf-1');
+  IF v->>'code' IS DISTINCT FROM 'INVALID_AMOUNT' THEN RAISE EXCEPTION '855: Infinity must be refused: %', v::text; END IF;
+  v := public.owner_adjust_insurance_balance('driver', d1, '-Infinity'::numeric, 'minus infinite amount', 'key-855-ninf-1');
+  IF v->>'code' IS DISTINCT FROM 'INVALID_AMOUNT' THEN RAISE EXCEPTION '855: -Infinity must be refused: %', v::text; END IF;
+  PERFORM set_config('role','none',true);
+  SELECT balance INTO bal FROM public.driver_insurance_accounts WHERE driver_id = d1;
+  IF bal <> 100 THEN RAISE EXCEPTION '855: a refused non-finite amount moved the captain balance to %', bal; END IF;
+  IF (SELECT count(*) FROM public.insurance_adjustments WHERE holder_id = d1) <> n THEN
+    RAISE EXCEPTION '855: a refused non-finite amount wrote an adjustment row';
+  END IF;
+
+  -- 4c. a colliding insert is undone, not half-applied: the stand-in trigger
+  -- makes the adjustment insert collide after the key reads have run, which is
+  -- the window a concurrent retry for another holder commits in
+  SELECT count(*) INTO n FROM public.driver_insurance_ledger WHERE driver_id = d1;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('zz855.collide','armed',true);
+  v := public.owner_adjust_insurance_balance('driver', d1, 10, 'colliding retry', 'key-855-collide-1');
+  PERFORM set_config('zz855.collide','off',true);
+  PERFORM set_config('role','none',true);
+  IF v->>'code' IS DISTINCT FROM 'KEY_REUSED' THEN RAISE EXCEPTION '855: a colliding insert must be refused: %', v::text; END IF;
+  SELECT balance INTO bal FROM public.driver_insurance_accounts WHERE driver_id = d1;
+  IF bal <> 100 THEN RAISE EXCEPTION '855: a colliding insert left the captain balance at % instead of undoing it', bal; END IF;
+  IF (SELECT count(*) FROM public.driver_insurance_ledger WHERE driver_id = d1) <> n THEN
+    RAISE EXCEPTION '855: a colliding insert left a ledger row behind';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.insurance_adjustments WHERE idem_key = 'key-855-collide-1') THEN
+    RAISE EXCEPTION '855: a colliding insert left an adjustment row behind';
+  END IF;
 
   -- 5. the ceiling is empty by default, then binds once the owner sets it; switch state follows the switch
   IF (SELECT insurance_adjust_ceiling FROM public.platform_settings WHERE id = 'default') IS NOT NULL THEN
@@ -99,7 +154,30 @@ BEGIN
   v := public.set_insurance_adjust_ceiling(100, 'ceiling for corrections');
   IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION '855: owner could not set the ceiling: %', v::text; END IF;
   v := public.owner_adjust_insurance_balance('merchant', m1, 150, 'over ceiling', 'key-855-merchant-3');
-  IF v->>'code' <> 'ABOVE_CEILING' THEN RAISE EXCEPTION '855: ceiling must bind: %', v::text; END IF;
+  IF v->>'code' IS DISTINCT FROM 'ABOVE_CEILING' THEN RAISE EXCEPTION '855: ceiling must bind: %', v::text; END IF;
+  -- 5b. the ceiling refuses a non-finite value too, by the function and by a
+  -- direct update: an Infinity ceiling would let every amount through, and a NaN
+  -- ceiling beats every comparison the ceiling check makes
+  v := public.set_insurance_adjust_ceiling('Infinity'::numeric, 'infinite ceiling');
+  IF v->>'code' IS DISTINCT FROM 'INVALID_VALUE' THEN RAISE EXCEPTION '855: an infinite ceiling must be refused: %', v::text; END IF;
+  v := public.set_insurance_adjust_ceiling('NaN'::numeric, 'nan ceiling');
+  IF v->>'code' IS DISTINCT FROM 'INVALID_VALUE' THEN RAISE EXCEPTION '855: a NaN ceiling must be refused: %', v::text; END IF;
+  PERFORM set_config('role','none',true);
+  v_caught := false;
+  BEGIN
+    UPDATE public.platform_settings SET insurance_adjust_ceiling = 'NaN'::numeric WHERE id = 'default';
+  EXCEPTION WHEN check_violation THEN v_caught := true;
+  END;
+  IF NOT v_caught THEN RAISE EXCEPTION '855: the table accepted a NaN ceiling'; END IF;
+  v_caught := false;
+  BEGIN
+    UPDATE public.platform_settings SET insurance_adjust_ceiling = 'Infinity'::numeric WHERE id = 'default';
+  EXCEPTION WHEN check_violation THEN v_caught := true;
+  END;
+  IF NOT v_caught THEN RAISE EXCEPTION '855: the table accepted an infinite ceiling'; END IF;
+  IF (SELECT insurance_adjust_ceiling FROM public.platform_settings WHERE id = 'default') IS DISTINCT FROM 100 THEN
+    RAISE EXCEPTION '855: a refused ceiling changed the stored ceiling';
+  END IF;
   PERFORM set_config('role','none',true);
   UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);

@@ -42,6 +42,14 @@ Map<String, dynamic> _ok(Object? raw) {
   if (m['ok'] != true) {
     throw InsuranceException(m['code'] as String? ?? 'UNKNOWN');
   }
+  // `ok: true` carrying a flag that means "nothing happened" is a refusal with
+  // the refusal left out. merchant_accept_order_shortfall answers exactly this
+  // way while the platform switch is off, and reading it as success is how the
+  // card came to show an acceptance the server never made. Every RPC in this
+  // file goes through here, so no caller can take the disabled answer as done.
+  if (m['insurance_disabled'] == true) {
+    throw const InsuranceException('INSURANCE_DISABLED');
+  }
   return m;
 }
 

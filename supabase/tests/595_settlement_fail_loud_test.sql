@@ -21,7 +21,7 @@ BEGIN
   UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key IN ('merchant','driver');
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active)
     VALUES ('account_type','merchant',3,'EGP',CURRENT_DATE - 30,true), ('account_type','driver',7,'EGP',CURRENT_DATE - 30,true);
-  -- 888: the ladder reads commission_rates as well, so deactivating a rule is no
+  -- 901: the ladder reads commission_rates as well, so deactivating a rule is no
   -- longer the same as "no rate": the seeded platform row would answer and the
   -- fail-loud below would never fire. Both sources are cleared, so each case
   -- produces the condition it claims to produce. The rollback restores them.

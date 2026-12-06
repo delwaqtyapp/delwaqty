@@ -178,8 +178,8 @@ BEGIN
   -- handler, which passes VACUOUSLY on its own marker raise (the marker
   -- itself matches the first LIKE) — the strict form below re-raises the
   -- marker, as 595 does with ZZ595.
-  -- 888: the rate can come from either table now, so "no merchant rate" means
-  -- neither table answers. Before 888 the charging path read commission_rates
+  -- 901: the rate can come from either table now, so "no merchant rate" means
+  -- neither table answers. Before 901 the charging path read commission_rates
   -- only, so deleting that one row was the whole condition; the ladder reads
   -- commission_rules as well, and this fixture's own rule near the top of the
   -- file would answer 3% and the assertion below would pass while testing

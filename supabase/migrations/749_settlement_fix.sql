@@ -2158,7 +2158,7 @@ BEGIN
 
   FOR ob IN SELECT * FROM public.driver_obligations
              WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
-             ORDER BY due_at ASC, created_at ASC FOR UPDATE LOOP
+             ORDER BY due_at ASC, created_at ASC, id ASC FOR UPDATE LOOP
     v_cash := LEAST(v_cash_left, ob.amount);
     v_short := ob.amount - v_cash;
     v_cash_left := v_cash_left - v_cash;
@@ -5001,3 +5001,19 @@ BEGIN
   END IF;
 END
 $check_null_guards$;
+
+-- ── postcheck: the remittance scan's obligation order is a total order ─────
+-- due_at and created_at are not unique - two obligations can share both - and a
+-- sort is not stable, so on those keys alone the scan locks tied rows in an
+-- order nothing pins and two scans can disagree. The id is what makes the order
+-- total; 904 replaces this loop with a set lock that keeps the same three keys.
+DO $check_loop_order$
+DECLARE
+  v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  IF position('ORDER BY due_at ASC, created_at ASC, id ASC FOR UPDATE LOOP' in v_def) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: the remittance scan locks its obligation set on keys that are not unique';
+  END IF;
+END
+$check_loop_order$;

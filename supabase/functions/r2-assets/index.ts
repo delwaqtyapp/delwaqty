@@ -30,6 +30,20 @@
 //
 // verify_jwt is ON (config.toml): the gateway rejects an anonymous call before
 // this code runs, and the handler still checks the caller's identity itself.
+//
+// KNOWN CONSTRAINT - the public origin is an r2.dev subdomain.
+// R2_PUBLIC_BASE is a Cloudflare-managed r2.dev URL. Cloudflare documents that
+// endpoint as "intended for non-production traffic", rate-limited, and without
+// Cloudflare's cache, WAF or access controls; only a custom domain on a zone in
+// the account gets those. So this path has no CDN cache and carries a rate
+// limit. At the platform's current size - a closed trial in one village -
+// neither is reachable, and it is the right answer today: a custom domain
+// costs money, and there is none for fees until the platform earns.
+// This is a constraint with a shape, not a task someone owes: when the account
+// holds a domain, attach it to the bucket, set R2_PUBLIC_BASE to it and add the
+// origin to public._product_image_storage_prefixes() (migration 1011). Nothing
+// in the client changes, because it stores whatever URL this function returns.
+// Until then, do not read the absence of a cache as a bug in this code.
 
 import { createClient } from "npm:@supabase/supabase-js@2.39.0";
 

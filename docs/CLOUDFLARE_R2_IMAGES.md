@@ -40,6 +40,25 @@ It is never in the app, never in the repo, and never in a message.
 Keys are never reused, which is why the cache is immutable for a year. The
 extension is derived from the content type server-side.
 
+## Known constraint: the origin is an r2.dev subdomain
+
+`R2_PUBLIC_BASE` is a Cloudflare-managed `r2.dev` URL. Cloudflare's own R2
+documentation describes that endpoint as intended for non-production traffic,
+rate-limited, and without Cloudflare's cache, WAF or access controls - a custom
+domain on a zone in the account is what gets those.
+
+So this path has no CDN cache and carries a rate limit. At the platform's
+current size (a closed trial in one village) neither is reachable, and it is the
+right answer today: a custom domain costs money and there is none for fees until
+the platform earns. This is a constraint, not a task someone owes - nothing in
+this repository can remove it.
+
+What removes it, when the Cloudflare account holds a domain: attach the domain
+to the bucket, set `R2_PUBLIC_BASE` to it, add the origin to
+`public._product_image_storage_prefixes()` (migration 1011) and keep the old
+entry while objects still live under it. No client change: the app stores
+whatever URL the function returns.
+
 ## Changing the public origin
 
 The bucket's public origin appears in exactly two places:

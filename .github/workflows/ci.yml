@@ -426,7 +426,21 @@ jobs:
           # git status, not git diff: a locale added to the ARBs produces an
           # untracked app_localizations_xx.dart, which git diff cannot see and
           # would report as a clean tree.
-          if [ -n "$(git status --porcelain -- lib/l10n/)" ]; then
+          #
+          # The exit code is read before the output, and both are required to say
+          # "clean". A status that fails prints nothing, and nothing is exactly
+          # what a clean tree prints - so a broken index read would have passed
+          # this gate without comparing anything, and the publish behind it would
+          # have gone ahead. An empty result and a failed command are not the
+          # same thing, and this is the line where they were.
+          changed=''
+          rc=0
+          changed=$(git status --porcelain -- lib/l10n/) || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::git status failed (exit $rc), so lib/l10n/ was never compared with what flutter gen-l10n emits. This is not a clean tree; it is an unread one. Fix the checkout and re-run."
+            exit 1
+          fi
+          if [ -n "$changed" ]; then
             echo "::error::lib/l10n/ is not what flutter gen-l10n emits with Flutter $FLUTTER_VERSION: modified, deleted or untracked files. The locale and file are in the list below; a hand-edited file is the usual cause."
             echo "Run 'flutter gen-l10n' and commit the result; do not hand-edit generated files."
             git --no-pager status --porcelain -- lib/l10n/

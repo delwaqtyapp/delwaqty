@@ -206,41 +206,80 @@ def _branch_matches(patterns, branch):
     return decided is not False
 
 
-def base_guard_status(repo, base):
-    """Will the guard run by itself for a pull request based on this branch?
+GUARD_HISTORY_PAGES = 5
+GUARD_HISTORY_PER_PAGE = 100
 
-    Returns (runs, why). `runs` is True only when the copy of the guard GitHub will
-    actually read is on `base` and can start there for a pull request based on it.
 
-    Which branch that is, and why it is not the default branch: a
-    `pull_request_target` workflow is taken from the pull request's BASE branch -
-    the branch the pull request targets - not from the default branch. That is the
-    whole reason a pull request on an older branch gets no run: GitHub looks on
-    that older branch and finds nothing. Asking the default branch would answer a
-    different question ("does master carry the guard", always yes once this lands)
-    and would then suppress the verdict exactly where it is needed.
+def guard_observed(repo, base):
+    """Has the guard been SEEN to run for a pull request based on this base?
 
-    And the file being there is not the same as the guard having reported. The copy
-    on the base carries its own triggers and its own job names, so an older copy
-    can exist and start on nothing, or carry a job under another name, or filter
-    the branches it starts on. So the copy is read and all three are checked: a
-    `pull_request_target` trigger whose branches filter admits this base, and a job
-    whose name is the one this check publishes under. A file that cannot start is
-    the same silence this verdict exists to break.
+    Returns (observed, evidence, error). This is the only source of "the guard runs
+    here", and it asks the run history rather than the workflow file: a run records
+    the base of the pull requests it belongs to, and a run that started is the one
+    thing a workflow file cannot tell you. A startup_failure is excluded on purpose -
+    it is the exact silence this whole check exists to catch, and counting it as a
+    run would make the guard's worst state its best evidence.
 
-    The limit, stated rather than hidden: this reads text, and text is not a
-    report. A workflow definition substituted under the same job name would satisfy
-    every check here without enforcing the policy. That needs write access to the
-    base branch, and it is a limit of reading a workflow instead of its results.
+    Three ways this can answer, and they are not interchangeable:
+
+    * observed - a qualifying run is on record, with its id and conclusion.
+    * not observed - the history was read to its end and nothing qualified. That is
+      an answer.
+    * error - the history could not be read. That is NOT "not observed": the third
+      return value carries why, and the caller turns it into GUARD_UNREAD and a red
+      run. An unreadable lookup that resolved to "nothing there" is the failure this
+      whole morning was made of.
+
+    A workflow file that is not registered answers 404 here; that is not an error,
+    it is the answer "no run of this file exists", and the other path still gets
+    asked. Every other status is an error.
+
+    The history is paginated, so one page is not the record: the loop walks up to
+    GUARD_HISTORY_PAGES pages before it says no run exists. A qualifying run at
+    position 101 is still a run, and calling it "never seen to run" would be a claim
+    the data does not support.
     """
-    raw = api_maybe(f"/repos/{repo}/contents/{GUARD_WORKFLOW}?ref={quote(base, safe='')}")
-    if raw is None:
-        return False, f"`{GUARD_WORKFLOW}` is not on `{base}`"
-    try:
-        text = base64.b64decode(raw.get("content") or "").decode("utf-8", "replace")
-    except Exception as err:  # noqa: BLE001 - an unreadable copy is not a verdict either way
-        raise RuntimeError(f"could not read {GUARD_WORKFLOW} on {base}: {type(err).__name__}: {err}")
+    errors = []
+    for path in GUARD_WORKFLOWS:
+        name = path.rsplit("/", 1)[-1]
+        page = 1
+        while page <= GUARD_HISTORY_PAGES:
+            try:
+                listing = api(f"/repos/{repo}/actions/workflows/{name}/runs"
+                              f"?per_page={GUARD_HISTORY_PER_PAGE}&page={page}")
+            except urllib.error.HTTPError as err:
+                if err.code == 404:
+                    break
+                errors.append(f"could not list runs of {name} (page {page}): HTTP {err.code}")
+                break
+            except Exception as err:  # noqa: BLE001 - unreadable is not empty
+                errors.append(f"could not list runs of {name} (page {page}): "
+                              f"{type(err).__name__}: {err}")
+                break
+            runs = (listing or {}).get("workflow_runs") or []
+            for run in runs:
+                if run.get("status") != "completed":
+                    continue
+                if run.get("conclusion") in (None, "startup_failure"):
+                    continue
+                for pr in run.get("pull_requests") or []:
+                    if ((pr.get("base") or {}).get("ref")) == base:
+                        return True, (f"a `{name}` run for a pull request based on `{base}` is on "
+                                      f"record (run {run.get('id')}, {run.get('conclusion')})"), None
+            if len(runs) < GUARD_HISTORY_PER_PAGE:
+                break
+            page += 1
+    if errors:
+        return None, None, "; ".join(errors)
+    return False, None, None
 
+
+def _copy_can_start(text, base, path):
+    """Can this copy of the guard start for a pull request based on `base`?
+
+    Returns (runs, why). Text is all this reads; see the limit at the end of
+    base_guard_status.
+    """
     lines = text.splitlines()
     trigger = None
     for i, line in enumerate(lines):
@@ -248,7 +287,7 @@ def base_guard_status(repo, base):
             trigger = _block(lines, i)
             break
     if trigger is None:
-        return False, f"the copy on `{base}` does not start on `pull_request_target`"
+        return False, f"`{path}` on `{base}` does not start on `pull_request_target`"
     branches, collecting = [], False
     ignored, collecting_ignore = [], False
 
@@ -277,15 +316,125 @@ def base_guard_status(repo, base):
                 continue
             collecting = collecting_ignore = False
     if branches and not _branch_matches(branches, base):
-        return False, (f"the copy on `{base}` starts only on {branches}, which does not include "
+        return False, (f"`{path}` on `{base}` starts only on {branches}, which does not include "
                        f"`{base}`")
     if ignored and any(_glob(pattern, base) for pattern in ignored):
-        return False, f"the copy on `{base}` ignores `{base}`, so it never starts for it"
+        return False, f"`{path}` on `{base}` ignores `{base}`, so it never starts for it"
     names = _workflow_jobs(text)
     if not any(name == GUARD_CHECK or (name is None and job_id == GUARD_CHECK)
                for job_id, name in names):
-        return False, f"the copy on `{base}` has no job named `{GUARD_CHECK}`"
-    return True, f"`{base}` carries the guard, which starts on its own"
+        return False, f"`{path}` on `{base}` has no job named `{GUARD_CHECK}`"
+    return True, f"`{base}` carries `{path}`, which starts on its own"
+
+
+def base_guard_status(repo, base):
+    """What the guard is on this base branch, in three states rather than two.
+
+    Returns (state, path, why):
+
+      GUARD_RUNNING - a guard run for a pull request based on `base` has been
+                      observed in the run history. This is the only state that says
+                      the guard works, and it is never read out of the YAML.
+      GUARD_STUCK   - a copy is on `base` and cannot start for a pull request based
+                      on it: no `pull_request_target` trigger, a branches filter
+                      that excludes it, or no job under the name this check
+                      publishes. The file is present, so the branch reads as
+                      guarded, and nothing runs. This is the state that cost
+                      2026-12-06.
+      GUARD_ABSENT  - neither known path is on `base`.
+      GUARD_UNOBSERVED - a copy is on `base` and reads as able to start, and no run
+                      has been seen for a pull request based on it. This is a red
+                      run: it is the state the guard was in all day on 2026-12-06,
+                      with a correct file and no runs, and calling it "guarded"
+                      because the text looked right is the mistake that cost the day.
+
+    Two paths are tried because the guard was renamed: pr-base-guard-target.yml is
+    where it lives now, pr-base-guard.yml is what every branch cut before the rename
+    carries. A base that carries the old copy which still starts is GUARD_RUNNING -
+    the file name is not the policy, the copy is. `path` is the file the answer is
+    about, and None when there is none.
+
+    Which branch is read, and why it is not the default branch: a
+    `pull_request_target` workflow is taken from the pull request's BASE branch -
+    the branch the pull request targets - not from the default branch. That is the
+    whole reason a pull request on an older branch gets no run: GitHub looks on
+    that older branch and finds nothing. Asking the default branch would answer a
+    different question ("does master carry the guard", always yes once this lands)
+    and would then suppress the verdict exactly where it is needed.
+
+    The limit, stated rather than hidden: this reads text, and text is not a
+    report. A workflow definition substituted under the same job name would satisfy
+    every check here without enforcing the policy. That needs write access to the
+    base branch, and it is a limit of reading a workflow instead of its results.
+    """
+    present = stuck = None
+    for path in GUARD_WORKFLOWS:
+        raw = api_maybe(f"/repos/{repo}/contents/{path}?ref={quote(base, safe='')}")
+        if raw is None:
+            continue
+        try:
+            text = base64.b64decode(raw.get("content") or "").decode("utf-8", "replace")
+        except Exception as err:  # noqa: BLE001 - an unreadable copy is not a verdict either way
+            raise RuntimeError(f"could not read {path} on {base}: {type(err).__name__}: {err}")
+        can_start, why = _copy_can_start(text, base, path)
+        if can_start and present is None:
+            present = (path, why)
+        elif not can_start and stuck is None:
+            stuck = (path, why)
+    if present is None and stuck is None:
+        return GUARD_ABSENT, None, (f"neither `{GUARD_WORKFLOWS[0]}` nor `{GUARD_WORKFLOWS[1]}` "
+                                    f"is on `{base}`")
+    if present is None:
+        path, why = stuck
+        return GUARD_STUCK, path, why
+    path, why = present
+    if path == GUARD_WORKFLOWS[1]:
+        # pull_request_target reads the workflow from the DEFAULT branch, not from
+        # the base the pull request targets. So once the default branch carries the
+        # renamed file, a copy of the old one sitting on an older base cannot start
+        # no matter how correct it reads - the file that runs is the default
+        # branch's, and there is no longer one by that name there.
+        try:
+            default_has_new = api_maybe(
+                f"/repos/{repo}/contents/{GUARD_WORKFLOWS[0]}?ref={quote(MASTER, safe='')}") is not None
+        except Exception as err:  # noqa: BLE001 - unreadable is not an answer
+            return GUARD_UNREAD, path, (
+                f"could not tell whether `{MASTER}` still registers `{GUARD_WORKFLOWS[1]}`: "
+                f"{type(err).__name__}: {err}")
+        if default_has_new:
+            return GUARD_STUCK, path, (
+                f"`{path}` is on `{base}`, but `pull_request_target` runs the copy on `{MASTER}`, "
+                f"and `{MASTER}` carries `{GUARD_WORKFLOWS[0]}` instead. A legacy copy on an older "
+                f"base cannot start: the file that runs is not the one on the base.")
+    observed, evidence, error = guard_observed(repo, base)
+    if error:
+        return GUARD_UNREAD, path, (
+            f"could not read the run history for `{base}`, so whether the guard has ever run there "
+            f"is unknown rather than negative: {error}")
+    if observed:
+        return GUARD_RUNNING, path, evidence
+    return GUARD_UNOBSERVED, path, (
+        f"`{path}` is on `{base}` and reads as able to start, but no guard run for a pull "
+        f"request based on `{base}` has been observed: a workflow file is not a run, and a "
+        f"copy that GitHub never starts looks exactly like a copy that works")
+
+
+def guard_state_for(repo, base, cache=None):
+    """base_guard_status, memoised per base, with a failure recorded rather than raised.
+
+    A base whose guard state could not be read is GUARD_UNREAD, which is not
+    GUARD_ABSENT: "could not tell" and "there is none" are the two answers this
+    whole check exists to keep apart.
+    """
+    if cache is not None and base in cache:
+        return cache[base]
+    try:
+        answer = base_guard_status(repo, base)
+    except Exception as err:  # noqa: BLE001 - recorded as unknown, and the run goes red
+        answer = (GUARD_UNREAD, None, f"the guard lookup failed ({type(err).__name__})")
+    if cache is not None:
+        cache[base] = answer
+    return answer
 
 
 def verdict_key(pr, base, sha):
@@ -341,13 +490,19 @@ def our_verdicts(repo, sha):
             if parse_verdict_key(run.get("external_id")) is not None]
 
 
-def _run_belongs_to(repo, run, number):
+def _run_belongs_to(repo, run, number, base):
     """Did this check run come from a workflow run on this pull request?
 
     A check run belongs to a commit, and two pull requests can share a commit while
     targeting different bases. Without this, the guard run that judged the other
     pull request would be read as having judged this one, and this one's fallback
     would be withdrawn while nothing had checked it.
+
+    The base is checked as well as the number, and for the same reason one step
+    further out: a pull request that passes the guard on master and is then
+    retargeted at an older branch keeps its head commit, so a report earned against
+    master would be read as a report on the older base. That report is true of
+    something - just not of what is about to merge.
     """
     match = re.search(r"/actions/runs/(\d+)", str(run.get("details_url") or ""))
     if not match:
@@ -355,10 +510,12 @@ def _run_belongs_to(repo, run, number):
     data = api_maybe(f"/repos/{repo}/actions/runs/{match.group(1)}")
     if not data:
         return False
-    return any(pr.get("number") == number for pr in (data.get("pull_requests") or []))
+    return any(pr.get("number") == number
+               and ((pr.get("base") or {}).get("ref")) == base
+               for pr in (data.get("pull_requests") or []))
 
 
-def guard_reported(repo, sha, number):
+def guard_reported(repo, sha, number, base):
     """Has the guard itself judged this pull request on this head?
 
     Presence of a workflow file is not a report, and neither is the text of one.
@@ -373,7 +530,7 @@ def guard_reported(repo, sha, number):
         if run.get("conclusion") not in ("success", "failure"):
             continue
         try:
-            if _run_belongs_to(repo, run, number):
+            if _run_belongs_to(repo, run, number, base):
                 return True
         except Exception as err:  # noqa: BLE001 - unattributable is not judged
             print(f"could not attribute a guard run on {sha[:9]} to #{number}: "
@@ -433,9 +590,16 @@ def mark_unjudged(repo, rows):
         base, sha = live["base"]["ref"], live["head"]["sha"]
 
         try:
-            runs, why = base_guard_status(repo, base)
+            guard_state, guard_path, why = base_guard_status(repo, base)
             existing = our_verdicts(repo, sha)
-            judged = guard_reported(repo, sha, number) if runs else False
+            # The observation that decides is about THIS pull request: has the guard
+            # itself reported on this head? The base-level state only explains a
+            # missing report - it never stands in for one, because a file that reads
+            # correctly is not a run.
+            judged = guard_reported(repo, sha, number, base)
+            print(f"#{number} base {base}: guard {guard_state}"
+                  f"{' (' + guard_path + ')' if guard_path else ''}, "
+                  f"reported on this head: {judged}")
         except Exception as err:  # noqa: BLE001 - a lookup that failed is not an answer
             print(f"FAIL: could not read the guard state for #{number} on {base}: "
                   f"{type(err).__name__}: {err}")
@@ -453,9 +617,42 @@ def mark_unjudged(repo, rows):
                   and parsed[0] == number and run.get("external_id") != key]
 
         # 1. Publish first, and only if this pull request needs a verdict of its own.
-        if not runs and not any(run.get("conclusion") == "failure" for run in current):
+        #    A pull request that targets master is never given one: the guard runs for
+        #    these, so a missing report on the head means the guard has not got there
+        #    yet, and a failing verdict posted by the sweep would be the sweep
+        #    inventing a result for the one base the guard actually covers. Withdrawal
+        #    below still applies, so an old verdict on master can still be taken back.
+        if base == MASTER:
+            print(f"#{number} targets {MASTER}: no fallback verdict is published for these")
+        elif not judged and not any(run.get("conclusion") == "failure" for run in current):
+            if guard_state == GUARD_STUCK:
+                state_line = (
+                    f"That branch carries a copy of the guard and that copy cannot start for a "
+                    f"pull request based on it. A copy that is present and cannot start is the "
+                    f"state that looks fixed: the file is on the branch, and it reports nothing."
+                )
+            elif guard_state == GUARD_RUNNING:
+                state_line = (
+                    f"A guard run for a pull request based on this base is on record, so the guard "
+                    f"does run here - and nothing has reported on this pull request's head. The "
+                    f"guard runs and did not judge this pull request, which is still a pull request "
+                    f"nobody has checked."
+                )
+            elif guard_state == GUARD_UNOBSERVED:
+                state_line = (
+                    f"That branch carries a copy of the guard that reads as able to start, and no "
+                    f"guard run for a pull request based on it has ever been observed. A workflow "
+                    f"file is not a run: a copy GitHub never starts looks exactly like a copy that "
+                    f"works, and this is the state the guard itself was in all day on 2026-12-06."
+                )
+            else:
+                state_line = (
+                    f"That branch carries no copy of the guard at either "
+                    f"`{GUARD_WORKFLOWS[0]}` or `{GUARD_WORKFLOWS[1]}`."
+                )
             summary = (
                 f"This pull request targets `{base}`, and the guard cannot start there: {why}. "
+                f"{state_line} "
                 f"GitHub reads a `pull_request_target` workflow from the pull request's base "
                 f"branch, so where that branch has no copy that can start, there is no run, no "
                 f"pass and no failure. That is not a pass, and it is not a skip - it is a pull "
@@ -579,7 +776,7 @@ def mark_unjudged(repo, rows):
                 print(f"FAIL: could not reconcile the previous head {old_sha[:9]} of "
                       f"#{number}: {type(err).__name__}: {err}")
                 failed += 1
-        if runs and judged:
+        if judged:
             for run in current:
                 try:
                     retract(repo, run, "the guard itself has reported on this head, so this "
@@ -643,6 +840,7 @@ def sweep_rows(repo, dead_only=False, include_master=False):
     stays on the head for ever.
     """
     rows, page = [], 1
+    guard_cache = {}
     while True:
         open_prs = api(f"/repos/{repo}/pulls?state=open&per_page=100&page={page}")
         if not open_prs:
@@ -657,6 +855,7 @@ def sweep_rows(repo, dead_only=False, include_master=False):
                 # would ask the API about the branch every commit has as its head,
                 # and a failure there would end the sweep before it wrote anything.
                 state, detail = "master", f"the base is {MASTER}"
+                guard_state, guard_path, guard_why = None, None, "not asked: this is master"
             else:
                 try:
                     state, detail = classify(prs_for_head(repo, base))
@@ -672,7 +871,18 @@ def sweep_rows(repo, dead_only=False, include_master=False):
                     detail = (f"the branch lookup failed ({type(err).__name__}); "
                               f"not classified this run")
                     lookup_failed = True
-            if dead_only and state not in DEAD:
+                # Which guard this base carries, and whether it can start: the
+                # tracker used to say "a base that predates the guard cannot start
+                # it" and leave the reader to work out which case a branch is in.
+                # Cached per base - a stack of ten pull requests asks once.
+                guard_state, guard_path, guard_why = guard_state_for(repo, base, guard_cache)
+                if guard_state == GUARD_UNREAD:
+                    lookup_failed = True
+            # A row whose guard state could not be read is kept even when the filter
+            # would drop it: --dead-only is a view, not a reason to lose the one
+            # finding that says this run did not establish what it claims. Dropping
+            # it here let the sweep print OK and exit 0 with a lookup failure in hand.
+            if dead_only and state not in DEAD and not lookup_failed:
                 continue
             rows.append(
                 {
@@ -683,6 +893,9 @@ def sweep_rows(repo, dead_only=False, include_master=False):
                     "detail": detail,
                     "url": pr["html_url"],
                     "sha": pr["head"]["sha"],
+                    "guard": guard_state,
+                    "guard_path": guard_path,
+                    "guard_why": guard_why,
                     "lookup_failed": lookup_failed,
                 }
             )
@@ -693,7 +906,31 @@ def sweep_rows(repo, dead_only=False, include_master=False):
 
 
 TRACKER_TITLE = "Open pull requests that are not based on master"
-GUARD_WORKFLOW = ".github/workflows/pr-base-guard.yml"
+# Two paths, because the guard moved. It was pr-base-guard.yml until 2026-12-06,
+# when it was renamed to pr-base-guard-target.yml to escape a workflow registration
+# that had been stuck since 06:03:51Z. A long-lived branch cut before the rename
+# carries the old file and will never be given the new one, so "no guard at all" is
+# only true when neither path is there - and a sweep that looked at one name would
+# have called every such branch guarded, or unguarded, depending on which name it
+# happened to know. Newest first: when a base carries both, the one that can start
+# is the one that decides.
+GUARD_WORKFLOWS = (
+    ".github/workflows/pr-base-guard-target.yml",
+    ".github/workflows/pr-base-guard.yml",
+)
+GUARD_WORKFLOW = GUARD_WORKFLOWS[0]
+# Four states, and only one of them comes from watching rather than reading.
+# GUARD_RUNNING needs an observed run: a copy that is present and reads correctly is
+# still not evidence that GitHub will ever start it - that is the whole lesson of
+# 2026-12-06, when the file was correct and every run was a startup_failure. GUARD_STUCK
+# is the definite negative text can give (a copy is there and cannot start); GUARD_ABSENT
+# is the other one (no copy at all); GUARD_UNOBSERVED is everything left, and it is a
+# red run, not a guess.
+GUARD_RUNNING = "running"
+GUARD_STUCK = "stuck"
+GUARD_ABSENT = "absent"
+GUARD_UNOBSERVED = "not-observed"
+GUARD_UNREAD = "unknown"
 GUARD_CHECK = "PR base branch"
 # The marker is what says an issue was made to be rewritten by this sweep; the
 # title alone is a string anyone can type.
@@ -720,6 +957,22 @@ def cell(text, limit=120):
     if len(flat) > limit:
         flat = flat[: limit - 1].rstrip() + "\u2026"
     return f"`{flat}`"
+
+
+def guard_cell(row):
+    """One cell describing the guard on a base, in the three states it can be in."""
+    state = row.get("guard")
+    if state == GUARD_RUNNING:
+        return f"carries `{row.get('guard_path')}`, which starts"
+    if state == GUARD_STUCK:
+        return f"carries `{row.get('guard_path')}`, which cannot start"
+    if state == GUARD_ABSENT:
+        return "no guard at either path"
+    if state == GUARD_UNOBSERVED:
+        return f"carries `{row.get('guard_path')}`, never seen to run"
+    if state == GUARD_UNREAD:
+        return "not read this run"
+    return "not asked"
 
 
 def render_markdown(rows):
@@ -757,18 +1010,22 @@ def render_markdown(rows):
             f"**{len(alive)} on a branch that is still open.** A stack on another branch is a "
             "merge-order decision, not a dead base - but it is also a pull request whose per-PR "
             "check this sweep cannot count on. GitHub reads a `pull_request_target` workflow from "
-            "the pull request's *base* branch, so a base that predates "
-            "`.github/workflows/pr-base-guard.yml` cannot start the guard, and a branch cut from "
-            "master after the guard landed does carry it and does run. Which of the two a given "
-            "pull request is, is not claimed here: the verdict pass reads it, leaves a real guard "
-            "result alone, and posts a failing verdict where there is none.",
+            "the pull request's *base* branch, so what that branch carries decides whether the "
+            "guard runs at all. The guard is at "
+            f"`{GUARD_WORKFLOWS[0]}` now and was at `{GUARD_WORKFLOWS[1]}` before it was renamed, "
+            "and a long-lived branch can carry either, both or neither. The last column says which "
+            "of the three it is, because they are not the same problem: a base with no guard has "
+            "never been guarded, and a base whose copy cannot start is the worse case - the file is "
+            "there, so it reads as fixed, and it reports nothing. The verdict pass reads the same "
+            "answer, leaves a real guard result alone, and posts a failing verdict where the guard "
+            "cannot start.",
             "",
-            "| PR | base branch | the base's state |",
-            "| --- | --- | --- |",
+            "| PR | base branch | the base's state | the guard on that base |",
+            "| --- | --- | --- | --- |",
         ]
         for row in alive:
             lines.append(f"| [#{row['number']}]({row['url']}) {cell(row['title'])} | "
-                         f"{cell(row['base'])} | {cell(row['detail'])} |")
+                         f"{cell(row['base'])} | {cell(row['detail'])} | {guard_cell(row)} |")
         lines.append("")
     if unknown:
         lines += [
@@ -778,12 +1035,12 @@ def render_markdown(rows):
             "whether the guard can start on them is not established here either, for the same "
             "reason as the stack above.",
             "",
-            "| PR | base branch | what is known |",
-            "| --- | --- | --- |",
+            "| PR | base branch | what is known | the guard on that base |",
+            "| --- | --- | --- | --- |",
         ]
         for row in unknown:
             lines.append(f"| [#{row['number']}]({row['url']}) {cell(row['title'])} | "
-                         f"{cell(row['base'])} | {cell(row['detail'])} |")
+                         f"{cell(row['base'])} | {cell(row['detail'])} | {guard_cell(row)} |")
         lines.append("")
     lines += [
         "**Fix:** retarget each one to `master`, then push a new commit (an empty one is enough) so "
@@ -908,11 +1165,24 @@ def sweep(repo, dead_only=False):
     if not rows:
         print(f"OK: no open pull request targets a dead base." if dead_only else f"OK: every open pull request targets {MASTER}.")
         return 0
+    # A lookup that failed is its own verdict, and it is not a dead base: the run
+    # goes red for it whatever the filter was asked for, because the answer this
+    # sweep exists to give was not obtained.
+    unread = [row for row in rows if row.get("lookup_failed")]
+    for row in unread:
+        print(f"FAIL: #{row['number']} on {row['base']}: the guard state could not be read "
+              f"({row.get('guard_why') or row.get('detail')}), so this run cannot say whether "
+              f"that base is guarded")
+    rows = [row for row in rows if not row.get("lookup_failed")]
+    if unread and not rows:
+        print(f"\nFAIL: {len(unread)} pull request(s) could not be read; nothing was confirmed.")
+        return 1
     for row in rows:
         print(f"#{row['number']} {row['title']!r} targets {row['base']} ({row['state']}: {row['detail']})")
         for line in problems(row["base"], row["state"], row["detail"], row["number"]):
             print(f"  {line}")
-    print(f"\nFAIL: {len(rows)} open pull request(s) with a base that is not {MASTER}.")
+    print(f"\nFAIL: {len(rows) + len(unread)} finding(s): {len(rows)} open pull request(s) with a "
+          f"base that is not {MASTER}, {len(unread)} that could not be read.")
     return 1
 
 
@@ -1116,8 +1386,14 @@ def self_test():
         """A recorder standing in for the API, so the assertions are about calls made."""
 
         def __init__(self, pr=None, contents=None, runs=None, post_error=None,
-                     patch_error=None, guard_run=None):
+                     patch_error=None, guard_run=None, guard_runs=None,
+                     guard_error=None, run_base="w1-old", history_pages=None):
             self.calls = []
+            self.guard_runs = guard_runs or []
+            self.guard_error = guard_error
+            self.run_base = run_base
+            # {page number: runs} for the pagination case; page 1 is guard_runs.
+            self.history_pages = history_pages or {}
             self.pr = pr if pr is not None else {
                 "state": "open", "base": {"ref": "w1-old"}, "head": {"sha": "a" * 40}}
             self.contents = contents
@@ -1132,11 +1408,27 @@ def self_test():
             self.calls.append((method, path, payload))
             if re.search(r"/pulls/\d+/commits", path):
                 return self.commits
+            if "/actions/workflows/" in path and re.search(r"/runs\?per_page=\d+", path):
+                if self.guard_error:
+                    raise RuntimeError(self.guard_error)
+                page = re.search(r"[&?]page=(\d+)", path)
+                page = int(page.group(1)) if page else 1
+                if page == 1:
+                    return {"workflow_runs": self.guard_runs}
+                return {"workflow_runs": self.history_pages.get(page, [])}
             if "/actions/runs/" in path:
-                return {"pull_requests": [{"number": n} for n in self.run_prs]}
+                return {"pull_requests": [{"number": n, "base": {"ref": self.run_base}}
+                                          for n in self.run_prs]}
             if "/pulls/" in path:
                 return self.pr
             if "/contents/" in path:
+                if isinstance(self.contents, dict) and "content" not in self.contents:
+                    # {path suffix: text}: which copy of the guard is on the base, by
+                    # name, so the two-path lookup can be tested instead of assumed.
+                    for name, text in self.contents.items():
+                        if path.split("?")[0].endswith(name):
+                            return {"content": base64.b64encode(text.encode()).decode()}
+                    raise urllib.error.HTTPError(path, 404, "Not Found", {}, None)
                 if self.contents is None:
                     raise urllib.error.HTTPError(path, 404, "Not Found", {}, None)
                 return self.contents
@@ -1170,8 +1462,10 @@ def self_test():
             globals()["api"] = fake
             return mark_unjudged("o/r", rows or target)
 
-        # A base that carries a guard that starts: nothing to say.
-        fake = Fake(contents={"content": encoded})
+        # A base that carries a guard that starts AND a guard that has reported on this
+        # head: nothing to say. The second half is not decoration - it is the only
+        # thing that may suppress the verdict.
+        fake = Fake(contents={"content": encoded}, guard_run="success")
         published, withdrawn, failed = run(fake)
         verdict_cases += 1
         if fake.posts() or fake.patches() or published or failed:
@@ -1207,7 +1501,7 @@ def self_test():
             ("a quoted job name",
              'on:\n  pull_request_target:\njobs:\n  base:\n    name: "PR base branch"\n'),
         ]:
-            fake = Fake(contents=guard_with(text))
+            fake = Fake(contents=guard_with(text), guard_run="success")
             published, withdrawn, failed = run(fake)
             verdict_cases += 1
             if not fake.posts() and not published and failed == 0:
@@ -1215,6 +1509,44 @@ def self_test():
             else:
                 failures += 1
                 print(f"  SELF-TEST FAIL {name} (failed={failed}): {fake.calls}")
+
+        # The same copy, with no guard run on this head: a verdict, and it says the
+        # guard was never observed rather than that the file is missing.
+        for name, kwargs, wanted in [
+            ("a copy that reads correctly and never reported", {},
+             "no guard run for a pull request based on"),
+            ("a copy that reads correctly with only a startup_failure on record",
+             {"guard_runs": [{"id": 5, "status": "completed", "conclusion": "startup_failure",
+                              "pull_requests": [{"number": 71, "base": {"ref": "w1-old"}}]}]},
+             "no guard run for a pull request based on"),
+        ]:
+            fake = Fake(contents={"content": encoded}, **kwargs)
+            published, withdrawn, failed = run(fake)
+            posts = fake.posts()
+            verdict_cases += 1
+            summary = posts[0][2]["output"]["summary"] if posts else ""
+            if len(posts) == 1 and wanted in summary:
+                print(f"  self-test ok: {name} gets a verdict, not a pass")
+            else:
+                failures += 1
+                print(f"  SELF-TEST FAIL: {name} was treated as guarded: {summary[:200]!r}")
+
+        # A run on record for the base proves the guard runs there - and it is still not
+        # a report about THIS head. The verdict stands, and it says which of the two it
+        # is: the guard runs here and did not judge this pull request.
+        fake = Fake(contents={"content": encoded},
+                    guard_runs=[{"id": 6, "status": "completed", "conclusion": "success",
+                                 "pull_requests": [{"number": 71, "base": {"ref": "w1-old"}}]}])
+        published, withdrawn, failed = run(fake)
+        posts = fake.posts()
+        verdict_cases += 1
+        summary = posts[0][2]["output"]["summary"] if posts else ""
+        if len(posts) == 1 and "did not judge this pull request" in summary:
+            print("  self-test ok: a run for the base does not stand in for a report on this head")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: a base-level run was treated as a report on the head: "
+                  f"{summary[:160]!r}")
 
         # The published verdict: its name, its head, and a key carrying all three parts.
         fake = Fake()
@@ -1298,7 +1630,7 @@ def self_test():
         master_row = [{"number": 71, "base": MASTER, "sha": "a" * 40, "state": "alive",
                        "title": "t", "detail": "d", "url": "u"}]
         fake = Fake(pr={"state": "open", "base": {"ref": MASTER}, "head": {"sha": "a" * 40}},
-                    contents={"content": encoded}, runs=stale)
+                    contents={"content": encoded}, runs=stale, guard_run="success")
         published, withdrawn, failed = run(fake, master_row)
         verdict_cases += 1
         if len(fake.patches()) == 1 and not fake.posts():
@@ -1398,7 +1730,7 @@ def self_test():
             "on:\n  pull_request_target:\n"
             "    branches: [release/**, '!release/private/**', release/private/hotfix]\n"
             "jobs:\n  base:\n    name: PR base branch\n")
-        fake = Fake(contents=ordered,
+        fake = Fake(contents=ordered, guard_run="success", run_base="release/private/hotfix",
                     pr={"state": "open", "base": {"ref": "release/private/hotfix"},
                         "head": {"sha": "a" * 40}})
         published, withdrawn, failed = run(fake, [dict(target[0], base="release/private/hotfix")])
@@ -1481,6 +1813,179 @@ def self_test():
             print(f"  SELF-TEST FAIL: withdrew a verdict the pull request is back on: "
                   f"{back_old.calls}")
 
+        # The guard has two homes, and the report has three states. A branch cut
+        # before the rename carries the old file and will never be given the new
+        # one; a branch cut after it carries the new one and never the old. Looking
+        # for one name would have called one of those two kinds unguarded.
+        working = "on:\n  pull_request_target:\njobs:\n  base:\n    name: PR base branch\n"
+        stuck = "on:\n  push:\njobs:\n  base:\n    name: PR base branch\n"
+        OLD = ".github/workflows/pr-base-guard.yml"
+        NEW = ".github/workflows/pr-base-guard-target.yml"
+        for name, contents, want_state, want_posts in [
+            ("only the new path, and it starts", {NEW: working}, GUARD_RUNNING, 0),
+            ("only the old path, and it starts", {OLD: working}, GUARD_RUNNING, 0),
+            ("the old path stuck and the new one starting", {OLD: stuck, NEW: working},
+             GUARD_RUNNING, 0),
+            ("the old path stuck and no new path", {OLD: stuck}, GUARD_STUCK, 1),
+            ("the new path stuck and no old path", {NEW: stuck}, GUARD_STUCK, 1),
+            ("neither path", {}, GUARD_ABSENT, 1),
+        ]:
+            fake = Fake(contents=contents,
+                        guard_run="success" if want_state == GUARD_RUNNING else None,
+                        guard_runs=[{"id": 9, "status": "completed", "conclusion": "success",
+                                     "pull_requests": [{"number": 71, "base": {"ref": "w1-old"}}]}]
+                        if want_state == GUARD_RUNNING else None)
+            state, path, why = (lambda: (None, None, None))()
+            globals()["api"] = fake
+            try:
+                state, path, why = base_guard_status("o/r", "w1-old")
+            finally:
+                globals()["api"] = saved_api
+            published, withdrawn, failed = run(fake)
+            verdict_cases += 1
+            got = (state, len(fake.posts()))
+            if got == (want_state, want_posts):
+                print(f"  self-test ok: {name} reads as {state}"
+                      f"{' (' + str(path) + ')' if path else ''}")
+            else:
+                failures += 1
+                print(f"  self-test FAIL: {name} read as {got}, wanted "
+                      f"{(want_state, want_posts)} ({why})")
+
+        # A report earned against another base is not a report on this one. Same pull
+        # request, same head, retargeted: the master result must not stand in for the
+        # older base, or the older base's fallback is suppressed by evidence about a
+        # tree that is not about to merge.
+        fake = Fake(contents=guard_with(working), guard_run="success", run_base=MASTER)
+        published, withdrawn, failed = run(fake)
+        verdict_cases += 1
+        if len(fake.posts()) == 1:
+            print("  self-test ok: a report earned against another base does not suppress this one")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: a report from another base suppressed the verdict: {fake.calls}")
+
+        # An unreadable run history is not an empty one. 404 means the file is not
+        # registered; anything else means we do not know, and not knowing is a red
+        # run with its own sentence, never "never seen to run".
+        fake = Fake(contents=guard_with(working), guard_error="502 Bad Gateway")
+        globals()["api"] = fake
+        try:
+            state, path, why = base_guard_status("o/r", "w1-old")
+        finally:
+            globals()["api"] = saved_api
+        verdict_cases += 1
+        if state == GUARD_UNREAD and "502" in (why or ""):
+            print("  self-test ok: a run history that could not be read is not 'never ran'")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: an unreadable history read as {state}: {why!r}")
+
+        # The history is paginated: one page is not the record, so a qualifying run
+        # on page 2 has to be found before anyone says it never ran.
+        fake = Fake(contents=guard_with(working),
+                    guard_runs=[{"id": 1, "status": "completed", "conclusion": "success",
+                                 "pull_requests": [{"number": 90, "base": {"ref": "other"}}]}
+                                ] * GUARD_HISTORY_PER_PAGE,
+                    history_pages={2: [{"id": 12, "status": "completed", "conclusion": "success",
+                                        "pull_requests": [{"number": 71,
+                                                           "base": {"ref": "w1-old"}}]}]})
+        globals()["api"] = fake
+        try:
+            state, path, why = base_guard_status("o/r", "w1-old")
+        finally:
+            globals()["api"] = saved_api
+        verdict_cases += 1
+        if state == GUARD_RUNNING and "run 12" in (why or ""):
+            print("  self-test ok: a qualifying run on a later page is found")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: pagination stopped at the first page: {state} {why!r}")
+
+        # A legacy copy on an older base cannot start once master carries the new
+        # name: pull_request_target runs the default branch's file, not the base's.
+        class LegacyOnlyBase(Fake):
+            def __call__(self, path, method="GET", payload=None):
+                if NEW in path and "ref=master" not in path:
+                    self.calls.append((method, path, payload))
+                    raise urllib.error.HTTPError(path, 404, "Not Found", {}, None)
+                return super().__call__(path, method, payload)
+
+        legacy = LegacyOnlyBase(contents={OLD: working, NEW: working},
+                                guard_runs=[{"id": 9, "status": "completed",
+                                             "conclusion": "success",
+                                             "pull_requests": [{"number": 71,
+                                                                "base": {"ref": "w1-old"}}]}])
+        globals()["api"] = legacy
+        try:
+            state, path, why = base_guard_status("o/r", "w1-old")
+        finally:
+            globals()["api"] = saved_api
+        verdict_cases += 1
+        if state == GUARD_STUCK and "cannot start" in (why or ""):
+            print("  self-test ok: a legacy copy on an older base cannot start after the rename")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: a legacy copy read as {state}: {why!r}")
+
+        # A pull request that targets master is never given a fallback verdict: the
+        # guard runs for these, so a missing report means it has not got there yet.
+        fake = Fake(contents=guard_with(working),
+                    pr={"state": "open", "base": {"ref": MASTER}, "head": {"sha": "a" * 40}})
+        published, withdrawn, failed = run(fake, [dict(target[0], base=MASTER)])
+        verdict_cases += 1
+        if not fake.posts() and failed == 0:
+            print("  self-test ok: no fallback verdict is published for a pull request to master")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: published a fallback verdict for master: {fake.calls}")
+
+        # A lookup that failed must survive the filter. With --dead-only, a live base
+        # whose guard state could not be read was dropped from the row list, and the
+        # sweep printed OK and exited 0 - a permissions failure diagnosed as a clean
+        # result, which is the exact class this whole morning has been about.
+        class SweepFake(Fake):
+            def __call__(self, path, method="GET", payload=None):
+                if re.search(r"/pulls\?state=open", path):
+                    self.calls.append((method, path, payload))
+                    return [{"number": 71, "title": "t", "base": {"ref": "w1-old"},
+                             "head": {"sha": "a" * 40}, "html_url": "u"}]
+                if "/pulls?" in path and "head=" in path:
+                    self.calls.append((method, path, payload))
+                    return []
+                return super().__call__(path, method, payload)
+
+        sweep_fake = SweepFake(contents=guard_with(working), guard_error="502 Bad Gateway")
+        globals()["api"] = sweep_fake
+        try:
+            kept = sweep_rows("o/r", dead_only=True)
+        finally:
+            globals()["api"] = saved_api
+        verdict_cases += 1
+        if len(kept) == 1 and kept[0]["lookup_failed"]:
+            print("  self-test ok: --dead-only keeps a row whose guard state could not be read")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL: a failed lookup was filtered out of the sweep: {kept}")
+
+        # The verdict says which of the three it found, not just "the guard cannot
+        # start": a copy that is there and cannot start is a different problem from
+        # no copy at all, and it is the one that looks fixed.
+        for name, contents, wanted in [
+            ("a stuck copy", {OLD: stuck}, "cannot start"),
+            ("no copy", {}, "no copy of the guard at either"),
+        ]:
+            fake = Fake(contents=contents)
+            published, withdrawn, failed = run(fake)
+            posts = fake.posts()
+            verdict_cases += 1
+            summary = posts[0][2]["output"]["summary"] if posts else ""
+            if len(posts) == 1 and wanted in summary:
+                print(f"  self-test ok: the verdict names {name} for what it is")
+            else:
+                failures += 1
+                print(f"  self-test FAIL: the verdict for {name} did not say {wanted!r}: {summary!r}")
+
         # A previous-head lookup that failed is a sweep failure, not a clean exit: the
         # list is how an obsolete verdict gets found, so silence here leaves a warning
         # standing and reports success.
@@ -1499,6 +2004,30 @@ def self_test():
         else:
             failures += 1
             print(f"  SELF-TEST FAIL: a failed previous-head lookup exited clean: {broken.calls}")
+
+    # The report has three guard states, not two. A base with no guard has never
+    # been guarded; a base whose copy cannot start looks fixed and reports nothing.
+    # Printing one as the other is the mistake this column exists to stop.
+    body = render_markdown([
+        {"number": 21, "title": "runs", "base": "w-a", "state": "alive", "detail": "d",
+         "url": "u", "guard": GUARD_RUNNING, "guard_path": GUARD_WORKFLOW},
+        {"number": 22, "title": "stuck", "base": "w-b", "state": "alive", "detail": "d",
+         "url": "u", "guard": GUARD_STUCK, "guard_path": ".github/workflows/pr-base-guard.yml"},
+        {"number": 23, "title": "absent", "base": "w-c", "state": "alive", "detail": "d",
+         "url": "u", "guard": GUARD_ABSENT, "guard_path": None},
+        {"number": 24, "title": "unread", "base": "w-d", "state": "unknown", "detail": "d",
+         "url": "u", "guard": GUARD_UNREAD, "guard_path": None},
+        {"number": 25, "title": "unobserved", "base": "w-e", "state": "alive", "detail": "d",
+         "url": "u", "guard": GUARD_UNOBSERVED, "guard_path": GUARD_WORKFLOW},
+    ])
+    verdict_cases += 1
+    wanted = ["which starts", "which cannot start", "no guard at either path",
+              "never seen to run", "not read this run"]
+    if all(w in body for w in wanted) and len(set(wanted)) == 5:
+        print("  self-test ok: the report separates guard running, guard stuck, no guard and not read")
+    else:
+        failures += 1
+        print(f"  self-test FAIL: the report collapsed the guard states: {body!r}")
 
     # Unknown is its own section, never counted as dead.
     body = render_markdown([

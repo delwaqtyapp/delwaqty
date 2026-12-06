@@ -258,3 +258,60 @@ BEGIN
   END IF;
 END
 $post$;
+
+
+-- ─── the rate buckets go back to counting every row ────────────────────────
+DO $guard$
+DECLARE
+  v_md5 text;
+BEGIN
+  SELECT md5(prosrc) INTO v_md5 FROM pg_proc
+   WHERE oid = 'public._commission_bucket_amount(timestamp with time zone, timestamp with time zone, text)'::regprocedure;
+  IF v_md5 IS NULL THEN
+    RAISE EXCEPTION '958 rollback: public._commission_bucket_amount is missing';
+  END IF;
+  IF v_md5 NOT IN ('dd4b938c026ab32bf5c80c1816fe7f89', '2f9f0e05f21e6f397640486820deafe8') THEN
+    RAISE EXCEPTION '958 rollback: public._commission_bucket_amount body is % - neither 958''s nor the body it replaced; review by hand', v_md5;
+  END IF;
+END
+$guard$;
+
+CREATE OR REPLACE FUNCTION public._commission_bucket_amount(p_from timestamp with time zone, p_to timestamp with time zone, p_bucket text)
+ RETURNS numeric
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_rate numeric;
+  v_key text;
+BEGIN
+  IF p_bucket = 'merchant' THEN
+    v_key := 'merchant';
+  ELSE
+    v_key := 'provider';
+  END IF;
+  SELECT c.rate INTO v_rate
+    FROM public.commission_rules c
+   WHERE c.entity_type = 'account_type'
+     AND c.entity_key = v_key
+     AND c.effective_from <= CURRENT_DATE
+     AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
+   ORDER BY c.effective_from DESC, c.created_at DESC
+   LIMIT 1;
+  v_rate := COALESCE(v_rate, CASE WHEN p_bucket = 'merchant' THEN 3 ELSE 7 END);
+  RETURN (SELECT COALESCE(SUM(pc.commission_amount), 0)
+            FROM public.platform_commissions pc
+           WHERE pc.commission_rate = v_rate
+             AND pc.created_at >= p_from
+             AND pc.created_at <= p_to);
+END;
+$function$;
+
+DO $post$
+BEGIN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public._commission_bucket_amount(timestamp with time zone, timestamp with time zone, text)'::regprocedure)) IS DISTINCT FROM '2f9f0e05f21e6f397640486820deafe8' THEN
+    RAISE EXCEPTION '958 rollback postcheck: public._commission_bucket_amount is not the restored body';
+  END IF;
+END
+$post$;

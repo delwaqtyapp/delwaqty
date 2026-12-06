@@ -101,6 +101,57 @@
 -- Test: supabase/tests/958_revenue_view_commission_status_test.sql.
 
 
+-- ATTRIBUTES ARE PINNED TOO, NOT ONLY BODIES. A body pin cannot see an attribute
+-- change, and the regression this migration exists to fix was exactly that: 550:88
+-- altered platform_commission_summary's search_path with prosrc byte-identical. A
+-- guard that watches only the body would wave through the one failure we already
+-- suffered, which makes it evidence of safety rather than safety. So security
+-- definer, volatility, search_path and the execute grants are checked here, before
+-- any body is replaced.
+DO $attrs$
+DECLARE
+  v_sig text;
+  v_vol text;
+  v_row record;
+BEGIN
+  FOR v_sig, v_vol IN
+    SELECT t.sig, t.vol FROM (VALUES
+      ('public.platform_revenue_breakdown(timestamp with time zone,timestamp with time zone,uuid)', 'v'),
+      ('public.platform_revenue_overview(text,text,date,date)', 'v'),
+      ('public.platform_commission_summary(timestamp with time zone,timestamp with time zone)', 'v')
+    ) AS t(sig, vol)
+  LOOP
+    SELECT p.prosecdef, p.provolatile::text AS vol, p.proconfig, p.proacl INTO v_row
+      FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
+    IF NOT FOUND THEN
+      RAISE EXCEPTION '958: % is missing', v_sig;
+    END IF;
+    IF NOT v_row.prosecdef THEN
+      RAISE EXCEPTION '958: % is no longer SECURITY DEFINER', v_sig;
+    END IF;
+    IF v_row.vol <> v_vol THEN
+      RAISE EXCEPTION '958: % volatility is %, expected %', v_sig, v_row.vol, v_vol;
+    END IF;
+    IF v_row.proconfig IS DISTINCT FROM ARRAY['search_path=public, pg_temp'] THEN
+      RAISE EXCEPTION '958: % search_path is % - expected {search_path=public, pg_temp}; a later ALTER changes this without touching the body', v_sig, v_row.proconfig;
+    END IF;
+    IF v_row.proacl IS NULL THEN
+      RAISE EXCEPTION '958: % has the default ACL, which grants EXECUTE to PUBLIC', v_sig;
+    END IF;
+    IF EXISTS (SELECT 1 FROM aclexplode(v_row.proacl) a WHERE a.grantee = 0) THEN
+      RAISE EXCEPTION '958: % grants EXECUTE to PUBLIC', v_sig;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles r JOIN aclexplode(v_row.proacl) a ON a.grantee = r.oid WHERE r.rolname = 'anon') THEN
+      RAISE EXCEPTION '958: % grants EXECUTE to anon', v_sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles r JOIN aclexplode(v_row.proacl) a ON a.grantee = r.oid WHERE r.rolname = 'authenticated') THEN
+      RAISE EXCEPTION '958: % does not grant EXECUTE to authenticated', v_sig;
+    END IF;
+  END LOOP;
+END
+$attrs$;
+
+
 DO $guard$
 DECLARE
   v_md5 text;
@@ -308,6 +359,67 @@ BEGIN
   );
 END;
 $function$;
+
+-- ─── the rate buckets stop counting reversed commission ────────────────────
+-- platform_revenue_breakdown's commission_7pct / commission_3pct come from
+-- _commission_bucket_amount, which summed every platform_commissions row at the
+-- bucket's rate with no status filter at all (000_baseline:1485). So the buckets
+-- counted the reversed rows the total had just stopped counting, and the breakdown
+-- disagreed with the number it is supposed to break down.
+--
+-- What the buckets are, stated because it matters: they match on commission_rate,
+-- not on the row's kind. A row priced at an individual or service override sits in
+-- the total and in neither bucket, so even after this filter the two buckets are
+-- not a partition of total_commission. That is the helper's design and this
+-- migration does not change it; it only stops it counting money that was undone.
+DO $guard$
+DECLARE
+  v_md5 text;
+BEGIN
+  SELECT md5(prosrc) INTO v_md5 FROM pg_proc
+   WHERE oid = 'public._commission_bucket_amount(timestamp with time zone, timestamp with time zone, text)'::regprocedure;
+  IF v_md5 IS NULL THEN
+    RAISE EXCEPTION '958: public._commission_bucket_amount is missing';
+  END IF;
+  IF v_md5 NOT IN ('2f9f0e05f21e6f397640486820deafe8', 'dd4b938c026ab32bf5c80c1816fe7f89') THEN
+    RAISE EXCEPTION '958: public._commission_bucket_amount body is % - neither the pinned body nor this migration''s. Re-pin against the current body before replacing it.', v_md5;
+  END IF;
+END
+$guard$;
+
+CREATE OR REPLACE FUNCTION public._commission_bucket_amount(p_from timestamp with time zone, p_to timestamp with time zone, p_bucket text)
+ RETURNS numeric
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_rate numeric;
+  v_key text;
+BEGIN
+  IF p_bucket = 'merchant' THEN
+    v_key := 'merchant';
+  ELSE
+    v_key := 'provider';
+  END IF;
+  SELECT c.rate INTO v_rate
+    FROM public.commission_rules c
+   WHERE c.entity_type = 'account_type'
+     AND c.entity_key = v_key
+     AND c.effective_from <= CURRENT_DATE
+     AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
+   ORDER BY c.effective_from DESC, c.created_at DESC
+   LIMIT 1;
+  v_rate := COALESCE(v_rate, CASE WHEN p_bucket = 'merchant' THEN 3 ELSE 7 END);
+  RETURN (SELECT COALESCE(SUM(pc.commission_amount), 0)
+            FROM public.platform_commissions pc
+           WHERE pc.commission_rate = v_rate
+             AND pc.status <> 'reversed'
+             AND pc.created_at >= p_from
+             AND pc.created_at <= p_to);
+END;
+$function$;
+
 
 -- The status vocabulary, written where a reader will look for it: on the column
 -- and on the CHECK. Idempotent, and the only part of this migration that changes

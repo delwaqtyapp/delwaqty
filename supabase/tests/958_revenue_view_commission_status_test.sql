@@ -67,6 +67,27 @@ BEGIN
     RAISE EXCEPTION '958: commission_by_rate sums to %, expected 30 with reversed excluded', v_sum;
   END IF;
 
+  -- The rate buckets must not count reversed commission either. Same fixture
+  -- family, different day: one settled row at the provider rate 7, one reversed at
+  -- 7 and one reversed at the merchant rate 3, so the 7% bucket is 7 and the 3%
+  -- bucket is 0 only if the reversal is out of both.
+  INSERT INTO public.platform_commissions
+    (member_id,reference_type,reference_id,gross_amount,commission_rate,
+     commission_amount,net_amount,currency,status,created_at)
+  VALUES
+    (v_owner,'order',    gen_random_uuid(),100,7, 7, 93,'EGP','settled', '2001-02-04 12:00:00+00'),
+    (v_owner,'pos_sale', gen_random_uuid(),110,7,11, 99,'EGP','reversed','2001-02-04 12:00:00+00'),
+    (v_owner,'pos_sale', gen_random_uuid(), 30,3, 3, 27,'EGP','reversed','2001-02-04 12:00:00+00');
+
+  v_b := public.platform_revenue_breakdown('2001-02-04 00:00+00'::timestamptz,
+                                           '2001-02-05 00:00+00'::timestamptz, NULL);
+  IF (v_b->>'commission_7pct')::numeric IS DISTINCT FROM 7 THEN
+    RAISE EXCEPTION '958: the 7%% bucket is %, expected 7 with the reversed row excluded', v_b->>'commission_7pct';
+  END IF;
+  IF (v_b->>'commission_3pct')::numeric IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION '958: the 3%% bucket is %, expected 0 with the reversed row excluded', v_b->>'commission_3pct';
+  END IF;
+
   -- The status vocabulary is documented where a reader looks for it.
   IF col_description('public.platform_commissions'::regclass,
        (SELECT attnum FROM pg_attribute

@@ -3453,6 +3453,11 @@
   "adminReturnApproveBody": "Cash back to the customer (goods minus return delivery):",
   "adminReturnConfirmHanded": "Confirm cash handed",
   "adminReturnHanded": "Cash handover recorded",
+  "referralTitle": "Invite friends",
+  "referralInviteCodeHint": "Invite code (optional)",
+  "referralCopyCode": "Copy code",
+  "referralCodeCopied": "Code copied",
+  "referralFreeDeliveryActive": "Free delivery this week",
   "adminRefundRequests": "Refund requests",
   "adminRefundNone": "No pending refund requests",
   "adminRefundApproveBody": "Credit this amount to the customer's wallet:",
@@ -4204,6 +4209,13 @@
   "adminOwnerOnly": "Only the account owner can do this for now.",
   "walletTitle": "Commission",
   "walletOwed": "You owe the platform",
+  "walletAvailable": "Available",
+  "walletAvailableUnknown": "Not available yet",
+  "walletDues": "You owe",
+  "walletDuesLine": "You owe {amount}",
+  "walletDuesUnknown": "Not final yet",
+  "walletCompensations": "Compensations",
+  "walletPrepaidCredit": "Prepaid credit",
   "walletCredit": "Your credit",
   "walletSettled": "Account is clear",
   "walletStateGrace": "Pay within the grace period to keep taking orders.",
@@ -4299,6 +4311,13 @@
     }
   },
   "@walletDebtCap": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "@walletDuesLine": {
     "placeholders": {
       "amount": {
         "type": "String"
@@ -5424,5 +5443,56 @@
         "type": "String"
       }
     }
-  }
+  },
+  "denialCardTitle": "Denied permissions",
+  "denialCardEmpty": "No permission is denied to this admin.",
+  "denialDeny": "Deny a permission",
+  "denialDenyTitle": "Deny a permission",
+  "denialDenied": "Permission denied.",
+  "denialLift": "Lift",
+  "denialLiftTitle": "Lift a denial",
+  "denialLiftBody": "The denial of {permission} for this admin will be lifted. Continue?",
+  "@denialLiftBody": {"placeholders": {"permission": {"type": "String"}}},
+  "denialLifted": "Denial lifted.",
+  "denialReasonLabel": "Reason",
+  "denialReasonHelper": "Write why, so the decision can be understood later",
+  "denialPermissionLabel": "Permission",
+  "denialReplaced": "A newer denial exists for the same permission. Review it and lift again.",
+  "denialNotIdentified": "The denial you are lifting is not identified. Open the screen again.",
+  "denialOwnerCannotBeDenied": "A permission cannot be denied to the owner.",
+  "denialUnknownPermission": "That permission does not exist.",
+  "appointmentCardTitle": "Appointment rights",
+  "appointmentCardEmpty": "This admin holds no appointment rights.",
+  "appointmentGrant": "Grant a right",
+  "appointmentGrantTitle": "Grant an appointment right",
+  "appointmentGranted": "Right granted.",
+  "appointmentRevokePathMissing": "This server cannot take an appointment right back yet, so granting one would be irreversible. Update the server first.",
+  "appointmentRevoke": "Revoke",
+  "appointmentRevokeTitle": "Revoke an appointment right",
+  "appointmentRevokeBody": "The right to {permission} for {region} will be revoked from this admin. Continue?",
+  "@appointmentRevokeBody": {"placeholders": {"permission": {"type": "String"}, "region": {"type": "String"}}},
+  "appointmentRevoked": "Right revoked.",
+  "appointmentAllRegions": "Every region",
+  "appointmentUnknownRegion": "Unknown region",
+  "appointmentGrantChanged": "That grant was replaced since you opened it. The list has been refreshed; check it before revoking again.",
+  "ownerCheckFailed": "Could not check whether this is the owner account.",
+  "appointmentChooseRegion": "Choose a region",
+  "appointmentRightLabel": "Right",
+  "appointmentNoSuchRight": "That right is already gone.",
+  "posCustomersTitle": "Customers and debts",
+  "posCustomersEmpty": "No customers yet. Add the first one below.",
+  "posCustomersSearchHint": "Search by name or phone",
+  "posCustomerNew": "New customer",
+  "posCustomerSaved": "Customer saved",
+  "posCustomerOwes": "Owes",
+  "posCustomerTotalOutstanding": "Total outstanding",
+  "posDebtLedgerTitle": "Account activity",
+  "posDebtEmpty": "No activity on this account yet",
+  "posDebtCharge": "On credit",
+  "posDebtPayment": "Payment",
+  "posDebtReversal": "Reversal",
+  "posCustomerErrorGeneric": "Could not load the customers. Try again.",
+  "posCustomerErrorSave": "Could not save the customer. Try again.",
+  "posCustomerErrorNoShop": "No shop is linked to your account.",
+  "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner."
 }

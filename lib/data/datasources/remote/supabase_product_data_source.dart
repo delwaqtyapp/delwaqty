@@ -96,6 +96,41 @@ class SupabaseProductDataSource {
     }
   }
 
+  /// Distinct non-empty categories across ALL of the merchant's products.
+  ///
+  /// Reads only the `category` column and pages through the whole set
+  /// (1000 rows per page) instead of the first [getProducts] page, so the
+  /// chips cover categories that appear past the first 20 products and
+  /// never shift while the product list filters, searches or pages.
+  Future<List<String>> getProductCategories(String merchantId) async {
+    try {
+      const pageSize = 1000;
+      final seen = <String>{};
+      var offset = 0;
+      while (true) {
+        final data = await _client
+            .from(_tableName)
+            .select('category')
+            .eq('merchant_id', merchantId)
+            .order('category')
+            .range(offset, offset + pageSize - 1);
+        final rows = data as List;
+        for (final row in rows) {
+          final category = (row as Map<String, dynamic>)['category'] as String?;
+          if (category != null && category.trim().isNotEmpty) {
+            seen.add(category.trim());
+          }
+        }
+        if (rows.length < pageSize) break;
+        offset += rows.length;
+      }
+      return seen.toList()..sort();
+    } catch (e, stack) {
+      _logger.e('Failed to get product categories for $merchantId', e, stack);
+      rethrow;
+    }
+  }
+
   Future<Product?> getProductById(String id) async {
     try {
       final data = await _client

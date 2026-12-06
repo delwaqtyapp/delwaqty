@@ -13,8 +13,12 @@ name: Nightly prod dump (encrypted)
 #      read-only role (CREATE ROLE backup LOGIN PASSWORD '...'; GRANT
 #      pg_read_all_data TO backup;), pooler session mode, ending in
 #      ?sslmode=require
-#   3. Environment secret AGE_RECIPIENT: the age PUBLIC key (age1...), made
+#   3. Repository VARIABLE AGE_RECIPIENT: the age PUBLIC key (age1...), made
 #      with `age-keygen` on the owner's own device; the private key stays offline.
+#      It is a variable, not a secret, because a public key is not one - and it
+#      was read as secrets.AGE_RECIPIENT until 2026-12-06, which is why the
+#      "Require secrets" step reported only the missing connection string: an
+#      empty secret and an unset secret look identical from inside the job.
 #   4. Repo variable BACKUP_ENABLED = true
 #
 # Restore: age -d -i key.txt prod_X.dump.age > prod.dump, then pg_restore into
@@ -23,9 +27,15 @@ name: Nightly prod dump (encrypted)
 # jobs, realtime publications and extensions; those are re-created from the
 # migrations or re-uploaded. Ownership is dropped (--no-owner) but privileges
 # are kept (no --no-privileges), so a restore keeps the ACL hardening.
+# PARKED 2026-12-06: the nightly dump has moved to the production migration lane,
+# which already has pg_dump 17 and a verified read-only pooler login in its own
+# sandbox, where the credential is filled at use time and never copied into a
+# repository secret. This workflow is kept for its documentation and can still be
+# run by hand once the owner chooses to configure it; it no longer runs on a
+# schedule, because a scheduled run whose job is skipped by BACKUP_ENABLED=false
+# reports nothing at all, and seven nights of silent skips look exactly like seven
+# nights of successful backups to anyone reading the Actions tab.
 on:
-  schedule:
-    - cron: '17 1 * * *'
   workflow_dispatch:
 
 permissions:
@@ -39,16 +49,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # Both inputs are checked before the dump, and both are named when they are
+      # missing. The step used to exit on the first one, so a job with two missing
+      # inputs reported one, somebody set it, and the next run failed on the other -
+      # one round trip per missing value, each looking like a new problem.
       - name: Require secrets
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
         run: |
-          if [ -z "$DB_URL" ]; then echo "SUPABASE_DB_URL secret is not set" >&2; exit 1; fi
+          missing=()
+          [ -n "$DB_URL" ] || missing+=("environment secret SUPABASE_DB_URL: the read-only backup role's connection string (see the header)")
           case "$AGE_RECIPIENT" in
             age1*) ;;
-            *) echo "AGE_RECIPIENT secret missing or not an age public key; refusing to dump without encryption" >&2; exit 1 ;;
+            "") missing+=("repository variable AGE_RECIPIENT: the age PUBLIC key, age1... (see the header)") ;;
+            *) echo "AGE_RECIPIENT is set but is not an age public key (it does not start with age1); refusing to dump without encryption" >&2; exit 1 ;;
           esac
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "The dump did not run. ${#missing[@]} input(s) are missing:" >&2
+            printf '  - %s\n' "${missing[@]}" >&2
+            echo "Nothing above is a value; these are names and where they belong." >&2
+            exit 1
+          fi
       - name: Install postgresql-client 17 and age
         run: |
           sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
@@ -57,11 +79,22 @@ jobs:
           sudo apt-get install -y -qq postgresql-client-17 age
       - name: Dump and encrypt
         env:
+          # The same source the check above reads. It was `secrets.AGE_RECIPIENT`
+          # here while the check read the variable, so the check could pass on a
+          # value this step never saw - a validator reading a different source
+          # than the consumer is not a validator.
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
         run: |
           set -euo pipefail
           umask 077
+          # Checked again here, before anything is written. A dump that is not
+          # encrypted, or is encrypted to an empty recipient, is not a backup;
+          # it is a file that looks like one.
+          case "$AGE_RECIPIENT" in
+            age1*) ;;
+            *) echo "refusing to dump: AGE_RECIPIENT is empty or is not an age public key (it does not start with age1). Nothing was written." >&2; exit 1 ;;
+          esac
           STAMP=$(date -u +%Y%m%dT%H%M%SZ)
           PLAIN="${RUNNER_TEMP}/prod_${STAMP}.dump"
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --no-owner \

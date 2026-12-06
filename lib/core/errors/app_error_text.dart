@@ -226,7 +226,7 @@ String appErrorMessage(AppLocalizations l10n, Object? error) {
 String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString());
   final match = RegExp(
-    r'(COMMISSION_RATE_MISSING|IDEMPOTENCY_MISMATCH|RECIPIENT_PHONE_REQUIRED|RECIPIENT_NAME_REQUIRED|INSUFFICIENT_STOCK|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|INSUFFICIENT_WALLET_BALANCE|CARD_PAYMENT_NOT_AVAILABLE)\b\s*([^\n]*)',
+    r'(COMMISSION_RATE_MISSING|IDEMPOTENCY_MISMATCH|RECIPIENT_PHONE_REQUIRED|RECIPIENT_NAME_REQUIRED|INSUFFICIENT_STOCK|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|INSUFFICIENT_WALLET_BALANCE|CARD_PAYMENT_NOT_AVAILABLE|ORDER_BLOCKED_DELIVERY_DEBT)\b\s*([^\n]*)',
   ).firstMatch(raw);
   if (match == null) return appErrorMessage(l10n, error);
   final code = match.group(1)!;
@@ -271,6 +271,16 @@ String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
       return l10n.walletPaymentFailed;
     case 'CARD_PAYMENT_NOT_AVAILABLE':
       return l10n.checkoutCardNotAvailable;
+    case 'ORDER_BLOCKED_DELIVERY_DEBT':
+      {
+      // Migration 912: an open delivery-fee debt blocks a new order. The server
+      // text already names the amount, the number of orders and the oldest
+      // order, in Arabic, so it is shown as written (after the code and its
+      // colon). It is Arabic only: an English string needs an ARB key, which is
+      // a product decision, not made here.
+      final text = detail.replaceFirst(RegExp(r'^[:\s]+'), '');
+      return text.isNotEmpty ? text : appErrorMessage(l10n, error);
+      }
     case 'REQUIRED_MODIFIER_MISSING':
       return l10n.checkoutRequiredModifier(detail);
     case 'MODIFIER_MAX_EXCEEDED':

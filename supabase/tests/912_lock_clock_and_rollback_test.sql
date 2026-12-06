@@ -91,7 +91,7 @@ SELECT is((public._merchant_lock_state((SELECT m_both FROM _t912b))->>'debt')::n
 -- The ledger is append-only, so the rollback cancels the net of the refusal rows
 -- with one 'adjust' row per merchant instead of deleting them. The two ledger
 -- calls below are the ones the rollback makes. The rollback file posts through
--- 533's _mwallet_post and this test runs 912's, so the clock is asserted from the
+-- the pre-912 _mwallet_post and this test runs 912's, so the clock is asserted from the
 -- balance and the clock column, not from 912's lock state.
 SELECT lives_ok($f$
   SELECT public._mwallet_post((SELECT m_fee FROM _t912b), 'adjust', 15, NULL,

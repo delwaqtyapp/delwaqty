@@ -55,6 +55,12 @@ DECLARE v_step text := 'declare'; cap uuid := gen_random_uuid(); cu uuid := gen_
         o_reject uuid := gen_random_uuid(); o_mreject uuid := gen_random_uuid();
         o_settle uuid := gen_random_uuid();
 BEGIN
+  -- financial_permissions has foreign keys to auth.users, so the six ids exist there
+  -- first, as 601_admin_money_fixes_test and financial_helpers_561_regression seed them.
+  v_step := 'auth.users';
+  INSERT INTO auth.users(id, email)
+    SELECT g, g::text || '@example.invalid' FROM unnest(ARRAY[cap, cu, oth, fin, own, mow]) g
+    ON CONFLICT (id) DO NOTHING;
   v_step := 'users';
   INSERT INTO public.users(id, email, full_name, role) VALUES
     (cap, cap::text||'@example.invalid', 'Refusal Captain', 'driver'),

@@ -10,7 +10,7 @@
 --    about them, would lock a shop over a charge nobody can dispute any more.
 --    The wallet ledger is append-only (533), so the rows are not deleted. Each
 --    affected merchant gets one 'adjust' row that cancels the net of the refusal
---    rows, posted through the restored 533 _mwallet_post, which recomputes the
+--    rows, posted through the restored pre-912 _mwallet_post, which recomputes the
 --    grace clock from the new balance. The first version of this file deleted
 --    the rows; the append-only trigger would have stopped it at the first one.
 --
@@ -47,6 +47,8 @@
 
 DROP TRIGGER IF EXISTS trg_orders_refuse_while_indebted ON public.orders;
 DROP TRIGGER IF EXISTS trg_capture_customer_refusal_debt ON public.orders;
+DROP TRIGGER IF EXISTS trg_void_debt_on_direct_confirm ON public.order_direct_payments;
+DROP FUNCTION IF EXISTS public._void_debt_on_direct_confirm();
 
 DROP FUNCTION IF EXISTS public.get_my_order_block();
 DROP FUNCTION IF EXISTS public.admin_settle_customer_debt(uuid, text, text, uuid);
@@ -54,6 +56,7 @@ DROP FUNCTION IF EXISTS public.admin_write_off_customer_debt(uuid, text);
 DROP FUNCTION IF EXISTS public.admin_reject_customer_refusal(uuid, text);
 DROP FUNCTION IF EXISTS public.merchant_refusal_charges(integer);
 DROP FUNCTION IF EXISTS public.merchant_dispute_refusal_fee(uuid, text);
+DROP FUNCTION IF EXISTS public.admin_list_disputed_refusal_fees(integer);
 DROP FUNCTION IF EXISTS public._orders_refuse_while_indebted();
 DROP FUNCTION IF EXISTS public._capture_customer_refusal_debt();
 
@@ -218,7 +221,9 @@ REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text) FROM P
 GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text) TO authenticated;
 DROP FUNCTION IF EXISTS public.captain_report_customer_refused(uuid, text, text);
 
--- 533's _mwallet_post, back as it was: the clock reads the balance again.
+-- _mwallet_post back as it was before 912: 533's body with 749's grace snapshot
+-- (grace_hours_at_start). Byte for byte the pre-image 912 pins by md5
+-- (10b0362e3b21f2fbb7da423532599b4f), so re-applying 912 passes its own gate.
 CREATE OR REPLACE FUNCTION public._mwallet_post(p_merchant uuid, p_kind text, p_amount numeric, p_order uuid, p_reason text, p_actor uuid)
  RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public','pg_temp'
@@ -239,6 +244,11 @@ BEGIN
     balance = v_new,
     grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
                             WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    -- 749: snapshot the grace at episode start (§4f2, LESSON-033 — the
+    -- resolver value NOW); clear it when the episode clears; keep it
+    -- while it runs.
+    grace_hours_at_start = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
+                                WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,
     locked_at = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
     override_until = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
     updated_at = now()
@@ -293,6 +303,7 @@ DECLARE
   v_eligible numeric;
   v_buf numeric;
   v_rows bigint := 0;
+  v_new_id bigint;
   v_kinds text;
   v_debts bigint := 0;
 BEGIN
@@ -301,23 +312,55 @@ BEGIN
   -- merchant_commission_ledger is append-only (533: mcl_append_only raises on
   -- UPDATE and DELETE), so the refusal rows cannot be removed and are not. Each
   -- affected merchant gets one 'adjust' row that cancels their net, through the
-  -- restored 533 _mwallet_post, which also recomputes the clock from the new
-  -- balance. History stays whole, and the balance is what it was without them.
+  -- restored pre-912 _mwallet_post (533 + 749), which recomputes the clock and
+  -- its grace snapshot from the new balance by 749's own rule. This file never
+  -- writes grace_started_at itself. History stays whole.
+  -- The account rows are locked FIRST, in merchant order, and the net is summed
+  -- after that: _mwallet_post takes the same row lock, so no refusal post can
+  -- land between the sum and the cancelling row.
+  PERFORM 1 FROM public.merchant_commission_accounts a
+   WHERE a.merchant_id IN (SELECT l.merchant_id FROM public.merchant_commission_ledger l
+                            WHERE l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal'))
+   ORDER BY a.merchant_id
+     FOR UPDATE;
+  -- A reason string is a description, not provenance: a manual adjustment may
+  -- start with any words, including these. So the rows this file (and the
+  -- re-apply block in 912) write are REGISTERED by ledger id in a small table
+  -- that is kept, and only registered rows are netted. A manual adjustment is
+  -- never touched, whatever its reason says.
+  CREATE TABLE IF NOT EXISTS public._912_cancellation_rows (
+    ledger_id bigint PRIMARY KEY,
+    merchant_id uuid NOT NULL,
+    written_by text NOT NULL CHECK (written_by IN ('rollback', 'reapply')),
+    written_at timestamptz NOT NULL DEFAULT now());
+  ALTER TABLE public._912_cancellation_rows ENABLE ROW LEVEL SECURITY;
+  REVOKE ALL ON public._912_cancellation_rows FROM PUBLIC, anon, authenticated;
   FOR v_merchant, v_refusal IN
-    -- Net still uncancelled: the refusal rows plus any cancelling rows an earlier
-    -- run of this file already posted, and the reversing rows a re-apply posted
-    -- ('912 reapply:'), recognised by their reason prefix, so a second run finds
-    -- zero and posts nothing, and a rollback after a re-apply cancels again.
+    -- Net still uncancelled: the refusal rows plus the registered cancelling rows
+    -- an earlier run of this file posted and the registered reversing rows a
+    -- re-apply posted, so a second run finds zero and posts nothing, and a
+    -- rollback after a re-apply cancels again.
     SELECT l.merchant_id, SUM(l.amount)
       FROM public.merchant_commission_ledger l
      WHERE l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal')
-        OR (l.kind = 'adjust' AND (l.reason LIKE '912 rollback:%' OR l.reason LIKE '912 reapply:%'))
+        OR l.id IN (SELECT c.ledger_id FROM public._912_cancellation_rows c)
      GROUP BY l.merchant_id
     HAVING SUM(l.amount) <> 0
        AND bool_or(l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal'))
   LOOP
     PERFORM public._mwallet_post(v_merchant, 'adjust', -v_refusal, NULL,
       '912 rollback: refusal fees no longer enforced, net charge cancelled', NULL);
+    -- The account row is still locked by that post, and every write to this
+    -- ledger goes through it, so the newest row for the merchant is the one just written.
+    SELECT l.id INTO v_new_id FROM public.merchant_commission_ledger l
+     WHERE l.merchant_id = v_merchant ORDER BY l.id DESC LIMIT 1;
+    IF NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
+                    WHERE l.id = v_new_id AND l.kind = 'adjust'
+                      AND l.reason = '912 rollback: refusal fees no longer enforced, net charge cancelled') THEN
+      RAISE EXCEPTION '912 rollback: the cancelling row for % could not be identified', v_merchant;
+    END IF;
+    INSERT INTO public._912_cancellation_rows (ledger_id, merchant_id, written_by)
+    VALUES (v_new_id, v_merchant, 'rollback');
     v_rows := v_rows + 1;
   END LOOP;
 

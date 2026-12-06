@@ -1,0 +1,1 @@
+INSERT INTO public.customer_delivery_debts(user_id,order_id,amount) VALUES ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-0000000000a1',15);

@@ -147,6 +147,8 @@
 
 -- ───────────────────────────── A0: preconditions ─────────────────────────
 DO $a0$
+DECLARE
+  v_missing text;
 BEGIN
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '912 A0: the 2-arg captain_report_customer_refused is missing (849)';
@@ -177,8 +179,35 @@ BEGIN
   IF to_regclass('public.driver_earnings_ride_uidx') IS NULL THEN
     RAISE EXCEPTION '912 A0: driver_earnings_ride_uidx is missing (560) - the single captain payment assumes it';
   END IF;
+  -- The 912 rollback keeps customer_delivery_debts with its rows (a customer who
+  -- owes money is a fact the rollback must not destroy), so a re-apply finds the
+  -- table. It is accepted only if it is the table this file creates: every column
+  -- below, with its type. Its rows are kept and the triggers that enforce it are
+  -- created again further down. Anything else aborts rather than adopting a table
+  -- that only shares the name.
   IF to_regclass('public.customer_delivery_debts') IS NOT NULL THEN
-    RAISE EXCEPTION '912 A0: customer_delivery_debts already exists';
+    SELECT string_agg(w.col, ', ' ORDER BY w.col) INTO v_missing
+      FROM (VALUES ('id','uuid'),('user_id','uuid'),('order_id','uuid'),('amount','numeric'),
+                   ('currency','text'),('status','text'),('reason','text'),
+                   ('refusal_reason_code','text'),('created_at','timestamp with time zone'),
+                   ('settled_at','timestamp with time zone'),('settled_by','uuid'),
+                   ('settle_reference','text'),('settle_note','text'),
+                   ('settled_topup_request_id','uuid'),
+                   ('written_off_at','timestamp with time zone'),('written_off_by','uuid'),
+                   ('write_off_reason','text'),('voided_at','timestamp with time zone'),
+                   ('voided_by','uuid'),('void_reason','text')) AS w(col, typ)
+     WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns c
+                        WHERE c.table_schema = 'public' AND c.table_name = 'customer_delivery_debts'
+                          AND c.column_name = w.col AND c.data_type = w.typ);
+    IF v_missing IS NOT NULL THEN
+      RAISE EXCEPTION '912 A0: customer_delivery_debts exists but is not the 912 table (missing or mistyped: %)', v_missing;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public'
+                    AND tablename = 'customer_delivery_debts'
+                    AND indexdef LIKE 'CREATE UNIQUE INDEX%(order_id)%') THEN
+      RAISE EXCEPTION '912 A0: the retained customer_delivery_debts has no unique index on order_id, so a debt could be charged twice';
+    END IF;
+    RAISE NOTICE '912 A0: customer_delivery_debts retained from an earlier apply, rows kept, enforcement restored below';
   END IF;
   -- The merchant charge rides 533's wallet, not a second one.
   IF to_regclass('public.merchant_commission_ledger') IS NULL
@@ -225,20 +254,25 @@ ALTER TABLE public.merchant_commission_ledger
 -- The clock is recomputed here from the balance minus the unreversed refusal
 -- fees, so the two paths - the clock and the lock state - answer the same
 -- question with the same arithmetic.
+-- The pre-image is pinned by md5, not by resemblance. _mwallet_post has exactly two
+-- authors before this file: 533 wrote it and 749 (P-MWALLET2) patched it to snapshot
+-- the grace at episode start (grace_hours_at_start). This file replaces the whole body,
+-- so it must replace that body and no other: the md5 of prosrc below is 533's body
+-- with 749's patch. Any other body, including a later patch and this file's own body
+-- (a second apply), aborts here instead of being overwritten. If it aborts, read the
+-- live body, port the new lines into the body below, and re-pin. The rollback restores
+-- this same pre-image text.
 DO $w912$
 DECLARE
-  v_def text;
+  v_md5 text;
 BEGIN
-  IF to_regprocedure('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)') IS NULL THEN
+  SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)');
+  IF v_md5 IS NULL THEN
     RAISE EXCEPTION '912 aborted: _mwallet_post is missing (533 not applied)';
   END IF;
-  v_def := pg_get_functiondef('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure);
-  IF position('unlock_buffer' in v_def) = 0 OR position('grace_started_at' in v_def) = 0
-     OR position('ON CONFLICT (order_id, kind)' in v_def) = 0 THEN
-    RAISE EXCEPTION '912 aborted: _mwallet_post is not 533''s body; refusing to overwrite it';
-  END IF;
-  IF position('refusal_delivery_fee' in v_def) > 0 THEN
-    RAISE EXCEPTION '912 aborted: _mwallet_post already accounts for refusal fees';
+  IF v_md5 IS DISTINCT FROM '10b0362e3b21f2fbb7da423532599b4f' THEN
+    RAISE EXCEPTION '912 aborted: _mwallet_post md5 is %, expected 10b0362e3b21f2fbb7da423532599b4f (533 + 749 P-MWALLET2); re-pin before applying', v_md5;
   END IF;
 END
 $w912$;
@@ -250,7 +284,7 @@ AS $function$
 DECLARE
   a public.merchant_commission_accounts%ROWTYPE;
   v_new numeric; v_buf numeric; v_id bigint;
-  v_refusal numeric; v_eligible numeric;
+  v_refusal numeric; v_cbal numeric;
 BEGIN
   IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;
   INSERT INTO public.merchant_commission_accounts (merchant_id) VALUES (p_merchant) ON CONFLICT (merchant_id) DO NOTHING;
@@ -263,19 +297,26 @@ BEGIN
   IF v_id IS NULL THEN RETURN NULL; END IF;
   SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
   -- 912: what the clock is allowed to see. A refusal fee is a penalty for a
-  -- wasted trip, not commission the platform is owed, so it is subtracted
-  -- before the clock decides whether this shop owes anything at all.
+  -- wasted trip, not commission the platform is owed, so the clock reads the
+  -- commission-only balance: the raw balance plus the unreversed refusal fees.
+  -- It starts when that is negative and ends when it reaches the unlock buffer,
+  -- so a shop at -15 raw after a 15 fee, 10 commission and its reversal is clear.
   SELECT GREATEST(COALESCE(-SUM(l.amount), 0), 0) INTO v_refusal
     FROM public.merchant_commission_ledger l
    WHERE l.merchant_id = p_merchant
      AND l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal');
-  v_eligible := GREATEST(GREATEST(-v_new, 0) - COALESCE(v_refusal, 0), 0);
+  v_cbal := v_new + COALESCE(v_refusal, 0);
   UPDATE public.merchant_commission_accounts SET
     balance = v_new,
-    grace_started_at = CASE WHEN v_eligible > 0 AND grace_started_at IS NULL THEN now()
-                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
-    locked_at = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
-    override_until = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
+    grace_started_at = CASE WHEN v_cbal < 0 AND grace_started_at IS NULL THEN now()
+                            WHEN v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    -- 749: snapshot the grace at episode start (§4f2, LESSON-033 — the
+    -- resolver value NOW); clear it when the episode clears; keep it
+    -- while it runs.
+    grace_hours_at_start = CASE WHEN v_cbal < 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
+                                WHEN v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,
+    locked_at = CASE WHEN v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
+    override_until = CASE WHEN v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
     updated_at = now()
   WHERE merchant_id = p_merchant;
   RETURN v_new;
@@ -293,31 +334,46 @@ REVOKE ALL ON FUNCTION public._mwallet_post(uuid, text, numeric, uuid, text, uui
 -- owes. So the cancellation is reversed here, once, by an 'adjust' row with reason
 -- '912 reapply:', through the 912 _mwallet_post defined just above, so the grace
 -- clock treats it by 912's rule. ORDER MATTERS: this block must stay after the 912
--- _mwallet_post above. At the top of the file _mwallet_post is still 533's body,
+-- _mwallet_post above. At the top of the file _mwallet_post is still the pre-912 body,
 -- which starts the grace clock whenever a balance goes negative, so the reversing
 -- post there would put a fee-only shop at -15 and start a clock for money the rule
 -- says must not lock it: the defect this file fixes, brought back by the fix for a
--- different one. The sweep matches by reason prefix only: public.merchant_commission_ledger
--- has no column to carry the refusal rows' identity, so a manual 'adjust' written
--- with a reason that starts '912 rollback:' or '912 reapply:' WOULD be swept in.
--- Do not write one. On a first apply there are no such rows and this
+-- different one. The rows to reverse are the ones the rollback REGISTERED by ledger id in
+-- public._912_cancellation_rows, not rows recognised by their reason text, so a
+-- manual adjustment is never swept in. On a first apply there are no such rows and this
 -- does nothing. A second run finds the net already zero and posts nothing. The
 -- rollback file's header points back here.
 DO $re912$
 DECLARE
   v_merchant uuid;
   v_net numeric;
+  v_new_id bigint;
 BEGIN
+  -- Only rows the rollback registered (public._912_cancellation_rows) are
+  -- reversed. A reason string proves nothing, so a manual adjustment that happens
+  -- to start with '912 rollback:' is left alone. On a first apply the table does
+  -- not exist and there is nothing to do.
+  IF to_regclass('public._912_cancellation_rows') IS NULL THEN
+    RETURN;
+  END IF;
   FOR v_merchant, v_net IN
     SELECT l.merchant_id, SUM(l.amount)
       FROM public.merchant_commission_ledger l
-     WHERE l.kind = 'adjust'
-       AND (l.reason LIKE '912 rollback:%' OR l.reason LIKE '912 reapply:%')
+     WHERE l.id IN (SELECT c.ledger_id FROM public._912_cancellation_rows c)
      GROUP BY l.merchant_id
     HAVING SUM(l.amount) <> 0
   LOOP
     PERFORM public._mwallet_post(v_merchant, 'adjust', -v_net, NULL,
       '912 reapply: the 912 rollback cancelled the refusal fees, they are enforced again', NULL);
+    SELECT l.id INTO v_new_id FROM public.merchant_commission_ledger l
+     WHERE l.merchant_id = v_merchant ORDER BY l.id DESC LIMIT 1;
+    IF NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
+                    WHERE l.id = v_new_id AND l.kind = 'adjust'
+                      AND l.reason LIKE '912 reapply:%') THEN
+      RAISE EXCEPTION '912 reapply: the reversing row for % could not be identified', v_merchant;
+    END IF;
+    INSERT INTO public._912_cancellation_rows (ledger_id, merchant_id, written_by)
+    VALUES (v_new_id, v_merchant, 'reapply');
   END LOOP;
 END
 $re912$;
@@ -647,6 +703,9 @@ CREATE TABLE IF NOT EXISTS public.customer_delivery_debts (
   settled_by uuid,
   settle_reference text,
   settle_note text,
+  -- LEGACY: readable, never written again (the top-up path was removed before it shipped a
+  -- row; the column stays so a settlement that ever pointed at a request keeps that fact).
+  -- No unique index on it: nothing can write it.
   settled_topup_request_id uuid REFERENCES public.topup_requests(id) ON DELETE SET NULL,
   written_off_at timestamptz,
   written_off_by uuid,
@@ -773,11 +832,15 @@ BEGIN
     RETURN NULL;
   END IF;
   -- The customer may have paid the shop directly, in a transfer the shop
-  -- confirmed. Then the fee was collected and a debt would charge him twice for
-  -- one delivery.
+  -- CONFIRMED. Then the fee was collected and a debt would charge him twice for
+  -- one delivery. 'paid_marked' is only the customer saying he paid: if the shop
+  -- never confirms, the deadline sweep marks it disputed and this trigger never
+  -- runs again, so skipping on the claim would let a customer refuse goods unpaid
+  -- and order again. An unconfirmed claim therefore does not skip; the debt is
+  -- created, and _void_debt_on_direct_confirm voids it if the shop confirms later.
   IF EXISTS (SELECT 1 FROM public.order_direct_payments d
               WHERE d.order_id = NEW.id
-                AND d.state IN ('paid_marked', 'confirmed')) THEN
+                AND d.state = 'confirmed') THEN
     RETURN NULL;
   END IF;
 
@@ -809,6 +872,31 @@ CREATE TRIGGER trg_capture_customer_refusal_debt
   FOR EACH ROW
   WHEN (NEW.status = 'cancelled')
   EXECUTE FUNCTION public._capture_customer_refusal_debt();
+
+-- The shop confirms the transfer after the refusal: the fee was collected, so the
+-- debt the unconfirmed claim allowed is voided. The debt row is keyed by order, so
+-- a debt that was voided here is never created a second time.
+CREATE OR REPLACE FUNCTION public._void_debt_on_direct_confirm()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  UPDATE public.customer_delivery_debts
+     SET status = 'void',
+         voided_at = now(),
+         void_reason = 'the shop confirmed the direct transfer, so the fee was collected'
+   WHERE order_id = NEW.order_id AND status = 'open';
+  RETURN NULL;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._void_debt_on_direct_confirm() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_void_debt_on_direct_confirm ON public.order_direct_payments;
+CREATE TRIGGER trg_void_debt_on_direct_confirm
+  AFTER UPDATE OF state ON public.order_direct_payments
+  FOR EACH ROW WHEN (NEW.state = 'confirmed' AND OLD.state IS DISTINCT FROM NEW.state)
+  EXECUTE FUNCTION public._void_debt_on_direct_confirm();
 
 -- ─────────── an open debt refuses the next order, at the row ──────────────
 -- A BEFORE INSERT trigger rather than a guard inside create_order: create_order
@@ -842,7 +930,7 @@ BEGIN
    WHERE d.user_id = NEW.user_id AND d.status = 'open'
    ORDER BY d.created_at
    LIMIT 1;
-  RAISE EXCEPTION 'ORDER_BLOCKED_DELIVERY_DEBT: عندك رسوم توصيل مستحقة بقيمة % جنيه على % طلب. لازم تسددها الأول قبل ما تعمل طلب جديد (أقدم طلب: %).',
+  RAISE EXCEPTION 'ORDER_BLOCKED_DELIVERY_DEBT: عندك رسوم توصيل مستحقة بقيمة % جنيه على % طلب. لازم تسددها الأول قبل ما تعمل طلب جديد (أقدم طلب: %). اشحن محفظتك من شاشة المحفظة، وبعد ما الدعم يراجع التحويل ويسوّي الرسوم تقدر تطلب تاني.',
     v_total, v_count, left(v_oldest::text, 8);
 END;
 $function$;
@@ -864,17 +952,28 @@ DECLARE
   v_debts jsonb;
   v_total numeric;
   v_count integer;
+  v_transfer_pending boolean;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
   END IF;
+  -- A debt that exists only because the shop has not yet confirmed the customer's
+  -- own transfer says so: the transfer state and the shop's confirm deadline come
+  -- with it (order_direct_payments.confirm_deadline, set when the customer marks
+  -- paid). When that deadline passes the existing sweep moves the transfer to
+  -- 'disputed' by itself and the owner is told, so the customer is never waiting on
+  -- a shop's silence with nobody looking.
   SELECT coalesce(jsonb_agg(jsonb_build_object('order_id', d.order_id,
                                                'amount', d.amount,
-                                               'created_at', d.created_at)
+                                               'created_at', d.created_at,
+                                               'transfer_state', p.state,
+                                               'shop_confirm_deadline', p.confirm_deadline)
                             ORDER BY d.created_at), '[]'::jsonb),
-         coalesce(sum(d.amount), 0), count(*)
-    INTO v_debts, v_total, v_count
+         coalesce(sum(d.amount), 0), count(*),
+         coalesce(bool_or(p.state IN ('paid_marked', 'disputed')), false)
+    INTO v_debts, v_total, v_count, v_transfer_pending
     FROM public.customer_delivery_debts d
+    LEFT JOIN public.order_direct_payments p ON p.order_id = d.order_id
    WHERE d.user_id = v_uid AND d.status = 'open';
   RETURN jsonb_build_object(
     'ok', true,
@@ -882,8 +981,12 @@ BEGIN
     'count', v_count,
     'amount_due', v_total,
     'debts', v_debts,
+    'transfer_pending', v_transfer_pending,
     'message_ar', CASE WHEN v_count > 0
-      THEN format('عندك رسوم توصيل مستحقة بقيمة %s جنيه على %s طلب. لازم تسددها الأول قبل ما تعمل طلب جديد.', v_total, v_count)
+      THEN format('عندك رسوم توصيل مستحقة بقيمة %s جنيه على %s طلب. لازم تسددها الأول قبل ما تعمل طلب جديد. اشحن محفظتك من شاشة المحفظة، وبعد ما الدعم يراجع التحويل ويسوّي الرسوم تقدر تطلب تاني.', v_total, v_count)
+           || CASE WHEN v_transfer_pending
+                THEN ' لو انت حولت للتاجر، لسه ما أكدش استلام التحويل. لو ما أكدش في المهلة، الطلب بيتحول للدعم ويراجعه.'
+                ELSE '' END
       ELSE NULL END);
 END;
 $function$;
@@ -918,18 +1021,26 @@ BEGIN
   IF NOT public._admin_scope_allows(v_region) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN_REGION');
   END IF;
-  IF p_topup_request_id IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM public.topup_requests t WHERE t.id = p_topup_request_id) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'TOPUP_REQUEST_NOT_FOUND');
+  -- Settling "by a top-up request" is not a thing this function does. An approved
+  -- top-up has already CREDITED the customer's wallet; marking his debt settled by
+  -- it would leave that credit in the wallet and take nothing for the fee, and the
+  -- same request could be used again for the next debt. A debt the wallet holds is
+  -- paid by the customer with pay_my_delivery_debt(), which debits the wallet
+  -- through wallet_pay and settles in the same transaction. The parameter stays so
+  -- the signature, and the one client-visible function, does not change.
+  IF p_topup_request_id IS NOT NULL THEN
+    RAISE EXCEPTION 'SETTLE_BY_TOPUP_REMOVED: a debt the wallet holds is paid by the customer with pay_my_delivery_debt(); the top-up request id is not accepted here';
   END IF;
+  -- The reference form is for money that is NOT in the wallet: an admin who saw a
+  -- transfer made outside the app. Using it to settle a debt the wallet already
+  -- holds is the admin making, by hand, the hole the paragraph above closes.
 
   UPDATE public.customer_delivery_debts
      SET status = 'settled',
          settled_at = now(),
          settled_by = v_uid,
          settle_reference = nullif(btrim(coalesce(p_reference, '')), ''),
-         settle_note = nullif(btrim(coalesce(p_note, '')), ''),
-         settled_topup_request_id = p_topup_request_id
+         settle_note = nullif(btrim(coalesce(p_note, '')), '')
    WHERE id = p_debt_id;
 
   PERFORM public.write_audit('CUSTOMER_DEBT_SETTLED', 'customer_delivery_debts', p_debt_id::text,
@@ -1225,6 +1336,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_inc public.delivery_incidents%rowtype;
   v_merchant uuid;
+  v_region uuid;
   v_note text := nullif(btrim(coalesce(p_note, '')), '');
 BEGIN
   IF v_uid IS NULL THEN
@@ -1279,7 +1391,87 @@ BEGIN
           jsonb_build_object('event', 'refusal_fee_disputed', 'order_id', p_order_id),
           true);
 
+  -- The dispute has to reach somebody who can act on it, and only them. Who can:
+  -- the owner, and a holder of the permission admin_reject_customer_refusal checks
+  -- who is an active admin whose region assignment covers the customer's region,
+  -- the same test _admin_scope_allows applies when he opens the list. A holder
+  -- outside that region would be told of an order he can neither read nor act on.
+  -- The notice carries only the order reference.
+  SELECT u.region_id INTO v_region
+    FROM public.orders o JOIN public.users u ON u.id = o.user_id
+   WHERE o.id = p_order_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  SELECT r.uid, 'اعتراض تاجر على رسوم توصيل',
+         'التاجر اعترض على خصم رسوم توصيل الطلب ' || left(p_order_id::text, 8)
+           || '. راجعه من قائمة اعتراضات الرسوم.',
+         'refusal_fee_dispute',
+         jsonb_build_object('order_id', p_order_id, 'incident_id', v_inc.id), true
+    FROM (SELECT u.id AS uid FROM public.users u WHERE u.role = 'owner'
+          UNION
+          SELECT fp.user_id
+            FROM public.financial_permissions fp
+           WHERE fp.permission = 'reverse_captain_compensation'
+             AND fp.revoked_at IS NULL
+             AND public._is_active_admin_uid(fp.user_id)
+             AND v_region IS NOT NULL
+             AND EXISTS (SELECT 1 FROM public.admin_region_assignments a WHERE a.admin_id = fp.user_id)
+             AND public._admin_covers_region(fp.user_id, v_region)) r
+   WHERE r.uid IS NOT NULL AND r.uid <> v_uid;
+
   RETURN jsonb_build_object('ok', true, 'code', 'OK');
+END;
+$function$;
+
+-- ─────────── a reviewer reads the merchants' disputes ─────────────────────
+-- merchant_dispute_refusal_fee marks, audits and notifies, but until now nothing
+-- read the mark. This is the read path: the same permission that lets a reviewer
+-- reject the refusal (and so reverse the merchant's charge) lets him list what
+-- is waiting, and each row is passed through the region scope that action uses.
+-- Open incidents only: a refusal already rejected, or a charge already reversed,
+-- has been decided.
+CREATE OR REPLACE FUNCTION public.admin_list_disputed_refusal_fees(p_limit integer DEFAULT 50)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'reverse_captain_compensation') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'disputes', COALESCE((
+    SELECT jsonb_agg(jsonb_build_object(
+             'incident_id', q.incident_id,
+             'order_id', q.order_id,
+             'order_ref', left(q.order_id::text, 8),
+             'merchant_id', q.merchant_id,
+             'amount', q.amount,
+             'currency', 'EGP',
+             'refusal_reason_code', q.refusal_reason_code,
+             'charged_at', q.charged_at,
+             'disputed_at', q.disputed_at,
+             'merchant_note', q.merchant_note)
+           ORDER BY q.disputed_at)
+      FROM (SELECT i.id AS incident_id, i.order_id, l.merchant_id, -l.amount AS amount,
+                   i.refusal_reason_code, l.created_at AS charged_at,
+                   i.merchant_disputed_at AS disputed_at,
+                   i.merchant_dispute_note AS merchant_note
+              FROM public.delivery_incidents i
+              JOIN public.merchant_commission_ledger l
+                ON l.order_id = i.order_id AND l.kind = 'refusal_delivery_fee'
+              JOIN public.orders o ON o.id = i.order_id
+              JOIN public.users cu ON cu.id = o.user_id
+             WHERE i.kind = 'customer_refused'
+               AND i.status = 'open'
+               AND i.merchant_disputed_at IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger r
+                                WHERE r.order_id = i.order_id
+                                  AND r.kind = 'refusal_delivery_fee_reversal')
+               AND public._admin_scope_allows(cu.region_id)
+             ORDER BY i.merchant_disputed_at
+             LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100)) q), '[]'::jsonb));
 END;
 $function$;
 
@@ -1303,6 +1495,9 @@ GRANT EXECUTE ON FUNCTION public.merchant_refusal_charges(integer) TO authentica
 
 REVOKE ALL ON FUNCTION public.merchant_dispute_refusal_fee(uuid,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.merchant_dispute_refusal_fee(uuid,text) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.admin_list_disputed_refusal_fees(integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_list_disputed_refusal_fees(integer) TO authenticated;
 
 -- ───────────────────────────── postcheck ─────────────────────────────────
 DO $post$
@@ -1416,11 +1611,13 @@ BEGIN
     RAISE EXCEPTION '912 postcheck: the refusal fee is back in the lock debt';
   END IF;
   IF to_regprocedure('public.merchant_refusal_charges(integer)') IS NULL
-     OR to_regprocedure('public.merchant_dispute_refusal_fee(uuid,text)') IS NULL THEN
+     OR to_regprocedure('public.merchant_dispute_refusal_fee(uuid,text)') IS NULL
+     OR to_regprocedure('public.admin_list_disputed_refusal_fees(integer)') IS NULL THEN
     RAISE EXCEPTION '912 postcheck: the merchant appeal surface is missing';
   END IF;
   IF has_function_privilege('anon', 'public.merchant_dispute_refusal_fee(uuid,text)', 'EXECUTE')
-     OR has_function_privilege('anon', 'public.merchant_refusal_charges(integer)', 'EXECUTE') THEN
+     OR has_function_privilege('anon', 'public.merchant_refusal_charges(integer)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.admin_list_disputed_refusal_fees(integer)', 'EXECUTE') THEN
     RAISE EXCEPTION '912 postcheck: anon can reach the merchant appeal surface';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
@@ -1452,10 +1649,15 @@ DO $post912b$
 DECLARE
   v_bad text[] := ARRAY[]::text[];
 BEGIN
-  IF position('v_eligible' in
+  IF position('v_cbal' in
               (SELECT prosrc FROM pg_proc
                 WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure)) = 0 THEN
     v_bad := array_append(v_bad, 'the grace clock does not exclude refusal fees');
+  END IF;
+  IF position('grace_hours_at_start' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, '749''s grace snapshot was dropped from _mwallet_post');
   END IF;
   IF position('refusal_delivery_fee' in
               (SELECT prosrc FROM pg_proc
@@ -1475,6 +1677,19 @@ BEGIN
               (SELECT prosrc FROM pg_proc
                 WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) > 0 THEN
     v_bad := array_append(v_bad, 'rejecting a refusal creates a customer debt');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgname = 'trg_void_debt_on_direct_confirm'
+                    AND tgrelid = 'public.order_direct_payments'::regclass) THEN
+    v_bad := array_append(v_bad, 'a later direct-transfer confirmation does not void the debt');
+  END IF;
+  IF position('''paid_marked''' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure)) > 0
+     AND position('d.state = ''confirmed''' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the debt path skips on an unconfirmed paid_marked claim');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '912 postcheck (b): %', array_to_string(v_bad, '; ');

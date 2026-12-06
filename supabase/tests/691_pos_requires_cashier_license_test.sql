@@ -37,7 +37,7 @@ BEGIN
                                  account_status = excluded.account_status;
 
   INSERT INTO public.merchants(id, owner_user_id, name, type, status,latitude,longitude)
-    VALUES mer, own, '691 test shop', 'restaurant', 'active',30.0444,31.2357);
+    VALUES (mer, own, '691 test shop', 'restaurant', 'active',30.0444,31.2357);
 
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
     VALUES (prod, mer, '691 test product', 50, 100, true);

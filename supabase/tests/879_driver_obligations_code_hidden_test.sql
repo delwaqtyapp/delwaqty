@@ -17,7 +17,7 @@ BEGIN
   ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
  INSERT INTO public.drivers(user_id,full_name) VALUES (ucap,'Cap 879') RETURNING id INTO dcap;
  INSERT INTO public.drivers(user_id,full_name) VALUES (uoth,'Oth 879') RETURNING id INTO doth;
- INSERT INTO public.merchants(id,owner_user_id,name) VALUES (msh,usho,'Shop 879');
+ INSERT INTO public.merchants(id,owner_user_id,name,latitude,longitude) VALUES (msh,usho,'Shop 879',30.0444,31.2357);
  INSERT INTO public.driver_obligations(driver_id,merchant_id,kind,amount,owed_to,status,due_at,settlement_code)
   VALUES (dcap,msh,'goods',120,'merchant','open',now()+interval '3 hours','4821') RETURNING id INTO o_soon;
  INSERT INTO public.driver_obligations(driver_id,merchant_id,kind,amount,owed_to,status,due_at,settlement_code)

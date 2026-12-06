@@ -28,7 +28,7 @@ BEGIN
     (cu,  cu::text||'@example.invalid',  'Refusing Customer', 'customer')
     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude)
-    VALUES m1, cap, 'Refusal Shop', 15, 20, 'active', true,30.0444,31.2357);
+    VALUES (m1, cap, 'Refusal Shop', 15, 20, 'active', true,30.0444,31.2357);
   INSERT INTO public.drivers(id, user_id, full_name) VALUES
     (d1, cap, 'Refusal Captain'), (d2, oth, 'Other Captain');
   -- o1 paid and delivering: the real case. o2 not delivering yet. o3 already

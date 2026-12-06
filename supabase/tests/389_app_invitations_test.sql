@@ -31,7 +31,7 @@ do $$ declare u uuid:=(select uid from invitation_test_context); begin
   update public.admin_management set is_active=true where admin_id=u;
   assert not exists(select 1 from public.notifications where user_id=u and deep_link='/profile/app-invitations'), 'no lazy existing-user backfill';
   -- An unrelated row INSERT cannot notify an existing eligible channel.
-  insert into public.merchants(owner_user_id,name,status,latitude,longitude) valuesu,'zz-test-invitation-unrelated','pending',30.0444,31.2357);
+  insert into public.merchants(owner_user_id,name,status,latitude,longitude) values(u,'zz-test-invitation-unrelated','pending',30.0444,31.2357);
   assert not exists(select 1 from public.notifications where user_id=u and deep_link='/profile/app-invitations'), 'insert must compare previous eligibility';
   update public.users set account_status='suspended' where id=u;
   assert public._approved_app_channels(u)='{}'::text[], 'suspended admin hidden';

@@ -79,8 +79,8 @@ BEGIN
     (fa,'approve_wallet_funding',o),
     (c1,'approve_wallet_funding',o),
     (fa,'manage_receiving_accounts',o);
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES
-    (m1,mo,'601-a','grocery'),(m2,mu2,'601-b','grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES
+    (m1,mo,'601-a','grocery',30.0444,31.2357),(m2,mu2,'601-b','grocery',30.0444,31.2357);
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,description) VALUES
     (m1,'credit',500,'601 fixture'),(m2,'credit',100,'601 fixture');
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)

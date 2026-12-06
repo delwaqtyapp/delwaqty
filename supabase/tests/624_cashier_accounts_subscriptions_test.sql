@@ -96,13 +96,13 @@ BEGIN
 
   -- 624H: a user who becomes a merchant later inherits the license.
   PERFORM set_config('request.jwt.claim.sub', '', true);
-  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES mshop, uc, '624 later shop', 'grocery',30.0444,31.2357);
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (mshop, uc, '624 later shop', 'grocery',30.0444,31.2357);
   ASSERT public.cashier_license_check(mshop) IS NULL, '624H: later shop did not inherit the subscription';
   ASSERT EXISTS (SELECT 1 FROM public.cashier_licenses WHERE merchant_id = mshop AND status = 'active'),
     '624H: no shop license row written on merchant insert';
 
   -- 624I: activating an owner of an existing shop writes a shop license too.
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (gen_random_uuid(), um, '624 existing shop', 'grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (gen_random_uuid(), um, '624 existing shop', 'grocery',30.0444,31.2357);
   PERFORM set_config('request.jwt.claim.sub', uo::text, true);
   v := public.cashier_owner_activate('cashier624shop', NULL);
   ASSERT (v->>'shops_covered')::int = 1, '624I: shop not covered';
@@ -183,7 +183,7 @@ BEGIN
     '624P: suspended license counted as active';
 
   -- 624Q: a license living only on the shop row still entitles its owner.
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (mshop2, uq, '624 shop only', 'grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (mshop2, uq, '624 shop only', 'grocery',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id,license_key,short_code,plan,pro,status,activated_at,expires_at)
   VALUES (mshop2,'624000000001','624000000001','core_quarterly',false,'active',now(),now()+interval '20 days');
   PERFORM set_config('request.jwt.claim.sub', uq::text, true);

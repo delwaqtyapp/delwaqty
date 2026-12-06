@@ -363,8 +363,8 @@ BEGIN
 
   -- anon writes are refused (RLS-free proof: privilege error, not 0 rows)
   BEGIN
-    INSERT INTO public.merchants(id, name, type, status)
-    VALUES (gen_random_uuid(), 'zz448-anon', 'cafe', 'active');
+    INSERT INTO public.merchants(id, name, type, status,latitude,longitude)
+    VALUES (gen_random_uuid(), 'zz448-anon', 'cafe', 'active',30.0444,31.2357);
     RAISE EXCEPTION 'zz448 sentinel: anon inserted merchants';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
             WHEN raise_exception THEN

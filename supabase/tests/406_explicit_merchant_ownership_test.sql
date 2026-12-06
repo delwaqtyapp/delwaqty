@@ -7,11 +7,11 @@ INSERT INTO auth.users(id,email,raw_user_meta_data) SELECT customer_id,'zz406-cu
 update public.users u set role=a.raw_user_meta_data->>'user_type', user_type=a.raw_user_meta_data->>'user_type', verification_status='approved'
   from auth.users a where a.id=u.id and a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type' in ('merchant','provider','driver');
 insert into public.merchants(owner_user_id,name,email,phone,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating,latitude,longitude)
-  select a.id,coalesce(nullif(a.raw_user_meta_data->>'full_name',''),'User'),coalesce(a.email,''),null,'restaurant','active',true,15,0,30,5.0 30.0444,31.2357 from auth.users a where a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type'='merchant'
+  select a.id,coalesce(nullif(a.raw_user_meta_data->>'full_name',''),'User'),coalesce(a.email,''),null,'restaurant','active',true,15,0,30,5.0,30.0444,31.2357 from auth.users a where a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type'='merchant'
   and not exists (select 1 from public.merchants m where m.owner_user_id=a.id);
 -- Assign existing unowned rows inside this rollback fixture to avoid count ambiguity.
 UPDATE public.merchants SET owner_user_id=(SELECT owner_id FROM t406) WHERE owner_user_id IS NULL;
-INSERT INTO public.merchants(id,name,status,is_open,latitude,longitude) SELECT unowned_id,'zz406-unowned','active',true 30.0444,31.2357 FROM t406;
+INSERT INTO public.merchants(id,name,status,is_open,latitude,longitude) SELECT unowned_id,'zz406-unowned','active',true,30.0444,31.2357 FROM t406;
 DO $$ BEGIN ASSERT (SELECT count(*) FROM public.merchants WHERE owner_user_id IS NULL)=1,'fixture must have exactly one unowned'; END $$;
 GRANT SELECT ON t406 TO authenticated;
 SET LOCAL ROLE authenticated;

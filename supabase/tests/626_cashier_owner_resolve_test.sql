@@ -60,7 +60,7 @@ BEGIN
 
   -- 626E: an existing subscription and the shops they own are shown.
   PERFORM public.cashier_owner_activate('resolve626', 2);
-  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (mshop, uc, '626 shop', 'grocery');
+  INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES (mshop, uc, '626 shop', 'grocery',30.0444,31.2357);
   v := public.cashier_owner_resolve('resolve626');
   ASSERT v->>'plan' IS NOT DISTINCT FROM 'core_bimonthly', '626E: plan: ' || v::text;
   ASSERT (v->>'expires_at') IS NOT NULL, '626E: expiry missing: ' || v::text;

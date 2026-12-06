@@ -35,13 +35,13 @@ BEGIN
       SELECT v, v::text || '@example.invalid', 'customer' FROM _910_fx WHERE k IN ('cu', 'stranger')
       ON CONFLICT (id) DO NOTHING;
     INSERT INTO public.merchants(id, owner_user_id, name, type, status,latitude,longitude)
-      VALUES (SELECT v FROM _910_fx WHERE k = 'm'),
+      VALUES ((SELECT v FROM _910_fx WHERE k = 'm'),
               (SELECT v FROM _910_fx WHERE k = 'cu'),
               'T910-SHOP', 'restaurant', 'active',30.0444,31.2357);
-    INSERT INTO public.merchants(id, owner_user_id, name, type, status)
+    INSERT INTO public.merchants(id, owner_user_id, name, type, status,latitude,longitude)
       VALUES ((SELECT v FROM _910_fx WHERE k = 'm_susp'),
               (SELECT v FROM _910_fx WHERE k = 'cu'),
-              'T910-SUSPENDED', 'restaurant', 'suspended');
+              'T910-SUSPENDED', 'restaurant', 'suspended',30.0444,31.2357);
     INSERT INTO public.products(id, merchant_id, category, name, price, is_available)
       VALUES ((SELECT v FROM _910_fx WHERE k = 'p1'),
               (SELECT v FROM _910_fx WHERE k = 'm'),

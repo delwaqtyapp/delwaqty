@@ -14,7 +14,7 @@ BEGIN
  INSERT INTO auth.users(id,email) SELECT z,z::text||'@example.invalid' FROM unnest(ARRAY[c,c2,mo,du,du2]) z;
  INSERT INTO public.users(id,email,full_name,role) SELECT z,z::text||'@example.invalid','Fixture User','customer' FROM unnest(ARRAY[c,c2,mo,du,du2]) z ON CONFLICT(id) DO NOTHING;
  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude)
- VALUES m1, mo, 'Fixture Shop', 15, 20, 'active', true,30.0444,31.2357);
+ VALUES (m1, mo, 'Fixture Shop', 15, 20, 'active', true,30.0444,31.2357);
  INSERT INTO public.products(id, merchant_id, name, price) VALUES (p1, m1, 'In order', 10), (p2, m1, 'Not in order', 10);
  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
  VALUES (dr,du,'Ahmed Captain Fixture',true,true,'verified'),(dr2,du2,'Other Captain',true,true,'verified');

@@ -27,8 +27,8 @@ union all select ms,'zz673-store-s','active',true,0,0,30,'shipping' from zz673;
 
 insert into public.products(id,merchant_id,name,price,is_available,stock_quantity)
 select pa,ma,'zz673-prod-a',10,true,100 from zz673
-union all select pb,mb,'zz673-prod-b',10,true,100 from zz673
-union all select ps,ms,'zz673-prod-s',10,true,100 from zz673;
+union all select pb,mb,'zz673-prod-b',10,true,100 ,30.0444,31.2357 from zz673
+union all select ps,ms,'zz673-prod-s',10,true,100 ,30.0444,31.2357 from zz673;
 
 do $$
 declare

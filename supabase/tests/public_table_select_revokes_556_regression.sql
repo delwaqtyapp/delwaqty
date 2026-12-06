@@ -31,7 +31,7 @@ BEGIN
     (o,o::text||'@example.invalid'),(c,c::text||'@example.invalid')
     ON CONFLICT(id) DO NOTHING;
   INSERT INTO public.merchants(id, owner_user_id, name, status,latitude,longitude)
-    VALUES m, o, 'zz556-fixture', 'active',30.0444,31.2357);
+    VALUES (m, o, 'zz556-fixture', 'active',30.0444,31.2357);
   INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
     VALUES (p, m, 'zz556', 10, true, 5);
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status,

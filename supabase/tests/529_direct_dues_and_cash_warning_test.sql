@@ -14,7 +14,7 @@ BEGIN
     SELECT x, x::text||'@example.invalid', 'customer', 'Fixture '||left(x::text,4), '+2010001'||lpad((row_number() over ())::text,5,'0')
     FROM unnest(ARRAY[ow,c,mo,mo2,du,du2]) x ON CONFLICT(id) DO NOTHING;
   UPDATE public.users SET role = 'owner' WHERE id = ow;
-  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude) VALUES mer, mo, 'Dues Fixture', 15, 20, 'active', true,30.0444,31.2357);
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude) VALUES (mer, mo, 'Dues Fixture', 15, 20, 'active', true,30.0444,31.2357);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (dr, du, 'Dues Driver One', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20),
            (dr2, du2, 'Dues Driver Two', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);

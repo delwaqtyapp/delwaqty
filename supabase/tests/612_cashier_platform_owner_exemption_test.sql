@@ -15,9 +15,9 @@ BEGIN
     (ux,ux::text||'@x.i','customer')
     ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role;
   INSERT INTO public.merchants(id,owner_user_id,name,type,latitude,longitude) VALUES
-    mo,uo,'600 owner shop','grocery',30.0444,31.2357),
-    (mm,um,'600 merchant shop','grocery'),
-    (ma,ua,'600 admin shop','grocery');
+    (mo,uo,'600 owner shop','grocery',30.0444,31.2357),
+    (mm,um,'600 merchant shop','grocery',30.0444,31.2357),
+    (ma,ua,'600 admin shop','grocery',30.0444,31.2357);
 
   -- 612A: service/definer caller (no uid): owner shop is entitled with no
   -- license rows at all.

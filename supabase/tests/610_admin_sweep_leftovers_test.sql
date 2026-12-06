@@ -119,8 +119,8 @@ BEGIN
   -- merchant regions: m1 -> r1, m2 -> r2, m3 -> none.
   INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
     (m1,r1,'manual'),(m2,r2,'manual');
-  INSERT INTO public.merchants(id,name,owner_user_id) VALUES
-    (merch1,'M610 One',m1),(merch2,'M610 Two',m2),(merch3,'M610 Three',m3);
+  INSERT INTO public.merchants(id,name,owner_user_id,latitude,longitude) VALUES
+    (merch1,'M610 One',m1,30.0444,31.2357),(merch2,'M610 Two',m2,30.0444,31.2357),(merch3,'M610 Three',m3,30.0444,31.2357);
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,currency,description,created_by) VALUES
     (merch1,'credit',100,'EGP','fixture',o),
     (merch2,'credit',100,'EGP','fixture',o),

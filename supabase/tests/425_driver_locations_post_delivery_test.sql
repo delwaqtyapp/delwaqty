@@ -424,8 +424,8 @@ BEGIN
   -- np: active admin with NO DELIVERY_LOCATION_VIEW grant (non-permissioned negative)
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (d1,u1,'425 D1','approved',true,true,true,ARRAY['parcel']::text[],15,20);
-  INSERT INTO public.merchants(id,name,owner_user_id,type,status,is_open)
-    VALUES (m,'425 M',mu,'restaurant','active',true);
+  INSERT INTO public.merchants(id,name,owner_user_id,type,status,is_open,latitude,longitude)
+    VALUES (m,'425 M',mu,'restaurant','active',true,30.0444,31.2357);
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,dispatch_status,payment_status,payment_method,subtotal,total_amount,delivery_fee,delivery_latitude,delivery_longitude)
     VALUES (o1,c,m,d1,'delivering','ACCEPTED','unpaid','cash',100,120,20,30.001,31.001);
   INSERT INTO public.driver_locations(driver_id,latitude,longitude) VALUES (d1,30.05,31.25);

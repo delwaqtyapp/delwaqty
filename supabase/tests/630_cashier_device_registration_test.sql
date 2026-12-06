@@ -7,7 +7,7 @@ DECLARE
   r jsonb; a public.cashier_actor_t; v_n int; v_dev1 uuid; v_dev2 uuid;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (v_owner,'z541.owner@example.invalid'),(v_cashier,'z541.cashier@example.invalid'),(v_stranger,'z541.stranger@example.invalid');
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude) VALUES v_m,'z541-shop',v_owner,'food','active',30.0444,31.2357);
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude) VALUES (v_m,'z541-shop',v_owner,'food','active',30.0444,31.2357);
   INSERT INTO public.branches(id, merchant_id, name, is_primary) VALUES (v_b1,v_m,'z541-b1',true);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, grace_days) VALUES (v_m,'630-K1','core_monthly','active',3);
   INSERT INTO public.merchant_staff(merchant_id,user_id,username,full_name,role,branch_id,must_change_password)

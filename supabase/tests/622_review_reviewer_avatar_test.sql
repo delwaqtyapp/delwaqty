@@ -17,9 +17,9 @@ begin
    where id = c;
 
   insert into public.merchants(id, owner_user_id, name, status,latitude,longitude)
-    values m, c, 'zz622 merchant', 'active',30.0444,31.2357),
-           (m2, c, 'zz622 merchant 2', 'active'),
-           (m3, c, 'zz622 merchant 3', 'active');
+    values (m, c, 'zz622 merchant', 'active',30.0444,31.2357),
+           (m2, c, 'zz622 merchant 2', 'active',30.0444,31.2357),
+           (m3, c, 'zz622 merchant 3', 'active',30.0444,31.2357);
 
   -- 1. a client-supplied avatar is replaced by the users-row value
   insert into public.reviews(id, user_id, merchant_id, rating, comment, reviewer_avatar_url)

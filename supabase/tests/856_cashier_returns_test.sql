@@ -37,7 +37,7 @@ DECLARE
   v_items jsonb; v_tot numeric; v_cashs numeric; v_debts numeric; v_others numeric; v_k int; v_first uuid; v_first_cash numeric; v_first_debt numeric; v_first_total numeric; v_first_other numeric; v_cash_before numeric;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z856.owner@example.invalid'), (oth, 'z856.other@example.invalid');
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude) VALUES mer, 'z856-shop', own, 'food', 'active',30.0444,31.2357);
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude) VALUES (mer, 'z856-shop', own, 'food', 'active',30.0444,31.2357);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
     VALUES (mer, '856-K1', 'core_monthly', true, 'active', 3);
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available) VALUES

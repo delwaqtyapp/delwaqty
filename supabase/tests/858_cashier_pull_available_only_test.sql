@@ -31,7 +31,7 @@ BEGIN
     (oth, oth::text||'@x.invalid', 'merchant', 'active')
   ON CONFLICT (id) DO UPDATE SET role = excluded.role, account_status = excluded.account_status;
   INSERT INTO public.merchants(id, owner_user_id, name, type, status,latitude,longitude)
-    VALUES mer, own, '858 test shop', 'restaurant', 'active',30.0444,31.2357);
+    VALUES (mer, own, '858 test shop', 'restaurant', 'active',30.0444,31.2357);
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available) VALUES
     (p_ok,  mer, '858 available', 10, 5, true),
     (p_hid, mer, '858 hidden',    10, 5, false),

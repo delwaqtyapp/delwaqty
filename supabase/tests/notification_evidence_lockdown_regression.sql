@@ -17,8 +17,8 @@ BEGIN
   -- fixtures as table owner
   INSERT INTO public.notification_tokens(user_id, token, platform)
     VALUES (other, 'fixture-fcm-token', 'android');
-  INSERT INTO public.merchants(id, owner_user_id, name)
-    VALUES (gen_random_uuid(), other, 'Fixture M');
+  INSERT INTO public.merchants(id, owner_user_id, name,latitude,longitude)
+    VALUES (gen_random_uuid(), other, 'Fixture M',30.0444,31.2357);
   INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, total_amount)
     SELECT gen_random_uuid(), u, id, 'pending', 10, 10 FROM public.merchants WHERE name='Fixture M';
   INSERT INTO public.service_audio_logs(id, order_id, user_id, audio_url)

@@ -30,8 +30,8 @@ BEGIN
   UPDATE public.users SET role = 'merchant' WHERE id IN (m, m2);
   UPDATE public.users SET role = 'customer' WHERE id = cu;
   UPDATE public.users SET role = 'admin' WHERE id = adm;
-  INSERT INTO public.merchants(id, owner_user_id, name)
-    VALUES (mer, m, 'Fixture Store A'), (mer2, m2, 'Fixture Store B');
+  INSERT INTO public.merchants(id, owner_user_id, name,latitude,longitude)
+    VALUES (mer, m, 'Fixture Store A',30.0444,31.2357), (mer2, m2, 'Fixture Store B',30.0444,31.2357);
   -- is_admin() requires an active admin_management row; supervisor is self here
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
     VALUES (adm, m, true);

@@ -13,10 +13,10 @@ select merchant_user,'zz-test-398-m@example.invalid','zz-test-398-m','merchant',
 select writer_user,'zz-test-398-w@example.invalid','zz-test-398-w','merchant','merchant','approved' from _t398;
 update public.users set phone='+201000000398' where id=(select customer_id from _t398);
 insert into public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude)
-select store,merchant_user,'zz-test-398-store','restaurant','active',true 30.0444,31.2357 from _t398 union all
-select store2,merchant_user,'zz-test-398-allclosed','restaurant','active',true from _t398 union all
-select store3,merchant_user,'zz-test-398-always24','restaurant','active',true from _t398 union all
-select sched_store,writer_user,'zz-test-398-writer','restaurant','active',true from _t398;
+select store,merchant_user,'zz-test-398-store','restaurant','active',true,30.0444,31.2357 from _t398 union all
+select store2,merchant_user,'zz-test-398-allclosed','restaurant','active',true ,30.0444,31.2357 from _t398 union all
+select store3,merchant_user,'zz-test-398-always24','restaurant','active',true ,30.0444,31.2357 from _t398 union all
+select sched_store,writer_user,'zz-test-398-writer','restaurant','active',true ,30.0444,31.2357 from _t398;
 insert into public.working_hours(merchant_id,day_of_week,open_time,close_time,is_closed)
 select store,6,'12:00'::time,'01:00'::time,false from _t398 union all
 select store,0,'09:00'::time,'23:00'::time,true from _t398 union all
@@ -101,7 +101,7 @@ begin
 
   -- Schedule-less store keeps the manual-flag-only behavior at any time.
   insert into public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude)
-  valuesgen_random_uuid(),t.merchant_user,'zz-test-398-nosched','restaurant','active',true,30.0444,31.2357)
+  values(gen_random_uuid(),t.merchant_user,'zz-test-398-nosched','restaurant','active',true,30.0444,31.2357)
   returning id into m;
   insert into public.products(id,merchant_id,name,price,is_available,stock_quantity)
   values(gen_random_uuid(),m,'zz-test-398-product2',25,true,100)

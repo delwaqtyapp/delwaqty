@@ -95,7 +95,7 @@ BEGIN
     VALUES (v_u, v_u::text || '@example.invalid', 'customer')
     ON CONFLICT (id) DO NOTHING;
   INSERT INTO public.merchants(id, owner_user_id, name, type, status,latitude,longitude)
-    VALUES v_m, v_u, 'R910-REHEARSAL', 'restaurant', 'active',30.0444,31.2357);
+    VALUES (v_m, v_u, 'R910-REHEARSAL', 'restaurant', 'active',30.0444,31.2357);
   FOR v_i IN 1..15 LOOP
     v_p := gen_random_uuid();
     INSERT INTO public.products(id, merchant_id, category, name, price, is_available,

@@ -7,7 +7,7 @@ values('40000000-0000-0000-0000-0000000000a1','zz-test-400-race-owner@example.in
 update public.users u set role=a.raw_user_meta_data->>'user_type', user_type=a.raw_user_meta_data->>'user_type', verification_status='approved'
   from auth.users a where a.id=u.id and a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type' in ('merchant','provider','driver');
 insert into public.merchants(owner_user_id,name,email,phone,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating,latitude,longitude)
-  select a.id,coalesce(nullif(a.raw_user_meta_data->>'full_name',''),'User'),coalesce(a.email,''),null,'restaurant','active',true,15,0,30,5.0 30.0444,31.2357 from auth.users a where a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type'='merchant'
+  select a.id,coalesce(nullif(a.raw_user_meta_data->>'full_name',''),'User'),coalesce(a.email,''),null,'restaurant','active',true,15,0,30,5.0,30.0444,31.2357 from auth.users a where a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type'='merchant'
   and not exists (select 1 from public.merchants m where m.owner_user_id=a.id);
 insert into products(merchant_id,name,price,stock_quantity)
 select m.id,'zz-test-400-race-prod',10,50 from merchants m

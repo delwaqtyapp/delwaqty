@@ -24,7 +24,7 @@ BEGIN
            (mo, mo::text||'@example.invalid', 'merchant', 'Merchant Owed Owner', '+2010004'||lpad((random()*99999)::int::text,5,'0'))
     ON CONFLICT(id) DO NOTHING;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude)
-    VALUES m1, mo, 'Merchant Owed Fixture', 15, 20, 'active', true,30.0444,31.2357);
+    VALUES (m1, mo, 'Merchant Owed Fixture', 15, 20, 'active', true,30.0444,31.2357);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (dr, du, 'Merchant Owed Driver', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);
 

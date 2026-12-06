@@ -8,7 +8,7 @@ BEGIN
   INSERT INTO auth.users(id,email) VALUES (o,o::text||'@example.invalid'),(m,m::text||'@example.invalid'),
          (d,d::text||'@example.invalid'),(x,x::text||'@example.invalid');
   UPDATE public.users SET role='owner' WHERE id=o;
-  INSERT INTO public.merchants(owner_user_id,name,status,type) VALUES (m,'zz-590-merchant','pending','restaurant');
+  INSERT INTO public.merchants(owner_user_id,name,status,type,latitude,longitude) VALUES (m,'zz-590-merchant','pending','restaurant',30.0444,31.2357);
   INSERT INTO public.drivers(user_id,full_name,is_active,is_verified,verification_status) VALUES (d,'zz-590-driver',true,false,'pending');
 
   -- retired rows: nothing reads service_type, merchant categories are shadowed

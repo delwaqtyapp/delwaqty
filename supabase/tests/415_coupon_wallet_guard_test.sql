@@ -21,7 +21,7 @@ BEGIN
             FROM public.users WHERE id IN (c1,c2,c3)) v
    WHERE public.users.id = v.id;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order,status,is_open,latitude,longitude)
-    VALUES mer, o, 'm415 Store', 15, 20,'active',true,30.0444,31.2357);
+    VALUES (mer, o, 'm415 Store', 15, 20,'active',true,30.0444,31.2357);
   INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
     VALUES (pr1, mer, 'Item A', 50, true, 10);
   INSERT INTO public.coupons(id, code, discount_type, discount_value, minimum_order,

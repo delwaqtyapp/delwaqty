@@ -44,7 +44,7 @@ BEGIN
   VALUES ('account_type', 'driver', 7, '896 QR fixture rule'),
          ('account_type', 'merchant', 3, '896 QR fixture rule');
   INSERT INTO public.merchants(id, owner_user_id, name, type, delivery_fee, min_order, status, is_open,latitude,longitude)
-    VALUES m1, mo, '896 QR Fixture', 'restaurant', 15, 20, 'active', true,30.0444,31.2357);
+    VALUES (m1, mo, '896 QR Fixture', 'restaurant', 15, 20, 'active', true,30.0444,31.2357);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (dr, du, '896 QR Driver', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);
   INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,

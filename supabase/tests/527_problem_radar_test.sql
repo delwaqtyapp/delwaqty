@@ -24,7 +24,7 @@ BEGIN
   UPDATE public.users SET role = 'owner' WHERE id = ow;
   UPDATE public.users SET full_name = 'Sara Customer', phone = '+201234567891' WHERE id = c;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open,latitude,longitude)
-    VALUES mer, mo, 'Radar Fixture Store', 15, 20, 'active', true,30.0444,31.2357);
+    VALUES (mer, mo, 'Radar Fixture Store', 15, 20, 'active', true,30.0444,31.2357);
   INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, status, payment_status, payment_method,
                             subtotal, total_amount, delivery_address, created_at, updated_at)
     VALUES (oid, c, mer, 'Radar Fixture Store', 'pending', 'pending', 'cash', 50, 65,

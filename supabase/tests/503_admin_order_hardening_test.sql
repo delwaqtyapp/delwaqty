@@ -13,7 +13,7 @@ UPDATE public.users u SET role = a.raw_user_meta_data->>'user_type',
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
   delivery_fee, min_order, delivery_time_min, rating,latitude,longitude)
   SELECT merchant_id, owner_id, 'zz503 store', 'zz503-owner@example.invalid',
-    'restaurant', 'active', true, 15, 0, 30, 5.0 30.0444,31.2357 FROM t503;
+    'restaurant', 'active', true, 15, 0, 30, 5.0,30.0444,31.2357 FROM t503;
 INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status,
   subtotal, total_amount)
   SELECT order_id, customer_id, merchant_id, 'pending', 'pending', 100, 100 FROM t503;

@@ -33,8 +33,8 @@ BEGIN
     ON CONFLICT (id) DO NOTHING;
 
   INSERT INTO public.merchants(id, owner_user_id, name, type, status,latitude,longitude)
-    VALUES m, cu, 'T704-SHOP', 'restaurant', 'active',30.0444,31.2357),
-           (m_susp, cu, 'T704-SUSPENDED', 'restaurant', 'suspended');
+    VALUES (m, cu, 'T704-SHOP', 'restaurant', 'active',30.0444,31.2357),
+           (m_susp, cu, 'T704-SUSPENDED', 'restaurant', 'suspended',30.0444,31.2357);
   INSERT INTO public.products(id, merchant_id, category, name, price, is_available)
     VALUES (p1, m, 'vegetables', 'T704-TOMATO', 200, true),
            (p2, m, 'dairy', 'T704-EGGS', 160, true),

@@ -37,7 +37,7 @@ begin
   update public.users set phone='+201000000642' where id=au;
 
   insert into public.merchants(id, owner_user_id, name, status,latitude,longitude)
-    values mid, mu, 'zz640 merchant', 'active',30.0444,31.2357);
+    values (mid, mu, 'zz640 merchant', 'active',30.0444,31.2357);
   insert into public.orders(id, user_id, merchant_id, status, subtotal, total_amount)
     values (oid, cu, mid, 'delivering', 10, 10);
   -- A second order owned by somebody else, for the grant-insert refusal.

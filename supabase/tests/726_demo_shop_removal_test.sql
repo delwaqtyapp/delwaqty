@@ -47,22 +47,22 @@ UPDATE public.users u SET role = 'customer', user_type = 'customer', verificatio
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
   delivery_fee, min_order, delivery_time_min, rating,latitude,longitude)
   SELECT m_a_id, owner_id, 'zz726 demo A', 'zz726-owner@example.invalid',
-    'clothing', 'active', true, 20, 0, 30, 5.0 30.0444,31.2357 FROM t726
+    'clothing', 'active', true, 20, 0, 30, 5.0,30.0444,31.2357 FROM t726
   UNION ALL
   SELECT m_b_id, owner_id, 'zz726 plain B', 'zz726-owner@example.invalid',
-    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t726
+    'clothing', 'active', true, 20, 0, 30, 5.0 ,30.0444,31.2357 FROM t726
   UNION ALL
   SELECT m_c_id, owner_id, 'zz726 demo C', 'zz726-owner@example.invalid',
-    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t726
+    'clothing', 'active', true, 20, 0, 30, 5.0 ,30.0444,31.2357 FROM t726
   UNION ALL
   SELECT m_d_id, owner_id, 'zz726 demo D', 'zz726-owner@example.invalid',
-    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t726
+    'clothing', 'active', true, 20, 0, 30, 5.0 ,30.0444,31.2357 FROM t726
   UNION ALL
   SELECT m_e_id, owner_id, 'zz726 demo E', 'zz726-owner@example.invalid',
-    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t726
+    'clothing', 'active', true, 20, 0, 30, 5.0 ,30.0444,31.2357 FROM t726
   UNION ALL
   SELECT m_f_id, owner_id, 'zz726 demo F', 'zz726-owner@example.invalid',
-    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t726;
+    'clothing', 'active', true, 20, 0, 30, 5.0 ,30.0444,31.2357 FROM t726;
 UPDATE public.merchants SET is_demo = true WHERE id IN
   (SELECT m_a_id FROM t726 UNION ALL SELECT m_c_id FROM t726
    UNION ALL SELECT m_d_id FROM t726 UNION ALL SELECT m_e_id FROM t726

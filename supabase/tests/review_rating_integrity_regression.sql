@@ -30,7 +30,7 @@ BEGIN
 
   -- merchant owned by someone else (owner not needed for these checks)
   INSERT INTO public.merchants(id, owner_user_id, name, status,latitude,longitude)
-    VALUES merch, other, 'Fixture Merchant', 'active',30.0444,31.2357);
+    VALUES (merch, other, 'Fixture Merchant', 'active',30.0444,31.2357);
 
   INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, total_amount) VALUES
     (ord_delivered, buyer, merch, 'delivered', 10, 10),

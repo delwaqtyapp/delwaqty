@@ -33,9 +33,9 @@ BEGIN
     (v_stranger,'z631.stranger@example.invalid'),(v_admin,'z631.admin@example.invalid'),
     (v_cust,'z631.cust@example.invalid'),(v_nolic_staff,'z631.nolicstaff@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status,latitude,longitude) VALUES
-    v_m,'z631-shop',v_owner,'food','active',30.0444,31.2357),
-    (v_m_locked,'z631-locked',v_owner,'food','active'),
-    (v_m_nolic,'z631-nolic',v_owner,'food','active');
+    (v_m,'z631-shop',v_owner,'food','active',30.0444,31.2357),
+    (v_m_locked,'z631-locked',v_owner,'food','active',30.0444,31.2357),
+    (v_m_nolic,'z631-nolic',v_owner,'food','active',30.0444,31.2357);
   INSERT INTO public.branches(id, merchant_id, name, is_primary) VALUES
     (v_b1,v_m,'z631-b1',true), (v_b2,v_m_nolic,'z631-b2',true);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days) VALUES

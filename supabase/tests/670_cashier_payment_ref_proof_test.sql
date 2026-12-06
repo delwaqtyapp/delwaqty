@@ -24,8 +24,8 @@ BEGIN
   UPDATE public.users SET full_name = 'Z670 Other'   WHERE id = v_other;
 
   INSERT INTO public.merchants(id, name, owner_user_id, type, status, phone, address,latitude,longitude)
-    VALUES v_m,'z670-shop',v_owner,'food','active','01000000000','z670 street',30.0444,31.2357),
-           (v_m2,'z670-other-shop',v_other,'food','active','01000000001','z670 other street');
+    VALUES (v_m,'z670-shop',v_owner,'food','active','01000000000','z670 street',30.0444,31.2357),
+           (v_m2,'z670-other-shop',v_other,'food','active','01000000001','z670 other street',30.0444,31.2357);
   INSERT INTO public.branches(id, merchant_id, name, is_primary) VALUES (v_b1,v_m,'z670-b1',true);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, grace_days)
     VALUES (v_m,'670-K1','core_monthly','active',3),

@@ -185,6 +185,7 @@ DECLARE
   v_actor uuid := auth.uid();
   v_amt numeric(12,2);
   v_ceiling numeric;
+  v_ceiling_now numeric;
   v_on boolean := public.platform_feature_enabled('insurance');
   v_prev public.insurance_adjustments%ROWTYPE;
   da public.driver_insurance_accounts%ROWTYPE;
@@ -259,6 +260,17 @@ BEGIN
         'balance_after', v_prev.balance_after, 'ledger_id', v_prev.ledger_id);
     END IF;
     RETURN jsonb_build_object('ok', false, 'code', 'KEY_REUSED');
+  END IF;
+
+  -- The ceiling was read before the account lock, and the setter locks the
+  -- settings row, not this account: the two do not exclude each other. An owner
+  -- lowering the limit while this call waited on the account would otherwise be
+  -- overtaken by a correction admitted under the old value. Re-read it here and
+  -- refuse on any change, so the caller re-asks against the limit that is live
+  -- now instead of posting on a number that has moved.
+  SELECT insurance_adjust_ceiling INTO v_ceiling_now FROM public.platform_settings WHERE id = 'default';
+  IF v_ceiling_now IS DISTINCT FROM v_ceiling THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'CEILING_CHANGED', 'ceiling', v_ceiling_now);
   END IF;
 
   v_after := v_before + v_amt;

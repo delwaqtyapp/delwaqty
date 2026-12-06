@@ -1,3 +1,11 @@
+-- NOT RUN IN CI (exclusion table, .github/workflows/ci.yml). This is a
+-- one-migration apply-path harness for 426 pre-state. It installs the 426-era
+-- orders policy, whose USING reads merchants.owner_user_id as the caller; 449
+-- replaced that policy with _owns_merchant_row(merchant_id) and 556 revoked
+-- SELECT on merchants from authenticated, leaving only (id). The pre-state this
+-- file forces therefore no longer exists on the chain and its probes cannot run.
+-- Kept in the tree because its battery list is the record of what 426 covered.
+--
 -- 426 v2 actual-role staging run (transaction-wrapped, everything rolled back).
 -- The guard body below is a VERBATIM copy of
 -- supabase/migrations/426_rls_wrap_merge.sql.

@@ -1,41 +1,9 @@
--- 920: the revenue views stop counting reversed commission as revenue, and stop
--- filtering two lines on status values that never existed.
+-- Rollback for 958: restore the three revenue functions byte for byte.
 --
--- THREE DEFECTS, ONE FAMILY, all in how the platform's own revenue is read:
---
--- 1. total_commission summed every platform_commissions row regardless of status
---    (383:169, 383:239). 'reversed' rows were counted as revenue.
--- 2. fulfilled_commission filtered status = 'fulfilled' and pending_commission
---    filtered status = 'pending' (383:170-171). platform_commissions_status_check
---    has admitted only computed/settled/reversed since baseline:346 and has never
---    been altered, so both lines matched nothing and have read 0 whenever the
---    view ran. After this migration fulfilled_commission reports 'settled' and
---    pending_commission reports 'computed', which is what 488 already does in
---    platform_commission_summary.
--- 3. platform_commission_summary's commission_by_rate carried no status filter
---    (488:37-40), so the by-rate breakdown disagreed with the total on the same
---    payload by exactly the reversed rows.
---
--- WHAT 'reversed' MEANS, because a status filter alone does not say it. Every
--- writer of platform_commissions.status = 'reversed' reverses a POS sale:
--- pos_void_sale / _pos_void_core (000_baseline:14837, 361:2601, 365:573,
--- 442:420) when the sale is voided at the till, and _pos_return_commission
--- (856:214) when it is fully returned. No writer ever reverses an 'order' or
--- 'order_driver' row. So today a reversed row is commission the platform never
--- earned and never collected: the sale it was computed on was undone. The schema
--- cannot express the other two cases - earned and given back after collection,
--- or earned and never received - and if either is ever added it will land in the
--- same status as "the sale never happened". That is a modelling gap; this
--- migration does not decide it.
---
--- Guards: full-body CREATE OR REPLACE on all three, each refusing a body that is
--- neither the pinned current one nor this migration's own, so a re-run is a
--- no-op and a body that moved since is refused instead of silently overwritten.
--- The CREATE statements are the originals with only those filters changed, so
--- parameter names, defaults and attributes are untouched.
--- Rollback: supabase/rollback/920_revenue_view_commission_status_rollback.sql
--- restores all three byte for byte and postchecks their pins.
--- Test: supabase/tests/920_revenue_view_commission_status_test.sql.
+-- Postcheck: each restored body's md5 must equal the pin this migration recorded
+-- as current, so a rollback that half-applies fails here instead of reporting
+-- success. The guard refuses to overwrite a body it does not recognise.
+-- Idempotent: CREATE OR REPLACE is. No top-level transaction control.
 
 
 DO $guard$
@@ -45,10 +13,10 @@ BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public.platform_revenue_breakdown(timestamp with time zone, timestamp with time zone, uuid)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '920: public.platform_revenue_breakdown is missing';
+    RAISE EXCEPTION '958 rollback: public.platform_revenue_breakdown is missing';
   END IF;
-  IF v_md5 NOT IN ('f073eea50d88b468daf5d3942ace1f17', '63def265f065e625458a497cd47a131c') THEN
-    RAISE EXCEPTION '920: public.platform_revenue_breakdown body is % - neither the pinned body nor this migration''s. Re-pin against the current body before replacing it.', v_md5;
+  IF v_md5 NOT IN ('63def265f065e625458a497cd47a131c', 'f073eea50d88b468daf5d3942ace1f17') THEN
+    RAISE EXCEPTION '958 rollback: public.platform_revenue_breakdown body is % - neither 958''s nor the body it replaced; review by hand', v_md5;
   END IF;
 END
 $guard$;
@@ -86,9 +54,9 @@ BEGIN
     'total_gmv',      (SELECT COALESCE(SUM(o.total_amount), 0) FROM orders o WHERE o.status = 'delivered' AND o.created_at >= v_from AND o.created_at <= v_to AND (v_regions IS NULL OR public._merchant_region_id(o.merchant_id) = ANY(v_regions)))
       + (SELECT COALESCE(SUM(r.fare), 0) FROM rides r WHERE r.status = 'completed' AND r.completed_at >= v_from AND r.completed_at <= v_to AND (v_regions IS NULL OR COALESCE(public._merchant_region_id(r.merchant_id), public._point_region_id(r.pickup_latitude, r.pickup_longitude)) = ANY(v_regions)))
       + (SELECT COALESCE(SUM(sb.final_price), 0) FROM service_bookings sb WHERE sb.status = 'completed' AND sb.completed_at >= v_from AND sb.completed_at <= v_to AND (v_regions IS NULL OR public._point_region_id(sb.address_latitude, sb.address_longitude) = ANY(v_regions))),
-    'total_commission',     (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status <> 'reversed' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
-    'fulfilled_commission', (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status = 'settled' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
-    'pending_commission',   (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status = 'computed' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
+    'total_commission',     (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
+    'fulfilled_commission', (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status = 'fulfilled' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
+    'pending_commission',   (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status = 'pending' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
     -- Buckets are not region-splittable without redefining the helper;
     -- scoped admins get 0 rather than platform-wide numbers.
     'commission_7pct',      CASE WHEN v_regions IS NULL THEN public._commission_bucket_amount(v_from, v_to, 'provider') ELSE 0 END,
@@ -111,6 +79,14 @@ BEGIN
 END;
 $function$;
 
+DO $post$
+BEGIN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.platform_revenue_breakdown(timestamp with time zone, timestamp with time zone, uuid)'::regprocedure)) IS DISTINCT FROM 'f073eea50d88b468daf5d3942ace1f17' THEN
+    RAISE EXCEPTION '958 rollback postcheck: public.platform_revenue_breakdown is not the restored body';
+  END IF;
+END
+$post$;
+
 
 DO $guard$
 DECLARE
@@ -119,10 +95,10 @@ BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public.platform_revenue_overview(text, text, date, date)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '920: public.platform_revenue_overview is missing';
+    RAISE EXCEPTION '958 rollback: public.platform_revenue_overview is missing';
   END IF;
-  IF v_md5 NOT IN ('546aca145d5edaf11382d9b337616d12', '19009eb55a99affc2c43b8460e44dfa3') THEN
-    RAISE EXCEPTION '920: public.platform_revenue_overview body is % - neither the pinned body nor this migration''s. Re-pin against the current body before replacing it.', v_md5;
+  IF v_md5 NOT IN ('19009eb55a99affc2c43b8460e44dfa3', '546aca145d5edaf11382d9b337616d12') THEN
+    RAISE EXCEPTION '958 rollback: public.platform_revenue_overview body is % - neither 958''s nor the body it replaced; review by hand', v_md5;
   END IF;
 END
 $guard$;
@@ -172,7 +148,7 @@ BEGIN
     'total_gmv',      (SELECT COALESCE(SUM(o.total_amount), 0) FROM orders o WHERE o.status = 'delivered' AND o.created_at >= v_from AND o.created_at <= v_to AND (v_regions IS NULL OR public._merchant_region_id(o.merchant_id) = ANY(v_regions)))
       + (SELECT COALESCE(SUM(r.fare), 0) FROM rides r WHERE r.status = 'completed' AND r.completed_at >= v_from AND r.completed_at <= v_to AND (v_regions IS NULL OR COALESCE(public._merchant_region_id(r.merchant_id), public._point_region_id(r.pickup_latitude, r.pickup_longitude)) = ANY(v_regions)))
       + (SELECT COALESCE(SUM(sb.final_price), 0) FROM service_bookings sb WHERE sb.status = 'completed' AND sb.completed_at >= v_from AND sb.completed_at <= v_to AND (v_regions IS NULL OR public._point_region_id(sb.address_latitude, sb.address_longitude) = ANY(v_regions))),
-    'total_commission',(SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status <> 'reversed' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
+    'total_commission',(SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
     -- Buckets are not region-splittable; scoped admins get 0, not globals.
     'commission_7pct', CASE WHEN v_regions IS NULL THEN public._commission_bucket_amount(v_from, v_to, 'provider') ELSE 0 END,
     'commission_3pct', CASE WHEN v_regions IS NULL THEN public._commission_bucket_amount(v_from, v_to, 'merchant') ELSE 0 END,
@@ -184,6 +160,14 @@ BEGIN
 END;
 $function$;
 
+DO $post$
+BEGIN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.platform_revenue_overview(text, text, date, date)'::regprocedure)) IS DISTINCT FROM '546aca145d5edaf11382d9b337616d12' THEN
+    RAISE EXCEPTION '958 rollback postcheck: public.platform_revenue_overview is not the restored body';
+  END IF;
+END
+$post$;
+
 
 DO $guard$
 DECLARE
@@ -192,10 +176,10 @@ BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public.platform_commission_summary(timestamp with time zone, timestamp with time zone)'::regprocedure;
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '920: public.platform_commission_summary is missing';
+    RAISE EXCEPTION '958 rollback: public.platform_commission_summary is missing';
   END IF;
-  IF v_md5 NOT IN ('cdad82bc7c985642742b7c6f538315e4', '7efdb32f2de687ac98ed37da8501f3ee') THEN
-    RAISE EXCEPTION '920: public.platform_commission_summary body is % - neither the pinned body nor this migration''s. Re-pin against the current body before replacing it.', v_md5;
+  IF v_md5 NOT IN ('7efdb32f2de687ac98ed37da8501f3ee', 'cdad82bc7c985642742b7c6f538315e4') THEN
+    RAISE EXCEPTION '958 rollback: public.platform_commission_summary body is % - neither 958''s nor the body it replaced; review by hand', v_md5;
   END IF;
 END
 $guard$;
@@ -230,7 +214,7 @@ BEGIN
     'pending_commission',   (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status = 'computed' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))),
     'commission_by_rate', (
       SELECT COALESCE(jsonb_agg(jsonb_build_object('rate', pc.commission_rate, 'amount', pc.commission_amount)), '[]'::jsonb)
-      FROM platform_commissions pc WHERE pc.status <> 'reversed' AND pc.created_at >= v_from AND pc.created_at <= v_to
+      FROM platform_commissions pc WHERE pc.created_at >= v_from AND pc.created_at <= v_to
         AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions))
     ),
     -- Platform commission rules are global config, not counters.
@@ -245,3 +229,11 @@ BEGIN
   );
 END;
 $function$;
+
+DO $post$
+BEGIN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.platform_commission_summary(timestamp with time zone, timestamp with time zone)'::regprocedure)) IS DISTINCT FROM 'cdad82bc7c985642742b7c6f538315e4' THEN
+    RAISE EXCEPTION '958 rollback postcheck: public.platform_commission_summary is not the restored body';
+  END IF;
+END
+$post$;

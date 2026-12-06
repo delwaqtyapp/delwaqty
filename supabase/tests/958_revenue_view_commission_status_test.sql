@@ -1,9 +1,9 @@
--- 920: the revenue views count only non-reversed commission, and report settled
--- as fulfilled and computed as pending. Run after 920. Rolled back.
+-- 958: the revenue views count only non-reversed commission, and report settled
+-- as fulfilled and computed as pending. Run after 958. Rolled back.
 --
 -- The fixture is isolated to one day in 2001 so no other suite's rows can be in
 -- range: three commission rows, one per status, 10 settled, 20 computed and 40
--- reversed. Before 920 every view reported 70 as total, 0 as fulfilled and 0 as
+-- reversed. Before 958 every view reported 70 as total, 0 as fulfilled and 0 as
 -- pending; after it, 30 / 10 / 20, and the by-rate breakdown agrees with the
 -- total.
 BEGIN;
@@ -34,41 +34,41 @@ BEGIN
   v_b := public.platform_revenue_breakdown('2001-02-03 00:00+00'::timestamptz,
                                            '2001-02-04 00:00+00'::timestamptz, NULL);
   IF (v_b->>'total_commission')::numeric IS DISTINCT FROM 30 THEN
-    RAISE EXCEPTION '920: breakdown total_commission is %, expected 30 with reversed excluded', v_b->>'total_commission';
+    RAISE EXCEPTION '958: breakdown total_commission is %, expected 30 with reversed excluded', v_b->>'total_commission';
   END IF;
   IF (v_b->>'fulfilled_commission')::numeric IS DISTINCT FROM 10 THEN
-    RAISE EXCEPTION '920: breakdown fulfilled_commission is %, expected 10 from the settled row', v_b->>'fulfilled_commission';
+    RAISE EXCEPTION '958: breakdown fulfilled_commission is %, expected 10 from the settled row', v_b->>'fulfilled_commission';
   END IF;
   IF (v_b->>'pending_commission')::numeric IS DISTINCT FROM 20 THEN
-    RAISE EXCEPTION '920: breakdown pending_commission is %, expected 20 from the computed row', v_b->>'pending_commission';
+    RAISE EXCEPTION '958: breakdown pending_commission is %, expected 20 from the computed row', v_b->>'pending_commission';
   END IF;
 
   v_o := public.platform_revenue_overview('custom', NULL, '2001-02-03'::date, '2001-02-03'::date);
   IF (v_o->>'total_commission')::numeric IS DISTINCT FROM 30 THEN
-    RAISE EXCEPTION '920: overview total_commission is %, expected 30 with reversed excluded', v_o->>'total_commission';
+    RAISE EXCEPTION '958: overview total_commission is %, expected 30 with reversed excluded', v_o->>'total_commission';
   END IF;
 
   v_s := public.platform_commission_summary('2001-02-03 00:00+00'::timestamptz,
                                             '2001-02-04 00:00+00'::timestamptz);
   IF (v_s->>'total_commission')::numeric IS DISTINCT FROM 30 THEN
-    RAISE EXCEPTION '920: summary total_commission is %, expected 30', v_s->>'total_commission';
+    RAISE EXCEPTION '958: summary total_commission is %, expected 30', v_s->>'total_commission';
   END IF;
   IF (v_s->>'fulfilled_commission')::numeric IS DISTINCT FROM 10 THEN
-    RAISE EXCEPTION '920: summary fulfilled_commission is %, expected 10', v_s->>'fulfilled_commission';
+    RAISE EXCEPTION '958: summary fulfilled_commission is %, expected 10', v_s->>'fulfilled_commission';
   END IF;
   IF (v_s->>'pending_commission')::numeric IS DISTINCT FROM 20 THEN
-    RAISE EXCEPTION '920: summary pending_commission is %, expected 20', v_s->>'pending_commission';
+    RAISE EXCEPTION '958: summary pending_commission is %, expected 20', v_s->>'pending_commission';
   END IF;
 
   -- The by-rate breakdown must agree with the total on the same payload.
   SELECT COALESCE(SUM((e->>'amount')::numeric), 0) INTO v_sum
     FROM jsonb_array_elements(v_s->'commission_by_rate') e;
   IF v_sum IS DISTINCT FROM 30 THEN
-    RAISE EXCEPTION '920: commission_by_rate sums to %, expected 30 with reversed excluded', v_sum;
+    RAISE EXCEPTION '958: commission_by_rate sums to %, expected 30 with reversed excluded', v_sum;
   END IF;
 
-  RAISE NOTICE '920_revenue_view_commission_status_test: all assertions passed';
+  RAISE NOTICE '958_revenue_view_commission_status_test: all assertions passed';
 END $$;
 
-SELECT 'PASS: 920_revenue_view_commission_status_test.sql' AS result;
+SELECT 'PASS: 958_revenue_view_commission_status_test.sql' AS result;
 ROLLBACK;

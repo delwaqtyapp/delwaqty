@@ -505,6 +505,7 @@ jobs:
           errored=()
           still_failing=()
           now_passing=()
+          skipped=()
           passed=0
           handed=0
           for f in "${run[@]}"; do
@@ -555,6 +556,26 @@ jobs:
               grep -E '^[[:space:]]*not ok [0-9]+' "$out" | head -6 | sed 's/^/    /'
             else
               passed=$((passed + 1))
+              # A green line only says psql was handed the file and did not error.
+              # It does not say an assertion ran: a file whose plan skipped itself,
+              # or one that carries no plan at all, reads exactly like a file that
+              # passed. Print what the file actually produced, per file, so a green
+              # run carries its own proof - the way the golden artifact carries its
+              # own manifest instead of trusting the summary above it.
+              plan="$(grep -oE '^[[:space:]]*1\.\.[0-9]+' "$out" | tail -1 | tr -d ' ')"
+              okc="$(grep -cE '^[[:space:]]*ok [0-9]+' "$out" || true)"
+              skipc="$(grep -cE '^[[:space:]]*ok [0-9]+.*#[[:space:]]*SKIP' "$out" || true)"
+              if [ -z "$plan" ]; then
+                # Most files here are not pgTAP: they assert by raising, so the
+                # exit code under ON_ERROR_STOP is the verdict and there is no
+                # plan to count. Say that rather than printing a bare PASS.
+                echo "PASS  $f  no TAP plan (asserts by raising); psql exited 0"
+              elif [ "${plan#1..}" = "0" ] || { [ "$okc" -gt 0 ] && [ "$okc" = "$skipc" ]; }; then
+                skipped+=("$f")
+                echo "SKIP  $f  plan $plan, ok $okc, $skipc skipped: the file ran and asserted nothing"
+              else
+                echo "PASS  $f  plan $plan, ok $okc${skipc:+, $skipc skipped}"
+              fi
             fi
           done
           # The run itself is checked against the computed list: the number of files
@@ -572,6 +593,7 @@ jobs:
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
+            echo "- passed files whose plan skipped itself, so nothing was asserted: ${#skipped[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then
               echo ""
               echo "**Failing assertions**"
@@ -582,7 +604,16 @@ jobs:
               echo "**Errors**"
               printf -- '- %s\n' "${errored[@]}"
             fi
+            if [ "${#skipped[@]}" -gt 0 ]; then
+              echo ""
+              echo "**Green but asserting nothing**"
+              printf -- '- %s\n' "${skipped[@]}"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${#skipped[@]}" -gt 0 ]; then
+            echo "::warning::${#skipped[@]} file(s) passed without asserting anything - a plan that skipped itself, or a plan of 1..0. They are listed in the summary; a file that never asserts is not a test that passed."
+            printf '::warning file=%s::ran green and asserted nothing\n' "${skipped[@]}"
+          fi
           if [ "${#now_passing[@]}" -gt 0 ]; then
             echo "::error::${#now_passing[@]} quarantined file(s) now pass. Delete their lines and lower QUARANTINE_CEILING: the quarantine only shrinks."
             printf '::error::%s\n' "${now_passing[@]}"

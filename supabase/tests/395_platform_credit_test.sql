@@ -224,8 +224,9 @@ begin
     'B: single restore row after retries';
 
   -- ============ C. Coupon + gift (customer c6) ========================
-  insert into public.coupons(code, description, discount_type, discount_value, minimum_order, is_active)
-  values ('ZZ-GIFT-10', 'zz test coupon', 'fixed', 10, 0, true);
+  -- No shop, so 800's funder CHECK needs the platform named explicitly.
+  insert into public.coupons(code, description, discount_type, discount_value, minimum_order, is_active, funded_by)
+  values ('ZZ-GIFT-10', 'zz test coupon', 'fixed', 10, 0, true, 'platform');
   perform set_config('request.jwt.claim.sub', t.c6::text, true);
   perform public._platform_credit_grant(t.c6, 20, null);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),

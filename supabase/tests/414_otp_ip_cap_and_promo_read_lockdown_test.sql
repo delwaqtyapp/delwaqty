@@ -7,9 +7,10 @@ INSERT INTO auth.users(id,email,raw_user_meta_data) VALUES
 ('fb414000-0000-4000-8000-000000000001','zz414-customer@example.invalid','{"user_type":"customer"}');
 INSERT INTO public.platform_settings(id, support_phone) VALUES ('default','+201000000414')
 ON CONFLICT (id) DO UPDATE SET support_phone='+201000000414';
-INSERT INTO public.coupons(code, discount_type, discount_value, is_active) VALUES
-('ZZ414ACTIVE','percentage',10,true),
-('ZZ414INACTIVE','percentage',10,false);
+-- No shop, so 800's funder CHECK needs the platform named explicitly.
+INSERT INTO public.coupons(code, discount_type, discount_value, is_active, funded_by) VALUES
+('ZZ414ACTIVE','percentage',10,true,'platform'),
+('ZZ414INACTIVE','percentage',10,false,'platform');
 INSERT INTO public.promo_codes(code, discount_type, discount_value, is_active) VALUES
 ('ZZ414PROMO','percentage',10,true),
 ('ZZ414PROMOOFF','percentage',10,false);

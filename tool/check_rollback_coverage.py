@@ -39,6 +39,7 @@ RB = ROOT / 'supabase' / 'rollback'
 # Migrations whose rollback must be complete. Extend as rollbacks are written.
 ENFORCED = [
     '749_settlement_fix',
+    '800_coupon_funding',
     '854_captain_open_obligations',
     '887_admin_review_withdrawal_region',
 ]

@@ -25,8 +25,9 @@ values ('face0000-0000-4000-8000-000000000061','face0000-0000-4000-8000-00000000
         'zz-race-product',25,true,100),
        ('face0000-0000-4000-8000-000000000062','face0000-0000-4000-8000-000000000051',
         'zz-race-product-2',25,true,100);
-insert into public.coupons(code, description, discount_type, discount_value, minimum_order, usage_limit, is_active)
-values ('ZZ-RACE5', 'zz race coupon', 'fixed', 5, 0, 10, true);
+-- No shop, so 800's funder CHECK needs the platform named explicitly.
+insert into public.coupons(code, description, discount_type, discount_value, minimum_order, usage_limit, is_active, funded_by)
+values ('ZZ-RACE5', 'zz race coupon', 'fixed', 5, 0, 10, true, 'platform');
 select public._platform_credit_grant('face0000-0000-4000-8000-0000000000c2', 20, null);
 select public._platform_credit_grant('face0000-0000-4000-8000-0000000000c3', 20, null);
 

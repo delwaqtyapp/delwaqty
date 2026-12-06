@@ -111,7 +111,9 @@ DECLARE r record; lit text; bad text := '';
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.merchant_ledger',            'entry_type', ARRAY['credit','debit','reversal']),
-    ('public.merchant_cash_ledger',       'kind',       ARRAY['stop_remittance_shortfall','guarantee_payout','customer_refusal','merchant_borne_excess','adjust','payout']),
+    -- platform_coupon is 800_coupon_funding.sql's kind. It needs no bucket decision of its
+    -- own: merchant_cash_ledger's bucket is the ledger constant 'compensations' for every row.
+    ('public.merchant_cash_ledger',       'kind',       ARRAY['stop_remittance_shortfall','guarantee_payout','customer_refusal','merchant_borne_excess','adjust','payout','platform_coupon']),
     ('public.merchant_commission_ledger', 'kind',       ARRAY['topup','commission','delivery_commission','commission_reversal','delivery_commission_reversal','adjust']),
     ('public.driver_earnings',            'type',       ARRAY['trip','bonus','tip','withdrawal','adjustment','cancellation_compensation']),
     ('public.driver_commission_ledger',   'kind',       ARRAY['topup','commission','commission_reversal','adjust','trip_start_no_scan_penalty'])

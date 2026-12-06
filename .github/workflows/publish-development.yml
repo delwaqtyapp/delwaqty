@@ -14,6 +14,12 @@ name: Publish development
 # authorizes one build at a time, the variable names that head, and the next merge
 # moves master past it so the authorization cannot be reused.
 #
+# Two conditions, both required, both checked at the moment of publishing: the run's
+# head equals the authorized head, and that head is still the tip of master. A run
+# that finishes after a later merge fails the second one, because publishing it would
+# move development backwards. Either refusal prints which condition failed and the
+# heads involved, so a refusal never looks like a quiet publish.
+#
 # The duplicate guard is the release itself: before publishing, this reads the
 # development release body and stops if it already names this CI run's head commit.
 # Whichever path arrives second finds the work done and says so instead of
@@ -77,9 +83,27 @@ jobs:
           echo "run=$CI_RUN" >> "$GITHUB_OUTPUT"
           head=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" --jq .head_sha)
           echo "head=$head" >> "$GITHUB_OUTPUT"
-          if [ "$EVENT" = "workflow_run" ] && [ "$AUTHORIZED" != "$head" ]; then
+          # The head has to be master *now*, not master when the run started: a run
+          # that finishes after a later merge is a build of a commit master has
+          # already left behind, and publishing it would move development backwards.
+          master=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
+          if [ "$EVENT" = "workflow_run" ]; then
+            refuse=''
+            if [ "$AUTHORIZED" != "$head" ]; then
+              refuse="authorization names ${AUTHORIZED:-nothing} (PUBLISH_AUTHORIZED_HEAD), run is $head"
+            elif [ "$head" != "$master" ]; then
+              refuse="run is $head but master is now $master"
+            fi
+            if [ -n "$refuse" ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "::notice::Not publishing. $refuse. Nothing published."
+              echo "Refused: $refuse" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          elif [ "$head" != "$master" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::CI/CD is green at $head, but no publish is authorized for that head (PUBLISH_AUTHORIZED_HEAD is '${AUTHORIZED:-empty}'). Nothing published; a green run is not an authorization."
+            echo "::notice::Not publishing. Dispatched for run $CI_RUN at $head, but master is now $master. Nothing published."
+            echo "Refused: dispatched head $head is not master ($master)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           published=$(gh api "repos/delwaqtyapp/delwaqty-builds/releases/tags/development" \

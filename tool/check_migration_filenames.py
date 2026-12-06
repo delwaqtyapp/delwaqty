@@ -66,6 +66,7 @@ from pathlib import Path
 # Verbatim from supabase/cli (MIGRATE_FILE_PATTERN), CLI 3.2.0 as pinned in
 # .github/workflows/ci.yml and harness-suites.yml. Do not edit this by hand
 # except to follow an upstream change, and say which version you followed.
+CLI_VERSION_MIRRORED = "3.2.0"
 CLI_PATTERN_SOURCE = r"^([0-9]+)_(.*)\.sql$"
 PATTERN = re.compile(CLI_PATTERN_SOURCE)
 PATTERN_TEXT = "<digits>_<name>.sql"
@@ -96,6 +97,56 @@ EXCEPTIONS_GRANTED = "424a_hardening_acl_and_helpers.sql,424b_prod_backports.sql
 # that ordinary work never touches it, and a real shrink below it is a decision
 # someone makes here, with the number in front of them.
 MIN_EXPECTED_SQL_FILES = 300
+
+
+# Where the CLI version is pinned. Both workflows install the CLI and both name
+# the version as a literal; nothing in the repo makes them agree, so this guard
+# reads them and refuses a tree where they disagree with each other or with the
+# version the pattern above was copied from. Two literals that drift are how the
+# mirror goes quiet: one workflow upgrades, the pattern here does not, and the
+# first sign is a skipped migration.
+PINNED_IN = (".github/workflows/ci.yml", ".github/workflows/harness-suites.yml")
+SETUP_CLI_MARKER = "supabase/setup-cli@v1"
+
+
+def pinned_version(text):
+    """Return the version installed after the setup-cli marker, or None."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if SETUP_CLI_MARKER in line:
+            for follow in lines[i + 1:i + 6]:
+                stripped = follow.strip()
+                if stripped.startswith("version:"):
+                    return stripped.split(":", 1)[1].strip().strip('"\'')
+    return None
+
+
+def pin_problems(root, paths=PINNED_IN, mirrored=CLI_VERSION_MIRRORED):
+    """Return problems when the workflow pins disagree with each other or with us."""
+    found, problems = {}, []
+    for rel in paths:
+        path = Path(root, rel)
+        if not path.is_file():
+            problems.append(("pin", f"{rel} is missing, so the CLI version this pattern mirrors cannot be checked"))
+            continue
+        version = pinned_version(path.read_text())
+        if version is None:
+            problems.append(("pin", f"{rel} installs the Supabase CLI but names no version, so the mirror cannot be checked"))
+            continue
+        found[rel] = version
+    distinct = sorted(set(found.values()))
+    if len(distinct) > 1:
+        problems.append(
+            ("pin", f"the workflows pin different CLI versions - {found}. The pattern in this file mirrors one "
+                    f"version; two pins means one of them is not the version the pattern was copied from")
+        )
+    elif distinct and distinct[0] != mirrored:
+        problems.append(
+            ("pin", f"the workflows pin the Supabase CLI {distinct[0]} and CLI_PATTERN_SOURCE was copied from "
+                    f"{mirrored}. Re-read the upstream pattern for the new version, update the constant and the "
+                    f"self-test's pattern cases, then update CLI_VERSION_MIRRORED")
+        )
+    return problems
 
 
 def display(name):
@@ -137,7 +188,7 @@ def floor_problem(total, floor):
     )
 
 
-def check(directory, exceptions=None, ceiling=None, granted=None, floor=None):
+def check(directory, exceptions=None, ceiling=None, granted=None, floor=None, root=None):
     """Return (problems, lines). problems is a list of (kind, text) pairs."""
     exceptions = EXCEPTIONS if exceptions is None else exceptions
     ceiling = EXCEPTION_CEILING if ceiling is None else ceiling
@@ -209,6 +260,9 @@ def check(directory, exceptions=None, ceiling=None, granted=None, floor=None):
             )
         )
 
+    if root is not None:
+        problems.extend(pin_problems(root))
+
     floor_hit = floor_problem(total, floor)
     if floor_hit is not None:
         problems.append(floor_hit)
@@ -237,6 +291,7 @@ def report(problems, lines):
         ("ceiling-mismatch", "FAIL: the exception ceiling does not match the list:"),
         ("exception-set", "FAIL: the exceptions are not the set the ceiling was granted for:"),
         ("floor", "FAIL: the tree read is too small to be the tree:"),
+        ("pin", "FAIL: the CLI version this pattern mirrors cannot be trusted:"),
         ("unreadable", "FAIL: nothing was read:"),
     ]
     for kind, heading in groups:
@@ -308,7 +363,36 @@ def self_test():
             else:
                 print(f"  self-test ok: {name}")
 
-    total_cases = len(pattern_cases) + 2 + len(tree_cases)
+    # The pin: both workflows name the CLI version, and the pattern above mirrors
+    # one of them. These cases prove the guard refuses a tree where they drift.
+    pin_cases = [
+        # name, files, expected problems, check against the repo's own path list
+        ("pins agree", {"a.yml": "3.2.0", "b.yml": "3.2.0"}, 0, False),
+        ("pins disagree", {"a.yml": "3.3.0", "b.yml": "3.2.0"}, 1, False),
+        ("mirror is stale", {"a.yml": "3.3.0", "b.yml": "3.3.0"}, 1, False),
+        ("a pin names no version", {"a.yml": None, "b.yml": "3.2.0"}, 1, False),
+        # the repo's own path list, with one of the two workflow files absent
+        ("one pin file missing", {"ci.yml": "3.2.0"}, 1, True),
+    ]
+    for name, files, want, use_default in pin_cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            rels = []
+            for filename, version in files.items():
+                rel = f".github/workflows/{filename}"
+                Path(tmp, rel).parent.mkdir(parents=True, exist_ok=True)
+                body = "      - uses: supabase/setup-cli@v1\n"
+                if version is not None:
+                    body += f"        with:\n          version: {version}\n"
+                Path(tmp, rel).write_text(body)
+                rels.append(rel)
+            got = len(pin_problems(tmp) if use_default else pin_problems(tmp, tuple(rels)))
+            if got != want:
+                failures += 1
+                print(f"  SELF-TEST FAIL pin {name}: {got} problems, want {want}")
+            else:
+                print(f"  self-test ok: pin {name}")
+
+    total_cases = len(pattern_cases) + 2 + len(tree_cases) + len(pin_cases)
     if failures:
         print(f"SELF-TEST FAILED: {failures} of {total_cases} cases")
         return 1
@@ -329,7 +413,7 @@ def main():
         print(f"FAIL: {args.dir} is not a directory, so nothing was read", file=sys.stderr)
         return 3
     try:
-        problems, lines = check(args.dir, floor=args.floor)
+        problems, lines = check(args.dir, floor=args.floor, root=Path(args.dir).parent.parent)
     except Exception as err:  # noqa: BLE001 - a guard that cannot run must not pass
         print(f"FAIL: the guard could not evaluate {args.dir}: {type(err).__name__}: {err}", file=sys.stderr)
         return 3

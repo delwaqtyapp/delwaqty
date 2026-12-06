@@ -72,13 +72,15 @@ SELECT 'merchant'::text AS account_type,
                                  WHERE d.order_id = o.id AND d.state IN ('cancelled', 'closed_unpaid'))
                 AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
                                  WHERE l.order_id = o.id AND l.kind = 'commission')
-                -- The absence of a commission row is only "settled" when one of the
-                -- three readings below holds. It is one OR group on purpose: each is a
-                -- reason the row is legitimately missing, and any one of them alone is
-                -- enough. Written as a chain of ANDs (416250f) each clause became a
-                -- condition the others had to pass, and a cash order at a zero rate then
-                -- had to be both "settled at zero" and "already remitted" to count at
-                -- all - so an unremitted cash order read as a final number.
+                -- The absence of a commission row counts as settled only when none of
+                -- the three readings below holds. When any one of them holds the row is
+                -- legitimately missing, the order stays pending - unknown - and the
+                -- headline withholds a number instead of printing one. It is one OR group
+                -- on purpose: each reading is a reason the row is missing, and any one
+                -- alone is enough. Written as a chain of ANDs (416250f) each clause became
+                -- a condition the others had to pass, so a cash order at a zero rate had
+                -- to be both "settled at zero" and "already remitted" before it counted
+                -- at all - and an unremitted cash order then read as a final number.
                 AND (
                   -- (a) the order's own rate makes the commission zero, so there was
                   -- never an amount to post: _mwallet_post returns early on a zero

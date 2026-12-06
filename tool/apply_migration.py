@@ -259,6 +259,8 @@ V_UNCLEAR = "recorded, nothing to check it against"
 V_PRESENT_UNRECORDED = "not recorded, objects present"
 V_PENDING = "not recorded"
 V_PENDING_NO_PROBE = "not recorded, no object probe"
+V_EXCUSED = "DIFFERS from the recorded text (excused)"
+EXCEPTIONS_FILE = MIGRATIONS_DIR / "VERIFY_EXCEPTIONS.txt"
 
 FAILING_VERDICTS = (V_DIFFERS, V_TEXT_GONE_MISSING)
 
@@ -1125,6 +1127,42 @@ def load_dependencies(path=None):
     return declared, problems
 
 
+def load_exceptions(path=None):
+    """{(target, version): reason} from VERIFY_EXCEPTIONS.txt.
+
+    A registry row records what actually ran on that target. Where a migration
+    was applied from a file that is not the repo's file, the row and the file
+    will disagree forever, and rewriting the row to match would make the registry
+    claim the substitution never happened. The exception is the honest form: this
+    target, this version, why, and what ends it.
+
+    Keyed by target as well as version, so the same drift on another project is
+    not covered by it. An absent file means no exceptions, which is a legitimate
+    state; a line that does not parse is a refusal, because a malformed exception
+    could silently excuse the wrong thing.
+    """
+    path = Path(path or EXCEPTIONS_FILE)
+    if not path.exists():
+        return {}
+    found = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        text = line.split("#", 1)[0].strip()
+        if not text:
+            continue
+        parts = text.split(None, 2)
+        if len(parts) < 3:
+            raise Refused(
+                "%s:%d reads %r. One line per exception: `<target> <version> "
+                "<why it stands, and what ends it>`" % (path.name, number, line.strip()))
+        target, version, reason = parts
+        key = (target, version)
+        if key in found:
+            raise Refused("%s:%d excuses %s on %s a second time"
+                          % (path.name, number, version, target))
+        found[key] = reason.strip()
+    return found
+
+
 def dependency_state(dependency, recorded_versions, earlier, objects, present):
     """How one declared dependency stands on this target.
 
@@ -1314,6 +1352,7 @@ def verify(transport, migrations, probe=True, strict=False):
     listed under COULD NOT CHECK.
     """
     existing = recorded(transport, [m.version for m in migrations], read_only=True)
+    exceptions = load_exceptions()
 
     objects = {}
     truncated = set()
@@ -1346,9 +1385,17 @@ def verify(transport, migrations, probe=True, strict=False):
     failures = 0
     counts = {}
     unchecked = []
+    excused = []
+    stale = []
     for migration in migrations:
         verdict, _ = verdict_for(migration.version, migration.md5, existing,
                                  objects[migration.version], present)
+        excuse = exceptions.get((transport.target, migration.version))
+        if excuse and verdict == V_DIFFERS:
+            verdict = V_EXCUSED
+            excused.append((migration, excuse))
+        elif excuse:
+            stale.append((migration, excuse))
         counts[verdict] = counts.get(verdict, 0) + 1
         if fails(verdict, strict):
             failures += 1
@@ -1367,7 +1414,7 @@ def verify(transport, migrations, probe=True, strict=False):
     probed = sum(counts.get(v, 0) for v in
                  (V_TEXT_GONE, V_TEXT_GONE_MISSING, V_PRESENT_UNRECORDED, V_PENDING))
     print("")
-    for verdict in (V_MATCH, V_DIFFERS, V_TEXT_GONE, V_TEXT_GONE_MISSING,
+    for verdict in (V_MATCH, V_DIFFERS, V_EXCUSED, V_TEXT_GONE, V_TEXT_GONE_MISSING,
                     V_UNCLEAR, V_PRESENT_UNRECORDED, V_PENDING, V_PENDING_NO_PROBE):
         if counts.get(verdict):
             print("  %-46s %d" % (verdict, counts[verdict]))
@@ -1383,6 +1430,21 @@ def verify(transport, migrations, probe=True, strict=False):
               % len(unchecked))
         for name in unchecked:
             print("  %s" % name)
+    if excused:
+        print("")
+        print("EXCUSED (%d): the registry and the file disagree on purpose, and "
+              "the row is not rewritten, because it records what ran:" % len(excused))
+        for migration, excuse in excused:
+            print("  %s on %s: %s" % (migration.name, transport.target, excuse))
+    if stale:
+        print("")
+        print("STALE EXCEPTION (%d): excused for a file that now agrees with the "
+              "registry, so the exception has expired and should be removed:"
+              % len(stale))
+        for migration, excuse in stale:
+            print("  %s on %s: %s" % (migration.name, transport.target, excuse))
+        if strict:
+            failures += len(stale)
     if counts.get(V_PRESENT_UNRECORDED):
         print("")
         print("RECORDED NOWHERE BUT PRESENT (%d): no registry row, and at least one "
@@ -1397,7 +1459,9 @@ def verify(transport, migrations, probe=True, strict=False):
                  if strict else "disagree with the database"))
         return 1
     print("")
-    print("no disagreement found in what could be checked.")
+    print("no disagreement found in what could be checked%s."
+          % ("" if not excused else
+             ", and %d named disagreement(s) excused above" % len(excused)))
     return 0
 
 
@@ -1728,6 +1792,23 @@ def self_test():
          not declared_cycle(two_way, "529", "528", {"529"}))
     case("a one-way declaration is not a cycle",
          not declared_cycle({"528": ["529"]}, "529", "528", {"528", "529"}))
+
+    # Verify exceptions: named by target and version, and refused when malformed.
+    d2 = Path(tempfile.mkdtemp())
+    exc = d2 / "VERIFY_EXCEPTIONS.txt"
+    exc.write_text("# a comment\n\nproject:abc 704 substituted 704, ends when 704 "
+                   "is re-applied\n", encoding="utf-8")
+    case("an exception reads as target, version and reason",
+         load_exceptions(exc) == {("project:abc", "704"):
+                                  "substituted 704, ends when 704 is re-applied"})
+    case("an absent exceptions file is no exceptions",
+         load_exceptions(d2 / "absent.txt") == {})
+    exc.write_text("project:abc 704\n", encoding="utf-8")
+    case("a malformed exception line is refused",
+         refused(lambda: load_exceptions(exc)))
+    exc.write_text("project:abc 704 why\nproject:abc 704 why\n", encoding="utf-8")
+    case("the same exception twice is refused",
+         refused(lambda: load_exceptions(exc)))
 
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:

@@ -34,7 +34,10 @@ namespace Delwaqty.Pos.Core.Tests
             // this pass while the item row printed "11", because the subtotal and total rows
             // also carry the amount. The name line carries the unit, so the quantity column
             // holds the number and the row stays inside the width.
-            var lines = text.Split('\n');
+            // AppendLine writes Environment.NewLine, which is CRLF on the Windows runner: split
+            // on the newline only and every line keeps a trailing carriage return, which makes a
+            // width check off by one for a reason that has nothing to do with the receipt.
+            var lines = text.Replace("\r\n", "\n").Split('\n');
             var nameLine = Array.FindIndex(lines, x => x.Contains("لحم بقري"));
             Assert.True(nameLine >= 0, "the item name line is missing");
             Assert.Contains("كجم", lines[nameLine]);

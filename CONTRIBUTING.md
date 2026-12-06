@@ -73,6 +73,8 @@ curl -s "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls/<number>" | jq 
 
 `tool/refuse_push_to_merged_branch.sh` makes that check and exits 2 when the branch is merged, so a push script can call it instead of remembering. It exits 3 when it cannot read the answer, and 3 is a refusal too: a check that cannot tell "nothing to check" from "the check did not run" must never pass.
 
+It compares the head branch name across every pull request in the repository, open and closed, including ones opened from a fork, and pages through all of them; the first version asked the API for one owner's head and one page, which silently missed both a fork's PR and an older merged one. What it still cannot prove, it says by exiting 3 rather than 0: a fork PR whose branch was renamed before it merged, or a repository that has grown past 2000 pull requests.
+
 ### Folding one branch into another
 
 Merge the other branch's **current tip**, never a remote-tracking ref you have not just fetched:
@@ -137,7 +139,13 @@ END IF;
 
 **Anchor on something that does not move**: a full statement, a signature with its argument list, a grant line with its grantee. Not a comment, not a fragment picked because it was easy to copy, and not a line a later migration rewrites. The anchor is matched against the body as it stands when your file runs, which is not the body you were looking at when you wrote it.
 
-**When it does not match, the migration raises, and what the raise leaves behind depends on what wrapped it.** `supabase db start` wraps the batch (744's header says so), so a raise there takes the batch with it. A hand-run `psql -f` has no wrapper, so every statement before the raise is already committed. Design for the worse of the two: put every anchor check in one block at the top of the file, before the first `CREATE`, `ALTER` or `INSERT`, so a mismatch cannot leave half a migration applied. A file whose checks are scattered through it is a file that can be half applied.
+**When it does not match, the migration raises, and what the raise leaves behind depends on how it was run.** `supabase db start` wraps the batch (744's header says so), so a raise there takes the batch with it. Hand-run it the way CI runs it:
+
+```bash
+psql -v ON_ERROR_STOP=1 -f supabase/migrations/NNN_your_migration.sql
+```
+
+Without `ON_ERROR_STOP` psql prints the raise and then runs the rest of the file anyway, so the migration reports a failure and still applies every statement after it - a half-applied file and an error that scrolled past. With the flag the file stops at the raise. Neither one undoes what already ran, because a hand-run `psql -f` has no wrapper and every statement before the raise is already committed. Design for the worse of the two: put every anchor check in one block at the top of the file, before the first `CREATE`, `ALTER` or `INSERT`, so a mismatch cannot leave half a migration applied. A file whose checks are scattered through it is a file that can be half applied.
 
 **A second run must be a no-op.** Mark what you inserted and return early when the marker is already in the body, or the re-run either patches twice or fails on the anchor it has already consumed:
 
@@ -165,11 +173,28 @@ One allocator: the CI team. A number is claimed by a pushed migration file on an
 Before choosing a number, list what is already claimed:
 
 ```bash
-for n in $(curl -s "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls?state=open&per_page=100" | jq -r '.[].number'); do
-  curl -s "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls/$n/files?per_page=100" |
-    jq -r --arg n "$n" '.[] | select(.filename|test("^supabase/migrations/[0-9]")) | "\($n) \(.filename)"'
+# every migration file claimed by an open PR; needs GITHUB_TOKEN
+page=1
+while :; do
+  prs=$(curl -s -H "Authorization: Bearer $GITHUB_TOKEN" \
+    "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls?state=open&per_page=100&page=$page")
+  for n in $(printf '%s' "$prs" | jq -r '.[].number'); do
+    fpage=1
+    while :; do
+      files=$(curl -s -H "Authorization: Bearer $GITHUB_TOKEN" \
+        "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls/$n/files?per_page=100&page=$fpage")
+      printf '%s' "$files" | jq -r --arg n "$n" \
+        '.[] | select(.filename|test("^supabase/migrations/[0-9]")) | "\($n) \(.filename)"'
+      [ "$(printf '%s' "$files" | jq 'length')" -lt 100 ] && break
+      fpage=$((fpage+1)); [ "$fpage" -gt 10 ] && break
+    done
+  done
+  [ "$(printf '%s' "$prs" | jq 'length')" -lt 100 ] && break
+  page=$((page+1)); [ "$page" -gt 20 ] && break
 done
 ```
+
+Both loops page until a short page, so the listing is complete up to 2000 open PRs and 1000 changed files per PR. Past either cap it is silently short, which is the failure that looks like good news: if you ever see either cap, the number comes from the guard's job rather than from this command.
 
 Take the highest number on live master plus one, and skip anything that list shows. Numbers are assigned at merge time, so a PR that says "this is 820" is saying what the file is called today, not what it will be called on master.
 

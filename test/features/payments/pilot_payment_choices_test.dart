@@ -176,8 +176,15 @@ void main() {
         );
         // The payment section sits below the fold in the checkout
         // ListView, which builds lazily: scroll it into view first, so
-        // the assertion reads what the customer can actually see.
-        await tester.scrollUntilVisible(find.text(l10n.cashOnDelivery), 200);
+        // the assertion reads what the customer can actually see. The
+        // scrollable is named explicitly: the bare default matches every
+        // Scrollable on the page (the ListView plus each TextField's own)
+        // and throws "too many elements" before any assertion runs.
+        await tester.scrollUntilVisible(
+          find.text(l10n.cashOnDelivery),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pump();
         expect(find.text(l10n.cashOnDelivery), findsOneWidget);
         expect(find.text(l10n.paymentWallet), findsNothing);
@@ -198,7 +205,11 @@ void main() {
         final l10n = AppLocalizations.of(
           tester.element(find.byType(CheckoutPage)),
         );
-        await tester.scrollUntilVisible(find.text(l10n.placeOrder), 200);
+        await tester.scrollUntilVisible(
+          find.text(l10n.placeOrder),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.tap(find.text(l10n.placeOrder));
         await tester.pumpAndSettle();
 
@@ -228,7 +239,11 @@ void main() {
       _placedOrder('o1', 'm1', 'Store One'),
     ]);
     await pumpCheckout(tester, orderRepo: orderRepo);
-    await tester.scrollUntilVisible(find.text('Place Order'), 200);
+    await tester.scrollUntilVisible(
+      find.text('Place Order'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Place Order'));
     await tester.pumpAndSettle();
 

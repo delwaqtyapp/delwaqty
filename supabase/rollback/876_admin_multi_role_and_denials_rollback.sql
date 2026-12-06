@@ -346,7 +346,7 @@ DECLARE
   -- function is visible on the search_path, so a text comparison silently fails
   -- to exclude the very functions this block drops.
   v_doomed constant oid[] := ARRAY[
-    to_regprocedure('public.owner_lift_admin_permission_denial(uuid,text,text)'),
+    to_regprocedure('public.owner_lift_admin_permission_denial(uuid,text,text,timestamptz)'),
     to_regprocedure('public.owner_deny_admin_permission(uuid,text,text)'),
     to_regprocedure('public.owner_revoke_admin_role(uuid,text,text)'),
     to_regprocedure('public.owner_assign_admin_role(uuid,text,text)'),
@@ -379,7 +379,7 @@ BEGIN
     RAISE EXCEPTION '876 rollback refused: these functions still call the role helpers or read the tables this file drops, so nothing was dropped: %', v_left;
   END IF;
 
-  EXECUTE 'DROP FUNCTION IF EXISTS public.owner_lift_admin_permission_denial(uuid, text, text)';
+  EXECUTE 'DROP FUNCTION IF EXISTS public.owner_lift_admin_permission_denial(uuid, text, text, timestamptz)';
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_deny_admin_permission(uuid, text, text)';
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_revoke_admin_role(uuid, text, text)';
   EXECUTE 'DROP FUNCTION IF EXISTS public.owner_assign_admin_role(uuid, text, text)';

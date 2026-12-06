@@ -32,6 +32,18 @@
 --     says "not this one". The narrower statement stands until the owner says
 --     otherwise in as many words, and the lift audit row names the denial's
 --     reason and who wrote it, so a reversal reads as a reversal.
+--   * A LIFT CLEARS THE DENIAL IT NAMES, NOT WHICHEVER ONE MATCHES. There is one
+--     row per (admin, code) and a re-deny overwrites it in place, so "delete the
+--     row that matches now" is a statement about the present, not about what the
+--     owner was shown: a replayed request authorized against an older denial
+--     would take back a denial made after it. The lift therefore takes the
+--     denied_at the owner was shown, refuses with DENIAL_REPLACED when the row in
+--     the table is newer, and refuses with DENIAL_NOT_IDENTIFIED when it is given
+--     no timestamp at all. A retry of a lift that already ran finds no row and is
+--     a no-op. denied_at is written with clock_timestamp(), not now(), so a
+--     re-deny in the same transaction still gets a later timestamp than the one
+--     it replaced - now() is the transaction's start and would make the two
+--     indistinguishable.
 --   * Evaluation order in has_permission: owner, then denial, then grant, then
 --     level default. Denial-before-grant is redundant while the invariant holds
 --     and it is the correct fail-closed default for the day a later migration
@@ -134,7 +146,7 @@ CREATE TABLE IF NOT EXISTS public.admin_permission_denials (
   permission  text NOT NULL,
   reason      text,
   denied_by   uuid REFERENCES public.users(id) ON DELETE SET NULL,
-  denied_at   timestamptz NOT NULL DEFAULT now(),
+  denied_at   timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (admin_id, permission)
 );
 ALTER TABLE public.admin_permission_denials ENABLE ROW LEVEL SECURITY;
@@ -365,7 +377,7 @@ BEGIN
   INSERT INTO public.admin_permission_denials (admin_id, permission, reason, denied_by)
   VALUES (p_admin_id, p_permission, p_reason, auth.uid())
   ON CONFLICT (admin_id, permission)
-  DO UPDATE SET reason = EXCLUDED.reason, denied_by = EXCLUDED.denied_by, denied_at = now();
+  DO UPDATE SET reason = EXCLUDED.reason, denied_by = EXCLUDED.denied_by, denied_at = clock_timestamp();
 
   PERFORM public.write_audit(
     'PERMISSION_DENIED', 'admin_permission_denials', p_admin_id::text,
@@ -375,7 +387,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.owner_deny_admin_permission(uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.owner_deny_admin_permission(uuid, text, text) TO authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.owner_lift_admin_permission_denial(p_admin_id uuid, p_permission text, p_reason text DEFAULT NULL::text)
+CREATE OR REPLACE FUNCTION public.owner_lift_admin_permission_denial(p_admin_id uuid, p_permission text, p_reason text DEFAULT NULL::text, p_denied_at timestamptz DEFAULT NULL::timestamptz)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -387,21 +399,37 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RAISE EXCEPTION 'forbidden: owner only' USING ERRCODE = '42501';
   END IF;
+  -- 876 R7: the lift clears the denial it was authorized against. Without the
+  -- timestamp it would delete whichever denial is in the table now, and a
+  -- replayed request would take back a denial made after it.
+  IF p_denied_at IS NULL THEN
+    RAISE EXCEPTION 'DENIAL_NOT_IDENTIFIED' USING ERRCODE = '22023',
+      HINT = 'pass the denied_at of the denial the owner was shown';
+  END IF;
   DELETE FROM public.admin_permission_denials
    WHERE admin_id = p_admin_id AND permission = p_permission
+     AND denied_at <= p_denied_at
   RETURNING * INTO d;
   IF NOT FOUND THEN
-    RETURN;
+    -- One row per (admin, code): a row newer than the one this request names
+    -- replaced it, and clearing it would be a decision nobody made.
+    IF EXISTS (SELECT 1 FROM public.admin_permission_denials
+                WHERE admin_id = p_admin_id AND permission = p_permission) THEN
+      RAISE EXCEPTION 'DENIAL_REPLACED' USING ERRCODE = '40001',
+        HINT = 'a newer denial for this permission replaced the one this request was authorized against; review it and lift again';
+    END IF;
+    RETURN;  -- already lifted: a retry is a no-op, not a second decision
   END IF;
   PERFORM public.write_audit(
     'PERMISSION_DENIAL_LIFTED', 'admin_permission_denials', p_admin_id::text,
     jsonb_build_object('permission', p_permission, 'actor', auth.uid()::text,
                        'denial_reason', d.reason, 'denied_by', d.denied_by::text,
+                       'denied_at', d.denied_at,
                        'reason', p_reason));
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.owner_lift_admin_permission_denial(uuid, text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.owner_lift_admin_permission_denial(uuid, text, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.owner_lift_admin_permission_denial(uuid, text, text, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.owner_lift_admin_permission_denial(uuid, text, text, timestamptz) TO authenticated, service_role;
 
 DO $m876_has_permission_roles$
 DECLARE

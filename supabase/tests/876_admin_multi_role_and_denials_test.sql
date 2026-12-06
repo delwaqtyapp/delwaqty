@@ -13,12 +13,13 @@
 -- fails: the supervisor's refused grant lifts the denial. Delete the lift from
 -- the idempotent branch and 19 fails: the re-grant reports success and leaves
 -- the code denied. Drop the role-assignment cleanup from either lifecycle path
--- and 24 or 27 fails. Widen either SELECT policy back to USING (true) and 28 or
--- 29 fails. Drop the denial arm from _has_explicit_grant and 37 fails: the
--- denied admin's retained grant row authorizes again.
+-- and 24 or 35 fails. Widen either SELECT policy back to USING (true) and 36 or
+-- 37 fails. Drop the denial arm from _has_explicit_grant and 45 fails: the
+-- denied admin's retained grant row authorizes again. Delete the denied_at arm
+-- from the lift's DELETE and 29 fails: a stale replay clears the newer denial.
 BEGIN;
 
-SELECT plan(47);
+SELECT plan(55);
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -189,7 +190,10 @@ SELECT ok(NOT public.has_permission('MEMBER_WARN', NULL, NULL),
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
 
 SELECT lives_ok($q$SELECT public.owner_lift_admin_permission_denial(
-           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', 'restored')$q$,
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', 'restored',
+           (SELECT denied_at FROM public.admin_permission_denials
+             WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
+               AND permission = 'MEMBER_WARN'))$q$,
           '876 the owner lifts the denial explicitly');
 
 SELECT lives_ok($q$SELECT public.grant_admin_permission(
@@ -221,8 +225,68 @@ SELECT is((SELECT count(*) FROM public.admin_permission_denials
           '876 and the newer denial stands');
 
 SELECT lives_ok($q$SELECT public.owner_lift_admin_permission_denial(
-           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', 'for the rest of the file')$q$,
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_WARN', 'for the rest of the file',
+           (SELECT denied_at FROM public.admin_permission_denials
+             WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
+               AND permission = 'MEMBER_WARN'))$q$,
           '876 the owner lifts it again so the rest of this file runs on a granted code');
+
+-- ---- a lift clears the denial it names, not whichever one matches now (review R7) ----
+-- There is one row per (admin, code) and a re-deny overwrites it in place, so a
+-- replayed lift would delete the newer denial. The lift takes the denied_at the
+-- owner was shown and refuses when the row in the table is newer.
+SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
+
+SELECT lives_ok($q$SELECT public.owner_deny_admin_permission(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_RESTRICT', 'first')$q$,
+          '876 owner denies MEMBER_RESTRICT (denial A)');
+
+CREATE TEMP TABLE IF NOT EXISTS t876_denial_a(denied_at timestamptz);
+DELETE FROM t876_denial_a;
+INSERT INTO t876_denial_a
+SELECT denied_at FROM public.admin_permission_denials
+ WHERE admin_id = '00000000-0000-4000-8000-0000000000c2' AND permission = 'MEMBER_RESTRICT';
+
+SELECT pg_sleep(0.01);
+
+SELECT lives_ok($q$SELECT public.owner_deny_admin_permission(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_RESTRICT', 'replaced')$q$,
+          '876 a second denial (B) replaces A in place');
+
+SELECT throws_ok(format($q$SELECT public.owner_lift_admin_permission_denial(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_RESTRICT', 'stale replay',
+           %L::timestamptz)$q$, (SELECT denied_at FROM t876_denial_a)),
+          '40001', 'DENIAL_REPLACED',
+          '876 replaying the lift authorized against A does not clear B');
+
+SELECT is((SELECT reason FROM public.admin_permission_denials
+            WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
+              AND permission = 'MEMBER_RESTRICT'),
+          'replaced'::text,
+          '876 and B is still the denial in the table');
+
+SELECT lives_ok($q$SELECT public.owner_lift_admin_permission_denial(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_RESTRICT', 'lift B',
+           (SELECT denied_at FROM public.admin_permission_denials
+             WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
+               AND permission = 'MEMBER_RESTRICT'))$q$,
+          '876 the lift naming B clears it');
+
+SELECT is((SELECT count(*) FROM public.admin_permission_denials
+            WHERE admin_id = '00000000-0000-4000-8000-0000000000c2'
+              AND permission = 'MEMBER_RESTRICT'),
+          0::bigint,
+          '876 and the row is gone');
+
+SELECT lives_ok($q$SELECT public.owner_lift_admin_permission_denial(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_RESTRICT', 'retry',
+           (SELECT denied_at FROM t876_denial_a))$q$,
+          '876 a retry of a lift that already ran is a no-op, not an error');
+
+SELECT throws_ok($q$SELECT public.owner_lift_admin_permission_denial(
+           '00000000-0000-4000-8000-0000000000c2', 'MEMBER_RESTRICT', 'no timestamp')$q$,
+          '22023', 'DENIAL_NOT_IDENTIFIED',
+          '876 a lift that names no denial is refused rather than clearing whatever matches');
 
 -- ---- a denied supervisor cannot confer the code he is denied (review M1) ----
 SELECT lives_ok($q$SELECT public.owner_deny_admin_permission(

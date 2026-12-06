@@ -223,11 +223,11 @@ psql "$URLPOST" -X -q -A -t -c "SET ROLE anon; SET LOCAL request.jwt.claims='{}'
 echo "non-breaking OK"
 
 echo "== twin seed + battery"
-psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_seed.sql" >/dev/null   || fail_case "seed failed on pre DB"
-psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_seed.sql" >/dev/null   || fail_case "seed failed on post DB"
-psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_battery.sql" >/tmp/zz449_bat_pre.out 2>/tmp/zz449_bat_pre.err \
+psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$HERE/449_seed.sql" >/dev/null   || fail_case "seed failed on pre DB"
+psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$HERE/449_seed.sql" >/dev/null   || fail_case "seed failed on post DB"
+psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$HERE/449_battery.sql" >/tmp/zz449_bat_pre.out 2>/tmp/zz449_bat_pre.err \
   || { tail -20 /tmp/zz449_bat_pre.err; fail_case "battery failed on pre DB"; }
-psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_battery.sql" >/tmp/zz449_bat_post.out 2>/tmp/zz449_bat_post.err \
+psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$HERE/449_battery.sql" >/tmp/zz449_bat_post.out 2>/tmp/zz449_bat_post.err \
   || { tail -20 /tmp/zz449_bat_post.err; fail_case "battery failed on post DB"; }
 diff /tmp/zz449_bat_pre.out /tmp/zz449_bat_post.out >/dev/null \
   || fail_case "battery stdout differs pre vs post: $(diff /tmp/zz449_bat_pre.out /tmp/zz449_bat_post.out | head -20)"

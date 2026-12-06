@@ -422,41 +422,55 @@ jobs:
         #
         # The only files that do not run are in the exclusion table below, one per
         # line, each with the reason it is not a test. A line without a reason
-        # fails the job. The list has a hard ceiling: EXCLUSION_CEILING. When it is
-        # reached, the next file needs an argument in review and a PR that raises
-        # the ceiling on its own, not one more line in passing.
+        # fails the job. The list has a ceiling: EXCLUSION_CEILING, and it is an
+        # exact number rather than a maximum - see the comment on it below.
         run: |
           set +e
           set -uo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
-          EXCLUSION_CEILING=12
-          # One entry per line, always <path>|<reason>. The reason is enforced.
+          EXCLUSION_CEILING=6
+          # One entry per line, always <path>|<reason>|<runner>. Path and reason
+          # are enforced as before. The runner is new and it is the point: a file
+          # excluded from the single-session loop must name the script that runs
+          # it in two sessions, and that script must exist in the tree.
+          #
+          # Before that field, the list said "not run here" and nothing said where
+          # else - and for six of these files the answer was nowhere. They were
+          # listed, never executed, and the list read like coverage.
+          #
+          # The number is EXACT, not a maximum: the list may only shrink without a
+          # decision, and a new two-session test means naming its runner in the
+          # same PR that raises this. Files that are not tests at all - fixtures,
+          # repair scripts, one-offs - do not belong here and do not count against
+          # it: they live outside supabase/tests now, so this loop cannot see them.
           exclusions=(
-            "supabase/tests/392_staging_audit_repair.sql|staging repair script, marked STAGING ONLY, not a migration"
-            "supabase/tests/395_platform_credit_concurrency_staging.sql|committed-fixture two-session race that needs a staging database"
-            "supabase/tests/428_suggestions_concurrency_staging.sql|committed-fixture two-session race that needs a staging database"
-            "supabase/tests/400_race_setup.sql|committed fixtures for the two-session POS race, not a test"
-            "supabase/tests/400_race_sale.sql|losing session of that race, meaningless unless the winner holds its transaction"
-            "supabase/tests/400_race_sale_winner.sql|winning session of that race, holds its transaction open with pg_sleep"
-            "supabase/tests/400_race_verify_cleanup.sql|verify and cleanup half of that race"
-            "supabase/tests/449_seed.sql|a fixture, not a test: applied in the same psql session as the 449 and 451 suites (see the prefix table below)"
-            "supabase/tests/449_battery.sql|the 449 battery, run against two databases and diffed"
-            "supabase/tests/reconcile_qa_wallets_reviewed.sql|one-off prod reconciliation from the Nov 23 ledger review"
+            "supabase/tests/395_platform_credit_concurrency_staging.sql|committed-fixture two-session race for platform credit checkout|supabase/races/395_platform_credit_race.sh"
+            "supabase/tests/428_suggestions_concurrency_staging.sql|committed-fixture two-session race for submit_suggestion's rate limit|supabase/races/428_suggestions_race.sh"
+            "supabase/tests/400_race_setup.sql|fixtures for the POS sale race, not a test|supabase/races/400_pos_sale_race.sh"
+            "supabase/tests/400_race_sale.sql|losing session of the POS sale race, meaningless unless the winner holds its transaction|supabase/races/400_pos_sale_race.sh"
+            "supabase/tests/400_race_sale_winner.sql|winning session of the POS sale race, holds its transaction open with pg_sleep|supabase/races/400_pos_sale_race.sh"
+            "supabase/tests/400_race_verify_cleanup.sql|verify and cleanup half of the POS sale race|supabase/races/400_pos_sale_race.sh"
           )
-          if [ "${#exclusions[@]}" -gt "$EXCLUSION_CEILING" ]; then
-            echo "::error::${#exclusions[@]} exclusions against a ceiling of $EXCLUSION_CEILING. A new exclusion needs its own PR and a raised ceiling, not a line here."
+          if [ "${#exclusions[@]}" -ne "$EXCLUSION_CEILING" ]; then
+            echo "::error::${#exclusions[@]} exclusions against an exact ceiling of $EXCLUSION_CEILING. The number only goes down: a new two-session test names its runner here and raises the ceiling in the same PR."
             exit 1
           fi
           excluded=()
           for entry in "${exclusions[@]}"; do
             path="${entry%%|*}"
-            why="${entry#*|}"
-            if [ -z "$path" ] || [ -z "$why" ] || [ "$why" = "$entry" ]; then
-              echo "::error::exclusion without a reason, or without a path: $entry"
+            rest="${entry#*|}"
+            why="${rest%%|*}"
+            runner="${rest#*|}"
+            if [ -z "$path" ] || [ -z "$why" ] || [ "$why" = "$entry" ] || [ -z "$runner" ] || [ "$runner" = "$rest" ]; then
+              echo "::error::exclusion needs <path>|<reason>|<runner>: $entry"
               exit 1
             fi
             if [ ! -f "$path" ]; then
               echo "::error::an exclusion names a file that is not in the tree: $path"
+              exit 1
+            fi
+            if [ ! -f "$runner" ]; then
+              echo "::error::an exclusion names a runner that is not in the tree: $runner (for $path)"
               exit 1
             fi
             excluded+=("$path")
@@ -539,8 +553,8 @@ jobs:
           # the loop runs the same pre-sql again after the test, pass or fail, so
           # the fixture cannot outlive the last consumer either.
           declare -A prefix=(
-            ["supabase/tests/449_customer_surface_hardening_test.sql"]="drop table if exists public.zz449 cascade|supabase/tests/449_seed.sql"
-            ["supabase/tests/451_owner_surface_followups_test.sql"]="drop table if exists public.zz449 cascade|supabase/tests/449_seed.sql"
+            ["supabase/tests/449_customer_surface_hardening_test.sql"]="drop table if exists public.zz449 cascade|supabase/harness/449_seed.sql"
+            ["supabase/tests/451_owner_surface_followups_test.sql"]="drop table if exists public.zz449 cascade|supabase/harness/449_seed.sql"
           )
           if [ $(( ${#run[@]} + ${#excluded[@]} )) -ne "${#all[@]}" ]; then
             echo "::error::files on disk (${#all[@]}) do not equal files to run (${#run[@]}) plus files excluded (${#excluded[@]})"
@@ -642,6 +656,42 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
+      - name: Run the two-session race suites
+        # These are the files the loop above excludes, and until this step existed
+        # nothing ran them anywhere: they were listed, not run. Each script in
+        # supabase/races opens two real psql sessions, and the order is the test -
+        # a race run in one session proves nothing about concurrency.
+        #
+        # A failure here fails this job, which is a required check. That is the
+        # point: an exclusion is only honest if something else actually runs the
+        # file, and the alternative was the most comfortable kind of green.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          races=0
+          failed=0
+          for script in supabase/races/*_race.sh; do
+            [ -f "$script" ] || continue
+            races=$((races + 1))
+            echo "== $script"
+            if bash "$script" "$DB"; then
+              echo "PASS $script"
+            else
+              failed=$((failed + 1))
+              echo "::error::$script failed"
+            fi
+          done
+          {
+            echo "### Two-session race suites"
+            echo ""
+            echo "- scripts run: $races, failed: $failed"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$races" -eq 0 ]; then
+            echo "::error::no race script was found under supabase/races, but the exclusion list names them as run here. A list that points at nothing is exactly the state this step exists to end."
+            exit 1
+          fi
+          [ "$failed" -eq 0 ] || exit 1
+
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

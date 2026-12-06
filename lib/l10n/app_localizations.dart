@@ -17689,6 +17689,22 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The amount is more than your available balance.'**
   String get payoutErrorBalance;
+  String get posCustomersTitle;
+  String get posCustomersEmpty;
+  String get posCustomersSearchHint;
+  String get posCustomerNew;
+  String get posCustomerSaved;
+  String get posCustomerOwes;
+  String get posCustomerTotalOutstanding;
+  String get posDebtLedgerTitle;
+  String get posDebtEmpty;
+  String get posDebtCharge;
+  String get posDebtPayment;
+  String get posDebtReversal;
+  String get posCustomerErrorGeneric;
+  String get posCustomerErrorSave;
+  String get posCustomerErrorNoShop;
+  String get posCustomerErrorForbidden;
 
   /// No description provided for @payoutErrorPending.
   ///
@@ -20947,6 +20963,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You owe the platform'**
   String get walletOwed;
+
+  /// No description provided for @walletAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get walletAvailable;
+
+  /// No description provided for @walletAvailableUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available yet'**
+  String get walletAvailableUnknown;
+
+  /// No description provided for @walletDues.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe'**
+  String get walletDues;
+
+  /// No description provided for @walletDuesLine.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe {amount}'**
+  String walletDuesLine(String amount);
+
+  /// No description provided for @walletDuesUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not final yet'**
+  String get walletDuesUnknown;
+
+  /// No description provided for @walletCompensations.
+  ///
+  /// In en, this message translates to:
+  /// **'Compensations'**
+  String get walletCompensations;
+
+  /// No description provided for @walletPrepaidCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepaid credit'**
+  String get walletPrepaidCredit;
 
   /// No description provided for @walletCredit.
   ///

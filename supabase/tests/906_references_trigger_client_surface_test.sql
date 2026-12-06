@@ -79,7 +79,11 @@ BEGIN
     JOIN pg_namespace n ON n.oid = c.relnamespace
     JOIN pg_depend d ON d.objid = c.oid AND d.deptype = 'e'
     JOIN pg_extension e ON e.oid = d.refobjid
-   WHERE e.extname = 'pgtap' AND n.nspname = 'public';
+   WHERE e.extname = 'pgtap' AND n.nspname = 'public'
+     -- Only members 906 could not act on. Applier-owned ones were closed by the
+     -- revoke and are not residue; adding them would make the expected set disagree
+     -- with what was measured, which is what this assertion exists to catch.
+     AND NOT pg_has_role(c.relowner, 'MEMBER');
   IF v_extra IS NOT NULL THEN
     SELECT array_agg(DISTINCT x ORDER BY x) INTO v_want FROM unnest(v_want || v_extra) AS x;
   END IF;
@@ -224,6 +228,31 @@ BEGIN
   -- refuses to run as anybody else.
   ASSERT (SELECT count(*) FROM public._906_applier) = 1,
     '906: _906_applier does not hold exactly one row';
+
+  -- The record is the difference between two calls to this function, so it is part
+  -- of the record's machinery and no client role runs it.
+  -- regprocedure, not regclass: this is a function, and the signature has to be
+  -- spelled with its argument because the zero-arg form does not resolve through a
+  -- defaulted parameter.
+  ASSERT to_regprocedure('public._906_live_grants(oid)') IS NOT NULL
+     AND NOT has_function_privilege('anon', 'public._906_live_grants(oid)', 'EXECUTE')
+     AND NOT has_function_privilege('authenticated', 'public._906_live_grants(oid)', 'EXECUTE')
+     AND NOT has_function_privilege('service_role', 'public._906_live_grants(oid)', 'EXECUTE'),
+    '906: _906_live_grants() is missing or a client role can run it';
+
+  -- Every recorded row names a grant that is gone, table-level and column-level.
+  SELECT string_agg(r.schema_name || '.' || r.relname
+                    || CASE WHEN r.column_name = '' THEN '' ELSE '.' || r.column_name END
+                    || ':' || r.grantee || ':' || r.privilege, ', ' ORDER BY 1)
+    INTO v_bad
+    FROM public._906_revoked r
+   WHERE CASE WHEN r.column_name = ''
+              THEN has_table_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname), r.privilege)
+              ELSE has_column_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname),
+                                        r.column_name, r.privilege)
+         END;
+  ASSERT v_bad IS NULL,
+    '906: these recorded grants are still held, so the record and the revoke disagree: ' || coalesce(v_bad, '');
 
   -- The surface proof is only as good as its coverage: every pinned table must
   -- have a recorded surface, or the re-pin would have had nothing to compare

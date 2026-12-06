@@ -72,12 +72,24 @@ DO $guard$
 DECLARE
   v_rows int;
 BEGIN
-  IF to_regclass('public._906_revoked') IS NULL THEN
+  IF to_regclass('public._906_revoked') IS NULL AND to_regclass('public._906_applier') IS NULL THEN
     RETURN;
   END IF;
-  -- Dynamic, because a plain reference to the table in this block would be parsed
-  -- even on the first run, when the table does not exist yet.
-  EXECUTE 'SELECT count(*) FROM public._906_revoked' INTO v_rows;
+  -- The applier row is written by every successful apply, even one that revoked
+  -- nothing, so it is the marker for "this file has run here". The record rows are
+  -- checked too, because a record from an older version of this file has no marker.
+  -- Dynamic, because a plain reference in this block would be parsed even on the
+  -- first run, when the tables do not exist yet.
+  -- Each count only over a table that is actually there: a half-dropped record is a
+  -- state an operator can leave behind, and it should get this message rather than a
+  -- raw "relation does not exist" from inside the guard.
+  v_rows := 0;
+  IF to_regclass('public._906_revoked') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FROM public._906_revoked' INTO v_rows;
+  END IF;
+  IF v_rows = 0 AND to_regclass('public._906_applier') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FROM public._906_applier' INTO v_rows;
+  END IF;
   IF v_rows > 0 THEN
     RAISE EXCEPTION '906: this migration has already been applied here - its record of what it '
       'changed is present. Refusing to replay, because a replay would overwrite the record the '
@@ -85,6 +97,55 @@ BEGIN
   END IF;
 END
 $guard$;
+
+-- ─── the grants as they stand, read the same way on both sides of the revoke ──
+-- The record has to be the delta the revoke actually produced, not a snapshot taken
+-- earlier: a GRANT that commits between a snapshot and the revoke would be removed
+-- without a record, and the rollback could not bring it back. Relation locks do not
+-- close that window - an ACCESS EXCLUSIVE lock on the table does not block a GRANT
+-- (measured: 0.03s) - and a row lock on pg_class does, but only for a superuser, and
+-- this file's applier is not one (measured: permission denied for table pg_class).
+-- So the revoke block brackets each revoke with a read on either side of it and
+-- records the difference, which is true by construction for anything that committed
+-- before that read. What is left is one statement's width per relation: a grant that
+-- commits between that read and the revoke in the same block is removed and not
+-- recorded. That window cannot be closed from inside this file - it needs a lock the
+-- applier is not permitted to take - so the rollback does not claim the record is
+-- complete; it restores what is recorded and refuses if the live surface shows a
+-- change the record does not explain.
+CREATE OR REPLACE FUNCTION public._906_live_grants(p_rel oid DEFAULT NULL)
+RETURNS TABLE (schema_name text, relname text, grantee text, privilege text,
+               column_name text, is_grantable boolean, rel_oid oid)
+LANGUAGE sql
+STABLE
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $live$
+  SELECT DISTINCT n.nspname, c.relname, g.rolname, p.privilege_type, ''::text, p.is_grantable, c.oid
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL aclexplode(c.relacl) p
+    JOIN pg_roles g ON g.oid = p.grantee
+   WHERE n.nspname IN ('public', 'supabase_functions')
+     AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
+     AND (p_rel IS NULL OR c.oid = p_rel)
+     AND pg_has_role(c.relowner, 'MEMBER')
+     AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
+     AND g.rolname IN ('anon', 'authenticated')
+  UNION
+  SELECT DISTINCT n.nspname, c.relname, g.rolname, p.privilege_type, a.attname, p.is_grantable, c.oid
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+    CROSS JOIN LATERAL aclexplode(a.attacl) p
+    JOIN pg_roles g ON g.oid = p.grantee
+   WHERE n.nspname IN ('public', 'supabase_functions')
+     AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
+     AND (p_rel IS NULL OR c.oid = p_rel)
+     AND pg_has_role(c.relowner, 'MEMBER')
+     AND p.privilege_type = 'REFERENCES'
+     AND g.rolname IN ('anon', 'authenticated')
+$live$;
+REVOKE ALL ON FUNCTION public._906_live_grants(oid) FROM PUBLIC, anon, authenticated, service_role;
 
 -- ─── precheck: nothing has drifted, so any pin that moves below is ours ────
 DO $pre$
@@ -139,13 +200,11 @@ $q$;
 -- the rollback an exact restore instead of a re-grant of everything that looks
 -- plausible, and what lets the re-pin below prove that every pin it writes is
 -- one its own revoke moved.
-DROP TABLE IF EXISTS public._906_revoked;
-DROP TABLE IF EXISTS public._906_pin_before;
-DROP TABLE IF EXISTS public._906_default_before;
-DROP TABLE IF EXISTS public._906_surface_before;
-DROP TABLE IF EXISTS public._906_applier;
+-- Created IF NOT EXISTS, never dropped: a replay must not be able to replace the
+-- record a rollback restores from, and the guard above plus these two clauses are
+-- what makes that true even when a hand-run carries on past the raise.
 
-CREATE TABLE public._906_revoked (
+CREATE TABLE IF NOT EXISTS public._906_revoked (
   schema_name text  NOT NULL,
   relname     text  NOT NULL,
   grantee     text  NOT NULL,
@@ -161,16 +220,19 @@ CREATE TABLE public._906_revoked (
   -- own rows; without them the rollback re-grants the table and silently leaves
   -- the column grant gone.
   column_name text  NOT NULL DEFAULT '',
+  -- Whether the grant carried WITH GRANT OPTION. Part of the record because the
+  -- rollback has to put back the grant that was there, not a weaker one.
+  is_grantable boolean NOT NULL DEFAULT false,
   PRIMARY KEY (schema_name, relname, grantee, privilege, column_name)
 );
 
-CREATE TABLE public._906_pin_before (
+CREATE TABLE IF NOT EXISTS public._906_pin_before (
   table_name text PRIMARY KEY,
   pin        text NOT NULL,
   pinned_at  timestamptz
 );
 
-CREATE TABLE public._906_default_before (
+CREATE TABLE IF NOT EXISTS public._906_default_before (
   grantee    text PRIMARY KEY,
   privileges text[] NOT NULL
 );
@@ -178,40 +240,17 @@ CREATE TABLE public._906_default_before (
 -- What each pinned table's access surface must read like once this file's revoke
 -- is the only thing that happened. Filled before the first revoke; the re-pin
 -- below refuses a pin whose live surface differs from it.
-CREATE TABLE public._906_surface_before (
+CREATE TABLE IF NOT EXISTS public._906_surface_before (
   table_name text PRIMARY KEY,
   surface    text[] NOT NULL
 );
 
-INSERT INTO public._906_revoked (schema_name, relname, grantee, privilege, rel_oid)
-SELECT n.nspname, c.relname, g.rolname, p.privilege_type, c.oid
-  FROM pg_class c
-  JOIN pg_namespace n ON n.oid = c.relnamespace
-  CROSS JOIN LATERAL aclexplode(c.relacl) p
-  JOIN pg_roles g ON g.oid = p.grantee
- WHERE n.nspname IN ('public', 'supabase_functions')
-   AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
-   AND pg_has_role(c.relowner, 'MEMBER')
-   AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
-   AND g.rolname IN ('anon', 'authenticated')
- GROUP BY 1, 2, 3, 4, 5;
+-- _906_revoked is filled by the revoke block below, with the difference between
+-- what the grants read like immediately before that revoke and immediately after
+-- it. Nothing is written here: a row in this table means "the revoke removed this",
+-- and only the revoke can say that.
 
--- Column-level REFERENCES grants on the same relations. aclexplode(relacl) above
--- cannot see these; attacl can.
-INSERT INTO public._906_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name)
-SELECT DISTINCT n.nspname, c.relname, g.rolname, p.privilege_type, c.oid, a.attname
-  FROM pg_class c
-  JOIN pg_namespace n ON n.oid = c.relnamespace
-  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-  CROSS JOIN LATERAL aclexplode(a.attacl) p
-  JOIN pg_roles g ON g.oid = p.grantee
- WHERE n.nspname IN ('public', 'supabase_functions')
-   AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
-   AND pg_has_role(c.relowner, 'MEMBER')
-   AND p.privilege_type = 'REFERENCES'
-   AND g.rolname IN ('anon', 'authenticated');
-
-CREATE TABLE public._906_applier (
+CREATE TABLE IF NOT EXISTS public._906_applier (
   role_name text PRIMARY KEY
 );
 
@@ -275,29 +314,56 @@ $pre2$;
 -- out of the loop instead of relying on a hardcoded exclusion list.
 DO $revoke$
 DECLARE
-  r       record;
-  v_count int := 0;
+  r        record;
+  v_rel    int := 0;
+  v_held   int := 0;
+  v_new    int := 0;
+  v_ins    int;
+  v_oid    oid;
 BEGIN
+  -- One relation at a time: read its client grants, revoke, read again, and record
+  -- the difference between the two reads. The record is the delta of the statement
+  -- it sits next to, not a snapshot of some earlier instant, so a grant that commits
+  -- between an earlier read and this one is still recorded if this revoke removed it.
   FOR r IN
-    SELECT n.nspname AS schema, c.relname
-      FROM pg_class c
-      JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname IN ('public', 'supabase_functions')
-       AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
-       AND pg_has_role(c.relowner, 'MEMBER')
-       AND EXISTS (
-             SELECT 1
-               FROM aclexplode(c.relacl) p
-               LEFT JOIN pg_roles g ON g.oid = p.grantee
-              WHERE p.privilege_type IN ('REFERENCES', 'TRIGGER')
-                AND g.rolname IN ('anon', 'authenticated'))
-     ORDER BY 1, 2
+    SELECT DISTINCT g.schema_name, g.relname FROM public._906_live_grants() g ORDER BY 1, 2
   LOOP
+    -- Resolve the name to the relation that exists now: if it was replaced between
+    -- the outer read and here, the record has to describe the one being revoked.
+    SELECT c.oid INTO v_oid
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = r.schema_name AND c.relname = r.relname;
+
+    DROP TABLE IF EXISTS pg_temp._906_b;
+    CREATE TEMP TABLE _906_b AS SELECT * FROM public._906_live_grants(v_oid);
+    SELECT v_held + count(*) INTO v_held FROM pg_temp._906_b;
+
+    -- Both levels, so a relation whose only client grant is column-level is closed
+    -- too. Leaving the column grant behind is what made the rollback's exact-delta
+    -- check abort for a reason the revoke did not cause.
     EXECUTE format('REVOKE REFERENCES, TRIGGER ON TABLE %I.%I FROM anon, authenticated',
-                   r.schema, r.relname);
-    v_count := v_count + 1;
+                   r.schema_name, r.relname);
+    v_rel := v_rel + 1;
+
+    DROP TABLE IF EXISTS pg_temp._906_a;
+    CREATE TEMP TABLE _906_a AS SELECT * FROM public._906_live_grants(v_oid);
+
+    INSERT INTO public._906_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable)
+    SELECT schema_name, relname, grantee, privilege, rel_oid, column_name, is_grantable
+      FROM (SELECT * FROM pg_temp._906_b EXCEPT SELECT * FROM pg_temp._906_a) d
+    ON CONFLICT (schema_name, relname, grantee, privilege, column_name) DO NOTHING;
+    GET DIAGNOSTICS v_ins = ROW_COUNT;
+    v_new := v_new + v_ins;
   END LOOP;
-  RAISE NOTICE '906: revoked REFERENCES/TRIGGER on % relations', v_count;
+
+  -- Counts a reader can act on: what the revoke touched, what was newly recorded,
+  -- and what the record holds in total. A second run records nothing and says so
+  -- instead of reporting its own previous rows as new work.
+  RAISE NOTICE '906: revoked REFERENCES/TRIGGER on % relation(s); % of the % grant row(s) held before it were newly recorded (% on record)',
+    v_rel, v_new, v_held, (SELECT count(*) FROM public._906_revoked);
+
+  DROP TABLE IF EXISTS pg_temp._906_b;
+  DROP TABLE IF EXISTS pg_temp._906_a;
 END
 $revoke$;
 
@@ -407,7 +473,8 @@ $pin$;
 -- ─── postcheck ─────────────────────────────────────────────────────────────
 DO $post$
 DECLARE
-  v_left   text;
+  v_left    text;
+  v_leftcol text;
   v_res    text[];
   v_want   text[];
   v_def    int;
@@ -428,6 +495,23 @@ BEGIN
              LEFT JOIN pg_roles g ON g.oid = p.grantee
             WHERE p.privilege_type IN ('REFERENCES', 'TRIGGER')
               AND g.rolname IN ('anon', 'authenticated'));
+  -- Column-level grants too: the table-level sweep above cannot see them, and a
+  -- column-only grant is exactly the case that used to survive this file.
+  SELECT string_agg(DISTINCT n.nspname || '.' || c.relname || '.' || a.attname, ', ')
+    INTO v_leftcol
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+    CROSS JOIN LATERAL aclexplode(a.attacl) p
+    JOIN pg_roles g ON g.oid = p.grantee
+   WHERE n.nspname IN ('public', 'supabase_functions')
+     AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
+     AND pg_has_role(c.relowner, 'MEMBER')
+     AND p.privilege_type = 'REFERENCES'
+     AND g.rolname IN ('anon', 'authenticated');
+  ASSERT v_leftcol IS NULL,
+    '906: these column-level REFERENCES grants survived the revoke: ' || coalesce(v_leftcol, '');
+
   ASSERT v_left IS NULL,
     '906: these relations still grant REFERENCES/TRIGGER to a client role: ' || coalesce(v_left, '');
 
@@ -460,7 +544,11 @@ BEGIN
     JOIN pg_namespace n ON n.oid = c.relnamespace
     JOIN pg_depend d ON d.objid = c.oid AND d.deptype = 'e'
     JOIN pg_extension e ON e.oid = d.refobjid
-   WHERE e.extname = 'pgtap' AND n.nspname = 'public';
+   WHERE e.extname = 'pgtap' AND n.nspname = 'public'
+     -- Only the members this file could not act on. If the applier owns them, the
+     -- revoke above closed them and they are not residue, so adding them here would
+     -- make the expected set disagree with what was measured.
+     AND NOT pg_has_role(c.relowner, 'MEMBER');
   IF v_extra IS NOT NULL THEN
     SELECT array_agg(DISTINCT x ORDER BY x) INTO v_want FROM unnest(v_want || v_extra) AS x;
   END IF;

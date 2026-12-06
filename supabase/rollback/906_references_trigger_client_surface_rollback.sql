@@ -96,21 +96,27 @@ DECLARE
   r       record;
   v_count int := 0;
 BEGIN
-  FOR r IN SELECT schema_name, relname, grantee, privilege, column_name
+  FOR r IN SELECT schema_name, relname, grantee, privilege, column_name, is_grantable
              FROM public._906_revoked ORDER BY 1, 2, 3, 4, 5
   LOOP
     IF r.column_name = '' THEN
-      EXECUTE format('GRANT %s ON TABLE %I.%I TO %I',
-                     r.privilege, r.schema_name, r.relname, r.grantee);
+      EXECUTE format('GRANT %s ON TABLE %I.%I TO %I%s',
+                     r.privilege, r.schema_name, r.relname, r.grantee,
+                     CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
     ELSE
       -- a column-level grant the table-level revoke took with it
-      EXECUTE format('GRANT %s (%I) ON TABLE %I.%I TO %I',
-                     r.privilege, r.column_name, r.schema_name, r.relname, r.grantee);
+      EXECUTE format('GRANT %s (%I) ON TABLE %I.%I TO %I%s',
+                     r.privilege, r.column_name, r.schema_name, r.relname, r.grantee,
+                     CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
     END IF;
     v_count := v_count + 1;
   END LOOP;
   RAISE NOTICE '906 rollback: re-granted % recorded grant rows', v_count;
-  ASSERT v_count > 0, '906 rollback: _906_revoked is empty, nothing was recorded to restore';
+  -- An apply that changed only the applier's default ACL leaves the relation record
+  -- empty and is still reversible: the defaults block below restores it. Refuse only
+  -- when there is nothing at all to put back.
+  ASSERT v_count > 0 OR EXISTS (SELECT 1 FROM public._906_default_before),
+    '906 rollback: _906_revoked is empty and no default ACL rows were recorded, so there is nothing to restore';
 END
 $grant$;
 
@@ -255,6 +261,11 @@ BEGIN
     '906 rollback: a pin still drifts after the restore: ' || coalesce(v_drift, '');
 END
 $chk$;
+
+-- The reader the record is built from is 906's, not the schema's: pre-906 there was
+-- no such function, so the rollback takes it back out. Its EXECUTE is already
+-- revoked from every client role, so nothing can have started depending on it.
+DROP FUNCTION IF EXISTS public._906_live_grants(oid);
 
 DROP TABLE public._906_revoked;
 DROP TABLE public._906_pin_before;

@@ -1,4 +1,5 @@
 import json
+import tempfile
 import subprocess
 from pathlib import Path
 import unittest
@@ -171,14 +172,20 @@ class CashierPublisherSafetyTest(unittest.TestCase):
 
         def fake_gh(*args):
             calls.append(args)
-            if 'releases/tags/1.0.0-b7' in args[1]:
-                return json.dumps({'tag_name': '1.0.0-b7', 'body': 'x', 'draft': False})
+            # The listing, drafts included: /releases/tags answers for published
+            # releases only, and a draft left by an interrupted run is the case a
+            # retry meets.
+            if '/releases?' in args[1]:
+                return json.dumps([{'tag_name': '1.0.0-b7', 'body': 'x', 'draft': True},
+                                   {'tag_name': '1.0.0-b6', 'body': 'y', 'draft': False}])
             raise subprocess.CalledProcessError(1, 'gh', output='gh: Not Found (HTTP 404)')
 
         with patch.object(cashier, 'gh', side_effect=fake_gh):
-            self.assertEqual(cashier.release_by_tag('1.0.0-b7')['tag_name'], '1.0.0-b7')
+            found = cashier.release_by_tag('1.0.0-b7')
+            self.assertEqual(found['tag_name'], '1.0.0-b7')
+            self.assertTrue(found['draft'], 'a leftover draft must be found, not read as absent')
             self.assertIsNone(cashier.release_by_tag('1.0.0-b8'))
-        self.assertFalse(any('per_page' in call[1] for call in calls), calls)
+        self.assertTrue(any('/releases?' in call[1] for call in calls), calls)
 
     def test_a_draft_release_is_published_before_anything_reports_success(self):
         calls = []
@@ -195,11 +202,61 @@ class CashierPublisherSafetyTest(unittest.TestCase):
         self.assertNotEqual(cashier.marker_of({'body': cashier.artifact_marker(changed, 7)}),
                             marker.split('artifacts: ', 1)[1].rstrip(' -->'))
 
+    def test_a_repeat_verifies_the_downloadable_bytes_and_the_public_record(self):
+        # "Already published" is a claim about what a client can fetch, so the
+        # repeat path proves it instead of reading it off the manifest.
+        installers = {'cashier-net8': ('delwaqty-cashier-setup-net8-b7.exe', 'a' * 64)}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = cashier.artifact_marker(installers, 7)
+            record = {'tag_name': '1.0.0-b7', 'draft': False,
+                      'body': marker.split('artifacts: ', 1)[1].rstrip(' -->') and marker}
+
+            def fake_gh(*args):
+                if args[0] == 'release' and args[1] == 'download':
+                    target = Path(args[args.index('-D') + 1])
+                    target.mkdir(parents=True, exist_ok=True)
+                    (target / installers['cashier-net8'][0]).write_bytes(b'not the bytes')
+                    return ''
+                return ''
+
+            with patch.object(cashier, 'gh', side_effect=fake_gh), \
+                 patch.object(cashier, 'release_by_tag', return_value=record):
+                with self.assertRaises(SystemExit) as caught:
+                    cashier.verify_published(root, installers, 7)
+                self.assertIn('not these bytes', str(caught.exception))
+
+        # A draft build record is not a published one.
+        with tempfile.TemporaryDirectory() as tmp2:
+            root2 = Path(tmp2)
+            with patch.object(cashier, 'gh', side_effect=fake_gh), \
+                     patch.object(cashier, 'digest', return_value=installers['cashier-net8'][1]), \
+                     patch.object(cashier, 'release_by_tag',
+                                  return_value={'tag_name': '1.0.0-b7', 'draft': True, 'body': marker}):
+                    with self.assertRaises(SystemExit) as caught:
+                        cashier.verify_published(root2, installers, 7)
+                    self.assertIn('draft', str(caught.exception))
+
+    def test_the_build_record_is_a_draft_until_the_manifest_carries_it(self):
+        # A visible per-build release claims the build shipped. It must not be
+        # visible before the manifest that makes that true.
+        source = Path(cashier.__file__).read_text()
+        create = source.index("gh('release', 'create', per_build")
+        draft = source.index("'--draft',", create)
+        manifest_write = source.index("str(merged_path), '--clobber'")
+        publish = source.index('published(release_by_tag(per_build) or tagged, per_build)')
+        self.assertLess(create, draft)
+        self.assertLess(draft, manifest_write)
+        self.assertLess(manifest_write, publish)
+
     def test_a_non_forward_build_is_rejected_before_anything_is_published(self):
         # The order of "reject" and "publish" decides whether a rejected build is
         # invisible or downloadable.
         source = Path(cashier.__file__).read_text()
-        decide = source.index('plan_publish(manifest, build')
+        # The call inside main, not the declaration above it: matching the
+        # declaration would pass even if the production call moved after the
+        # upload.
+        decide = source.index('merged, repeat = plan_publish(manifest, build')
         upload = source.index("gh('release', 'upload', TAG, '-R', REPO, str(paths[key]))")
         tag = source.index("gh('release', 'create', per_build")
         self.assertLess(decide, upload)

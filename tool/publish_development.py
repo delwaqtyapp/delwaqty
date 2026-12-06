@@ -48,20 +48,40 @@ def gh(*args, releases=False):
     return subprocess.check_output(['gh', *args], text=True, env=env).strip()
 
 
-def release_by_tag(tag):
-    """One release, asked for by tag. None when it does not exist.
+def all_releases():
+    """Every release, drafts included, newest first. Pages until a short page."""
+    page = 1
+    while True:
+        try:
+            raw = gh('api', f'repos/{RELEASE_REPO}/releases?per_page=100&page={page}',
+                     releases=True)
+        except subprocess.CalledProcessError as exc:
+            output = (exc.output or '') if isinstance(exc.output, str) else ''
+            raise SystemExit(f'could not list releases: {output.strip() or exc.returncode}')
+        chunk = json.loads(raw)
+        if not isinstance(chunk, list):
+            raise SystemExit(f'release listing did not return a list: {chunk!r}'[:300])
+        yield from chunk
+        if len(chunk) < 100:
+            return
+        page += 1
+        if page > 50:
+            raise SystemExit('more than 5000 releases: the lookup would stop here silently')
 
-    Listing releases and paging to find a tag is a lookup that fails on the day
-    the list is long, which is the day you need it. The API answers this
-    question directly, and a 404 is an answer: the release is not there.
+
+def release_by_tag(tag):
+    """One release by tag, drafts included, or None.
+
+    /releases/tags/{tag} answers for published releases only. The development
+    release is created as a draft and can be left as one by a failure after the
+    upload, so a retry that used the direct endpoint would see "absent", try to
+    create the same tag again and stop - unable to resume the very publish it
+    was retrying. Listing includes drafts.
     """
-    try:
-        return json.loads(gh('api', f'repos/{RELEASE_REPO}/releases/tags/{tag}', releases=True))
-    except subprocess.CalledProcessError as exc:
-        output = (exc.output or '') if isinstance(exc.output, str) else ''
-        if 'Not Found' in output or 'HTTP 404' in output:
-            return None
-        raise SystemExit(f'could not look up release {tag}: {output.strip() or exc.returncode}')
+    for release in all_releases():
+        if release.get('tag_name') == tag:
+            return release
+    return None
 
 
 def artifact_marker(manifest, build):
@@ -71,9 +91,14 @@ def artifact_marker(manifest, build):
     this marker, not a sentence inside the notes, so "already published" means
     the same artefacts, not the same words.
     """
+    # Only this publisher's own channels. The manifest also carries the
+    # cashier channels preserved from an earlier publish, and a later cashier
+    # run can change those digests without touching a single APK - so including
+    # them makes a valid retry fail with "names different bytes" over bytes this
+    # build never produced.
     digests = ','.join(f"{name}={channel.get('sha256', '')}"
                        for name, channel in sorted(manifest.get('channels', {}).items())
-                       if isinstance(channel, dict))
+                       if isinstance(channel, dict) and name in FLAVORS)
     return f'<!-- build {build} artifacts: {digests} -->'
 
 

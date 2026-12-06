@@ -42,19 +42,39 @@ def gh(*args):
     return subprocess.check_output(['gh', *args], text=True).strip()
 
 
-def release_by_tag(tag):
-    """One release, asked for by tag. None when it does not exist.
+def all_releases():
+    """Every release, drafts included, newest first. Pages until a short page."""
+    page = 1
+    while True:
+        try:
+            raw = gh('api', f'repos/{REPO}/releases?per_page=100&page={page}')
+        except subprocess.CalledProcessError as exc:
+            output = (exc.output or '') if isinstance(exc.output, str) else ''
+            raise SystemExit(f'could not list releases: {output.strip() or exc.returncode}')
+        chunk = json.loads(raw)
+        if not isinstance(chunk, list):
+            raise SystemExit(f'release listing did not return a list: {chunk!r}'[:300])
+        yield from chunk
+        if len(chunk) < 100:
+            return
+        page += 1
+        if page > 50:
+            raise SystemExit('more than 5000 releases: the lookup would stop here silently')
 
-    Listing releases and paging to find a tag is a lookup that fails on the day
-    the list is long, which is the day you need it. A 404 is an answer.
+
+def release_by_tag(tag):
+    """One release by tag, drafts included, or None.
+
+    The direct /releases/tags/{tag} endpoint answers for published releases
+    only. A release this job created as a draft and then died before publishing
+    is invisible to it, so a retry would try to create the same tag again, fail,
+    and stop - with the assets and the manifest already in place. Listing
+    includes drafts, which is the case a retry actually meets.
     """
-    try:
-        return json.loads(gh('api', f'repos/{REPO}/releases/tags/{tag}'))
-    except subprocess.CalledProcessError as exc:
-        output = exc.output if isinstance(exc.output, str) else ''
-        if 'Not Found' in output or 'HTTP 404' in output:
-            return None
-        raise SystemExit(f'could not look up release {tag}: {output.strip() or exc.returncode}')
+    for release in all_releases():
+        if release.get('tag_name') == tag:
+            return release
+    return None
 
 
 def artifact_marker(installers, build):
@@ -77,6 +97,35 @@ def published(release, tag):
     if release and release.get('draft'):
         gh('release', 'edit', tag, '-R', REPO, '--draft=false')
         print(f'{tag} was a draft; published it.')
+
+
+def verify_published(root, installers, build):
+    """Prove the published bytes and the build record, not just the manifest.
+
+    "Already published" is a claim about files a client can download, so it is
+    checked rather than inferred from the manifest agreeing with itself: the
+    live asset is fetched and hashed, and the build's own release must exist and
+    be public. A manifest that says a build shipped while the download or the
+    record is missing is exactly the success nobody re-checks.
+    """
+    for key, (name, local) in installers.items():
+        check = root / f'repeat-{key}'
+        check.mkdir(exist_ok=True)
+        gh('release', 'download', TAG, '-R', REPO, '-p', name, '--clobber', '-D', str(check))
+        if digest(check / name) != local:
+            raise SystemExit(
+                f'Build {build} looks published in the manifest, but the downloadable {name} '
+                f'is not these bytes. Refusing to report a success nobody can download.')
+    tagged = release_by_tag(build_tag(build))
+    if tagged is None:
+        raise SystemExit(f'Build {build} looks published in the manifest, but '
+                         f'{build_tag(build)} does not exist: there is no public record of it.')
+    if tagged.get('draft'):
+        raise SystemExit(f'Build {build} looks published in the manifest, but '
+                         f'{build_tag(build)} is still a draft: nobody can see it.')
+    expected = artifact_marker(installers, build).split('artifacts: ', 1)[1].rstrip(' -->')
+    if marker_of(tagged) != expected:
+        raise SystemExit(f'{build_tag(build)} names different bytes than this build')
 
 
 def digest(path):
@@ -281,9 +330,10 @@ def main():
         manifest = fetch_manifest(root)
         merged, repeat = plan_publish(manifest, build, installers, source_commit)
         if repeat:
-            # A re-run of a publish that already landed: the assets below are
-            # re-proven by hash, and the manifest already says exactly what this
-            # run would write.
+            # A re-run of a publish that already landed - but that is a claim
+            # about what a client can download, so it is proved here rather than
+            # read off the manifest this run would have written.
+            verify_published(root, installers, build)
             print(f'Build {build} is already published with this exact payload; nothing to change.')
             print(json.dumps({'build': build,
                               'channels': {c: installers[c][1] for c in CHANNELS}}, indent=2))
@@ -312,13 +362,20 @@ def main():
         # refused: a retry that can never succeed, and a build with no
         # provenance release. Ahead of the upload, a failure leaves the
         # manifest untouched and the retry does the whole thing again.
+        # Created as a DRAFT. A visible per-build release is the claim that this
+        # build shipped, and it must not be visible before the manifest carries
+        # it: an interruption between the two would leave a build that reads as
+        # published while every client is still on the older one - and if a
+        # later build publishes first, nothing ever corrects the record. It is
+        # published at the end, after the manifest round trip proves the build
+        # is live.
         per_build = build_tag(build)
         tagged = release_by_tag(per_build)
         if tagged is None:
-            gh('release', 'create', per_build, '-R', REPO, '--prerelease',
+            gh('release', 'create', per_build, '-R', REPO, '--draft',
                '--title', f'Cashier build {build}',
                '--notes', cashier_release_notes(source_commit, build, installers))
-            print(f'Tagged this build as {per_build}.')
+            print(f'Tagged this build as {per_build} (draft until the manifest carries it).')
         else:
             # The digests, not a sentence: a body can be edited, the file cannot.
             expected = artifact_marker(installers, build).split('artifacts: ', 1)[1].rstrip(' -->')
@@ -327,7 +384,6 @@ def main():
                     f'{per_build} exists and does not carry this build\'s artefact digests; '
                     f'it names different bytes')
             print(f'{per_build} already names these artefacts; nothing to tag.')
-            published(tagged, per_build)
         # Merge the cashier channels into the shared manifest, then prove the
         # round trip. The decision was made before anything was published.
         merged_path = root / 'versions.json'
@@ -340,6 +396,9 @@ def main():
         check2.mkdir()
         if fetch_manifest(check2) != merged:
             raise SystemExit('Round-trip manifest mismatch')
+        # The manifest now carries this build, so the build's record may become
+        # public. This is the last step for that reason.
+        published(release_by_tag(per_build) or tagged, per_build)
         print(json.dumps({'build': build, 'channels': {c: installers[c][1] for c in CHANNELS}}, indent=2))
 
 

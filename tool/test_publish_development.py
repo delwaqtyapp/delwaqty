@@ -141,21 +141,38 @@ class PublisherSafetyTest(unittest.TestCase):
 
         def fake_gh(*args, releases=False):
             calls.append(args)
-            if 'releases/tags/1.0.0+7' in args[1]:
-                return json.dumps({'tag_name': '1.0.0+7', 'body': 'x', 'draft': False})
+            # A leftover draft must be found: the development release is created
+            # as a draft, and an interrupted run leaves one behind that
+            # /releases/tags cannot see.
+            if '/releases?' in args[1]:
+                return json.dumps([{'tag_name': '1.0.0+7', 'body': 'x', 'draft': True}])
             raise subprocess.CalledProcessError(1, 'gh', output='gh: Not Found (HTTP 404)')
 
         with patch.object(publisher, 'gh', side_effect=fake_gh):
-            self.assertEqual(publisher.release_by_tag('1.0.0+7')['tag_name'], '1.0.0+7')
+            found = publisher.release_by_tag('1.0.0+7')
+            self.assertEqual(found['tag_name'], '1.0.0+7')
+            self.assertTrue(found['draft'], 'a leftover draft must be found, not read as absent')
             self.assertIsNone(publisher.release_by_tag('1.0.0+8'))
-        self.assertTrue(all('releases/tags/' in call[1] for call in calls), calls)
-        self.assertFalse(any('per_page' in call[1] for call in calls), calls)
+        self.assertTrue(all('/releases?' in call[1] for call in calls), calls)
 
     def test_a_lookup_failure_that_is_not_404_is_not_read_as_absent(self):
         with patch.object(publisher, 'gh',
                           side_effect=subprocess.CalledProcessError(1, 'gh', output='HTTP 500')):
             with self.assertRaises(SystemExit):
                 publisher.release_by_tag('1.0.0+7')
+
+    def test_the_marker_ignores_channels_this_build_did_not_produce(self):
+        # The manifest preserves the cashier channels from an earlier publish,
+        # and a later cashier run changes their digests without touching an APK.
+        # Counting them would make a valid retry fail with "names different
+        # bytes" over bytes this build never produced.
+        manifest = {'channels': {'customer': {'apk': 'a.apk', 'sha256': 'a' * 64},
+                                 'cashier-net8': {'sha256': 'c' * 64}}}
+        marker = publisher.artifact_marker(manifest, 7)
+        self.assertNotIn('cashier-net8', marker)
+        changed = {'channels': {'customer': {'apk': 'a.apk', 'sha256': 'a' * 64},
+                                'cashier-net8': {'sha256': 'd' * 64}}}
+        self.assertEqual(publisher.artifact_marker(changed, 7), marker)
 
     def test_a_draft_release_is_published_before_anything_reports_success(self):
         calls = []

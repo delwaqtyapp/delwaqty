@@ -7,6 +7,17 @@
 #
 # Fixing one is a rename of the file that was added later, and the migration
 # number it should carry is the one in the migration it tests.
+#
+# A rename is not finished when the file moves. Every reference keyed on the old
+# filename has to move with it - the CI exclusion lists, the quarantine entries,
+# and any other file-keyed path in this repository - or the reference points at a
+# path that no longer exists and the thing it was excluding or recording silently
+# stops applying.
+#
+# If two test files cover the same migration, the later one does NOT take the
+# migration's number: that number is already in use. It takes the next free test
+# number and says in its header which migration it covers, so the number stays
+# unique and the coverage stays obvious.
 392
 395
 400

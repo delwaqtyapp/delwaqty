@@ -214,10 +214,34 @@ DECLARE
                     WHERE r.order_id = p_order_id AND r.status = 'held')
        FOR UPDATE;
     SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
+    -- v_settles is recomputed against the locked row before the second refusal.
+    -- The first answer was read unlocked, and the other side's confirmation can
+    -- commit in between: this call would then settle while the variable still said
+    -- it would not, the refusal would answer NULL for a call that does not settle,
+    -- and the mismatch it exists to stop would post commissions for one captain
+    -- and release for another. The row is locked here, so the answer cannot change
+    -- again while this call runs.
+    SELECT (h.state <> 'resolved') AND (
+             (h.merchant_confirmed_at IS NULL AND h.driver_confirmed_at IS NOT NULL
+              AND EXISTS (SELECT 1 FROM public.merchants m3
+                           WHERE m3.id = h.merchant_id AND m3.owner_user_id = auth.uid()))
+          OR (h.driver_confirmed_at IS NULL AND h.merchant_confirmed_at IS NOT NULL
+              AND EXISTS (SELECT 1 FROM public.drivers d3
+                           WHERE d3.id = h.driver_id AND d3.user_id = auth.uid())))
+      INTO v_settles;
     -- The same refusal again, now against the locked row: the check above read
     -- it unlocked, and a handoff can change captain between the two reads.
     v_refusal := public._904_handoff_refusal(p_order_id, v_settles);
     IF v_refusal IS NOT NULL THEN RETURN v_refusal; END IF;
+    -- A call that only became a settling one at the locked read has not taken the
+    -- captain's account yet, and the settlement below posts wallets: take it here,
+    -- before them, so the rule holds for this path too.
+    IF v_settles THEN
+      PERFORM 1 FROM public.driver_insurance_accounts a
+       WHERE a.driver_id = (SELECT o.driver_id FROM public.driver_obligations o
+                             WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1)
+         FOR UPDATE;
+    END IF;
   END;
   -- 904:END$q$;
 BEGIN

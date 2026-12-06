@@ -42,7 +42,7 @@ final _products = [
   Product(
     id: 'p1',
     merchantId: 'm1',
-    categoryId: '',
+    categoryId: 'علب',
     name: '50 بوكس 12.5*12.5*5 ايتاب معالج مقوي',
     price: 550,
     createdAt: DateTime(2026),
@@ -50,7 +50,7 @@ final _products = [
   Product(
     id: 'p2',
     merchantId: 'm1',
-    categoryId: '',
+    categoryId: 'أكياس',
     name: 'علب كرتون للتغليف',
     price: 120,
     originalPrice: 150,
@@ -247,6 +247,18 @@ void main() {
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/merchant_store_menu_${e.key}.png'),
+      );
+      // The chip row's selected state: tapping a category chip is the only way
+      // to reach it, so the golden is taken after a real tap rather than from a
+      // fixture that fakes the state.
+      await tester.tap(find.text('أكياس'));
+      await tester.pump();
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      await expectLater(
+        find.byKey(const ValueKey('capture')),
+        matchesGoldenFile('goldens/merchant_store_menu_selected_${e.key}.png'),
       );
     });
   }

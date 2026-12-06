@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Delwaqty.Pos.Core.Sync;
 using Xunit;
 
@@ -168,6 +169,63 @@ namespace Delwaqty.Pos.Core.Tests
                     store.MarkRejected(op.OpId, PushRejection.ShiftNotOpen,
                         DateTimeOffset.UtcNow.AddHours(-1));
                     Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store, pullSeq));
+                }
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
+        public void A_Legacy_Refused_Close_Still_Blocks_A_Caller_With_No_Order_Value()
+        {
+            // Rows written before the counter existed carry rejected_seq NULL. MAX over a
+            // NULL-only set is NULL, which reads as "no refusal at all" and lets a caller
+            // with no order value (zero) adopt the shift - the opposite of what the method
+            // documents. COALESCE counts a legacy refusal as zero, so zero stays blocked.
+            var path = NewDbPath();
+            try
+            {
+                using (var store = new OutboxStore(path))
+                {
+                    var serverShift = Guid.NewGuid().ToString();
+                    var op = OutboxPayloads.DailyClose(serverShift, 100m);
+                    store.Enqueue(op);
+                    store.MarkRejected(op.OpId, PushRejection.ShiftNotOpen, DateTimeOffset.UtcNow);
+                    using (var db = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + path + ";Pooling=False"))
+                    {
+                        db.Open();
+                        using (var cmd = db.CreateCommand())
+                        {
+                            cmd.CommandText = "UPDATE outbox SET rejected_seq = NULL;";
+                            cmd.ExecuteNonQuery();
+                        }
+                    }
+                    Assert.False(ShiftAdoption.ShouldAdopt(serverShift, null, store, 0));
+                    // A real request always carries at least 1, and it is newer than a
+                    // refusal from before the counter existed.
+                    Assert.True(ShiftAdoption.ShouldAdopt(serverShift, null, store, store.NextSyncSeq()));
+                }
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
+        public void Order_Values_Are_Never_Handed_Out_Twice()
+        {
+            // The pull path takes a value on the UI thread and the refusal path on a
+            // thread-pool continuation, both on the same connection. Read-then-write in two
+            // calls let two callers share a number, and two events sharing an order value is
+            // the end of the ordering this counter exists for.
+            var path = NewDbPath();
+            try
+            {
+                using (var store = new OutboxStore(path))
+                {
+                    var seen = new System.Collections.Concurrent.ConcurrentBag<long>();
+                    System.Threading.Tasks.Parallel.For(0, 100, _ => seen.Add(store.NextSyncSeq()));
+                    var values = seen.ToArray();
+                    Assert.Equal(100, values.Distinct().Count());
+                    Assert.Equal(1, values.Min());
+                    Assert.Equal(100, values.Max());
                 }
             }
             finally { File.Delete(path); }

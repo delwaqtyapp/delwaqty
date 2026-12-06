@@ -10,11 +10,11 @@ An entry that fixes something of this class lands with its fix. If a lane finds 
 
 **Believed:** every pull request was checked against its base branch before merge.
 
-**True:** the workflow had 208 startup failures and had never checked anything, because GitHub blocks `pull_request_target` by default in a public repository. The job list looked healthy because nothing had ever reached the job list.
+**True:** every run of it in the window was a startup failure, and no job ever started. The runs examined at 06:03:51Z on Dec 6 failed to compile: the file read `inputs.pr_number` under `pull_request_target`, where there is no inputs context, so the run stopped before any job existed. The job list looked healthy because nothing had ever reached the job list. What caused the other startup failures in the window is not established here, and this entry does not claim it.
 
-**Found by** reading a job log instead of a badge. The badge said the workflow existed; the log said it never started.
+**Found by** opening a run instead of a badge. The badge said the workflow existed; the run said no job had ever started, and its own error said why.
 
-**The rule that would have caught it:** a check nobody has watched report on a real PR is not a check. Read one job log per workflow, once, and confirm the step ran.
+**The rule that would have caught it:** a check nobody has watched report on a real PR is not a check. Read one job log per workflow, once, and confirm the step ran. A file that reads correctly is not the check either: on this workflow the file was right on master and every run of it died before a job existed, so "the copy is there" and "the copy cannot start" have to be different answers.
 
 ---
 

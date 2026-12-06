@@ -116,8 +116,26 @@ extract_body() { # file out
   grep -q '^\$function\$;' "$2" || fail_case "extracted body from $1 has no terminator"
 }
 
+# 907 removed the unique (order_id, kind) index from the ledger and re-emitted
+# _driver_insurance_release without the ON CONFLICT target that depended on it.
+# Both bodies this file compares still carry that clause, so both arms run on
+# the pre-907 schema (the legacy unique index is created for each and dropped
+# afterwards). This file therefore records the 749-versus-877 lock order as it
+# stood before 907; the lock order of the body that ships now is covered by
+# 907_insurance_reassign_harness.sh. Measured, not assumed: running the 877 body
+# on the post-907 schema raises 42P10, "there is no unique or exclusion
+# constraint matching the ON CONFLICT specification", which is why the arms are
+# pinned to the schema they shipped with.
 # Stub schema: same column names and types the shipped body expects, no
 # triggers, no policies. A uuid key keeps the body's uuid parameters comparable.
+#
+# 907 removed the unique (order_id, kind) index from the ledger, so this stub
+# carries the plain index production now has. The 749 body still writes the
+# ledger with ON CONFLICT (order_id, kind), which cannot parse without that
+# unique index, so run_case creates it for that arm only and drops it again: the
+# schema under test for the shipped body is the one production has, and the old
+# body is measured on the schema it shipped with rather than on a stub that no
+# longer exists anywhere.
 make_stubs() {
   psql_db -c "
     CREATE TABLE public.driver_insurance_accounts (
@@ -137,8 +155,8 @@ make_stubs() {
       driver_id uuid, kind text, order_id uuid, amount numeric,
       balance_after numeric, reserved_after numeric, reason text
     );
-    CREATE UNIQUE INDEX driver_insurance_ledger_once
-      ON public.driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+    CREATE INDEX driver_insurance_ledger_order_kind_driver_idx
+      ON public.driver_insurance_ledger (order_id, kind, driver_id);
   " >/dev/null || fail_case "stub schema creation failed"
 }
 
@@ -182,8 +200,19 @@ state_summary() {
   "
 }
 
-run_case() { # label body_file
-  local label="$1" body="$2"
+run_case() { # label body_file legacy(yes|no)
+  local label="$1" body="$2" legacy="${3:-no}"
+  # 907: the legacy unique index exists for the pre-907 body only. Both bodies
+  # write the ledger with ON CONFLICT (order_id, kind), so which schema an arm
+  # needs cannot be read off the body: the caller says so.
+  if [ "$legacy" = "yes" ]; then
+    psql_db -c "CREATE UNIQUE INDEX IF NOT EXISTS driver_insurance_ledger_legacy_uidx
+                  ON public.driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;" >/dev/null \
+      || fail_case "$label: could not create the legacy unique index the pre-907 body needs"
+  else
+    psql_db -c "DROP INDEX IF EXISTS public.driver_insurance_ledger_legacy_uidx;" >/dev/null \
+      || fail_case "$label: could not drop the legacy unique index"
+  fi
   psql_db -f "$body" >/dev/null || fail_case "$label: applying the shipped body failed"
   reset_fixture
   session_a "$TMP/${label}_a.out" &
@@ -208,7 +237,7 @@ make_stubs
 
 echo "== case1 (749 body: reservation then account)"
 extract_body "$MIG_OLD" "$TMP/body_749.sql"
-run_case case1 "$TMP/body_749.sql"
+run_case case1 "$TMP/body_749.sql" yes
 echo "case1-session-a: exit $A_RC $(printf '%s' "$A_OUT" | tr '\n' ' ' | cut -c1-160)"
 echo "case1-session-b: exit $B_RC after ${B_MS}ms $(printf '%s' "$B_OUT" | tr '\n' ' ' | cut -c1-160)"
 echo "case1-state: $STATE"
@@ -229,7 +258,7 @@ echo "case1-deadlock: OK (40P01 on exactly one session, state consistent)"
 
 echo "== case2 (877 body: account then reservation)"
 extract_body "$MIG_NEW" "$TMP/body_877.sql"
-run_case case2 "$TMP/body_877.sql"
+run_case case2 "$TMP/body_877.sql" yes
 echo "case2-session-a: exit $A_RC $(printf '%s' "$A_OUT" | tr '\n' ' ' | cut -c1-160)"
 echo "case2-session-b: exit $B_RC after ${B_MS}ms $(printf '%s' "$B_OUT" | tr '\n' ' ' | cut -c1-160)"
 echo "case2-state: $STATE"

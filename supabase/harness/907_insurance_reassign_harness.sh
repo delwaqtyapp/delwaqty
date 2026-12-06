@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# 907 harness: the reassign aftermath, measured on real bodies.
+#
+# What it proves, in the order it proves it:
+#
+#   0. The defect, on the pre-907 state. An order assigned to captain A, then
+#      reassigned to captain B, then settled through a handoff that still names
+#      A: the release finds nothing, returns false, and B's cover stays held for
+#      ever. This arm is an assertion that the leak exists, so the cases below
+#      cannot pass for a reason that has nothing to do with the fix.
+#
+#   1. The first captain is made whole. The orders trigger releases the previous
+#      holder before it reserves (749:4347-4349), so after a reassign A's
+#      reserved is back to its previous value and the ledger has both a reserve
+#      and a release row for A. The keeper's point about a test that only reads
+#      the new captain's balance: this arm asserts A's, not B's.
+#
+#   2. The hold is released at settlement whoever the caller names. The same
+#      stale release that leaked in arm 0 now resolves the hold by order,
+#      releases B's cover, and B's reserved returns to 0.00.
+#
+#   3. Two reassigns do not accumulate. A to B to C leaves A and B at 0.00, C
+#      holding the amount, and the ledger's net for the order equal to the
+#      amount held.
+#
+#   4. A to B and back to A. The journal records a second reserve event for A.
+#      This is the case the old unique (order_id, kind) index made
+#      unrepresentable, so it is the case that shows the index had to go.
+#
+#   5. The capped path. A reassigned order on the capped path (the path
+#      under-insured captains are routed through) now takes the reservation over
+#      instead of returning 0 and covering nobody.
+#
+# Every arm ends with the standing reconciliation, which is the assertion that
+# matters after the fact: per captain, reserved equals the sum of that captain's
+# held reservations; per held order, the ledger's net equals the amount held;
+# and no held reservation is left on an order whose obligations are all settled.
+# The second of those is the only one that finds arm 0's defect, and nothing in
+# the product runs it today, so it lives here.
+#
+# Nothing is re-typed: the pre-907 bodies are extracted from 749 and 877 as
+# shipped, and the fix under test is the migration file itself.
+#
+# SAFETY: the host must be localhost, the prod and staging project refs are
+# refused anywhere in the URL, HARNESS_CONFIRM_DISPOSABLE=yes is required, the
+# database is created fresh with a random name, and only databases this run
+# created are dropped.
+#
+# Usage:
+#   HARNESS_CONFIRM_DISPOSABLE=yes ./907_insurance_reassign_harness.sh \
+#       "postgres://postgres@localhost:54322/postgres"
+#
+# Exit codes: 0 all pass; 1 safety refusal; 2 a case failed.
+
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+MIG_749="$HERE/../migrations/749_settlement_fix.sql"
+MIG_877="$HERE/../migrations/877_insurance_release_lock_order.sql"
+MIG_907="$HERE/../migrations/907_insurance_reassign_ledger_and_release.sql"
+MIG_ROLLBACK="$HERE/../rollback/907_insurance_reassign_ledger_and_release_rollback.sql"
+
+A='aaaaaaaa-0000-0000-0000-000000000001'
+B='bbbbbbbb-0000-0000-0000-000000000002'
+C='cccccccc-0000-0000-0000-000000000003'
+D='dddddddd-0000-0000-0000-000000000004'
+O1='11111111-0000-0000-0000-000000000001'
+O2='22222222-0000-0000-0000-000000000002'
+O3='33333333-0000-0000-0000-000000000003'
+O5='55555555-0000-0000-0000-000000000005'
+GOODS=1000
+
+ADMIN_URL="${1:?usage: 907_insurance_reassign_harness.sh <admin-db-url>}"
+
+fail_safety() { echo "SAFETY REFUSAL: $1" >&2; exit 1; }
+fail_case()   { echo "CASE FAILURE: $1" >&2; exit 2; }
+
+[ "${HARNESS_CONFIRM_DISPOSABLE:-}" = "yes" ] \
+  || fail_safety "set HARNESS_CONFIRM_DISPOSABLE=yes to confirm a disposable database"
+case "$ADMIN_URL" in
+  *bttnlkmwhorjamzemwda*) fail_safety "PROD project ref detected in target URL";;
+  *adcgqoccrgauqdoplsgg*) fail_safety "staging project ref detected; staging is not disposable";;
+esac
+case "$ADMIN_URL" in
+  *\?*|*'&'*|*'#'*) fail_safety "URI query parameters and fragments are not allowed";;
+esac
+
+for f in "$MIG_749" "$MIG_877" "$MIG_907" "$MIG_ROLLBACK"; do
+  [ -f "$f" ] || fail_safety "missing file: $f"
+done
+
+TMP="$(mktemp -d)"
+NEWDB="harness907_$RANDOM$RANDOM"
+cleanup() {
+  psql "$ADMIN_URL" -X -q -c "DROP DATABASE IF EXISTS \"$NEWDB\"" >/dev/null 2>&1 || true
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+psql "$ADMIN_URL" -X -q -c "CREATE DATABASE \"$NEWDB\"" >/dev/null 2>&1 \
+  || fail_safety "could not create a throwaway database (needs CREATEDB on the admin URL)"
+BASE_URL="$(printf '%s' "$ADMIN_URL" | sed -E 's#/[^/]*$##')"
+DSN="$BASE_URL/$NEWDB"
+psql_db() { psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
+
+extract_body() { # file fnname out
+  awk -v fn="public.$2" '
+    !f && index($0, "CREATE OR REPLACE FUNCTION " fn) == 1 { f = 1 }
+    f { print }
+    f && $0 == "$function$;" { exit }
+  ' "$1" > "$3"
+  [ -s "$3" ] || fail_case "could not extract $2 from $1"
+  grep -q '^\$function\$;' "$3" || fail_case "extracted $2 from $1 has no terminator"
+}
+
+# ── stubs: the pre-907 schema the shipped bodies expect ────────────────────
+make_stubs() {
+  psql_db >/dev/null <<'SQL' || fail_case "stub schema creation failed"
+CREATE TABLE insurance_settings (id int PRIMARY KEY, insurance_enabled boolean NOT NULL);
+INSERT INTO insurance_settings VALUES (1, true);
+CREATE FUNCTION public._insurance_enabled() RETURNS boolean LANGUAGE sql STABLE AS
+  $$ SELECT COALESCE(insurance_enabled, false) FROM insurance_settings WHERE id = 1 $$;
+CREATE TABLE orders (id uuid PRIMARY KEY, driver_id uuid, batch_id uuid, payment_method text, merchant_id uuid);
+CREATE TABLE delivery_batches (id uuid PRIMARY KEY, insurance_warning_accepted boolean);
+CREATE TABLE driver_obligations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id uuid NOT NULL, driver_id uuid NOT NULL,
+  merchant_id uuid, kind text NOT NULL, status text NOT NULL, amount numeric NOT NULL,
+  due_at timestamptz DEFAULT now());
+CREATE UNIQUE INDEX ON driver_obligations (order_id, kind);
+CREATE TABLE direct_handoffs (
+  order_id uuid PRIMARY KEY, merchant_id uuid, driver_id uuid, amount numeric,
+  merchant_confirmed_at timestamptz, driver_confirmed_at timestamptz,
+  state text NOT NULL DEFAULT 'pending');
+CREATE TABLE driver_insurance_accounts (
+  driver_id uuid PRIMARY KEY, balance numeric NOT NULL DEFAULT 0,
+  reserved numeric NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (reserved <= balance));
+CREATE TABLE driver_insurance_reservations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid NOT NULL,
+  order_id uuid NOT NULL UNIQUE, amount numeric NOT NULL,
+  status text NOT NULL, released_at timestamptz, consumed_at timestamptz);
+CREATE TABLE driver_insurance_ledger (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  driver_id uuid NOT NULL, kind text NOT NULL, order_id uuid,
+  amount numeric(12,2) NOT NULL CHECK (amount <> 0),
+  balance_after numeric(12,2) NOT NULL, reserved_after numeric(12,2) NOT NULL,
+  reason text, actor_id uuid, created_at timestamptz NOT NULL DEFAULT now());
+-- the pre-907 index this harness starts from
+CREATE UNIQUE INDEX driver_insurance_ledger_order_kind_uidx
+  ON public.driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+CREATE TABLE driver_insurance_shortfall_events (
+  order_id uuid NOT NULL, driver_id uuid, merchant_id uuid, arm text NOT NULL,
+  is_batch boolean, batch_id uuid, goods_value numeric, available_at numeric, shortfall numeric);
+CREATE UNIQUE INDEX ON driver_insurance_shortfall_events (order_id, arm);
+CREATE FUNCTION public._order_goods_value(p_order uuid) RETURNS numeric LANGUAGE sql STABLE
+  AS $$ SELECT 1000::numeric $$;
+CREATE FUNCTION public._driver_insurance_available(p_driver uuid)
+RETURNS TABLE(o_balance numeric, o_reserved numeric, o_available numeric) LANGUAGE sql AS $$
+  SELECT balance, reserved, balance - reserved FROM driver_insurance_accounts WHERE driver_id = p_driver $$;
+-- confirm_handoff, cut down to the lines 894 installs: the release call it
+-- inserts takes the handoff's captain, which is the stale name this harness is
+-- about. The migration's part (c) rewrites exactly this line.
+CREATE OR REPLACE FUNCTION public.confirm_handoff(p_order_id uuid) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE h public.direct_handoffs%ROWTYPE; v_drv uuid; v_state text;
+BEGIN
+  SELECT state, driver_id INTO v_state, v_drv FROM public.direct_handoffs WHERE order_id = p_order_id;
+  IF v_drv IS NOT NULL THEN
+        PERFORM public._driver_insurance_release(v_drv, p_order_id);
+  END IF;
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+SQL
+}
+
+install_pre_907() {
+  extract_body "$MIG_749" _driver_insurance_reserve "$TMP/reserve_749.sql"
+  extract_body "$MIG_749" _driver_insurance_reserve_capped "$TMP/capped_749.sql"
+  extract_body "$MIG_749" _driver_insurance_consume "$TMP/consume_749.sql"
+  extract_body "$MIG_749" _trg_order_driver_insurance_reserve "$TMP/trg_749.sql"
+  extract_body "$MIG_877" _driver_insurance_release "$TMP/release_877.sql"
+  for f in reserve_749 capped_749 consume_749 trg_749 release_877; do
+    psql_db -f "$TMP/$f.sql" >/dev/null || fail_case "installing the pre-907 body $f failed"
+  done
+  psql_db -c "CREATE TRIGGER ab_order_driver_insurance_reserve
+                AFTER INSERT OR UPDATE OF driver_id ON public.orders
+                FOR EACH ROW EXECUTE FUNCTION public._trg_order_driver_insurance_reserve();" >/dev/null \
+    || fail_case "installing the orders trigger failed"
+}
+
+reset_fixture() {
+  psql_db >/dev/null <<SQL || fail_case "fixture reset failed"
+DELETE FROM driver_insurance_ledger;
+DELETE FROM driver_insurance_reservations;
+DELETE FROM driver_insurance_accounts;
+DELETE FROM driver_obligations;
+DELETE FROM direct_handoffs;
+DELETE FROM orders;
+INSERT INTO driver_insurance_accounts (driver_id, balance, reserved) VALUES
+  ('$A', 5000, 0), ('$B', 5000, 0), ('$C', 5000, 0), ('$D', 300, 0);
+INSERT INTO orders (id, payment_method) VALUES
+  ('$O1','cash'), ('$O2','cash'), ('$O3','cash'), ('$O5','cash');
+SQL
+}
+
+reserved_of() { psql_db -c "SELECT COALESCE((SELECT reserved FROM driver_insurance_accounts WHERE driver_id = '$1'), -1)::numeric(12,2)::text"; }
+reservation_status() { psql_db -c "SELECT COALESCE((SELECT status FROM driver_insurance_reservations WHERE order_id = '$1'), 'none')"; }
+ledger_kinds() { psql_db -c "SELECT COALESCE(string_agg(driver_id::text || ':' || kind || ':' || amount::text, ' ' ORDER BY id), 'none') FROM driver_insurance_ledger WHERE order_id = '$1'"; }
+
+# The standing reconciliation. Asserted after every arm.
+reconcile() { # label
+  local label="$1" bad
+  bad="$(psql_db -c "
+    WITH held AS (SELECT driver_id, sum(amount) AS s FROM driver_insurance_reservations WHERE status='held' GROUP BY 1)
+    SELECT count(*) FROM driver_insurance_accounts a
+      LEFT JOIN held h ON h.driver_id = a.driver_id
+     WHERE a.reserved <> COALESCE(h.s, 0);")"
+  [ "$bad" = "0" ] || fail_case "$label: reserved does not equal the sum of that captain's held reservations on $bad captain(s)"
+  bad="$(psql_db -c "
+    WITH net AS (SELECT order_id, sum(amount) AS s FROM driver_insurance_ledger WHERE order_id IS NOT NULL GROUP BY 1)
+    SELECT count(*) FROM driver_insurance_reservations r
+      LEFT JOIN net n ON n.order_id = r.order_id
+     WHERE r.status='held' AND COALESCE(n.s,0) <> r.amount;")"
+  [ "$bad" = "0" ] || fail_case "$label: the ledger's net does not equal the amount held on $bad held order(s)"
+  bad="$(psql_db -c "
+    SELECT count(*) FROM driver_insurance_reservations r
+     WHERE r.status='held'
+       AND EXISTS (SELECT 1 FROM driver_obligations o WHERE o.order_id = r.order_id)
+       AND NOT EXISTS (SELECT 1 FROM driver_obligations o WHERE o.order_id = r.order_id AND o.status='open');")"
+  [ "$bad" = "0" ] || fail_case "$label: $bad held reservation(s) left on an order whose obligations are all settled"
+  echo "  reconciliation ok: $label"
+}
+
+echo "== 907 harness: $NEWDB"
+make_stubs
+install_pre_907
+echo "-- pre-907 state installed from 749 and 877 as shipped"
+
+# ── ARM 0: the defect, on the pre-907 state ────────────────────────────────
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';" >/dev/null
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O1';" >/dev/null
+psql_db -c "INSERT INTO driver_obligations (order_id, driver_id, kind, status, amount) VALUES ('$O1','$A','goods','settled',$GOODS);" >/dev/null
+out="$(psql_db -c "SELECT public._driver_insurance_release('$A', '$O1')::text;")"
+[ "$out" = "false" ] || fail_case "arm 0: expected the stale release to return false on the pre-907 body, got $out"
+[ "$(reservation_status "$O1")" = "held" ] || fail_case "arm 0: expected the hold to survive the stale release on the pre-907 body"
+[ "$(reserved_of "$B")" = "1000.00" ] || fail_case "arm 0: expected captain B's reserved to stay 1000.00 on the pre-907 body, got $(reserved_of "$B")"
+echo "  arm 0 ok: the pre-907 body leaks - stale release returns false, the hold stays held, B's cover stays at 1000.00"
+
+# ── the fix under test ─────────────────────────────────────────────────────
+psql_db -f "$MIG_907" >/dev/null || fail_case "the 907 migration failed on the harness schema"
+echo "-- 907 applied"
+
+# ── ARM 1: the first captain is made whole on reassign ─────────────────────
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';" >/dev/null
+[ "$(reserved_of "$A")" = "1000.00" ] || fail_case "arm 1: expected A reserved 1000.00 after assignment, got $(reserved_of "$A")"
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O1';" >/dev/null
+[ "$(reserved_of "$A")" = "0.00" ] || fail_case "arm 1: the previous captain was not made whole - A reserved $(reserved_of "$A"), expected 0.00"
+[ "$(reserved_of "$B")" = "1000.00" ] || fail_case "arm 1: the new captain is not covered - B reserved $(reserved_of "$B")"
+kinds="$(ledger_kinds "$O1")"
+case "$kinds" in
+  *"$A:reserve:1000.00"*"$A:release:-1000.00"*) ;;
+  *) fail_case "arm 1: the ledger does not carry both a reserve and a release for the first captain: $kinds";;
+esac
+case "$kinds" in
+  *"$B:reserve:1000.00"*) ;;
+  *) fail_case "arm 1: the ledger has no reserve row for the new captain: $kinds";;
+esac
+reconcile "arm 1"
+
+# ── ARM 2: the hold is released whoever the caller names ───────────────────
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';" >/dev/null
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O1';" >/dev/null
+psql_db -c "INSERT INTO driver_obligations (order_id, driver_id, kind, status, amount) VALUES ('$O1','$A','goods','settled',$GOODS);" >/dev/null
+out="$(psql_db -c "SELECT public._driver_insurance_release('$A', '$O1')::text;" 2>/dev/null)"
+[ "$out" = "true" ] || fail_case "arm 2: the stale release did not release the hold, returned $out"
+[ "$(reservation_status "$O1")" = "released" ] || fail_case "arm 2: the hold is still $(reservation_status "$O1")"
+[ "$(reserved_of "$B")" = "0.00" ] || fail_case "arm 2: B's cover was not returned - reserved $(reserved_of "$B")"
+reconcile "arm 2"
+
+# ── ARM 3: two reassigns do not accumulate ─────────────────────────────────
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O2';" >/dev/null
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O2';" >/dev/null
+psql_db -c "UPDATE orders SET driver_id = '$C' WHERE id = '$O2';" >/dev/null
+[ "$(reserved_of "$A")" = "0.00" ] || fail_case "arm 3: A reserved $(reserved_of "$A"), expected 0.00"
+[ "$(reserved_of "$B")" = "0.00" ] || fail_case "arm 3: B reserved $(reserved_of "$B"), expected 0.00"
+[ "$(reserved_of "$C")" = "1000.00" ] || fail_case "arm 3: C reserved $(reserved_of "$C"), expected 1000.00"
+net="$(psql_db -c "SELECT sum(amount)::text FROM driver_insurance_ledger WHERE order_id = '$O2';")"
+[ "$net" = "1000.00" ] || fail_case "arm 3: the ledger's net for the twice-reassigned order is $net, expected 1000.00"
+reconcile "arm 3"
+
+# ── ARM 4: A to B and back to A (the case the old unique index forbade) ────
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O3';" >/dev/null
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O3';" >/dev/null
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O3';" >/dev/null
+[ "$(reserved_of "$A")" = "1000.00" ] || fail_case "arm 4: A reserved $(reserved_of "$A") after returning, expected 1000.00"
+[ "$(reserved_of "$B")" = "0.00" ] || fail_case "arm 4: B reserved $(reserved_of "$B"), expected 0.00"
+net="$(psql_db -c "SELECT sum(amount)::text FROM driver_insurance_ledger WHERE order_id = '$O3';")"
+[ "$net" = "1000.00" ] || fail_case "arm 4: the ledger's net for the returning order is $net, expected 1000.00"
+n_a="$(psql_db -c "SELECT count(*) FROM driver_insurance_ledger WHERE order_id = '$O3' AND driver_id = '$A' AND kind = 'reserve';")"
+[ "$n_a" = "2" ] || fail_case "arm 4: the journal records $n_a reserve events for A, expected 2"
+reconcile "arm 4"
+
+# ── ARM 5: the capped path on a reassign ──────────────────────────────────
+reset_fixture
+out="$(psql_db -c "SELECT public._driver_insurance_reserve_capped('$D', '$O5', $GOODS)::text;")"
+[ "$out" = "300" ] || fail_case "arm 5: the capped reserve for a captain with 300 of cover returned $out, expected 300"
+out="$(psql_db -c "SELECT public._driver_insurance_reserve_capped('$B', '$O5', $GOODS)::text;")"
+[ "$out" = "1000.00" ] || fail_case "arm 5: the capped reserve for the new captain returned $out, expected 1000.00"
+[ "$(reserved_of "$D")" = "0.00" ] || fail_case "arm 5: the previous captain was not made whole on the capped path - D reserved $(reserved_of "$D")"
+[ "$(reserved_of "$B")" = "1000.00" ] || fail_case "arm 5: the new captain is not covered on the capped path - B reserved $(reserved_of "$B")"
+reconcile "arm 5"
+
+# ── ARM 6a: the rollback refuses when the data has outgrown it ────────────
+# Arm 5 left two reserve events on one order, which is exactly what the unique
+# (order_id, kind) index cannot represent. The rollback must say so and change
+# nothing, not fail on a bare unique violation after restoring half the bodies.
+out="$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -f "$MIG_ROLLBACK" 2>&1)"
+case "$out" in
+  *"907 rollback refused"*) ;;
+  *) fail_case "arm 6a: the rollback did not refuse a table carrying two reserve events for one order: $out";;
+esac
+[ "$(psql_db -c "SELECT (to_regclass('public.driver_insurance_ledger_order_kind_uidx') IS NULL)::text;")" = "true" ] \
+  || fail_case "arm 6a: the refused rollback still created the unique index"
+echo "  arm 6a ok: the rollback refuses rather than discarding a second reserve event"
+
+# ── ARM 6b: the rollback round trip on a table it can rebuild ─────────────
+reset_fixture
+psql_db -f "$MIG_ROLLBACK" >/dev/null || fail_case "the 907 rollback failed on the harness schema"
+[ "$(psql_db -c "SELECT (to_regclass('public.driver_insurance_ledger_order_kind_uidx') IS NOT NULL)::text;")" = "true" ] \
+  || fail_case "arm 6b: the rollback did not restore the unique index"
+psql_db -c "INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES ('$A','$O1',10,'held');" >/dev/null
+out="$(psql_db -c "SELECT public._driver_insurance_release('$A','$O1')::text;" 2>&1)"
+[ "$out" = "true" ] || fail_case "arm 6b: the restored body did not release, returned $out"
+psql_db -f "$MIG_907" >/dev/null || fail_case "re-applying 907 after the round trip failed"
+reconcile "arm 6b (re-applied)"
+
+# ── ARM 7: the shipped release body keeps 877's lock order ────────────────
+# 877 established that a release takes the account row before the reservation
+# row, so a caller that holds the account and then asks for the reservation
+# cannot deadlock with it. 907 rewrote the body, so the guarantee is re-proved
+# on the body that ships now: the release waits behind the account lock and
+# then completes, with no 40P01.
+reset_fixture
+psql_db -c "INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES ('$A','$O1',50,'held');
+            UPDATE driver_insurance_accounts SET reserved = 50 WHERE driver_id = '$A';" >/dev/null \
+  || fail_case "arm 7: could not set up the lock fixture"
+( psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN;
+    SELECT 1 FROM public.driver_insurance_accounts WHERE driver_id = '$A' FOR UPDATE;
+    SELECT pg_sleep(3);
+    SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = '$O1' FOR UPDATE;
+    COMMIT;" >"$TMP/lock_a.out" 2>&1 ) &
+a_pid=$!
+sleep 1
+t0="$(date +%s%3N)"
+out="$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public._driver_insurance_release('$A','$O1')::text;" 2>&1)"
+rc=$?
+t1="$(date +%s%3N)"
+wait "$a_pid"
+[ "$rc" = "0" ] || fail_case "arm 7: the release failed instead of waiting: $out"
+[ "$out" = "true" ] || fail_case "arm 7: the release returned $out, expected true"
+ms=$((t1 - t0))
+[ "$ms" -ge 1500 ] || fail_case "arm 7: the release did not wait for the account lock (${ms}ms), so the lock order changed"
+reconcile "arm 7"
+echo "  arm 7 ok: the shipped body waited ${ms}ms behind the account lock, then released, no deadlock"
+
+echo "ALL 907 ARMS PASSED"
+exit 0

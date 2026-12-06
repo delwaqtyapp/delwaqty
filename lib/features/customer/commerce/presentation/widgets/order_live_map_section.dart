@@ -44,6 +44,12 @@ class OrderLiveMapSection extends ConsumerWidget {
         ? LatLng(ride.driverLatitude!, ride.driverLongitude!)
         : null;
     final phone = ride.driverPhone;
+    // The ride's real ETA; 30-40 is only the fallback when the ride
+    // carries no estimate (null or zero).
+    final etaMinutes = ride.estimatedMinutes;
+    final etaLabel = etaMinutes != null && etaMinutes > 0
+        ? l10n.estimatedDeliveryTime('$etaMinutes')
+        : l10n.estimatedDeliveryTime('30-40');
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.d16),
       child: Card(
@@ -94,9 +100,8 @@ class OrderLiveMapSection extends ConsumerWidget {
                           ),
                         ),
                         const SizedBox(height: AppSpacing.d4),
-                        // Owner rule: delivery time is ONE number everywhere.
                         Text(
-                          l10n.estimatedDeliveryTime('30-40'),
+                          etaLabel,
                           style: AppTextStyles.bodySmall.copyWith(
                             // Theme-aware muted token: the fixed slate is
                             // ~3.5:1 on a dark card; onSurfaceVariant is

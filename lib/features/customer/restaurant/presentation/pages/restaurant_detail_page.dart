@@ -85,11 +85,6 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
   Key _refreshKey = UniqueKey();
   Branch? _selectedBranch;
 
-  /// The one delivery time shown everywhere in the app, in Western numerals.
-  /// The merchant row can carry any estimate; the customer always sees this
-  /// single canonical value instead of a different number per screen.
-  static const String _deliveryTimeRange = '30-40';
-
   Future<void> _onRefresh() async {
     setState(() => _refreshKey = UniqueKey());
     ref.invalidate(_merchantProvider(widget.merchantId));
@@ -313,15 +308,21 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     );
   }
 
-  /// Delivery summary: the single canonical delivery time (30-40 minutes)
-  /// plus the merchant's fee and minimum order from the existing widget.
-  /// The time is never taken from the merchant row, so no screen can show
-  /// a different delivery time for the same restaurant.
+  /// Delivery summary: the merchant's real delivery time
+  /// (merchants.delivery_time_min) plus the fee and minimum order from
+  /// the existing widget. 30-40 is only the fallback when the merchant
+  /// sets none (null or zero).
   Widget _buildDeliverySummary(
     ThemeData theme,
     AppLocalizations l10n,
     Merchant merchant,
   ) {
+    // The merchant's real delivery time; 30-40 only when the merchant
+    // sets none (null or zero).
+    final deliveryMinutes = merchant.estimatedDeliveryMinutes;
+    final timeText = deliveryMinutes != null && deliveryMinutes > 0
+        ? '$deliveryMinutes ${l10n.minutesShort}'
+        : '30-40 ${l10n.minutesShort}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -334,7 +335,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
             ),
             const SizedBox(width: AppSpacing.d4),
             Text(
-              '$_deliveryTimeRange ${l10n.minutesShort}',
+              timeText,
               style: AppTextStyles.bodyMedium.copyWith(
                 color: theme.colorScheme.onSurface,
                 fontWeight: FontWeight.w600,

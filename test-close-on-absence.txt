@@ -1,0 +1,2 @@
+Test file for close-on-absence demonstration (owner order 2026-12-06 09:07).
+Do not merge. Will be closed and the branch deleted after capturing the artifact.

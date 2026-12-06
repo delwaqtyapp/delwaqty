@@ -2,7 +2,8 @@
 -- fresh build had before this migration: executable by anon and authenticated.
 -- That is the state 905 exists to remove; this file is for emergency rollback only
 -- and should never be applied to a database that is meant to match prod.
-BEGIN;
+-- No BEGIN/COMMIT here: scripts/run_rollback.sh opens the transaction (psql
+-- --single-transaction), and a COMMIT in the file would close it early.
 DO $r$
 DECLARE
   v_fn text;
@@ -17,4 +18,3 @@ BEGIN
   END LOOP;
   RAISE NOTICE '905 rollback: eight guard functions are client-executable again';
 END $r$;
-COMMIT;

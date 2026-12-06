@@ -590,11 +590,20 @@ psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';" >/dev/null \
 psql_db -c "INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state)
             VALUES ('$O1', gen_random_uuid(), '$A', 1000, 'pending');" >/dev/null \
   || fail_case "arm 11: could not build the direct-order handoff"
+# the captain on it has already confirmed, so the move has something to void
+psql_db -c "UPDATE direct_handoffs SET driver_confirmed_at = now(), state = 'driver_confirmed' WHERE order_id = '$O1';" >/dev/null \
+  || fail_case "arm 11: could not record the first captain's confirmation"
 psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O1';" >/dev/null \
   || fail_case "arm 11: the reassign failed"
 h11=$(psql_db -c "SELECT driver_id FROM direct_handoffs WHERE order_id = '$O1'")
 [ "$h11" = "$B" ] \
   || fail_case "arm 11: the handoff still names $h11, so the captain now holding the order cannot confirm his own handover"
+h11c=$(psql_db -c "SELECT driver_confirmed_at IS NULL FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$h11c" = "t" ] \
+  || fail_case "arm 11: the previous captain's confirmation travelled with the handoff to $B"
+h11s=$(psql_db -c "SELECT state FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$h11s" = "pending" ] \
+  || fail_case "arm 11: the handoff is $h11s after the reassign, so a merchant confirmation would complete it without $B"
 # a handover that already happened does not move
 psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O2';" >/dev/null
 psql_db -c "INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state, merchant_confirmed_at, driver_confirmed_at)
@@ -604,6 +613,45 @@ psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O2';" >/dev/null \
 h11b=$(psql_db -c "SELECT driver_id FROM direct_handoffs WHERE order_id = '$O2'")
 [ "$h11b" = "$A" ] || fail_case "arm 11: a handover that already happened moved to $h11b"
 echo "  arm 11 ok: the direct order's handoff follows the order; the handover that already happened stays"
+
+echo
+echo "-- arm 12: a confirmation belongs to the captain who gave it (907(g))"
+reset_fixture
+psql_db -c "INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state, driver_confirmed_at)
+            VALUES ('$O1', gen_random_uuid(), '$A', 1000, 'driver_confirmed', now());" >/dev/null \
+  || fail_case "arm 12: could not build the confirmed handoff"
+# red: with the trigger dropped the move keeps the confirmation, which is the
+# defect - the merchant's later confirmation completes it under $B's name
+psql_db -c "DROP TRIGGER trg_direct_handoff_captain_change ON public.direct_handoffs;" >/dev/null \
+  || fail_case "arm 12: could not drop the trigger for the red case"
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$B' WHERE order_id = '$O1';" >/dev/null
+r12=$(psql_db -c "SELECT driver_confirmed_at IS NOT NULL FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$r12" = "t" ] \
+  || fail_case "arm 12: the red case did not reproduce: without the trigger the confirmation did not survive the move"
+echo "  arm 12 red: without the trigger the first captain's confirmation stands under the new captain's name"
+psql_db -f "$MIG_907" >/dev/null || fail_case "arm 12: re-applying 907 to restore the trigger failed"
+# green: the same move with the trigger in place voids it
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$A', driver_confirmed_at = now(), state = 'driver_confirmed' WHERE order_id = '$O1';" >/dev/null
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$B' WHERE order_id = '$O1';" >/dev/null
+g12=$(psql_db -c "SELECT driver_confirmed_at IS NULL FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$g12" = "t" ] || fail_case "arm 12: the confirmation survived the change of captain"
+s12=$(psql_db -c "SELECT state FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$s12" = "pending" ] || fail_case "arm 12: the handoff is $s12, not pending, after the captain changed"
+# the merchant's own confirmation is not the captain's, and it stays
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$A', driver_confirmed_at = NULL, merchant_confirmed_at = now(), state = 'merchant_confirmed' WHERE order_id = '$O1';" >/dev/null
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$B' WHERE order_id = '$O1';" >/dev/null
+m12=$(psql_db -c "SELECT state || '/' || (driver_confirmed_at IS NULL) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$m12" = "merchant_confirmed/true" ] \
+  || fail_case "arm 12: after the captain changed the handoff is $m12, so the merchant's confirmation was lost or the captain's came back"
+# a complaint is the filer's, and it does not move to the captain who took the order
+# the captain back on it files the complaint, and then the order moves away
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$A', merchant_confirmed_at = NULL WHERE order_id = '$O1';" >/dev/null
+psql_db -c "UPDATE direct_handoffs SET state = 'complaint' WHERE order_id = '$O1';" >/dev/null
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$B' WHERE order_id = '$O1';" >/dev/null 2>&1
+c12=$(psql_db -c "SELECT driver_id || '/' || state FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$c12" = "$A/complaint" ] \
+  || fail_case "arm 12: the complaint is now $c12; it belongs to the captain who filed it, not the one who took the order"
+echo "  arm 12 ok: a change of captain voids the previous captain's confirmation, keeps the merchant's, and leaves a complaint with the captain who filed it"
 # the rollback round trip: it removes its own span and leaves 907's in place
 if [ -f "$MIG_909" ] && [ "${SKIP_909:-0}" != "1" ]; then
   psql_db -f "$HERE/../rollback/909_direct_handoff_follows_order_rollback.sql" >/dev/null \

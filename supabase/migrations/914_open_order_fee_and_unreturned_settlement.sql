@@ -64,6 +64,17 @@
 -- Ordering: after 749, which creates the two ledgers, driver_obligations and the
 -- insurance pair, and the three posters called here. Nothing in the 907/908/913
 -- chain changes any of those signatures.
+--
+-- Who writes the pool. In this tree the poster, _platform_guarantee_pool_post,
+-- is the only writer of platform_guarantee_pool and its ledger: every advance
+-- and repayment goes through it, which is what keeps the balance and the row in
+-- step. service_role can write both tables, as it can every ledger in this
+-- schema - the same default privilege opens merchant_cash_ledger and
+-- driver_commission_ledger - and that key is the platform's own server-side key,
+-- not a client's. So the guarantee here is a code-review invariant, not a
+-- database one: an adjustment to the pool must go through the poster, or through
+-- a SECURITY DEFINER function that writes an audit row of its own, and it must
+-- not be a bare UPDATE. anon and authenticated hold nothing on either table.
 
 -- ── guard: the bodies this file posts through ──────────────────────────────
 DO $guard914$

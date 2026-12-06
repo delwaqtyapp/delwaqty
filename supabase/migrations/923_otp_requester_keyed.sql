@@ -57,8 +57,11 @@
 
 ALTER TABLE public.whatsapp_otp_verifications ADD COLUMN IF NOT EXISTS requester_ip text;
 ALTER TABLE public.whatsapp_otp_verifications ADD COLUMN IF NOT EXISTS requester_uid uuid;
-CREATE INDEX IF NOT EXISTS whatsapp_otp_verifications_phone_created_idx
-  ON public.whatsapp_otp_verifications (phone, created_at DESC);
+-- No index here. 923 first carried one, whatsapp_otp_verifications_phone_created_idx
+-- on (phone, created_at DESC), and the baseline already creates an identical btree
+-- at 000_baseline.sql:904 as idx_whatsapp_otp_phone_created - present on prod and
+-- staging with the same definition. A second copy of the same index is built once
+-- and written on every insert for nothing, so the two columns are all this adds.
 
 DO $drift923$
 DECLARE

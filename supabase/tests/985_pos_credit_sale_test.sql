@@ -1,5 +1,10 @@
 -- Run after 985. Fixtures rolled back.
 --
+-- ASSERT-only file: there is no plan() and no ok() here, on purpose - the whole file is one
+-- DO block of ASSERTs. A top-level ok() anywhere in it aborts the run with "You tried to run a
+-- test without a plan" before a single assertion executes, which reads like a failure of the
+-- assertion rather than of the mechanism. Use ASSERT.
+--
 -- STUB BOUNDARY - what this test proves and what it does not:
 --   REAL: pos_create_sale (985's ten-argument body), _pos_void_core, pos_void_sale,
 --   _pos_return_commission, platform_commission_summary, pos_sales,
@@ -497,10 +502,10 @@ BEGIN
 -- GRANT the till's return path answers 42501 for every app user - fail-closed, but the feature is
 -- dead and the error reads like a client bug. This suite runs as a privileged role and would pass
 -- either way, which is why the privilege is asserted directly and then exercised as authenticated.
-SELECT ok(has_function_privilege('authenticated','public.cashier_return_sale(uuid,text,jsonb,text,uuid)','EXECUTE'),
-  '985 R: authenticated must hold EXECUTE on cashier_return_sale');
-SELECT ok(NOT has_function_privilege('anon','public.cashier_return_sale(uuid,text,jsonb,text,uuid)','EXECUTE'),
-  '985 R: anon must not hold EXECUTE on cashier_return_sale');
+ASSERT has_function_privilege('authenticated','public.cashier_return_sale(uuid,text,jsonb,text,uuid)','EXECUTE'),
+  '985 R: authenticated must hold EXECUTE on cashier_return_sale';
+ASSERT NOT has_function_privilege('anon','public.cashier_return_sale(uuid,text,jsonb,text,uuid)','EXECUTE'),
+  '985 R: anon must not hold EXECUTE on cashier_return_sale';
 DO $$
 DECLARE v_state text;
 BEGIN

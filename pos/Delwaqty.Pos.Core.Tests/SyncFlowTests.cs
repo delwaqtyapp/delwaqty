@@ -30,6 +30,69 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task DailyClose_Carries_The_Opening_Float_Only_When_Given()
+        {
+            var stub = new StubHandler().Ok("{\"ok\":true}").Ok("{\"ok\":true}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(OutboxPayloads.DailyClose("shift-1", 500m, 300m));
+                store.Enqueue(OutboxPayloads.DailyClose("shift-2", 100m));
+                var res = await new SyncEngine(store, client, "m-1").FlushAsync();
+                Assert.Equal(2, res.Synced);
+                Assert.Contains("\"p_opening_float\":300", stub.Requests[0].Body);
+                Assert.DoesNotContain("p_opening_float", stub.Requests[1].Body);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task ShiftOpen_Corrected_While_The_Push_Is_In_Flight_Is_Sent_Again()
+        {
+            var open = OutboxPayloads.ShiftOpen(0m);
+            var answer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + open.OpId +
+                         "\",\"ok\":true,\"shift_id\":\"srv-1\"}]}";
+            var stub = new StubHandler().Ok(answer).Ok(answer);
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(open);
+                // The cashier types the real float while the first push is on the wire.
+                stub.OnSend = () =>
+                {
+                    stub.OnSend = null;
+                    store.UpdatePayload(open.OpId, OutboxPayloads.ShiftOpen(500m).PayloadJson);
+                };
+                var engine = new SyncEngine(store, client, "m-1");
+
+                var first = await engine.FlushAsync();
+                Assert.Contains("\"opening_float\":0", stub.Requests[0].Body);
+                Assert.Equal(1, store.PendingCount());      // not frozen at the old figure
+                Assert.Equal(0, first.Failed);
+                Assert.True(store.IsPending(open.OpId));
+
+                var second = await engine.FlushAsync();
+                Assert.Contains("\"opening_float\":500", stub.Requests[1].Body);
+                Assert.Equal(0, store.PendingCount());
+                Assert.Equal(0, second.Failed);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task ShiftOpen_Left_Alone_Is_Marked_Synced_As_Before()
+        {
+            var open = OutboxPayloads.ShiftOpen(250m);
+            var stub = new StubHandler().Ok("{\"ok\":true,\"results\":[{\"op_id\":\"" + open.OpId +
+                                           "\",\"ok\":true,\"shift_id\":\"srv-1\"}]}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(open);
+                await new SyncEngine(store, client, "m-1").FlushAsync();
+                Assert.Equal(0, store.PendingCount());
+            }
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task DailyClose_Server_Refusal_Stays_Pending()
         {
             var stub = new StubHandler().Ok("{\"ok\":false,\"reason\":\"SHIFT_NOT_OPEN\"}");
@@ -98,6 +161,31 @@ namespace Delwaqty.Pos.Core.Tests
                 // The sale's own result also maps it to the local op id, so
                 // the till can point at the invoice in the journal.
                 Assert.Equal(saleOpId, res.CommissionMissingOpIds["s-9"]);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task Push_Surfaces_Server_Approved_Totals()
+        {
+            var saleOpId = Guid.NewGuid().ToString();
+            var stub = new StubHandler().Ok(
+                "{\"ok\":true,\"results\":[{\"op_id\":\"" + saleOpId + "\",\"ok\":true," +
+                "\"sale_id\":\"s-2\",\"total\":60}]}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                var s = new SaleBuilder();
+                s.AddLine(new SaleLine { Name = "زيت عافية", Qty = 2, UnitPrice = 33 });
+                s.AddPayment("cash", 66);
+                s.Close();
+                var op = OutboxPayloads.Sale(s);
+                store.Enqueue(new OutboxOp(op.Type, op.PayloadJson) { OpId = saleOpId });
+                var engine = new SyncEngine(store, client, "m-1");
+                var res = await engine.FlushAsync();
+                Assert.Equal(1, res.Synced);
+                Assert.Single(res.AdjustedTotals);
+                Assert.Equal(saleOpId, res.AdjustedTotals[0].Key);
+                Assert.Equal(60, res.AdjustedTotals[0].Value);
             }
         }
 

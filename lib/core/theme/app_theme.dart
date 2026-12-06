@@ -19,7 +19,7 @@ abstract final class AppTheme {
       seedColor: AppColors.brandPurple,
       primary: AppColors.brandPurple,
       secondary: AppColors.brandViolet,
-      tertiary: AppColors.primaryLight,
+      tertiary: AppColors.brandViolet,
       error: AppColors.errorLight,
       surface: Colors.white,
       onSurface: const Color(0xFF17161C),

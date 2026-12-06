@@ -111,7 +111,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(_stockText(tester), isEmpty, reason: 'NULL stock must not read as 0');
+    expect(
+      _stockText(tester),
+      isEmpty,
+      reason: 'NULL stock must not read as 0',
+    );
   });
 
   testWidgets('renaming an untracked product sends no stock at all', (

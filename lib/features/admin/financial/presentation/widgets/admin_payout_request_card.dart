@@ -53,12 +53,17 @@ class AdminPayoutRequestCard extends StatelessWidget {
               '${l10n.balance}: ${l10n.amountWithCurrency((row['merchant_balance'] as num).toStringAsFixed(2), l10n.currencySymbol)} · ${payoutStatusLabel(l10n, status)}',
             ),
             // region_unassigned: the shop has no finance region, so
-            // admin_review_payout (968) refuses every reviewer but the owner
-            // with MERCHANT_NO_FINANCE_REGION, whatever the admin's level. The
+            // admin_review_payout refuses every reviewer but the owner with
+            // MERCHANT_NO_FINANCE_REGION, whatever the admin's level (the gate
+            // arrives with the merchant finance region migration, #948). The
             // row states the fact and the consequence, and it is plain text: a
             // Chip on a money screen reads as something to tap, and there is
             // nothing here to tap.
-            if (row['region_unassigned'] == true) ...[
+            //
+            // Only while the approve action is live: on a paid or reversed row
+            // "only the owner can approve this" describes an action that no
+            // longer exists, so the notice would be noise on settled money.
+            if (row['region_unassigned'] == true && status == 'pending') ...[
               const SizedBox(height: 6),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

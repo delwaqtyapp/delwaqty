@@ -65,4 +65,24 @@ void main() {
 
     expect(find.text('No finance region'), findsNothing);
   });
+
+  testWidgets('a settled row shows no notice even with no region', (
+    tester,
+  ) async {
+    for (final status in ['paid', 'reversed', 'approved']) {
+      await tester.pumpWidget(
+        _app({
+          ..._base,
+          'region_unassigned': true,
+          'status': status,
+        }, const Locale('en')),
+      );
+      await tester.pump();
+      expect(
+        find.text('No finance region'),
+        findsNothing,
+        reason: 'status $status no longer has an approve action to explain',
+      );
+    }
+  });
 }

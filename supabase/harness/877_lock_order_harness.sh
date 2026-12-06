@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 877 harness: proves the LOCK ORDER of public._driver_insurance_release with
-# two real sessions. The pgTAP release test cannot do this: it proves release
+# two real sessions and a third connection that probes which row each session
+# actually holds. The pgTAP release test cannot do this: it proves release
 # still releases, and an ordering is the whole claim.
 #
 # It does not re-type the function. It extracts the body exactly as each
@@ -8,16 +9,26 @@
 # 877_insurance_release_lock_order.sql (account, then reservation) — applies it
 # to a throwaway database with stub driver_insurance_* tables, and runs:
 #
-#   case1  749 body. Session A takes the account, pauses, then asks for the
-#          reservation. While A holds only the account, session B calls the
-#          release: B takes the reservation first and then blocks on the
-#          account, and the next request from A closes the cycle. Expected:
-#          the deadlock detector fires (SQLSTATE 40P01) on exactly one of the
-#          two sessions, and the row state stays consistent afterwards.
+#   case1  749 body: the deadlock. Session A takes the account and stops at a
+#          gate. Session B calls the release: it takes the reservation first,
+#          then blocks on the account. While B is blocked, a third connection
+#          asks for the reservation row FOR UPDATE NOWAIT and is REFUSED —
+#          that refusal is the proof that B holds the reservation while it
+#          waits on the account, i.e. reservation first. Opening the gate lets
+#          A ask for the reservation, the cycle closes, and the deadlock
+#          detector fires (SQLSTATE 40P01).
 #
-#   case2  877 body. Same session A. B asks for the account first, so it just
-#          waits; A finishes, B proceeds, and the release returns true.
-#          Expected: no deadlock, B waits at least the pause, then succeeds.
+#   case2  877 body: the fix. Same A, same B. While B is blocked, the same
+#          probe is GRANTED: B waits on the account and has not touched the
+#          reservation, i.e. account first. Opening the gate lets A finish, B
+#          proceeds, and the release returns true.
+#
+# The NOWAIT probe is the assertion, and the gate replaces the old fixed
+# sleep. Nothing here measures elapsed time: an earlier revision asserted that
+# B had waited at least 2500ms before completing, and it failed CI at 2238ms
+# on a loaded runner while the lock order was correct (a late-starting psql
+# shrinks the measured window; the clock measures the runner, not the order of
+# two locks). pg_locks, a gate and a NOWAIT probe measure the order.
 #
 # Keep this harness with the migration. The next person to add a lock to an
 # insurance helper should have something to run, not a paragraph to trust.
@@ -39,8 +50,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MIG_OLD="$HERE/../migrations/749_settlement_fix.sql"
 MIG_NEW="$HERE/../migrations/877_insurance_release_lock_order.sql"
-PAUSE=4          # seconds session A holds the account before asking for the reservation
-BLOCK_MIN_MS=2500 # case2: B must have waited at least this long to count as "blocked"
+GATE_POLL_TENTHS=600   # how long to wait for an observed lock state: 60s
 
 DRV='11111111-1111-1111-1111-111111111111'
 ORD='22222222-2222-2222-2222-222222222222'
@@ -77,7 +87,11 @@ done
 
 TMP="$(mktemp -d)"
 CREATED=()
+LIVE_PIDS=()
 cleanup() {
+  for pid in "${LIVE_PIDS[@]:-}"; do
+    [ -n "$pid" ] && kill "$pid" >/dev/null 2>&1 || true
+  done
   for db in "${CREATED[@]:-}"; do
     [ -n "$db" ] && psql "$ADMIN_URL" -X -q -c "DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1 || true
   done
@@ -118,6 +132,8 @@ extract_body() { # file out
 
 # Stub schema: same column names and types the shipped body expects, no
 # triggers, no policies. A uuid key keeps the body's uuid parameters comparable.
+# harness_gate is the harness's own handshake: session A polls it while it holds
+# the account row, so the harness decides when A asks for the reservation.
 make_stubs() {
   psql_db -c "
     CREATE TABLE public.driver_insurance_accounts (
@@ -139,6 +155,8 @@ make_stubs() {
     );
     CREATE UNIQUE INDEX driver_insurance_ledger_once
       ON public.driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+    CREATE TABLE public.harness_gate (go boolean NOT NULL);
+    INSERT INTO public.harness_gate (go) VALUES (false);
   " >/dev/null || fail_case "stub schema creation failed"
 }
 
@@ -147,6 +165,7 @@ reset_fixture() {
     DELETE FROM public.driver_insurance_ledger;
     DELETE FROM public.driver_insurance_reservations;
     DELETE FROM public.driver_insurance_accounts;
+    UPDATE public.harness_gate SET go = false;
     INSERT INTO public.driver_insurance_accounts (driver_id, balance, reserved)
       VALUES ('$DRV', 1000, 50);
     INSERT INTO public.driver_insurance_reservations (order_id, driver_id, amount, status)
@@ -154,24 +173,53 @@ reset_fixture() {
   " >/dev/null || fail_case "fixture reset failed"
 }
 
-# Session A: the "other caller". It takes the account, holds it for PAUSE
-# seconds, then asks for the reservation. Account first is the order 877
-# establishes, so A is the well-behaved session in both cases.
-session_a() { # out
-  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "
-    BEGIN;
-    SELECT 1 FROM public.driver_insurance_accounts WHERE driver_id = '$DRV' FOR UPDATE;
-    SELECT pg_sleep($PAUSE);
-    SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = '$ORD' FOR UPDATE;
-    COMMIT;
-  " >"$1" 2>&1
+# Session A: the "other caller". It takes the account, announces that it holds
+# it with a session advisory lock (visible in pg_locks from any connection),
+# waits at the gate, then asks for the reservation. Account first is the order
+# 877 establishes, so A is the well-behaved session in both cases.
+write_session_a() { # file adv_key
+  cat > "$1" <<SQL
+BEGIN;
+SELECT 1 FROM public.driver_insurance_accounts WHERE driver_id = :'drv' FOR UPDATE;
+SELECT pg_advisory_lock(:adv);
+DO \$gate\$
+BEGIN
+  WHILE NOT (SELECT go FROM public.harness_gate) LOOP
+    PERFORM pg_sleep(0.02);
+  END LOOP;
+END
+\$gate\$;
+SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = :'ord' FOR UPDATE;
+COMMIT;
+SQL
 }
 
 # Session B: the release call under test.
 session_b() { # out
-  timeout 90 psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "
+  timeout 120 psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "
     SELECT public._driver_insurance_release('$DRV', '$ORD');
   " >"$1" 2>&1
+}
+
+# Wait until a counting query returns 1, or give up. Polling, not sleeping: the
+# wait ends when the state the harness needs is observed, so a slow runner
+# changes how long it takes, never what is asserted.
+wait_for() { # description sql
+  local desc="$1" sql="$2" i=0 got
+  while [ "$i" -lt "$GATE_POLL_TENTHS" ]; do
+    got="$(psql_db -c "$sql" 2>/dev/null || true)"
+    [ "$got" = "1" ] && return 0
+    sleep 0.1
+    i=$((i + 1))
+  done
+  echo "timed out waiting for: $desc" >&2
+  return 1
+}
+
+# The order probe. GRANTED means the reservation row is free, so the blocked
+# release has not taken it; REFUSED means the blocked release holds it.
+probe_reservation() { # exit 0 granted, non-zero refused
+  psql_db -c "BEGIN; SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = '$ORD' FOR UPDATE NOWAIT; ROLLBACK;" >/dev/null 2>&1
 }
 
 state_summary() {
@@ -182,23 +230,29 @@ state_summary() {
   "
 }
 
-run_case() { # label body_file
-  local label="$1" body="$2"
+run_case() { # label body_file adv_key
+  local label="$1" body="$2" adv="$3"
   psql_db -f "$body" >/dev/null || fail_case "$label: applying the shipped body failed"
   reset_fixture
-  session_a "$TMP/${label}_a.out" &
+  write_session_a "$TMP/${label}_a.sql" "$adv"
+  timeout 120 psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=verbose \
+    -v drv="$DRV" -v ord="$ORD" -v adv="$adv" -f "$TMP/${label}_a.sql" \
+    >"$TMP/${label}_a.out" 2>&1 &
   local a_pid=$!
-  sleep 1
-  local t0 t1 b_rc a_rc
-  t0="$(date +%s%3N)"
-  session_b "$TMP/${label}_b.out"
-  b_rc=$?
-  t1="$(date +%s%3N)"
-  wait "$a_pid"
-  a_rc=$?
-  B_MS=$((t1 - t0))
-  B_RC=$b_rc
-  A_RC=$a_rc
+  LIVE_PIDS+=("$a_pid")
+  wait_for "session A to hold the account row" \
+    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = $adv AND objsubid = 1 AND granted" \
+    || fail_case "$label: session A never reached the account lock"
+  session_b "$TMP/${label}_b.out" &
+  local b_pid=$!
+  LIVE_PIDS+=("$b_pid")
+  wait_for "the release to be waiting on a lock" \
+    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%_driver_insurance_release%' AND pid <> pg_backend_pid()" \
+    || fail_case "$label: the release never blocked, so it never met the account lock"
+  if probe_reservation; then PROBE=free; else PROBE=held; fi
+  psql_db -c "UPDATE public.harness_gate SET go = true" >/dev/null || fail_case "$label: gate update failed"
+  wait "$a_pid"; A_RC=$?
+  wait "$b_pid"; B_RC=$?
   B_OUT="$(cat "$TMP/${label}_b.out")"
   A_OUT="$(cat "$TMP/${label}_a.out")"
   STATE="$(state_summary)"
@@ -208,11 +262,14 @@ make_stubs
 
 echo "== case1 (749 body: reservation then account)"
 extract_body "$MIG_OLD" "$TMP/body_749.sql"
-run_case case1 "$TMP/body_749.sql"
+run_case case1 "$TMP/body_749.sql" 4242
 echo "case1-session-a: exit $A_RC $(printf '%s' "$A_OUT" | tr '\n' ' ' | cut -c1-160)"
-echo "case1-session-b: exit $B_RC after ${B_MS}ms $(printf '%s' "$B_OUT" | tr '\n' ' ' | cut -c1-160)"
+echo "case1-session-b: exit $B_RC $(printf '%s' "$B_OUT" | tr '\n' ' ' | cut -c1-160)"
+echo "case1-wait: release blocked while holding the reservation (probe $PROBE)"
 echo "case1-state: $STATE"
 
+[ "$PROBE" = "held" ] \
+  || fail_case "case1: the blocked release did not hold the reservation (probe $PROBE), so the 749 body is not reservation-first"
 DEADLOCKS=0
 printf '%s' "$A_OUT" | grep -q '40P01' && DEADLOCKS=$((DEADLOCKS + 1))
 printf '%s' "$B_OUT" | grep -q '40P01' && DEADLOCKS=$((DEADLOCKS + 1))
@@ -225,29 +282,30 @@ case "$STATE" in
   *'reservation=released ledger_release=1'*|*'reservation=held ledger_release=0'*) ;;
   *) fail_case "case1: inconsistent state after the deadlock: $STATE";;
 esac
-echo "case1-deadlock: OK (40P01 on exactly one session, state consistent)"
+echo "case1-deadlock: OK (release held the reservation, A closed the cycle, 40P01 on exactly one session, state consistent)"
 
 echo "== case2 (877 body: account then reservation)"
 extract_body "$MIG_NEW" "$TMP/body_877.sql"
-run_case case2 "$TMP/body_877.sql"
+run_case case2 "$TMP/body_877.sql" 4243
 echo "case2-session-a: exit $A_RC $(printf '%s' "$A_OUT" | tr '\n' ' ' | cut -c1-160)"
-echo "case2-session-b: exit $B_RC after ${B_MS}ms $(printf '%s' "$B_OUT" | tr '\n' ' ' | cut -c1-160)"
+echo "case2-session-b: exit $B_RC $(printf '%s' "$B_OUT" | tr '\n' ' ' | cut -c1-160)"
+echo "case2-wait: release blocked without touching the reservation (probe $PROBE)"
 echo "case2-state: $STATE"
 
+[ "$PROBE" = "free" ] \
+  || fail_case "case2: the blocked release already held the reservation (probe $PROBE), so the 877 body is not account-first"
 if printf '%s%s' "$A_OUT" "$B_OUT" | grep -q '40P01'; then
   fail_case "case2: the 877 body still deadlocks"
 fi
 [ "$B_RC" -eq 0 ] || fail_case "case2: release failed (exit $B_RC): $B_OUT"
 [ "$(printf '%s' "$B_OUT" | tr -d '[:space:]')" = "t" ] \
   || fail_case "case2: release did not return true: $B_OUT"
-[ "$B_MS" -ge "$BLOCK_MIN_MS" ] \
-  || fail_case "case2: release was not blocked behind the account lock (${B_MS}ms < ${BLOCK_MIN_MS}ms)"
 [ "$A_RC" -eq 0 ] || fail_case "case2: the account-first session failed (exit $A_RC): $A_OUT"
 case "$STATE" in
   *'reservation=released ledger_release=1'*) ;;
   *) fail_case "case2: release did not commit: $STATE";;
 esac
-echo "case2-block-then-complete: OK (waited behind the account lock, then released, no deadlock)"
+echo "case2-block-then-complete: OK (release waited on the account first, then released, no deadlock)"
 
 echo "877 lock order: OK"
 exit 0

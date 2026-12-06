@@ -88,7 +88,7 @@ HOSTPORT="$(printf '%s' "$ADMIN_URL" | sed -E 's#^[a-zA-Z][a-zA-Z0-9+.-]*://([^/
 HOST="$(printf '%s' "$HOSTPORT" | sed -E 's/^(\[[0-9a-fA-F:]+\]|[^:]+)(:[0-9]+)?$/\1/')"
 case "$HOST" in
   localhost|127.0.0.1|"[::1]") ;;
-  *) fail_safety "host must be exactly localhost, 127.0.0.1 or [::1], got: $HOST";;
+  *) fail_safety "the target URL host must be exactly localhost, 127.0.0.1 or [::1]";;
 esac
 
 for f in "$MIG_749" "$MIG_894" "$MIG_NEW" "$MIG_ROLLBACK"; do

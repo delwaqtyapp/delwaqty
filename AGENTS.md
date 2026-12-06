@@ -3,6 +3,8 @@
 > **Permanent project rules. Every AI agent and contributor MUST follow these.**
 > Repository and documentation are the only source of truth (never rely on chat history).
 
+**Before you start, read `docs/LESSONS.md`.**
+
 ---
 
 ## HIGHEST AUTHORITY

@@ -42,7 +42,9 @@ Agent: <agent-name>
 The trailer names the agent that made the commit, inside the commit
 object, so it survives rebase and merge and the Merge Guard can say who
 made each commit. Human commits do not need the trailer; agent commits
-without one are not merged.
+without one are not merged. The sprint helper takes the agent name as
+its second argument — `scripts/sprint_commit.sh "<description>"
+<agent-name>` — and adds the trailer itself.
 
 ## Pull Request Process
 

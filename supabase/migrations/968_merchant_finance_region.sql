@@ -514,7 +514,9 @@ BEGIN
       -- A fallback to the owner's member region was rejected: it would authorize a
       -- payout against a person's placement rather than the shop's own.
       RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_NO_FINANCE_REGION',
-        'message', 'This shop has no finance region because it has no pin. Set the shop''s coordinates before its payouts can be reviewed.');
+        'message', 'MERCHANT_NO_FINANCE_REGION: shop ' || coalesce(v_merchant.name, '(unnamed)')
+                   || ' (' || v_merchant.id::text || ') has no finance region because it has no pin.'
+                   || ' Set its coordinates before its payouts can be reviewed.');
     END IF;
     IF NOT public._region_in_scope(auth.uid(), v_region) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
@@ -612,7 +614,9 @@ BEGIN
       -- Neither the request's recorded region nor the shop's current one exists:
       -- the shop is unplaced. Named so it cannot be read as a permission refusal.
       RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_NO_FINANCE_REGION',
-        'message', 'This shop has no finance region because it has no pin, and this request records none. Set the shop''s coordinates before this payout can be paid or reversed.');
+        'message', 'MERCHANT_NO_FINANCE_REGION: shop ' || coalesce(v_merchant.name, '(unnamed)')
+                   || ' (' || v_merchant.id::text || ') has no finance region because it has no pin,'
+                   || ' and this request records none. Set its coordinates before this payout can be paid or reversed.');
     END IF;
     IF NOT public._region_in_scope(auth.uid(), v_region_auth) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
@@ -694,7 +698,9 @@ BEGIN
       -- Neither the request's recorded region nor the shop's current one exists:
       -- the shop is unplaced. Named so it cannot be read as a permission refusal.
       RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_NO_FINANCE_REGION',
-        'message', 'This shop has no finance region because it has no pin, and this request records none. Set the shop''s coordinates before this payout can be paid or reversed.');
+        'message', 'MERCHANT_NO_FINANCE_REGION: shop ' || coalesce(v_merchant.name, '(unnamed)')
+                   || ' (' || v_merchant.id::text || ') has no finance region because it has no pin,'
+                   || ' and this request records none. Set its coordinates before this payout can be paid or reversed.');
     END IF;
     IF NOT public._region_in_scope(auth.uid(), v_region_auth) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');

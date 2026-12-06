@@ -203,14 +203,39 @@ class _PermissionDenialsSectionState
       // A failed lookup is not the answer "not the owner". The card stays
       // closed either way, but this gives the owner a way back instead of
       // silently losing both cards until the drawer is reopened.
+      //
+      // The message takes the card's full width and the action sits on its own
+      // line: this drawer renders at 320 dp and the app runs at text scale 2,
+      // where a ListTile title is squeezed between the leading icon and the
+      // trailing button until the sentence breaks one word per line.
       return Card(
         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: ListTile(
-          leading: const Icon(Icons.error_outline, size: 20),
-          title: Text(l10n.ownerCheckFailed),
-          trailing: TextButton(
-            onPressed: () => ref.invalidate(viewerIsOwnerProvider),
-            child: Text(l10n.retry),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.error_outline, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.ownerCheckFailed,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  onPressed: () => ref.invalidate(viewerIsOwnerProvider),
+                  child: Text(l10n.retry),
+                ),
+              ),
+            ],
           ),
         ),
       );

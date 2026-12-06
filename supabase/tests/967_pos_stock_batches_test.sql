@@ -21,6 +21,9 @@ DECLARE
   v_res jsonb;
   v_n integer;
   v_batch bigint;
+  v_client_p uuid;
+  v_owner2 uuid := gen_random_uuid();
+  v_mer2 uuid := gen_random_uuid();
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid')
     ON CONFLICT DO NOTHING;
@@ -62,14 +65,14 @@ BEGIN
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive', p_qty => 5,
     p_place => 'store', p_expiry_date => DATE '2027-01-31', p_unit_cost => 12,
     p_batch_no => 'L-2027');
-  ASSERT (v_res->>'ok')::boolean, '967: receive failed: %', v_res;
+  ASSERT (v_res->>'ok')::boolean, format('967: receive failed: %', v_res);
   v_b1 := (v_res->>'batch_id')::bigint;
 
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive', p_qty => 5,
     p_place => 'store', p_expiry_date => DATE '2026-09-30', p_unit_cost => 11,
     p_batch_no => 'L-2026');
-  ASSERT (v_res->>'ok')::boolean, '967: second receive failed: %', v_res;
+  ASSERT (v_res->>'ok')::boolean, format('967: second receive failed: %', v_res);
   v_b2 := (v_res->>'batch_id')::bigint;
 
   ASSERT (SELECT tracks_expiry FROM public.products WHERE id = v_p),
@@ -95,7 +98,7 @@ BEGIN
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'move', p_qty => 2,
     p_batch_id => v_b1, p_from_place => 'store', p_place => 'shelf');
-  ASSERT (v_res->>'ok')::boolean, '967: move failed: %', v_res;
+  ASSERT (v_res->>'ok')::boolean, format('967: move failed: %', v_res);
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_b1 AND place = 'shelf') = 2,
     '967: moved units must appear on the shelf in the same batch';
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_b1 AND place = 'store') = 3,
@@ -117,14 +120,14 @@ BEGIN
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'count', p_qty => 12);
   ASSERT v_res->>'code' = 'REASON_REQUIRED',
-    '967: a count without a reason must be refused, got %', v_res;
+    format('967: a count without a reason must be refused, got %s', v_res);
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 9,
     '967: a refused count must not move stock';
 
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'count', p_qty => 12,
     p_reason => 'جرد: فرق 3', p_note => 'اتعدل بعد الجرد');
-  ASSERT (v_res->>'ok')::boolean, '967: count with a reason failed: %', v_res;
+  ASSERT (v_res->>'ok')::boolean, format('967: count with a reason failed: %', v_res);
   ASSERT (SELECT count(*) FROM public.pos_stock_moves
            WHERE product_id = v_p AND kind = 'count_adjustment' AND qty = 3
              AND reason = 'جرد: فرق 3' AND created_by = v_owner) = 1,
@@ -136,7 +139,7 @@ BEGIN
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'write_off', p_qty => 2,
     p_reason => 'تلف');
-  ASSERT (v_res->>'ok')::boolean, '967: write_off failed: %', v_res;
+  ASSERT (v_res->>'ok')::boolean, format('967: write_off failed: %', v_res);
   ASSERT (SELECT count(*) FROM public.pos_stock_moves
            WHERE product_id = v_p AND kind = 'write_off' AND qty = -2 AND reason = 'تلف') = 1,
     '967: a write-off must be recorded as a write-off, with its reason';
@@ -165,7 +168,51 @@ BEGIN
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_untracked, p_op => 'sale', p_qty => 1);
   ASSERT v_res->>'code' = 'STOCK_NOT_TRACKED',
-    '967: applying stock to an untracked product must say so, got %', v_res;
+    format('967: applying stock to an untracked product must say so, got %s', v_res);
+
+  -- ── 9b. the dashboard's own insert, as a real client ─────────────────────
+  -- The case the review caught: a merchant creating a product with an opening
+  -- quantity from the app. The bookkeeping trigger runs as its owner, so the nested
+  -- totals write does not reach the client guard and abort after the batch rows.
+  v_client_p := gen_random_uuid();
+  PERFORM set_config('role','authenticated',true);
+  INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
+    VALUES (v_client_p, v_mer, 'zz967 client product', 7, true, 5);
+  RESET ROLE;
+
+  ASSERT (SELECT count(*) FROM public.pos_stock_batches WHERE product_id = v_client_p) = 1,
+    '967: a client insert with an opening quantity must get its batch';
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_client_p) = 5
+     AND (SELECT shelf_qty FROM public.products WHERE id = v_client_p) = 5,
+    '967: a client insert with an opening quantity must end with totals that match its batch';
+
+  -- and the same client still cannot move that stock by writing the table
+  PERFORM set_config('role','authenticated',true);
+  BEGIN
+    UPDATE public.products SET shelf_qty = 99 WHERE id = v_client_p;
+    RAISE EXCEPTION '967: a client wrote shelf_qty directly';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  RESET ROLE;
+
+  -- ── 9c. another merchant cannot move this shop's stock ───────────────────
+  -- pos_stock_apply is SECURITY DEFINER, so the ownership check has to run on
+  -- auth.uid(), not on current_user - which inside a definer is the owner and would
+  -- pass for everyone.
+  INSERT INTO auth.users(id,email) VALUES (v_owner2, v_owner2::text||'@example.invalid')
+    ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id,email,role) VALUES (v_owner2, v_owner2::text||'@example.invalid','merchant')
+    ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+    VALUES (v_mer2, v_owner2, 'zz967 other store', 10, 0, 'active', true);
+
+  PERFORM set_config('request.jwt.claim.sub', v_owner2::text, true);
+  v_res := public.pos_stock_apply(
+    p_merchant_id => v_mer, p_product_id => v_p, p_op => 'sale', p_qty => 1);
+  ASSERT v_res->>'code' = 'FORBIDDEN',
+    format('967: another merchant moved this shop stock: %s', v_res);
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   -- ── 10. the invariant, on every tracked product ──────────────────────────
   ASSERT NOT EXISTS (
@@ -187,7 +234,7 @@ BEGIN
                        'adjust_stock','set_stock_absolute','admin_upsert_product',
                        'cashier_add_product','cashier_return_sale','cashier_return_undo',
                        'cashier_sync_push','staff_create_walk_in_sale','merchant_apply_preset');
-  ASSERT v_n = 12, '967: expected 12 remaining stock writers, found %', v_n;
+  ASSERT v_n = 12, format('967: expected 12 remaining stock writers, found %', v_n);
 END $$;
 
 ROLLBACK;

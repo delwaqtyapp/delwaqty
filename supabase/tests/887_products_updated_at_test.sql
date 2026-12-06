@@ -10,12 +10,19 @@
 --   D. a writer that sets updated_at itself keeps its value, so a deliberate backdate
 --      is not overwritten by the trigger.
 --
--- A is the one that fails without 887, and the shape matters: the pull uses ">=", so a
--- row whose timestamp equals the cursor still comes back. The hole only shows when a
+-- A, B and C fail without 887, and their shape matters. The pull uses ">=", so a row
+-- whose timestamp equals the cursor still comes back; the hole only shows when a
 -- SECOND product moves the cursor past the row that was written without a timestamp.
--- That is what each case does below, which is also why the fixture times are explicit
--- rather than now(): a test transaction has one frozen now(), and comparing a write
--- against it would measure nothing.
+-- Each case therefore starts by putting p1's timestamp explicitly BEHIND the cursor
+-- the case inherits. Without that reset a case could pass on the fix's absence: p1
+-- would still be carrying the timestamp an earlier case's write left on it, which is
+-- after the cursor, and the pull would return it whether or not the writer moved it.
+--
+-- The four cases also run in one block that collects failures instead of stopping at
+-- the first one. A test whose first case aborts the block cannot tell you whether the
+-- other three measure anything, and that is exactly what this file has to be able to
+-- say. The fixture times are explicit rather than now(): a test transaction has one
+-- frozen now(), and comparing a write against it would measure nothing.
 BEGIN;
 DO $$
 DECLARE
@@ -25,6 +32,8 @@ DECLARE
   p2 uuid := gen_random_uuid();
   cur timestamptz;
   r jsonb;
+  seen int;
+  bad text[] := '{}';
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z887.owner@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status)
@@ -43,37 +52,53 @@ BEGIN
   cur := (r->'cursor'->>'products_since')::timestamptz;
   ASSERT cur = now() - interval '4 hours', '887 setup: unexpected starting cursor ' || coalesce(cur::text, 'null');
 
-  -- A: the merchant stock screen, with another product moving the cursor past it
+  -- A: the merchant stock screen, with another product moving the cursor past it.
+  -- The reset is explicit, so the trigger leaves it alone (case D) and p1 starts
+  -- behind the cursor on both the fixed head and the mutation head.
+  UPDATE public.products SET updated_at = now() - interval '5 hours' WHERE id = p1;
   PERFORM public.set_stock_absolute(p1, 7, NULL);
   UPDATE public.products SET name = 'p2b', updated_at = now() - interval '3 hours' WHERE id = p2;
   r := public.cashier_sync_pull(mer, cur, NULL, NULL);
-  ASSERT (SELECT count(*) FROM jsonb_array_elements(r->'products') x
-           WHERE (x->>'id')::uuid = p1 AND (x->>'stock')::numeric = 7) = 1,
-    '887 A: set_stock_absolute did not move products.updated_at, so the stock change never reached the incremental pull';
+  SELECT count(*) INTO seen FROM jsonb_array_elements(r->'products') x
+   WHERE (x->>'id')::uuid = p1 AND (x->>'stock')::numeric = 7;
+  IF seen <> 1 THEN
+    bad := bad || 'A: set_stock_absolute did not move products.updated_at, so the stock change never reached the incremental pull';
+  END IF;
   cur := (r->'cursor'->>'products_since')::timestamptz;
 
-  -- B: the +/- adjustment
+  -- B: the +/- adjustment, from behind the cursor this case inherits.
+  UPDATE public.products SET updated_at = now() - interval '3 hours 30 minutes' WHERE id = p1;
   PERFORM public.adjust_stock(p1, -2, NULL);
   UPDATE public.products SET name = 'p2c', updated_at = now() - interval '2 hours' WHERE id = p2;
   r := public.cashier_sync_pull(mer, cur, NULL, NULL);
-  ASSERT (SELECT count(*) FROM jsonb_array_elements(r->'products') x
-           WHERE (x->>'id')::uuid = p1 AND (x->>'stock')::numeric = 5) = 1,
-    '887 B: adjust_stock did not move products.updated_at, so the adjusted stock never reached the incremental pull';
+  SELECT count(*) INTO seen FROM jsonb_array_elements(r->'products') x
+   WHERE (x->>'id')::uuid = p1 AND (x->>'stock')::numeric = 5;
+  IF seen <> 1 THEN
+    bad := bad || 'B: adjust_stock did not move products.updated_at, so the adjusted stock never reached the incremental pull';
+  END IF;
   cur := (r->'cursor'->>'products_since')::timestamptz;
 
-  -- C: a writer that never mentions updated_at
+  -- C: a writer that never mentions updated_at.
+  UPDATE public.products SET updated_at = now() - interval '2 hours 30 minutes' WHERE id = p1;
   UPDATE public.products SET stock_quantity = 3 WHERE id = p1;
   UPDATE public.products SET name = 'p2d', updated_at = now() - interval '1 hour' WHERE id = p2;
   r := public.cashier_sync_pull(mer, cur, NULL, NULL);
-  ASSERT (SELECT count(*) FROM jsonb_array_elements(r->'products') x
-           WHERE (x->>'id')::uuid = p1 AND (x->>'stock')::numeric = 3) = 1,
-    '887 C: a plain stock write never reached the incremental pull';
+  SELECT count(*) INTO seen FROM jsonb_array_elements(r->'products') x
+   WHERE (x->>'id')::uuid = p1 AND (x->>'stock')::numeric = 3;
+  IF seen <> 1 THEN
+    bad := bad || 'C: a plain stock write never reached the incremental pull';
+  END IF;
   cur := (r->'cursor'->>'products_since')::timestamptz;
 
-  -- D: a deliberate timestamp is kept
+  -- D: a deliberate timestamp is kept.
   UPDATE public.products SET stock_quantity = 4,
          updated_at = timestamptz '2020-01-01 00:00:00+00' WHERE id = p1;
-  ASSERT (SELECT updated_at FROM public.products WHERE id = p1) = timestamptz '2020-01-01 00:00:00+00',
-    '887 D: the trigger overwrote a timestamp the writer set on purpose';
+  IF (SELECT updated_at FROM public.products WHERE id = p1) <> timestamptz '2020-01-01 00:00:00+00' THEN
+    bad := bad || 'D: the trigger overwrote a timestamp the writer set on purpose';
+  END IF;
+
+  IF coalesce(array_length(bad, 1), 0) > 0 THEN
+    RAISE EXCEPTION '887: % case(s) failed: %', array_length(bad, 1), array_to_string(bad, ' | ');
+  END IF;
 END $$;
 ROLLBACK;

@@ -434,7 +434,13 @@ DECLARE
   v_n int;
 BEGIN
   v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
-  IF position('driver_insurance_reservations' in v_def) > 0 THEN
+  -- The skip tests the text this block writes, not the name of a table another
+  -- migration may legitimately start locking. 913 replaces this body whole and
+  -- locks driver_insurance_reservations in it, so a skip on that table name
+  -- returned without splicing and let the postcheck below pass on a body this
+  -- block never touched. Ordering: 907 runs before 913, which is the order that
+  -- makes 913's drift guard see this splice in the body it replaces.
+  IF position('rr.driver_id FROM public.driver_insurance_reservations rr' in v_def) > 0 THEN
     RAISE NOTICE '907: confirm_handoff already resolves the hold''s captain';
     RETURN;
   END IF;
@@ -784,8 +790,10 @@ BEGIN
   END IF;
   -- the handoff hook passes the hold's captain
   v_src := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
-  IF position('driver_insurance_reservations' in v_src) = 0 THEN
-    RAISE EXCEPTION '907 postcheck: confirm_handoff still passes the handoff captain to the release';
+  -- the same specific text the splice writes: a body that merely mentions the
+  -- reservation table has not been through this block
+  IF position('rr.driver_id FROM public.driver_insurance_reservations rr' in v_src) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: confirm_handoff does not resolve the hold''s captain in its release';
   END IF;
   -- both reserve bodies refuse an order that cannot hold a reservation
   v_src := pg_get_functiondef('public._driver_insurance_reserve(uuid,uuid,numeric)'::regprocedure);

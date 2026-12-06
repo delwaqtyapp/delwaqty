@@ -1117,5 +1117,42 @@ d2=$(psql_db -c "SELECT driver_id FROM orders WHERE id = '$O2'")
 reconcile "arm 20"
 echo "  arm 20 ok: both reassignments completed, no deadlock, and each captain's cover followed the order"
 
+echo
+echo "-- arm 21: the confirm_handoff splice cannot skip a body it did not write"
+# 913 replaces confirm_handoff whole and locks the reservation inside it. The old
+# skip test was "does the body mention driver_insurance_reservations", which 913's
+# body does, so 907 returned without splicing and its own postcheck passed on a
+# body it had never touched. The skip now tests the text 907 itself writes, and
+# this arm builds a 913-shaped body to prove it.
+awk '/^DO \$handoff907\$/{f=1} f{print} f&&/^\$handoff907\$;/{exit}' "$MIG_907" > "$TMP/handoff907.sql"
+[ -s "$TMP/handoff907.sql" ] || fail_case "arm 21: could not extract the confirm_handoff splice from 907"
+grep -q 'rr.driver_id FROM public.driver_insurance_reservations rr' "$TMP/handoff907.sql" \
+  || fail_case "arm 21: the extracted splice does not carry the text it is supposed to write"
+psql_db >/dev/null <<'SQL' || fail_case "arm 21: could not install the 913-shaped confirm_handoff"
+CREATE OR REPLACE FUNCTION public.confirm_handoff(p_order_id uuid) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE v_drv uuid;
+BEGIN
+  PERFORM 1 FROM public.driver_insurance_reservations WHERE order_id = p_order_id FOR UPDATE;
+        PERFORM public._driver_insurance_release(v_drv, p_order_id);
+  RETURN jsonb_build_object('ok', true);
+END $function$;
+SQL
+out21="$(psql_db -f "$TMP/handoff907.sql" 2>&1)"
+case "$out21" in
+  *"already resolves the hold"*) fail_case "arm 21: the splice skipped a body it did not write: $out21" ;;
+esac
+body21="$(psql_db -c "SELECT pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);")"
+case "$body21" in
+  *"rr.driver_id FROM public.driver_insurance_reservations rr"*) ;;
+  *) fail_case "arm 21: the release line was not resolved to the hold's captain" ;;
+esac
+# and the reverse: on the body it has already written, it must skip rather than double-apply
+out21b="$(psql_db -f "$TMP/handoff907.sql" 2>&1)"
+case "$out21b" in
+  *"already resolves the hold"*) ;;
+  *) fail_case "arm 21: a second run did not recognise its own text: $out21b" ;;
+esac
+echo "  arm 21 ok: a body that mentions the reservation table but not 907's text is spliced, and 907's own text is recognised on the second run"
+
 echo "ALL 907 ARMS PASSED"
 exit 0

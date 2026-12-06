@@ -576,6 +576,16 @@ jobs:
           # verdict; the pgTAP ones are caught by their own "not ok" lines.
           failed=()
           errored=()
+          # A failure is only actionable if its own diagnostic lines are in the
+          # log. This step used to print six "not ok" titles per file and nothing
+          # else, and psql's aligned output wrapped those titles with a trailing
+          # "+", so the "# died:" reason and the rest of the assertion text were
+          # never written down - a lane waited an hour for text that did not
+          # exist. Now the first DETAIL_BUDGET failing files print their whole
+          # output, and the rest print every failing line untruncated. The run
+          # says how many of each it did, so "no detail" is never ambiguous.
+          detailed=0
+          DETAIL_BUDGET=3
           still_failing=()
           now_passing=()
           passed=0
@@ -586,10 +596,10 @@ jobs:
             if [ -n "${prefix[$f]:-}" ]; then
               pre="${prefix[$f]}"
               echo "psql <- ${pre#*|} then $f"
-              psql "$DB" -v ON_ERROR_STOP=1 -q -c "${pre%%|*}" -f "${pre#*|}" -f "$f" > "$out" 2>&1
+              psql "$DB" -v ON_ERROR_STOP=1 -q -A -c "${pre%%|*}" -f "${pre#*|}" -f "$f" > "$out" 2>&1
             else
               echo "psql <- $f"
-              psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f" > "$out" 2>&1
+              psql "$DB" -v ON_ERROR_STOP=1 -q -A -f "$f" > "$out" 2>&1
             fi
             rc=$?
             # Cleanup, unconditionally: a fixture that outlives the test that made
@@ -621,11 +631,27 @@ jobs:
             elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
               errored+=("$f")
               echo "ERROR $f (exit $rc)"
-              tail -6 "$out" | sed 's/^/    /'
+              if [ "$detailed" -lt "$DETAIL_BUDGET" ]; then
+                detailed=$((detailed + 1))
+                echo "    ---- full output of $f ----"
+                sed 's/^/    /' "$out"
+                echo "    ---- end of $f ----"
+              else
+                echo "    (full output not printed: $DETAIL_BUDGET failing files already printed in full; last lines follow)"
+                tail -20 "$out" | sed 's/^/    /'
+              fi
             elif [ "$bad" -eq 1 ]; then
               failed+=("$f")
               echo "FAIL  $f"
-              grep -E '^[[:space:]]*not ok [0-9]+' "$out" | head -6 | sed 's/^/    /'
+              if [ "$detailed" -lt "$DETAIL_BUDGET" ]; then
+                detailed=$((detailed + 1))
+                echo "    ---- full output of $f ----"
+                sed 's/^/    /' "$out"
+                echo "    ---- end of $f ----"
+              else
+                echo "    (full output not printed: $DETAIL_BUDGET failing files already printed in full; every failing line follows)"
+                grep -E '^[[:space:]]*not ok [0-9]+' "$out" | sed 's/^/    /'
+              fi
             else
               passed=$((passed + 1))
             fi
@@ -661,6 +687,7 @@ jobs:
             printf '::error::%s\n' "${now_passing[@]}"
           fi
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ]; then
+            echo "full output printed for $detailed file(s); $(( ${#failed[@]} + ${#errored[@]} - detailed )) printed as failing lines only"
             echo "::error::${#failed[@]} file(s) with failing assertions and ${#errored[@]} file(s) with errors, not counting the ${#still_failing[@]} quarantined"
           fi
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then

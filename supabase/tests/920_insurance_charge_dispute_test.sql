@@ -267,8 +267,12 @@ BEGIN
   -- more than one owner. The key now carries the owner, and each active owner is
   -- told once per charge.
   INSERT INTO auth.users(id,email) VALUES (ow2, ow2::text||'@example.invalid');
+  -- Same shape as the fixture users at the top: the auth.users insert already
+  -- creates the public.users row, so a plain INSERT here collides on email.
   INSERT INTO public.users(id,email,role,full_name,phone)
-    VALUES (ow2, ow2::text||'@example.invalid', 'owner', '920 second owner', '+201092000099');
+    VALUES (ow2, ow2::text||'@example.invalid', 'customer', '920 second owner', '+201092000099')
+    ON CONFLICT (id) DO NOTHING;
+  UPDATE public.users SET role='owner', full_name='920 second owner', phone='+201092000099' WHERE id=ow2;
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
   v := public.captain_dispute_insurance_charge(l_charge2, 'filed again, two owners on the platform now');

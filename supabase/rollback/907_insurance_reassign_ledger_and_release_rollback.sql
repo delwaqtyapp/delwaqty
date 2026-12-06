@@ -349,6 +349,47 @@ END $rekey907$;
 DROP TRIGGER IF EXISTS trg_direct_handoff_captain_change ON public.direct_handoffs;
 DROP FUNCTION IF EXISTS public._direct_handoff_captain_change();
 
+-- ── (h) the release request goes back to reading the order unlocked ────────
+-- 749's body, as it was: it authorizes on an unlocked read and answers ok without
+-- looking at what the release returned.
+CREATE OR REPLACE FUNCTION public.driver_release_insurance_for_order(p_order_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE; v_d uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
+  -- F1 FIX (trio security review, #611): the old check skipped entirely
+  -- when the caller was not a driver (v_d IS NULL), so ANY authenticated
+  -- user could release any order's insurance reservation (defeating the
+  -- §4m capacity control). Allowed callers are ONLY: the assigned driver,
+  -- the order's merchant owner, or owner/admin.
+  IF NOT (
+    (v_d IS NOT NULL AND o.driver_id = v_d)
+    OR EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = o.merchant_id AND m.owner_user_id = auth.uid())
+    OR public._is_owner_uid(auth.uid())
+    OR public.is_admin()
+  ) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  PERFORM public._driver_insurance_release(o.driver_id, p_order_id);
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- ── postcheck: the pre-907 shape is back ──────────────────────────────────
+DO $rpc907rb$
+DECLARE v_rpc text;
+BEGIN
+  v_rpc := pg_get_functiondef('public.driver_release_insurance_for_order(uuid)'::regprocedure);
+  IF position('FROM public.orders WHERE id = p_order_id FOR UPDATE' in v_rpc) > 0 THEN
+    RAISE EXCEPTION '907 rollback postcheck: the release request still locks the order';
+  END IF;
+END $rpc907rb$;
+
 -- ── postcheck: the pre-907 shape is back ──────────────────────────────────
 DO $do$
 DECLARE

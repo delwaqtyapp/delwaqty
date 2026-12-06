@@ -590,6 +590,58 @@ CREATE TRIGGER trg_direct_handoff_captain_change
   BEFORE UPDATE OF driver_id ON public.direct_handoffs
   FOR EACH ROW EXECUTE FUNCTION public._direct_handoff_captain_change();
 
+-- ── (h) the release request answers with what the release did ──────────────
+-- driver_release_insurance_for_order read the order unlocked, authorized on that
+-- read, then released the hold that read named and returned ok whatever the
+-- release returned. A reassignment moves orders.driver_id, so it could commit
+-- between the check and the release: the outgoing captain's request then ran
+-- against the incoming captain's hold, and 877's holder match released nothing -
+-- while the caller was told ok. A request that names the order is answered
+-- against the order as it is now, under a lock, and the answer is what happened.
+CREATE OR REPLACE FUNCTION public.driver_release_insurance_for_order(p_order_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE; v_d uuid; v_released boolean;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  -- the order row first: a reassignment updates this row, so it cannot commit
+  -- between the authorization below and the release that follows it
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
+  IF NOT (
+    (v_d IS NOT NULL AND o.driver_id = v_d)
+    OR EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = o.merchant_id AND m.owner_user_id = auth.uid())
+    OR public._is_owner_uid(auth.uid())
+    OR public.is_admin()
+  ) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  v_released := public._driver_insurance_release(o.driver_id, p_order_id);
+  IF NOT COALESCE(v_released, false) THEN
+    -- nothing was held for the captain this order now names: say so rather than
+    -- answering ok for a release that did not happen
+    RETURN jsonb_build_object('ok', true, 'released', false, 'code', 'NOTHING_HELD');
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'released', true);
+END;
+$function$;
+
+-- ── postcheck: what this file claims is what the database now has ───────────
+DO $rpc907$
+DECLARE v_rpc text;
+BEGIN
+  v_rpc := pg_get_functiondef('public.driver_release_insurance_for_order(uuid)'::regprocedure);
+  IF position('FROM public.orders WHERE id = p_order_id FOR UPDATE' in v_rpc) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: the release request reads the order without a lock, so a reassignment can commit between its check and its release';
+  END IF;
+  IF position('v_released := public._driver_insurance_release' in v_rpc) = 0
+     OR position('NOTHING_HELD' in v_rpc) = 0 THEN
+    RAISE EXCEPTION '907 postcheck: the release request still answers ok without reporting what the release did';
+  END IF;
+END $rpc907$;
+
 -- ── postcheck: what this file claims is what the database now has ───────────
 DO $do$
 DECLARE

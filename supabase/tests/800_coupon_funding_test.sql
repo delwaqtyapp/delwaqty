@@ -1,7 +1,7 @@
 -- pgTAP for migration 800: a coupon says who funded it, and the settlement
 -- maths follows it. Synthetic fixtures only, everything rolls back.
 BEGIN;
-SELECT plan(7);
+SELECT plan(8);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -196,14 +196,49 @@ $t6$, '800 apply_coupon is callable by authenticated and not by anon');
 -- t7: the expiry code is not doubled.
 SELECT lives_ok($t7$
 DO $do$
-DECLARE v_def text;
+DECLARE v_def text; v_n integer;
 BEGIN
-  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure);
+  -- Resolved by name: create_order's argument list has changed since 800 was
+  -- written. The count guard is the safety; removing it is not a simplification.
+  SELECT count(*) INTO v_n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'create_order';
+  IF v_n <> 1 THEN RAISE EXCEPTION '800: expected exactly 1 public.create_order, found %', v_n; END IF;
+  SELECT pg_get_functiondef(p.oid) INTO v_def FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'create_order';
   IF position('COUPON[_]%' in v_def) = 0 THEN
     RAISE EXCEPTION '800: create_order still prefixes COUPON_ onto a reason that already has it';
   END IF;
 END $do$;
 $t7$, '800 an expired coupon raises COUPON_EXPIRED, not COUPON_COUPON_EXPIRED');
+
+SELECT lives_ok($t8$
+DO $do$
+DECLARE
+  ow uuid := gen_random_uuid(); mu uuid := gen_random_uuid(); du uuid := gen_random_uuid();
+  mid uuid := gen_random_uuid(); did uuid := gen_random_uuid();
+  oid uuid := gen_random_uuid(); cid uuid := gen_random_uuid();
+  v_obl integer; v_earn numeric;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (ow,ow::text||'@e.invalid'),(mu,mu::text||'@e.invalid'),(du,du::text||'@e.invalid');
+  UPDATE public.users SET role='merchant' WHERE id=mu;
+  UPDATE public.users SET role='driver' WHERE id=du;
+  INSERT INTO public.merchants(id,owner_user_id,name) VALUES (mid,mu,'800 gate store');
+  INSERT INTO public.drivers(id,user_id,full_name) VALUES (did,du,'800 gate captain');
+  INSERT INTO public.coupons(id,code,discount_type,discount_value,merchant_id,funded_by)
+    VALUES (cid,'T800-FULL','fixed',100,NULL,'platform');
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_method,subtotal,delivery_fee,discount,total_amount,coupon_id,items,cash_collected_at)
+    VALUES (oid,ow,mid,did,'delivered','cash',100,15,100,15,cid,'[]'::jsonb,now());
+  PERFORM public._record_order_settlement(oid);
+  SELECT count(*) INTO v_obl FROM public.driver_obligations WHERE order_id = oid AND kind = 'goods';
+  SELECT amount INTO v_earn FROM public.driver_earnings WHERE order_id = oid;
+  IF v_obl <> 0 THEN RAISE EXCEPTION '800: a coupon covering the goods must leave no goods obligation, found %', v_obl; END IF;
+  -- no obligation means no QR scan, so the commission cannot be deferred to one:
+  -- the earnings row must be net of it (15 less 7% = 13.95), not gross.
+  IF v_earn IS DISTINCT FROM 13.95 THEN
+    RAISE EXCEPTION '800: with no goods obligation the earnings must be net of commission (13.95), got %', v_earn;
+  END IF;
+END $do$;
+$t8$, '800 a coupon that covers the goods leaves no scan, so earnings are net of commission');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -113,6 +113,35 @@ BEGIN
 END
 $p_goods$;
 
+-- ─── 4b. the captain's earnings are gross only where the goods obligation exists ─
+-- 749 writes driver_earnings gross when a QR scan will carry the commission, and
+-- decides that from subtotal minus the platform credit. Section 4 now subtracts
+-- the coupon from the goods obligation too, so a coupon that covers the goods
+-- creates no obligation and no scan, and the gross earnings row would leave the
+-- captain's commission deferred to a remittance that never runs. The gate uses
+-- the same expression as the obligation, so the two cannot disagree.
+-- The count guard is the safety: it refuses rather than patching a body it does
+-- not recognise, and removing it is not a simplification.
+DO $p_gate$
+DECLARE v_def text;
+  v_a constant text := $q$  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN$q$;
+  v_r constant text := $q$  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - COALESCE(o.discount, 0) - v_credit, 0) > 0 THEN$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position(v_r in v_def) > 0 THEN
+    RAISE NOTICE '800: earnings gate already patched';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+    RAISE EXCEPTION '800: the gross-earnings gate is not present exactly once (body drifted)';
+  END IF;
+  EXECUTE replace(v_def, v_a, v_r);
+  IF position(v_r in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '800 postcheck: the earnings gate patch did not take';
+  END IF;
+END
+$p_gate$;
+
 -- ─── 5. the merchant commission base follows the funder ──────────────────
 -- The live line comes from 595 and is written against v_order; 749 does not
 -- touch it. Both spellings are accepted so a rename cannot silently skip the

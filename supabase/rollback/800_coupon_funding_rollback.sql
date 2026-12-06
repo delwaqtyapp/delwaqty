@@ -104,6 +104,24 @@ BEGIN
 END
 $rb_scan$;
 
+-- ─── 4b. the earnings gate goes back ─────────────────────────────────────
+DO $rb_gate$
+DECLARE v_def text;
+  v_r constant text := $q$  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - COALESCE(o.discount, 0) - v_credit, 0) > 0 THEN$q$;
+  v_a constant text := $q$  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position(v_r in v_def) = 0 THEN
+    RAISE NOTICE '800 rollback: the earnings gate does not carry the 800 form';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_r, ''))) / length(v_r) <> 1 THEN
+    RAISE EXCEPTION '800 rollback aborted: the earnings gate is not present exactly once';
+  END IF;
+  EXECUTE replace(v_def, v_r, v_a);
+END
+$rb_gate$;
+
 -- ─── 4. the captain goods base goes back ─────────────────────────────────
 DO $rb_goods$
 DECLARE v_def text;

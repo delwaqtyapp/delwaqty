@@ -21,6 +21,12 @@
 --   pos_create_sale 2b17771e - fresh build md5s equal prod's                                      same
 --   pharmacy_import_drug - absent on both                                                        same
 --
+-- Read the direction of this fix before reading it as tightening prod: prod is
+-- already correct and this changes nothing there. Until 905 applies, anyone who
+-- builds a database from this repo gets one where anon and authenticated can
+-- execute eight sensitive functions, and prod does not - the repo is more
+-- dangerous than the deployment. 905 closes that gap on the repo side only.
+--
 -- So the whole difference a fresh build has is these eight ACLs. Everything 424b
 -- would have done is already reached by the chain: 400 gives pos_sales the
 -- per-merchant unique index, and 692/693 give pos_create_sale its current body.

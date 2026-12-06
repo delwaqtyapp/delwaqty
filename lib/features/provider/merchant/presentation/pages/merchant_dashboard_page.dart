@@ -618,6 +618,13 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
           color: AppColors.brandViolet,
           onTap: () => context.push('/merchant-dashboard/cashier-license'),
         ),
+      if (caps.contains(ProviderCapability.cashier))
+        _QuickActionItem(
+          title: l10n.posCustomersTitle,
+          icon: Icons.people_alt_rounded,
+          color: AppColors.brandGold,
+          onTap: () => context.push('/merchant-dashboard/customers'),
+        ),
       if (caps.contains(ProviderCapability.financial))
         _QuickActionItem(
           title: l10n.directMethods,

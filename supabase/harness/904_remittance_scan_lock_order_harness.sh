@@ -447,6 +447,49 @@ echo "   rollback round trip: both bodies restored byte for byte"
 psql_db -f "$MIG_NEW" >/dev/null || fail_case "re-applying 904 after the round trip failed"
 install_bodies new
 
+# ── the apply-time check: it refuses only a row a settling call can reach ────
+# A mismatch the migration cannot fix, on a row no settling call can reach,
+# stops a deploy for nothing - and the operator it stops turns the check off.
+# It is reported there, and refused only where the lock order would be wrong.
+echo
+echo "== the apply-time check refuses only a mismatch a settling call can reach"
+reset_fixture 2 off
+hist=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at LIMIT 1")
+[ -n "$hist" ] || fail_case "could not pick an order for the check arm"
+psql_db -c "UPDATE direct_handoffs SET driver_id = gen_random_uuid(), state = 'resolved',
+                                    driver_confirmed_at = now(), merchant_confirmed_at = now()
+             WHERE order_id = '$hist';
+            UPDATE driver_obligations SET status = 'settled' WHERE order_id = '$hist';" >/dev/null \
+  || fail_case "could not build the historical mismatch"
+psql_db -f "$MIG_ROLLBACK" >/dev/null || fail_case "the 904 rollback failed before the historical-mismatch arm"
+out=$(psql_db -f "$MIG_NEW" 2>&1) \
+  || fail_case "904 refused a historical mismatch that no settling call can reach: $out"
+case "$out" in
+  *"settling call can reach them"*) ;;
+  *) fail_case "904 installed but did not report the mismatch it skipped: $out" ;;
+esac
+echo "   historical mismatch: reported, not refused"
+# and the row a settling call can reach does block it, naming the row
+psql_db -c "UPDATE direct_handoffs SET state = 'merchant_confirmed', driver_confirmed_at = NULL,
+                                    merchant_confirmed_at = now()
+             WHERE order_id = '$hist';
+            UPDATE driver_obligations SET status = 'open' WHERE order_id = '$hist';
+            INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status)
+              VALUES ('$DRV', '$hist', 100, 'held')
+              ON CONFLICT (order_id) DO UPDATE SET status = 'held';" >/dev/null \
+  || fail_case "could not build the live mismatch"
+psql_db -f "$MIG_ROLLBACK" >/dev/null || fail_case "the 904 rollback failed before the live-mismatch arm"
+out=$(psql_db -f "$MIG_NEW" 2>&1) && fail_case "904 installed over a live mismatch a settling call can reach"
+case "$out" in
+  *"$hist"*) ;;
+  *) fail_case "904 refused the live mismatch without naming the row: $out" ;;
+esac
+echo "   live mismatch: refused, and the message names the row"
+# the refused install left the pre-904 bodies in place: clear the row, put it back
+reset_fixture 2 off
+psql_db -f "$MIG_NEW" >/dev/null || fail_case "could not put 904 back after the check arm"
+install_bodies new
+
 RESULTS="$TMP/results.txt"
 : > "$RESULTS"
 for c in "2 on" "10 on" "11 on" "11 off" "50 on" "51 on" "50 off"; do
@@ -557,17 +600,25 @@ esac
 echo
 echo "== a caller who is not a party to the handoff does not take the captain's account lock"
 probe_account() { # prints free | locked, then releases the caller waiting on it
+  local verdict
   if psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c \
        "BEGIN; SELECT 1 FROM driver_insurance_accounts WHERE driver_id = '$DRV' FOR UPDATE NOWAIT; COMMIT;" >/dev/null 2>&1; then
-    echo free
+    verdict=free
   else
-    echo locked
+    verdict=locked
   fi
-  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c \
-       "INSERT INTO harness_barrier (name) VALUES ('probe_done') ON CONFLICT (name) DO NOTHING;" >/dev/null 2>&1 || true
+  # The caller is waiting for this signal. If it does not land, the caller times
+  # out, and the arm would read a probe taken outside the lock window as the
+  # answer. Report the failure instead of swallowing it.
+  if ! psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c \
+       "INSERT INTO harness_barrier (name) VALUES ('probe_done') ON CONFLICT (name) DO NOTHING;" >/dev/null; then
+    echo signal_failed
+    return 1
+  fi
+  echo "$verdict"
 }
 GATE_RESULT=unset
-run_gate() { # $1 = function, $2 = uid, $3 = label, $4 = settling | first | settled
+run_gate() { # $1 = function, $2 = uid, $3 = label, $4 = settling | first | retry | settled
   reset_fixture 2 on
   local order
   order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at LIMIT 1")
@@ -576,6 +627,7 @@ run_gate() { # $1 = function, $2 = uid, $3 = label, $4 = settling | first | sett
   case "$4" in
     settling) psql_db -c "UPDATE direct_handoffs SET driver_confirmed_at = now(), state = 'driver_confirmed' WHERE order_id = '$order';" >/dev/null ;;
     first)    : ;;
+    retry)    psql_db -c "UPDATE direct_handoffs SET merchant_confirmed_at = now(), state = 'merchant_confirmed' WHERE order_id = '$order';" >/dev/null ;;
     settled)  psql_db -c "UPDATE direct_handoffs SET driver_confirmed_at = now(), merchant_confirmed_at = now(), state = 'both_confirmed' WHERE order_id = '$order';
                           UPDATE driver_obligations SET status = 'settled' WHERE order_id = '$order' AND kind = 'goods';" >/dev/null ;;
     *) fail_case "run_gate: unknown fixture '$4'" ;;
@@ -592,11 +644,26 @@ SQL
     sed 's/^/      /' "$TMP/gate_$3.out" | head -8
     fail_case "the $3 handoff never reached its lock point"
   fi
-  GATE_RESULT=$(probe_account)
-  wait $gp || true
+  GATE_RESULT=$(probe_account) \
+    || fail_case "the $3 handoff: the probe could not signal the caller, so this arm would decide by timing"
+  case "$GATE_RESULT" in
+    free|locked) ;;
+    *) fail_case "the $3 handoff: the probe answered '$GATE_RESULT', not free or locked" ;;
+  esac
+  # A session that failed released its locks on the way out, so the probe would
+  # report free for a call that never got to the point this arm is about.
+  if ! wait "$gp"; then
+    sed 's/^/      /' "$TMP/gate_$3.out" | head -8
+    fail_case "the $3 handoff session failed; its output is above"
+  fi
 }
 party_uid=$(psql_db -c "SELECT user_id FROM drivers WHERE id = '$DRV'")
-merchant_uid=$(psql_db -c "SELECT user_id FROM merchants WHERE id = '$MER'")
+[ -n "$party_uid" ] || fail_case "could not read the driver's user_id; the party arms would run as whoever the fixture left"
+# the fixture's column is owner_user_id; reading user_id here silently failed and
+# left the merchant arms running as the driver, which is how a retry could pass
+# for the settling call this arm is meant to watch
+merchant_uid=$(psql_db -c "SELECT owner_user_id FROM merchants WHERE id = '$MER'")
+[ -n "$merchant_uid" ] || fail_case "could not read the merchant's owner_user_id; the merchant arms would run as the driver"
 stranger_uid=$(psql_db -c "SELECT gen_random_uuid()")
 # the merchant is the side that has not confirmed in the settling fixture, so the
 # merchant's call is the one that settles and releases the captain's hold
@@ -604,12 +671,14 @@ run_gate harness_handoff_new "$merchant_uid" party      settling; gate_party=$GA
 run_gate harness_handoff_new "$stranger_uid" stranger   settling; gate_stranger=$GATE_RESULT
 run_gate harness_handoff_gateoff "$stranger_uid" ungated settling; gate_ungated=$GATE_RESULT
 run_gate harness_handoff_new "$party_uid" first          first;    gate_first=$GATE_RESULT
+run_gate harness_handoff_new "$merchant_uid" retry      retry;    gate_retry=$GATE_RESULT
 run_gate harness_handoff_new "$merchant_uid" settled     settled;  gate_settled=$GATE_RESULT
 psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null
 echo "   party caller, settling:             account $gate_party (must be locked)"
 echo "   stranger caller, settling:          account $gate_stranger (must be free)"
 echo "   stranger caller, gate removed:      account $gate_ungated (must be locked: that is the state before this change)"
 echo "   party caller, first confirmation:   account $gate_first (must be free: nothing moves)"
+echo "   merchant retry, captain pending:    account $gate_retry (must be free: the merchant already confirmed, so this call settles nothing)"
 echo "   party caller, retry after settling: account $gate_settled (must be free: nothing moves)"
 [ "$gate_party" = locked ] \
   || { echo "GATE FAILURE: a party caller whose call settles no longer takes the account lock, so the gate is not what keeps a stranger out"; FAIL=1; }
@@ -619,6 +688,8 @@ echo "   party caller, retry after settling: account $gate_settled (must be free
   || { echo "GATE FAILURE: the ungated text did not take the account lock, so this arm proves nothing about the gate"; FAIL=1; }
 [ "$gate_first" = free ] \
   || { echo "GATE FAILURE: a first confirmation took the captain's account lock, so a retry or a half-confirmation queues the captain's whole workload"; FAIL=1; }
+[ "$gate_retry" = free ] \
+  || { echo "GATE FAILURE: a retry by the side that already confirmed took the captain's account lock while the other side is still pending, so a busy captain's day stops for a call that settles nothing"; FAIL=1; }
 [ "$gate_settled" = free ] \
   || { echo "GATE FAILURE: a retry of an already-settled handoff took the captain's account lock"; FAIL=1; }
 

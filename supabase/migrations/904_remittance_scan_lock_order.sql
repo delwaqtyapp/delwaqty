@@ -61,6 +61,10 @@ DECLARE
   v_def    text;
   v_new    text;
   v_n      int;
+  v_row    text;
+  v_h      text;
+  v_o      text;
+  v_list   text;
 
   -- 749's declarations line: the loop becomes a FOREACH over a locked set
   v_qr_decl_a constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;$q$;
@@ -114,27 +118,31 @@ DECLARE
   --   who: the caller must be a party to the handoff. A stranger holding an
   --   order id could otherwise take that account, across shops, for as long as
   --   their transaction runs.
-  --   what: this call must be able to settle - an open goods obligation, a hold
-  --   still held, and at least one side already confirmed. A first confirmation
-  --   moves nothing, and a retry after settlement finds the obligation closed;
-  --   neither takes the lock.
+  --   what: this call must be the one that settles. Settlement happens when the
+  --   second side confirms, so the caller has to be the side that has not
+  --   confirmed yet and the other side has to have confirmed already. The side
+  --   that already confirmed, retrying its own acknowledgment while the other
+  --   side is still pending, settles nothing - the body answers it 'already' -
+  --   and it must not take the captain's account for it. A first confirmation
+  --   moves nothing either, and a retry after settlement finds the obligation
+  --   closed.
   PERFORM 1 FROM public.driver_insurance_accounts a
    WHERE a.driver_id = (SELECT o.driver_id FROM public.driver_obligations o
                          WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1)
      -- GATE:START
      AND (EXISTS (SELECT 1 FROM public.direct_handoffs h2
                     JOIN public.merchants m ON m.id = h2.merchant_id
-                   WHERE h2.order_id = p_order_id AND m.owner_user_id = auth.uid())
+                   WHERE h2.order_id = p_order_id AND m.owner_user_id = auth.uid()
+                     AND h2.state NOT IN ('complaint', 'resolved')
+                     AND h2.merchant_confirmed_at IS NULL
+                     AND h2.driver_confirmed_at IS NOT NULL)
           OR EXISTS (SELECT 1 FROM public.direct_handoffs h2
                        JOIN public.drivers d ON d.id = h2.driver_id
-                      WHERE h2.order_id = p_order_id AND d.user_id = auth.uid()))
+                      WHERE h2.order_id = p_order_id AND d.user_id = auth.uid()
+                        AND h2.state NOT IN ('complaint', 'resolved')
+                        AND h2.driver_confirmed_at IS NULL
+                        AND h2.merchant_confirmed_at IS NOT NULL))
      -- GATE:END
-     AND EXISTS (SELECT 1 FROM public.direct_handoffs h2
-                  WHERE h2.order_id = p_order_id
-                    AND h2.state NOT IN ('complaint', 'resolved')
-                    AND (h2.state = 'both_confirmed'
-                         OR h2.driver_confirmed_at IS NOT NULL
-                         OR h2.merchant_confirmed_at IS NOT NULL))
      AND EXISTS (SELECT 1 FROM public.driver_obligations o
                   WHERE o.order_id = p_order_id AND o.kind = 'goods' AND o.status = 'open')
      AND EXISTS (SELECT 1 FROM public.driver_insurance_reservations r
@@ -241,16 +249,42 @@ BEGIN
   -- Apply-time data check, not the guard. The standing guard is inside
   -- confirm_handoff, which refuses on every call when a handoff's captain and
   -- its goods obligation's captain disagree. This check answers the narrower
-  -- question the deploy needs: does that condition hold in THIS database, right
-  -- now, before the migration is recorded as applied. It cannot see rows
-  -- written after it runs, and it never runs again.
-  SELECT count(*) INTO v_n
+  -- question the deploy needs: is there a row where a call that settles would
+  -- lock the obligation's captain and release the handoff's? Those rows, and
+  -- only those, are where the lock order this file installs cannot be right.
+  --
+  -- A mismatch anywhere else does not block the deploy. A settled obligation, a
+  -- handoff in complaint or resolved, a pair with no held reservation, or one
+  -- where neither side has confirmed yet cannot reach a settling call, so the
+  -- lock order never applies to them. A check that refused on those rows would
+  -- stop a deploy for a reason this file cannot fix, and the operator it blocked
+  -- would turn the check off; reported instead, as a count with examples, they
+  -- are a work list that blocks nothing.
+  --
+  -- It cannot see rows written after it runs, and it never runs again.
+  SELECT count(*), min(h.order_id::text), min(h.driver_id::text), min(o.driver_id::text)
+    INTO v_n, v_row, v_h, v_o
+    FROM public.direct_handoffs h
+    JOIN public.driver_obligations o
+      ON o.order_id = h.order_id AND o.kind = 'goods'
+   WHERE h.driver_id IS DISTINCT FROM o.driver_id
+     AND o.status = 'open'
+     AND h.state NOT IN ('complaint', 'resolved')
+     AND EXISTS (SELECT 1 FROM public.driver_insurance_reservations r
+                  WHERE r.order_id = h.order_id AND r.status = 'held')
+     AND ((h.merchant_confirmed_at IS NULL AND h.driver_confirmed_at IS NOT NULL)
+       OR (h.driver_confirmed_at IS NULL AND h.merchant_confirmed_at IS NOT NULL));
+  IF v_n > 0 THEN
+    RAISE EXCEPTION '904: handoff % is one of % live handoff row(s) whose captain (%) is not the captain its open goods obligation names (%). A settling call would lock the obligation''s captain and release the handoff''s, so the lock order this file installs would be wrong for it. Put the handoff and the obligation on the same captain and run this file again', v_row, v_n, v_h, v_o;
+  END IF;
+  SELECT count(*), string_agg(DISTINCT h.order_id::text, ', ')
+    INTO v_n, v_list
     FROM public.direct_handoffs h
     JOIN public.driver_obligations o
       ON o.order_id = h.order_id AND o.kind = 'goods'
    WHERE h.driver_id IS DISTINCT FROM o.driver_id;
   IF v_n > 0 THEN
-    RAISE EXCEPTION '904: % handoff row(s) name a different captain than their goods obligation. The account locked in confirm_handoff would not be the account released, so the lock order this file installs does not hold for those rows', v_n;
+    RAISE NOTICE '904: % handoff row(s) name a captain other than their goods obligation''s (for example %). No settling call can reach them, so they do not block this deploy; they are reported so they can be fixed at the operator''s own pace.', v_n, left(v_list, 200);
   END IF;
 END
 $migration$;

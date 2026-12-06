@@ -703,7 +703,7 @@ def table_renames(rb: str) -> dict:
             for m in RENAME_TABLE.finditer(code_view(rb))}
 
 
-def table_removed(name: str, rb: str, dropped=None) -> bool:
+def table_removed(name: str, rb: str, dropped=None, seen=None) -> bool:
     """A table is gone only when the rollback DROPs that table.
 
     The comparison is on (schema, name): a drop of another schema's table with the
@@ -712,7 +712,22 @@ def table_removed(name: str, rb: str, dropped=None) -> bool:
     """
     if dropped is None:
         dropped = dropped_tables(rb)
-    return ('public', name.lower()) in dropped
+    if ('public', name.lower()) in dropped:
+        return True
+    # A rename moves the relation, and a drop of the new name removes it. Reading
+    # only the original name reported a valid rollback as leaving the table behind:
+    # `ALTER TABLE public.a RENAME TO public.a_old; DROP TABLE public.a_old;` is a
+    # removal, and it is the shape a rollback uses when it wants the rows gone but
+    # the name free for the next create.
+    seen = seen or set()
+    key = name.lower()
+    if key in seen:
+        return False
+    seen.add(key)
+    renamed = table_renames(rb)
+    if key in renamed:
+        return table_removed(renamed[key], rb, dropped, seen)
+    return False
 
 
 
@@ -834,6 +849,14 @@ def execute_restores(rb: str):
             if cond is None and read_cond is not None:
                 cond = read_cond
                 statement += f" (read only when: {read_cond})"
+            # A restore that always happens is not made conditional by a later one
+            # that does not: `EXECUTE v; ... IF x THEN EXECUTE v; END IF;` restores
+            # on every path, and letting the second record overwrite the first
+            # reported the rollback as conditional - a gap invented by the order the
+            # statements happen to be written in.
+            prior = found.get((name, sig))
+            if prior is not None and prior[2] is None and cond is not None:
+                continue
             found[(name, sig)] = (line, statement + (f" {note}" if note else ""), cond)
         # A parameter list edited by replace() names a different function, and
         # only the drop of the pre-edit signature proves that is what happened.

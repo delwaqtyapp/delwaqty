@@ -21,6 +21,11 @@
 --   7. campaigns trigger new body md5 + creator flip still works.
 --   8. base-table SELECT untouched in 449 (revokes are 450): anon
 --      wildcard reads of merchants/products still work.
+--   9. the merchant-owner row gate, absolutely: the owner sees his merchant's
+--      order, a signed-in stranger sees none, a guest is refused rather than
+--      shown an empty set. This REPLACES what 426's battery asserted - that
+--      file forced a 426-era pre-state that the chain no longer has, so it was
+--      retired, and the absolute went with it unless it lives here.
 
 BEGIN;
 
@@ -379,6 +384,60 @@ BEGIN
   END;
   PERFORM m.* FROM public.merchants_public m LIMIT 1;
   PERFORM p.* FROM public.products_public p LIMIT 1;
+END $$;
+RESET ROLE;
+
+-- ─── 9. the merchant-owner row gate, absolutely ────────────────────────
+-- 426's battery was the only file asserting this shape, and it could only do it
+-- against a forced 426-era pre-state: a policy reading the merchants subquery,
+-- which 449 replaced with _owns_merchant_row and 556 then made unreadable by
+-- revoking the columns that subquery reads. The pre-state cannot exist on this
+-- chain any more, so 426 retires. What it proved still has to be proved, against
+-- the policy that is live now: a merchant owner reaches his own rows, a signed-in
+-- stranger reaches none, and a guest is refused rather than handed an empty set.
+-- Empty and refused look the same to a reader of a response body and not to a
+-- reader of the API, which is why the third case asserts the SQLSTATE.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (select owner from zz449))::text, true) \g /dev/null
+DO $$
+DECLARE
+  v_buyer uuid := (select customer from zz449);
+  v_owner uuid := (select owner from zz449);
+  v_n int;
+BEGIN
+  -- the order was placed by the customer, not by the owner, so the branches that
+  -- can show it to the owner are the merchant-ownership ones - _owns_merchant_row
+  -- and _is_merchant_owner_only - and not the user_id branch. The first assert is
+  -- what makes the second mean "the merchant gate works" rather than "a buyer can
+  -- read his own order".
+  ASSERT v_buyer <> v_owner, 'zz449 fixture: the order buyer is the merchant owner, so this section proves nothing';
+  v_n := (SELECT count(*) FROM public.orders WHERE id = (select order1 from zz449));
+  ASSERT v_n = 1, 'merchant owner cannot see his own merchant''s order through _owns_merchant_row (rows visible: ' || v_n || ')';
+  ASSERT (SELECT user_id FROM public.orders WHERE id = (select order1 from zz449)) = v_buyer,
+    'the order the owner can see is not the seeded one';
+END $$;
+-- the same row, as a signed-in stranger: no rows, and no error either
+SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (select customer2 from zz449))::text, true) \g /dev/null
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM public.orders WHERE id = (select order1 from zz449)) = 0,
+    'a signed-in stranger sees an order that is neither his nor his merchant''s';
+  ASSERT (SELECT count(*) FROM public.pos_sales WHERE merchant_id = (select shop from zz449)) = 0,
+    'a signed-in stranger sees a sale of a merchant he does not own';
+END $$;
+RESET ROLE;
+-- and a guest is refused, not shown nothing: 42501, not an empty result
+SET LOCAL ROLE anon;
+SELECT set_config('request.jwt.claims', '{}', true) \g /dev/null
+DO $$
+BEGIN
+  BEGIN
+    PERFORM o.* FROM public.orders o LIMIT 1;
+    RAISE EXCEPTION 'zz449 sentinel: anon read the orders base table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz449 sentinel:%' THEN RAISE; END IF;
+  END;
 END $$;
 RESET ROLE;
 

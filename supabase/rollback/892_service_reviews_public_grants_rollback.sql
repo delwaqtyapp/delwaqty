@@ -1,7 +1,10 @@
 -- Rollback for migration 892: the anon/authenticated REFERENCES and TRIGGER
 -- grants on public.service_reviews_public.
 --
--- Two halves, both exact.
+-- Two halves, both exact. A missing record is a refusal, not an empty restore: a
+-- rollback that commits having restored nothing cannot tell "there was nothing to
+-- restore" from "I did not restore anything", and it reports the second as the
+-- first.
 --
 -- The grants: 892 recorded the (grantee, privilege) pairs it actually removed in
 -- public._892_revoked. This file grants those pairs and no others. Granting to
@@ -57,23 +60,51 @@ $rb$;
 -- ─── the grants, exactly the recorded pairs ──────────────────────────────
 DO $rb$
 DECLARE
-  r       record;
-  v_pairs int := 0;
+  r        record;
+  v_pairs  int := 0;
+  v_replaced text;
 BEGIN
+  -- A missing record is not "nothing to restore": it means this file cannot tell
+  -- what 892 removed. Committing in that state would report success while leaving
+  -- the privileges revoked, so it stops here and says which record is missing.
   IF to_regclass('public._892_revoked') IS NULL THEN
-    RAISE NOTICE '892 rollback: no _892_revoked record, nothing to restore';
-    RETURN;
+    RAISE EXCEPTION '892 rollback: public._892_revoked is missing, so the grants 892 removed are not '
+      'recorded anywhere. Refusing to commit a rollback that would restore nothing.';
   END IF;
+  -- A view that is gone with nothing recorded against it is a chain that stopped
+  -- before 587: 892 revoked nothing, so there is nothing to put back. A view that is
+  -- gone while grants are recorded against it is a restore that cannot happen.
+  EXECUTE 'SELECT count(*) FROM public._892_revoked' INTO v_pairs;
   IF to_regclass('public.service_reviews_public') IS NULL THEN
-    RAISE NOTICE '892 rollback: service_reviews_public is absent, nothing to restore';
-    RETURN;
+    IF v_pairs = 0 THEN
+      RAISE NOTICE '892 rollback: service_reviews_public is absent and no grant was recorded against it, nothing to restore';
+      RETURN;
+    END IF;
+    RAISE EXCEPTION '892 rollback: public.service_reviews_public is absent but % grant(s) are recorded as '
+      'removed from it, so they cannot be restored. Refusing to commit a rollback that would restore nothing.', v_pairs;
   END IF;
 
-  FOR r IN SELECT grantee, privilege FROM public._892_revoked ORDER BY grantee, privilege LOOP
-    EXECUTE format('GRANT %s ON TABLE public.service_reviews_public TO %I', r.privilege, r.grantee);
+  SELECT string_agg(DISTINCT x.schema_name || '.' || x.relname, ', ')
+    INTO v_replaced
+    FROM public._892_revoked x
+   WHERE to_regclass(format('%I.%I', x.schema_name, x.relname)) IS DISTINCT FROM x.rel_oid;
+  ASSERT v_replaced IS NULL,
+    '892 rollback: these relations are no longer the ones 892 acted on, so they must not be given its '
+    'grants: ' || coalesce(v_replaced, '');
+
+  v_pairs := 0;
+  FOR r IN SELECT grantee, privilege, column_name FROM public._892_revoked
+            ORDER BY grantee, privilege, column_name LOOP
+    IF r.column_name = '' THEN
+      EXECUTE format('GRANT %s ON TABLE public.service_reviews_public TO %I', r.privilege, r.grantee);
+    ELSE
+      -- a column-level grant the table-level revoke took with it
+      EXECUTE format('GRANT %s (%I) ON TABLE public.service_reviews_public TO %I',
+                     r.privilege, r.column_name, r.grantee);
+    END IF;
     v_pairs := v_pairs + 1;
   END LOOP;
-  RAISE NOTICE '892 rollback: re-granted % recorded (grantee, privilege) pairs on public.service_reviews_public', v_pairs;
+  RAISE NOTICE '892 rollback: re-granted % recorded grant(s) on public.service_reviews_public', v_pairs;
 END
 $rb$;
 
@@ -104,7 +135,8 @@ BEGIN
     || coalesce(v_other, '');
 
   IF to_regclass('public._892_pin_before') IS NULL THEN
-    RAISE NOTICE '892 rollback: no _892_pin_before record, nothing to restore on the pin side';
+    RAISE EXCEPTION '892 rollback: public._892_pin_before is missing, so the pin 892 re-took is not '
+      'recorded. Refusing to commit a rollback that would leave the pin describing the revoked surface.';
   ELSE
     FOR r IN SELECT p.table_name, p.pin AS pin_after, b.pin AS pin_recorded
                FROM public.cashier_policy_pins p

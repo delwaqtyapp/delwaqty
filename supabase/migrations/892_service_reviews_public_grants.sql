@@ -38,9 +38,32 @@
 -- What the file leaves behind: public._892_revoked records the (grantee,
 -- privilege) pairs it actually removed, and public._892_pin_before records the
 -- pin row as it stood, so the rollback restores exactly those and recomputes
--- nothing. Both are the applier's alone.
+-- nothing. Both are the applier's alone, both carry RLS as well as the revokes,
+-- and neither is ever overwritten: a replay of this file refuses.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
+
+-- ─── replay guard ─────────────────────────────────────────────────────────
+-- _892_pin_before is the baseline the rollback restores. A second run of this file
+-- would replace it with a snapshot of the already-revoked state, and the rollback
+-- would then restore a state this file invented. The baseline is written once.
+DO $guard$
+DECLARE
+  v_rows int;
+BEGIN
+  IF to_regclass('public._892_revoked') IS NULL THEN
+    RETURN;
+  END IF;
+  -- dynamic: a plain reference here would be parsed on the first run too, when the
+  -- table does not exist yet
+  EXECUTE 'SELECT count(*) FROM public._892_revoked' INTO v_rows;
+  IF v_rows > 0 THEN
+    RAISE EXCEPTION '892: this migration has already been applied here - its record of what it '
+      'changed is present. Refusing to replay, because a replay would overwrite the baseline the '
+      'rollback restores from. Drop public._892_* deliberately if you mean to run it again.';
+  END IF;
+END
+$guard$;
 
 -- ─── precheck: nothing has drifted, so any pin that moves below is ours ────
 -- Without this, a pin that had already drifted for someone else's reason would
@@ -68,7 +91,14 @@ CREATE TABLE public._892_revoked (
   relname     text NOT NULL,
   grantee     text NOT NULL,
   privilege   text NOT NULL,
-  PRIMARY KEY (schema_name, relname, grantee, privilege)
+  -- The relation as it was: a rollback that finds a different relation under the
+  -- same name is looking at a replacement and must not hand it the old grants.
+  rel_oid     oid  NOT NULL,
+  -- '' for a table-wide grant. A REVOKE REFERENCES ON TABLE also drops the
+  -- column-level REFERENCES grants, so those are recorded too; without a row here
+  -- the rollback would re-grant the table and leave the column grant gone.
+  column_name text NOT NULL DEFAULT '',
+  PRIMARY KEY (schema_name, relname, grantee, privilege, column_name)
 );
 REVOKE ALL ON public._892_revoked FROM PUBLIC, anon, authenticated, service_role;
 
@@ -80,6 +110,12 @@ CREATE TABLE public._892_pin_before (
 );
 REVOKE ALL ON public._892_pin_before FROM PUBLIC, anon, authenticated, service_role;
 
+-- RLS as well as the revokes. The revokes alone keep every client role out today;
+-- the repo's public-table policy requires RLS on every table in public, and
+-- "nobody can reach it" should not rest on one GRANT line being right.
+ALTER TABLE public._892_revoked   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public._892_pin_before ENABLE ROW LEVEL SECURITY;
+
 DO $mig$
 DECLARE
   v_pairs int;
@@ -89,13 +125,26 @@ BEGIN
     RETURN;
   END IF;
 
-  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege)
-  SELECT 'public', 'service_reviews_public', r, p
+  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege, rel_oid)
+  SELECT 'public', 'service_reviews_public', r, p, to_regclass('public.service_reviews_public')
     FROM unnest(ARRAY['anon', 'authenticated']) AS r,
          unnest(ARRAY['REFERENCES', 'TRIGGER']) AS p
    WHERE has_table_privilege(r, 'public.service_reviews_public', p);
   GET DIAGNOSTICS v_pairs = ROW_COUNT;
-  RAISE NOTICE '892: recorded % (grantee, privilege) pairs on public.service_reviews_public', v_pairs;
+
+  -- Column-level REFERENCES: recorded so the rollback can put them back, because
+  -- the table-level revoke below removes them as well.
+  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege, rel_oid, column_name)
+  SELECT 'public', 'service_reviews_public', r, 'REFERENCES',
+         to_regclass('public.service_reviews_public'), a.attname
+    FROM unnest(ARRAY['anon', 'authenticated']) AS r, pg_attribute a
+   WHERE a.attrelid = to_regclass('public.service_reviews_public')
+     AND a.attnum > 0 AND NOT a.attisdropped
+     AND EXISTS (SELECT 1 FROM aclexplode(a.attacl) x JOIN pg_roles gg ON gg.oid = x.grantee
+                  WHERE gg.rolname = r AND x.privilege_type = 'REFERENCES');
+  RAISE NOTICE '892: recorded % table-wide pair(s) and % column-level REFERENCES grant(s) on public.service_reviews_public',
+    v_pairs,
+    (SELECT count(*) FROM public._892_revoked WHERE column_name <> '');
 
   -- The pin this file is about to move, as it stands now, so the rollback can put
   -- back the value that matches the surface it restores instead of recomputing one.
@@ -126,9 +175,15 @@ DECLARE
         FROM unnest(ARRAY['anon', 'authenticated']) AS r,
              unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) AS p
       UNION ALL
+      -- Column privileges from the column's own ACL, so an explicit column grant is
+      -- a fact of its own rather than something the table grant implies. Column
+      -- REFERENCES goes away with the table-level revoke, so $2 masks it; what the
+      -- revoke removes is recorded above and restored by the rollback.
       SELECT 'col:' || r || '.' || a.attname || '.' || p || '=' ||
              (CASE WHEN $2 AND p = 'REFERENCES' THEN false
-                   ELSE has_column_privilege(r, $1, a.attnum, p) END)::text
+                   ELSE EXISTS (SELECT 1 FROM aclexplode(a.attacl) x
+                                  JOIN pg_roles gg ON gg.oid = x.grantee
+                                 WHERE gg.rolname = r AND x.privilege_type = p) END)::text
         FROM unnest(ARRAY['anon', 'authenticated']) AS r, pg_attribute a,
              unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) AS p
        WHERE a.attrelid = $1 AND a.attnum > 0 AND NOT a.attisdropped

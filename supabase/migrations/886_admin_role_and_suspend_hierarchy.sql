@@ -491,6 +491,12 @@ BEGIN
   -- granted: the grant would then land on an account whose grants the suspension
   -- just cleared, and become effective again on reactivation. The lock is not the
   -- fix; the re-read after it is.
+  --
+  -- Only the grant re-reads. The revoke below deliberately does not: a revoke
+  -- removes authority and cannot grant anything, so refusing it because the target
+  -- was suspended a moment ago would leave the row behind to become effective again
+  -- on reactivation - the exact hazard this check exists to prevent. The asymmetry
+  -- is the point: the dangerous direction re-reads, the safe direction proceeds.
   IF NOT EXISTS (
     SELECT 1 FROM public.admin_management m
     JOIN public.users u ON u.id = m.admin_id
@@ -506,16 +512,9 @@ BEGIN
       ('public.revoke_admin_permission(uuid,text,uuid)',
        $q$  -- 610 L9: capture the (permission, region) pairs actually deleted$q$,
        $q$  PERFORM public._lock_admin_row(p_admin_id);
-  -- same re-read as the grant: the lock may have been taken only after a
-  -- suspension committed, and 610's check ran before it
-  IF NOT EXISTS (
-    SELECT 1 FROM public.admin_management m
-    JOIN public.users u ON u.id = m.admin_id
-    WHERE m.admin_id = p_admin_id AND m.is_active AND u.role = 'admin'
-  ) THEN
-    RAISE EXCEPTION 'TARGET_NOT_ACTIVE' USING ERRCODE = '42501',
-      HINT = 'the target was suspended while this request waited for its row';
-  END IF;
+  -- no active-target re-read here, on purpose: see the note above the grant's
+  -- re-read. A revoke must be able to clean up after a suspension, not be refused
+  -- by it.
   PERFORM public._assert_may_delegate(v_actor, p_admin_id,
     public._admin_level_uid(p_admin_id), 'ADMIN_ROLE_ASSIGN');
 

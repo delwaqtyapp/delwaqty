@@ -51,6 +51,13 @@ with md5 `3934eac7e0e27642d9d6d57edc316225`, which is the repository file with
 its final newline removed. The 22 rows from 676 upward carry no `statements`,
 so for those there is nothing left to compare a file against.
 
+That absence is not a passed check. A version with no recorded text cannot be
+verified at all, and `--verify` says exactly that for it ("recorded, no text
+kept") rather than reporting a match. Do not read a clean verify run over those
+versions as evidence that the file is the one that was applied: for 357, 430,
+431, 471, 676, 681, 687, 690, 691, 692, 693, 704, 706, 708, 726, 744, 749,
+757, 789, 849, 853 and 877, nobody can say.
+
 `max(version)` is not the high-water. As text, `877` sorts above `675` and
 below `945_x`, so the high-water has to be computed from the digits.
 

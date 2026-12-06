@@ -23,10 +23,18 @@ name: PR base branch
 # nothing it contains can change the answer. It also means a PR that predates this
 # file is still checked, which pull_request cannot do.
 #
-# The price is that it starts working only once this file is on master. So there is
-# a workflow_dispatch input as well: after it lands, run it by hand against a
-# known-good PR and a known-bad one, and see the same verdicts before anybody makes
-# the status required.
+# The price is that it starts working only once this file is on master.
+#
+# Why there is no manual route in this file. There used to be a workflow_dispatch
+# input here, and the step read `github.event.pull_request.number || inputs.pr_number`
+# so one expression could serve both triggers. `inputs` is not a context a
+# pull_request_target run has, so GitHub could not compile this file at all: every
+# run from 06:03:51Z on 2026-12-06 was a startup_failure with zero jobs, on every
+# branch, and a workflow that never starts reports no check - which reads exactly
+# like a check that passed. An expression that tries to serve two triggers is what
+# broke it, so the manual route is its own file now,
+# .github/workflows/pr-base-guard-manual.yml, with its own inputs and no
+# pull_request_target trigger. This file reads the event and nothing else.
 #
 # Where this check cannot run, and what happens instead. Because the workflow comes
 # from the base branch, a pull request whose base predates this file gets no run: no
@@ -48,11 +56,6 @@ name: PR base branch
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited, ready_for_review]
-  workflow_dispatch:
-    inputs:
-      pr_number:
-        description: Pull request number to check
-        required: true
 
 permissions:
   contents: read
@@ -70,11 +73,10 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - name: The base must be master, and must not be a dead branch
-        # The number comes from the event, or from the dispatch input. The script
-        # reads the base from the API and asks what happened to that branch, so
-        # both routes run the same code and print the same message: the base it
-        # found, what happened to it, and the correct base.
+        # The number comes from the event. There is no fallback: a fallback to a
+        # context this trigger does not have is what made the whole file fail to
+        # compile, and a guard that does not start is not a guard.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 tool/check_pr_base.py --pr "$PR_NUMBER"

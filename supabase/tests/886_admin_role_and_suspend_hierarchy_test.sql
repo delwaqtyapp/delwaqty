@@ -132,9 +132,15 @@ BEGIN
     (cta,'ORDER_VIEW',o,NULL)
     ON CONFLICT DO NOTHING;
 
+  -- 744 R1 is per-permission: the right to appoint ORDER_VIEW is a grant of
+  -- ORDER_VIEW, not of the family. ga appoints ORDER_VIEW in section C and cta in
+  -- section E, so both need that right as well as the ORDER_MANAGE one the
+  -- hold-the-permission case needs.
   INSERT INTO public.admin_appointment_grants(admin_id,permission,region_id,granted_by) VALUES
     (ga,'ORDER_MANAGE',NULL,o),
-    (cta,'ORDER_MANAGE',NULL,o)
+    (ga,'ORDER_VIEW',NULL,o),
+    (cta,'ORDER_MANAGE',NULL,o),
+    (cta,'ORDER_VIEW',NULL,o)
     ON CONFLICT DO NOTHING;
 
   -- A. the matrix, on deactivate_admin

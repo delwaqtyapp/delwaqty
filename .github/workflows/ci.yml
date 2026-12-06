@@ -586,6 +586,19 @@ jobs:
           # says how many of each it did, so "no detail" is never ambiguous.
           detailed=0
           DETAIL_BUDGET=3
+          # A file that exits 0 having asserted nothing reads exactly like a file
+          # that asserted everything and passed. A non-TAP file proves it ran by
+          # printing a terminal marker built from its own number:
+          #   RAISE NOTICE '968: all assertions passed';
+          # The number is taken from the file's own name, so the marker proves the
+          # file ran its assertions and not that someone copied a string. This run
+          # reports the count; it does not fail on it yet, because roughly 200
+          # files predate the rule and turning it into a red build today would
+          # block every merge for a defect nobody can fix in one pass. The flip is
+          # one line: move no_evidence into the failing set once the count is zero.
+          no_evidence=()
+          tapped=0
+          marked=0
           still_failing=()
           now_passing=()
           passed=0
@@ -672,6 +685,16 @@ jobs:
               fi
             else
               passed=$((passed + 1))
+              if grep -qE '^[[:space:]]*(ok|not ok) [0-9]+' "$out" || grep -qE '^[[:space:]]*1\.\.[0-9]+' "$out"; then
+                tapped=$((tapped + 1))
+              else
+                num="$(basename "$f" .sql)"; num="${num%%_*}"
+                if grep -qF "$num: all assertions passed" "$out"; then
+                  marked=$((marked + 1))
+                else
+                  no_evidence+=("$f")
+                fi
+              fi
             fi
           done
           # The run itself is checked against the computed list: the number of files
@@ -687,12 +710,17 @@ jobs:
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
-            echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
+            echo "- passed: $passed (with a TAP result: $tapped, with a terminal marker: $marked, without evidence: ${#no_evidence[@]}), files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then
               echo ""
               echo "**Failing assertions**"
               printf -- '- %s\n' "${failed[@]}"
+            fi
+            if [ "${#no_evidence[@]}" -gt 0 ]; then
+              echo ""
+              echo "**Passed without evidence** - exits 0, no TAP result, no terminal marker, so nothing here says the assertions ran"
+              printf -- '- %s\n' "${no_evidence[@]}"
             fi
             if [ "${#errored[@]}" -gt 0 ]; then
               echo ""
@@ -700,6 +728,10 @@ jobs:
               printf -- '- %s\n' "${errored[@]}"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${#no_evidence[@]}" -gt 0 ]; then
+            echo "::warning::${#no_evidence[@]} file(s) passed without evidence: they exit 0 and print neither a TAP result nor a terminal '<number>: all assertions passed' marker, so nothing in this log says their assertions ran"
+            printf 'NO-EVIDENCE %s\n' "${no_evidence[@]}" | head -20
+          fi
           if [ "${#now_passing[@]}" -gt 0 ]; then
             echo "::error::${#now_passing[@]} quarantined file(s) now pass. Delete their lines and lower QUARANTINE_CEILING: the quarantine only shrinks."
             printf '::error::%s\n' "${now_passing[@]}"

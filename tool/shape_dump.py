@@ -51,6 +51,13 @@ SELECT t.typname, format_type(t.typbasetype, t.typtypmod)
  ORDER BY 1
 """
 
+SEQUENCES = """
+SELECT sequencename, start_value, increment_by, min_value, max_value, cycle
+  FROM pg_sequences
+ WHERE schemaname = %s
+ ORDER BY 1
+"""
+
 COLUMNS = """
 SELECT c.relname, a.attname,
        format_type(a.atttypid, a.atttypmod),
@@ -208,6 +215,19 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
         add('DO $do$ BEGIN CREATE DOMAIN %s.%s AS %s; '
             'EXCEPTION WHEN duplicate_object THEN NULL; END $do$;'
             % (quote_ident(schema), quote_ident(type_name), base))
+    add("")
+    # Extension functions live in the extensions schema on a hosted project, and a
+    # column default that calls one (gen_random_bytes) cannot resolve without it.
+    add("SET search_path = %s, extensions, public;" % quote_ident(schema))
+    add("")
+    # Sequences before tables: a column default that calls nextval on a sequence
+    # cannot be created until the sequence exists, and a dump without them loses
+    # the table rather than the default.
+    for name, start, inc, minv, maxv, cycle in transport.read_only_rows(SEQUENCES % quote(schema)):
+        add('CREATE SEQUENCE IF NOT EXISTS %s.%s START WITH %s INCREMENT BY %s '
+            'MINVALUE %s MAXVALUE %s %sCYCLE;'
+            % (quote_ident(schema), quote_ident(name), start, inc, minv, maxv,
+               "" if cycle else "NO "))
     add("")
 
     columns = transport.read_only_rows(COLUMNS % (quote(schema), sql_array(tables)))

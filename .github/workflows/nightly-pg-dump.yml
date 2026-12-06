@@ -73,11 +73,22 @@ jobs:
           sudo apt-get install -y -qq postgresql-client-17 age
       - name: Dump and encrypt
         env:
+          # The same source the check above reads. It was `secrets.AGE_RECIPIENT`
+          # here while the check read the variable, so the check could pass on a
+          # value this step never saw - a validator reading a different source
+          # than the consumer is not a validator.
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
         run: |
           set -euo pipefail
           umask 077
+          # Checked again here, before anything is written. A dump that is not
+          # encrypted, or is encrypted to an empty recipient, is not a backup;
+          # it is a file that looks like one.
+          case "$AGE_RECIPIENT" in
+            age1*) ;;
+            *) echo "refusing to dump: AGE_RECIPIENT is empty or is not an age public key (it does not start with age1). Nothing was written." >&2; exit 1 ;;
+          esac
           STAMP=$(date -u +%Y%m%dT%H%M%SZ)
           PLAIN="${RUNNER_TEMP}/prod_${STAMP}.dump"
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --no-owner \

@@ -74,8 +74,9 @@ void main() {
     });
 
     test('the dark over-photo fill is at least 65% opaque', () {
-      // 55% measured 4.78:1 over the horizon glow: a pass one palette change
-      // ends. The floor is on the token itself so thinning it fails here first.
+      // 55% measures 3.52:1 over the horizon glow against the theme's
+      // onSurface: a failure one palette change away. The floor is on the token
+      // itself so thinning it fails here first.
       expect(_alpha(AppGlass.fillOverImage(Brightness.dark)) / 255,
           greaterThanOrEqualTo(0.65 - 0.005));
     });

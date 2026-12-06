@@ -36,10 +36,15 @@ abstract final class AppGlass {
   /// Light can stay thin because dark text over a bright photo is safe: white
   /// 72% over the daylight sky measures 15.3:1 against onSurface. Dark cannot:
   /// a 10% violet fill leaves the card as bright as the photo it sits on, and
-  /// the dark theme's light text then measures 2.17:1 over the sky and 1.42:1
-  /// over the horizon glow. The dark fill is therefore a warm dark scrim at
-  /// 65%, which measures 8.45:1 and 6.54:1 over the same two points. 55% was
-  /// measured at 6.55:1 and 4.78:1 - a pass that one palette change ends.
+  /// the dark theme's light text then measures 1.61:1 over the sky and 1.05:1
+  /// over the horizon glow, 1.70:1 over the brightest pixel of the real dusk
+  /// render. The dark fill is therefore a warm dark scrim at 65%, which
+  /// measures 6.22:1, 4.82:1 and 6.41:1 over those same three points against
+  /// the theme's onSurface. 55% measures 3.52:1 over the horizon glow - a
+  /// failure one palette change away, which is why the token is floored at
+  /// 65% and the test asserts the alpha itself. (Against pure white the same
+  /// composites read 8.45:1, 6.54:1 and 8.71:1; onSurface is not white, so the
+  /// theme's own figure is the one that matters.)
   static Color fillOverImage(Brightness brightness) =>
       brightness == Brightness.light
       ? const Color(0xB8FFFFFF) // white 72%

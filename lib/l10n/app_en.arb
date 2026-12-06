@@ -3453,6 +3453,11 @@
   "adminReturnApproveBody": "Cash back to the customer (goods minus return delivery):",
   "adminReturnConfirmHanded": "Confirm cash handed",
   "adminReturnHanded": "Cash handover recorded",
+  "referralTitle": "Invite friends",
+  "referralInviteCodeHint": "Invite code (optional)",
+  "referralCopyCode": "Copy code",
+  "referralCodeCopied": "Code copied",
+  "referralFreeDeliveryActive": "Free delivery this week",
   "adminRefundRequests": "Refund requests",
   "adminRefundNone": "No pending refund requests",
   "adminRefundApproveBody": "Credit this amount to the customer's wallet:",
@@ -4204,6 +4209,13 @@
   "adminOwnerOnly": "Only the account owner can do this for now.",
   "walletTitle": "Commission",
   "walletOwed": "You owe the platform",
+  "walletAvailable": "Available",
+  "walletAvailableUnknown": "Not available yet",
+  "walletDues": "You owe",
+  "walletDuesLine": "You owe {amount}",
+  "walletDuesUnknown": "Not final yet",
+  "walletCompensations": "Compensations",
+  "walletPrepaidCredit": "Prepaid credit",
   "walletCredit": "Your credit",
   "walletSettled": "Account is clear",
   "walletStateGrace": "Pay within the grace period to keep taking orders.",
@@ -4299,6 +4311,13 @@
     }
   },
   "@walletDebtCap": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "@walletDuesLine": {
     "placeholders": {
       "amount": {
         "type": "String"
@@ -5459,5 +5478,21 @@
   "ownerCheckFailed": "Could not check whether this is the owner account.",
   "appointmentChooseRegion": "Choose a region",
   "appointmentRightLabel": "Right",
-  "appointmentNoSuchRight": "That right is already gone."
+  "appointmentNoSuchRight": "That right is already gone.",
+  "posCustomersTitle": "Customers and debts",
+  "posCustomersEmpty": "No customers yet. Add the first one below.",
+  "posCustomersSearchHint": "Search by name or phone",
+  "posCustomerNew": "New customer",
+  "posCustomerSaved": "Customer saved",
+  "posCustomerOwes": "Owes",
+  "posCustomerTotalOutstanding": "Total outstanding",
+  "posDebtLedgerTitle": "Account activity",
+  "posDebtEmpty": "No activity on this account yet",
+  "posDebtCharge": "On credit",
+  "posDebtPayment": "Payment",
+  "posDebtReversal": "Reversal",
+  "posCustomerErrorGeneric": "Could not load the customers. Try again.",
+  "posCustomerErrorSave": "Could not save the customer. Try again.",
+  "posCustomerErrorNoShop": "No shop is linked to your account.",
+  "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner."
 }

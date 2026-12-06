@@ -17570,6 +17570,36 @@ abstract class AppLocalizations {
   /// **'Cash handover recorded'**
   String get adminReturnHanded;
 
+  /// No description provided for @referralTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite friends'**
+  String get referralTitle;
+
+  /// No description provided for @referralInviteCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite code (optional)'**
+  String get referralInviteCodeHint;
+
+  /// No description provided for @referralCopyCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy code'**
+  String get referralCopyCode;
+
+  /// No description provided for @referralCodeCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Code copied'**
+  String get referralCodeCopied;
+
+  /// No description provided for @referralFreeDeliveryActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Free delivery this week'**
+  String get referralFreeDeliveryActive;
+
   /// No description provided for @adminRefundRequests.
   ///
   /// In en, this message translates to:
@@ -17659,6 +17689,22 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The amount is more than your available balance.'**
   String get payoutErrorBalance;
+  String get posCustomersTitle;
+  String get posCustomersEmpty;
+  String get posCustomersSearchHint;
+  String get posCustomerNew;
+  String get posCustomerSaved;
+  String get posCustomerOwes;
+  String get posCustomerTotalOutstanding;
+  String get posDebtLedgerTitle;
+  String get posDebtEmpty;
+  String get posDebtCharge;
+  String get posDebtPayment;
+  String get posDebtReversal;
+  String get posCustomerErrorGeneric;
+  String get posCustomerErrorSave;
+  String get posCustomerErrorNoShop;
+  String get posCustomerErrorForbidden;
 
   /// No description provided for @payoutErrorPending.
   ///
@@ -20917,6 +20963,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You owe the platform'**
   String get walletOwed;
+
+  /// No description provided for @walletAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get walletAvailable;
+
+  /// No description provided for @walletAvailableUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available yet'**
+  String get walletAvailableUnknown;
+
+  /// No description provided for @walletDues.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe'**
+  String get walletDues;
+
+  /// No description provided for @walletDuesLine.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe {amount}'**
+  String walletDuesLine(String amount);
+
+  /// No description provided for @walletDuesUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not final yet'**
+  String get walletDuesUnknown;
+
+  /// No description provided for @walletCompensations.
+  ///
+  /// In en, this message translates to:
+  /// **'Compensations'**
+  String get walletCompensations;
+
+  /// No description provided for @walletPrepaidCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepaid credit'**
+  String get walletPrepaidCredit;
 
   /// No description provided for @walletCredit.
   ///

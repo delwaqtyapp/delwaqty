@@ -42,6 +42,11 @@ PY
 
 repo="$tmp/repo"; mkdir -p "$repo"; cd "$repo"
 git init -q -b main . && git config user.email t@example.com && git config user.name t
+# Pin the quoting behaviour this test depends on, to the permissive value. Ambient
+# global config must not decide whether the defect is visible, and the detector's own
+# `-c core.quotePath=false` then has to win against a repo that quotes by default -
+# which is the thing under test, not a setting inherited from whoever ran it.
+git config core.quotePath true
 mkdir -p lib && echo "void main(){}" > lib/main.dart && git add -A && git commit -qm base
 git update-ref refs/remotes/origin/main HEAD
 git checkout -q -b feature
@@ -72,7 +77,11 @@ echo "  3 quotePath defect, fail-closed off  android=$a3"
 
 rc=0
 if [ "$a1" = true ] && [ "$u1" = no ]; then :; else echo "FAIL 1: the detector did not classify the Dart change as lib/"; rc=1; fi
-if [ "$u2" = yes ]; then :; else echo "FAIL 2: the defect no longer hides the path, so this test proves nothing"; rc=1; fi
+# Case 2 asserts both halves on purpose. android=true alone would pass for the wrong
+# reason: it is true because the path fell through to the unclassified branch, and it
+# would still be true if the fail-closed rule were removed and the real ^lib/ match
+# started working again. The marker is what says which of the two happened.
+if [ "$a2" = true ] && [ "$u2" = yes ]; then :; else echo "FAIL 2: the defect no longer hides the path, so this test proves nothing"; rc=1; fi
 if [ "$a3" = false ]; then :; else echo "FAIL 3: the old form no longer skips the builds, so this test proves nothing"; rc=1; fi
 [ $rc -eq 0 ] && echo "PASS: classified when read correctly, invisible when quoted, builds skipped when neither guard is there"
 exit $rc

@@ -129,6 +129,11 @@ SELECT throws_ok(
   'P0001', NULL,
   '968J: a client write to finance_region_id is refused by the guard');
 
+-- Back to the test's own role: SET LOCAL ROLE lasts to the end of the transaction,
+-- so without this every assertion after J would run as `authenticated` and be
+-- subject to RLS and the guard it is testing.
+RESET ROLE;
+
 -- ---------------------------------------------------------------- K ---------
 -- With no admin JWT, auth.uid() is NULL, so the RPC must refuse.
 SELECT throws_ok(

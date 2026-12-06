@@ -62,7 +62,35 @@ jobs:
           # compilation, so they no longer trigger the builds. Anything that can break it
           # still does, and a Dart change always builds all four flavors.
           if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
-          if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
+          # The database area is not only the SQL a check examines, it is everything that
+          # configures the check. Derived from the workflows rather than listed here,
+          # because a hand-kept list beside the real one drifts in silence: the script that
+          # starts every database job's stack, tool/start_local_db.sh, was outside this area,
+          # so a PR that changed only how every database job starts its stack ran no
+          # database job at all - the detector said "nothing to check" about its own input.
+          # Anything a database job invokes is in the area, including a harness script added
+          # to those steps tomorrow.
+          db_config=$(python3 - <<'PY_DB_AREA'
+          import pathlib, re
+          paths = set()
+          ci = pathlib.Path('.github/workflows/ci.yml').read_text()
+          job = re.search(r'^  pgtap-rls:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)', ci, re.S | re.M)
+          if job:
+              paths |= set(re.findall(r'tool/[\w./-]+\.(?:sh|py)', job.group(1)))
+          harness = pathlib.Path('.github/workflows/harness-suites.yml')
+          if harness.is_file():
+              paths |= set(re.findall(r'tool/[\w./-]+\.(?:sh|py)', harness.read_text()))
+          print(' '.join(sorted(paths)))
+          PY_DB_AREA
+          )
+          echo "database area also covers: $db_config"
+          d=false
+          if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; fi
+          if [ "$d" = false ]; then
+            for changed in $files; do
+              case " $db_config " in *" $changed "*) d=true; break ;; esac
+            done
+          fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
           # touches Supabase (rpc / table queries) as well.

@@ -87,7 +87,14 @@ main() {
       break
     fi
     echo "supabase db start failed (attempt $attempt of 3)"
-    probe || echo "::warning::the probe could not run after attempt $attempt, so this failure has no diagnosis"
+    if ! probe; then
+      # A probe that failed is not a start that flaked. Retrying from here would turn
+      # "the probe says something is wrong" into "eventually the probe stopped
+      # complaining", which is how a real fault becomes a green job. Stop, and let the
+      # probe's own output be the reason.
+      echo "::error::the start failed and then the port probe could not run, so this job stops here rather than retrying a state nobody measured"
+      exit 1
+    fi
     sleep 5
   done
   [ "$started" = 1 ]

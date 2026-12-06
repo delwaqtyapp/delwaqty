@@ -125,6 +125,8 @@ Fixtures, in the order that has bitten us:
 - **A compile error has no RAISE chain.** When the job dies with no message, read the `psql:<file>:<line>` error and the SQL error text: the file never ran, so there is nothing to find in a RAISE. A RAISE chain means the file ran and a case failed, and the chain names the function that raised.
 - **A green that stops early is not a green.** The job aborts at the first failure, so compare the last test file the log names against the last entry in the `-f` list before calling a run green.
 
+**A green pgTAP check does not always mean this job ran.** The job carries `if: ${{ always() && needs.changes.outputs.db != 'false' }}`, so a pull request that changes no database file skips it, and a skipped required check reports as green. On a docs-only PR the database gate never starts: read that green as "not run", not as "passed". When the job does run the gate is real in both directions, including the quarantine - a quarantined file that starts passing fails the job and has to have its line deleted.
+
 ## Rollbacks
 
 A rollback is proven only through `scripts/run_rollback.sh`, because plain psql prints a guard's error, keeps going, and the DDL after the guard still runs - the file looks like it refused and the object is gone anyway.

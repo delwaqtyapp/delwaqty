@@ -269,7 +269,7 @@ install_bodies() { # $1 = old | new
     # show the state before the gate rather than a retyped copy of it
     sed '/AND (EXISTS (SELECT 1 FROM public.direct_handoffs h2$/,/d\.user_id = auth\.uid()))$/d' \
       "$TMP/hf_lock_$1.sql" > "$TMP/hf_lock_gateoff.sql"
-    if grep -q 'EXISTS' "$TMP/hf_lock_gateoff.sql"; then
+    if grep -q 'm.owner_user_id = auth.uid()' "$TMP/hf_lock_gateoff.sql"; then
       fail_case "could not cut the participation gate out of 904's lock text"
     fi
     make_handoff_wrapper harness_handoff_gateoff "$TMP/hf_lock_gateoff.sql" > "$TMP/handoff_gateoff.sql"
@@ -486,6 +486,26 @@ esac
 case "$new_out" in
   *"names captain"*) echo "   new sequence: refuses with the order and both captains" ;;
   *) echo "   new sequence: DOES NOT REFUSE"; FAIL=1 ;;
+esac
+
+# ── a direct order: a handoff and no goods obligation at all ───────────────
+# 533's test asserts a direct order carries no obligation row at all
+# (533_merchant_commission_wallet_test.sql:80) and then confirms the handoff on
+# that order (213). The refusal above must tell that apart from a disagreement:
+# a bare IS DISTINCT FROM against an empty subquery is NULL, so it refused the
+# shape the product produces every day, which is what turned this into a pgTAP
+# failure on master's own fixtures.
+echo
+echo "== a direct order: a handoff with no goods obligation at all"
+reset_fixture 2 on
+direct_order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at LIMIT 1")
+psql_db -c "DELETE FROM driver_obligations WHERE order_id = '$direct_order';" >/dev/null \
+  || fail_case "could not build the direct-order fixture"
+direct_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$direct_order', 0);" 2>&1)
+case "$direct_out" in
+  *"names captain"*) echo "   new sequence: REFUSES a handoff that has no goods obligation"; FAIL=1 ;;
+  *"handoff done"*) echo "   new sequence: proceeds, there is nothing to release" ;;
+  *) echo "   new sequence: unexpected output: $direct_out"; FAIL=1 ;;
 esac
 
 # ── the account lock is gated on participation ─────────────────────────────

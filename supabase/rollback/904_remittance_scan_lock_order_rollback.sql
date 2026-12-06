@@ -57,11 +57,23 @@ DECLARE
   -- order was reassigned in between. The account locked above is the
   -- obligation's captain; the release below targets the handoff's. Refuse
   -- rather than release the wrong captain's hold, or none at all, in silence.
-  IF h.driver_id IS NOT NULL AND h.driver_id IS DISTINCT FROM
-     (SELECT o.driver_id FROM public.driver_obligations o
-       WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1) THEN
-    RAISE EXCEPTION '904: handoff % names captain %, its goods obligation names %, so the account this call locks is not the account it would release', p_order_id, h.driver_id,
-      (SELECT o.driver_id FROM public.driver_obligations o WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1);
+  --
+  -- Only a goods obligation that is THERE and NAMES A CAPTAIN can disagree. A
+  -- direct order carries a handoff and no goods obligation at all: 533's own
+  -- test asserts that at 533_merchant_commission_wallet_test.sql:80 and then
+  -- confirms the handoff on the same order at 213. Folding "no row" into "a
+  -- different captain" - which is what a bare IS DISTINCT FROM against a
+  -- subquery does, because an empty subquery is NULL - refused every
+  -- direct-order handoff in production, both the driver's confirm and the
+  -- merchant's.
+  IF h.driver_id IS NOT NULL AND EXISTS (
+       SELECT 1 FROM public.driver_obligations o
+        WHERE o.order_id = p_order_id AND o.kind = 'goods'
+          AND o.driver_id IS NOT NULL
+          AND o.driver_id IS DISTINCT FROM h.driver_id) THEN
+    RAISE EXCEPTION '904: handoff % names captain %, its goods obligation names a different one (%), so the account this call locks is not the account it would release', p_order_id, h.driver_id,
+      (SELECT o.driver_id FROM public.driver_obligations o
+        WHERE o.order_id = p_order_id AND o.kind = 'goods' AND o.driver_id IS NOT NULL LIMIT 1);
   END IF;$q$;
   v_hf_lock_a constant text := $q$  PERFORM 1 FROM public.driver_obligations
    WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;

@@ -278,12 +278,21 @@ class LocalCartRepository implements CartRepository {
   }
 
   Cart _rebuildCart(Cart cart, List<CartItem> items) {
-    final subtotal = items.fold(
+    // Reprice every line: the stored totalPrice is what the cart page
+    // shows beside the quantity stepper, so it must track
+    // unitPrice x quantity through every mutation. The subtotal was
+    // already recomputed here, but the lines were passed through stale:
+    // 50 EGP x2 showed 50 beside quantity 2 while the subtotal showed
+    // 100 (CodeRabbit item 1).
+    final priced = items
+        .map((i) => i.copyWith(totalPrice: i.unitPrice * i.quantity))
+        .toList();
+    final subtotal = priced.fold(
       0.0,
       (sum, i) => sum + i.unitPrice * i.quantity,
     );
     return cart.copyWith(
-      items: items,
+      items: priced,
       subtotal: subtotal,
       total: subtotal + cart.deliveryFee - cart.discount,
       updatedAt: DateTime.now(),

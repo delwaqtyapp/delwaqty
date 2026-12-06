@@ -36,6 +36,26 @@ and classify:
    apply tool does this) and run that migration's harness locally
    against a fresh clone when one exists.
 
+## Rolling back a migration
+
+Rollback files live in `supabase/rollback/`, one per migration. None of them
+writes `supabase_migrations.schema_migrations`: that table belongs to the apply
+tool, and a rollback that edited it would fight the tool for one migration while
+every other rollback stayed silent.
+
+The consequence is worth stating plainly. After a rollback the environment still
+records the version as applied, so the pending-only procedure above will not
+re-apply it, and the migration's effect never comes back on its own. The operator
+removes the version row before the next deployment. 892's rollback prints that step
+as an `ACTION REQUIRED` notice at the end, because a rollback that restores the
+schema and leaves the ledger saying "applied" looks like success and behaves like
+a silent reversal. The other rollback files print nothing, so their silence is not
+a statement that no ledger action is needed.
+
+If the ledger should ever be the rollback's, it is one change across every
+rollback plus a contract with the apply tool, never a special case inside one
+file.
+
 ## Verified unapplied set on prod (2026-11-25)
 
 Reconciled version-by-version against `schema_migrations` (338 applied

@@ -2226,7 +2226,7 @@
   "paymentInstapay": "انستا باي",
   "paymentVodafoneCash": "فودافون كاش",
   "paymentWallet": "المحفظة",
-  "walletPaymentFailed": "رصيد المحفظة مش كافي",
+  "walletPaymentFailed": "رصيد المحفظة مش كافي، اشحن الأول",
   "paymentCash": "كاش",
   "proofOfPayment": "إثبات التحويل",
   "tapToAddProof": "اضغط لإرفاق إثبات التحويل",

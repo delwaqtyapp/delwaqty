@@ -808,10 +808,14 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
       return;
     }
     // Real server vocabulary only; owner-only codes are not offered to a
-    // delegate (the server refuses them anyway).
+    // delegate (the server refuses them anyway), and codes that gate nothing
+    // are not offered at all (kAdminPermissionGatesNothing).
     final options = kAdminPermissionCodes
         .where(
-          (p) => !granted.contains(p) && (isOwner || !isOwnerOnlyPermission(p)),
+          (p) =>
+              !granted.contains(p) &&
+              !adminPermissionGatesNothing(p) &&
+              (isOwner || !isOwnerOnlyPermission(p)),
         )
         .toList();
     if (!mounted) return;

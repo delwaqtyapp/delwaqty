@@ -425,6 +425,9 @@ BEGIN
     PERFORM set_config('role','authenticated',true);
     v_disp3 := public.captain_dispute_insurance_charge(l_small, 'the shop kept half the cash');
     ASSERT (v_disp3->>'ok')::boolean, '920: the fractional charge must be disputable, got '||v_disp3::text;
+    -- Read back as the table owner, as section 21 does: row security hides the
+    -- owner's notification from the captain's own role, so the read came back NULL.
+    PERFORM set_config('role','none',true);
     SELECT body INTO v_body FROM public.notifications
      WHERE idempotency_key = 'insurance-dispute-charge-' || l_small::text || '-' || ow::text;
     ASSERT v_body IS NOT NULL, '920: the owner must be told about the fractional charge';
@@ -432,9 +435,11 @@ BEGIN
     ASSERT position('12.50' IN v_body) > 0,
       '920: the owner notice must print 12.50, not a rounded figure: '||v_body;
     PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+    PERFORM set_config('role','authenticated',true);
     v := public.owner_resolve_insurance_charge_dispute(
            (v_disp3->>'dispute_id')::uuid, true, 'the captain is right', 'key-920-frac-1');
     ASSERT (v->>'ok')::boolean, '920: the fractional refund must post, got '||v::text;
+    PERFORM set_config('role','none',true);
     SELECT body INTO v_body FROM public.notifications
      WHERE idempotency_key = 'insurance-dispute-decision-' || (v_disp3->>'dispute_id');
     ASSERT v_body IS NOT NULL, '920: the captain must be told about the fractional refund';

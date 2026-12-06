@@ -42,6 +42,15 @@ BUILD_WORKFLOW = 'Build APK'
 BUILD_JOBS = {f'Build APK ({flavor})' for flavor in FLAVORS}
 CI_WORKFLOW = 'CI/CD'
 CI_JOBS = {'Analyze & Format', 'Test'}
+# Which CI/CD runs are evidence about a commit. A push to master tests exactly the
+# commit it names. A workflow_dispatch on master does too. A pull_request run does
+# NOT: it checks out a synthetic merge commit of the head and the base, and reports
+# the head's sha on the run object - so a green PR run is evidence about code that
+# does not exist on master, and selecting it would publish APKs built from a commit
+# whose gates passed on something else. This is the same shape as the four-state
+# guard: a run that reports the right sha is not a run that tested it.
+CI_EVIDENCE_EVENTS = ('push', 'workflow_dispatch')
+CI_EVIDENCE_BRANCH = 'master'
 
 
 def gh(*args, releases=False):
@@ -147,11 +156,20 @@ def validate_build_run(run, ci_run):
     would ship nothing, because a green CI run stopped carrying artifacts on
     2026-12-06.
 
-    A skipped job is allowed in the build run because the report job is nightly-only
-    and is skipped on a dispatch. A skipped job is NOT allowed to stand in for
-    Analyze & Format or Test in the CI run: a CI run whose `changes` filter skipped
-    everything is still a green run, and that is the same "present is not a run"
-    shape these guards exist to close.
+    The CI run has to be about THIS commit, and three things can make a green run
+    not about it:
+
+    * the event. A `pull_request` run checks out a synthetic merge of the head and
+      the base and still reports the head's sha, so its green is evidence about
+      code that is not on master. Only a push to master, or a dispatch on master,
+      tests the commit it names.
+    * the branch. A green run on a release branch names a different history.
+    * a skipped job. `Test` skipped is not `Test` passed, and a CI run whose
+      `changes` filter skipped everything is still a green run.
+
+    A skipped job is tolerated in the BUILD run, and only where a job is
+    legitimately absent - the nightly reporter on a dispatch. A skipped flavor is a
+    flavor that was not built.
     """
     jobs = {job['name']: job['conclusion'] for job in run.get('jobs') or []}
     missing = BUILD_JOBS - set(jobs)
@@ -169,15 +187,26 @@ def validate_build_run(run, ci_run):
     head = run.get('headSha') or ''
     if not ci_run:
         raise SystemExit(
-            f'No green {CI_WORKFLOW} run exists for {head[:9]}, so nothing shows that '
-            f'commit passed Analyze & Format and Test. Refusing to publish a build of '
-            f'a commit no gate covered.')
+            f'No green {CI_WORKFLOW} run on {CI_EVIDENCE_BRANCH} for {head[:9]}, so '
+            f'nothing shows that commit passed Analyze & Format and Test. Refusing to '
+            f'publish a build of a commit no gate covered.')
     if (ci_run.get('workflowName') != CI_WORKFLOW or ci_run.get('headSha') != head
             or ci_run.get('status') != 'completed' or ci_run.get('conclusion') != 'success'):
         raise SystemExit(
             f'The {CI_WORKFLOW} run offered for {head[:9]} is not a green run of that '
             f'commit: {ci_run.get("workflowName")} {ci_run.get("status")}/'
             f'{ci_run.get("conclusion")} at {(ci_run.get("headSha") or "")[:9]}')
+    event = ci_run.get('event')
+    if event not in CI_EVIDENCE_EVENTS:
+        raise SystemExit(
+            f'The {CI_WORKFLOW} run for {head[:9]} is a {event!r} run, and that event '
+            f'checks out a synthetic merge commit while reporting this sha, so its '
+            f'green is evidence about code that is not on {CI_EVIDENCE_BRANCH}. Only '
+            f'{", ".join(CI_EVIDENCE_EVENTS)} runs count for a commit.')
+    if ci_run.get('headBranch') != CI_EVIDENCE_BRANCH:
+        raise SystemExit(
+            f'The {CI_WORKFLOW} run for {head[:9]} ran on branch '
+            f'{ci_run.get("headBranch")!r}, not {CI_EVIDENCE_BRANCH}')
     ci_jobs = {job['name']: job['conclusion'] for job in ci_run.get('jobs') or []}
     uncovered = {name for name in CI_JOBS if ci_jobs.get(name) != 'success'}
     if uncovered:
@@ -185,19 +214,69 @@ def validate_build_run(run, ci_run):
             f'The {CI_WORKFLOW} run for {head[:9]} did not run {sorted(uncovered)} '
             f'successfully ({ {n: ci_jobs.get(n) for n in uncovered} }), so the gates '
             f'are not proven on the commit this build came from')
+    skipped = {name: c for name, c in ci_jobs.items() if c == 'skipped'}
+    if skipped:
+        raise SystemExit(
+            f'The {CI_WORKFLOW} run for {head[:9]} skipped {sorted(skipped)}. A skipped '
+            f'job on the commit the release comes from is not a passed one - the '
+            f'database gate is skipped whenever the detector does not see a database '
+            f'path, and a green run is not a statement that it ran')
 
 
-def ci_run_for(sha):
-    """The newest green CI/CD run of `sha`, with its jobs, or None."""
-    listing = json.loads(gh('api', f'repos/{REPO}/actions/workflows/ci.yml/runs'
-                                   f'?head_sha={sha}&per_page=10'))
-    green = [r for r in listing.get('workflow_runs') or []
-             if r.get('name') == CI_WORKFLOW and r.get('status') == 'completed'
-             and r.get('conclusion') == 'success']
-    if not green:
-        return None
-    return json.loads(gh('run', 'view', str(green[0]['id']), '-R', REPO, '--json',
-                         'headSha,status,conclusion,jobs,workflowName'))
+def ci_run_for(sha, wait_seconds=None, poll_seconds=20):
+    """The CI/CD run that is evidence about `sha`, with its jobs, or None.
+
+    Only a push to master or a dispatch on master is evidence about a commit; see
+    validate_build_run for why the event matters.
+
+    The wait exists because the two runs no longer arrive together. The publisher
+    is triggered by the build finishing, and the build can finish before the CI run
+    for the same commit has. Refusing then is correct but useless: nothing would
+    retry, and the build would sit unpublished until a person noticed, which is the
+    hole the automatic path was added to close this morning. So it waits, for a
+    bounded time, for a qualifying run to complete.
+
+    A completed run is returned whether it is green or not, so the refusal can say
+    what actually happened instead of "no run found".
+    """
+    if wait_seconds is None:
+        # 30 minutes: a master CI run is about 12 minutes of wall clock, and the
+        # publisher holds its concurrency group while it waits. A longer wait buys
+        # nothing - the authorization is checked again at the end anyway, and a run
+        # that finishes after master has moved is refused.
+        wait_seconds = int(os.environ.get('PUBLISH_CI_WAIT_SECONDS', '1800'))
+    deadline = time.time() + wait_seconds
+    while True:
+        listing = json.loads(gh('api', f'repos/{REPO}/actions/workflows/ci.yml/runs'
+                                       f'?head_sha={sha}&per_page=20'))
+        runs = [r for r in listing.get('workflow_runs') or []
+                if r.get('head_sha') == sha
+                and r.get('event') in CI_EVIDENCE_EVENTS
+                and r.get('head_branch') == CI_EVIDENCE_BRANCH]
+        done = [r for r in runs if r.get('status') == 'completed']
+        if done:
+            green = [r for r in done if r.get('conclusion') == 'success']
+            pick = (green or done)[0]
+            jobs = json.loads(gh('api', f'repos/{REPO}/actions/runs/{pick["id"]}/jobs'
+                                        f'?per_page=100'))
+            return {
+                'workflowName': pick.get('name'),
+                'headSha': pick.get('head_sha'),
+                'headBranch': pick.get('head_branch'),
+                'event': pick.get('event'),
+                'status': pick.get('status'),
+                'conclusion': pick.get('conclusion'),
+                'jobs': [{'name': j.get('name'), 'conclusion': j.get('conclusion')}
+                         for j in jobs.get('jobs') or []],
+            }
+        if time.time() >= deadline:
+            if runs:
+                print(f'{CI_WORKFLOW} run for {sha[:9]} has not completed after '
+                      f'{wait_seconds}s; refusing rather than publishing on a pending run')
+            return None
+        print(f'waiting for a {CI_WORKFLOW} run on {CI_EVIDENCE_BRANCH} for {sha[:9]} '
+              f'({int(deadline - time.time())}s left)')
+        time.sleep(poll_seconds)
 
 
 def require_current_master(sha):

@@ -204,6 +204,16 @@ jobs:
     # The nightly is the check. A manual dispatch is somebody watching the run
     # they asked for, so it does not open or close an issue.
     if: ${{ always() && github.event_name == 'schedule' }}
+    # A reporting outage must not be able to stop a publication.
+    #
+    # `publish-development.yml` starts on this workflow's `completed` event and
+    # requires the run to have succeeded, so a failed report job would make four
+    # valid, signed APKs unpublishable because the issues API was down. The
+    # artifacts are the product; the issue is the notice about them. So this job's
+    # failure does not fail the run - and it is not silent either: the job still
+    # shows red in the run, the step's `::error::` still annotates it, and the
+    # nightly's red or green is decided by `build`, which is untouched.
+    continue-on-error: true
     runs-on: ubuntu-latest
     permissions:
       contents: read

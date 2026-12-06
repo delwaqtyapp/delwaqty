@@ -110,9 +110,10 @@ class PublisherSafetyTest(unittest.TestCase):
     def ci_run(self, **over):
         run = {
             'workflowName': 'CI/CD', 'status': 'completed', 'conclusion': 'success',
-            'headSha': 'a' * 40,
+            'headSha': 'a' * 40, 'event': 'push', 'headBranch': 'master',
             'jobs': [{'name': 'Analyze & Format', 'conclusion': 'success'},
-                     {'name': 'Test', 'conclusion': 'success'}],
+                     {'name': 'Test', 'conclusion': 'success'},
+                     {'name': 'pgTAP RLS negative tests', 'conclusion': 'success'}],
         }
         run.update(over)
         return run
@@ -163,6 +164,31 @@ class PublisherSafetyTest(unittest.TestCase):
     def test_a_ci_run_without_the_gate_jobs_is_not_a_gate(self):
         with self.assertRaises(SystemExit):
             publisher.validate_build_run(self.build_run(), self.ci_run(jobs=[]))
+
+    def test_a_pull_request_run_is_not_evidence_about_a_commit(self):
+        # A pull_request run checks out a synthetic merge of head and base and
+        # still reports the head's sha, so its green is evidence about code that is
+        # not on master.
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(), self.ci_run(event='pull_request'))
+
+    def test_a_ci_run_on_another_branch_is_not_evidence(self):
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(), self.ci_run(headBranch='release/1.2'))
+
+    def test_a_skipped_job_in_the_ci_run_is_not_a_passed_one(self):
+        run = self.ci_run()
+        run['jobs'][2]['conclusion'] = 'skipped'
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(), run)
+
+    def test_a_master_dispatch_is_evidence(self):
+        publisher.validate_build_run(self.build_run(), self.ci_run(event='workflow_dispatch'))
+
+    def test_the_events_that_count_are_exactly_push_and_dispatch(self):
+        self.assertEqual(set(publisher.CI_EVIDENCE_EVENTS), {'push', 'workflow_dispatch'})
+        for event in ('pull_request', 'pull_request_target', 'schedule', 'workflow_run'):
+            self.assertNotIn(event, publisher.CI_EVIDENCE_EVENTS)
 
     def test_publishers_are_serialized_by_workflow(self):
         workflow = Path('.github/workflows/publish-development.yml').read_text()

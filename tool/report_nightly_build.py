@@ -7,18 +7,21 @@ because publishing needs the owner's word. What they still do is tell us whether
 build works, and a nightly that fails into a log nobody opens is the same silence
 this repository spent the day removing from its guards.
 
-So the nightly reports:
+So the nightly reports into one issue of its own, opened red on failure and closed
+on success. A closed issue means the build is fine; there is no state in which a
+quiet issue means "nothing ran", because the job that writes it is the job that
+builds.
 
-  * into the dead-base sweep's tracker when that tracker exists - one place for
-    "something in this repository is not what it looks like", rather than a second
-    issue that nobody reads either;
-  * otherwise into its own issue, carrying its own marker, opened red on failure and
-    closed on success. A closed issue means the build is fine; there is no state in
-    which a quiet tracker means "nothing ran", because the job that writes it is the
-    job that builds.
+It used to share the dead-base sweep's tracker, which read better and cost three
+defects: the sweep closes its tracker when no pull request needs it, so a red build
+could be reported into an issue nobody was watching; the sweep could close a red
+build's comment without acknowledging it; and the reporter had to tell its issue
+apart from one whose body merely contained a copied marker, because the sweep copies
+contributor-controlled pull request titles into its own body.
 
-The markers are how each side recognises its own issue, and they are matched on the
-body rather than the title: a title gets edited, a marker does not.
+The issue is identified by a label, not by text. A body marker can be written by
+anyone who can open an issue, and it can also arrive as data; a label cannot be
+copied in by a title, and applying one needs triage permission.
 """
 
 import json
@@ -27,17 +30,24 @@ import sys
 import urllib.error
 import urllib.request
 
-SWEEP_MARKER = "<!-- dead-base-sweep:tracker -->"
 OWN_MARKER = "<!-- nightly-build:tracker -->"
 OWN_TITLE = "Nightly APK build"
-# How many pages the scan will read before it refuses to guess. It is a ceiling on
-# runaway, not a result limit: reaching it fails the step, because a scan that
-# cannot see the end of the list cannot say the tracker is absent.
+# The identity of this workflow's issue is a LABEL, not text in a body.
+#
+# Text was the first attempt and it is not an identity on a public repository: a
+# marker in a body can be written by anyone who can open an issue, and it can also
+# arrive as data - the dead-base sweep copies contributor-controlled pull request
+# titles into its own issue body, and a title carrying the marker puts the marker
+# into an issue this workflow did not write. Checking the author fixed the first
+# half and could not fix the second, because the body that carries the copied
+# marker IS authored by the bot.
+#
+# A label cannot be copied in by a title, and applying one needs triage permission,
+# so an issue carrying it is an issue somebody with write access made.
+TRACKER_LABEL = "nightly-apk-build"
 MAX_PAGES = 50
-# The marker is a string in a public issue body, so anyone can write one. What
-# makes an issue this workflow's is who wrote it: the workflow token. A stranger's
-# issue carrying the marker is somebody else's, and commenting into it would send
-# the nightly's reports to its author instead of to the maintainers.
+# The author is kept as a second condition. The label is the identity; this is the
+# cheap check that the label is on an issue this workflow's own token created.
 TRACKER_AUTHOR = os.environ.get("TRACKER_AUTHOR", "github-actions[bot]")
 
 
@@ -65,10 +75,8 @@ def open_issues(repo, api_fn=api, author=TRACKER_AUTHOR):
 
     Two things the first version got wrong. It stopped after five pages, so a
     tracker past the five-hundredth entry read as absent and a failed build opened a
-    duplicate. And it matched the marker without looking at the author, on a public
-    repository, where anyone can open an issue carrying it and receive the nightly's
-    reports. Pull requests are excluded too: they come back from the issues endpoint
-    and a body is a body.
+    duplicate. And it matched text in a body, which is not an identity. Pull
+    requests are excluded too: they come back from the issues endpoint.
     """
     out = []
     for page in range(1, MAX_PAGES + 1):
@@ -85,6 +93,12 @@ def open_issues(repo, api_fn=api, author=TRACKER_AUTHOR):
             if not i.get("pull_request") and (not author or (i.get("user") or {}).get("login") == author)]
 
 
+def is_tracker(issue):
+    """Is this issue the nightly's? The label, and nothing in the body."""
+    return TRACKER_LABEL in {(label.get("name") if isinstance(label, dict) else label)
+                             for label in issue.get("labels") or []}
+
+
 def body_for(conclusion, head, run_url):
     verdict = "passed" if conclusion == "success" else f"failed ({conclusion})"
     return (
@@ -97,31 +111,29 @@ def body_for(conclusion, head, run_url):
 
 
 def report(repo, conclusion, head, run_url, api_fn=api, author=TRACKER_AUTHOR):
-    """Write the result where it belongs. Returns a one-line description."""
+    """Write the result where it belongs. Returns a one-line description.
+
+    One issue, this workflow's own, and no shared tracker. Sharing the dead-base
+    sweep's issue was tidier to read and cost three defects: the sweep closes its
+    tracker when no pull request needs it, so a red build could be reported into an
+    issue that was already closed (no open item at all), a red build's comment could
+    be closed by the sweep without anyone acknowledging it, and the reporter had to
+    tell its issue apart from one whose body merely contained a copied marker. An
+    issue identified by a label has none of those properties, and the sweep's
+    tracker stays the sweep's.
+    """
     body = body_for(conclusion, head, run_url)
     issues = open_issues(repo, api_fn, author)
-    ok = conclusion == "success"
-    sweep = [i for i in issues if SWEEP_MARKER in (i.get("body") or "")]
-    mine = [i for i in issues if OWN_MARKER in (i.get("body") or "")]
+    mine = [i for i in issues if is_tracker(i)]
     # An open one first: the list comes back newest-first, and a closed issue opened
     # after an open one would otherwise take the comment and then be reopened beside
     # it, which is two issues about one night.
     mine.sort(key=lambda i: i["state"] != "open")
-
-    # A sweep tracker that is closed is not a place anyone reads, and the sweep
-    # closes it again on its next run when no pull request needs it. Commenting the
-    # failure into it and stopping left a red build with no open item at all, which
-    # is the one outcome this job exists to prevent. Only an open tracker takes the
-    # comment; otherwise the failure gets an issue of its own.
-    sweep_open = [i for i in sweep if i["state"] == "open"]
+    ok = conclusion == "success"
     done = []
 
     if not ok:
-        if sweep_open:
-            target = sweep_open[0]
-            api_fn(f"/repos/{repo}/issues/{target['number']}/comments", "POST", {"body": body})
-            done.append(f"commented on the sweep tracker #{target['number']}")
-        elif mine:
+        if mine:
             target = mine[0]
             api_fn(f"/repos/{repo}/issues/{target['number']}/comments", "POST", {"body": body})
             if target["state"] != "open":
@@ -133,20 +145,10 @@ def report(repo, conclusion, head, run_url, api_fn=api, author=TRACKER_AUTHOR):
             created = api_fn(f"/repos/{repo}/issues", "POST", {
                 "title": OWN_TITLE,
                 "body": f"{OWN_MARKER}\n\n{body}",
+                "labels": [TRACKER_LABEL],
             })
             done.append(f"opened #{created.get('number')}")
-    elif sweep_open:
-        # A pass goes in too, so the tracker shows the night ran rather than leaving
-        # a silence that could be either.
-        target = sweep_open[0]
-        api_fn(f"/repos/{repo}/issues/{target['number']}/comments", "POST", {"body": body})
-        done.append(f"commented on the sweep tracker #{target['number']}")
-
-    # A recovered build resolves what was open about it, wherever this result was
-    # posted. Left to the branch that comments, a pass that went into the sweep
-    # tracker returned with the build's own red issue still open - the same night
-    # reported twice, in opposite directions.
-    if ok:
+    else:
         for issue in [i for i in mine if i["state"] == "open"]:
             api_fn(f"/repos/{repo}/issues/{issue['number']}/comments", "POST", {"body": body})
             api_fn(f"/repos/{repo}/issues/{issue['number']}", "PATCH", {"state": "closed"})
@@ -183,12 +185,9 @@ def self_test():
         def patches(self):
             return [c for c in self.calls if c[0] == "PATCH"]
 
-        def bodies(self):
-            return [c[2].get("body", "") for c in self.posts()]
-
-    def case(name, issues, conclusion, want_posts, want_patches, want_text, page_size=100):
+    def case(name, issues, conclusion, want_posts, want_patches, want_text):
         nonlocal failures
-        fake = Fake(issues, page_size=page_size)
+        fake = Fake(issues)
         got = report("o/r", conclusion, "a" * 40, "https://example/run", api_fn=fake)
         ok = (len(fake.posts()) == want_posts and len(fake.patches()) == want_patches
               and want_text in got)
@@ -198,65 +197,70 @@ def self_test():
             failures += 1
             print(f"  SELF-TEST FAIL {name}: {got!r}, posts {len(fake.posts())}, "
                   f"patches {len(fake.patches())}")
+        return fake
 
     bot = {"login": "github-actions[bot]"}
     stranger = {"login": "someone-else"}
 
-    def issue(number, state, body, user=bot, **extra):
-        return {"number": number, "state": state, "body": body, "user": user, **extra}
+    def issue(number, state, body="", user=bot, labels=None, **extra):
+        return {"number": number, "state": state, "body": body, "user": user,
+                "labels": labels if labels is not None else [], **extra}
 
-    sweep_open = issue(12, "open", f"{SWEEP_MARKER}\nrows")
-    sweep_closed = issue(13, "closed", f"{SWEEP_MARKER}\nrows")
-    own_open = issue(40, "open", f"{OWN_MARKER}\nbody")
-    own_closed = issue(41, "closed", f"{OWN_MARKER}\nbody")
+    tracked = [{"name": TRACKER_LABEL}]
+    open_tracker = issue(40, "open", f"{OWN_MARKER}\nbody", labels=tracked)
+    closed_tracker = issue(41, "closed", f"{OWN_MARKER}\nbody", labels=tracked)
+    sweep_marker = "<!-- dead-base-sweep:tracker -->"
 
-    case("a failure goes to the open sweep tracker", [sweep_open],
-         "failure", 1, 0, "sweep tracker #12")
-    case("a pass also goes there, so the tracker shows the night ran", [sweep_open],
-         "success", 1, 0, "sweep tracker #12")
     case("a failure with no tracker opens its own issue", [], "failure", 1, 0, "opened #900")
+    fake = case("the issue it opens carries the label", [], "failure", 1, 0, "opened #900")
+    created = [c for c in fake.posts() if c[1].endswith("/issues")]
+    if created and created[0][2].get("labels") == [TRACKER_LABEL]:
+        print("  self-test ok: the created issue carries the tracker label")
+    else:
+        failures += 1
+        print(f"  SELF-TEST FAIL the created issue carries the label: {created}")
+    case("a failure comments on the open tracker", [open_tracker], "failure", 1, 0, "commented on #40")
+    case("a failure reopens a closed tracker rather than opening a second",
+         [closed_tracker], "failure", 1, 1, "reopened #41")
+    case("a pass closes the open tracker", [open_tracker], "success", 1, 1, "closed #40")
     case("a pass with nothing open says so instead of opening an issue", [],
          "success", 0, 0, "nothing to report")
-    case("a pass closes the open issue it reported into before", [own_open],
-         "success", 1, 1, "closed #40")
-    case("a failure reopens a closed issue rather than opening a second", [own_closed],
-         "failure", 1, 1, "reopened #41")
-    case("a failure comments on the open issue", [own_open], "failure", 1, 0, "commented on #40")
-    # The one this round added: a closed sweep tracker is not a place anyone reads.
-    case("a failure with only a closed sweep tracker opens its own issue", [sweep_closed],
+    case("a pass with only a closed tracker says nothing to report",
+         [closed_tracker], "success", 0, 0, "nothing to report")
+    # Identity. These are the three ways text used to be mistaken for one.
+    case("an issue carrying the label but written by someone else is not the tracker",
+         [issue(12, "open", "", user=stranger, labels=tracked)],
          "failure", 1, 0, "opened #900")
-    case("and does not comment into the closed tracker", [sweep_closed],
+    case("a bot issue whose body carries the sweep's copied marker is not the tracker",
+         [issue(13, "open", f"{sweep_marker}\nrows", labels=[])],
          "failure", 1, 0, "opened #900")
-    # A recovered build resolves its own red issue even when the comment goes to the
-    # sweep tracker.
-    case("a pass closes its own open issue and comments the sweep tracker",
-         [sweep_open, own_open], "success", 2, 1, "closed #40")
-    # Ownership: the marker is public text, the author is not.
-    case("a stranger's sweep marker is not the tracker", [issue(12, "open", f"{SWEEP_MARKER}", user=stranger)],
+    case("an issue with no label but the nightly marker in its body is not the tracker",
+         [issue(14, "open", f"{OWN_MARKER}\nbody", labels=[])],
          "failure", 1, 0, "opened #900")
-    case("a pull request carrying the marker is not the tracker",
-         [issue(50, "open", f"{SWEEP_MARKER}", pull_request={"url": "x"})],
+    case("a pull request carrying the label is not the tracker",
+         [issue(50, "open", "", labels=tracked, pull_request={"url": "x"})],
          "failure", 1, 0, "opened #900")
     # Pagination: the tracker on a later page is still found.
-    # A full first page is what makes the scan ask for a second one.
     filler = [issue(100 + n, "closed", "nothing here") for n in range(100)]
-    case("a tracker past the first page is found", filler + [sweep_open],
-         "failure", 1, 0, "sweep tracker #12")
+    fake = Fake(filler + [open_tracker])
+    got = report("o/r", "failure", "a" * 40, "https://example/run", api_fn=fake)
+    if "sweep" not in got and "#40" in got:
+        print("  self-test ok: a tracker past the first page is found")
+    else:
+        failures += 1
+        print(f"  SELF-TEST FAIL a tracker past the first page is found: {got!r}")
 
     # The scan refuses to guess rather than stopping early at a ceiling.
-    fake = Fake([issue(100 + n, "closed", "nothing here") for n in range(6)], page_size=100)
-    fake.page_size = 100
     try:
         report("o/r", "failure", "a" * 40, "https://example/run",
-               api_fn=lambda path, method="GET", payload=None: (
-                   fake.calls.append((method, path, payload)) or [{}] * 100))
+               api_fn=lambda path, method="GET", payload=None: [{}] * 100)
     except RuntimeError as err:
         print(f"  self-test ok: a scan with no end refuses to guess ({str(err)[:40]}...)")
     else:
         failures += 1
         print("  SELF-TEST FAIL a scan with no end refused to guess")
 
-    total = 14
+    total = 13
     print(f"report_nightly_build self-test: {total - failures} of {total} cases behaved as intended")
     return failures
 

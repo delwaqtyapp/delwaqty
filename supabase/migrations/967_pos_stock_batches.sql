@@ -864,8 +864,18 @@ $backfill$;
 -- 471 pins: this file adds policies (the new tables) and the ledger it extends is a
 -- pinned table, so the pins are refreshed to what the file now installs, the same
 -- way 617 and 910 do. Without this the pin test reports drift on pos_stock_moves.
+--
+-- products is in this list for a reason worth writing down, because it is not obvious
+-- from the name: line 167 adds four columns to products, and _cashier_policy_set_md5
+-- hashes has_column_privilege for anon and authenticated over every row of
+-- pg_attribute for the table. Adding a column therefore changes the hash even when no
+-- policy body and no table grant changed, so widening a pinned table is a re-pin
+-- event. The first run of this file without it failed at its own postcheck with
+-- '967: 471 policy pin drift after the re-pin: products', which is the assertion
+-- doing exactly what it exists for: naming the table whose pin went stale.
 INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('pos_stock_moves',   public._cashier_policy_set_md5('pos_stock_moves')),
+       ('products',          public._cashier_policy_set_md5('products')),
        ('pos_stock_batches', public._cashier_policy_set_md5('pos_stock_batches')),
        ('pos_stock_levels',  public._cashier_policy_set_md5('pos_stock_levels')),
        ('pos_stock_receipts',public._cashier_policy_set_md5('pos_stock_receipts')),

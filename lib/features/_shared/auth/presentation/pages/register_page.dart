@@ -12,6 +12,7 @@ import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/signup_error_text.dart';
+import 'package:delwaqty/features/customer/commerce/data/referral_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 
@@ -33,6 +34,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
+  final _inviteCodeController = TextEditingController();
   bool _obscure = true;
   bool _obscureConfirm = true;
   bool _acceptedTerms = false;
@@ -45,6 +47,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmController.dispose();
+    _inviteCodeController.dispose();
     super.dispose();
   }
 
@@ -63,6 +66,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           userType: UserType.customer,
           language: language,
         );
+    // 727: best-effort invite registration — never blocks signup.
+    final inviteCode = _inviteCodeController.text.trim();
+    if (inviteCode.isNotEmpty) {
+      await ReferralApi().register(inviteCode);
+    }
   }
 
   void _back() {
@@ -195,6 +203,16 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                     validator: (v) => v != _passwordController.text
                         ? l10n.passwordsDoNotMatch
                         : null,
+                  ),
+                  const SizedBox(height: 12),
+                  // 727: optional invite code — who invited this user.
+                  AuthField(
+                    controller: _inviteCodeController,
+                    hint: l10n.referralInviteCodeHint,
+                    icon: Icons.group_add_rounded,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => isLoading ? null : _onRegister(),
+                    ltr: true,
                   ),
                   const SizedBox(height: 12),
                   _TermsRow(

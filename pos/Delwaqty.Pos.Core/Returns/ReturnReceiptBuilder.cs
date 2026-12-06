@@ -37,10 +37,19 @@ namespace Delwaqty.Pos.Core.Returns
             }
             sb.AppendLine(new string('-', Width));
             sb.AppendLine(Row("إجمالي المرتجع", r.TotalRefund));
-            sb.AppendLine("تم رد المبلغ كالتالي:");
-            if (r.RefundCash > 0m) sb.AppendLine(Row("  نقداً من الدرج", r.RefundCash));
-            if (r.RefundDebt > 0m) sb.AppendLine(Row("  خصماً من مديونية العميل", r.RefundDebt));
-            if (r.RefundOther > 0m) sb.AppendLine(Row("  يُرد خارج الدرج بنفس طريقة الدفع", r.RefundOther));
+            if (r.TotalRefund == 0m)
+            {
+                // 1015: goods came back and no money moved. Saying "تم رد المبلغ كالتالي" over an
+                // empty list would read as a refund of nothing, which is not what happened.
+                sb.AppendLine("مرتجع أصناف بدون مبلغ: الأصناف رجعت للمخزون ولم يُدفع للعميل أي مبلغ.");
+            }
+            else
+            {
+                sb.AppendLine("تم رد المبلغ كالتالي:");
+                if (r.RefundCash > 0m) sb.AppendLine(Row("  نقداً من الدرج", r.RefundCash));
+                if (r.RefundDebt > 0m) sb.AppendLine(Row("  خصماً من مديونية العميل", r.RefundDebt));
+                if (r.RefundOther > 0m) sb.AppendLine(Row("  يُرد خارج الدرج بنفس طريقة الدفع", r.RefundOther));
+            }
             sb.AppendLine(new string('=', Width));
             sb.AppendLine(Center(ReceiptBuilder.FooterLine));
             sb.AppendLine(Center(ReceiptBuilder.SupportLine));

@@ -1,0 +1,298 @@
+-- 1015: a line whose refundable amount rounds to zero still has goods to give back.
+--
+-- The problem 984 cannot fix: cashier_return_sale prices each line from its cumulative share of the
+-- sale's money - round(net * (returned + qty) / qty, 2) minus round(net * returned / qty, 2). For a
+-- line worth 0.01 over three units the last unit's share is 0.01 - 0.01 = 0.00, and for a weighed
+-- line whose line_total is 0.00 every unit's share is 0.00. 984 answers that with 'ZERO_VALUE' and
+-- writes nothing, so the goods can never come back: the quantity stays refundable forever and the
+-- shelf never sees the item again. Where the check sits makes no difference - early or late, that
+-- line has no money to give back and its goods have nowhere to go.
+--
+-- Ruling (the register, 2026-12-07): a distinct outcome with two halves. Bookkeeping correctness,
+-- not policy. This file is that outcome.
+--   1. A named refusal, ZERO_VALUE_LINE, carrying the line, its name, its net and its refundable
+--      quantity, so the till can offer the whole remaining line - the only selection whose
+--      cumulative rounding can still produce the money left on it.
+--   2. An explicit zero-value return: the caller marks the line 'zero_value': true, and the return
+--      consumes the quantity, puts the goods back and writes no money. The flag is honoured only
+--      when the line prices to exactly 0; a line that has money is refused with ZERO_VALUE_NOT_ZERO
+--      rather than paid out as nothing.
+--
+-- What else moves, and why it has to:
+--   pos_returns' sign check loosens from strict to non-strict - total_refund >= 0 for a 'return' and
+--   <= 0 for a 'return_undo' - because a money-zero return and its undo have to be representable.
+--   The invariant it exists for is unchanged: a return may not be negative and an undo may not be
+--   positive. total_refund = refund_cash + refund_debt + refund_other still holds with all zeros.
+--   _pos_block_void_returned stops reading the money and asks whether a live return exists, because
+--   a void restores stock again and a goods-only return followed by a void would put the goods back
+--   twice. A return that has been undone no longer blocks, which is what the old sum did for money.
+--
+-- What this does NOT close: products.stock_quantity is still integer, so a weighed restore lands in
+-- pos_stock_moves.qty at three decimals and on the shelf at integer precision (the ::int cast
+-- rounds). 1009 makes that column numeric. For an integer-quantity line this file is complete.
+--
+-- Idempotent: a guarded constraint swap, two CREATE OR REPLACE, and a check that the table 984
+-- creates exists. No top-level BEGIN/COMMIT.
+--
+DO $needs_984$
+BEGIN
+  ASSERT to_regclass('public.pos_returns') IS NOT NULL,
+    '1015 needs 984: pos_returns does not exist';
+END
+$needs_984$;
+
+-- The sign check, loosened only when it is still the strict one. Matching on the definition rather
+-- than the name: 984 creates the table without naming its checks, so the name is whatever Postgres
+-- chose. '>= 0' does not contain '> 0', so the swapped definition no longer matches and this is a
+-- no-op on a second run.
+DO $refund_sign$
+DECLARE
+  v_name text;
+BEGIN
+  SELECT conname INTO v_name FROM pg_constraint
+   WHERE conrelid = 'public.pos_returns'::regclass AND contype = 'c'
+     AND pg_get_constraintdef(oid) LIKE '%total_refund > 0%';
+  IF v_name IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE public.pos_returns DROP CONSTRAINT %I', v_name);
+    ALTER TABLE public.pos_returns ADD CONSTRAINT pos_returns_refund_sign
+      CHECK ((kind = 'return' AND total_refund >= 0 AND undoes_return_id IS NULL)
+          OR (kind = 'return_undo' AND total_refund <= 0 AND undoes_return_id IS NOT NULL));
+  END IF;
+END
+$refund_sign$;
+
+CREATE OR REPLACE FUNCTION public._pos_block_void_returned() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  -- A return that moves no money still moves goods, and a void restores stock a second time. So the
+  -- test is whether a live return exists, not whether it was worth anything. A return that has been
+  -- undone no longer counts, which is what the old sum-over-total_refund did for money.
+  IF EXISTS (SELECT 1 FROM public.pos_returns r
+              WHERE r.sale_id = NEW.id AND r.kind = 'return'
+                AND NOT EXISTS (SELECT 1 FROM public.pos_returns u WHERE u.undoes_return_id = r.id)) THEN
+    RAISE EXCEPTION 'SALE_HAS_RETURNS';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE EXECUTE ON FUNCTION public._pos_block_void_returned() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.cashier_return_sale(p_merchant_id uuid, p_sale_ref text, p_lines jsonb,
+                                           p_reason text DEFAULT NULL, p_client_op_id uuid DEFAULT NULL)
+ RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_merchant public.merchants%ROWTYPE;
+  v_sale public.pos_sales%ROWTYPE;
+  v_shift public.pos_shifts%ROWTYPE;
+  v_ex public.pos_returns%ROWTYPE;
+  v_id uuid := gen_random_uuid();
+  v_num bigint;
+  v_el jsonb; v_idx int; v_qty numeric; v_seen int[] := '{}';
+  v_item jsonb; v_q numeric; v_n numeric; v_cprev numeric; v_amt numeric;
+  v_applied numeric; v_restore numeric; v_prod uuid;
+  v_plan jsonb := '[]'::jsonb; v_row jsonb;
+  v_total numeric := 0;
+  v_t numeric; v_rprev numeric; v_rnew numeric;
+  v_cash_pay numeric := 0; v_def_pay numeric := 0; v_has_pay boolean;
+  v_cash numeric := 0; v_def numeric := 0; v_other numeric;
+  v_open_debt numeric := 0;
+  v_cstat text := 'none'; v_flag boolean := false; v_comm numeric; v_msg text; v_pc_rate numeric;
+  v_remaining jsonb;
+  v_zero boolean; v_has_zero boolean := false; v_note text;
+BEGIN
+  -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
+  -- device-registered sale path are not shipped). This refusal is that gap, not a
+  -- permissions defect. Do NOT open it to a staff role to "fix" it: a return moves cash
+  -- out of the drawer, and it must stay owner-only until staff identities, devices and a
+  -- can_return permission exist end to end.
+  IF v_uid IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  PERFORM public.cashier_license_gate(p_merchant_id);
+  SELECT * INTO v_merchant FROM public.merchants WHERE id = p_merchant_id;
+  IF v_merchant.status IN ('suspended', 'rejected') OR EXISTS (
+       SELECT 1 FROM public.users u WHERE u.id = v_merchant.owner_user_id
+          AND u.account_status IN ('suspended', 'banned', 'deactivated')) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_SUSPENDED');
+  END IF;
+  IF p_client_op_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_OP'); END IF;
+
+  SELECT * INTO v_ex FROM public.pos_returns WHERE merchant_id = p_merchant_id AND client_op_id = p_client_op_id;
+  IF FOUND THEN
+    IF v_ex.kind <> 'return' THEN RETURN jsonb_build_object('ok', false, 'code', 'IDEMPOTENCY_CONFLICT'); END IF;
+    RETURN jsonb_build_object('ok', true, 'duplicate', true, 'return_id', v_ex.id, 'number', v_ex.number,
+      'sale_id', v_ex.sale_id, 'total_refund', v_ex.total_refund, 'refund_cash', v_ex.refund_cash,
+      'refund_debt', v_ex.refund_debt, 'refund_other', v_ex.refund_other,
+      'zero_value', (v_ex.total_refund = 0));
+  END IF;
+
+  SELECT * INTO v_sale FROM public.pos_sales
+   WHERE merchant_id = p_merchant_id AND (id::text = p_sale_ref OR idempotency_key = p_sale_ref)
+   ORDER BY (id::text = p_sale_ref) DESC LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'SALE_NOT_FOUND'); END IF;
+  IF v_sale.status = 'voided' THEN RETURN jsonb_build_object('ok', false, 'code', 'SALE_VOIDED'); END IF;
+  IF p_lines IS NULL OR jsonb_typeof(p_lines) <> 'array' OR jsonb_array_length(p_lines) = 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTHING_TO_RETURN');
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_merchant_id::text, 856001));
+  SELECT * INTO v_shift FROM public.pos_shifts
+   WHERE merchant_id = p_merchant_id AND closed_at IS NULL ORDER BY opened_at DESC LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_OPEN_SHIFT'); END IF;
+
+  v_t := v_sale.total_amount;
+  SELECT COALESCE(sum(r.total_refund), 0) INTO v_rprev FROM public.pos_returns r WHERE r.sale_id = v_sale.id;
+
+  -- Validate and price every line first; nothing is written until all pass.
+  FOR v_el IN SELECT * FROM jsonb_array_elements(p_lines) LOOP
+    IF jsonb_typeof(v_el) <> 'object'
+       OR COALESCE(v_el->>'line_index', '') !~ '^[0-9]{1,6}$'
+       OR COALESCE(v_el->>'qty', '') !~ '^[0-9]{1,9}(\.[0-9]{1,3})?$'
+       OR COALESCE(v_el->>'zero_value', 'false') !~ '^(true|false)$' THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'INVALID_QTY');
+    END IF;
+    v_idx := (v_el->>'line_index')::int;
+    v_qty := (v_el->>'qty')::numeric;
+    IF v_idx = ANY (v_seen) THEN RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_LINE', 'line_index', v_idx); END IF;
+    v_seen := v_seen || v_idx;
+    IF v_idx >= jsonb_array_length(v_sale.items) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'LINE_NOT_FOUND', 'line_index', v_idx);
+    END IF;
+    v_item := v_sale.items -> v_idx;
+    v_q := COALESCE(NULLIF(v_item->>'qty', '')::numeric, 0);
+    IF v_q <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'LINE_NOT_FOUND', 'line_index', v_idx); END IF;
+    IF v_qty <= 0 OR (NOT COALESCE((v_item->>'is_weight_based')::boolean, false) AND v_qty <> trunc(v_qty)) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'INVALID_QTY', 'line_index', v_idx);
+    END IF;
+    SELECT COALESCE(sum(rl.qty), 0) INTO v_cprev FROM public.pos_return_lines rl
+     WHERE rl.sale_id = v_sale.id AND rl.line_index = v_idx;
+    IF v_qty > v_q - v_cprev THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'QTY_EXCEEDS_REFUNDABLE', 'line_index', v_idx,
+                                'refundable_qty', v_q - v_cprev);
+    END IF;
+    v_n := public._pos_line_net(v_sale.items, v_t, v_idx);
+    v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
+    -- Half 1: a line whose share of the money is zero is named, with its refundable quantity, so the
+    -- till can offer the whole remaining line - the only selection whose cumulative rounding can
+    -- still produce the money left on that line. Nothing is written: this is a refusal.
+    -- Half 2: a caller that marks the line 'zero_value' is asking for the goods back with no money.
+    -- That is honoured only when the line really prices to zero; a line with money on it is refused
+    -- rather than paid out as nothing.
+    v_zero := COALESCE(v_el->>'zero_value', 'false') = 'true';
+    IF v_zero AND v_amt <> 0 THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'ZERO_VALUE_NOT_ZERO', 'line_index', v_idx,
+                                'amount', v_amt, 'refundable_qty', v_q - v_cprev);
+    END IF;
+    IF NOT v_zero AND v_amt = 0 THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'ZERO_VALUE_LINE', 'line_index', v_idx,
+                                'name', v_item->>'name', 'net_total', v_n,
+                                'refundable_qty', v_q - v_cprev);
+    END IF;
+    IF v_zero THEN v_has_zero := true; END IF;
+    v_prod := NULLIF(v_item->>'product_id', '')::uuid;
+    v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
+    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 3) - round(v_applied * v_cprev / v_q, 3);
+    v_total := v_total + v_amt;
+    v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
+                                            'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0),
+                                            'zero', v_zero);
+  END LOOP;
+  -- Last line of defence: with the per-line check above, v_total = 0 means every line was marked
+  -- 'zero_value'. If a later edit relaxes that check, this still refuses to write a return with no
+  -- money and no explicit flag.
+  IF v_total <= 0 AND NOT v_has_zero THEN RETURN jsonb_build_object('ok', false, 'code', 'ZERO_VALUE'); END IF;
+  v_rnew := v_rprev + v_total;
+
+  -- Split the refund by how the sale was paid, cumulatively so visits sum exactly.
+  SELECT COALESCE(sum(p.amount) FILTER (WHERE p.method = 'cash'), 0),
+         COALESCE(sum(p.amount) FILTER (WHERE p.method = 'deferred'), 0),
+         count(*) > 0
+    INTO v_cash_pay, v_def_pay, v_has_pay
+    FROM public.pos_sale_payments p WHERE p.sale_id = v_sale.id;
+  IF NOT v_has_pay THEN
+    v_cash_pay := CASE WHEN v_sale.payment_method = 'cash' THEN v_t ELSE 0 END;
+    v_def_pay := CASE WHEN v_sale.payment_method = 'deferred' THEN v_t ELSE 0 END;
+  END IF;
+  IF v_t > 0 THEN
+    v_cash := round(v_rnew * v_cash_pay / v_t, 2) - round(v_rprev * v_cash_pay / v_t, 2);
+    v_def := round(v_rnew * v_def_pay / v_t, 2) - round(v_rprev * v_def_pay / v_t, 2);
+  END IF;
+  IF v_def > 0 THEN
+    IF v_sale.pos_customer_id IS NOT NULL THEN
+      SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount WHEN 'reversal' THEN -d.amount ELSE 0 END), 0)
+        INTO v_open_debt FROM public.pos_debt_ledger d WHERE d.sale_id = v_sale.id;
+    END IF;
+    v_open_debt := GREATEST(v_open_debt, 0);
+    IF v_def > v_open_debt THEN
+      v_cash := v_cash + (v_def - v_open_debt);   -- debt already paid off: the customer is owed cash
+      v_def := v_open_debt;
+    END IF;
+  END IF;
+  v_other := v_total - v_cash - v_def;
+  IF v_other < 0 THEN v_cash := v_cash + v_other; v_other := 0; END IF;
+
+  SELECT COALESCE(max(r.number), 0) + 1 INTO v_num FROM public.pos_returns r WHERE r.merchant_id = p_merchant_id;
+  v_note := 'مرتجع رقم ' || v_num || CASE WHEN v_total = 0 THEN ' بدون مبلغ' ELSE '' END;
+  INSERT INTO public.pos_returns (id, merchant_id, number, kind, sale_id, shift_id, client_op_id, reason,
+                                  total_refund, refund_cash, refund_debt, refund_other, created_by)
+  VALUES (v_id, p_merchant_id, v_num, 'return', v_sale.id, v_shift.id, p_client_op_id,
+          NULLIF(btrim(coalesce(p_reason, '')), ''), v_total, v_cash, v_def, v_other, v_uid);
+
+  FOR v_row IN SELECT * FROM jsonb_array_elements(v_plan) LOOP
+    v_restore := 0;
+    IF NULLIF(v_row->>'product_id', '') IS NOT NULL AND (v_row->>'restore')::numeric > 0 THEN
+      UPDATE public.products SET stock_quantity = stock_quantity + (v_row->>'restore')::int, updated_at = now()
+       WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;
+      IF FOUND THEN
+        v_restore := (v_row->>'restore')::numeric;
+        INSERT INTO public.pos_stock_moves (merchant_id, product_id, kind, qty, note, created_by, sale_id)
+        VALUES (p_merchant_id, (v_row->>'product_id')::uuid, 'return', v_restore, v_note, v_uid, v_sale.id);
+      END IF;
+    END IF;
+    INSERT INTO public.pos_return_lines (return_id, sale_id, line_index, name, qty, amount, stock_restored)
+    VALUES (v_id, v_sale.id, (v_row->>'line_index')::int, v_row->>'name', (v_row->>'qty')::numeric,
+            (v_row->>'amount')::numeric, v_restore);
+  END LOOP;
+
+  IF v_def > 0 THEN
+    INSERT INTO public.pos_debt_ledger (merchant_id, customer_id, sale_id, client_op_id, kind, amount, note, created_by)
+    VALUES (p_merchant_id, v_sale.pos_customer_id, v_sale.id, md5('return-debt:' || v_id::text)::uuid,
+            'reversal', v_def, 'مرتجع رقم ' || v_num, v_uid);
+  END IF;
+
+  IF v_total > 0 THEN
+    v_cstat := public._pos_return_commission(v_sale.id, v_t, v_rprev, v_rnew);
+  END IF;
+  IF v_cstat = 'settled' THEN
+    SELECT commission_rate INTO v_pc_rate FROM public.platform_commissions
+     WHERE reference_type = 'pos_sale' AND reference_id = v_sale.id;
+    v_comm := public.calculate_commission(v_total, v_pc_rate);
+    v_msg := 'مرتجع رقم ' || v_num || ' بقيمة ' || trim(trailing '.' from trim(trailing '0' from v_total::text))
+      || ' ج.م على عملية سبقت تسوية عمولتها مع المنصة. عمولة المنصة على هذا المبلغ ('
+      || trim(trailing '.' from trim(trailing '0' from v_comm::text))
+      || ' ج.م) خُصمت من قبل ولن تُرد تلقائياً. لا يترتب عليك أي مبلغ للمنصة بسبب هذا المرتجع. لاسترداد العمولة تواصل مع الدعم.';
+    INSERT INTO public.pos_return_flags (merchant_id, return_id, kind, message_ar)
+    VALUES (p_merchant_id, v_id, 'commission_settled', v_msg);
+    v_flag := true;
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('line_index', t.i - 1,
+           'refundable_qty', (t.l->>'qty')::numeric - COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
+                                WHERE rl.sale_id = v_sale.id AND rl.line_index = t.i - 1), 0)) ORDER BY t.i), '[]'::jsonb)
+    INTO v_remaining FROM jsonb_array_elements(v_sale.items) WITH ORDINALITY AS t(l, i);
+
+  RETURN jsonb_build_object('ok', true, 'return_id', v_id, 'number', v_num, 'sale_id', v_sale.id,
+    'shop_name', v_merchant.name, 'sale_created_at', v_sale.created_at, 'created_at', now(),
+    'reason', NULLIF(btrim(coalesce(p_reason, '')), ''),
+    'total_refund', v_total, 'refund_cash', v_cash, 'refund_debt', v_def, 'refund_other', v_other,
+    'lines', (SELECT jsonb_agg(jsonb_build_object('line_index', x->'line_index', 'name', x->'name',
+                'qty', x->'qty', 'amount', x->'amount', 'zero_value', x->'zero')) FROM jsonb_array_elements(v_plan) x),
+    'remaining', v_remaining, 'commission_flag', v_flag, 'zero_value', v_has_zero,
+    'returned_total', v_rnew, 'sale_total', v_t);
+END;
+$function$;

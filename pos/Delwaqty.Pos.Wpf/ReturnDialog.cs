@@ -15,8 +15,8 @@ namespace Delwaqty.Pos.Wpf
         private readonly List<TextBox> _boxes = new List<TextBox>();
         private readonly TextBox _reason = new TextBox { Padding = new Thickness(6), Margin = new Thickness(0, 4, 0, 10) };
 
-        /// <summary>The server's JSON array of lines, e.g. [{"line_index":0,"qty":1}].</summary>
-        public string LinesJson;
+        /// <summary>The lines the cashier picked, sent as [{"line_index":0,"qty":1}] via ReturnLines.</summary>
+        public readonly List<ReturnPick> Picks = new List<ReturnPick>();
         public string Reason;
 
         public ReturnDialog(ReturnableSale sale)
@@ -81,7 +81,7 @@ namespace Delwaqty.Pos.Wpf
 
         private void Confirm()
         {
-            var parts = new List<string>();
+            Picks.Clear();
             for (var i = 0; i < _lines.Count; i++)
             {
                 var text = _boxes[i].Text;
@@ -93,15 +93,20 @@ namespace Delwaqty.Pos.Wpf
                         MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
-                parts.Add("{\"line_index\":" + _lines[i].LineIndex + ",\"qty\":" + qty + "}");
+                Picks.Add(new ReturnPick
+                {
+                    LineIndex = _lines[i].LineIndex,
+                    Name = _lines[i].Name,
+                    RefundableQty = _lines[i].RefundableQty,
+                    Qty = qty,
+                });
             }
-            if (parts.Count == 0)
+            if (Picks.Count == 0)
             {
                 MessageBox.Show(this, ReturnMessages.Arabic("NOTHING_TO_RETURN"), "مرتجع",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            LinesJson = "[" + string.Join(",", parts) + "]";
             Reason = string.IsNullOrWhiteSpace(_reason.Text) ? null : _reason.Text.Trim();
             DialogResult = true;
         }

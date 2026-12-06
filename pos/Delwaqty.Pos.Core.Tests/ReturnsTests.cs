@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Delwaqty.Pos.Core.Returns;
 using Xunit;
 
@@ -42,8 +43,8 @@ namespace Delwaqty.Pos.Core.Tests
         public void Every_Server_Code_Has_A_Readable_Arabic_Message_And_Unknown_Codes_Still_Say_Nothing_Was_Written()
         {
             var codes = new[] { "SALE_NOT_FOUND", "SALE_VOIDED", "NOTHING_TO_RETURN", "INVALID_QTY", "DUPLICATE_LINE",
-                "LINE_NOT_FOUND", "QTY_EXCEEDS_REFUNDABLE", "ZERO_VALUE", "NO_OPEN_SHIFT", "MERCHANT_SUSPENDED",
-                "RETURN_NOT_FOUND", "ALREADY_UNDONE", "UNDO_SHIFT_CLOSED" };
+                "LINE_NOT_FOUND", "QTY_EXCEEDS_REFUNDABLE", "ZERO_VALUE", "ZERO_VALUE_LINE", "ZERO_VALUE_NOT_ZERO",
+                "NO_OPEN_SHIFT", "MERCHANT_SUSPENDED", "RETURN_NOT_FOUND", "ALREADY_UNDONE", "UNDO_SHIFT_CLOSED" };
             foreach (var c in codes)
             {
                 var m = ReturnMessages.Arabic(c);
@@ -114,6 +115,65 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(12.5m, l.OpenShiftCashReturned);
             Assert.Single(l.Rows[0].FlagMessages);
             Assert.Empty(l.Rows[1].FlagMessages);
+        }
+
+        // ---- 1015: a line whose money rounds to zero still has goods to give back ----
+
+        [Fact]
+        public void Lines_Json_Carries_Zero_Value_Only_On_The_Line_The_Cashier_Confirmed()
+        {
+            var picks = new List<ReturnPick>
+            {
+                new ReturnPick { LineIndex = 0, Name = "shai", RefundableQty = 3m, Qty = "3" },
+                new ReturnPick { LineIndex = 1, Name = "sukkar", RefundableQty = 0.003m, Qty = "0.003", ZeroValue = true },
+            };
+            Assert.Equal("[{\"line_index\":0,\"qty\":3},{\"line_index\":1,\"qty\":0.003,\"zero_value\":true}]",
+                ReturnLines.Json(picks));
+            // and a picked line that was never confirmed carries no flag at all
+            picks[1].ZeroValue = false;
+            Assert.DoesNotContain("zero_value", ReturnLines.Json(picks));
+        }
+
+        [Fact]
+        public void Lines_Qty_Text_Is_Invariant_And_Keeps_Three_Decimals()
+        {
+            Assert.Equal("3", ReturnLines.QtyText(3m));
+            Assert.Equal("1.5", ReturnLines.QtyText(1.5m));
+            Assert.Equal("0.003", ReturnLines.QtyText(0.003m));
+        }
+
+        [Fact]
+        public void Zero_Value_Messages_Name_The_Line_And_Say_What_Happens_To_The_Goods()
+        {
+            var code = ReturnMessages.Arabic("ZERO_VALUE_LINE", 2m);
+            Assert.Contains("2", code);
+            Assert.Contains("الكمية كلها", code);
+            Assert.Contains("لم يُسجَّل شيء", ReturnMessages.Arabic("ZERO_VALUE_NOT_ZERO"));
+
+            var full = ReturnMessages.FullLineOffer("sukkar", 2m);
+            Assert.Contains("sukkar", full);
+            Assert.Contains("2", full);
+            Assert.Contains("ترجيع الكمية كلها", full);
+
+            var zero = ReturnMessages.ZeroValueOffer("sukkar", 2m);
+            Assert.Contains("sukkar", zero);
+            Assert.Contains("بدون مبلغ", zero);
+            Assert.Contains("ترجع للمخزون", zero);
+            Assert.Contains("لم يُسجَّل شيء", ReturnMessages.NothingWritten);
+        }
+
+        [Fact]
+        public void Receipt_For_A_Return_With_No_Money_Says_The_Goods_Came_Back_And_Nothing_Was_Paid()
+        {
+            var r = ReturnResult.Parse(
+                "{\"ok\":true,\"number\":9,\"total_refund\":0,\"refund_cash\":0,\"refund_debt\":0,\"refund_other\":0," +
+                "\"zero_value\":true,\"lines\":[{\"line_index\":0,\"name\":\"sukkar\",\"qty\":2,\"amount\":0,\"zero_value\":true}]}");
+            Assert.True(r.ZeroValue);
+            var text = ReturnReceiptBuilder.Build("s", null, null, "ab12", DateTimeOffset.UtcNow, r);
+            Assert.Contains("بدون مبلغ", text);
+            Assert.Contains("رجعت للمخزون", text);
+            Assert.DoesNotContain("تم رد المبلغ كالتالي", text);
+            Assert.Contains("#م-9", text);
         }
     }
 }

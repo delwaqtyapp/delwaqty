@@ -39,12 +39,21 @@ String refundReasonLabel(AppLocalizations l10n, String code) => switch (code) {
 /// made yet - showing it as money owed promises a customer something no one
 /// approved - and any status this build does not know reads the same way, never
 /// as a refusal.
+///
+/// One pending row is different, and it is the platform's own: a cancellation
+/// refund the platform filed carries `obligation_kind` (978), so nobody is
+/// deciding it - the platform already owes it and it is settled in cash. That row
+/// says so. A customer's own pending request keeps saying it is under review,
+/// because that is what it is.
 String refundStatusText(AppLocalizations l10n, RefundRequest r) {
   final value = r.approvedAmount ?? r.amount;
   final amount = value.toStringAsFixed(2);
   return switch (r.status) {
     'approved' => '${l10n.refundStatusApproved} $amount',
     'settled_cash' => '${l10n.refundStatusSettledCash} $amount',
+    // The platform filed this one: it is owed, and it is not under review.
+    'pending' when r.isPlatformObligation =>
+      '${l10n.refundStatusObligationOwed} $amount',
     'rejected' =>
       '${l10n.refundStatusRejected}${(r.reviewNote ?? '').isEmpty ? '' : ': ${r.reviewNote}'}',
     _ => l10n.refundStatusPending,

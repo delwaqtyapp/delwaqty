@@ -9181,6 +9181,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get refundRequestSent => 'تم إرسال طلب الاسترداد';
 
   @override
+  @override
+  String get refundStatusObligationOwed =>
+      'المنصة مدينة لك بالمبلغ ده، وبيتصرف نقدًا مش على المحفظة:';
+
   String get refundStatusPending => 'طلب الاسترداد قيد المراجعة';
 
   @override

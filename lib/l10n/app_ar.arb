@@ -3307,6 +3307,7 @@
   "refundDetailsHint": "اشرح ما حدث (اختياري)",
   "refundSubmit": "إرسال الطلب",
   "refundRequestSent": "تم إرسال طلب الاسترداد",
+  "refundStatusObligationOwed": "المنصة مدينة لك بالمبلغ ده، وبيتصرف نقدًا مش على المحفظة:",
   "refundStatusPending": "طلب الاسترداد قيد المراجعة",
   "refundStatusApproved": "تمت الموافقة على الاسترداد:",
   "refundStatusRejected": "تم رفض طلب الاسترداد",

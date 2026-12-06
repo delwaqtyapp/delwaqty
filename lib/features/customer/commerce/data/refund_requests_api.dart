@@ -18,6 +18,7 @@ class RefundRequest {
     required this.amount,
     this.approvedAmount,
     this.reviewNote,
+    this.obligationKind,
   });
 
   final String id;
@@ -27,6 +28,13 @@ class RefundRequest {
   final num? approvedAmount;
   final String? reviewNote;
 
+  /// 978: set when the platform filed this row itself (a cancellation refund it
+  /// owes). Null means the customer asked, and the row is waiting for review.
+  final String? obligationKind;
+
+  /// A row the platform filed, rather than one the customer asked for.
+  bool get isPlatformObligation => obligationKind != null;
+
   factory RefundRequest.fromRow(Map<String, dynamic> row) => RefundRequest(
     id: row['id'] as String,
     orderId: row['order_id'] as String,
@@ -34,6 +42,7 @@ class RefundRequest {
     amount: row['amount'] as num,
     approvedAmount: row['approved_amount'] as num?,
     reviewNote: row['review_note'] as String?,
+    obligationKind: row['obligation_kind'] as String?,
   );
 }
 
@@ -64,7 +73,9 @@ class RefundRequestsApi {
   Future<RefundRequest?> latestForOrder(String orderId) async {
     final rows = await _client
         .from('refund_requests')
-        .select('id,order_id,status,amount,approved_amount,review_note')
+        .select(
+          'id,order_id,status,amount,approved_amount,review_note,obligation_kind',
+        )
         .eq('order_id', orderId)
         .order('created_at', ascending: false)
         .limit(1);

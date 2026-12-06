@@ -9264,6 +9264,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refundRequestSent => 'Refund request sent';
 
   @override
+  @override
+  String get refundStatusObligationOwed =>
+      'The platform owes you this amount. It is settled in cash, not to your wallet:';
+
   String get refundStatusPending => 'Refund request under review';
 
   @override

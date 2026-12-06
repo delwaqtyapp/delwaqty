@@ -17414,6 +17414,12 @@ abstract class AppLocalizations {
   /// **'Refund request sent'**
   String get refundRequestSent;
 
+  /// No description provided for @refundStatusObligationOwed.
+  ///
+  /// In en, this message translates to:
+  /// **'The platform owes you this amount. It is settled in cash, not to your wallet:'**
+  String get refundStatusObligationOwed;
+
   /// No description provided for @refundStatusPending.
   ///
   /// In en, this message translates to:

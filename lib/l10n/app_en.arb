@@ -3421,6 +3421,7 @@
   "refundDetailsHint": "Tell us what happened (optional)",
   "refundSubmit": "Send request",
   "refundRequestSent": "Refund request sent",
+  "refundStatusObligationOwed": "The platform owes you this amount. It is settled in cash, not to your wallet:",
   "refundStatusPending": "Refund request under review",
   "refundStatusApproved": "Refund approved:",
   "refundStatusRejected": "Refund request rejected",

@@ -57,7 +57,7 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAskRegion());
   }
 
-  /// 961: ask a merchant with no region to set one, once per app run, before
+  /// 961: ask a merchant with no region to set one, at most once per calendar day (stored date), before
   /// they list or take orders. Dismissible; the payout gate is the backstop.
   Future<void> _maybeAskRegion() async {
     if (merchantRegionPromptShownThisRun) return;
@@ -68,7 +68,10 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
       if (!mounted || region != null || merchantRegionPromptShownThisRun) {
         return;
       }
+      if (!await merchantRegionPromptDueToday() || !mounted) return;
       merchantRegionPromptShownThisRun = true;
+      await markMerchantRegionPromptShownToday();
+      if (!mounted) return;
       await askMerchantToSetRegion(context);
     } catch (_) {
       // A failed read must not block the dashboard; the payout gate still holds.

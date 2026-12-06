@@ -714,7 +714,13 @@ jobs:
                 tapped=$((tapped + 1))
               else
                 num="$(basename "$f" .sql)"; num="${num%%_*}"
-                if grep -qF "$num: all assertions passed" "$out"; then
+                # The marker is pinned to this file's number at the start of a
+                # line. A substring search let another numbered file's marker -
+                # or a test that prints someone else's notice - count as this
+                # file's evidence, which is the difference between proving a file
+                # ran and proving some file ran.
+                if [[ "$num" =~ ^[0-9]+$ ]] \
+                   && grep -qE "^[[:space:]]*${num}: all assertions passed([[:space:]]|$)" "$out"; then
                   marked=$((marked + 1))
                 else
                   no_evidence+=("$f")

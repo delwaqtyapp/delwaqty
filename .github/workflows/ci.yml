@@ -341,21 +341,12 @@ jobs:
       - name: Start local database
         # --debug is not decoration: without it a migration that RAISEs a notice
         # about what it changed writes into silence, and the log says nothing.
-        run: |
-          # The runner sometimes hands us a host with 54322 already bound, which fails the container
-          # start before any test runs. Retry the START only, never the tests, and print who holds
-          # the ports so the cause can be found. Fails after 3 failed starts.
-          echo "listeners on 54320-54323:"
-          ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo none
-          started=0
-          for attempt in 1 2 3; do
-            if supabase db start --debug; then started=1; break; fi
-            echo "supabase db start failed (attempt $attempt of 3)"
-            ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo 'no listener on 54320-54323'
-            supabase stop --no-backup || true
-            sleep 5
-          done
-          [ "$started" = 1 ]
+        #
+        # The probe, the reclaim and the retry live in the script, because the old
+        # loop retried a start that had left its own port reservation behind: on
+        # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
+        # listening on 54322, and each attempt was colliding with the one before it.
+        run: tool/start_local_db.sh --debug
       - name: Install pgTAP and test helpers
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"

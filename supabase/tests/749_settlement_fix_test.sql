@@ -4705,7 +4705,7 @@ BEGIN
     RAISE EXCEPTION '749: assignment of a covered captain did not hold insurance (status %)', st;
   END IF;
   UPDATE public.orders SET driver_id = d2 WHERE id = o1;
-  -- What actually runs on a reassign (749:4136 _trg_order_driver_insurance_reserve):
+  -- What actually runs on a reassign (749:4160 _trg_order_driver_insurance_reserve):
   --   OLD.driver_id=d1, NEW.driver_id=d2 -> _driver_insurance_release(d1, o1)
   --   sets the row 'released' and gives d1 his reserved back, then
   --   _driver_insurance_reserve(d2, o1, goods) finds order_id taken and TAKES

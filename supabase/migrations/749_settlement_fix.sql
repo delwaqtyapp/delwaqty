@@ -2246,6 +2246,7 @@ AS $function$
 DECLARE
   ob public.driver_obligations%ROWTYPE; v_m uuid; v_short numeric;
   v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid;
+  v_order_id uuid;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
@@ -2253,6 +2254,21 @@ BEGIN
   IF p_mode NOT IN ('insurance', 'cash') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_MODE'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   IF p_actual_amount IS NULL OR p_actual_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
+  -- The order row, then the obligation (round 27). admin_settle_customer_refusal
+  -- takes the orders row first and the captain's account after it, and 904's
+  -- scan takes the orders rows of its set before the account as well; a settle
+  -- that locked the obligation first and asked for the order afterwards would
+  -- hold one row the other path locks second and wait for the row it locks
+  -- first - one pair of rows in two orders, which is a deadlock, not a wait.
+  --
+  -- The order id is read unlocked because the obligation lock has to come after
+  -- the order lock, and the row that names the order is the row this call is
+  -- about. It cannot move under the read: an obligation's order_id is set at
+  -- insert and never updated.
+  SELECT o.order_id INTO v_order_id FROM public.driver_obligations o WHERE o.id = p_obligation_id;
+  IF v_order_id IS NOT NULL THEN
+    PERFORM 1 FROM public.orders WHERE id = v_order_id FOR UPDATE;
+  END IF;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
   IF NOT FOUND OR ob.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
@@ -2338,7 +2354,7 @@ CREATE OR REPLACE FUNCTION public.admin_settle_from_insurance(p_obligation_id uu
 AS $function$
 DECLARE
   ob public.driver_obligations%ROWTYPE; v_consumed numeric; v_excess numeric;
-  v_d_user uuid; v_m_user uuid;
+  v_d_user uuid; v_m_user uuid; v_order_id uuid;
 BEGIN
   -- 557/601 rule: a money decision needs the financial-settlement approve
   -- permission, inside the admin's own region. The owner passes both checks:
@@ -2352,6 +2368,14 @@ BEGIN
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_obligation_region(p_obligation_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  -- The order row, then the obligation (round 27), for the reason spelled out in
+  -- merchant_stop_remittance: admin_settle_customer_refusal and 904's scan both
+  -- take the orders row before the captain's account, and a path that took the
+  -- obligation first would meet them with the pair in the other order.
+  SELECT o.order_id INTO v_order_id FROM public.driver_obligations o WHERE o.id = p_obligation_id;
+  IF v_order_id IS NOT NULL THEN
+    PERFORM 1 FROM public.orders WHERE id = v_order_id FOR UPDATE;
+  END IF;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF ob.status = 'settled' THEN RETURN jsonb_build_object('ok', true, 'already', true, 'settled_via', ob.settled_via); END IF;

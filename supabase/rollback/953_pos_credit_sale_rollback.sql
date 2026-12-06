@@ -76,14 +76,23 @@ BEGIN
   -- sales are exactly as real. The customer is read from pos_sales.pos_customer_id,
   -- which is where both the till and the Windows staff path put it.
   SELECT count(*),
-         string_agg(format('sale %s, customer %s, %s EGP outstanding',
-                           s.id, s.pos_customer_id, d.open_amt), ', ')
+         string_agg(format('sale %s, customer %s, %s EGP outstanding, blocked by payment(s) %s',
+                           s.id, s.pos_customer_id, d.open_amt, p.pay_list), '; ')
     INTO v_paid, v_paid_list
     FROM public.pos_sales s
     JOIN LATERAL (
       SELECT COALESCE(sum(CASE l.kind WHEN 'charge' THEN l.amount ELSE -l.amount END), 0) AS open_amt
         FROM public.pos_debt_ledger l WHERE l.sale_id = s.id
     ) d ON true
+    -- name the payment that blocked the rollback: an operator told "you cannot roll
+    -- back" with no way to find out why is being told to guess at money
+    JOIN LATERAL (
+      SELECT string_agg(format('%s on %s for %s EGP', pay.id, pay.created_at::date, pay.amount), ', ') AS pay_list
+        FROM public.pos_debt_ledger pay
+       WHERE pay.merchant_id = s.merchant_id
+         AND pay.customer_id = s.pos_customer_id
+         AND pay.kind = 'payment'
+    ) p ON p.pay_list IS NOT NULL
    WHERE s.pos_customer_id IS NOT NULL
      -- ANY payment on that customer's account, not only one this rollback can match to
      -- the sale: allocating a payment to a sale is a human judgement, and the cost of

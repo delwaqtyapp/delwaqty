@@ -106,6 +106,17 @@
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
 
+# 1013 requires 417, 557, 601, 610, 749 and 851: it replaces whole function bodies rather than
+# patching them, so each dependency is the file that wrote the body it replaces or the object it
+# reads. 417 is the current merchant_request_payout signature (three arguments, idempotency key).
+# 610 is the last writer of admin_review_payout, admin_mark_payout_paid and admin_reverse_payout,
+# and 557 and 601 are the two files before it that wrote those same doors: they are declared with
+# 610 as one set because a target that skipped either would be a target whose registry cannot say
+# which review behaviour 1013 replaced. 749 is merchant_cash_ledger, merchant_cash_balances and
+# _merchant_cash_credit, which 1013 reads and one of whose doors it closes. 851 is
+# account_wallet_balances, which the cap reads at 1013:160.
+1013 requires 417 557 601 610 749 851
+
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each

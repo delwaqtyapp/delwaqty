@@ -40,6 +40,7 @@ RB = ROOT / 'supabase' / 'rollback'
 ENFORCED = [
     '749_settlement_fix',
     '854_captain_open_obligations',
+    '899_decision_null_guards',
 ]
 
 CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)

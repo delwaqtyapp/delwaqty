@@ -85,28 +85,24 @@
 --   resolve_delivery_incident touches no money, so a report later found to be
 --   false left the captain paid and the platform out the fee, silently, with no
 --   record that anyone had doubted it. admin_reject_customer_refusal is the
---   first path that says "this claim was not true": it reverses the captain's
---   compensation as its own ledger row and voids the debt the refusal created.
---   A false report no longer pays the same as a true one.
+--   first path that says "this claim was not true": it voids the debt the refusal
+--   created and returns the merchant's charge. It NEVER touches the captain.
 --
--- WHY THE REVERSAL IS NOT MOVED TO CONFIRMATION TIME
---   849 pays at report time on purpose: the captain is the only person at the
---   door, and the owner's ruling is that an admin-resolution path would leave
---   him waiting. There is no confirmation step to move the insert to - one
---   would have to be invented - and the captain's balance is the ledger sum, so
---   the fee would be invisible until an admin acted. Reversing on rejection
---   keeps the captain paid at the door and still takes the money back when the
---   claim was false.
+-- THE CAPTAIN'S FEE IS A GUARANTEE, NOT A LOAN
+--   The owner's rule: the captain is paid the delivery fee in full on every
+--   confirmed refusal, whatever the reason, and it is never reversed. He drove to
+--   the door and does not control whether the customer is telling the truth, so
+--   he is not the one who absorbs that uncertainty. An earlier draft of this file
+--   clawed the fee back on rejection; that turned the guarantee into a promise
+--   that could be taken back, and it would teach captains to avoid refusing.
+--   Rejection now leaves driver_earnings exactly as it was and records the fee as
+--   a named line in platform_borne_refusal_costs: the cost of the guarantee,
+--   visible and countable, not an error and not a silent expense.
 --
--- THE LEDGER FORBIDS A SECOND ROW PER ORDER OR PER RIDE
---   driver_earnings_order_uidx (UNIQUE order_id WHERE order_id IS NOT NULL) and
---   driver_earnings_ride_uidx (560, UNIQUE ride_id WHERE ride_id IS NOT NULL)
---   mean the reversal row cannot reuse either column. It carries the order it
---   reverses in its own column, reversed_order_id, unique when present, which
---   also makes a second reversal of the same order impossible at the database
---   instead of by a check-then-insert.
+--   849 pays at report time and there is no confirmation step, so "unconfirmed"
+--   does not exist in this code: the guarantee is stronger than the rule needed.
 --
--- A CAPTAIN WHO ALREADY WITHDREW GOES NEGATIVE, AND THAT IS THE TRUTH
+---- A CAPTAIN WHO ALREADY WITHDREW GOES NEGATIVE, AND THAT IS THE TRUTH
 --   _sync_driver_earnings_balance (609) recomputes drivers.earnings_balance as
 --   the SUM of the ledger on every insert. Reversing a fee the captain already
 --   withdrew therefore leaves him with a negative balance. That is what the
@@ -171,13 +167,13 @@ BEGIN
   IF to_regclass('public.topup_requests') IS NULL THEN
     RAISE EXCEPTION '912 A0: topup_requests is missing';
   END IF;
-  -- The two unique indexes are the reason reversed_order_id exists. If either
-  -- disappears, the reversal shape has to be re-thought, not patched here.
+  -- 849's one-row-per-order and one-row-per-ride indexes are what make the
+  -- captain's payment single. If either disappears, re-think, do not patch here.
   IF to_regclass('public.driver_earnings_order_uidx') IS NULL THEN
-    RAISE EXCEPTION '912 A0: driver_earnings_order_uidx is missing - the reversal shape assumes it';
+    RAISE EXCEPTION '912 A0: driver_earnings_order_uidx is missing - the single captain payment assumes it';
   END IF;
   IF to_regclass('public.driver_earnings_ride_uidx') IS NULL THEN
-    RAISE EXCEPTION '912 A0: driver_earnings_ride_uidx is missing (560) - the reversal shape assumes it';
+    RAISE EXCEPTION '912 A0: driver_earnings_ride_uidx is missing (560) - the single captain payment assumes it';
   END IF;
   IF to_regclass('public.customer_delivery_debts') IS NOT NULL THEN
     RAISE EXCEPTION '912 A0: customer_delivery_debts already exists';
@@ -331,13 +327,27 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._merchant_lock_state(uuid) FROM PUBLIC, anon, authenticated;
 
--- ─────────── the reversal names the order it reverses, uniquely ───────────
-ALTER TABLE public.driver_earnings
-  ADD COLUMN IF NOT EXISTS reversed_order_id uuid;
-
-CREATE UNIQUE INDEX IF NOT EXISTS driver_earnings_reversed_order_uidx
-  ON public.driver_earnings (reversed_order_id)
-  WHERE reversed_order_id IS NOT NULL;
+-- ─────────── the fee the platform carries when a refusal is rejected ───────
+-- The captain keeps his fee, so when the claim was false the platform is the one
+-- out of pocket. A named row per order, unique, so the cost of the guarantee can
+-- be read later and a second rejection cannot count it twice.
+CREATE TABLE IF NOT EXISTS public.platform_borne_refusal_costs (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  order_id uuid NOT NULL UNIQUE,
+  incident_id uuid NOT NULL,
+  driver_id uuid NOT NULL,
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  currency text NOT NULL DEFAULT 'EGP',
+  refusal_reason_code text,
+  reason text NOT NULL,
+  recorded_by uuid NOT NULL,
+  recorded_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.platform_borne_refusal_costs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.platform_borne_refusal_costs FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON public.platform_borne_refusal_costs TO service_role;
+COMMENT ON TABLE public.platform_borne_refusal_costs IS
+  '912: the delivery fee the platform carries when a refusal is rejected. The captain keeps his fee (a guarantee, never reversed); this row is its cost.';
 
 -- ─────────── a refusal can be marked false, not only resolved ─────────────
 -- The table only ever held 'open' and 'resolved', so this cannot fail on real
@@ -977,9 +987,8 @@ DECLARE
   v_region uuid;
   v_customer uuid;
   v_comp public.driver_earnings%rowtype;
-  v_reversed boolean := false;
+  v_platform_borne boolean := false;
   v_debt_voided integer := 0;
-  v_already boolean;
   v_merchant uuid;
   v_merchant_charge numeric;
   v_merchant_reversed boolean := false;
@@ -1015,25 +1024,18 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN_REGION');
   END IF;
 
+  -- The captain's compensation is not touched, ever. What the platform carries
+  -- is recorded as its own named line.
   SELECT * INTO v_comp FROM public.driver_earnings
    WHERE order_id = v_inc.order_id AND type = 'cancellation_compensation'
    LIMIT 1;
-
   IF v_comp.id IS NOT NULL THEN
-    SELECT EXISTS (SELECT 1 FROM public.driver_earnings e
-                    WHERE e.reversed_order_id = v_inc.order_id) INTO v_already;
-    IF NOT v_already THEN
-      -- Neither order_id nor ride_id can be reused (both unique). The reversal
-      -- names its order in reversed_order_id, which is unique when present, so
-      -- the database itself refuses a second reversal.
-      INSERT INTO public.driver_earnings
-        (driver_id, ride_id, order_id, reversed_order_id, type, amount, currency, description)
-      VALUES (v_comp.driver_id, NULL, NULL, v_inc.order_id, 'adjustment',
-              -v_comp.amount, v_comp.currency,
-              'Reversal of platform-borne trip compensation: the refusal report was rejected (order '
-              || left(v_inc.order_id::text, 8) || ')');
-      v_reversed := true;
-    END IF;
+    INSERT INTO public.platform_borne_refusal_costs
+      (order_id, incident_id, driver_id, amount, currency, refusal_reason_code, reason, recorded_by)
+    VALUES (v_inc.order_id, p_incident_id, v_comp.driver_id, v_comp.amount, v_comp.currency,
+            v_inc.refusal_reason_code, v_reason, v_uid)
+    ON CONFLICT (order_id) DO NOTHING;
+    v_platform_borne := true;
   END IF;
 
   UPDATE public.delivery_incidents
@@ -1102,7 +1104,7 @@ BEGIN
 
   -- The fee the customer was given back on a merchant-fault refusal was money
   -- the platform paid out on a claim that turned out to be false. Rejecting the
-  -- refusal reverses the captain and the merchant, which leaves that refund
+  -- refusal returns the merchant's charge and voids the debt, which leaves that refund
   -- unaccounted: the customer keeps the goods and the fee and nobody carries it.
   -- So the fee he received becomes a debt on him, on the same table and the same
   -- block, and the reversal is not complete until it exists.
@@ -1128,8 +1130,9 @@ BEGIN
   PERFORM public.write_audit('REFUSAL_REJECTED', 'delivery_incidents', p_incident_id::text,
     jsonb_build_object('order_id', v_inc.order_id, 'reason', v_reason,
                        'refusal_reason_code', v_inc.refusal_reason_code,
-                       'reversed', v_reversed,
-                       'reversed_amount', CASE WHEN v_reversed THEN v_comp.amount ELSE 0 END,
+                       'captain_reversed', false,
+                       'platform_borne', v_platform_borne,
+                       'platform_borne_amount', CASE WHEN v_platform_borne THEN v_comp.amount ELSE 0 END,
                        'debt_voided', v_debt_voided > 0,
                        'merchant_reversed', v_merchant_reversed,
                        'merchant_reversed_amount',
@@ -1138,8 +1141,9 @@ BEGIN
                        'fee_debt_amount', CASE WHEN v_fee_debt_created THEN v_fee ELSE 0 END));
 
   RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', 'rejected',
-                            'reversed', v_reversed,
-                            'reversed_amount', CASE WHEN v_reversed THEN v_comp.amount ELSE 0 END,
+                            'reversed', false,
+                            'platform_borne', v_platform_borne,
+                            'platform_borne_amount', CASE WHEN v_platform_borne THEN v_comp.amount ELSE 0 END,
                             'debt_voided', v_debt_voided > 0,
                             'merchant_reversed', v_merchant_reversed,
                             'merchant_reversed_amount',
@@ -1321,10 +1325,11 @@ BEGIN
      OR has_table_privilege('anon', 'public.customer_delivery_debts', 'SELECT') THEN
     RAISE EXCEPTION '912 postcheck: a client can read customer_delivery_debts directly';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_indexes
-                  WHERE schemaname = 'public'
-                    AND indexname = 'driver_earnings_reversed_order_uidx') THEN
-    RAISE EXCEPTION '912 postcheck: the reversal unique index is missing';
+  IF to_regclass('public.platform_borne_refusal_costs') IS NULL THEN
+    RAISE EXCEPTION '912 postcheck: the platform-borne cost line is missing';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.platform_borne_refusal_costs', 'SELECT') THEN
+    RAISE EXCEPTION '912 postcheck: a client can read the platform cost table directly';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conrelid = 'public.delivery_incidents'::regclass
@@ -1354,10 +1359,23 @@ BEGIN
                     AND tgrelid = 'public.orders'::regclass) THEN
     RAISE EXCEPTION '912 postcheck: the order block trigger is missing';
   END IF;
-  IF position('reversed_order_id' in
+  -- The guarantee, asserted in both directions: the rejection path must not
+  -- write driver_earnings at all, and must record the platform's cost instead.
+  IF position('INSERT INTO public.driver_earnings' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) > 0
+     OR position('UPDATE public.driver_earnings' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) > 0
+     OR position('DELETE FROM public.driver_earnings' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '912 postcheck: the rejection path writes to the captain''s earnings';
+  END IF;
+  IF position('platform_borne_refusal_costs' in
               (SELECT prosrc FROM pg_proc
                 WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '912 postcheck: the reversal does not name the order it reverses';
+    RAISE EXCEPTION '912 postcheck: the rejection path does not record the platform-borne cost';
   END IF;
   IF position('not_wanted' in
               (SELECT prosrc FROM pg_proc
@@ -1407,7 +1425,7 @@ BEGIN
     RAISE EXCEPTION '912 postcheck: a 471 pin drifted (this file changes no policy): %',
       (SELECT string_agg(d, ', ') FROM public.cashier_policy_pin_drift() AS d);
   END IF;
-  RAISE NOTICE '912 postcheck: only a not_wanted refusal owes the fee, an open debt blocks the next order, a rejected refusal reverses the captain and voids the debt';
+  RAISE NOTICE '912 postcheck: only a not_wanted refusal owes the fee, an open debt blocks the next order, a rejected refusal never touches the captain, voids the debt and records the platform cost';
 END $post$;
 
 

@@ -315,12 +315,14 @@ BEGIN
                              'commission_reversal'::text, 'delivery_commission_reversal'::text,
                              'adjust'::text]));
 
-  -- The reversal column goes only when no reversal row used it.
-  IF EXISTS (SELECT 1 FROM public.driver_earnings WHERE reversed_order_id IS NOT NULL) THEN
-    RAISE NOTICE '912 rollback: reversal rows exist, driver_earnings.reversed_order_id left in place';
-  ELSE
-    DROP INDEX IF EXISTS public.driver_earnings_reversed_order_uidx;
-    ALTER TABLE public.driver_earnings DROP COLUMN IF EXISTS reversed_order_id;
+  -- The platform-borne cost rows are a record of what the guarantee cost, so
+  -- they are never dropped with rows in them.
+  IF to_regclass('public.platform_borne_refusal_costs') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM public.platform_borne_refusal_costs) THEN
+      RAISE NOTICE '912 rollback: platform_borne_refusal_costs holds rows and is left in place';
+    ELSE
+      DROP TABLE public.platform_borne_refusal_costs;
+    END IF;
   END IF;
 
   -- The debt table stays with its rows. Nothing enforces it any more.

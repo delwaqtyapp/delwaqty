@@ -5,8 +5,8 @@
 -- refund the customer in full when the order was paid; charge nobody when the
 -- refusal has no reason; make 'not_wanted' and only 'not_wanted' a debt on the
 -- customer that blocks his next order; let an admin settle or write the debt off;
--- let an admin reject a refusal, which reverses the captain's compensation and
--- the merchant's charge and voids the debt; keep a refusal fee out of the debt
+-- let an admin reject a refusal, which returns the merchant's charge, voids the
+-- debt, records the platform's cost and never touches the captain's pay; keep a refusal fee out of the debt
 -- that locks a shop; and give the merchant a way to dispute the charge from his
 -- own wallet.
 --
@@ -21,7 +21,7 @@
 --
 -- Run after migration 912. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(56);
+SELECT plan(58);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -155,7 +155,7 @@ SELECT is((SELECT count(*) FROM public.driver_earnings e, _t912 t
             WHERE e.order_id = t.o_paid AND e.type = 'cancellation_compensation'),
   1::bigint, 'the later payment does not touch the captain''s fee');
 SELECT is((SELECT count(*) FROM public.driver_earnings e, _t912 t
-            WHERE e.reversed_order_id = t.o_paid),
+            WHERE e.order_id = t.o_paid AND e.amount < 0),
   0::bigint, 'the later payment reverses nothing');
 
 -- ── the merchant's fault: he pays the trip, the customer pays nothing ─────
@@ -295,14 +295,20 @@ SELECT is((pg_temp.t912_report((SELECT o_reject FROM _t912), 'مش عايزه', 
 SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
 SELECT is(public.admin_reject_customer_refusal(
             (SELECT i.id FROM public.delivery_incidents i, _t912 t WHERE i.order_id = t.o_reject),
-            'الكابتن سلم الطلب فعلا') ->> 'reversed',
-  'true', 'rejecting the refusal reverses the captain');
+            'الكابتن سلم الطلب فعلا') ->> 'platform_borne',
+  'true', 'rejecting the refusal records what the platform carries');
 
-SELECT is((SELECT e.type || '/' || e.amount::text || '/' || (e.order_id IS NULL)::text
-             FROM public.driver_earnings e, _t912 t
-            WHERE e.reversed_order_id = t.o_reject),
-  'adjustment/-15.00/true',
-  'the reversal is its own negative ledger row and does not reuse the order column');
+SELECT is((SELECT e.type || '/' || e.amount::text FROM public.driver_earnings e, _t912 t
+            WHERE e.order_id = t.o_reject),
+  'cancellation_compensation/15.00',
+  'the captain''s fee is untouched by the rejection, to the piastre');
+SELECT is((SELECT count(*) FROM public.driver_earnings e, _t912 t
+            WHERE e.driver_id = t.d1 AND e.amount < 0),
+  0::bigint, 'no negative row exists anywhere on the captain''s ledger');
+SELECT is((SELECT c.amount::text FROM public.platform_borne_refusal_costs c, _t912 t
+            WHERE c.order_id = t.o_reject),
+  '15.00', 'the platform''s cost of the guarantee is its own named line');
+
 SELECT is((SELECT i.status FROM public.delivery_incidents i, _t912 t
             WHERE i.order_id = t.o_reject),
   'rejected', 'the incident records that the claim was rejected');
@@ -323,14 +329,14 @@ BEGIN
   IF v ->> 'code' IS DISTINCT FROM 'INVALID_STATUS' THEN
     RAISE EXCEPTION 'a second rejection was accepted: %', v;
   END IF;
-  SELECT count(*) INTO n FROM public.driver_earnings e, _t912 t2
-   WHERE e.reversed_order_id = t2.o_reject;
+  SELECT count(*) INTO n FROM public.platform_borne_refusal_costs c, _t912 t2
+   WHERE c.order_id = t2.o_reject;
   IF n <> 1 THEN
-    RAISE EXCEPTION 'the second rejection moved money again: % reversal rows', n;
+    RAISE EXCEPTION 'the second rejection recorded the cost again: % rows', n;
   END IF;
 END
 $f$;
-$t$, 'a second rejection answers INVALID_STATUS and reverses nothing twice');
+$t$, 'a second rejection answers INVALID_STATUS and records nothing twice');
 
 -- a rejected merchant charge goes back to the shop
 SELECT is((pg_temp.t912_report((SELECT o_mreject FROM _t912), 'ناقص', 'short') ->> 'ok'),
@@ -347,7 +353,8 @@ SELECT is((SELECT l.kind || '/' || l.amount::text FROM public.merchant_commissio
   'refusal_delivery_fee_reversal/15.00', 'the reversal is its own row on the merchant ledger');
 
 SELECT is((SELECT earnings_balance FROM public.drivers WHERE id = (SELECT d1 FROM _t912)),
-  120.00, 'the captain''s balance is the ledger: nine fees earned, one taken back');
+  (SELECT COALESCE(sum(e.amount), 0) FROM public.driver_earnings e WHERE e.driver_id = (SELECT d1 FROM _t912)),
+  'the captain''s balance is the ledger sum, and the ledger has no take-back in it');
 
 -- ── the fee never locks a shop ────────────────────────────────────────────
 SELECT lives_ok($t$

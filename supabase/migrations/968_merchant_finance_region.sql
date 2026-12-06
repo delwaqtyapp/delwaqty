@@ -27,7 +27,8 @@
 --   creation paths (resolve_my_merchant, decide_work_request,
 --   _provision_business_target) rely on that. The rule is about the live state,
 --   not about existence.
---   Three branches when a shop becomes active:
+--   Three branches when a shop becomes active (and only when the platform or a
+--   non-client actor is the one making it active - see finding 1 above):
 --     1. the pin resolves to a region            -> finance_region_id = it
 --     2. the pin resolves to nothing             -> finance_region_id = the
 --        COUNTRY region, and the shop appears in the discrepancy view marked
@@ -89,6 +90,28 @@
 --   immediately after the opening dollar tag, which is what Postgres stores.
 --   Excluding that newline shifts every hash and makes the pins fail against
 --   bodies that are byte-identical in the database.
+--
+-- REVIEW FINDINGS CLOSED IN THIS FILE (review of f024295a, 2026-12-06)
+--   1. THE PIN IS NOT AUTHORITY. The go-live trigger computed finance_region_id
+--      from the pin on every UPDATE, so a merchant correcting their own latitude
+--      or longitude on an unassigned active shop promoted themselves into a
+--      finance region - no admin, no approval - and finance_region_set_by came
+--      out NULL, which this header says means "the platform computed it". The
+--      computation now runs on INSERT, and on an UPDATE only when the actor is
+--      not a client role. An unassigned row stays unassigned until
+--      admin_set_merchant_finance_region moves it or a non-client actor
+--      backfills it.
+--   3. THE SETTER CHECKS THE SHOP, NOT ONLY THE DESTINATION. It refused a
+--      destination outside the caller's scope and said nothing about the shop's
+--      current region, so a scoped admin could take a shop from another region
+--      by moving it into their own, and could claim an unassigned shop outright.
+--      Both are refused now, and every successful set or claim writes an
+--      audit_log row.
+--   OPEN IN THIS PR, TRACKED, NOT CLOSED HERE: 2 (a cutover or reassignment must
+--   not strand an approval that already exists - the request has to carry the
+--   region that authorized it) and 4 (an unassigned shop's requests must not
+--   disappear from a non-owner queue), and 5 (the discrepancy RPC is not scoped
+--   by coverage). Do not read this file as closed until those land.
 --
 -- NUMBER
 --   968. 954-957 main's, 958 the deliveries revoke (now 966), 959/960 the
@@ -654,7 +677,22 @@ BEGIN
 
     -- The finance region is fixed once, at the moment the shop goes live, from
     -- the coordinates the platform holds. After that only an admin moves it.
-    IF NEW.finance_region_id IS NULL THEN
+    --
+    -- WHO IS ALLOWED TO BE THAT MOMENT. The pin is merchant-editable: the guard
+    -- lets a merchant correct latitude and longitude, because that is where they
+    -- deliver from. Deriving the finance region from the pin on a client write
+    -- therefore hands the merchant the region that governs their own money, with
+    -- no admin and no approval, and with finance_region_set_by = NULL reading as
+    -- "the platform computed it". So the computation runs on INSERT, and on an
+    -- UPDATE only when the actor is not a client role: `authenticated` and `anon`
+    -- are the two client roles (a direct PostgREST write runs as
+    -- `authenticated`), while an RPC that is SECURITY DEFINER runs as its owner,
+    -- so an admin activation still computes the region. An existing row that is
+    -- unassigned stays unassigned until admin_set_merchant_finance_region moves
+    -- it, or a non-client actor (this migration's backfill, or a service-role
+    -- repair) fills it in.
+    IF NEW.finance_region_id IS NULL
+       AND (TG_OP = 'INSERT' OR current_user NOT IN ('authenticated', 'anon')) THEN
       v_pin_region := public._point_region_id(NEW.latitude, NEW.longitude);
       IF v_pin_region IS NOT NULL THEN
         NEW.finance_region_id     := v_pin_region;
@@ -756,11 +794,35 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'merchant_not_found');
   END IF;
+  -- Coverage of the DESTINATION is not enough. Without this, a scoped admin could
+  -- set a shop that lives in another region to a region inside their own scope and
+  -- take the shop, and its payouts, with them; and could claim an unassigned shop
+  -- outright. Both are the merchant's own escalation (Part 6, finding 1) performed
+  -- by an operator instead of a merchant. Moving a shop out of a scope is a
+  -- hand-off: the admin who currently covers it, or the owner, performs it.
+  -- Claiming an unassigned shop is owner-only, because "claim" is exactly what
+  -- that escalation looks like from the outside.
+  IF v_old IS NOT NULL AND NOT public._admin_scope_allows(v_old) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'outside_current_region_scope',
+                              'current_region_id', v_old);
+  END IF;
+  IF v_old IS NULL AND NOT public._is_owner_uid(auth.uid()) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'unassigned_claim_owner_only');
+  END IF;
   UPDATE public.merchants m
      SET finance_region_id     = p_region_id,
          finance_region_set_at = now(),
          finance_region_set_by = auth.uid()
    WHERE m.id = p_merchant_id;
+  -- Every move of a shop's money authority is audited, and a claim is named as a
+  -- claim so the next reader can tell the two apart without a join.
+  PERFORM public.log_admin_action(
+    CASE WHEN v_old IS NULL THEN 'MERCHANT_FINANCE_REGION_CLAIMED'
+         ELSE 'MERCHANT_FINANCE_REGION_SET' END,
+    'merchant', p_merchant_id::text,
+    jsonb_build_object('finance_region_id', v_old),
+    jsonb_build_object('finance_region_id', p_region_id, 'reason', p_reason),
+    p_reason, p_region_id::text);
   RETURN jsonb_build_object('ok', true, 'merchant_id', p_merchant_id,
                             'old_region_id', v_old, 'new_region_id', p_region_id,
                             'reason', p_reason);
@@ -780,4 +842,10 @@ GRANT EXECUTE ON FUNCTION public.admin_set_merchant_finance_region(uuid, uuid, t
 --      after:  fe37483a from _merchant_region, _merchant_finance_region and the payout list
 -- 4. The guard refuses a client write, and only that:
 --      SET LOCAL ROLE authenticated; UPDATE public.merchants SET finance_region_id = NULL WHERE id = ...;  -- must raise
+-- 5. The pin is not authority: an active shop with a NULL finance_region_id,
+--    edited as `authenticated` by its owner, still has a NULL finance_region_id.
+--      SELECT finance_region_id FROM public.merchants WHERE id = ...;  -- expect NULL
+-- 6. Every set or claim is audited:
+--      SELECT action, before, after FROM public.audit_log
+--       WHERE resource = 'merchant' AND resource_id = ... ORDER BY created_at DESC;
 

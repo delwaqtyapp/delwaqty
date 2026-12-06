@@ -13,6 +13,11 @@
 --   K   the admin RPC refuses a caller who is not an admin
 --   L   moving the pin after the fact shows up as 'pin_moved', and does not re-scope
 --   M   re-running the demotion moves nothing
+--   N   the pin is not authority: a client pin edit on an active unassigned shop
+--       assigns no region (review finding 1)
+--   O   a scoped admin cannot take a shop that currently lives outside their scope
+--   P   a scoped admin cannot claim an unassigned shop
+--   Q   the owner can claim it, and R the claim writes an audit row (finding 3)
 --
 -- PRECONDITION: at least two rows in public.regions. The test refuses to run
 -- rather than passing vacuously on a one-region database.
@@ -23,7 +28,7 @@
 -- wrong role and can pass for the wrong reason.
 BEGIN;
 
-SELECT plan(19);
+SELECT plan(26);
 
 -- Two distinct regions, taken from the table rather than invented.
 CREATE TEMP TABLE t968_regions AS
@@ -168,6 +173,105 @@ CREATE TEMP TABLE t968_moved AS
   ) SELECT count(*) AS n FROM moved;
 SELECT ok((SELECT n FROM t968_moved) = 0,
   '968M: re-running the demotion moves nothing - the data step is idempotent');
+
+-- ---------------------------------------------------------------- N ---------
+-- Review finding 1: the pin is merchant-editable, so it must not decide who
+-- governs the money. The row at risk is an ACTIVE shop that has no finance region
+-- yet, which is the shape a pre-968 row has. Building it now takes the trigger off,
+-- and that is the finding stated as a fixture: nothing else produces this state,
+-- and the trigger used to fill it in on the next client write.
+CREATE TEMP TABLE t968_unassigned AS SELECT gen_random_uuid() AS mid;
+ALTER TABLE public.merchants DISABLE TRIGGER trg_merchants_require_coordinates;
+INSERT INTO public.merchants (id, name, status, owner_user_id, latitude, longitude)
+  SELECT mid, 'zz968 active unassigned', 'active', (SELECT uid FROM t968_owner), 30.0444, 31.2357
+    FROM t968_unassigned;
+ALTER TABLE public.merchants ENABLE TRIGGER trg_merchants_require_coordinates;
+SELECT ok((SELECT finance_region_id FROM public.merchants
+            WHERE id = (SELECT mid FROM t968_unassigned)) IS NULL,
+  '968N0: the fixture is an active shop with coordinates and no finance region');
+
+DO $n$
+BEGIN
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', (SELECT uid FROM t968_owner))::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT uid FROM t968_owner)::text, true);
+END $n$;
+SELECT lives_ok(
+  $t$ SET LOCAL ROLE authenticated;
+      UPDATE public.merchants SET latitude = 30.1000
+       WHERE id = (SELECT mid FROM t968_unassigned) $t$,
+  '968N1: the shop''s own owner can still correct the pin');
+RESET ROLE;
+SELECT ok((SELECT finance_region_id FROM public.merchants
+            WHERE id = (SELECT mid FROM t968_unassigned)) IS NULL,
+  '968N: a client pin edit did not hand the shop a finance region - the pin is not authority');
+
+-- ---------------------------------------------------------------- O, P, Q, R --
+-- Review finding 3: the setter checked the destination and never the shop's
+-- current region. Two admins, one scoped to each region, and a shop that lives in B.
+CREATE TEMP TABLE t968_admins AS
+SELECT gen_random_uuid() AS adm_a, gen_random_uuid() AS adm_b, gen_random_uuid() AS adm_owner;
+INSERT INTO auth.users (id, email)
+  SELECT g, g::text || '@zz968-admin.invalid'
+    FROM t968_admins, unnest(ARRAY[adm_a, adm_b, adm_owner]) AS g;
+INSERT INTO public.users (id, email, full_name, role)
+  SELECT g, g::text || '@zz968-admin.invalid', 'zz968 admin',
+         CASE WHEN g = (SELECT adm_owner FROM t968_admins) THEN 'owner' ELSE 'admin' END
+    FROM t968_admins, unnest(ARRAY[adm_a, adm_b, adm_owner]) AS g;
+INSERT INTO public.admin_management (admin_id, supervisor_id, is_active)
+  SELECT g, (SELECT adm_owner FROM t968_admins), true
+    FROM t968_admins, unnest(ARRAY[adm_a, adm_b, adm_owner]) AS g;
+INSERT INTO public.admin_region_assignments (admin_id, region_id, scope)
+  SELECT adm_a, (SELECT region_a FROM t968_regions), 'self' FROM t968_admins
+  UNION ALL
+  SELECT adm_b, (SELECT region_b FROM t968_regions), 'self' FROM t968_admins;
+
+-- The fixture only means anything if the two regions do not nest. If A covers B,
+-- admin A really is entitled to move a B shop and O would pass for the wrong
+-- reason, so refuse to run rather than report a false pass.
+DO $pre2$
+BEGIN
+  IF public._admin_covers_region((SELECT adm_a FROM t968_admins), (SELECT region_b FROM t968_regions))
+     OR public._admin_covers_region((SELECT adm_b FROM t968_admins), (SELECT region_a FROM t968_regions)) THEN
+    RAISE EXCEPTION '968 test: region_a and region_b nest, so the scope split cannot be proven';
+  END IF;
+END $pre2$;
+
+DO $o$
+BEGIN
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', (SELECT adm_a FROM t968_admins))::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT adm_a FROM t968_admins)::text, true);
+END $o$;
+SELECT is(
+  public.admin_set_merchant_finance_region((SELECT mid FROM t968_shop),
+    (SELECT region_a FROM t968_regions), 'zz968 take') ->> 'reason',
+  'outside_current_region_scope',
+  '968O: an admin scoped to A cannot take a shop that currently lives in B');
+SELECT is(
+  public.admin_set_merchant_finance_region((SELECT mid FROM t968_unassigned),
+    (SELECT region_a FROM t968_regions), 'zz968 claim') ->> 'reason',
+  'unassigned_claim_owner_only',
+  '968P: a scoped admin cannot claim an unassigned shop');
+
+DO $q$
+BEGIN
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', (SELECT adm_owner FROM t968_admins))::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT adm_owner FROM t968_admins)::text, true);
+END $q$;
+SELECT is(
+  public.admin_set_merchant_finance_region((SELECT mid FROM t968_unassigned),
+    (SELECT region_a FROM t968_regions), 'zz968 owner claim') ->> 'ok',
+  'true',
+  '968Q: the owner can claim an unassigned shop');
+SELECT ok(EXISTS (SELECT 1 FROM public.audit_log
+                   WHERE action = 'MERCHANT_FINANCE_REGION_CLAIMED'
+                     AND resource_id = (SELECT mid FROM t968_unassigned)::text),
+  '968R: the claim wrote an audit row naming the shop');
+
+SELECT set_config('request.jwt.claims', '{}', true);
+SELECT set_config('request.jwt.claim.sub', '', true);
 
 SELECT * FROM finish();
 ROLLBACK;

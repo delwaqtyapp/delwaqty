@@ -165,3 +165,71 @@ Unit test coverage for utility functions is solid. The total 47 tests provide co
 | Test Coverage | 4/10 | 4/10 | Only utilities tested |
 | Maintainability | 7/10 | 8/10 | High readability, reduced dead code |
 | **Overall** | **7.3/10** | **8.0/10** | **+0.7 points — significant improvement** |
+
+## 9. Evidence rules for tests and reviews
+
+Four rules, all learned the same day, all the same disease: a signal that looks
+like an answer. Each one is written as the rule, the incident that produced it,
+and what to do instead.
+
+### A hypothesis is not tested until the test fails for the predicted message
+
+The incident: a fix was committed with a message saying the failure had been
+reproduced first. It had not. The reproduction step itself failed, its stderr had
+been discarded, both runs used the old setup, both passed, and the green was read
+as confirmation of something never tested.
+
+What to do instead: state the exact message or number you expect the test to
+produce, run it, and compare the actual failure to the prediction. "It went red"
+is not the prediction. If the actual message differs from the predicted one, the
+hypothesis is not confirmed, it is untested - and the difference is usually the
+finding. `963`'s refusal case passed for the wrong reason for the same reason: two
+different gates raise the same `Not authorized`, so the test could not tell which
+one refused it. It now asserts the caller really is an admin before the call.
+
+### Never discard stderr on a statement that establishes test state
+
+The incident: `2>/dev/null` on the statement that installed a stub. The stub
+failed to install with a return-type mismatch, the run continued against the
+previous stub, and the output looked exactly like success.
+
+What to do instead: read stderr on every setup step - stub installation, fixture
+load, `SET ROLE`, `set_config`, schema creation. A setup step that fails silently
+is worse than a test that fails loudly, because the failure it produces later is
+attributed to the code under test.
+
+### A `+` line is evidence of an addition only once its matching `-` is found
+
+The incident: a review asked for a line to be removed from a generated file
+because it appeared as an addition. It was not an addition: inserting keys above
+it turned the previous last entry into a non-last one, and the trailing comma
+moved, so the diff shows `-`/`+` for punctuation.
+
+What to do instead: read both sides of the hunk before concluding anything about
+what a diff added. In generated files this is the normal shape of an unrelated
+line moving.
+
+### Every pgTAP file that runs against stubbed helpers names what is real and what is stubbed
+
+The incident: a test passed locally against a stubbed authorisation helper and
+failed in CI against the real one, and the green had been treated as evidence
+about the code.
+
+What to do instead: a header comment on the file naming the helpers that are real
+and the ones that are stubbed, so a reader who sees green can see the boundary
+without opening the harness. If the thing under test is among the stubs, the test
+is not evidence about it, whatever colour it is.
+
+### Two surfaces that report the same figure answer their own questions
+
+The incident: an admin profile card and the platform commission summary were
+compared, and the temptation was to make them agree everywhere. They agree for a
+self-view because both resolve the caller's own scope. When an owner reads another
+admin's card they are answering different questions - that admin's region revenue,
+and platform revenue - and collapsing them would make the card lie about whose
+money it shows.
+
+What to do instead: when two surfaces show the same figure, assert their equality
+only in the cases where they are asking the same question, and write in the test
+which cases those are. An equality test that ranges over cases where the two are
+supposed to differ is a test that will be "fixed" by breaking one of them.

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -671,9 +672,52 @@ void _registerOrderPageTests(
         ],
       );
       expect(tester.takeException(), isNull);
+      // The price rows sit below the fold after the tracking reorder
+      // (ETA card + driver section + 280-tall map on top) and the
+      // ListView builds lazily, so they are not built until the list is
+      // scrolled to them. Scroll first — this is the measurement: if the
+      // amounts are still not reachable or overflow, the test fails here
+      // and that is a real 320dp problem, not a missing scroll.
+      await tester.pump(const Duration(milliseconds: 500));
+      // '2469.00' appears twice in the details card by design (the one
+      // item's total IS the subtotal), so the scroll target is scoped to
+      // one occurrence: the subtotal row's value. scrollUntilVisible
+      // needs exactly one match, and a bare textContaining would throw
+      // before scrolling starts. The scrollable is the page's Scrollable,
+      // not the ListView widget that builds it.
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(OrderTrackingPage)),
+      );
+      final subtotalValue = find.descendant(
+        of: find.ancestor(
+          of: find.text(l10n.subtotal),
+          matching: find.byType(Row),
+        ),
+        matching: find.textContaining('2469.00'),
+      );
+      await tester.scrollUntilVisible(
+        subtotalValue,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      // Scrolling builds new AnimatedFadeIn widgets below the fold whose
+      // 100ms timers are still pending after the single pump above; let
+      // them fire before the test ends, otherwise the framework fails
+      // the test for a pending timer after the body — not a layout
+      // problem, just a leftover animation timer.
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
       // Full amount, never ellipsized.
       expect(find.textContaining('2469.00'), findsWidgets);
       expect(find.textContaining('2494.00'), findsWidgets);
+      // And actually readable: the rendered amount lines are not cut off.
+      for (final amount in ['2469.00', '2494.00']) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.textContaining(amount).first,
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+      }
     });
   });
 

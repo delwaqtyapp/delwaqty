@@ -237,6 +237,12 @@ void main() {
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 500));
       }
+      // The button sits below the 390x844 viewport after the tracking
+      // reorder (ETA + map on top) and the ListView builds lazily, so it
+      // is not built until the list is scrolled to it. Scroll first;
+      // the button itself exists and the screen is not touched.
+      await tester.scrollUntilVisible(find.byType(CancelOrderButton), 200);
+      await tester.pump();
       await tester.tap(find.byType(CancelOrderButton));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -264,6 +270,10 @@ void main() {
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 500));
       }
+      // Same lazy-ListView reason as the cancel button above: the
+      // section is below the fold until the list is scrolled to it.
+      await tester.scrollUntilVisible(find.byType(RefundRequestSection), 200);
+      await tester.pump();
       await tester.tap(find.byType(RefundRequestSection));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

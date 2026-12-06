@@ -6896,7 +6896,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paymentWallet => 'Wallet';
 
   @override
-  String get walletPaymentFailed => 'Insufficient wallet balance';
+  String get walletPaymentFailed => 'Insufficient wallet balance, top up first';
 
   @override
   String get paymentCash => 'Cash';

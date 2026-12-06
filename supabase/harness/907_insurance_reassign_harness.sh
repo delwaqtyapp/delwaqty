@@ -64,6 +64,8 @@ A='aaaaaaaa-0000-0000-0000-000000000001'
 B='bbbbbbbb-0000-0000-0000-000000000002'
 C='cccccccc-0000-0000-0000-000000000003'
 D='dddddddd-0000-0000-0000-000000000004'
+M='cccccccc-0000-0000-0000-000000000003'
+M_USER='cccccccc-0000-0000-0000-0000000000c3'
 O1='11111111-0000-0000-0000-000000000001'
 O2='22222222-0000-0000-0000-000000000002'
 O3='33333333-0000-0000-0000-000000000003'
@@ -175,6 +177,9 @@ CREATE SCHEMA auth;
 CREATE TABLE harness_ctx (uid uuid);
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT uid FROM harness_ctx LIMIT 1 $$;
 CREATE TABLE drivers (id uuid PRIMARY KEY, user_id uuid);
+CREATE TABLE merchants (id uuid PRIMARY KEY, owner_user_id uuid);
+CREATE FUNCTION public._is_owner_uid(p_uid uuid) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT false $$;
+CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 CREATE TABLE orders (id uuid PRIMARY KEY, driver_id uuid, batch_id uuid, payment_method text, merchant_id uuid,
                      status text NOT NULL DEFAULT 'confirmed', subtotal numeric, delivery_code text,
                      created_at timestamptz NOT NULL DEFAULT now());
@@ -185,10 +190,30 @@ CREATE TABLE driver_obligations (
   merchant_id uuid, kind text NOT NULL, status text NOT NULL, amount numeric NOT NULL,
   due_at timestamptz DEFAULT now());
 CREATE UNIQUE INDEX ON driver_obligations (order_id, kind);
+CREATE FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $msr$
+DECLARE ob public.driver_obligations%ROWTYPE; v_m uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
+  IF NOT FOUND OR ob.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF ob.kind <> 'goods' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_KIND'); END IF;
+  IF round(p_actual_amount, 2) > ob.amount THEN RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_HIGH'); END IF;
+  RETURN jsonb_build_object('ok', true, 'settled_for', ob.driver_id);
+END $msr$;
 CREATE TABLE direct_handoffs (
   order_id uuid PRIMARY KEY, merchant_id uuid, driver_id uuid, amount numeric,
   merchant_confirmed_at timestamptz, driver_confirmed_at timestamptz,
-  state text NOT NULL DEFAULT 'pending');
+  state text NOT NULL DEFAULT 'pending',
+  complaint_reason text, complaint_at timestamptz, complaint_filed_by uuid);
+CREATE TABLE users (id uuid PRIMARY KEY, role text);
+CREATE TABLE notifications (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, title text, body text,
+  type text, data jsonb, priority text, send_push boolean);
 CREATE TABLE driver_insurance_accounts (
   driver_id uuid PRIMARY KEY, balance numeric NOT NULL DEFAULT 0,
   reserved numeric NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now(),
@@ -638,13 +663,16 @@ m12=$(psql_db -c "SELECT state || '/' || (driver_confirmed_at IS NULL) FROM dire
   || fail_case "arm 12: after the captain changed the handoff is $m12, so the merchant's confirmation was lost or the captain's came back"
 # a complaint is the filer's, and it does not move to the captain who took the order
 # the captain back on it files the complaint, and then the order moves away
-psql_db -c "UPDATE direct_handoffs SET driver_id = '$A', merchant_confirmed_at = NULL WHERE order_id = '$O1';" >/dev/null
-psql_db -c "UPDATE direct_handoffs SET state = 'complaint' WHERE order_id = '$O1';" >/dev/null
+# the complaint is set with the captain already in place, then the order moves:
+# a statement that changes the captain and sets a complaint at once is a change of
+# captain first, and the trigger's own state handling would rewrite the complaint.
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$A' WHERE order_id = '$O1';" >/dev/null
+psql_db -c "UPDATE direct_handoffs SET merchant_confirmed_at = NULL, state = 'complaint', complaint_at = now(), complaint_reason = 'not paid', complaint_filed_by = '$A' WHERE order_id = '$O1';" >/dev/null
 psql_db -c "UPDATE direct_handoffs SET driver_id = '$B' WHERE order_id = '$O1';" >/dev/null 2>&1
-c12=$(psql_db -c "SELECT driver_id || '/' || state FROM direct_handoffs WHERE order_id = '$O1'")
-[ "$c12" = "$A/complaint" ] \
-  || fail_case "arm 12: the complaint is now $c12; it belongs to the captain who filed it, not the one who took the order"
-echo "  arm 12 ok: a change of captain voids the previous captain's confirmation, keeps the merchant's, and leaves a complaint with the captain who filed it"
+c12=$(psql_db -c "SELECT driver_id || '/' || state || '/' || complaint_filed_by || '/' || (complaint_reason = 'not paid') || '/' || (complaint_at IS NOT NULL) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$c12" = "$B/complaint/$A/true/true" ] \
+  || fail_case "arm 12: after the move the complaint is $c12; the row should name the incoming captain and keep the filer, the reason and the time"
+echo "  arm 12 ok: a change of captain voids the previous captain's confirmation, keeps the merchant's, and moves a complaint with the record of who filed it"
 
 echo
 # arm 13: unassign then reassign. The re-key used to compare the previous order
@@ -755,6 +783,220 @@ o2_holder=$(psql_db -c "SELECT driver_id FROM driver_insurance_reservations WHER
 [ "$o2_holder" = "$B" ] || fail_case "arm 14: order 2's hold ended with $o2_holder, expected the captain who took it over"
 reconcile "arm 14"
 echo "  arm 14 ok: both account rows are held before the release, and two reassignments in opposite directions both completed"
+
+echo
+echo "-- arm 15: the release request answers against the order as it is, and says what it did"
+held_fixture() {
+  reset_fixture
+  psql_db -c "
+    DELETE FROM driver_insurance_reservations WHERE order_id = '$O1';
+    UPDATE orders SET driver_id = '$A' WHERE id = '$O1';
+    INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES ('$A','$O1',1000,'held')
+      ON CONFLICT (order_id) DO UPDATE SET driver_id = EXCLUDED.driver_id, amount = EXCLUDED.amount, status = 'held', released_at = NULL;
+    INSERT INTO driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+      VALUES ('$A','reserve','$O1',1000,5000,1000,'fixture');
+    UPDATE driver_insurance_accounts SET reserved = 1000 WHERE driver_id = '$A';
+    UPDATE harness_ctx SET uid = '$A_USER';" >/dev/null \
+    || fail_case "arm 15: could not set up a held cover for the captain on the order"
+}
+held_fixture
+pos15=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O1');" 2>&1)
+case "$pos15" in
+  *'"released": true'*) ;;
+  *) fail_case "arm 15: the captain's own release did not report what it did: $pos15" ;;
+esac
+case "$pos15" in
+  *UNAUTHENTICATED*) fail_case "arm 15: the release call never authenticated; the uid stub is shorting the arm before it reaches the lock" ;;
+esac
+st15=$(psql_db -c "SELECT status FROM driver_insurance_reservations WHERE order_id = '$O1'")
+[ "$st15" = "released" ] || fail_case "arm 15: the hold is $st15 after the captain released it"
+# nothing held: on an order with no cover, the answer says so instead of ok.
+# (O1 is not usable here: the reassignment arm above legitimately reserves for the
+# incoming captain, so a release there does release something.)
+o2drv=$(psql_db -c "SELECT driver_id FROM orders WHERE id = '$O2'")
+case "$o2drv" in
+  "$A") u2=$A_USER ;;
+  "")   # an unassigned order is refused outright now, which is arm 19's subject, so
+        # this case needs an order that has a captain and no cover
+        psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O2';" >/dev/null; u2=$B_USER ;;
+  *) u2=$B_USER ;;
+esac
+psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id = '$O2'; UPDATE harness_ctx SET uid = '$u2';" >/dev/null
+none15=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O2');" 2>&1)
+case "$none15" in
+  *NOTHING_HELD*) ;;
+  *) fail_case "arm 15: a release with nothing held answered '$none15' instead of saying nothing was held" ;;
+esac
+# contended: the reassignment holds the order row, the outgoing captain's request
+# waits on it, and then answers FORBIDDEN with the incoming captain's hold intact
+held_fixture
+# The reassignment holds the order row while the release request is made: the
+# request must wait on that row, then answer FORBIDDEN, and leave the incoming
+# captain's hold alone. The wait is observed from a third session, not inferred
+# from elapsed time.
+psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN; SELECT 1 FROM public.orders WHERE id = '$O1' FOR UPDATE; SELECT pg_sleep(8); UPDATE public.orders SET driver_id = '$B' WHERE id = '$O1'; COMMIT;" >"$TMP/a15_hold.out" 2>&1 &
+h15=$!
+# wait until the holder is actually inside its sleep, which is proof the row is
+# held: starting the request first makes the arm depend on which psql started
+# sooner, and a request that arrives before the lock is taken waits for nothing
+held15=no
+for i in $(seq 1 200); do
+  if [ "$(psql_db -c "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(8)%' AND wait_event = 'PgSleep'")" != "0" ]; then
+    held15=yes; break
+  fi
+  if ! kill -0 "$h15" 2>/dev/null; then
+    sed 's/^/      /' "$TMP/a15_hold.out" | head -4
+    fail_case "arm 15: the reassignment session ended before it held the row; its output is above"
+  fi
+  sleep 0.05
+done
+[ "$held15" = yes ] || { kill "$h15" 2>/dev/null; wait "$h15" 2>/dev/null; fail_case "arm 15: the reassignment never reached its hold on the order row"; }
+psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O1');" >"$TMP/a15_call.out" 2>&1 &
+c15=$!
+waited15=no
+for i in $(seq 1 200); do
+  if [ "$(psql_db -c "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%driver_release_insurance_for_order%'")" != "0" ]; then
+waited15=yes; break
+  fi
+  # a holder that has already ended released the row, and the request then has
+  # nothing to wait for: report that rather than reading it as "the request never
+  # waits"
+  if ! kill -0 "$h15" 2>/dev/null; then
+    sed 's/^/      /' "$TMP/a15_hold.out" | head -4
+    fail_case "arm 15: the reassignment session ended before the request arrived; its output is above"
+  fi
+  sleep 0.05
+done
+[ "$waited15" = yes ] || fail_case "arm 15: the release request never waited on the order row the reassignment held"
+if ! wait "$h15"; then sed 's/^/      /' "$TMP/a15_hold.out" | head -4; fail_case "arm 15: the reassignment session failed; its output is above"; fi
+wait "$c15" 2>/dev/null
+blocked15=$(cat "$TMP/a15_call.out")
+case "$blocked15" in
+  *FORBIDDEN*) ;;
+  *) fail_case "arm 15: the outgoing captain's request answered '$blocked15' instead of FORBIDDEN after the reassignment" ;;
+esac
+holder15=$(psql_db -c "SELECT driver_id || '/' || status FROM driver_insurance_reservations WHERE order_id = '$O1'")
+[ "$holder15" = "$B/held" ] || fail_case "arm 15: the incoming captain's hold is $holder15; the outgoing captain's request touched it"
+# The fixture above writes the reservation and its ledger row by hand, and the
+# reassignment writes its own. This arm asserts the lock and the answer, not the
+# ledger, so its rows come back out before the reconciliation the other arms rely
+# on, and the accounts are re-derived from what is actually held.
+psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id IN ('$O1','$O2');
+            DELETE FROM driver_insurance_ledger WHERE order_id IN ('$O1','$O2');
+            UPDATE driver_insurance_accounts a SET reserved = COALESCE((SELECT sum(r.amount) FROM driver_insurance_reservations r WHERE r.driver_id = a.driver_id AND r.status = 'held'), 0);" >/dev/null
+reconcile "arm 15"
+echo "  arm 15 ok: the request waited on the order row, answered FORBIDDEN, and the incoming captain's hold was untouched"
+
+echo
+echo "-- arm 16: filing a complaint records the filer, and a later move keeps it"
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';
+            DELETE FROM direct_handoffs WHERE order_id = '$O1';
+            DELETE FROM driver_obligations WHERE order_id = '$O1';
+            INSERT INTO driver_obligations (order_id, driver_id, merchant_id, kind, status, amount)
+            VALUES ('$O1', '$A', gen_random_uuid(), 'goods', 'open', 1000);
+            INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state)
+            VALUES ('$O1', gen_random_uuid(), '$A', 1000, 'pending');
+            UPDATE harness_ctx SET uid = '$A_USER';" >/dev/null \
+  || fail_case "arm 16: could not build a pending handoff for the captain to complain about"
+f16=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_file_handoff_complaint('$O1','لم أستلم الأجرة');" 2>&1)
+case "$f16" in
+  *'"ok": true'*) ;;
+  *) fail_case "arm 16: filing the complaint answered $f16" ;;
+esac
+r16=$(psql_db -c "SELECT state || '/' || complaint_filed_by || '/' || (char_length(complaint_reason) > 0) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$r16" = "complaint/$A/true" ] \
+  || fail_case "arm 16: after filing, the row is $r16; it should be a complaint filed by $A with a reason on it"
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O1';" >/dev/null 2>&1
+m16=$(psql_db -c "SELECT driver_id || '/' || state || '/' || complaint_filed_by || '/' || (char_length(complaint_reason) > 0) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$m16" = "$B/complaint/$A/true" ] \
+  || fail_case "arm 16: after the move the row is $m16; the complaint should resolve for the order, name the incoming captain, and keep the filer and the reason"
+n16=$(psql_db -c "SELECT count(*) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$n16" = "1" ] || fail_case "arm 16: the order has $n16 handoff rows; the complaint should be one row that moved"
+reconcile "arm 16"
+echo "  arm 16 ok: the complaint records who filed it, moves with the order, and keeps the record"
+
+echo
+echo "-- arm 17: a complaint filed in the same statement as a change of captain survives"
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';
+            DELETE FROM direct_handoffs WHERE order_id = '$O1';
+            INSERT INTO direct_handoffs (order_id, merchant_id, driver_id, amount, state)
+            VALUES ('$O1', gen_random_uuid(), '$A', 1000, 'pending');" >/dev/null \
+  || fail_case "arm 17: could not build a pending handoff"
+# one statement: the captain changes and the complaint is filed with it
+psql_db -c "UPDATE direct_handoffs SET driver_id = '$B', state = 'complaint',
+                   complaint_reason = 'not paid', complaint_at = now(), complaint_filed_by = '$A'
+             WHERE order_id = '$O1';" >/dev/null \
+  || fail_case "arm 17: the statement that files a complaint and moves the row failed"
+q17=$(psql_db -c "SELECT driver_id || '/' || state || '/' || complaint_filed_by || '/' || (complaint_reason = 'not paid') || '/' || (complaint_at IS NOT NULL) FROM direct_handoffs WHERE order_id = '$O1'")
+[ "$q17" = "$B/complaint/$A/true/true" ] \
+  || fail_case "arm 17: the row is $q17; a complaint filed in the same statement as a change of captain was lost"
+reconcile "arm 17"
+echo "  arm 17 ok: the complaint and its record survive a change of captain made in the same statement"
+
+echo
+echo "-- arm 18: merchant_stop_remittance enforces the captain it is given, and the wrapper keeps today's behaviour"
+reset_fixture
+psql_db -c "UPDATE orders SET driver_id = '$A' WHERE id = '$O1';
+            DELETE FROM driver_obligations WHERE order_id = '$O1';
+            INSERT INTO driver_obligations (order_id, driver_id, merchant_id, kind, status, amount)
+            VALUES ('$O1', '$A', '$M', 'goods', 'open', 1000);
+            INSERT INTO merchants (id, owner_user_id) VALUES ('$M', '$M_USER') ON CONFLICT (id) DO NOTHING;
+            UPDATE harness_ctx SET uid = '$M_USER';" >/dev/null \
+  || fail_case "arm 18: could not build an open obligation for the merchant"
+ob18=$(psql_db -c "SELECT id FROM driver_obligations WHERE order_id = '$O1' AND kind = 'goods'")
+[ -n "$ob18" ] || fail_case "arm 18: the obligation row has no id"
+g18=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.merchant_stop_remittance('$ob18', 900, 'short delivery', 'cash', '$A');" 2>&1)
+case "$g18" in
+  *"$A"*) ;;
+  *) fail_case "arm 18: naming the captain the obligation holds answered $g18" ;;
+esac
+w18=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.merchant_stop_remittance('$ob18', 900, 'short delivery', 'cash', '$B');" 2>&1)
+case "$w18" in
+  *CAPTAIN_CHANGED*) ;;
+  *) fail_case "arm 18: naming another captain answered $w18 instead of CAPTAIN_CHANGED" ;;
+esac
+# the four-argument call is the one today's builds make. With a defaulted fifth
+# parameter present, a call whose arguments are untyped literals is ambiguous
+# between the two forms, so the arm passes the types the app's client sends.
+o18=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.merchant_stop_remittance('$ob18'::uuid, 900::numeric, 'short delivery'::text, 'cash'::text);" 2>&1)
+case "$o18" in
+  *'"ok": true'*) ;;
+  *) fail_case "arm 18: the four-argument wrapper answered $o18" ;;
+esac
+reconcile "arm 18"
+echo "  arm 18 ok: the expected captain is enforced when supplied, refused when it disagrees, and absent it behaves as before"
+
+echo
+echo "-- arm 19: an order with no captain cannot have its hold released"
+reset_fixture
+# the order is never assigned: orders.driver_id stays NULL, and a hold is put on it
+# directly, which is the state the authorization has to refuse rather than fall
+# through. The caller is a driver unrelated to the order.
+psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id = '$O2';
+            UPDATE orders SET driver_id = NULL WHERE id = '$O2';
+            INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status)
+            VALUES ('$B', '$O2', 1000, 'held');
+            INSERT INTO driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+            VALUES ('$B', 'reserve', '$O2', 1000, 5000, 1000, 'fixture');
+            UPDATE driver_insurance_accounts SET reserved = 1000 WHERE driver_id = '$B';
+            UPDATE harness_ctx SET uid = '$B_USER';" >/dev/null \
+  || fail_case "arm 19: could not put a hold on an order with no captain"
+n19=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT public.driver_release_insurance_for_order('$O2');" 2>&1)
+case "$n19" in
+  *NO_CAPTAIN*|*FORBIDDEN*) ;;
+  *) fail_case "arm 19: a release on an order with no captain answered $n19 instead of refusing" ;;
+esac
+s19=$(psql_db -c "SELECT status FROM driver_insurance_reservations WHERE order_id = '$O2'")
+[ "$s19" = "held" ] || fail_case "arm 19: the hold is $s19; a refused release freed it"
+psql_db -c "UPDATE orders SET driver_id = '$B' WHERE id = '$O2';" >/dev/null
+# the fixture's own rows come back out before the reconciliation the other arms rely on
+psql_db -c "DELETE FROM driver_insurance_reservations WHERE order_id = '$O2';
+            DELETE FROM driver_insurance_ledger WHERE order_id = '$O2';
+            UPDATE driver_insurance_accounts a SET reserved = COALESCE((SELECT sum(r.amount) FROM driver_insurance_reservations r WHERE r.driver_id = a.driver_id AND r.status = 'held'), 0);" >/dev/null
+reconcile "arm 19"
+echo "  arm 19 ok: an order with no captain refuses the release and the hold stays held"
 
 echo "ALL 907 ARMS PASSED"
 exit 0

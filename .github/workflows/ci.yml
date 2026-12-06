@@ -572,6 +572,17 @@ jobs:
           # discovery and appear on no list, so both are pinned BY NAME, not by a
           # count: replacing the one file keeps a count the same and changes which
           # test runs nowhere.
+          #
+          # Names come out of git NUL-delimited and are filtered here, never by a
+          # grep on line output: without -z git quotes any path with non-ASCII bytes
+          # ("caf\303\251.sql"), a `.sql$` match then misses it, and a file added to
+          # either directory would pass the pin. -z prints the name unquoted.
+          git_sql_files() {  # <path>; NUL-delimited, .sql only, sorted
+            local p
+            while IFS= read -r -d '' p; do
+              case "$p" in *.sql) printf '%s\0' "$p" ;; esac
+            done < <(git ls-files -z -- "$1") | sort -z
+          }
           QUARANTINE_DIR_FILES=(
             "supabase/tests/quarantine/431_pharmacy_retirement_test.sql"
           )
@@ -580,14 +591,18 @@ jobs:
           VENDOR_FILES=(
             "supabase/tests/vendor/supabase_test_helpers_0_0_6.sql"
           )
-          mapfile -t qdir_files < <(git ls-files -- supabase/tests/quarantine | grep -E '\.sql$' | sort)
-          if [ "${qdir_files[*]:-}" != "${QUARANTINE_DIR_FILES[*]}" ]; then
-            echo "::error::supabase/tests/quarantine must hold exactly the files pinned in QUARANTINE_DIR_FILES; found: ${qdir_files[*]:-none}. A file there does not run and is on no list: moving one in needs its own PR that changes this list, or add it to the quarantine array above, where it runs on purpose."
+          mapfile -d '' -t qdir_files < <(git_sql_files supabase/tests/quarantine)
+          mapfile -d '' -t vdir_files < <(git_sql_files supabase/tests/vendor)
+          if [ "${#qdir_files[@]}" -eq 0 ]; then qjoin=""; else qjoin=$(printf '%s|' "${qdir_files[@]}"); fi
+          qwant=$(printf '%s|' "${QUARANTINE_DIR_FILES[@]}")
+          if [ "$qjoin" != "$qwant" ]; then
+            echo "::error::supabase/tests/quarantine must hold exactly the files pinned in QUARANTINE_DIR_FILES; found: ${qjoin:-none}. A file there does not run and is on no list: moving one in needs its own PR that changes this list, or add it to the quarantine array above, where it runs on purpose."
             exit 1
           fi
-          mapfile -t vdir_files < <(git ls-files -- supabase/tests/vendor | grep -E '\.sql$' | sort)
-          if [ "${vdir_files[*]:-}" != "${VENDOR_FILES[*]}" ]; then
-            echo "::error::supabase/tests/vendor must hold only the pinned helper library; found: ${vdir_files[*]:-none}. A test placed there does not run."
+          if [ "${#vdir_files[@]}" -eq 0 ]; then vjoin=""; else vjoin=$(printf '%s|' "${vdir_files[@]}"); fi
+          vwant=$(printf '%s|' "${VENDOR_FILES[@]}")
+          if [ "$vjoin" != "$vwant" ]; then
+            echo "::error::supabase/tests/vendor must hold only the pinned helper library; found: ${vjoin:-none}. A test placed there does not run."
             exit 1
           fi
           # Every tracked .sql under supabase/tests must land in exactly one bucket:
@@ -596,14 +611,14 @@ jobs:
           # cannot fail: it would only re-examine files the buckets already produced.
           accounted=("${run[@]}" "${excluded[@]}")
           unaccounted=()
-          while IFS= read -r bucketf; do
+          while IFS= read -r -d '' bucketf; do
             case "$bucketf" in
               supabase/tests/vendor/*|supabase/tests/quarantine/*) continue ;;
             esac
             bucketkeep=0
             for r in "${accounted[@]}"; do if [ "$bucketf" = "$r" ]; then bucketkeep=1; break; fi; done
             if [ "$bucketkeep" -eq 0 ]; then unaccounted+=("$bucketf"); fi
-          done < <(git ls-files -- supabase/tests | grep -E '\.sql$' | sort)
+          done < <(git_sql_files supabase/tests)
           if [ "${#unaccounted[@]}" -gt 0 ]; then
             echo "::error::${#unaccounted[@]} SQL file(s) under supabase/tests are in no bucket, neither run nor excluded nor quarantine nor vendor: ${unaccounted[*]}"
             exit 1

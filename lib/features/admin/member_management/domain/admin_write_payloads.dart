@@ -12,6 +12,7 @@ class AdminAppointmentRight {
   const AdminAppointmentRight({
     required this.permission,
     required this.grantedAt,
+    this.grantedAtRaw,
     this.regionId,
     this.regionNameAr,
     this.regionNameEn,
@@ -19,6 +20,17 @@ class AdminAppointmentRight {
 
   final String permission;
   final DateTime grantedAt;
+
+  /// The server's own timestamp string, exactly as it arrived.
+  ///
+  /// [grantedAt] is parsed for display and loses precision on the way: Postgres
+  /// keeps microseconds, `DateTime` keeps milliseconds, and `toIso8601String`
+  /// re-encodes in UTC. 917 compares the grant version for equality, so a value
+  /// that went through the parser and back would fail on a grant that never
+  /// changed - the owner would see APPOINTMENT_GRANT_CHANGED and could not
+  /// revoke at all. The revoke carries this string untouched.
+  final String? grantedAtRaw;
+
   final String? regionId;
   final String? regionNameAr;
   final String? regionNameEn;
@@ -27,6 +39,7 @@ class AdminAppointmentRight {
       AdminAppointmentRight(
         permission: permission,
         grantedAt: grantedAt,
+        grantedAtRaw: grantedAtRaw,
         regionId: regionId,
         regionNameAr: nameAr,
         regionNameEn: nameEn,
@@ -59,6 +72,7 @@ class AdminAppointmentRight {
       AdminAppointmentRight(
         permission: row['permission'] as String,
         grantedAt: DateTime.parse(row['granted_at'] as String).toLocal(),
+        grantedAtRaw: row['granted_at'] as String,
         regionId: row['region_id'] as String?,
       );
 }
@@ -125,15 +139,29 @@ Map<String, dynamic> grantAppointmentRightParams({
 /// `p_expected_granted_at` is the version of the row the confirmation was shown
 /// for. Without it the server deletes whatever sits in that scope, so a revoke
 /// and a re-grant in the same scope between the screen loading and the owner
-/// confirming would remove the replacement instead. It goes out as UTC
-/// ISO-8601 for the same reason the denial lift does: a local timestamp
-/// compared against a timestamptz is the quiet way to name the wrong row.
+/// confirming would remove the replacement instead.
+///
+/// It is sent as the string the server returned, never as a re-encoded
+/// `DateTime`: the comparison is equality, and a round trip through the parser
+/// drops the microseconds Postgres keeps, which turns a clean revoke into a
+/// false APPOINTMENT_GRANT_CHANGED. A right that has no original string cannot
+/// be revoked, and that is a refusal rather than a reformatted guess.
 Map<String, dynamic> revokeAppointmentRightParams({
   required String adminId,
   required AdminAppointmentRight right,
-}) => <String, dynamic>{
-  'p_admin_id': adminId,
-  'p_permission': right.permission,
-  'p_region_id': right.regionId,
-  'p_expected_granted_at': right.grantedAt.toUtc().toIso8601String(),
-};
+}) {
+  final version = right.grantedAtRaw;
+  if (version == null || version.isEmpty) {
+    throw ArgumentError.value(
+      right.grantedAtRaw,
+      'right.grantedAtRaw',
+      'a revoke needs the server timestamp exactly as it arrived',
+    );
+  }
+  return <String, dynamic>{
+    'p_admin_id': adminId,
+    'p_permission': right.permission,
+    'p_region_id': right.regionId,
+    'p_expected_granted_at': version,
+  };
+}

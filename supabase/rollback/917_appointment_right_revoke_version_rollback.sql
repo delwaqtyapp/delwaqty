@@ -8,6 +8,11 @@
 -- moment in which the panel's RPC is missing; the 4-argument one is dropped
 -- after. Any caller that still passes a version gets "function does not exist",
 -- which is the honest answer once the version check is gone.
+--
+-- That is part of the operation, not a surprise to discover afterwards: rolling
+-- this back while a client built against 917 is in the field leaves that client
+-- unable to revoke until it is updated. Rolling back 917 means rolling the app
+-- back with it, or accepting that revoke is broken for updated builds.
 
 DO $r917$
 DECLARE

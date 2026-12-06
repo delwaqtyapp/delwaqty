@@ -100,23 +100,75 @@ void main() {
         right: AdminAppointmentRight(
           permission: 'ADMIN_CREATE',
           grantedAt: DateTime.utc(2026, 12, 1),
+          grantedAtRaw: '2026-12-01 00:00:00+00',
           regionId: 'region-giza',
         ),
       );
       expect(scoped['p_region_id'], 'region-giza');
       // 917: the revoke names the version of the row the confirmation was for
-      expect(scoped['p_expected_granted_at'], '2026-12-01T00:00:00.000Z');
+      expect(scoped['p_expected_granted_at'], '2026-12-01 00:00:00+00');
 
       final unscoped = revokeAppointmentRightParams(
         adminId: 'admin-1',
         right: AdminAppointmentRight(
           permission: 'ADMIN_CREATE',
           grantedAt: DateTime.utc(2026, 12, 1),
+          grantedAtRaw: '2026-12-01 00:00:00+00',
         ),
       );
       expect(unscoped.containsKey('p_region_id'), isTrue);
       expect(unscoped['p_region_id'], isNull);
     });
+
+    test('the version goes back exactly as the server sent it, microseconds and '
+        'offset included', () {
+      // the case a round trip through DateTime breaks: Postgres keeps
+      // microseconds, DateTime keeps milliseconds, and toIso8601String
+      // re-encodes in UTC. Reformatted, this value would not equal the row and
+      // the owner would be told the grant changed when it never did.
+      const fromServer = '2026-12-06 07:01:23.456789+02';
+      final params = revokeAppointmentRightParams(
+        adminId: 'admin-1',
+        right: AdminAppointmentRight(
+          permission: 'ADMIN_CREATE',
+          grantedAt: DateTime.parse(fromServer).toLocal(),
+          grantedAtRaw: fromServer,
+        ),
+      );
+      expect(params['p_expected_granted_at'], fromServer);
+      expect(
+        params['p_expected_granted_at'],
+        isNot(endsWith('Z')),
+        reason:
+            'a UTC re-encoding is what loses the offset and the microseconds',
+      );
+    });
+
+    test('fromMap keeps the server string beside the parsed value', () {
+      final right = AdminAppointmentRight.fromMap(<String, dynamic>{
+        'permission': 'ADMIN_CREATE',
+        'region_id': 'region-giza',
+        'granted_at': '2026-12-06T07:01:23.456789+02:00',
+      });
+      expect(right.grantedAtRaw, '2026-12-06T07:01:23.456789+02:00');
+      expect(right.grantedAt.millisecondsSinceEpoch, isNot(0));
+    });
+
+    test(
+      'a right with no server string is refused rather than reformatted',
+      () {
+        expect(
+          () => revokeAppointmentRightParams(
+            adminId: 'admin-1',
+            right: AdminAppointmentRight(
+              permission: 'ADMIN_CREATE',
+              grantedAt: DateTime.utc(2026, 12, 1),
+            ),
+          ),
+          throwsArgumentError,
+        );
+      },
+    );
 
     test('a right with a region id but no region name is never shown as every '
         'region', () {

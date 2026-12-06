@@ -74,6 +74,22 @@ BEGIN
     RAISE EXCEPTION '917 A: the confirmed revoke left % row(s) behind', n;
   END IF;
 
+  -- ===================== A2. the version survives the trip ==============
+  -- The client sends back the string the server returned. A value with
+  -- microseconds and a non-UTC offset has to compare equal to the stored row:
+  -- that is the shape a round trip through a millisecond parser breaks, and the
+  -- failure would look like a grant that changed when it did not.
+  PERFORM public.grant_appointment_right(a, 'ADMIN_CREATE', r1);
+  UPDATE public.admin_appointment_grants
+     SET granted_at = '2026-12-06 07:01:23.456789+02'::timestamptz
+   WHERE admin_id = a AND permission = 'ADMIN_CREATE';
+  PERFORM public.revoke_appointment_right(a, 'ADMIN_CREATE', r1,
+    '2026-12-06 07:01:23.456789+02'::timestamptz);
+  IF EXISTS (SELECT 1 FROM public.admin_appointment_grants
+              WHERE admin_id = a AND permission = 'ADMIN_CREATE') THEN
+    RAISE EXCEPTION '917 A2: a version with microseconds and an offset did not match its own row';
+  END IF;
+
   -- ===================== B. the stale confirmation is refused ============
   PERFORM public.grant_appointment_right(a, 'ADMIN_CREATE', r1);
   SELECT granted_at INTO t2 FROM public.admin_appointment_grants

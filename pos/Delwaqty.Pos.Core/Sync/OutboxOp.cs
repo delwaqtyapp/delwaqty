@@ -156,7 +156,9 @@ namespace Delwaqty.Pos.Core.Sync
             return new OutboxOp("debt_payment", Json(new Dictionary<string, object>
             { ["customer_id"] = customerId, ["amount"] = amount, ["note"] = note,
               ["method"] = method,
-              ["transfer_ref"] = Delwaqty.Pos.Core.Sales.TransferRefRule.Normalize(transferRef) }));
+              ["transfer_ref"] = Delwaqty.Pos.Core.Sales.TransferRefRule.IsTransfer(method)
+                  ? Delwaqty.Pos.Core.Sales.TransferRefRule.Normalize(transferRef)
+                  : null }));
         }
 
         public static OutboxOp StockCount(string productId, decimal counted, string note)

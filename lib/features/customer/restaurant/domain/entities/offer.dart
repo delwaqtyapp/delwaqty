@@ -20,7 +20,7 @@ abstract class Offer with _$Offer {
     @Default(true) bool isActive,
     @Default(false) bool isAutomatic,
     /// True when the merchant opted this offer into the weekly market
-    /// (migration 754). Only automatic + opted-in offers can appear there.
+    /// (migration 756). Only automatic + opted-in offers can appear there.
     @Default(false) bool weeklyMarket,
     DateTime? startsAt,
     DateTime? expiresAt,

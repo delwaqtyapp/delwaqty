@@ -512,6 +512,75 @@ def base_gate_stems(base_ref, path, out=sys.stdout):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def scope_from_module(module):
+    """An exemption scope from a checker module, with or without the helper.
+
+    A base written before exemption_scope() existed still has EXEMPT, and its scope
+    is what that table says. Reading it here rather than giving up is what lets the
+    widening check run across the commit that introduced the helper.
+    """
+    if hasattr(module, "exemption_scope"):
+        return module.exemption_scope()
+    exempt = getattr(module, "EXEMPT", None)
+    if not isinstance(exempt, dict):
+        return None
+    key = getattr(module, "scope_key", lambda text: re.sub(r"\s*\([^()]*\)", "", text))
+    scope = {}
+    for stem, entry in exempt.items():
+        keys = {key(text) for text in entry.get("gaps", ())}
+        for kind, digests in (entry.get("unreadable_execute") or {}).items():
+            for digest in digests:
+                keys.add("%s:%s" % (kind, digest))
+        scope[stem] = keys
+    return scope
+
+
+def base_exemption_scope(base_ref, path, out=sys.stdout):
+    """The base branch's exemption scope, read from the base's own checker.
+
+    None when it cannot be read: a comparison that did not run must not report
+    that it passed.
+    """
+    tmp = tempfile.mkdtemp(prefix="base-scope-")
+    try:
+        added = subprocess.run(
+            ["git", "worktree", "add", "--detach", tmp, base_ref],
+            capture_output=True, text=True,
+        )
+        if added.returncode != 0:
+            print("%s: could not check out %s to read its exemptions (%s)"
+                  % (path, base_ref, (added.stderr or "").strip()), file=out)
+            return None
+        module_path = Path(tmp) / path
+        if not module_path.exists():
+            return None
+        spec = importlib.util.spec_from_file_location("_base_scope", module_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return scope_from_module(module)
+    except Exception as exc:  # a scope that cannot be read is not a pass
+        print("%s: %s's exemption scope could not be read (%s)"
+              % (path, base_ref, exc), file=out)
+        return None
+    finally:
+        subprocess.run(["git", "worktree", "remove", "--force", tmp],
+                       capture_output=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def head_exemption_scope(path, out=sys.stdout):
+    """This branch's exemption scope, or None when the checker cannot be read."""
+    try:
+        spec = importlib.util.spec_from_file_location("_head_scope", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return scope_from_module(module)
+    except Exception as exc:
+        print("%s: this branch's exemption scope could not be read (%s)"
+              % (path, exc), file=out)
+        return None
+
+
 def check_rollback_reverse(rollback_dir, enforced_path, base_ref, out=sys.stdout):
     enforced = gate_stems(enforced_path, out=out)
     if enforced is None:
@@ -552,6 +621,31 @@ def check_rollback_reverse(rollback_dir, enforced_path, base_ref, out=sys.stdout
                 "%s was gated on %s and is not gated here - an exemption added on "
                 "this branch removed a rollback from the gate" % (stem, base_ref)
             )
+        # A gated migration with no rollback file is the gap the coverage checker
+        # reports for a migration at or above PRE_RULE. The opt-in branch has always
+        # said so; the default branch did not, so a stem that stayed gated while its
+        # rollback file went away passed this check and failed only the other one.
+        for stem in sorted(enforced - on_disk):
+            problems.append(
+                "%s is gated but there is no rollback file for it" % stem)
+        # Membership is not scope: an entry that keeps its migration gated can still
+        # grow the gaps it excuses, and on the base that entry is already outside the
+        # compared set because its own gaps put it there.
+        base_scope = base_exemption_scope(base_ref, enforced_path, out=out)
+        head_scope = head_exemption_scope(enforced_path, out=out)
+        if base_scope is None or head_scope is None:
+            problems.append(
+                "could not read the exemption scope on %s or on this branch, so the "
+                "exemption-widening check could not run - fetch the base branch or "
+                "pass the PR's own --base-ref" % base_ref)
+        else:
+            for stem in sorted(set(base_scope) & set(head_scope)):
+                for key in sorted(head_scope[stem] - base_scope[stem]):
+                    problems.append(
+                        "%s's exemption on this branch excuses %r, which it does not "
+                        "excuse on %s - an exemption that widens while the base still "
+                        "agrees is a gate that no longer means anything"
+                        % (stem, key, base_ref))
         stats = {
             "on_disk": len(on_disk),
             "enforced": len(on_disk & enforced),

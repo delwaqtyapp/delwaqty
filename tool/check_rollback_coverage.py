@@ -95,7 +95,7 @@ EXEMPT = {
     '533_merchant_commission_wallet': {
         'reason': 'rollback keeps the merchant wallet tables and their rows on purpose ("money history stays"), and their append-only guards stay with them',
         'gaps': [
-            'function _mwallet_append_only is created and never removed or restored',
+            'function _mwallet_append_only() is created and never removed or restored',
             'trigger mcl_append_only on merchant_commission_ledger is created and never dropped, and its table survives',
             'trigger mcl_no_truncate on merchant_commission_ledger is created and never dropped, and its table survives',
             'trigger mwc_append_only on merchant_wallet_changes is created and never dropped, and its table survives',
@@ -113,7 +113,7 @@ EXEMPT = {
     '537_delivery_proof_hardening': {
         'reason': 'rollback keeps delivery_proof_access_log and its rows on purpose ("audit evidence is never dropped"), and its guards stay with it',
         'gaps': [
-            'function _delivery_proof_log_append_only is created and never removed or restored',
+            'function _delivery_proof_log_append_only() is created and never removed or restored',
             'trigger dpal_no_truncate on delivery_proof_access_log is created and never dropped, and its table survives',
             'trigger dpal_no_update_delete on delivery_proof_access_log is created and never dropped, and its table survives',
             'table delivery_proof_access_log is created and never dropped',
@@ -122,10 +122,11 @@ EXEMPT = {
     '604_platform_top_vulns': {
         'reason': 'rollback is scoped to the section 6b DROP by design, and its header says what it does not reverse',
         'gaps': [
-            'function _direct_commission_post is created and never removed or restored',
-            'function create_reservation is created and never removed or restored',
-            'function deliveries_view_update is created and never removed or restored',
-            'function verify_whatsapp_otp is created and never removed or restored',
+            'function _direct_commission_post(uuid) is created and never removed or restored',
+            'function create_reservation(uuid, timestamptz, integer, text, uuid, text) is created and never removed or restored',
+            'function create_service_booking(uuid, date, text, text, text, double precision, double precision, text, text, text) is created and never removed or restored',
+            'function deliveries_view_update() is created and never removed or restored',
+            'function verify_whatsapp_otp(text, text) is created and never removed or restored',
         ],
     },
     '606_egp_only_sweep': {
@@ -162,7 +163,7 @@ EXEMPT = {
     '641_product_images': {
         'reason': 'real gap: _product_image_storage_prefix is created and never dropped',
         'gaps': [
-            'function _product_image_storage_prefix is created and never removed or restored',
+            'function _product_image_storage_prefix() is created and never removed or restored',
         ],
     },
     '788_delivery_recipient_contact': {
@@ -175,9 +176,9 @@ EXEMPT = {
     '855_insurance_owner_adjust': {
         'reason': 'rollback removes the three RPCs and keeps the request-key table, its append-only trigger and the ceiling column with the owner-set value, because each one protects money records that must outlive an uninstall',
         'gaps': [
-            'function _trg_insurance_adjustments_append_only is created and never removed or restored',
-            'function _trg_insurance_adjustments_no_truncate is created and never removed or restored',
-            'function _trg_insurance_ceiling_owner_only is created and never removed or restored',
+            'function _trg_insurance_adjustments_append_only() is created and never removed or restored',
+            'function _trg_insurance_adjustments_no_truncate() is created and never removed or restored',
+            'function _trg_insurance_ceiling_owner_only() is created and never removed or restored',
             'trigger ia_append_only on insurance_adjustments is created and never dropped, and its table survives',
             'trigger ia_no_truncate on insurance_adjustments is created and never dropped, and its table survives',
             'trigger ps_insurance_ceiling_owner_only on platform_settings is created and never dropped, and its table survives',
@@ -209,7 +210,21 @@ EXEMPT = {
 # PR body, the same rule ci.yml sets for its quarantine table.
 EXEMPT_CEILING = 15
 
-CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)
+# A name is not a signature: a rollback that drops another overload of the same
+# name leaves the function the migration created callable.
+CREATE_FN = re.compile(
+    r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)\s*\(([^)]*)\)', re.I)
+FUNCTION_REF = re.compile(
+    r'(?:DROP|ALTER)\s+FUNCTION(?:\s+IF\s+EXISTS)?\s+public\.([a-z0-9_]+)\s*\(([^)]*)\)', re.I)
+REPLACED_FN = re.compile(
+    r'CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.([a-z0-9_]+)\s*\(([^)]*)\)', re.I)
+# Type words that can start an argument with no parameter name in front of it.
+TYPE_WORDS = {
+    'text', 'uuid', 'numeric', 'boolean', 'bool', 'integer', 'int', 'int2', 'int4',
+    'int8', 'bigint', 'smallint', 'jsonb', 'json', 'timestamptz', 'timestamp', 'date',
+    'time', 'interval', 'double', 'real', 'varchar', 'character', 'bytea', 'bit',
+    'money', 'inet', 'citext', 'tsvector', 'serial', 'bigserial',
+}
 CREATE_TRG = re.compile(r'CREATE\s+TRIGGER\s+([a-z0-9_]+)[\s\S]{0,600}?\bON\s+public\.([a-z0-9_]+)', re.I)
 CREATE_TBL = re.compile(r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?public\.([a-z0-9_]+)', re.I)
 CREATE_CRON = re.compile(r"cron\.schedule\(\s*'([a-z0-9_-]+)'", re.I)
@@ -379,6 +394,59 @@ def _short(statement: str, limit: int = 90) -> str:
     return statement if len(statement) <= limit else statement[:limit - 3] + '...'
 
 
+CATALOGUE_LOOP = re.compile(r'\bDO\s+\$([A-Za-z_0-9]*)\$([\s\S]*?)\$\1\$', re.I)
+LOOP_DROP_EXECUTE = re.compile(
+    r"\bEXECUTE\s+format\(\s*'DROP\s+FUNCTION\s+%s'\s*,\s*([A-Za-z_0-9.]+)\s*"
+    r"::\s*regprocedure\s*\)", re.I)
+
+
+def catalogue_drop_loops(rb: str):
+    """DO-block loops that drop every function of a name list out of the catalogue.
+
+    Returns (line, names, predicate, digests) per loop. The shape is a FOR over
+    pg_proc filtered by schema and ``proname = ANY (v_names)`` whose body runs
+    ``EXECUTE format('DROP FUNCTION %s', r.oid::regprocedure)``, with ``v_names``
+    a literal ARRAY in the same block.
+
+    That statement cannot be resolved to a signature list without running it, but
+    the list of names it iterates is right there as a literal, so coverage is
+    readable rather than assumed: every function of every named function in
+    public is dropped, whatever its signature, and a function this migration
+    creates whose name is not in the list is still a gap. The digests are the
+    EXECUTE statements this loop accounts for, so they are not also reported as
+    unreadable.
+    """
+    found = []
+    for m in CATALOGUE_LOOP.finditer(rb):
+        body = m.group(2)
+        if not re.search(r'\bFROM\s+pg_proc\b', body, re.I):
+            continue
+        if not re.search(r"nspname\s*=\s*'public'", body, re.I):
+            continue
+        dm = LOOP_DROP_EXECUTE.search(body)
+        if not dm:
+            continue
+        am = re.search(r'proname\s*=\s*ANY\s*\(\s*([A-Za-z_0-9]+)\s*\)', body, re.I)
+        if not am:
+            continue
+        var = am.group(1)
+        lm = re.search(r'\b' + re.escape(var) + r'\b\s*(?:constant\s+)?text\s*\[\s*\]\s*'
+                       r':?=\s*ARRAY\s*\[([\s\S]*?)\]', body, re.I)
+        if not lm:
+            continue
+        names = {n.lower() for n in re.findall(r"'([A-Za-z0-9_]+)'", lm.group(1))}
+        if not names:
+            continue
+        pm = re.search(r'\bWHERE\b([\s\S]*?)\bLOOP\b', body, re.I)
+        predicate = ' '.join(pm.group(1).split()) if pm else 'the query it iterates'
+        ex_start = m.start(2) + dm.start()
+        end = _statement_end(rb, ex_start + len('EXECUTE'))
+        digests = {_digest(' '.join(rb[ex_start:end].split()))}
+        line = rb.count('\n', 0, m.start()) + 1
+        found.append((line, names, predicate, digests))
+    return found
+
+
 def dynamic_ddl(rb: str):
     """Split the rollback's EXECUTE statements into readable DDL and unreadable ones.
 
@@ -408,6 +476,13 @@ def dynamic_ddl(rb: str):
         line = rb.count('\n', 0, m.start()) + 1
         statement = ' '.join(rb[m.start():end].split())
         unreadable.append((line, statement, _digest(statement)))
+    # A catalogue drop loop's EXECUTE is read by catalogue_drop_loops, which knows
+    # the names it iterates. Leaving it here would report the same statement as
+    # unreadable and excuse it with a claim, when it was in fact read.
+    loop_digests = set()
+    for _line, _names, _pred, digests in catalogue_drop_loops(rb):
+        loop_digests |= digests
+    unreadable = [u for u in unreadable if u[2] not in loop_digests]
     # Each EXECUTE body is one statement, so give it a terminator: the DROP TABLE
     # reader ends a statement at ';' or at the end of the text, and without
     # this every body after the first would run together into one.
@@ -439,6 +514,69 @@ REMOVAL_STATEMENT = re.compile(
     re.I)
 
 
+MODE_WORDS = {'in', 'out', 'inout', 'variadic'}
+
+# PostgreSQL treats these as the same type, so a DROP that names integer covers a
+# function created as int. Without this, a real removal reads as a missing one.
+TYPE_ALIASES = {
+    'int': 'integer', 'int4': 'integer', 'integer': 'integer',
+    'int2': 'smallint', 'smallint': 'smallint',
+    'int8': 'bigint', 'bigint': 'bigint',
+    'bool': 'boolean', 'boolean': 'boolean',
+    'float8': 'double precision', 'double precision': 'double precision',
+    'float4': 'real', 'real': 'real',
+    'decimal': 'numeric', 'numeric': 'numeric',
+    'varchar': 'character varying', 'character varying': 'character varying',
+    'char': 'character', 'character': 'character',
+    'timestamp with time zone': 'timestamptz', 'timestamptz': 'timestamptz',
+    'timestamp without time zone': 'timestamp', 'timestamp': 'timestamp',
+    'time with time zone': 'timetz', 'timetz': 'timetz',
+    'time without time zone': 'time', 'time': 'time',
+    'serial': 'integer', 'bigserial': 'bigint',
+}
+
+
+def signature(args: str) -> str:
+    """Input-argument types of a function, the identity PostgreSQL itself uses.
+
+    Parameter names, DEFAULT clauses, IN/OUT/VARIADIC markers and type modifiers
+    are dropped: none of them distinguish one function from another. OUT-only
+    parameters are not part of the identity either, so a DROP that names only the
+    input types still covers the function it removes.
+    """
+    parts, current, depth = [], [], 0
+    for ch in args:
+        if ch in '([':
+            depth += 1
+        elif ch in ')]':
+            depth -= 1
+        if ch == ',' and depth == 0:
+            parts.append(''.join(current))
+            current = []
+        else:
+            current.append(ch)
+    if ''.join(current).strip():
+        parts.append(''.join(current))
+    out = []
+    for part in parts:
+        text = re.split(r'\s+default\s+|\s*=\s*', part.strip(), maxsplit=1, flags=re.I)[0].strip()
+        tokens = text.split()
+        out_only = False
+        while tokens and tokens[0].lower() in MODE_WORDS:
+            mode = tokens[0].lower()
+            if mode == 'out':
+                out_only = True
+            elif mode == 'inout':
+                out_only = False
+            tokens = tokens[1:]
+        if len(tokens) > 1 and tokens[0].lower() not in TYPE_WORDS:
+            tokens = tokens[1:]
+        if not tokens or out_only:
+            continue
+        typ = re.sub(r'\s*\([^()]*\)', '', ' '.join(tokens)).strip().lower()
+        out.append(TYPE_ALIASES.get(typ, typ))
+    return ', '.join(out)
+
 def statements(text: str):
     """Every statement in the text, split at top-level semicolons."""
     start = 0
@@ -448,6 +586,20 @@ def statements(text: str):
         if chunk:
             yield chunk
         start = end + 1
+
+
+NOARG_DROP = re.compile(
+    r'\bdrop\s+function\s+(?:if\s+exists\s+)?(?:"?[\w$]+"?\.)?"?([\w$]+)"?\s*(?:;|\n|$)', re.I)
+
+
+def removal_signatures(rb: str) -> set:
+    """Every (name, argument types) the rollback drops, renames or re-creates."""
+    found = set()
+    for name, args in FUNCTION_REF.findall(rb) + REPLACED_FN.findall(rb):
+        found.add((name.lower(), signature(args)))
+    for name in NOARG_DROP.findall(rb):
+        found.add((name.lower(), ''))
+    return found
 
 
 def removal_view(rb: str) -> str:
@@ -475,6 +627,33 @@ def table_removed(name: str, rb: str, dropped=None) -> bool:
     return bool(re.search(r'ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?public\.' + re.escape(name) + r'\s+RENAME', rb, re.I))
 
 
+def scope_key(text: str) -> str:
+    """A gap name without its argument list, for comparing one branch with another.
+
+    An entry's own keys carry the signature the excusal needs. The base comparison
+    drops it, because a key written before signatures were compared would read as
+    a widening on every branch that adopted them.
+    """
+    return re.sub(r'\s*\([^()]*\)', '', text)
+
+
+def exemption_scope() -> dict:
+    """Per migration, exactly what its entry excuses, as the base comparison reads it.
+
+    The set holds a key per excused gap and one per claimed unreadable statement,
+    so adding a gap to an existing entry - the way an exemption widens without the
+    gated set changing - shows up as a key the base does not have.
+    """
+    scope = {}
+    for stem, entry in EXEMPT.items():
+        keys = {scope_key(text) for text in entry.get('gaps', ())}
+        for kind, digests in (entry.get('unreadable_execute') or {}).items():
+            for digest in digests:
+                keys.add(f'{kind}:{digest}')
+        scope[stem] = keys
+    return scope
+
+
 def check(stem: str) -> list:
     mig_path = MIG / f'{stem}.sql'
     rb_path = RB / f'{stem}_rollback.sql'
@@ -498,10 +677,14 @@ def check(stem: str) -> list:
     gaps = []
     tables = set(CREATE_TBL.findall(mig))
     dropped = dropped_tables(rb_view)
-    removals = removal_view(rb_view)
-    for name in sorted(set(CREATE_FN.findall(mig))):
-        if not re.search(r'\b' + re.escape(name) + r'\b', removals):
-            gaps.append(f'{stem}: function {name} is created and never removed or restored{note}')
+    removed = removal_signatures(removal_view(rb_view))
+    by_loop = {n for _line, names, _pred, _digests in catalogue_loops_for(stem) for n in names}
+    for name, args in sorted(set(CREATE_FN.findall(mig))):
+        if name.lower() in by_loop:
+            continue
+        if (name.lower(), signature(args)) not in removed:
+            gaps.append(f'{stem}: function {name}({signature(args)}) is created and never '
+                        f'removed or restored{note}')
     for name, table in sorted(set(CREATE_TRG.findall(mig))):
         # A trigger on a table the rollback drops disappears with the table.
         if re.search(r'\b' + re.escape(name) + r'\b', rb_view):
@@ -571,6 +754,18 @@ def unreadable_statements(stem: str) -> dict:
                 found.setdefault(digest, []).append(line)
         _UNREADABLE_CACHE[stem] = {d: sorted(lines) for d, lines in found.items()}
     return _UNREADABLE_CACHE[stem]
+
+
+_LOOP_CACHE = {}
+
+
+def catalogue_loops_for(stem: str):
+    """The catalogue drop loops in this migration's rollback, read once."""
+    if stem not in _LOOP_CACHE:
+        rb_path = RB / f'{stem}_rollback.sql'
+        _LOOP_CACHE[stem] = (catalogue_drop_loops(strip_comments(rb_path.read_text()))
+                             if rb_path.exists() else [])
+    return _LOOP_CACHE[stem]
 
 
 def entry_problems(stem: str, entry) -> list:
@@ -665,6 +860,12 @@ def main(argv):
     failures = []
     used_exemptions = set()
     for stem in targets:
+        for line, names, predicate, _digests in catalogue_loops_for(stem):
+            print(f'{stem}: {len(names)} name(s) dropped by the catalogue loop at line {line} '
+                  f'over pg_proc WHERE {predicate} - it drops every function of each named '
+                  f'function in public, whatever its signature, so a reader checks that list '
+                  f'covers every function this migration creates; a created name that is not '
+                  f'in it is still a gap')
         gaps = check(stem)
         if not gaps:
             clean += 1

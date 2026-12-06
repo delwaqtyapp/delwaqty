@@ -11,6 +11,7 @@
 --   A. green control: the migration is applied, no order carries a waiver, the switch is off.
 --      The rollback must run to the end and the 979 text must be gone from every body.
 --   B. the guard: one order carries a waived fee. The rollback must refuse, naming the count.
+--   D. the same check from the other side: nothing restored, count zero, must raise too.
 --   C. the comma check: delivery_price_accept is seeded with a second copy of the line the
 --      rollback restores (inside a comment, so it is harmless to run). The restore then
 --      leaves that line twice, and the postcheck must raise 'exactly once (2 times)'. That
@@ -78,6 +79,25 @@ BEGIN
   ASSERT v_msg IS NOT NULL, '979 rehearsal C: a doubled restored line passed the postcheck, so the comma check cannot fail';
   ASSERT v_msg LIKE '%exactly once (2 times)%',
     '979 rehearsal C: raised, but not by the comma check: ' || v_msg;
+
+  -- D. the other direction: a restore that left NOTHING. Put the real 979 body back, then
+  -- hand the rollback a delivery_price_accept whose 979 markers read 978, so its restore step
+  -- skips the body (no marker) and the restored line is absent: count zero. The check must
+  -- raise 'exactly once (0 times)'. C alone would certify a check written as count > 1.
+  EXECUTE v_ap;
+  EXECUTE replace(v_ap, '979', '978');
+  ASSERT position('979' in pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure)) = 0
+     AND position('delivery_fee = v_fee,' in pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure)) = 0,
+    '979 rehearsal D: the seeded body is not the zero-line state, so this rehearsal would test nothing';
+  v_msg := NULL;
+  BEGIN
+    EXECUTE v_body;
+  EXCEPTION WHEN OTHERS THEN
+    v_msg := SQLERRM;
+  END;
+  ASSERT v_msg IS NOT NULL, '979 rehearsal D: a restore that left no agreed-price line passed the postcheck, so the check only catches too many';
+  ASSERT v_msg LIKE '%exactly once (0 times)%',
+    '979 rehearsal D: raised, but not by the comma check: ' || v_msg;
 END
 $rehearsal$;
 ROLLBACK;

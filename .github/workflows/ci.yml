@@ -561,7 +561,6 @@ jobs:
               echo "FAIL  $f"
               grep -E '^[[:space:]]*not ok [0-9]+' "$out" | head -6 | sed 's/^/    /'
             else
-              passed=$((passed + 1))
               # A green line only says psql was handed the file and did not error.
               # It does not say an assertion ran: a file whose plan skipped itself,
               # or one that carries no plan at all, reads exactly like a file that
@@ -575,6 +574,7 @@ jobs:
                 # Most files here are not pgTAP: they assert by raising, so the
                 # exit code under ON_ERROR_STOP is the verdict and there is no
                 # plan to count. Say that rather than printing a bare PASS.
+                passed=$((passed + 1))
                 planless=$((planless + 1))
                 echo "PASS  $f  no TAP plan (asserts by raising); psql exited 0"
               elif [ "${plan#1..}" = "0" ]; then
@@ -590,6 +590,7 @@ jobs:
                 skipped+=("$f")
                 echo "SKIP  $f  plan $plan, ok $okc, all $skipc skipped: the file ran and asserted nothing"
               else
+                passed=$((passed + 1))
                 planful=$((planful + 1))
                 echo "PASS  $f  plan $plan, ok $okc${skipc:+, $skipc skipped}"
               fi
@@ -597,7 +598,7 @@ jobs:
           done
           # Same breakdown in the log, so the run can be read without the summary page:
           # every number above can be checked against a line above it.
-          echo "passed: $passed (with a TAP plan: $planful, asserting by raising: $planless); green but asserting nothing: ${#skipped[@]}; quarantined and still failing, as recorded: ${#still_failing[@]}; quarantined files that now pass: ${#now_passing[@]}"
+          echo "passed: $passed (with a TAP plan: $planful, asserting by raising: $planless); ran green and asserted nothing, counted apart from passed: ${#skipped[@]}; failed: ${#failed[@]}; errored: ${#errored[@]}; quarantined and still failing, as recorded: ${#still_failing[@]}; quarantined files that now pass: ${#now_passing[@]}"
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The
           # old guard compared two numbers derived from the same hand-written list,
@@ -607,13 +608,26 @@ jobs:
             echo "::error::psql was handed $handed files but the workflow computed ${#run[@]}"
             exit 1
           fi
+          # And every file that reached psql is accounted for exactly once: a pass, a
+          # file that ran green and asserted nothing, a failure, an error, or a
+          # quarantined file. A breakdown that cannot add up to the number of files
+          # handed over is a count nobody can check, which is the defect this step
+          # exists to fix.
+          if [ $(( ${#still_failing[@]} + ${#now_passing[@]} + ${#errored[@]} + ${#failed[@]} + passed + ${#skipped[@]} )) -ne "${#run[@]}" ]; then
+            echo "::error::outcomes do not account for every file: to run ${#run[@]}, quarantined $(( ${#still_failing[@]} + ${#now_passing[@]} )), passed $passed, green-but-asserted-nothing ${#skipped[@]}, failed ${#failed[@]}, errored ${#errored[@]}"
+            exit 1
+          fi
+          if [ "$passed" -ne "$(( planful + planless ))" ]; then
+            echo "::error::passed $passed does not equal with-a-TAP-plan $planful plus asserting-by-raising $planless"
+            exit 1
+          fi
           {
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
-            echo "- passed: $passed (with a TAP plan: $planful, asserting by raising: $planless), files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
+            echo "- passed: $passed (with a TAP plan: $planful, asserting by raising: $planless), ran green and asserted nothing: ${#skipped[@]} (counted apart from passed), files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
-            echo "- passed files whose plan skipped itself, so nothing was asserted: ${#skipped[@]}"
+            echo "- ran green and asserted nothing, so not a pass: ${#skipped[@]} - a plan of 1..0, every assertion skipped, or a plan with no ok line"
             if [ "${#failed[@]}" -gt 0 ]; then
               echo ""
               echo "**Failing assertions**"

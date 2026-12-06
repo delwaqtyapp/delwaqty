@@ -599,18 +599,26 @@ class _PriceRow extends StatelessWidget {
   }
 }
 
-class _EstimatedArrivalSection extends StatelessWidget {
+class _EstimatedArrivalSection extends ConsumerWidget {
   const _EstimatedArrivalSection({required this.order});
 
   final Order order;
 
-  /// Owner rule: delivery time is ONE number everywhere — 30-40 minutes,
-  /// western numerals. Shown only while the order is still on its way.
-  static const String _deliveryTimeMinutes = '30-40';
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+
+    // The live ride's real ETA; 30-40 is only the fallback when no ride
+    // is linked yet or it carries no estimate (null or zero). Shown only
+    // while the order is still on its way.
+    final linked = ref.watch(orderDeliveryRideProvider(order.id)).value;
+    final ride = linked == null
+        ? null
+        : ref.watch(deliveryTripStreamProvider(linked.id)).value;
+    final etaMinutes = ride?.estimatedMinutes;
+    final etaLabel = etaMinutes != null && etaMinutes > 0
+        ? l10n.estimatedDeliveryTime('$etaMinutes')
+        : l10n.estimatedDeliveryTime('30-40');
 
     final statusLabel = _statusLabel(l10n, order.status);
     final IconData statusIcon;
@@ -728,9 +736,7 @@ class _EstimatedArrivalSection extends StatelessWidget {
                               ),
                               const SizedBox(height: AppSpacing.d4),
                               Text(
-                                l10n.estimatedDeliveryTime(
-                                  _deliveryTimeMinutes,
-                                ),
+                                etaLabel,
                                 style: AppTextStyles.headlineSmall.copyWith(
                                   color: AppColors.surfaceContainerLowestLight,
                                 ),

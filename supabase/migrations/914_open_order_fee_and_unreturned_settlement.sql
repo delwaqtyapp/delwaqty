@@ -642,6 +642,13 @@ BEGIN
   END IF;
   -- the gate redteam_pgtap_negative_rls enforces, checked here where the tables
   -- are created rather than discovered by the next full run
+  -- A table that is not there has no relrowsecurity to read, and a later
+  -- migration that dropped and recreated one must not pass this by having
+  -- nothing to check: the absence is refused first, by name.
+  IF to_regclass('public.platform_guarantee_pool') IS NULL
+     OR to_regclass('public.platform_guarantee_pool_ledger') IS NULL THEN
+    RAISE EXCEPTION '914 postcheck: a pool table is missing';
+  END IF;
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.platform_guarantee_pool'::regclass)
      OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.platform_guarantee_pool_ledger'::regclass) THEN
     RAISE EXCEPTION '914 postcheck: a pool table has RLS off';

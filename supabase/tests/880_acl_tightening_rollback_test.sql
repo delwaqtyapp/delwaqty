@@ -76,12 +76,14 @@ SELECT ok(has_function_privilege('authenticated', 'public._storage_doc_admin_sco
   '880 rollback: authenticated kept _storage_doc_admin_scope, as the captured pre-state recorded');
 
 -- Nothing invented and nothing lost: the live ACL equals the captured rows.
+-- Compared by oid (function oid, grantee oid where 0 is PUBLIC, privilege), not by
+-- name: a quoted role name and regprocedure::text both depend on context, so a
+-- text join can pass while the grants differ.
 SELECT is((
   SELECT count(*)::int FROM (
-    SELECT p.oid::regprocedure::text AS f, COALESCE(r.rolname, 'PUBLIC') AS g, a.privilege_type AS t
+    SELECT p.oid AS f_oid, a.grantee AS g_oid, a.privilege_type AS t
       FROM pg_proc p
       CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
-      LEFT JOIN pg_roles r ON r.oid = a.grantee
      WHERE p.oid IN (
              'public._storage_doc_admin_scope(uuid,text)'::regprocedure,
              'public.is_admin(uuid)'::regprocedure,
@@ -89,12 +91,18 @@ SELECT is((
              'public._is_global_admin_uid(uuid)'::regprocedure)
        AND a.privilege_type = 'EXECUTE'
   ) live
-  FULL JOIN (SELECT DISTINCT function_name, grantee, privilege_type
-               FROM public._acl_tightening_880_prestate) saved
-    ON saved.function_name = live.f
-   AND saved.grantee = live.g
-   AND saved.privilege_type = live.t
-  WHERE live.f IS NULL OR saved.function_name IS NULL
+  FULL JOIN (
+    SELECT DISTINCT to_regprocedure(s.function_name)::oid AS f_oid,
+           CASE WHEN s.grantee = 'PUBLIC' THEN 0
+                ELSE (SELECT r.oid FROM pg_roles r WHERE r.rolname = s.grantee)
+           END AS g_oid,
+           s.privilege_type AS t
+      FROM public._acl_tightening_880_prestate s
+  ) saved
+    ON saved.f_oid = live.f_oid
+   AND saved.g_oid = live.g_oid
+   AND saved.t = live.t
+  WHERE live.f_oid IS NULL OR saved.f_oid IS NULL
 ), 0, '880 rollback: the live ACL equals the captured pre-state in both directions');
 
 SELECT * FROM finish();

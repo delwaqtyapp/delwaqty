@@ -1,4 +1,4 @@
--- 906: the insurance switch is the owner's alone, and the record says what changed.
+-- 914: the insurance switch is the owner's alone, and the record says what changed.
 --
 -- WHY. Captain and merchant insurance are turned on and off by one button, and that
 -- button moves money for every merchant and every captain at once. A regional
@@ -38,7 +38,7 @@
 -- NO top-level BEGIN/COMMIT: the applier owns the transaction.
 
 -- ------------------------------------------------------------- preconditions --
-DO $a906$
+DO $a914$
 DECLARE
   v_def text;
 BEGIN
@@ -47,36 +47,36 @@ BEGIN
      OR to_regprocedure('public._valid_permission(text)') IS NULL
      OR to_regprocedure('public._delegable_permission(text)') IS NULL
      OR to_regprocedure('public._level_default_permissions(text)') IS NULL THEN
-    RAISE EXCEPTION '906 aborted: a function this migration edits is missing';
+    RAISE EXCEPTION '914 aborted: a function this migration edits is missing';
   END IF;
   IF to_regclass('public.platform_feature_log') IS NULL THEN
-    RAISE EXCEPTION '906 aborted: platform_feature_log is missing';
+    RAISE EXCEPTION '914 aborted: platform_feature_log is missing';
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'platform_feature_log'
                 AND column_name = 'prev_enabled') THEN
-    RAISE EXCEPTION '906 aborted: platform_feature_log already has prev_enabled';
+    RAISE EXCEPTION '914 aborted: platform_feature_log already has prev_enabled';
   END IF;
   -- the bare FORBIDDEN must still be there, or this migration is editing something
   -- else's code
   v_def := pg_get_functiondef('public.set_platform_feature(text,boolean,text,boolean)'::regprocedure);
   IF position('RAISE EXCEPTION ''FORBIDDEN''' in v_def) = 0 THEN
-    RAISE EXCEPTION '906 aborted: set_platform_feature no longer raises the bare FORBIDDEN';
+    RAISE EXCEPTION '914 aborted: set_platform_feature no longer raises the bare FORBIDDEN';
   END IF;
   v_def := pg_get_functiondef('public.owner_set_insurance_enabled(boolean,text)'::regprocedure);
   IF position('RAISE EXCEPTION ''FORBIDDEN''' in v_def) = 0 THEN
-    RAISE EXCEPTION '906 aborted: owner_set_insurance_enabled no longer raises the bare FORBIDDEN';
+    RAISE EXCEPTION '914 aborted: owner_set_insurance_enabled no longer raises the bare FORBIDDEN';
   END IF;
   IF public._valid_permission('PLATFORM_FEATURE_TOGGLE') THEN
-    RAISE EXCEPTION '906 aborted: PLATFORM_FEATURE_TOGGLE is already a valid permission';
+    RAISE EXCEPTION '914 aborted: PLATFORM_FEATURE_TOGGLE is already a valid permission';
   END IF;
 END
-$a906$;
+$a914$;
 
 -- --------------------------------------------- 1. the previous state, recorded --
 ALTER TABLE public.platform_feature_log ADD COLUMN prev_enabled boolean;
 COMMENT ON COLUMN public.platform_feature_log.prev_enabled IS
-  'The switch state before the flip. NULL on rows written before 906, which is the truth: it was not recorded then.';
+  'The switch state before the flip. NULL on rows written before 914, which is the truth: it was not recorded then.';
 
 CREATE OR REPLACE FUNCTION public._trg_platform_feature_audit()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
@@ -100,7 +100,7 @@ REVOKE ALL ON FUNCTION public._trg_platform_feature_audit() FROM PUBLIC, anon, a
 -- alone; the postcheck proves the chain still runs end to end.
 
 -- ------------------------------------------------- 2. the refusal gets a name --
-DO $b906$
+DO $b914$
 DECLARE
   v_old constant text := $q$IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;$q$;
   v_new constant text := $q$IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
@@ -119,22 +119,22 @@ BEGIN
     v_def := pg_get_functiondef(r.sig::regprocedure);
     n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
     IF n <> 1 THEN
-      RAISE EXCEPTION '906 aborted: the owner-only guard appears % times in % (expected 1)', n, r.sig;
+      RAISE EXCEPTION '914 aborted: the owner-only guard appears % times in % (expected 1)', n, r.sig;
     END IF;
     EXECUTE replace(v_def, v_old, v_new);
     v_def := pg_get_functiondef(r.sig::regprocedure);
     IF position('PLATFORM_FEATURE_OWNER_ONLY' in v_def) = 0
        OR position('FORBIDDEN' in v_def) > 0 THEN
-      RAISE EXCEPTION '906 postcheck: % did not take the named refusal', r.sig;
+      RAISE EXCEPTION '914 postcheck: % did not take the named refusal', r.sig;
     END IF;
   END LOOP;
 END
-$b906$;
+$b914$;
 
 -- -------------------------------- 3. the code the permission model can be asked --
 -- Inserted into the live definition rather than recreated, so a later migration's
 -- edit to the same list is not quietly rolled back by this one.
-DO $c906$
+DO $c914$
 DECLARE
   v_anchor constant text := $q$    'ADMIN_SUPERVISOR_ASSIGN', 'ADMIN_SUSPEND',$q$;
   v_repl constant text := $q$    'ADMIN_SUPERVISOR_ASSIGN', 'ADMIN_SUSPEND',
@@ -145,17 +145,17 @@ BEGIN
   v_def := pg_get_functiondef('public._valid_permission(text)'::regprocedure);
   n := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
   IF n <> 1 THEN
-    RAISE EXCEPTION '906 aborted: the permission-list anchor appears % times in _valid_permission (expected 1)', n;
+    RAISE EXCEPTION '914 aborted: the permission-list anchor appears % times in _valid_permission (expected 1)', n;
   END IF;
   EXECUTE replace(v_def, v_anchor, v_repl);
   IF NOT public._valid_permission('PLATFORM_FEATURE_TOGGLE') THEN
-    RAISE EXCEPTION '906 postcheck: PLATFORM_FEATURE_TOGGLE is still not a valid permission';
+    RAISE EXCEPTION '914 postcheck: PLATFORM_FEATURE_TOGGLE is still not a valid permission';
   END IF;
 END
-$c906$;
+$c914$;
 
 -- -------------------------------------------------------------- postchecks --
-DO $d906$
+DO $d914$
 DECLARE
   v_level text;
   v_def text;
@@ -163,14 +163,14 @@ BEGIN
   -- owner-only by construction: not on the delegable allowlist, so nobody can be
   -- granted it, and in no level's default set
   IF public._delegable_permission('PLATFORM_FEATURE_TOGGLE') THEN
-    RAISE EXCEPTION '906 postcheck: PLATFORM_FEATURE_TOGGLE is delegable';
+    RAISE EXCEPTION '914 postcheck: PLATFORM_FEATURE_TOGGLE is delegable';
   END IF;
   IF NOT public._owner_only_permission('PLATFORM_FEATURE_TOGGLE') THEN
-    RAISE EXCEPTION '906 postcheck: PLATFORM_FEATURE_TOGGLE is not owner-only';
+    RAISE EXCEPTION '914 postcheck: PLATFORM_FEATURE_TOGGLE is not owner-only';
   END IF;
   FOREACH v_level IN ARRAY ARRAY['country','governorate','center','village'] LOOP
     IF 'PLATFORM_FEATURE_TOGGLE' = ANY (public._level_default_permissions(v_level)) THEN
-      RAISE EXCEPTION '906 postcheck: the % level defaults now carry PLATFORM_FEATURE_TOGGLE', v_level;
+      RAISE EXCEPTION '914 postcheck: the % level defaults now carry PLATFORM_FEATURE_TOGGLE', v_level;
     END IF;
   END LOOP;
   -- the audit trigger still hangs off the table, and the function behind it writes
@@ -178,11 +178,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.platform_features'::regclass
                     AND tgname = 'pf_audit' AND NOT tgisinternal) THEN
-    RAISE EXCEPTION '906 postcheck: the pf_audit trigger is missing';
+    RAISE EXCEPTION '914 postcheck: the pf_audit trigger is missing';
   END IF;
   v_def := pg_get_functiondef('public._trg_platform_feature_audit()'::regprocedure);
   IF position('prev_enabled' in v_def) = 0 THEN
-    RAISE EXCEPTION '906 postcheck: the audit trigger does not record the previous state';
+    RAISE EXCEPTION '914 postcheck: the audit trigger does not record the previous state';
   END IF;
 END
-$d906$;
+$d914$;

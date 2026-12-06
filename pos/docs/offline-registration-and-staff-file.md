@@ -69,6 +69,17 @@ still asks the server.
   choosing, and the outbox that session fills syncs to the platform as the owner. The device
   licence is what makes reaching that position expensive, and it is the same boundary
   `LocalProtector` already documents - not a new one invented here.
+- **The roster cache carries the permissions, and it is not sealed.** The offline path asks
+  the cached roster what a person may do: `StaffRoster` is written as plain JSON
+  (`StaffRoster.cs:138`) and read back with `StaffRoster.Parse`, with no protector and no MAC,
+  and `OfflineStaffSignIn` decides with `member.Can(flag)` from exactly that file. So a process
+  running as this Windows user can raise a member's flags, undo a deactivation, or write a
+  roster of its own, and offline sign-in honours it - while the verifier decides only **who**
+  can sign in, never **what they may do**. That is the same shape as the two limits above: a
+  MAC on the verifiers is a lock on a door with no wall beside it. The device credential is the
+  thing that should cover both, in one mechanism rather than two that can disagree; until it
+  does, this is a residual risk of the same size as the verifier's, and it is written here so
+  the two are read together.
 - **An old verifier set can be put back (residual risk).** The MAC says where a set came from,
   not that it is current. A process that saves a valid set before an employee's password reset
   can restore it afterwards and the old password signs in offline again, and a local counter

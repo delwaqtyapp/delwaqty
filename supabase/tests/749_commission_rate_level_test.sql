@@ -53,6 +53,8 @@ DECLARE
   v_pin_before text;
   v_pin_after  text;
   v_refused  boolean := false;
+  v_rows     integer;
+  v_distinct integer;
   v_msg      text;
   c_zero constant uuid := '00000000-0000-0000-0000-000000000000'::uuid;
 BEGIN
@@ -77,6 +79,23 @@ BEGIN
   END IF;
   IF v_rate <> 3 THEN
     RAISE EXCEPTION '749 level: the seeded platform merchant rate is %, not the 3 the rest of this file distinguishes levels by', v_rate;
+  END IF;
+
+  -- The attribution below reads the level off the rate, so the three rates must be
+  -- three different numbers. If two levels ever coincide, this file would stop
+  -- telling them apart without failing - it would name whichever row the lookup
+  -- reached first. Make that a failure here instead of a silent weakening.
+  SELECT count(*), count(DISTINCT cr.rate_pct) INTO v_rows, v_distinct
+    FROM public.commission_rates cr
+   WHERE cr.entity_type = 'merchant'
+     AND ( (cr.scope = 'platform'    AND cr.entity_id IS NULL)
+        OR (cr.scope = 'governorate' AND cr.entity_id = v_gov1)
+        OR (cr.scope = 'individual'  AND cr.entity_id = v_svc_ind) );
+  IF v_rows <> 3 THEN
+    RAISE EXCEPTION '749 level: expected exactly three rows, one per level, and found %', v_rows;
+  END IF;
+  IF v_distinct <> 3 THEN
+    RAISE EXCEPTION '749 level: the three levels must carry three different rates or the attribution means nothing; found % distinct rates across three rows', v_distinct;
   END IF;
 
   -- §2 individual wins over both others, and the level says so.

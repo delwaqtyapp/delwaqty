@@ -1,0 +1,23 @@
+name: probe pull_request_target
+
+# A probe, not a guard. It answers one question: can a workflow this repository
+# has never registered before start on a pull_request_target event at all? The
+# live base-branch guard fails to start with zero jobs on every pull request, and
+# its file parses as a strict subset of a version that compiled earlier today, so
+# the question is whether the trigger works here or whether one workflow's
+# registration is stuck. Delete this file and both branches when it is answered.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: probe target
+    runs-on: ubuntu-latest
+    steps:
+      - name: Say it started
+        run: echo "a pull_request_target workflow registered today started"

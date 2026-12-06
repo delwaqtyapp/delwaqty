@@ -508,10 +508,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   // else: the trial is cash-only. The wallet tile returns
                   // with the wallet-accounting follow-up, once the wallet
                   // debit and its error messages have landed (owner word).
-                  // Note for that return: pilot_payment_choices_test scans
-                  // `_paymentMethod == ...` across the whole file, so it
-                  // counts conditions, not rendered tiles — the test must
-                  // be updated when the tile comes back.
                   child: Column(
                     children: [
                       _PaymentOptionTile(
@@ -1072,9 +1068,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       // never the generic error. The same code is mapped to this message
       // in app_error_text.dart (checkoutErrorMessage), so any caller
       // rendering checkoutErrorText gets it too; this branch only adds
-      // the Top Up action, which a string cannot carry. It checks the
-      // error code, not the payment method, so the launch-guard test
-      // (which scans `_paymentMethod == ...`) is unaffected by it.
+      // the Top Up action, which a string cannot carry.
       if (_createOrderErrorHasCode(e, 'INSUFFICIENT_WALLET_BALANCE')) {
         ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(

@@ -1,4 +1,4 @@
--- 927: the (user_id, type, reference_id) index learns what kind of reference it has
+-- 974: the (user_id, type, reference_id) index learns what kind of reference it has
 --
 -- WHY
 -- 558 built wallet_transactions_user_type_ref_uniq on (user_id, type,
@@ -71,10 +71,10 @@
 -- wallet_transactions for the length of one index build. CONCURRENTLY is not
 -- available here: the migration runner wraps each file in a transaction.
 --
--- Rollback: supabase/rollback/927_wallet_credit_reference_type_index_rollback.sql
--- restores the 558 key and comment, refuses to run when the index is not 927's
+-- Rollback: supabase/rollback/974_wallet_credit_reference_type_index_rollback.sql
+-- restores the 558 key and comment, refuses to run when the index is not 974's
 -- shape, and refuses with a count when rows now depend on the wider key.
--- Tests: supabase/tests/927_wallet_credit_reference_type_index_test.sql
+-- Tests: supabase/tests/974_wallet_credit_reference_type_index_test.sql
 -- proves a refund and a delay apology for one order both post, that the index
 -- itself still refuses a genuine duplicate, and that a NULL reference_type is
 -- still deduplicated. 926's 926n assertion, which recorded the collision by
@@ -93,10 +93,10 @@ BEGIN
    WHERE schemaname = 'public'
      AND indexname = 'wallet_transactions_user_type_ref_uniq';
   IF v_def IS NULL THEN
-    RAISE EXCEPTION '927 aborted: wallet_transactions_user_type_ref_uniq is missing; 558 is not applied here';
+    RAISE EXCEPTION '974 aborted: wallet_transactions_user_type_ref_uniq is missing; 558 is not applied here';
   END IF;
   IF position('COALESCE' in v_def) > 0 OR position('reference_type' in v_def) > 0 THEN
-    RAISE EXCEPTION '927 aborted: the index already carries reference_type, so this is not the 558 shape: %', v_def;
+    RAISE EXCEPTION '974 aborted: the index already carries reference_type, so this is not the 558 shape: %', v_def;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_index i
@@ -104,14 +104,14 @@ BEGIN
      WHERE c.relname = 'wallet_transactions_user_type_ref_uniq'
        AND i.indisunique AND i.indisvalid
   ) THEN
-    RAISE EXCEPTION '927 aborted: the existing index is not a valid unique index, so it is not the guard this migration reasons from';
+    RAISE EXCEPTION '974 aborted: the existing index is not a valid unique index, so it is not the guard this migration reasons from';
   END IF;
   IF EXISTS (
     SELECT 1 FROM pg_constraint con
       JOIN pg_class c ON c.oid = con.conindid
      WHERE c.relname = 'wallet_transactions_user_type_ref_uniq'
   ) THEN
-    RAISE EXCEPTION '927 aborted: the index backs a constraint, so it cannot be dropped here';
+    RAISE EXCEPTION '974 aborted: the index backs a constraint, so it cannot be dropped here';
   END IF;
 
   SELECT count(*) INTO v_dupes
@@ -121,7 +121,7 @@ BEGIN
            GROUP BY user_id, type, COALESCE(reference_type, ''::text), reference_id
           HAVING count(*) > 1) d;
   IF v_dupes > 0 THEN
-    RAISE EXCEPTION '927 aborted: % duplicate (user_id, type, coalesce(reference_type,''''), reference_id) groups exist in wallet_transactions - clean up before applying', v_dupes;
+    RAISE EXCEPTION '974 aborted: % duplicate (user_id, type, coalesce(reference_type,''''), reference_id) groups exist in wallet_transactions - clean up before applying', v_dupes;
   END IF;
 END $pre$;
 
@@ -133,7 +133,7 @@ CREATE UNIQUE INDEX wallet_transactions_user_type_ref_uniq
   WHERE user_id IS NOT NULL AND reference_id IS NOT NULL;
 
 COMMENT ON INDEX public.wallet_transactions_user_type_ref_uniq IS
-  'Dedupe for every ledger row that has a user and a reference. The key carries the reference type (COALESCE to empty for a row that names none), so a refund and a delay apology on one order are different money, as 601''s wallet_transactions_credit_ref_uniq and _wallet_credit''s reference-aware lookup already treat them. Same user, type, reference type and reference is still refused. 927 replaced the 558 (user_id, type, reference_id) key, which could not see reference_type and so refused the second obligation.';
+  'Dedupe for every ledger row that has a user and a reference. The key carries the reference type (COALESCE to empty for a row that names none), so a refund and a delay apology on one order are different money, as 601''s wallet_transactions_credit_ref_uniq and _wallet_credit''s reference-aware lookup already treat them. Same user, type, reference type and reference is still refused. 974 replaced the 558 (user_id, type, reference_id) key, which could not see reference_type and so refused the second obligation.';
 
 -- ── postcheck: the shape this migration exists to create ──────────────────
 DO $post$
@@ -145,14 +145,14 @@ BEGIN
    WHERE schemaname = 'public'
      AND indexname = 'wallet_transactions_user_type_ref_uniq';
   IF v_def IS NULL THEN
-    RAISE EXCEPTION '927 postcheck: the index is gone';
+    RAISE EXCEPTION '974 postcheck: the index is gone';
   END IF;
   IF position('COALESCE(reference_type' in v_def) = 0 THEN
-    RAISE EXCEPTION '927 postcheck: reference_type is not in the key: %', v_def;
+    RAISE EXCEPTION '974 postcheck: reference_type is not in the key: %', v_def;
   END IF;
   IF position('user_id IS NOT NULL' in v_def) = 0
      OR position('reference_id IS NOT NULL' in v_def) = 0 THEN
-    RAISE EXCEPTION '927 postcheck: the partial predicate changed: %', v_def;
+    RAISE EXCEPTION '974 postcheck: the partial predicate changed: %', v_def;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_index i
@@ -160,6 +160,6 @@ BEGIN
      WHERE c.relname = 'wallet_transactions_user_type_ref_uniq'
        AND i.indisunique AND i.indisvalid
   ) THEN
-    RAISE EXCEPTION '927 postcheck: the index is not a valid unique index';
+    RAISE EXCEPTION '974 postcheck: the index is not a valid unique index';
   END IF;
 END $post$;

@@ -141,7 +141,7 @@ BEGIN
 
   -- a second credit on its own reference is second money, and it must land.
   -- This case rides its own reference_id (o2). The same reference_id with a
-  -- different reference_type is the next assertion: 927 replaced 558's
+  -- different reference_type is the next assertion: 974 replaced 558's
   -- (user_id, type, reference_id) key with one that carries reference_type, so
   -- two obligations on one order both post.
   v_other := public._wallet_credit((SELECT val FROM _t926 WHERE k='c1'), 100,
@@ -192,11 +192,11 @@ $j$, '926j/k the real caller refunds once and a repeated call credits nothing');
 
 -- ── the collision 558's index used to cause, now payable ──────────────────
 -- Same reference_id, different reference_type: 601's index allows it and 558's
--- did not, so the insert raised a unique violation. 927 replaced the 558 key
+-- did not, so the insert raised a unique violation. 974 replaced the 558 key
 -- with (user_id, type, COALESCE(reference_type, ''), reference_id), so a refund
 -- and a delay apology for one order are both postable. This assertion was 926n
 -- in the negative - a refusal recorded by name - and is asserted in the
--- positive here; 927_wallet_credit_reference_type_index_test.sql proves it
+-- positive here; 974_wallet_credit_reference_type_index_test.sql proves it
 -- against the index itself.
 SELECT lives_ok($h$
 DO $d$

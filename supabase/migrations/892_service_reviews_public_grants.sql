@@ -21,14 +21,30 @@
 -- everything else a migration can reach - 116 relations in public, two in
 -- supabase_functions, and the applier's default ACL in public - are 906's, which
 -- also re-pins the pinned set that a revoke there moves. This file stays about
--- the one view, and it moves no pin of its own.
+-- the one view.
+--
+-- THE RE-PIN RULE. The 471 pin hash covers the view's whole access surface:
+-- every policy, the RLS flags, and the table and column privileges of anon and
+-- authenticated. A revoke moves that hash, so a database that pins this view
+-- needs its pin re-taken. Re-taking it from whatever the database says would
+-- launder any other change made to the same view - a concurrent grant, an edited
+-- policy - into the approved baseline, and cashier_policy_pin_drift() would stop
+-- reporting it. So the re-pin is gated: this file reads the surface before the
+-- revoke, computes what the surface must look like after it, and refuses if the
+-- live surface differs from that in any way. A mismatch prints the recorded pin,
+-- the live pin and both surfaces side by side, and the re-pin only happens when
+-- the difference is exactly the two privileges this file removed.
+--
+-- What the file leaves behind: public._892_revoked records the (grantee,
+-- privilege) pairs it actually removed, and public._892_pin_before records the
+-- pin row as it stood, so the rollback restores exactly those and recomputes
+-- nothing. Both are the applier's alone.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
 -- ─── precheck: nothing has drifted, so any pin that moves below is ours ────
--- Without this, the re-pin block at the end would take whatever the database
--- currently says and write it as the baseline, which is how an unrelated change
--- gets laundered into a pin and stops being reported by cashier_policy_pin_drift().
+-- Without this, a pin that had already drifted for someone else's reason would
+-- be indistinguishable from the one this file moves.
 DO $mig$
 DECLARE
   v_drift text;
@@ -37,52 +53,145 @@ BEGIN
     RAISE NOTICE '892: no pin table in this database, nothing to assert';
     RETURN;
   END IF;
-  SELECT string_agg(table_name, ', ' ORDER BY table_name) INTO v_drift
-    FROM public.cashier_policy_pin_drift();
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
+    FROM public.cashier_policy_pin_drift() AS d;
   ASSERT v_drift IS NULL,
     '892: a cashier policy pin had already drifted before this migration (' || v_drift
     || '); re-pinning it here would make someone else''s change the new baseline';
 END
 $mig$;
 
+-- ─── record exactly what this file is about to take ───────────────────────
+DROP TABLE IF EXISTS public._892_revoked;
+CREATE TABLE public._892_revoked (
+  schema_name text NOT NULL,
+  relname     text NOT NULL,
+  grantee     text NOT NULL,
+  privilege   text NOT NULL,
+  PRIMARY KEY (schema_name, relname, grantee, privilege)
+);
+REVOKE ALL ON public._892_revoked FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TABLE IF EXISTS public._892_pin_before;
+CREATE TABLE public._892_pin_before (
+  table_name text PRIMARY KEY,
+  pin        text NOT NULL,
+  pinned_at  timestamptz NOT NULL
+);
+REVOKE ALL ON public._892_pin_before FROM PUBLIC, anon, authenticated, service_role;
+
 DO $mig$
+DECLARE
+  v_pairs int;
 BEGIN
   IF to_regclass('public.service_reviews_public') IS NULL THEN
-    RAISE NOTICE '892: service_reviews_public is absent, nothing to revoke';
+    RAISE NOTICE '892: service_reviews_public is absent, nothing to record or revoke';
     RETURN;
   END IF;
 
-  REVOKE REFERENCES, TRIGGER ON TABLE public.service_reviews_public FROM anon, authenticated;
-  RAISE NOTICE '892: revoked REFERENCES/TRIGGER on public.service_reviews_public from anon and authenticated';
+  INSERT INTO public._892_revoked (schema_name, relname, grantee, privilege)
+  SELECT 'public', 'service_reviews_public', r, p
+    FROM unnest(ARRAY['anon', 'authenticated']) AS r,
+         unnest(ARRAY['REFERENCES', 'TRIGGER']) AS p
+   WHERE has_table_privilege(r, 'public.service_reviews_public', p);
+  GET DIAGNOSTICS v_pairs = ROW_COUNT;
+  RAISE NOTICE '892: recorded % (grantee, privilege) pairs on public.service_reviews_public', v_pairs;
+
+  -- The pin this file is about to move, as it stands now, so the rollback can put
+  -- back the value that matches the surface it restores instead of recomputing one.
+  IF to_regclass('public.cashier_policy_pins') IS NOT NULL THEN
+    INSERT INTO public._892_pin_before (table_name, pin, pinned_at)
+    SELECT table_name, pin, pinned_at FROM public.cashier_policy_pins
+     WHERE table_name = 'service_reviews_public';
+    RAISE NOTICE '892: recorded % pin row(s) for service_reviews_public',
+      (SELECT count(*) FROM public._892_pin_before);
+  END IF;
 END
 $mig$;
 
--- The pin hash covers REFERENCES and TRIGGER, so a revoke on a pinned relation
--- drifts its pin. This relation is not in the pinned set, so the expected
--- outcome here is (none). The block still handles the case where a database does
--- pin it: that pin moved because of the revoke above, the precheck proved
--- nothing had drifted before it, so it is this migration's to write. Any OTHER
--- pin that moved is refused, because this migration did not cause it.
+-- ─── revoke, prove the only change is the revoke, then re-pin ─────────────
+-- The surface below is the same set of facts the 471 hash covers, so a pin that
+-- moves here can only have moved because of these two privileges. $2 asks for the
+-- surface as it would read with REFERENCES and TRIGGER gone for anon and
+-- authenticated; computed before the revoke, it is what the surface must look
+-- like afterwards. Column REFERENCES follows the table grant, so it is masked
+-- too.
 DO $mig$
 DECLARE
-  r       record;
-  v_live  text;
-  v_moved text[] := '{}';
-  v_other text[] := '{}';
+  v_sql        text := $q$
+    SELECT string_agg(x, ',' ORDER BY x) FROM (
+      SELECT 'priv:' || r || '.' || p || '=' ||
+             (CASE WHEN $2 AND p IN ('REFERENCES', 'TRIGGER') THEN false
+                   ELSE has_table_privilege(r, $1, p) END)::text AS x
+        FROM unnest(ARRAY['anon', 'authenticated']) AS r,
+             unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) AS p
+      UNION ALL
+      SELECT 'col:' || r || '.' || a.attname || '.' || p || '=' ||
+             (CASE WHEN $2 AND p = 'REFERENCES' THEN false
+                   ELSE has_column_privilege(r, $1, a.attnum, p) END)::text
+        FROM unnest(ARRAY['anon', 'authenticated']) AS r, pg_attribute a,
+             unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) AS p
+       WHERE a.attrelid = $1 AND a.attnum > 0 AND NOT a.attisdropped
+      UNION ALL
+      SELECT 'pol:' || policyname || ':' || cmd || ':' || permissive || ':' || roles::text || ':'
+             || coalesce(qual, '<null>') || ':' || coalesce(with_check, '<null>')
+        FROM pg_policies WHERE schemaname = 'public' AND tablename = 'service_reviews_public'
+      UNION ALL
+      SELECT 'rls:' || relrowsecurity::text || ':' || relforcerowsecurity::text
+        FROM pg_class WHERE oid = $1
+    ) AS s
+  $q$;
+  v_oid        oid := to_regclass('public.service_reviews_public');
+  v_pre        text;
+  v_after      text;
+  v_expected   text;
+  v_pin_old    text;
+  v_pin_new    text;
+  v_moved      text[] := '{}';
+  v_other      text[] := '{}';
+  v_has_pins   boolean := to_regclass('public.cashier_policy_pins') IS NOT NULL;
+  r            record;
 BEGIN
-  IF to_regclass('public.cashier_policy_pins') IS NULL THEN
+  IF v_oid IS NULL THEN
+    RETURN;
+  END IF;
+
+  EXECUTE v_sql INTO v_pre      USING v_oid, false;
+  EXECUTE v_sql INTO v_expected USING v_oid, true;
+
+  REVOKE REFERENCES, TRIGGER ON TABLE public.service_reviews_public FROM anon, authenticated;
+  RAISE NOTICE '892: revoked REFERENCES/TRIGGER on public.service_reviews_public from anon and authenticated';
+
+  EXECUTE v_sql INTO v_after USING v_oid, false;
+
+  IF v_after IS DISTINCT FROM v_expected THEN
+    IF v_has_pins THEN
+      SELECT pin INTO v_pin_old FROM public.cashier_policy_pins
+       WHERE table_name = 'service_reviews_public';
+    END IF;
+    RAISE EXCEPTION E'892: the access surface of public.service_reviews_public changed in a way this revoke does not explain, so its pin will not be re-taken.\n'
+      'recorded pin: %\nlive pin:     %\nsurface before the revoke: %\nsurface after the revoke:  %\nsurface this revoke should have produced: %\n'
+      'Re-take the pin as a separate, reviewed change once you know what moved the surface.',
+      coalesce(v_pin_old, '(not pinned)'),
+      public._cashier_policy_set_md5('service_reviews_public'),
+      v_pre, v_after, v_expected;
+  END IF;
+
+  IF NOT v_has_pins THEN
     RAISE NOTICE '892: no pin table in this database, nothing to re-take';
     RETURN;
   END IF;
 
+  -- The proof above holds for this view only. Every other pin must be exactly
+  -- where it was, or this migration is not the reason it moved.
   FOR r IN SELECT table_name, pin FROM public.cashier_policy_pins ORDER BY table_name LOOP
-    v_live := public._cashier_policy_set_md5(r.table_name);
-    IF v_live IS DISTINCT FROM r.pin THEN
+    v_pin_new := public._cashier_policy_set_md5(r.table_name);
+    IF v_pin_new IS DISTINCT FROM r.pin THEN
       IF r.table_name = 'service_reviews_public' THEN
-        UPDATE public.cashier_policy_pins SET pin = v_live, pinned_at = now()
+        UPDATE public.cashier_policy_pins SET pin = v_pin_new, pinned_at = now()
          WHERE table_name = r.table_name;
         v_moved := v_moved || r.table_name;
-        RAISE NOTICE '892: re-pinned % from % to %', r.table_name, r.pin, v_live;
+        RAISE NOTICE '892: re-pinned % from % to % (surface delta proven to be the revoke)', r.table_name, r.pin, v_pin_new;
       ELSE
         v_other := v_other || r.table_name;
       END IF;
@@ -92,6 +201,6 @@ BEGIN
   ASSERT v_other = '{}',
     '892: these pins moved for a reason this migration did not cause: '
     || array_to_string(v_other, ', ');
-  RAISE NOTICE '892: re-pinned %', coalesce(array_to_string(v_moved, ', '), '(none)');
+  RAISE NOTICE '892: re-pinned %', coalesce(nullif(array_to_string(v_moved, ', '), ''), '(none)');
 END
 $mig$;

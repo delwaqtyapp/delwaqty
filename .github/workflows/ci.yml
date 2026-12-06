@@ -39,6 +39,7 @@ jobs:
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       android: ${{ steps.d.outputs.android }}
       db: ${{ steps.d.outputs.db }}
@@ -73,6 +74,7 @@ jobs:
   analyze:
     name: Analyze & Format
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -159,6 +161,7 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -352,6 +355,7 @@ jobs:
   gitleaks:
     name: Secret scan
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -370,6 +374,7 @@ jobs:
     needs: changes
     if: ${{ always() && needs.changes.outputs.db != 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
@@ -415,6 +420,15 @@ jobs:
         # step below writes to the job summary either way, so a missing artifact
         # is visible rather than merely absent.
         continue-on-error: true
+        # A step deadline, and the reason it is here rather than a job deadline:
+        # this capture is not part of the test verdict, so it must not be able to
+        # spend the budget the tests need. Before this line the step had no
+        # deadline of its own, and a pg_dump that stalled on a lock held the job
+        # until the six-hour default - the SQL tests behind it never ran, and the
+        # job's only red was a cancellation, not the stall. A stall now costs at
+        # most eight minutes, which the tests can absorb, and the outcome is
+        # reported as a failed capture rather than as a missing one.
+        timeout-minutes: 8
         run: |
           set -euo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
@@ -497,6 +511,10 @@ jobs:
         # failed upload must not turn the SQL tests' verdict into a failure. It
         # is reported below instead of swallowed.
         continue-on-error: true
+        # Same reasoning as the dump: an upload that hangs must not hold the job
+        # open. upload-artifact has its own internal retry and can wait a long
+        # time on a slow service; five minutes is far past its normal run here.
+        timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
           name: applied-schema
@@ -792,6 +810,10 @@ jobs:
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes
+    # Ten minutes is the observed ceiling per flavor; 45 leaves room for a slow
+    # Gradle cold cache and still bounds a hang that would otherwise inherit the
+    # six-hour default.
+    timeout-minutes: 45
     # Master, release branches and manual dispatch only. A PR never builds an
     # APK: it is the single most expensive thing here and a PR's job is to
     # prove the code, not to produce a binary. Use workflow_dispatch when a PR

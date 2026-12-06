@@ -583,10 +583,14 @@ BEGIN
   END IF;
   -- A complaint moves with the order. Who filed it, when and why are facts about the
   -- complaint, not about the captain, so they are carried over rather than cleared.
-  IF OLD.state = 'complaint' THEN
-    NEW.complaint_filed_by := COALESCE(OLD.complaint_filed_by, OLD.driver_id);
-    NEW.complaint_at := OLD.complaint_at;
-    NEW.complaint_reason := OLD.complaint_reason;
+  -- The test is on the new row as well as the old one: a caller that files a complaint
+  -- and changes the captain in the same statement is a complaint arriving with a move,
+  -- and the record wins over the state machine rather than being rewritten by it.
+  IF OLD.state = 'complaint' OR NEW.state = 'complaint' OR NEW.complaint_filed_by IS NOT NULL THEN
+    NEW.complaint_filed_by := COALESCE(NEW.complaint_filed_by, OLD.complaint_filed_by, OLD.driver_id);
+    NEW.complaint_at := COALESCE(NEW.complaint_at, OLD.complaint_at, now());
+    NEW.complaint_reason := COALESCE(NEW.complaint_reason, OLD.complaint_reason);
+    NEW.state := 'complaint';
     RETURN NEW;
   END IF;
   NEW.driver_confirmed_at := NULL;

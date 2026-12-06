@@ -355,10 +355,16 @@ BEGIN
   END;
 
   -- a target strictly above the actor, in scope, holding the same permission, and
-  -- the actor is its supervisor: 610 lets this call through, so only the ladder can
-  -- refuse it. The tree row is inconsistent on purpose - a center admin supervising
-  -- a governorate admin is the state the level rule exists to catch.
+  -- the actor is its supervisor. 610 lets this call through. 744's R5 does not: it
+  -- refuses a grant that would leave the target with a set equal to or larger than
+  -- the actor's, and it runs before the ladder. cta's set here is a subset of ga's
+  -- (the same three ADMIN_ codes plus ORDER_VIEW), so R5 fired first and the level
+  -- rule was never asked. One code cta holds and ga does not makes R5 pass, and the
+  -- ladder is then the only rule left that can refuse. The tree row is inconsistent
+  -- on purpose - a center admin supervising a governorate admin is the state the
+  -- level rule exists to catch.
   PERFORM pg_temp.as_user(o);
+  PERFORM public.grant_admin_permission(cta, 'ORDER_MANAGE', NULL);
   UPDATE public.admin_management SET supervisor_id = cta WHERE admin_id = ga;
   PERFORM pg_temp.as_user(cta);
   BEGIN
@@ -379,6 +385,7 @@ BEGIN
   END;
   -- put the tree back the way the rest of the file expects it
   PERFORM pg_temp.as_user(o);
+  DELETE FROM public.admin_permission_grants WHERE admin_id = cta AND permission = 'ORDER_MANAGE';
   UPDATE public.admin_management SET supervisor_id = ca WHERE admin_id = ga;
 
   -- D. eleven targets: the first fixture that reaches past one fetch batch

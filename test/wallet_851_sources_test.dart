@@ -47,6 +47,27 @@ Widget _merchantApp(
 );
 
 void main() {
+  test(
+    'invalidate keeps the previous value attached while it recomputes',
+    () async {
+      // This is what makes the pull-to-refresh safe: the dashboard invalidates the
+      // wallet provider, and riverpod hands the watcher a loading value that
+      // still carries the number it had, so the card never flashes the
+      // placeholder for a figure it already knows.
+      var calls = 0;
+      final provider = FutureProvider<int>((ref) async => ++calls);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      expect(await container.read(provider.future), 1);
+      container.invalidate(provider);
+      final refreshing = container.read(provider);
+      expect(refreshing.isLoading, isTrue);
+      expect(refreshing.hasValue, isTrue);
+      expect(refreshing.value, 1);
+      expect(await container.read(provider.future), 2);
+    },
+  );
+
   setUpAll(
     () => registerFallbackValue(http.Request('GET', Uri.parse('https://x'))),
   );
@@ -191,6 +212,41 @@ void main() {
       );
       expect(find.text('Not available yet'), findsNothing);
       expect(find.textContaining('You owe'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a refresh keeps the number it already showed', (tester) async {
+      // Exactly what riverpod hands a watcher while an invalidated provider
+      // recomputes: loading, with the previous value still attached.
+      final refreshing = AsyncValue<DriverWalletSummary>.loading()
+          .copyWithPrevious(
+            AsyncValue.data(
+              const DriverWalletSummary(
+                available: _viewAvailable,
+                dues: _captainDues,
+                owedToYou: _oldCaptainNumber,
+                earnings: 13.95,
+                compensations: 15,
+                duesKnown: true,
+              ),
+            ),
+          );
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: DriverWalletCard(
+              performance: DriverPerformance.empty,
+              wallet: refreshing,
+            ),
+          ),
+        ),
+      );
+      expect(find.textContaining('27.90'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('wallet-headline-loading')),
+        findsNothing,
+      );
+      expect(find.text('Not available yet'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

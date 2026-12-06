@@ -100,6 +100,26 @@ class DriverDashboardPage extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(driverProfileProvider(userId));
+          // The pull has to re-read everything it shows, not only the profile:
+          // the wallet and today's totals used to stay on the figures they
+          // loaded at launch, which teaches a captain that a stale number is
+          // current. Awaited so the spinner stays until the new figures are
+          // in; a failed read is each card's state to report, never an
+          // exception thrown out of the indicator.
+          try {
+            final profile = await ref.read(
+              driverProfileProvider(userId).future,
+            );
+            if (profile == null) return;
+            ref.invalidate(_performanceProvider(profile.id));
+            ref.invalidate(_walletSummaryProvider(profile.id));
+            await Future.wait([
+              ref.read(_performanceProvider(profile.id).future),
+              ref.read(_walletSummaryProvider(profile.id).future),
+            ]);
+          } catch (_) {
+            return;
+          }
         },
         child: profileAsync.when(
           data: (profile) {

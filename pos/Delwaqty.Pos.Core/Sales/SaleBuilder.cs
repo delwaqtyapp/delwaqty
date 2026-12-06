@@ -101,6 +101,18 @@ namespace Delwaqty.Pos.Core.Sales
         /// </summary>
         public const int WeightQtyDecimals = 3;
 
+        /// <summary>
+        /// The one rule for a weighed quantity, called by the entry points and by AddLine:
+        /// round to the stored precision, and report false when what is left is not a sale.
+        /// Callers refuse the line at the field; AddLine's throw is the backstop for a caller
+        /// that forgot.
+        /// </summary>
+        public static bool TryRoundWeight(decimal qty, out decimal rounded)
+        {
+            rounded = Math.Round(qty, WeightQtyDecimals, MidpointRounding.AwayFromZero);
+            return rounded > 0m;
+        }
+
         public void AddLine(SaleLine line)
         {
             if (line == null) throw new ArgumentNullException("line");
@@ -109,9 +121,15 @@ namespace Delwaqty.Pos.Core.Sales
             if (string.IsNullOrWhiteSpace(line.Name)) throw new ArgumentException("line.Name required");
             if (line.IsWeightBased)
             {
-                line.Qty = Math.Round(line.Qty, WeightQtyDecimals, MidpointRounding.AwayFromZero);
-                if (line.Qty <= 0)
+                decimal rounded;
+                // The guard is a backstop, not the place the cashier meets this rule. Every
+                // entry point calls TryRoundWeight BEFORE it builds the line, so a weight too
+                // small to be a sale is refused at the field with a message - never thrown
+                // mid-build, where it would take a half-finished cart away from someone
+                // standing at a till with a customer.
+                if (!TryRoundWeight(line.Qty, out rounded))
                     throw new ArgumentOutOfRangeException("line.Qty", "a weight that rounds to zero is not a sale");
+                line.Qty = rounded;
             }
             _lines.Add(line);
         }

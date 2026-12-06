@@ -33,7 +33,15 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(0.333m, line.Qty);
             Assert.Equal(113.40m, line.Total);   // priced from 0.333, not from 0.3333
 
-            // A weight that rounds away is refused rather than sold as zero.
+            // A weight that rounds away is refused rather than sold as zero - and the rule
+            // the entry points call is the one that decides, so the refusal can happen at the
+            // field instead of mid-build.
+            decimal rounded;
+            Assert.False(SaleBuilder.TryRoundWeight(0.0001m, out rounded));
+            Assert.True(SaleBuilder.TryRoundWeight(0.3333m, out rounded));
+            Assert.Equal(0.333m, rounded);
+
+            // AddLine's throw stays as the backstop for a caller that skipped the rule.
             Assert.Throws<ArgumentOutOfRangeException>(() => new SaleBuilder().AddLine(
                 new SaleLine { Name = "لحم", Qty = 0.0001m, UnitPrice = 340.55m, Unit = "kg", IsWeightBased = true }));
         }

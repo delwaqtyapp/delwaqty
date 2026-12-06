@@ -383,7 +383,16 @@ namespace Delwaqty.Pos.Wpf
                 // thousandfold undercharge on the one kind of line nobody rechecks.
                 var asked = InputDialog.AskAmount(this, "الوزن", WeightPrompt(row.Unit), "1");
                 if (!asked.HasValue || asked.Value <= 0) return;
-                qty = asked.Value;
+                // The weight is rounded and refused HERE, at the field, before the line
+                // exists. AddLine would throw the same rule, and a throw at that point lands
+                // mid-build with the cart half made - which is a cashier losing a sale in
+                // front of a customer.
+                if (!SaleBuilder.TryRoundWeight(asked.Value, out qty))
+                {
+                    MessageBox.Show(this, "الوزن صغير جدا. اكتب وزنا أكبر من صفر.", "الوزن",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
             }
             var line = new SaleLine
             {
@@ -417,12 +426,19 @@ namespace Delwaqty.Pos.Wpf
             if (!price.HasValue) return;
             var qty = InputDialog.AskAmount(this, "صنف سريع", "الكمية (للوزن: بالكيلو مثل 0.5):", "1");
             if (!qty.HasValue || qty.Value <= 0) return;
+            var qtyValue = qty.Value;
+            if (qtyValue != Math.Floor(qtyValue) && !SaleBuilder.TryRoundWeight(qtyValue, out qtyValue))
+            {
+                MessageBox.Show(this, "الكمية صغيرة جدا. اكتب كمية أكبر من صفر.", "صنف سريع",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             var line = new SaleLine
             {
                 Name = name.Trim(),
-                Qty = qty.Value,
+                Qty = qtyValue,
                 UnitPrice = price.Value,
-                IsWeightBased = qty.Value != Math.Floor(qty.Value),
+                IsWeightBased = qtyValue != Math.Floor(qtyValue),
             };
             _sale.AddLine(line);
             _cart.Add(line);

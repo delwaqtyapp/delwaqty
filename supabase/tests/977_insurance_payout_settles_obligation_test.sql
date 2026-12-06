@@ -1,17 +1,19 @@
--- 977: a payout settles an obligation, so the status flip has a row behind it.
+-- 977: the insurance payout records what is owed. It does not say the customer
+-- was paid.
 --
--- It must: pay out of the merchant's insurance balance and leave an APPROVED
--- refund_requests row for the order; flip payment_status to 'refunded' only with
--- that row present; refuse a second payout for an order that is already settled,
--- taking nothing from the balance; and settle a pending customer request in
--- place instead of filing a second row for the same order.
+-- It must: debit the merchant's insurance balance once; leave a PENDING
+-- refund_requests row for the shortfall; leave orders.payment_status at 'paid',
+-- because the customer has not been handed anything yet; notify the customer;
+-- answer a second call without taking a second pound; and refuse outright, before
+-- any money moves, when the order already has a live request - the customer's own
+-- request is never touched or overwritten.
 --
 -- Run after migration 977. This file has never been executed - there is no
 -- Postgres server on the machine it was written on, only the client - so CI is
 -- its first real run. If it fails, look at the fixture first.
 
 BEGIN;
-SELECT plan(8);
+SELECT plan(11);
 
 CREATE TEMP TABLE _t977 (ow uuid, cu uuid, mu uuid, m1 uuid, o1 uuid, o2 uuid);
 GRANT SELECT ON _t977 TO anon, authenticated;
@@ -49,8 +51,13 @@ BEGIN
   v_step := 'orders';
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status,
                             payment_method, subtotal, delivery_fee, total_amount)
-    VALUES (o1, cu, m1, 'delivered', 'paid', 'cash', 150, 15, 165),
-           (o2, cu, m1, 'delivered', 'paid', 'cash', 100, 15, 115);
+    VALUES (o1, cu, m1, 'cancelled', 'paid', 'cash', 150, 15, 165),
+           (o2, cu, m1, 'cancelled', 'paid', 'cash', 100, 15, 115);
+
+  -- o2 already has the customer's own request open
+  v_step := 'customer request';
+  INSERT INTO public.refund_requests (order_id, user_id, amount, reason_code, details, status)
+    VALUES (o2, cu, 40, 'quality', 'the customer asked first', 'pending');
 
   -- the product ships the insurance feature off; this suite exercises it
   v_step := 'insurance on';
@@ -71,7 +78,7 @@ $fx$;
 SELECT ok(NOT EXISTS (SELECT 1 FROM _t977_err),
   'fixture: ' || COALESCE((SELECT 'died at ' || step || ': ' || left(msg, 90)
                              FROM _t977_err LIMIT 1),
-                          'an owner, a customer, a shop, two paid orders, insurance on with 400'));
+                          'an owner, a customer, a shop, two cancelled paid orders, one with the customer''s own request open'));
 
 CREATE OR REPLACE FUNCTION pg_temp.t977_settle(p_uid uuid, p_order uuid, p_amount numeric)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
@@ -85,50 +92,55 @@ BEGIN
 END
 $fn$;
 
--- ── the payout leaves the obligation behind it ──────────────────────────────
+-- ── the payout records the debt ────────────────────────────────────────────
 INSERT INTO _t977_out SELECT 'payout', pg_temp.t977_settle(
   (SELECT ow FROM _t977), (SELECT o1 FROM _t977), 150);
 
 SELECT is((SELECT v ->> 'ok' FROM _t977_out WHERE k = 'payout'), 'true',
-  'a paid order pays out of the merchant insurance balance');
+  'a cancelled paid order pays out of the merchant insurance balance');
+
+SELECT is((SELECT v ->> 'owed' FROM _t977_out WHERE k = 'payout'), '150.00',
+  'and it answers with what is now owed');
 
 SELECT is((SELECT count(*)::int FROM public.refund_requests r, _t977 t
-            WHERE r.order_id = t.o1 AND r.status = 'approved' AND r.approved_amount = 150),
-  1, 'the payout leaves one approved obligation row for the order');
+            WHERE r.order_id = t.o1 AND r.status = 'pending' AND r.amount = 150),
+  1, 'the payout leaves a PENDING obligation row for the shortfall');
+
+SELECT is((SELECT count(*)::int FROM public.refund_requests r, _t977 t
+            WHERE r.order_id = t.o1 AND r.status = 'approved'),
+  0, 'and it does not write approved: the customer has not been paid yet');
 
 SELECT is((SELECT o.payment_status FROM public.orders o, _t977 t WHERE o.id = t.o1),
-  'refunded', 'and the order says refunded only with that row in place');
+  'paid', 'the order still says paid, because no money reached the customer');
 
 SELECT is((SELECT a.balance::text FROM public.merchant_insurance_accounts a, _t977 t
             WHERE a.merchant_id = t.m1),
   '250.00', 'the merchant insurance balance took the payout, once');
 
--- ── the same order cannot be paid twice ─────────────────────────────────────
--- Drop the ledger row so the ledger's own guard cannot answer first: this is the
--- case where the payout runs again with the obligation row already there.
-DELETE FROM public.merchant_insurance_ledger
- WHERE order_id = (SELECT o1 FROM _t977) AND kind = 'refund_payout';
+SELECT is((SELECT count(*)::int FROM public.notifications n, _t977 t
+            WHERE n.user_id = t.cu AND n.data ->> 'refund_request_id' IS NOT NULL
+              AND n.data ->> 'status' = 'pending'),
+  1, 'and the customer is told what is owed and that it comes in cash');
 
-INSERT INTO _t977_out SELECT 'payout_again', pg_temp.t977_settle(
+-- ── a second call takes nothing ────────────────────────────────────────────
+INSERT INTO _t977_out SELECT 'again', pg_temp.t977_settle(
   (SELECT ow FROM _t977), (SELECT o1 FROM _t977), 150);
-
-SELECT is((SELECT v ->> 'code' FROM _t977_out WHERE k = 'payout_again'),
-  'REFUND_ALREADY_SETTLED', 'a second payout for a settled order is refused, not paid again');
 
 SELECT is((SELECT a.balance::text FROM public.merchant_insurance_accounts a, _t977 t
             WHERE a.merchant_id = t.m1),
-  '250.00', 'and the refused second payout takes nothing from the balance');
+  '250.00', 'a second call for the same order takes nothing more from the balance');
 
--- ── a pending customer request is settled in place ──────────────────────────
-INSERT INTO public.refund_requests (order_id, user_id, amount, reason_code, details, status)
-  SELECT o2, cu, 40, 'other', 'customer asked for a refund', 'pending' FROM _t977;
+-- ── the customer's own request is never touched ────────────────────────────
+INSERT INTO _t977_out SELECT 'blocked', pg_temp.t977_settle(
+  (SELECT ow FROM _t977), (SELECT o2 FROM _t977), 115);
 
-INSERT INTO _t977_out SELECT 'settle_pending', pg_temp.t977_settle(
-  (SELECT ow FROM _t977), (SELECT o2 FROM _t977), 40);
+SELECT is((SELECT v ->> 'code' FROM _t977_out WHERE k = 'blocked'), 'OBLIGATION_ALREADY_OPEN',
+  'an order with the customer''s own request open is refused by name');
 
-SELECT is((SELECT count(*)::int || '/' || max(r.status) || '/' || max(r.approved_amount)::text
+SELECT is((SELECT r.status || '/' || r.amount::text || '/' || coalesce(r.details, '')
              FROM public.refund_requests r, _t977 t WHERE r.order_id = t.o2),
-  '1/approved/40.00', 'a pending customer request is settled in place, not filed a second time');
+  'pending/40.00/the customer asked first',
+  'and that request is left exactly as the customer filed it');
 
 SELECT * FROM finish();
 ROLLBACK;

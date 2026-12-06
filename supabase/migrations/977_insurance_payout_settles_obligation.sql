@@ -8,12 +8,25 @@
 -- database said the customer was owed anything. The next reviewer looking at
 -- that order had nothing to look at, and a second payout had nothing to stop it.
 --
--- WHAT IT DOES NOW. A payout settles the obligation for that order, or records
--- one and settles it in the same transaction. If the order already has an
--- approved refund it answers REFUND_ALREADY_SETTLED before any pound leaves the
--- insurance balance. The ledger's own idempotency guard, the amount cap at the
--- order total, the paid-order check and the region-scoped permission check are
--- all unchanged.
+-- WHAT IT DOES NOW. It debits the merchant's insurance balance, then records what
+-- is OWED as a PENDING refund_requests row carrying the shortfall - the payout
+-- minus whatever the customer has already been credited for that order. It does
+-- not approve anything: approved means the customer was paid, and the cash
+-- settlement (1003) is what closes the row with a reference and a timestamp. The
+-- customer is notified in the same statement.
+--
+-- It never touches a request the customer filed: one live row per order is the
+-- table's own rule, so when one exists this refuses before any money leaves the
+-- balance, naming the row and its status (OBLIGATION_ALREADY_OPEN for a pending
+-- one, REFUND_ALREADY_SETTLED for an approved one). If the order is already
+-- credited in full it refuses with ALREADY_CREDITED before debiting.
+--
+-- The ledger's own idempotency guard, the amount cap at the order total, the
+-- paid-order check and the region-scoped permission check are all unchanged.
+--
+-- payment_status is NOT flipped here. The money left the merchant, but the
+-- customer has not been paid yet, so the order still says 'paid' until the cash
+-- settlement records the handover.
 --
 -- WHAT IT DELIBERATELY DOES NOT DO. It does not touch wallets: no _wallet_credit
 -- call, no wallet_transactions row. The payout is from the merchant's insurance
@@ -44,7 +57,8 @@ CREATE OR REPLACE FUNCTION public.admin_settle_customer_refund_from_merchant_ins
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric; v_req_id uuid;
+DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric;
+  v_req_id uuid; v_req_status text; v_already numeric; v_owed numeric;
 BEGIN
   -- 557/601 rule: a money decision needs the financial-settlement approve
   -- permission, inside the admin's own region. The owner passes both checks:
@@ -79,12 +93,24 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_ORDER_TOTAL',
       'amount', round(p_amount, 2), 'order_total', o.total_amount);
   END IF;
-  -- 977: an order whose refund is already approved is settled. Refuse before a
-  -- pound leaves the insurance balance, and before the paid check can answer for
-  -- it - a settled order is 'refunded', so ORDER_NOT_PAID would hide the reason.
-  IF EXISTS (SELECT 1 FROM public.refund_requests r
-              WHERE r.order_id = p_order_id AND r.status = 'approved') THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'REFUND_ALREADY_SETTLED');
+  -- 977 review: this payout never touches a request the CUSTOMER filed. Their
+  -- words about why they asked stay their words, and their row's status is not
+  -- this function's to move. One live row per order is the rule the table already
+  -- enforces (refund_requests_one_live_per_order), so when one is there this
+  -- refuses and names it before a pound leaves the insurance balance.
+  SELECT r.id, r.status INTO v_req_id, v_req_status
+    FROM public.refund_requests r
+   WHERE r.order_id = p_order_id AND r.status IN ('pending','approved')
+   ORDER BY (r.status = 'pending') DESC, r.created_at
+   LIMIT 1;
+  IF v_req_id IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false,
+      'code', CASE WHEN v_req_status = 'approved'
+                   THEN 'REFUND_ALREADY_SETTLED' ELSE 'OBLIGATION_ALREADY_OPEN' END,
+      'refund_request_id', v_req_id, 'status', v_req_status,
+      'message', CASE WHEN v_req_status = 'approved'
+        THEN 'This order already has an approved refund; paying it again from insurance would pay the customer twice.'
+        ELSE 'This order already has a live refund request. Settle that request - in cash with a reference - instead of opening a second one.' END);
   END IF;
   -- 749 review fix (second pass): only a PAID order can be refunded. Debiting
   -- the merchant's insurance for a refund that never happened is a quiet loss
@@ -104,39 +130,52 @@ BEGIN
   VALUES (o.merchant_id, 'refund_payout', p_order_id, -round(p_amount, 2), a.balance - round(p_amount, 2),
           'customer refund — ' || public._749_clean_text(p_reason), auth.uid())
   ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
-  -- 977: a payout with no obligation behind it is how the next reviewer pays the
-  -- customer twice. So the payout settles the obligation that already exists for
-  -- this order, or records one and settles it in the same transaction: the status
-  -- flip below can never happen without a row behind it.
-  SELECT r.id INTO v_req_id
-    FROM public.refund_requests r
-   WHERE r.order_id = p_order_id AND r.status = 'pending'
-   ORDER BY r.created_at
-   LIMIT 1;
-  IF v_req_id IS NULL THEN
-    INSERT INTO public.refund_requests
-      (order_id, user_id, amount, reason_code, details)
-    VALUES (p_order_id, o.user_id, round(p_amount, 2), 'other',
-            left('Insurance payout: ' || public._749_clean_text(p_reason), 500))
-    RETURNING id INTO v_req_id;
+  -- 977 review: the payout records what is now OWED, and nothing more. It does not
+  -- write 'approved' - approved means the customer was paid, and admin_review_refund
+  -- pairs approval with a credit in the same statement. An approved row with no
+  -- payment behind it would be a lie in the one place a customer can read it.
+  -- The row this writes is PENDING: the cash settlement closes it with a reference
+  -- and a timestamp, and only then is it approved.
+  --
+  -- The amount is the SHORTFALL, not the payout: what the customer has already
+  -- been credited for this order comes off the top, so a partial earlier credit is
+  -- not paid twice.
+  SELECT coalesce(sum(t.amount), 0) INTO v_already
+    FROM public.wallet_transactions t
+    JOIN public.wallets w ON w.id = t.wallet_id
+   WHERE w.user_id = o.user_id AND t.type = 'credit'
+     AND t.reference_type = 'refund' AND t.reference_id = p_order_id;
+  v_owed := round(p_amount - v_already, 2);
+  IF v_owed <= 0 THEN
+    -- Everything was already credited: there is nothing left to owe, and paying
+    -- it out of insurance would be the double payment this change exists to stop.
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_CREDITED',
+      'already_credited', v_already, 'amount', round(p_amount, 2));
   END IF;
-  UPDATE public.refund_requests
-     SET status = 'approved',
-         approved_amount = round(p_amount, 2),
-         review_note = left('Paid from the merchant insurance balance: ' || public._749_clean_text(p_reason), 500),
-         reviewed_by = auth.uid(),
-         reviewed_at = now()
-   WHERE id = v_req_id;
-  -- The status flip stays conditional as belt and braces (749 review fix): only
-  -- an order that is PAID becomes 'refunded', and now only after the obligation
-  -- row above exists.
-  UPDATE public.orders SET payment_status = 'refunded' WHERE id = p_order_id AND payment_status = 'paid';
-  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-  SELECT m.owner_user_id, 'تم خصم استرداد من فلوس التأمين',
-         'اتخصم ' || round(p_amount, 2)::text || ' جنيه من فلوس تأمين المحل — استرداد عميل.',
-         'insurance_refund', jsonb_build_object('order_id', p_order_id, 'amount', p_amount), 'normal', true
-    FROM public.merchants m WHERE m.id = o.merchant_id;
-  RETURN jsonb_build_object('ok', true, 'refunded', round(p_amount, 2),
-                            'refund_request_id', v_req_id);
+
+  INSERT INTO public.refund_requests
+    (order_id, user_id, amount, reason_code, details, status)
+  VALUES (p_order_id, o.user_id, v_owed, 'other',
+          left('Insurance payout from the merchant balance: '
+               || public._749_clean_text(p_reason)
+               || ' (paid out ' || round(p_amount, 2)::text || ')', 500),
+          'pending')
+  RETURNING id INTO v_req_id;
+
+  -- The customer is told what is owed and that it comes in cash, the same way the
+  -- refund review tells them the outcome of a request.
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (o.user_id, 'مبلغ مستحق ليك',
+          'اتسجل ليك استرداد ' || v_owed::text || ' ج.م على الطلب، وهيتصرف ليك نقدًا.',
+          'order',
+          jsonb_build_object('order_id', p_order_id, 'refund_request_id', v_req_id,
+                             'status', 'pending', 'amount', v_owed),
+          true);
+
+  RETURN jsonb_build_object('ok', true, 'refunded', false, 'owed', v_owed,
+                            'paid_out', round(p_amount, 2),
+                            'already_credited', v_already,
+                            'refund_request_id', v_req_id,
+                            'refund_request_status', 'pending');
 END;
 $function$;

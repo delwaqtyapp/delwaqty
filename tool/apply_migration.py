@@ -83,8 +83,9 @@ WHAT A RUN STILL CANNOT CHECK, BY NAME (the 878-945 band, measured 2026-12-06)
   creates a unique index at the top level, so it is probeable now.
   * Refuses a file that is not the one on origin/master (--allow-uncommitted
     overrides, and the override must name the blob it is overriding with
-    --accept-blob), and refuses a file that contains its own transaction
-    control or a psql meta-command.
+    --accept-blob; a file that is already the merged one needs no blob, because
+    there is nothing to accept), and refuses a file that contains its own
+    transaction control or a psql meta-command.
 
 THE TRANSACTION CHECK IS A PARSE, NOT A TEXT SCAN
 
@@ -516,25 +517,38 @@ def check_uncommitted(migration, accept_blob):
     file that changed between plan and apply no longer matches it.
     """
     blob = git_blob_sha(migration.text)
+    # A hash that is not this file's is refused whatever else is true: it is the
+    # one signal that the operator is thinking about a different text, and this
+    # is the cheapest place to catch it.
+    if accept_blob and not blob_matches(blob, accept_blob):
+        raise Refused(
+            "%s: --accept-blob %r is not this file, whose blob is %s. The file "
+            "changed since the plan printed it, or the hash came from another "
+            "file. Nothing was applied."
+            % (migration.name, accept_blob, blob))
+    if committed_blob(migration) == blob:
+        # Nothing to override: the flag was passed on a file that is already the
+        # merged one. Demanding a hash here would teach people to paste one
+        # without reading it, which is the habit this flag exists to break.
+        print("%s matches origin/master: nothing to accept, applying the merged "
+              "file" % migration.name)
+        return blob
     if not accept_blob:
         raise Refused(
             "%s: --allow-uncommitted applies a file that is not the one on "
             "origin/master, so the override has to name what it is overriding. "
             "Pass --accept-blob %s (the blob hash of the text this run would "
             "execute, printed by the plan). Nothing was applied."
-            % (migration.name, blob[:12]))
-    if not blob_matches(blob, accept_blob):
-        raise Refused(
-            "%s: --accept-blob %r is not this file, whose blob is %s. The file "
-            "changed since the plan printed it, or the hash came from another "
-            "file. Nothing was applied."
-            % (migration.name, accept_blob, blob[:12]))
+            % (migration.name, blob))
     return blob
 
 
 def committed_blob(migration):
     """The blob origin/master holds for this file, or None if it holds none."""
-    rel = str(migration.path.relative_to(ROOT))
+    try:
+        rel = str(migration.path.relative_to(ROOT))
+    except (AttributeError, ValueError):
+        return None
     return _git("rev-parse", "--verify", "origin/master:" + rel)
 
 
@@ -551,20 +565,24 @@ def check_source(migration):
     if _git("rev-parse", "--verify", "origin/master") is None:
         raise Refused(
             "%s: this clone has no origin/master, so the file cannot be shown to "
-            "be the merged one. Fetch it, or pass --allow-uncommitted and say why"
-            % migration.name
+            "be the merged one. Fetch it, or apply this text on purpose with "
+            "--allow-uncommitted --accept-blob %s (the blob hash of the text this "
+            "run would execute)" % (migration.name, local)
         )
     on_master = _git("rev-parse", "--verify", "origin/master:" + rel)
     if on_master is None:
         raise Refused(
             "%s is not on origin/master. An unmerged migration has not been "
-            "reviewed and can still be renumbered by the merge; pass "
-            "--allow-uncommitted only if that is the point" % rel
+            "reviewed and can still be renumbered by the merge. If that is the "
+            "point, apply it on purpose with --allow-uncommitted --accept-blob %s"
+            % (rel, local)
         )
     if on_master != local:
         raise Refused(
             "%s differs from origin/master (working tree %s..., master %s...). "
-            "Commit it, or apply the merged file" % (rel, local[:12], on_master[:12])
+            "Commit it, or apply the merged file - or, if the working-tree text is "
+            "what you mean to run, say so with --allow-uncommitted --accept-blob %s"
+            % (rel, local[:12], on_master[:12], local)
         )
 
 
@@ -1845,6 +1863,24 @@ def self_test():
          refused(lambda: check_uncommitted(fake, "0" * 12)))
     case("--allow-uncommitted with the right blob returns it",
          check_uncommitted(fake, fake_blob[:12]) == fake_blob)
+    # A file that is already origin/master's needs no blob: there is nothing to
+    # accept, and demanding one there is how a flag gets pasted unread.
+    saved_committed = globals()["committed_blob"]
+    try:
+        globals()["committed_blob"] = lambda m: git_blob_sha(m.text)
+        def _accepts_without_blob():
+            try:
+                return check_uncommitted(fake, None) == fake_blob
+            except Refused:
+                return False
+        case("a file that matches origin/master needs no blob",
+             _accepts_without_blob())
+        case("a matching file still refuses a blob that is not its own",
+             refused(lambda: check_uncommitted(fake, "0" * 12)))
+    finally:
+        globals()["committed_blob"] = saved_committed
+    case("a file that is not origin/master's still needs a blob",
+         refused(lambda: check_uncommitted(fake, None)))
 
     # prove_target on the management-API path asks the API which project the
     # ref reaches, and refuses a different one, an unnamed one, or no answer.
@@ -2180,12 +2216,6 @@ def main(argv):
         print("refused: --accept-blob names the file --allow-uncommitted is "
               "overriding. Without that flag the file is checked against "
               "origin/master and there is nothing to accept.", file=sys.stderr)
-        return 2
-    if args.allow_uncommitted and not args.accept_blob:
-        print("refused: --allow-uncommitted applies a file that is not on "
-              "origin/master, and it has to name that file: run the plan first "
-              "and pass its blob line to --accept-blob. Nothing was applied.",
-              file=sys.stderr)
         return 2
     if args.apply and not args.confirm:
         print("refused: --apply needs --confirm <versions>, restating what is about "

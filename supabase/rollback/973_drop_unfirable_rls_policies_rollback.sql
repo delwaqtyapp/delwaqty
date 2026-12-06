@@ -158,5 +158,8 @@ DROP POLICY IF EXISTS "admins select suggestions" ON public.suggestions;
 CREATE POLICY "admins select suggestions" ON public.suggestions
   FOR SELECT TO public USING (is_admin());
 
--- The one live change 973 made, reversed.
-REVOKE SELECT ON public.suggestions FROM authenticated;
+-- No grant is restored, because 973 changes none. An earlier draft granted
+-- table-level SELECT on public.suggestions and this file took it back with a
+-- REVOKE; that REVOKE would also have removed 428's ten column-level SELECT
+-- grants, which ordinary users need to read their own rows. Neither the grant
+-- nor the revoke belongs in this pair of files.

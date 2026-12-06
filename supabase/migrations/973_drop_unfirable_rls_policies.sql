@@ -33,11 +33,24 @@
 -- pgTAP job 146082436111 of run 47649021902). That day: 360 policies on public
 -- tables, 36 unfirable.
 --
--- THE ARITHMETIC, so a reviewer can check it:
---   36  unfirable, measured
---   -5  already dropped by 918, the five insurance read policies (PR #908)
---   -1  kept here and made live by a GRANT (suggestions: users select own suggestions)
---   =30 on the list below, on 20 tables
+-- THE MEASUREMENT AND THE ARITHMETIC, all from the run that produced the list:
+--   29  unfirable policies on public tables, measured with the test below
+--        (table-level privilege OR any column privilege for SELECT, INSERT and
+--        UPDATE; table-level only for DELETE, which has no column form)
+--   -5  of those are the five insurance read policies 918 owns (allowed_extra
+--        below), kept separate so this file is correct whether or not 918 has run
+--   =24 policies on the list below, on 15 tables
+--
+-- ROWS THAT LEFT THE FIRST LIST, and why. The first list was measured with a
+-- table-level-only test, so it counted policies as dead that fire through
+-- COLUMN grants. Each of these is alive in this database and is NOT dropped:
+--   cashier_devices|cashier_devices_owner_read|r
+--   driver_obligations|driver_obligations_read_own|r
+--   merchant_staff|merchant_staff_read|r
+--   merchants|Merchants readable by signed-in users|r
+--   products|Products are viewable by everyone|r
+--   suggestions|admins select suggestions|r
+--   suggestions|users select own suggestions|r
 --
 -- TWO POLICIES THAT LOOK LIKE THESE STAY: products "Merchant owners can manage
 -- products" and service_providers "Admins can manage providers". They are
@@ -56,28 +69,21 @@ DECLARE
     'admin_region_assignments|admin_region_assignments owner delete|d',
     'admin_region_assignments|admin_region_assignments owner insert|a',
     'admin_region_assignments|admin_region_assignments owner update|w',
-    'cashier_devices|cashier_devices_owner_read|r',
     'delivery_batches|delivery_batches_read_driver|r',
     'delivery_batches|delivery_batches_read_merchant|r',
     'driver_commission_accounts|driver_commission_read_own|r',
     'driver_commission_ledger|driver_commission_ledger_read_own|r',
-    'driver_obligations|driver_obligations_read_own|r',
     'driver_tips_ledger|driver_tips_read_own|r',
     'merchant_cash_balances|merchant_cash_balances_read_own|r',
     'merchant_cash_ledger|merchant_cash_ledger_read_own|r',
     'merchant_cash_payout_requests|merchant_cash_payout_requests_read_own|r',
-    'merchant_staff|merchant_staff_read|r',
-    'merchants|Merchants readable by signed-in users|r',
-    'products|Products are viewable by everyone|r',
     'reservations|res_user_create|a',
     'reservations|reservations_insert_own|a',
     'service_bookings|Users can create own bookings|a',
     'service_providers|Public can view available providers|r',
     'service_providers|service_providers_select_own|r',
     'settlement_requests|settlement_requests_read_own|r',
-    'suggestions|admins insert suggestions|a',
-    'suggestions|admins select suggestions|r',
-    'suggestions|users select own suggestions|r'
+    'suggestions|admins insert suggestions|a'
   ];
   allowed_extra text[] := ARRAY[
     'driver_insurance_accounts|driver_insurance_account_read_own|r',
@@ -109,8 +115,18 @@ BEGIN
        WHERE ns.nspname = 'public'),
     x AS (
       SELECT pol.*, ro.rolname AS rn,
+             -- A role holds a privilege for the policy's own command if it holds it
+             -- on the table OR on any column of it. has_table_privilege alone misses
+             -- column grants: 556 grants authenticated SELECT(id) on merchants and
+             -- products, 879 and 444 do the same on their tables, and 428 grants ten
+             -- named columns on suggestions. A policy that fires for a column-granted
+             -- read is NOT dead. DELETE has no column form, so it stays table-level.
              (SELECT array_agg(pv) FROM unnest(pol.privs) pv
-               WHERE has_table_privilege(ro.rolname, pol.reloid, pv)) AS held
+               WHERE CASE pv
+                       WHEN 'DELETE' THEN has_table_privilege(ro.rolname, pol.reloid, pv)
+                       ELSE has_table_privilege(ro.rolname, pol.reloid, pv)
+                            OR has_any_column_privilege(ro.rolname, pol.reloid, pv)
+                     END) AS held
         FROM pol CROSS JOIN LATERAL unnest(pol.roles) ro(rolname))
     SELECT coalesce(array_agg(format('%s|%s|%s', tbl, polname, polcmd) ORDER BY 1), ARRAY[]::text[])
       FROM x
@@ -166,8 +182,18 @@ BEGIN
        WHERE ns.nspname = 'public'),
     x AS (
       SELECT pol.*, ro.rolname AS rn,
+             -- A role holds a privilege for the policy's own command if it holds it
+             -- on the table OR on any column of it. has_table_privilege alone misses
+             -- column grants: 556 grants authenticated SELECT(id) on merchants and
+             -- products, 879 and 444 do the same on their tables, and 428 grants ten
+             -- named columns on suggestions. A policy that fires for a column-granted
+             -- read is NOT dead. DELETE has no column form, so it stays table-level.
              (SELECT array_agg(pv) FROM unnest(pol.privs) pv
-               WHERE has_table_privilege(ro.rolname, pol.reloid, pv)) AS held
+               WHERE CASE pv
+                       WHEN 'DELETE' THEN has_table_privilege(ro.rolname, pol.reloid, pv)
+                       ELSE has_table_privilege(ro.rolname, pol.reloid, pv)
+                            OR has_any_column_privilege(ro.rolname, pol.reloid, pv)
+                     END) AS held
         FROM pol CROSS JOIN LATERAL unnest(pol.roles) ro(rolname))
     SELECT coalesce(array_agg(format('%s|%s|%s', tbl, polname, polcmd) ORDER BY 1), ARRAY[]::text[])
       FROM x
@@ -179,15 +205,24 @@ BEGIN
   IF unexpected IS NOT NULL THEN
     RAISE EXCEPTION '973 postcheck: still dead after the drops: %', unexpected;
   END IF;
+
+  -- This migration must not change any privilege. If a later edit adds a grant,
+  -- this catches it: table-level SELECT on suggestions stays absent, which is
+  -- what keeps admin_notes, reviewed_at, reviewed_by and linked_url out of an
+  -- owner's reach.
+  IF has_table_privilege('authenticated', 'public.suggestions', 'SELECT') THEN
+    RAISE EXCEPTION '973 postcheck: authenticated holds table-level SELECT on public.suggestions; this migration must not change grants';
+  END IF;
 END
 $apply$;
 
--- ── the one policy that is kept, and made live ───────────────────────────────
--- suggestions "users select own suggestions" (USING user_id = auth.uid()) was
--- dead for the same reason as the rest: SELECT was never granted. It is the
--- owner reading his own suggestions, so the fix is the grant, not the drop.
--- authenticated only: anon has no business reading suggestions, and granting it
--- would make the policy live for a role that should never reach the table.
--- GRANT is idempotent, so this line is correct whether or not the policy was
--- alive before it ran.
-GRANT SELECT ON public.suggestions TO authenticated;
+-- ── no grant changes ─────────────────────────────────────────────────────────
+-- An earlier draft granted SELECT on public.suggestions to authenticated, to
+-- make "users select own suggestions" fire. That was wrong. 428 already grants
+-- SELECT on ten named columns, which is what the owner read needs, and a
+-- TABLE-level grant also exposes admin_notes, reviewed_at, reviewed_by and
+-- linked_url on the owner's own rows: a row policy limits rows, not columns,
+-- and 429 requires authenticated to be unable to read linked_url. That policy
+-- was never dead in the first place, and it is not on the list above.
+-- So this migration changes no privilege at all. It only drops policies that
+-- cannot fire.

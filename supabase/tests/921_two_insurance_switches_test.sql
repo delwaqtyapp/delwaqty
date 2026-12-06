@@ -16,8 +16,10 @@
 -- refused with INSURANCE_DISABLED while its own switch is off and accepted while
 -- it is on, independently; accepting an order shortfall is refused with
 -- CAPTAIN_INSURANCE_OFF while the captain switch is off, because the hold it
--- takes comes out of the captain's cover; and the holdings prompt counts each
--- side's money separately. Fixtures rolled back.
+-- takes comes out of the captain's cover; 749's merchant refund follows the
+-- merchant switch, proved with the two switches set differently in both
+-- directions; and the holdings prompt counts each side's money separately.
+-- Fixtures rolled back.
 BEGIN;
 
 DO $$
@@ -232,6 +234,37 @@ BEGIN
   PERFORM set_config('role','none',true);
   ASSERT (SELECT count(*) FROM public.platform_features WHERE key = 'insurance') = 1,
     'the legacy row itself must survive in the table';
+
+  -- ── 9. THE SPLIT, PROVED: with the two switches set differently, each money
+  --        path follows its own and ignores the other. This is the section that
+  --        makes the two-switch design a design and not a coincidence.
+  --        Step 7 left captain OFF and merchant ON.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refund_from_merchant_insurance(gen_random_uuid(), 10, 'split check');
+  ASSERT (v->>'code') = 'NOT_FOUND',
+    'captain off / merchant on: the merchant refund must pass its own switch and stop at the order, got '||v::text;
+  PERFORM set_config('role','none',true);
+  v_caught := false; v_msg := NULL;
+  BEGIN
+    INSERT INTO public.driver_insurance_topups (driver_id, amount, requested_by) VALUES (d1, 50, u1);
+  EXCEPTION WHEN OTHERS THEN v_caught := true; GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT; END;
+  ASSERT v_caught AND v_msg = 'INSURANCE_DISABLED',
+    'captain off / merchant on: the captain path must still follow the captain switch, got '||COALESCE(v_msg,'no error');
+
+  -- the mirror image: captain ON, merchant OFF
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.set_platform_feature('insurance_captain', true, 'split check: captain on', false);
+  ASSERT (v->>'ok')::boolean, 'the captain switch must go on for the split check, got '||v::text;
+  v := public.set_platform_feature('insurance_merchant', false, 'split check: merchant off', true);
+  ASSERT (v->>'ok')::boolean, 'the merchant switch must go off for the split check, got '||v::text;
+  v := public.admin_settle_customer_refund_from_merchant_insurance(gen_random_uuid(), 10, 'split check');
+  ASSERT COALESCE((v->>'insurance_disabled')::boolean, false),
+    'captain on / merchant off: the merchant refund must be refused by the merchant switch, got '||v::text;
+  PERFORM set_config('role','none',true);
+  INSERT INTO public.driver_insurance_topups (driver_id, amount, requested_by) VALUES (d1, 50, u1);
+  ASSERT NOT public._merchant_insurance_enabled(), 'the merchant switch stays off for the next reader';
 
   PERFORM set_config('role','none',true);
   RAISE NOTICE '921 test: all assertions passed';

@@ -132,10 +132,12 @@ class ProfileSectionTile extends StatelessWidget {
           ?badge,
           if (trailing != null) trailing!,
           if (trailing == null && showChevron)
+            // chevron_right mirrors in RTL (matchTextDirection), so one
+            // icon points forward in both directions: right in LTR,
+            // left in RTL. Picking chevron_left in RTL would render
+            // pointing right — backwards.
             Icon(
-              Directionality.of(context) == TextDirection.rtl
-                  ? Icons.chevron_left_rounded
-                  : Icons.chevron_right_rounded,
+              Icons.chevron_right_rounded,
               size: 20,
               color: cs.onSurfaceVariant.withValues(alpha: 0.7),
             ),

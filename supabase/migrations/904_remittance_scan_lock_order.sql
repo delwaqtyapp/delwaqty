@@ -117,6 +117,17 @@ DECLARE
   -- captain's insurance account before any wallet in the set. The release inside
   -- the loop then finds the row already held. The rollback cuts this span by its
   -- markers rather than carrying a copy of it.
+  -- The orders rows of the same set come before the account. Settling a
+  -- direct-payment order confirms its order_direct_payments row, which fires a
+  -- trigger that locks the orders row (616:195); the refusal path takes an orders
+  -- row first and the captain's account second (749:3621, 3658). A scan that took
+  -- the account first and an orders row later would meet that path head on. The
+  -- obligations above are already locked; these are the rows the settlement
+  -- reaches through them, taken in the order the refusal takes them.
+  PERFORM 1 FROM public.orders o
+   WHERE o.id IN (SELECT ob2.order_id FROM public.driver_obligations ob2
+                   WHERE ob2.id = ANY (v_ob_row_ids) AND ob2.order_id IS NOT NULL)
+     FOR UPDATE;
   -- The set is read again here rather than compared with v_ob_row_ids: that array
   -- holds the obligations' row ids and a reservation names the order, so
   -- comparing the two matches nothing and the lock is silently skipped - the

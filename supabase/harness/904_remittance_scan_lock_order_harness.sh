@@ -169,6 +169,7 @@ CREATE TABLE driver_obligations (
   status text NOT NULL, amount numeric NOT NULL,
   due_at timestamptz DEFAULT now(), created_at timestamptz DEFAULT now());
 CREATE UNIQUE INDEX ON driver_obligations (order_id, kind);
+CREATE TABLE IF NOT EXISTS orders (id uuid PRIMARY KEY, driver_id uuid, merchant_id uuid, status text DEFAULT 'pending');
 CREATE TABLE direct_handoffs (
   order_id uuid PRIMARY KEY, merchant_id uuid, driver_id uuid, amount numeric,
   merchant_confirmed_at timestamptz, driver_confirmed_at timestamptz,

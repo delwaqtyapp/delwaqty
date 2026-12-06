@@ -1,0 +1,131 @@
+name: Format a branch
+
+# Nobody on any lane has a dart or flutter toolchain - not the fixer, not the UI
+# keeper. Only CI does. So a formatting failure has been something a lane could
+# see and not fix: #850 lost a whole run to one reflowed map literal, and #838 is
+# waiting on the same thing.
+#
+# This is the durable answer rather than a one-off: dispatch it at a branch, it
+# formats the Dart that branch changed, commits, and pushes to that same branch.
+# No pull request, no merge - it writes to the branch it is given.
+#
+# It must be on master before it can be dispatched, so it goes through the queue
+# like anything else.
+#
+# What it refuses to do, and each refusal is a line rather than a shrug:
+#   - an empty branch, or master itself;
+#   - touching anything that is not a Dart source;
+#   - pushing an empty commit when nothing needed formatting, because an empty
+#     commit on a pull request branch is noise that looks like activity.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Branch to format and push back to. Not master.'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  # The same pin as ci.yml. A format run under a different SDK can disagree with
+  # the one that judged the branch, which would turn this into a second failure
+  # rather than a fix.
+  FLUTTER_VERSION: '3.50.1'
+
+concurrency:
+  # One run per branch: two formatting runs racing on the same branch would
+  # each push a commit and the second would fail to fast-forward.
+  group: format-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  format:
+    name: dart format and push
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Refuse an empty branch or master
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BRANCH// /}" ]; then
+            echo "::error::no branch given. This writes to the branch it is handed, so it will not guess one."
+            exit 1
+          fi
+          if [ "$BRANCH" = "master" ] || [ "$BRANCH" = "main" ]; then
+            echo "::error::refusing to format $BRANCH. A formatting commit on the default branch is a push nobody reviewed; dispatch this at the pull request's branch instead."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+          persist-credentials: true
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Find the Dart files this branch changed
+        id: changed
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin master:refs/remotes/origin/master
+          files=$(git diff --name-only origin/master...HEAD -- '*.dart' | tr '\n' ' ')
+          echo "changed dart files: ${files:-none}"
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          if [ -z "${files// /}" ]; then
+            echo "::error::this branch changes no Dart file, so there is nothing for this workflow to do. It does not format the whole tree: that would reformat files the branch never touched and turn one fix into a hundred."
+            exit 1
+          fi
+      - name: Format them
+        env:
+          FILES: ${{ steps.changed.outputs.files }}
+        run: |
+          set -euo pipefail
+          flutter pub get
+          # Only the files this branch changed. A whole-tree format would reflow
+          # files the branch never touched and make the diff unreadable.
+          dart format $FILES
+      - name: Refuse to push anything that is not a Dart source
+        run: |
+          set -euo pipefail
+          touched=$(git diff --name-only)
+          echo "modified by this run:"
+          echo "${touched:-nothing}"
+          bad=$(echo "$touched" | grep -vE '\.dart$' | grep -v '^$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::this run modified files that are not Dart sources, which it must never do:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
+      - name: Commit and push, or say there was nothing to do
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain)" ]; then
+            # Not a success with nothing to show: the caller asked for a format
+            # run and there was nothing to format, so either the branch is
+            # already formatted or the wrong branch was named. Either way a
+            # green here would be read as "formatting was applied".
+            echo "::error::dart format changed nothing on $BRANCH. No commit was made, because an empty commit on a pull request branch is noise that looks like activity. If the branch was expected to need formatting, check that this is the branch you meant."
+            exit 1
+          fi
+          git -c user.name="ci" -c user.email="ci@instinct.local" \
+            commit -am "format: dart format on the Dart files this branch changed" \
+            -m "Applied by the Format a branch workflow, dispatched at $BRANCH. Formatting only: no logic, no renames, no files outside the Dart sources this branch already changed. The lane that owns the branch asked for it because no lane has a dart toolchain."
+          git push origin "HEAD:$BRANCH"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Format a branch"
+            echo ""
+            echo "- branch: \`${{ inputs.branch }}\`"
+            echo "- result: ${{ job.status }}"
+            echo "- changed by this run: \`$(git diff --name-only HEAD~1 HEAD 2>/dev/null | tr '\n' ' ' || echo none)\`"
+          } >> "$GITHUB_STEP_SUMMARY"

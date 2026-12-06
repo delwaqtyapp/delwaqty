@@ -12,10 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 /// glow (#FEE0AD). Each fill is composited over both, and the theme's own
 /// onSurface is measured against the result.
 ///
-/// This is arithmetic on the token colours, not a rendering, so it runs on a
-/// machine with no Flutter toolchain, it does not need a golden to be
-/// regenerated, and it fails the day a palette change quietly drops a card
-/// below the floor.
+/// These are `flutter test` tests, so they need the Flutter SDK to run. What
+/// they do not need is anything the SDK has to render: no golden, no device,
+/// no font loading, no widget binding. The assertions are arithmetic on the
+/// token colours, which is what makes them cheap and stable, and what lets
+/// them fail the day a palette change quietly drops a card below the floor.
 void main() {
   const sky = Color(0xFF52C4ED);
   const horizon = Color(0xFFFEE0AD);
@@ -46,24 +47,27 @@ void main() {
       }
     });
 
-    test('dark: the worst pixel measured from the dusk render stays above the floor', () {
-      // The two extremes are colours chosen by hand. This one is measured: the
-      // card was rendered over the real dusk hero photograph and the brightest
-      // pixel inside it was (241, 159, 83). That is brighter than either
-      // extreme, so it is the sample that decides. A guard that samples only
-      // colours we picked tests what we hoped for, not what the photo does.
-      const measuredWorst = Color(0xFFF19F53); // (241, 159, 83)
+    test('dark: the brightest pixel of the photo itself stays above the floor', () {
+      // The two extremes above are colours chosen by hand. This sample is
+      // measured from the photograph: the brightest pixel under the band a
+      // card occupies in the dusk hero is (255, 239, 111), a lit window.
+      //
+      // It is taken from the photograph, not from a rendered card. A pixel
+      // read out of a render already contains the fill, and compositing the
+      // fill over it measures the scrim twice - 10.28:1 where the screen
+      // actually shows 4.87:1 at 65%. Sampling the photo keeps this test
+      // measuring the colour a screen shows.
+      const measuredPhotoWorst = Color(0xFFFFEF6F); // (255, 239, 111)
       final text = AppTheme.darkTheme().colorScheme.onSurface;
-      final card =
-          _composite(AppGlass.fillOverImage(Brightness.dark), measuredWorst);
+      final card = _composite(
+          AppGlass.fillOverImage(Brightness.dark), measuredPhotoWorst);
       expect(
         _contrast(text, card),
         greaterThanOrEqualTo(floor),
         reason: 'dark over-photo card measured '
-            '${_contrast(text, card).toStringAsFixed(2)}:1 over the rendered '
-            'worst pixel $measuredWorst',
+            '${_contrast(text, card).toStringAsFixed(2)}:1 over the brightest '
+            'photo pixel $measuredPhotoWorst',
       );
-      expect(_luminance(card), lessThan(_luminance(measuredWorst)));
     });
 
     test('the dark over-photo fill darkens the photo rather than tinting it', () {
@@ -73,12 +77,12 @@ void main() {
       }
     });
 
-    test('the dark over-photo fill is at least 65% opaque', () {
-      // 55% measures 3.52:1 over the horizon glow against the theme's
-      // onSurface: a failure one palette change away. The floor is on the token
-      // itself so thinning it fails here first.
+    test('the dark over-photo fill is at least 75% opaque', () {
+      // The brightest photo pixel measures 4.87:1 at 65% and 6.80:1 at 75%
+      // against onSurface. The floor is on the token itself, so thinning it
+      // fails here before it reaches a screen.
       expect(_alpha(AppGlass.fillOverImage(Brightness.dark)) / 255,
-          greaterThanOrEqualTo(0.65 - 0.005));
+          greaterThanOrEqualTo(0.75 - 0.005));
     });
   });
 }

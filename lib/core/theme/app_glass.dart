@@ -37,18 +37,23 @@ abstract final class AppGlass {
   /// 72% over the daylight sky measures 15.3:1 against onSurface. Dark cannot:
   /// a 10% violet fill leaves the card as bright as the photo it sits on, and
   /// the dark theme's light text then measures 1.61:1 over the sky and 1.05:1
-  /// over the horizon glow, 1.70:1 over the brightest pixel of the real dusk
-  /// render. The dark fill is therefore a warm dark scrim at 65%, which
-  /// measures 6.22:1, 4.82:1 and 6.41:1 over those same three points against
-  /// the theme's onSurface. 55% measures 3.52:1 over the horizon glow - a
-  /// failure one palette change away, which is why the token is floored at
-  /// 65% and the test asserts the alpha itself. Earlier figures here were
-  /// taken against pure white rather than onSurface; onSurface is not white,
-  /// so the theme's own figures above are the ones that hold.
+  /// over the horizon glow.
+  ///
+  /// The number that decides the dark fill is the brightest pixel of the
+  /// photograph itself, sampled under the band a card occupies: (255, 239,
+  /// 111), a lit window on the dusk hero. Composited once at 65% it measures
+  /// 4.87:1 against onSurface - a pass thin enough that a palette change ends
+  /// it. At 75% the same pixel measures 6.80:1, the horizon glow 6.92:1 and
+  /// the sky 8.42:1. The token is therefore 75%, and the test asserts the
+  /// alpha itself so thinning it fails before it ships.
+  ///
+  /// Sample the photograph, never a rendered card: a pixel taken from a render
+  /// already contains the fill, and compositing again measures a colour no
+  /// screen shows - it read 10.28:1 where the screen reads 4.87:1.
   static Color fillOverImage(Brightness brightness) =>
       brightness == Brightness.light
       ? const Color(0xB8FFFFFF) // white 72%
-      : const Color(0xA61A1228); // warm dark 65%
+      : const Color(0xBF1A1228); // warm dark 75%
 
   /// Fill for sheets and dialogs: denser, because they carry the text.
   static Color fillPanel(Brightness brightness) =>

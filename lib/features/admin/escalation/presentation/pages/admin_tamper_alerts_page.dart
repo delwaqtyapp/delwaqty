@@ -68,7 +68,19 @@ class _ClientPricedTile extends StatelessWidget {
         ? alert.clientPricedLines / alert.totalLines
         : alert.clientPricedRatio;
     final pct = (ratio * 100).toStringAsFixed(1);
+    // Pinned to the card's pre-token look until this screen is reviewed for
+    // glass. It sits on a plain Scaffold with no canvas behind it, so the
+    // AppGlass defaults (20 blur, 86% white fill, 60% white border) would
+    // change how it reads without the backdrop glass assumes. Drop these three
+    // overrides when the screen adopts GlassCanvas.
     return GlassCard(
+      blurAmount: 16,
+      backgroundColor: Theme.of(context)
+          .colorScheme
+          .surfaceContainerHighest
+          .withValues(alpha: 0.40),
+      borderColor:
+          Theme.of(context).colorScheme.outline.withValues(alpha: 0.15),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(

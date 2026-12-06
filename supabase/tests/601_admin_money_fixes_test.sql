@@ -56,11 +56,13 @@ BEGIN
     (child,'T601-C','city','اختبار ٦٠١ ج',root);
   -- 805: admin_review_withdrawal resolves the captain's region from users.region_id,
   -- and _ops_scope_region falls back to the OLDEST root region, which is not this
-  -- test's root. Give the fixture captain the root region explicitly so the gate
-  -- resolves to the region cg is actually assigned to. Same class as the 610 M2
-  -- note below: once a function is region-scoped, every fixture that calls it has
-  -- to set up the region it now needs.
-  UPDATE public.users SET region_id = root WHERE id = du;
+  -- test's root. Give both fixture captains the root region explicitly so the gate
+  -- resolves to the region cg is actually assigned to: d1's user du for the approve
+  -- path, and d2's user du2 for the self-review probe, which otherwise answers
+  -- FORBIDDEN at the scope gate before the self-review check can run. Same class as
+  -- the 610 M2 note below: once a function is region-scoped, every fixture that
+  -- calls it has to set up the region it now needs.
+  UPDATE public.users SET region_id = root WHERE id IN (du, du2);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by) VALUES
     (cg,root,'descendants',o),(ca,root,'descendants',o),
     (ra,child,'descendants',o),(mu2,root,'descendants',o),(du2,root,'descendants',o);

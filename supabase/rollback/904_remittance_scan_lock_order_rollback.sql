@@ -9,6 +9,8 @@
 DO $rollback$
 DECLARE
   v_def text;
+  v_from int;
+  v_to   int;
 
   v_qr_decl_b constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
   v_ob_ids uuid[]; v_ob_id uuid;$q$;
@@ -28,53 +30,6 @@ DECLARE
   v_qr_loop_a constant text := $q$  FOR ob IN SELECT * FROM public.driver_obligations
              WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
              ORDER BY due_at ASC, created_at ASC FOR UPDATE LOOP$q$;
-  v_hf_lock_b constant text := $q$  PERFORM 1 FROM public.driver_obligations
-   WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
-  -- The captain's insurance account before the handoff row. Every other path
-  -- that touches both rows takes the account first (894's header states the
-  -- order); this one took the handoff first, a second order over the same pair.
-  -- The lock is gated on the caller being a party to the handoff. One account row
-  -- per captain, shared by every order and every shop he works, so a caller who is
-  -- neither the merchant owner nor the assigned captain must not be able to hold
-  -- it: a stranger with an order id could otherwise block that captain's
-  -- settlements and insurance operations, across shops, for as long as their
-  -- transaction runs. Participation is read here without a lock, only to decide
-  -- whether to take it. The NOT_FOUND below still runs against the locked handoff
-  -- row, so this narrows what a stranger can lock, not what a stranger can do.
-  PERFORM 1 FROM public.driver_insurance_accounts a
-   WHERE a.driver_id = (SELECT o.driver_id FROM public.driver_obligations o
-                         WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1)
-     AND (EXISTS (SELECT 1 FROM public.direct_handoffs h2
-                    JOIN public.merchants m ON m.id = h2.merchant_id
-                   WHERE h2.order_id = p_order_id AND m.owner_user_id = auth.uid())
-          OR EXISTS (SELECT 1 FROM public.direct_handoffs h2
-                       JOIN public.drivers d ON d.id = h2.driver_id
-                      WHERE h2.order_id = p_order_id AND d.user_id = auth.uid()))
-     FOR UPDATE;
-  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
-  -- A handoff written before its goods obligation (533's direct-order trigger)
-  -- can name a different captain than the obligation that arrived later, if the
-  -- order was reassigned in between. The account locked above is the
-  -- obligation's captain; the release below targets the handoff's. Refuse
-  -- rather than release the wrong captain's hold, or none at all, in silence.
-  --
-  -- Only a goods obligation that is THERE and NAMES A CAPTAIN can disagree. A
-  -- direct order carries a handoff and no goods obligation at all: 533's own
-  -- test asserts that at 533_merchant_commission_wallet_test.sql:80 and then
-  -- confirms the handoff on the same order at 213. Folding "no row" into "a
-  -- different captain" - which is what a bare IS DISTINCT FROM against a
-  -- subquery does, because an empty subquery is NULL - refused every
-  -- direct-order handoff in production, both the driver's confirm and the
-  -- merchant's.
-  IF h.driver_id IS NOT NULL AND EXISTS (
-       SELECT 1 FROM public.driver_obligations o
-        WHERE o.order_id = p_order_id AND o.kind = 'goods'
-          AND o.driver_id IS NOT NULL
-          AND o.driver_id IS DISTINCT FROM h.driver_id) THEN
-    RAISE EXCEPTION '904: handoff % names captain %, its goods obligation names a different one (%), so the account this call locks is not the account it would release', p_order_id, h.driver_id,
-      (SELECT o.driver_id FROM public.driver_obligations o
-        WHERE o.order_id = p_order_id AND o.kind = 'goods' AND o.driver_id IS NOT NULL LIMIT 1);
-  END IF;$q$;
   v_hf_lock_a constant text := $q$  PERFORM 1 FROM public.driver_obligations
    WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
   SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
@@ -98,10 +53,18 @@ BEGIN
   IF position('public.driver_insurance_accounts a' in v_def) = 0 THEN
     RAISE NOTICE '904 rollback: confirm_handoff is already the 894 shape';
   ELSE
-    IF position(v_hf_lock_b in v_def) = 0 THEN
-      RAISE EXCEPTION '904 rollback: confirm_handoff''s patched lock pair is not in the deployed body; nothing has been changed by this attempt';
+    -- The span 904 installed is marked in the body, so this file cuts it rather
+    -- than carrying a second copy of it: a copy is what goes stale the moment
+    -- the migration changes, and then the rollback refuses on its own deploy.
+    -- the markers are searched with their indentation: cutting from the bare
+    -- dashes would leave the line's own two spaces behind and the restored body
+    -- would differ from 894's by whitespace
+    v_from := position('  -- 904:START' in v_def);
+    v_to   := position('  -- 904:END' in v_def);
+    IF v_from = 0 OR v_to = 0 OR v_to < v_from THEN
+      RAISE EXCEPTION '904 rollback: confirm_handoff takes the account but the span 904 marked is not in the body (start=%, end=%); nothing has been changed by this attempt', v_from, v_to;
     END IF;
-    v_def := replace(v_def, v_hf_lock_b, v_hf_lock_a);
+    v_def := substr(v_def, 1, v_from - 1) || v_hf_lock_a || substr(v_def, v_to + length('  -- 904:END'));
     EXECUTE v_def;
     RAISE NOTICE '904 rollback: confirm_handoff takes the handoff row before the account again';
   END IF;

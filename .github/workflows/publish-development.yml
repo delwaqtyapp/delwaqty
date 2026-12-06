@@ -3,7 +3,7 @@ name: Publish development
 #
 # 1. A human dispatch with a CI run id. The dispatch is the authorization.
 #
-# 2. The green conclusion of CI/CD on master. This exists because the dispatch path
+# 2. The green conclusion of Build APK. This exists because the dispatch path
 #    has a hole found the hard way on 2026-12-06: a green run on current master sat
 #    undispatched for six minutes, and only a person noticing got the build out. A
 #    release that waits on somebody remembering is not a process.
@@ -26,13 +26,16 @@ name: Publish development
 # publishing the same build twice.
 on:
   workflow_run:
-    workflows: [CI/CD]
+    # Build APK, not CI/CD: the APK jobs moved out of CI/CD on 2026-12-06, so a green
+    # CI run no longer carries artifacts and a publisher listening to it would
+    # download nothing. The authorization logic below is unchanged.
+    workflows: [Build APK]
     types: [completed]
     branches: [master]
   workflow_dispatch:
     inputs:
       ci_run:
-        description: 'Fully green CI/CD run ID for current master (reviewer GO required)'
+        description: 'Fully green Build APK run ID for current master (reviewer GO required)'
         required: true
         type: string
       prune:
@@ -81,6 +84,15 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           echo "run=$CI_RUN" >> "$GITHUB_OUTPUT"
+          # A run id is not a build. CI/CD and Build APK share the run-id space, and a
+          # dispatch naming a CI run would otherwise get as far as downloading
+          # artifacts that are not there. This is a malformed request rather than an
+          # authorization refusal, so it fails instead of skipping quietly.
+          run_workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" --jq .name)
+          if [ "$run_workflow" != "Build APK" ]; then
+            echo "::error::Run $CI_RUN is '$run_workflow', not 'Build APK'. It carries no APK artifacts; nothing was published."
+            exit 1
+          fi
           head=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" --jq .head_sha)
           echo "head=$head" >> "$GITHUB_OUTPUT"
           # The head has to be master *now*, not master when the run started: a run

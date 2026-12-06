@@ -533,6 +533,13 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                         selected: _paymentMethod == 'cash',
                         onSelected: (v) => setState(() => _paymentMethod = v),
                       ),
+                      const SizedBox(height: 10),
+                      // 911: the wallet is closed, so the one thing the
+                      // customer has to be told plainly is who takes the
+                      // money and when. It never mentions a wallet.
+                      _PayCaptainCashNote(
+                        amount: '${orderTotal.toStringAsFixed(0)} ${l10n.egp}',
+                      ),
                     ],
                   ),
                 ),
@@ -1201,6 +1208,50 @@ class _SummaryRow extends StatelessWidget {
             style: textTheme.bodyMedium?.copyWith(
               color: color,
               fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The payment instruction, in one plain line under the payment method.
+///
+/// 911 removed the wallet from checkout and from the profile. Without this
+/// line the customer picks "cash on delivery" and is never told who collects
+/// the money, so the copy has to name the captain and the cash in words a
+/// first-time customer reads once and understands.
+class _PayCaptainCashNote extends StatelessWidget {
+  const _PayCaptainCashNote({required this.amount});
+
+  final String amount;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.payments_outlined,
+            size: 20,
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              l10n.payCaptainCashHint(amount),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

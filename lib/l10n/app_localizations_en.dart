@@ -842,6 +842,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cashOnDeliveryHint => 'Collected by the courier on delivery';
 
   @override
+  String payCaptainCashHint(String amount) {
+    return 'You pay $amount in cash to the captain when your order arrives.';
+  }
+
+  @override
+  String get payCaptainCashReminder =>
+      'You pay the captain in cash when your order arrives.';
+
+  @override
   String get totalIncludesDelivery => 'Total, delivery included';
 
   @override

@@ -181,5 +181,61 @@ BEGIN
   ASSERT (SELECT count(*) FROM public.audit_log a, t969 t WHERE a.resource_id=t.m_id::text
     AND a.action='MERCHANT_DELIVERY_POLICY_UPDATE') = 2, 'B: expected two policy audit rows (combined, policy-only)';
 END $t$;
+-- F: the row-level permission is a real gate. A region admin in write scope of
+-- BOTH regions, holding MERCHANT_EDIT for region A only, saves in A and is
+-- refused in B. Scope alone would let B through, so this fails without the
+-- admin_has_row_permission half of the gate.
+DO $t$
+DECLARE
+  ad uuid := gen_random_uuid(); ow uuid; root uuid;
+  ra uuid := gen_random_uuid(); rb uuid := gen_random_uuid();
+  ma uuid := gen_random_uuid(); mb uuid := gen_random_uuid();
+  pl uuid;
+BEGIN
+  SELECT owner_id, plain_id INTO ow, pl FROM t969;
+  SELECT id INTO root FROM public.regions WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1;
+  IF root IS NULL THEN RAISE EXCEPTION 'harness: no root region'; END IF;
+  INSERT INTO auth.users(id,email) VALUES (ad,'zz969-ad@example.invalid');
+  INSERT INTO public.users(id,email,role) VALUES (ad,'zz969-ad@example.invalid','customer') ON CONFLICT (id) DO NOTHING;
+  UPDATE public.users SET role='admin' WHERE id=ad;
+  INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id) VALUES
+    (ra,'ZZ969A','area','969A','zz969A',root),(rb,'ZZ969B','area','969B','zz969B',root);
+  INSERT INTO public.geo_admin_boundaries(region_id,level,geometry,source,source_ref) VALUES
+    (ra,3,ST_Multi(ST_GeomFromText('POLYGON((9.9 9.9,10.1 9.9,10.1 10.1,9.9 10.1,9.9 9.9))',4326)),'zz969','zz969-a'),
+    (rb,3,ST_Multi(ST_GeomFromText('POLYGON((19.9 19.9,20.1 19.9,20.1 20.1,19.9 20.1,19.9 19.9))',4326)),'zz969','zz969-b');
+  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (ad,ow,true);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (ad,ra,'self'),(ad,rb,'self');
+  INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by) VALUES (ad,'MERCHANT_EDIT',ra,ow);
+  INSERT INTO public.merchants(id,owner_user_id,name,status,latitude,longitude,fulfillment_type,delivery_fee) VALUES
+    (ma,pl,'zz969 A','active',10.0,10.0,'delivery',15),
+    (mb,pl,'zz969 B','active',20.0,20.0,'delivery',15);
+  ASSERT public._merchant_region_id(ma) = ra, 'F: merchant A does not resolve to region A';
+  ASSERT public._merchant_region_id(mb) = rb, 'F: merchant B does not resolve to region B';
+
+  PERFORM set_config('role','authenticated',true);
+  PERFORM pg_temp.as_user(ad);
+  PERFORM pg_temp.assert_ctx(ad, 'authenticated');
+  ASSERT public._admin_write_scope(rb), 'F: harness: admin should be in write scope of B';
+  ASSERT NOT public.admin_has_row_permission('MERCHANT_EDIT', rb), 'F: harness: grant leaked into B';
+  ASSERT public.admin_has_row_permission('MERCHANT_EDIT', ra), 'F: harness: grant missing for A';
+
+  BEGIN
+    PERFORM public.admin_save_merchant_delivery_policy(mb, 'shipping', 20);
+    RAISE EXCEPTION 'ZZ969 F: region-B save was allowed';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'Outside authorized region' THEN RAISE EXCEPTION 'F: wrong refusal for B: % (%)', SQLERRM, SQLSTATE; END IF;
+  END;
+  PERFORM public.admin_save_merchant_delivery_policy(ma, 'shipping', 20);
+
+  PERFORM set_config('role','none',true);
+  PERFORM pg_temp.no_user();
+  ASSERT EXISTS(SELECT 1 FROM public.merchants WHERE id=mb AND fulfillment_type='delivery' AND delivery_fee=15),
+    'F: the refused region-B save changed the merchant';
+  ASSERT EXISTS(SELECT 1 FROM public.merchants WHERE id=ma AND fulfillment_type='shipping' AND delivery_fee=20),
+    'F: the region-A save did not land';
+  ASSERT (SELECT count(*) FROM public.audit_log WHERE resource_id=mb::text
+    AND action IN ('MERCHANT_FULFILLMENT_TYPE_UPDATE','MERCHANT_DELIVERY_POLICY_UPDATE')) = 0,
+    'F: the refused region-B save left an audit row';
+END $t$;
 SELECT 'PASS969: combined delivery-policy save is atomic and the 673 guard still refuses direct writes' result;
 ROLLBACK;

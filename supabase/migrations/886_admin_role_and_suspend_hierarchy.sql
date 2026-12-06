@@ -438,9 +438,13 @@ BEGIN
   IF position('_assert_suspend_needs_owner' in v_def) = 0 THEN
     RAISE EXCEPTION '886 postcheck: deactivate_admin lost the suspension cap';
   END IF;
-  IF position('DEMOTE_ADMIN_NEEDS_OWNER' in pg_get_functiondef('public.assign_admin_role(uuid,text,text)'::regprocedure)) = 0
-     OR position('DEMOTE_ADMIN_NEEDS_OWNER' in pg_get_functiondef('public.assign_admin_role(text,text,text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '886 postcheck: a delegated caller can still demote an existing admin';
+  -- The uuid form only. The email form is not created until below this block,
+  -- so checking it here read the pre-886 body and the migration aborted on its
+  -- own postcheck. A postcheck that runs before the thing it checks is the same
+  -- defect as a test that passes for a reason that does not exist; it failed
+  -- loudly here only by luck. Its half runs after the function exists.
+  IF position('DEMOTE_ADMIN_NEEDS_OWNER' in pg_get_functiondef('public.assign_admin_role(uuid,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '886 postcheck: a delegated caller can still demote an existing admin (uuid form)';
   END IF;
 END
 $b0$;
@@ -494,6 +498,15 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.assign_admin_role(text,text,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.assign_admin_role(text,text,text) TO authenticated, service_role;
+
+-- The email form's half of the demotion postcheck, after the function it reads.
+DO $b1$
+BEGIN
+  IF position('DEMOTE_ADMIN_NEEDS_OWNER' in pg_get_functiondef('public.assign_admin_role(text,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '886 postcheck: a delegated caller can still demote an existing admin (email form)';
+  END IF;
+END
+$b1$;
 
 -- ------------------------------------- grant_admin_permission and revoke --
 -- Beside 610's guards, never instead of them: the insert goes in after the

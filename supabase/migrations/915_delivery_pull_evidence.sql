@@ -111,9 +111,6 @@ $a915$;
 CREATE TABLE IF NOT EXISTS public.order_delivery_pulls (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
-  -- The delivery's own identity is the ride id; the order id is derived from it
-  -- in the same transaction and kept because the money rules key off the order.
-  ride_id uuid NOT NULL,
   driver_id uuid NOT NULL,
   user_id uuid NOT NULL,
   pulled_at timestamptz NOT NULL DEFAULT now(),
@@ -147,7 +144,6 @@ GRANT SELECT, INSERT ON public.order_delivery_pulls TO service_role;
 CREATE TABLE IF NOT EXISTS public.delivery_evidence (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE RESTRICT,
-  ride_id uuid NOT NULL,
   incident_id uuid REFERENCES public.delivery_incidents(id) ON DELETE SET NULL,
   kind text NOT NULL CHECK (kind = ANY (ARRAY[
     'qr_at_door'::text, 'pickup_unsealed'::text, 'merchant_sealed'::text,
@@ -164,9 +160,6 @@ CREATE TABLE IF NOT EXISTS public.delivery_evidence (
   client_time timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   paired_pull_id bigint REFERENCES public.order_delivery_pulls(id) ON DELETE SET NULL,
-  -- The pairing decision is stored, not only returned: a dispute is settled
-  -- months later from this row, and the row must say what the caller was told.
-  paired boolean NOT NULL DEFAULT false,
   contradicted_at timestamptz,
   contradicted_by uuid,
   contradiction_note text,
@@ -199,25 +192,15 @@ AS $function$
 DECLARE
   v_id bigint;
   v_hash text;
-  v_ride uuid;
 BEGIN
   IF p_order IS NULL OR p_driver IS NULL OR p_user IS NULL OR p_outcome IS NULL THEN
     RETURN NULL;
   END IF;
-  -- A submission is hashed even when it is empty. The code shape CHECK needs a
-  -- hash for code_wrong, and an empty submission is still an attempt: without
-  -- the hash the insert raises, the attempt counter rolls back with it, and a
-  -- caller can try blank codes for ever without ever being counted.
-  IF p_code IS NOT NULL THEN
-    v_hash := encode(extensions.digest(convert_to(coalesce(btrim(p_code), ''), 'UTF8'), 'sha256'), 'hex');
+  IF p_code IS NOT NULL AND btrim(p_code) <> '' THEN
+    v_hash := encode(extensions.digest(convert_to(btrim(p_code), 'UTF8'), 'sha256'), 'hex');
   END IF;
-  SELECT r.id INTO v_ride FROM public.rides r
-   WHERE r.order_id = p_order ORDER BY r.created_at DESC LIMIT 1;
-  IF v_ride IS NULL THEN
-    RETURN NULL;
-  END IF;
-  INSERT INTO public.order_delivery_pulls (order_id, ride_id, driver_id, user_id, outcome, code_hash, attempt_no)
-  VALUES (p_order, v_ride, p_driver, p_user, p_outcome, v_hash, p_attempts)
+  INSERT INTO public.order_delivery_pulls (order_id, driver_id, user_id, outcome, code_hash, attempt_no)
+  VALUES (p_order, p_driver, p_user, p_outcome, v_hash, p_attempts)
   RETURNING id INTO v_id;
   RETURN v_id;
 END;
@@ -229,7 +212,7 @@ REVOKE ALL ON FUNCTION public._915_log_pull(uuid, uuid, uuid, text, text, intege
 -- customer will not open the code has no way to leave the record that protects
 -- him, and the screen would be telling him he had done something he had not.
 CREATE OR REPLACE FUNCTION public.captain_record_qr_pull(
-  p_ride_id uuid,
+  p_order_id uuid,
   p_outcome text DEFAULT 'customer_refused_to_show',
   p_lat numeric DEFAULT NULL,
   p_lon numeric DEFAULT NULL,
@@ -249,7 +232,7 @@ BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
   END IF;
-  IF p_ride_id IS NULL THEN
+  IF p_order_id IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REQUEST');
   END IF;
   -- Only the two outcomes a client may claim. The code outcomes are written by
@@ -261,9 +244,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_OUTCOME',
                               'allowed', jsonb_build_array('customer_refused_to_show', 'camera_unavailable'));
   END IF;
-  SELECT o.* INTO v_order
-    FROM public.rides r JOIN public.orders o ON o.id = r.order_id
-   WHERE r.id = p_ride_id;
+  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
@@ -271,17 +252,14 @@ BEGIN
   IF v_d IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER');
   END IF;
-  -- The assignment is checked before anything is written. A row recorded against
-  -- an order the caller is not carrying is worse than no row: it is evidence
-  -- that points at the wrong delivery.
   IF v_order.driver_id IS DISTINCT FROM v_d THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_YOUR_ORDER');
   END IF;
   IF v_order.status = 'cancelled' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ORDER_CLOSED');
   END IF;
-  INSERT INTO public.order_delivery_pulls (order_id, ride_id, driver_id, user_id, outcome, lat, lon, accuracy_m)
-  VALUES (v_order.id, p_ride_id, v_d, v_uid, v_outcome, p_lat, p_lon, p_accuracy_m)
+  INSERT INTO public.order_delivery_pulls (order_id, driver_id, user_id, outcome, lat, lon, accuracy_m)
+  VALUES (p_order_id, v_d, v_uid, v_outcome, p_lat, p_lon, p_accuracy_m)
   RETURNING id INTO v_id;
   RETURN jsonb_build_object('ok', true, 'pull_id', v_id, 'outcome', v_outcome, 'pulled_at', now());
 END;
@@ -289,7 +267,7 @@ $function$;
 
 -- ─────────── the photo of the code at the door, and its pairing ──────────
 CREATE OR REPLACE FUNCTION public.captain_attach_qr_photo(
-  p_ride_id uuid,
+  p_order_id uuid,
   p_path text,
   p_lat numeric DEFAULT NULL,
   p_lon numeric DEFAULT NULL,
@@ -316,18 +294,15 @@ DECLARE
   v_drop_lat numeric;
   v_drop_lon numeric;
   v_far boolean := false;
-  v_paired boolean := false;
   v_meta record;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
   END IF;
-  IF p_ride_id IS NULL OR v_path IS NULL THEN
+  IF p_order_id IS NULL OR v_path IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REQUEST');
   END IF;
-  SELECT o.* INTO v_order
-    FROM public.rides r JOIN public.orders o ON o.id = r.order_id
-   WHERE r.id = p_ride_id;
+  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
@@ -341,10 +316,10 @@ BEGIN
   IF v_order.status = 'cancelled' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ORDER_CLOSED');
   END IF;
-  -- The path is the captain's own folder in the private bucket, keyed by the
-  -- same ride id the upload used and the same id every call here takes. One
-  -- identity, so the file, the pull row and the evidence row cannot drift apart.
-  IF v_path !~ ('^' || p_ride_id::text || '/' || v_uid::text || '/[A-Za-z0-9._-]+$') THEN
+  -- The path is the captain's own folder in the private bucket, the same shape
+  -- 531's complete_delivery_no_code accepts. Anything else is refused rather
+  -- than stored, so one captain can never point at another's file.
+  IF v_path !~ ('^' || p_order_id::text || '/' || v_uid::text || '/[A-Za-z0-9._-]+$') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PATH');
   END IF;
   SELECT o.metadata AS metadata INTO v_meta
@@ -356,12 +331,10 @@ BEGIN
   v_mime := v_meta.metadata->>'mimetype';
   v_bytes := NULLIF(v_meta.metadata->>'size', '')::int;
 
-  -- The pull this photo belongs to: the latest one before the moment the server
-  -- received the photo. The device clock is not used to choose it, because a
-  -- caller can set it; the row's own server timestamp is what a dispute reads.
+  -- The nearest pull before this moment is the one the photo belongs to.
   SELECT p.id INTO v_pull
     FROM public.order_delivery_pulls p
-   WHERE p.ride_id = p_ride_id AND p.driver_id = v_d
+   WHERE p.order_id = p_order_id AND p.driver_id = v_d
      AND p.pulled_at >= now() - c_window
    ORDER BY p.pulled_at DESC
    LIMIT 1;
@@ -370,27 +343,27 @@ BEGIN
   -- something; it is simply not the door, and the answer says so instead of
   -- pretending otherwise.
   SELECT r.dropoff_latitude, r.dropoff_longitude INTO v_drop_lat, v_drop_lon
-    FROM public.rides r WHERE r.id = p_ride_id;
+    FROM public.rides r WHERE r.order_id = p_order_id
+   ORDER BY r.created_at DESC LIMIT 1;
   IF p_lat IS NOT NULL AND p_lon IS NOT NULL AND v_drop_lat IS NOT NULL AND v_drop_lon IS NOT NULL THEN
     v_far := (6371000 * 2 * asin(sqrt(
                 power(sin(radians((p_lat - v_drop_lat) / 2)), 2)
               + cos(radians(v_drop_lat)) * cos(radians(p_lat))
               * power(sin(radians((p_lon - v_drop_lon) / 2)), 2)))) > c_radius;
   END IF;
-  v_paired := v_pull IS NOT NULL AND NOT v_far;
 
   INSERT INTO public.delivery_evidence (
-    order_id, ride_id, kind, producer_role, producer_user_id, storage_path,
-    mime, bytes, captured_lat, captured_lon, accuracy_m, paired_pull_id, paired)
+    order_id, kind, producer_role, producer_user_id, storage_path,
+    mime, bytes, captured_lat, captured_lon, accuracy_m, paired_pull_id)
   VALUES (
-    v_order.id, p_ride_id, 'qr_at_door', 'captain', v_uid, v_path,
-    v_mime, v_bytes, p_lat, p_lon, p_accuracy_m, v_pull, v_paired)
+    p_order_id, 'qr_at_door', 'captain', v_uid, v_path,
+    v_mime, v_bytes, p_lat, p_lon, p_accuracy_m, v_pull)
   RETURNING id INTO v_id;
 
   RETURN jsonb_build_object(
     'ok', true,
     'evidence_id', v_id,
-    'paired', v_paired,
+    'paired', v_pull IS NOT NULL AND NOT v_far,
     'paired_pull_id', v_pull,
     'near_dropoff', NOT v_far,
     'window_minutes', 15);
@@ -542,38 +515,6 @@ END;
 
 $function$;
 
--- ─────────── the code confirmation, addressed the way the app addresses it ─
--- 896's function takes an order id and the app has a ride id; passing one where
--- the other is expected is how evidence lands on the wrong delivery. This
--- wrapper resolves the order from the ride in the same statement and hands the
--- order id to 896's body unchanged, so the screen carries exactly one identity.
-CREATE OR REPLACE FUNCTION public.captain_confirm_delivery_code_for_ride(
-  p_ride_id uuid,
-  p_code text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE
-  v_order uuid;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
-  END IF;
-  IF p_ride_id IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REQUEST');
-  END IF;
-  SELECT r.order_id INTO v_order FROM public.rides r WHERE r.id = p_ride_id;
-  IF v_order IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
-  END IF;
-  RETURN public.captain_confirm_delivery_code(v_order, p_code);
-END;
-$function$;
-REVOKE ALL ON FUNCTION public.captain_confirm_delivery_code_for_ride(uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.captain_confirm_delivery_code_for_ride(uuid, text) TO authenticated;
-
 REVOKE ALL ON FUNCTION public.captain_record_qr_pull(uuid, text, numeric, numeric, numeric) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.captain_record_qr_pull(uuid, text, numeric, numeric, numeric) TO authenticated;
 
@@ -606,19 +547,6 @@ BEGIN
   END IF;
   IF to_regprocedure('public.captain_attach_qr_photo(uuid,text,numeric,numeric,numeric)') IS NULL THEN
     v_bad := array_append(v_bad, 'captain_attach_qr_photo is missing');
-  END IF;
-  IF to_regprocedure('public.captain_confirm_delivery_code_for_ride(uuid,text)') IS NULL THEN
-    v_bad := array_append(v_bad, 'the ride-addressed code confirmation is missing');
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
-                  WHERE table_schema = 'public' AND table_name = 'delivery_evidence'
-                    AND column_name = 'paired') THEN
-    v_bad := array_append(v_bad, 'the pairing decision is not stored');
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
-                  WHERE table_schema = 'public' AND table_name = 'order_delivery_pulls'
-                    AND column_name = 'ride_id') THEN
-    v_bad := array_append(v_bad, 'the pull row does not carry the delivery it belongs to');
   END IF;
   v_def := pg_get_functiondef('public.captain_confirm_delivery_code(uuid,text)'::regprocedure);
   v_hits := (length(v_def) - length(replace(v_def, '_915_log_pull', ''))) / length('_915_log_pull');

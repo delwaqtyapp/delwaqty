@@ -714,9 +714,8 @@ class _DriverDeliveryDetailPageState
                                   .push<bool>(
                                     MaterialPageRoute(
                                       builder: (_) => DeliveryCodePullPage(
-                                        rideId: order.id,
+                                        orderId: order.id,
                                         driverId: driverId,
-                                        canAttach: order.driverId == driverId,
                                       ),
                                     ),
                                   );

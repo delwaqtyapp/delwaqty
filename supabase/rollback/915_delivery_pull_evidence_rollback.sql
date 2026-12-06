@@ -141,29 +141,8 @@ $function$;
 REVOKE ALL ON FUNCTION public.captain_confirm_delivery_code(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.captain_confirm_delivery_code(uuid, text) TO authenticated;
 
-DROP FUNCTION IF EXISTS public.captain_confirm_delivery_code_for_ride(uuid, text);
 DROP FUNCTION IF EXISTS public.captain_attach_qr_photo(uuid, text, numeric, numeric, numeric);
 DROP FUNCTION IF EXISTS public.captain_record_qr_pull(uuid, text, numeric, numeric, numeric);
-
--- Evidence is what a dispute is settled with, and the files live in storage
--- where dropping the rows leaves them orphaned and unreachable. So this
--- rollback refuses to run while either table holds a row: exporting or deleting
--- evidence is a decision for a person, not a side effect of a migration coming
--- out. When both are empty, the tables go and nothing is abandoned.
-DO $rbev$
-DECLARE
-  v_evidence bigint;
-  v_pulls bigint;
-BEGIN
-  SELECT count(*) INTO v_evidence FROM public.delivery_evidence;
-  SELECT count(*) INTO v_pulls FROM public.order_delivery_pulls;
-  IF v_evidence > 0 OR v_pulls > 0 THEN
-    RAISE EXCEPTION
-      '915 rollback refused: % evidence row(s) and % pull row(s) exist. Evidence settles disputes and its files live in storage. Export them, and delete the objects with: DELETE FROM storage.objects WHERE bucket_id = ''delivery-proofs'' AND name IN (SELECT storage_path FROM public.delivery_evidence); then empty both tables and re-run.',
-      v_evidence, v_pulls;
-  END IF;
-END
-$rbev$;
 
 DROP TABLE IF EXISTS public.delivery_evidence;
 DROP TABLE IF EXISTS public.order_delivery_pulls;

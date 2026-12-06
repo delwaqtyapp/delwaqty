@@ -327,20 +327,60 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
                               Text(
                                 '${l10n.balance}: ${l10n.amountWithCurrency((r['merchant_balance'] as num).toStringAsFixed(2), l10n.currencySymbol)} · ${payoutStatusLabel(l10n, status)}',
                               ),
-                              // region_unassigned: the shop has no finance region,
-                              // so only a country-level admin can review it.
+                              // region_unassigned: the shop has no finance
+                              // region, so admin_review_payout (968) refuses
+                              // every reviewer but the owner with
+                              // MERCHANT_NO_FINANCE_REGION, whatever the
+                              // admin's level. The row states the fact and the
+                              // consequence, and it is plain text: a Chip on a
+                              // money screen reads as something to tap, and
+                              // there is nothing here to tap.
                               if (r['region_unassigned'] == true) ...[
-                                const SizedBox(height: 4),
-                                Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Chip(
-                                    avatar: const Icon(
+                                const SizedBox(height: 6),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
                                       Icons.location_off_outlined,
                                       size: 16,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error,
                                     ),
-                                    label: Text(l10n.adminPayoutRegionUnassigned),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            l10n.adminPayoutRegionUnassigned,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .error,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            l10n.adminPayoutRegionUnassignedConsequence,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                               if (reason != null && reason.isNotEmpty) ...[

@@ -197,6 +197,18 @@ END IF;
 
 Absence of the old line is not proof of anything: a different change could have removed it, and a body that never had it passes that check too. The old line is the thing you changed; the new line is the thing you meant, so assert that one.
 
+## A loop that takes a second lock is not one statement
+
+`FOR ... IN SELECT ... FOR UPDATE LOOP` does not lock the rows the query matches. It locks one batch of them, runs the body for each row in that batch, and only when the batch is used up does it fetch and lock the next one. Measured on PostgreSQL 16.2, inside the body of the first row of a 120-row loop, rows 1 to 10 were locked and row 11 was free; the same boundary held on a 5,000-row table; and a `FETCH 50` from an equivalent cursor on the same database did lock 50 rows, so the batch is a property of the fetch, not of the query. The number has changed between PostgreSQL releases, 50 is the figure usually quoted, and neither is a contract. Build the argument on the fact that the batch is smaller than the set, not on a particular value.
+
+**The rule.** A function that must take two locks per row either locks the whole set in one statement before it takes any of the second locks, or it is a deadlock waiting for the first row of the second batch. Take the first lock over the whole set above the loop - `PERFORM 1 FROM public.obligations WHERE ... ORDER BY id FOR UPDATE;` - and then the body may take the second lock in any order it likes, because this transaction already holds every row of the first set.
+
+The deadlock is not a lock-order mistake, which is why reading the order does not find it. While the body of a row in the first batch waits on the second lock, this transaction holds the first lock on every row of that batch. Any other session that holds the second lock and wants a row in the first batch is now waiting on this transaction while this transaction waits on it. Below the batch size the whole set is locked before the body of the first row runs, so the same code is correct, and the diff looks right at any size a person reads.
+
+**A test for such a function needs more rows than the batch.** Measured on the same build: a 10-row loop against a 10-row batch had all ten rows locked before the body of the first row ran, so the two shapes are indistinguishable and the test passes for the wrong reason. Size the fixture above the largest batch you have measured, not above the number you read about.
+
+This happened. `captain_confirm_remittance_qr` loops over the remittances to settle with `FOR UPDATE`, settles each one, and takes a lock on the insurance account row inside the loop. It deadlocked against a session that held the insurance account row and wanted a remittance the loop had already locked. The two locks were taken in the documented order, in a body that does one row correctly: the loop, not the body, was the thing that was not one statement.
+
 ## Migration numbers
 
 One allocator: the CI team. A number is claimed by a pushed migration file on an open PR, not by an intention, a branch name or a message.

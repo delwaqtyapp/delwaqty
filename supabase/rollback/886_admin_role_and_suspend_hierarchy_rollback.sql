@@ -173,6 +173,7 @@ DECLARE
   v_left text;
 BEGIN
   FOREACH v_helper IN ARRAY ARRAY[
+      'public._assert_no_supervisor_cycle(uuid,uuid)',
       'public._assert_suspend_needs_owner(uuid,uuid)',
       'public._assert_admin_regions_in_scope(uuid,uuid)',
       'public._assert_may_delegate(uuid,uuid,text,text)',

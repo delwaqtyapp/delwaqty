@@ -90,8 +90,8 @@ BEGIN
     (rg2,'T886-G2','governorate','محافظة ٢',rg),
     (rct,'T886-CT','city','مدينة',rg),
     (rct2,'T886-CT2','city','مدينة ٢',rg2),
-    (rv1,'T886-V1','village','قرية ١',rg),
-    (rv2,'T886-V2','village','قرية ٢',rg),
+    (rv1,'T886-RV1','village','قرية ١',rg),
+    (rv2,'T886-RV2','village','قرية ٢',rg),
     (rfar,'T886-FAR','governorate','محافظة بعيدة',rc),
     (rvfar,'T886-FARV','village','قرية بعيدة',rfar);
 
@@ -123,7 +123,18 @@ BEGIN
     (ga,'ORDER_VIEW',o,NULL),(ga,'MEMBER_VIEW',o,NULL),
     (cta,'ADMIN_ROLE_ASSIGN',o,NULL),(cta,'ADMIN_SUSPEND',o,NULL),
     (cta,'ADMIN_SUPERVISOR_ASSIGN',o,NULL),(cta,'ORDER_VIEW',o,rct),
-    (ct2,'ADMIN_SUSPEND',o,NULL)
+    (ct2,'ADMIN_SUSPEND',o,NULL),
+    -- 744: an appointment right stands in for holding the permission itself, so
+    -- without these the delegation cases below would stop at the permission-set
+    -- check instead of reaching the rule they are about. ga holds the right to
+    -- appoint ORDER_MANAGE without holding ORDER_MANAGE, which is exactly the
+    -- state the refusal case needs.
+    (cta,'ORDER_VIEW',o,NULL)
+    ON CONFLICT DO NOTHING;
+
+  INSERT INTO public.admin_appointment_grants(admin_id,permission,region_id,granted_by) VALUES
+    (ga,'ORDER_MANAGE',NULL,o),
+    (cta,'ORDER_MANAGE',NULL,o)
     ON CONFLICT DO NOTHING;
 
   -- A. the matrix, on deactivate_admin

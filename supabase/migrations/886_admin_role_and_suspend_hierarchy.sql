@@ -264,6 +264,42 @@ GRANT EXECUTE ON FUNCTION public._assert_may_delegate(uuid, uuid, text, text) TO
 -- Anything above the village rung: the owner, always. Counted from activity_logs,
 -- which is where the action's own ADMIN_DEACTIVATED row already lands, in the same
 -- transaction as the suspension it records.
+-- ------------------------------------------- the supervisor graph stays acyclic --
+-- The legacy cycle check reads the graph as it is, so two concurrent moves on
+-- different rows can each pass it and commit a graph with a cycle. The move
+-- RPC takes this graph lock first, which makes the walk below see the previous
+-- move's committed edge, and the walk refuses an edge that would close a loop.
+CREATE OR REPLACE FUNCTION public._assert_no_supervisor_cycle(p_target uuid, p_new_supervisor uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_cursor uuid := p_new_supervisor;
+  v_steps int := 0;
+BEGIN
+  IF p_target IS NULL OR v_cursor IS NULL THEN
+    RETURN;
+  END IF;
+  WHILE v_cursor IS NOT NULL LOOP
+    IF v_cursor = p_target THEN
+      RAISE EXCEPTION 'SUPERVISOR_CYCLE' USING ERRCODE = 'P0001';
+    END IF;
+    IF v_steps >= 64 THEN
+      -- a chain this long is already a cycle somewhere above; refusing is the
+      -- safe answer, and it keeps the walk bounded
+      RAISE EXCEPTION 'SUPERVISOR_CYCLE' USING ERRCODE = 'P0001';
+    END IF;
+    SELECT m.supervisor_id INTO v_cursor
+      FROM public.admin_management m WHERE m.admin_id = v_cursor;
+    v_steps := v_steps + 1;
+  END LOOP;
+END;
+$f$;
+REVOKE ALL ON FUNCTION public._assert_no_supervisor_cycle(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._assert_no_supervisor_cycle(uuid, uuid) TO service_role;
+
 CREATE OR REPLACE FUNCTION public._assert_suspend_needs_owner(p_actor uuid, p_target uuid)
  RETURNS void
  LANGUAGE plpgsql
@@ -280,6 +316,14 @@ BEGIN
   IF public._is_owner_uid(p_actor) THEN
     RETURN;
   END IF;
+  -- The cap is a cap only if it is atomic. The count below cannot see a
+  -- concurrent suspension: that request's audit row commits with its own
+  -- statement, so under READ COMMITTED two requests can both count zero and
+  -- both suspend an eligible subordinate. The advisory lock is
+  -- transaction-scoped and keyed to the actor, so the second request waits
+  -- here, then counts the first one's committed row and refuses. Taken after
+  -- the owner bypass, because the owner is not capped.
+  PERFORM pg_advisory_xact_lock(hashtext('886_suspend_cap'), hashtext(p_actor::text));
   v_level := public._admin_level_uid(p_target);
   IF public._admin_level_rank(v_level) > public._admin_level_rank('village') THEN
     RAISE EXCEPTION 'SUSPEND_ADMIN_NEEDS_OWNER' USING ERRCODE = 'P0001';
@@ -328,7 +372,9 @@ BEGIN
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
     'ADMIN_SUPERVISOR_ASSIGN');
-  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);
+  PERFORM pg_advisory_xact_lock(hashtext('886_supervisor_graph'));
+  PERFORM public._assert_no_supervisor_cycle(p_admin_id, p_new_supervisor_id);$q$),
       ('public.deactivate_admin(uuid,text)', 'ADMIN_SUSPEND', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -369,6 +415,17 @@ BEGIN
       RAISE EXCEPTION '886 postcheck: % lost its legacy call', r.sig;
     END IF;
   END LOOP;
+  -- the supervisor move must carry the graph lock and the walk, or two
+  -- concurrent moves can still commit a cycle
+  v_def := pg_get_functiondef('public.change_admin_supervisor(uuid,uuid,text)'::regprocedure);
+  IF position('_assert_no_supervisor_cycle' in v_def) = 0
+     OR position('886_supervisor_graph' in v_def) = 0 THEN
+    RAISE EXCEPTION '886 postcheck: change_admin_supervisor did not take the graph guard';
+  END IF;
+  v_def := pg_get_functiondef('public.deactivate_admin(uuid,text)'::regprocedure);
+  IF position('_assert_suspend_needs_owner' in v_def) = 0 THEN
+    RAISE EXCEPTION '886 postcheck: deactivate_admin lost the suspension cap';
+  END IF;
 END
 $b0$;
 

@@ -212,6 +212,7 @@ Fixtures, in the order that has bitten us:
 - **Alias against the variable names in scope.** Inside a `DO` block, a subquery alias that matches a declared variable is ambiguous at compile time: `column reference "c" is ambiguous`, because `c` is also the block's text variable. Name the set-returning function's output something the block does not declare.
 - **A compile error has no RAISE chain.** When the job dies with no message, read the `psql:<file>:<line>` error and the SQL error text: the file never ran, so there is nothing to find in a RAISE. A RAISE chain means the file ran and a case failed, and the chain names the function that raised.
 - **A green that stops early is not a green.** The job aborts at the first failure, so compare the last test file the log names against the last entry in the `-f` list before calling a run green.
+- **No run at all is not a CI outage.** On this repo a `pull_request`-triggered workflow cannot run for a PR that cannot merge: GitHub cannot build the merge ref, so the event never fires and the head has zero runs. A conflicted `ci.yml` cost the cashier team an hour of workflow-quota theories. Check `mergeable_state` first. Zero runs for a head with `clean` is a real CI problem; zero runs with `dirty` is just a conflicted PR.
 
 ## Reporting Issues
 

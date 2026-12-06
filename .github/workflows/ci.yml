@@ -233,11 +233,19 @@ jobs:
             if [ "$copied" -eq 0 ]; then
               echo "No file under test/**/failures was written by this run, so the failure was not a golden or the golden wrote nothing."
             else
+              # The same list travels inside the artifact as manifest.txt, so the
+              # artifact can say what it holds without the log or this summary.
+              # Written from the staged files before manifest.txt exists, so the
+              # manifest lists the images and not itself.
+              ( cd "$stage" && find . -type f -print0 | sort -z ) | tr '\0' '\n' | sed 's|^\./||' > "$RUNNER_TEMP/golden-manifest"
+              install -D -m 0644 "$RUNNER_TEMP/golden-manifest" "$stage/manifest.txt"
               echo "Files this run wrote under failures/ ($copied):"
               echo
               echo '```text'
-              ( cd "$stage" && find . -type f -print0 | sort -z ) | tr '\0' '\n' | sed 's|^\./||' | tr '`' "'"
+              tr '`' "'" < "$RUNNER_TEMP/golden-manifest"
               echo '```'
+              echo
+              echo "manifest.txt inside the artifact lists these same $copied file(s)."
             fi
             if [ "$renamed" -ne 0 ]; then
               echo

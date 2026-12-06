@@ -63,11 +63,14 @@ BEGIN
     (v_d2_user,'ride',        gen_random_uuid(),80,7,5.6,74.4,'EGP','computed',now()-interval '2 days');
 
   -- Run it as the platform owner. A NULL uid would be the cron path, which
-  -- cannot insert a settlement row (platform_settlements.admin_id is NOT NULL).
+  -- cannot insert a settlement row (platform_settlements.admin_id is NOT NULL),
+  -- so the caller has to carry a uid: the claim below is what auth.uid() reads.
+  -- The call itself is made as the owner rather than by SET ROLE authenticated,
+  -- because 955 revokes EXECUTE from authenticated and service_role, and this
+  -- test asserts which rows the sweep takes, not who may call it. SET ROLE here
+  -- made this file depend on a grant that a later migration removes.
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
-  PERFORM set_config('role','authenticated',true);
   v_res := public.finalize_driver_earnings(now());
-  PERFORM set_config('role','none',true);
 
   IF v_res->>'ok' IS DISTINCT FROM 'true' THEN
     RAISE EXCEPTION '954: payout refused: %', v_res;

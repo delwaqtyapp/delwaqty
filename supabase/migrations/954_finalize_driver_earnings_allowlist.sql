@@ -22,36 +22,34 @@
 -- somebody forgets.
 --
 -- Method: full-body CREATE OR REPLACE with a drift guard, per CONTRIBUTING.
--- The guard accepts the pinned baseline body (86e71a325a1bb7623a40501e0a3e74f6) or this migration's own body
--- (f490f92daba8e76114fc7b7fffa448f0), so a re-run is a no-op and a body that moved since is refused instead of
+--
+-- The pin is DERIVED, not typed. This file used to carry the md5 of its own new
+-- body as a constant, and renumbering 918 to 954 edited a comment inside that
+-- body and left the constant behind: the guard then rejected the very body this
+-- file installs, so a reapply failed and so did the rollback, which is to say
+-- the guard blocked the only two operations anyone reaches for. The body now
+-- lives in one variable, its md5 is computed from that variable at apply time,
+-- and the DDL is built from the same variable, so the value the guard accepts
+-- and the text that gets installed cannot drift apart. The postcheck below
+-- compares the installed body to the same value, which catches a quoting
+-- mistake in the DDL rather than assuming there is none.
+--
+-- The one constant left is the baseline body's md5 (86e71a325a1bb7623a40501e0a3e74f6,
+-- measured against the body in 000_baseline.sql:9129), which cannot drift: that
+-- file does not change. The guard accepts that body or this file's own body, so
+-- a re-run is a no-op and a body that moved since is refused instead of
 -- silently overwritten.
 --
 -- Rollback: supabase/rollback/954_finalize_driver_earnings_allowlist_rollback.sql
 -- restores the baseline body byte for byte and postchecks its md5.
 -- Test: supabase/tests/954_finalize_driver_earnings_allowlist_test.sql. Red on
 -- the baseline body, green on this one.
-DO $guard$
+DO $mig$
 DECLARE
-  v_md5 text;
-BEGIN
-  SELECT md5(prosrc) INTO v_md5
-    FROM pg_proc
-   WHERE oid = 'public.finalize_driver_earnings(timestamp with time zone)'::regprocedure;
-  IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '954: finalize_driver_earnings is missing';
-  END IF;
-  IF v_md5 NOT IN ('86e71a325a1bb7623a40501e0a3e74f6', 'f490f92daba8e76114fc7b7fffa448f0') THEN
-    RAISE EXCEPTION '954: finalize_driver_earnings body is % - neither the pinned baseline body nor this migration''s body. Re-pin against the current body before replacing it.', v_md5;
-  END IF;
-END
-$guard$;
-
-CREATE OR REPLACE FUNCTION public.finalize_driver_earnings(p_period_end timestamp with time zone DEFAULT now())
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+  -- 000_baseline.sql:9129, the body this migration starts from.
+  v_baseline constant text := '86e71a325a1bb7623a40501e0a3e74f6';
+  v_oid      constant oid  := 'public.finalize_driver_earnings(timestamp with time zone)'::regprocedure;
+  v_body     text := $body$
 DECLARE
   v_uid       uuid := auth.uid();
   v_settlement_id uuid;
@@ -135,5 +133,34 @@ BEGIN
     'commissions', v_commissions
   );
 END;
-$function$
-;
+$body$;
+  v_expected text;
+  v_live     text;
+BEGIN
+  v_expected := md5(v_body);
+
+  SELECT md5(prosrc) INTO v_live FROM pg_proc WHERE oid = v_oid;
+  IF v_live IS NULL THEN
+    RAISE EXCEPTION '954: finalize_driver_earnings is missing';
+  END IF;
+  IF v_live NOT IN (v_baseline, v_expected) THEN
+    RAISE EXCEPTION '954: finalize_driver_earnings body is % - neither the pinned baseline body % nor the body in this file (%). Re-pin against the current body before replacing it.',
+      v_live, v_baseline, v_expected;
+  END IF;
+
+  EXECUTE format($ddl$
+CREATE OR REPLACE FUNCTION public.finalize_driver_earnings(p_period_end timestamp with time zone DEFAULT now())
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS %L$ddl$, v_body);
+
+  SELECT md5(prosrc) INTO v_live FROM pg_proc WHERE oid = v_oid;
+  IF v_live IS DISTINCT FROM v_expected THEN
+    RAISE EXCEPTION '954 postcheck: the installed body is %, not the body in this file (%)', v_live, v_expected;
+  END IF;
+
+  RAISE NOTICE '954: finalize_driver_earnings installed, body md5 %', v_expected;
+END
+$mig$;

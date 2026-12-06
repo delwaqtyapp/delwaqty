@@ -1,32 +1,37 @@
 -- Rollback for 954: restore finalize_driver_earnings' baseline body, byte for
 -- byte, so the sweep again settles every 'computed' row for the member.
 --
--- Postcheck: the restored body's md5 must equal the baseline pin, so a rollback
--- that half-applies fails here instead of reporting success. The guard refuses
--- to run against any body that is neither 954's nor the baseline's: the file
--- must not overwrite a body it does not recognise.
-DO $guard$
+-- Postcheck: the restored body's md5 must equal the baseline pin
+-- (86e71a325a1bb7623a40501e0a3e74f6, measured against 000_baseline.sql:9129),
+-- so a rollback that half-applies fails here instead of reporting success.
+--
+-- The body this file restores lives in one variable and its md5 is computed from
+-- that variable; the file asserts it equals the baseline pin before it writes
+-- anything, so a literal that has drifted from the baseline body fails loudly
+-- here rather than restoring something else and calling it the baseline.
+--
+-- Recognising the body it is about to undo: 954's own body is not pinned by a
+-- hash typed in this file. A hash typed here is the same defect this migration
+-- is fixing one file over - the renumber edited 954's body and left the hash
+-- behind, and this guard then refused the body 954 actually installs, which
+-- blocks the rollback at the moment it is needed. Instead the guard accepts the
+-- baseline body (nothing to undo) or a body that carries what 954 adds and the
+-- baseline does not: the v_driver_types allowlist and its two uses. Anything
+-- else is refused by name, so a body this file does not recognise is never
+-- overwritten.
+--
+-- CI parses rollback files but does not execute them, so this guard's refusal is
+-- not covered by a test. It was exercised by hand on a scratch database: with a
+-- third body installed (the 954 body with 'ride' dropped from the allowlist) this
+-- file raises `954 rollback: body is <md5> and does not carry the allowlist 954
+-- installs` and the migration raises `954: finalize_driver_earnings body is <md5>
+-- - neither the pinned baseline body <baseline> nor the body in this file
+-- (<derived>)`. Neither wrote anything.
+DO $rb$
 DECLARE
-  v_md5 text;
-BEGIN
-  SELECT md5(prosrc) INTO v_md5
-    FROM pg_proc
-   WHERE oid = 'public.finalize_driver_earnings(timestamp with time zone)'::regprocedure;
-  IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '954 rollback: finalize_driver_earnings is missing';
-  END IF;
-  IF v_md5 NOT IN ('f490f92daba8e76114fc7b7fffa448f0', '86e71a325a1bb7623a40501e0a3e74f6') THEN
-    RAISE EXCEPTION '954 rollback: body is % - neither 954''s nor the baseline body; review by hand', v_md5;
-  END IF;
-END
-$guard$;
-
-CREATE OR REPLACE FUNCTION public.finalize_driver_earnings(p_period_end timestamp with time zone DEFAULT now())
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+  v_baseline constant text := '86e71a325a1bb7623a40501e0a3e74f6';
+  v_oid      constant oid  := 'public.finalize_driver_earnings(timestamp with time zone)'::regprocedure;
+  v_body     text := $body$
 DECLARE
   v_uid       uuid := auth.uid();
   v_settlement_id uuid;
@@ -105,18 +110,45 @@ BEGIN
     'commissions', v_commissions
   );
 END;
-$function$
-;
-
-DO $post$
-DECLARE
-  v_md5 text;
+$body$;
+  v_expected text;
+  v_live     text;
+  v_live_body text;
 BEGIN
-  SELECT md5(prosrc) INTO v_md5
-    FROM pg_proc
-   WHERE oid = 'public.finalize_driver_earnings(timestamp with time zone)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '86e71a325a1bb7623a40501e0a3e74f6' THEN
-    RAISE EXCEPTION '954 rollback postcheck: body is % - expected the baseline body 86e71a325a1bb7623a40501e0a3e74f6', v_md5;
+  v_expected := md5(v_body);
+  IF v_expected IS DISTINCT FROM v_baseline THEN
+    RAISE EXCEPTION '954 rollback: the body in this file is %, not the baseline body % - this file cannot restore what it claims',
+      v_expected, v_baseline;
   END IF;
+
+  SELECT md5(prosrc), prosrc INTO v_live, v_live_body FROM pg_proc WHERE oid = v_oid;
+  IF v_live IS NULL THEN
+    RAISE EXCEPTION '954 rollback: finalize_driver_earnings is missing';
+  END IF;
+
+  IF v_live = v_baseline THEN
+    RAISE NOTICE '954 rollback: already the baseline body, nothing to undo';
+    RETURN;
+  END IF;
+
+  IF v_live_body NOT LIKE '%v_driver_types constant text[] := ARRAY[''order_driver'', ''ride'']%'
+     OR (SELECT count(*) FROM regexp_matches(v_live_body, 'reference_type = ANY\(v_driver_types\)', 'g')) <> 2 THEN
+    RAISE EXCEPTION '954 rollback: body is % and does not carry the allowlist 954 installs - neither 954''s body nor the baseline; review by hand', v_live;
+  END IF;
+
+  EXECUTE format($ddl$
+CREATE OR REPLACE FUNCTION public.finalize_driver_earnings(p_period_end timestamp with time zone DEFAULT now())
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS %L$ddl$, v_body);
+
+  SELECT md5(prosrc) INTO v_live FROM pg_proc WHERE oid = v_oid;
+  IF v_live IS DISTINCT FROM v_baseline THEN
+    RAISE EXCEPTION '954 rollback postcheck: body is % - expected the baseline body %', v_live, v_baseline;
+  END IF;
+
+  RAISE NOTICE '954 rollback: baseline body restored (%)', v_baseline;
 END
-$post$;
+$rb$;

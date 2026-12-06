@@ -25,7 +25,10 @@ ENFORCED_FROM is how that stops being a matter of memory. Every migration number
 cannot opt out by omission. Names below the line are enforced when they are
 listed and pass today. KNOWN_DEBT names the ones that are not enforced, with the
 lane that owns each, so the gap is stated on every run rather than implied by a
-short list.
+short list. It is a ledger, not a hole: when an entry stops being debt - its
+rollback lands and the check passes - the run fails and says to take the name
+off. A list that cannot notice repayment stops describing reality, which is the
+same rot as an allowlist, only slower and better dressed.
 
 What is compared, per migration:
   - every function it creates (CREATE [OR REPLACE] FUNCTION public.x)
@@ -204,10 +207,23 @@ def unenforced_with_objects():
 
 def main(argv):
     explicit = argv[1:]
-    targets = explicit or (ENFORCED + automatic())
+    targets = explicit or (ENFORCED + automatic() + sorted(KNOWN_DEBT))
     failures = []
     for stem in targets:
         if not explicit and stem in KNOWN_DEBT:
+            # Debt is only debt while it is still owed. When the rollback lands
+            # and the check passes, this entry has become a lie that keeps the
+            # gate quiet, so the run fails until someone takes the name off.
+            if not (MIG / f'{stem}.sql').exists():
+                failures.append(f'{stem}: named in KNOWN_DEBT but not in this tree; '
+                                f'the entry names nothing')
+                continue
+            if not check(stem):
+                failures.append(f'{stem}: debt paid - its rollback now covers every '
+                                f'created object, so remove it from KNOWN_DEBT and '
+                                f'enforce it (ENFORCED, or it is already at or above '
+                                f'{ENFORCED_FROM})')
+                continue
             print(f'{stem}: known debt, not enforced - {KNOWN_DEBT[stem]}')
             continue
         gaps = check(stem)

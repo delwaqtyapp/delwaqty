@@ -408,6 +408,7 @@ jobs:
               exit 1
             fi
             excluded+=("$path")
+            echo "not run: $path - $why"
           done
           # Quarantine: files that exist, run, and still fail for a known reason. They are
           # run on purpose, so a file that starts passing is caught and must leave this
@@ -480,7 +481,10 @@ jobs:
             done
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
-          echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # Two different kinds of "not a pass", named separately so nobody has to reconcile them
+          # from outside: a file in the exclusion table is never run at all; a quarantined file
+          # runs and is expected to fail. This line and the closing one account for every file.
+          echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason, never run: ${#excluded[@]}; to run: ${#run[@]}; of those expected to fail today (quarantined, reported separately): ${#quarantine[@]}; expected to pass: $(( ${#run[@]} - ${#quarantine[@]} ))"
           # Fixtures a suite needs in the SAME session, applied in order:
           # <pre-sql>|<fixture file>. 449_seed.sql creates public.zz449 and the
           # personas the 449 and 451 suites read; a global seed step would leave
@@ -507,6 +511,8 @@ jobs:
           now_passing=()
           skipped=()
           passed=0
+          planful=0
+          planless=0
           handed=0
           for f in "${run[@]}"; do
             out="$RUNNER_TEMP/one_test.log"
@@ -569,6 +575,7 @@ jobs:
                 # Most files here are not pgTAP: they assert by raising, so the
                 # exit code under ON_ERROR_STOP is the verdict and there is no
                 # plan to count. Say that rather than printing a bare PASS.
+                planless=$((planless + 1))
                 echo "PASS  $f  no TAP plan (asserts by raising); psql exited 0"
               elif [ "${plan#1..}" = "0" ]; then
                 skipped+=("$f")
@@ -583,10 +590,14 @@ jobs:
                 skipped+=("$f")
                 echo "SKIP  $f  plan $plan, ok $okc, all $skipc skipped: the file ran and asserted nothing"
               else
+                planful=$((planful + 1))
                 echo "PASS  $f  plan $plan, ok $okc${skipc:+, $skipc skipped}"
               fi
             fi
           done
+          # Same breakdown in the log, so the run can be read without the summary page:
+          # every number above can be checked against a line above it.
+          echo "passed: $passed (with a TAP plan: $planful, asserting by raising: $planless); green but asserting nothing: ${#skipped[@]}; quarantined and still failing, as recorded: ${#still_failing[@]}; quarantined files that now pass: ${#now_passing[@]}"
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The
           # old guard compared two numbers derived from the same hand-written list,
@@ -600,7 +611,7 @@ jobs:
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
-            echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
+            echo "- passed: $passed (with a TAP plan: $planful, asserting by raising: $planless), files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             echo "- passed files whose plan skipped itself, so nothing was asserted: ${#skipped[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then

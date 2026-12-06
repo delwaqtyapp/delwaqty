@@ -1,9 +1,12 @@
--- Rollback for 984: the returns feature is removed and cashier_daily_close goes back to 837's body.
+-- Rollback for 984: the returns feature is removed and each database gets back the shape it had
+-- before 984, decided by its own registry rather than by assuming production's.
 --
 -- 984 installs 856's content on databases where 856 never ran. This rollback pins the body 984
--- installs (md5 103f581a16fb5ae132d9fa9e38b5abda, length 6462) and restores 837's (md5
--- b5a02ce2d41829d4254e5bb5ffc9d3ac, length 5315) - the same pin 856's own rollback carries,
--- because it is the same body.
+-- installs (md5 103f581a16fb5ae132d9fa9e38b5abda, length 6462) and restores the body that
+-- database had before it: 837's six-argument close (md5 b5a02ce2d41829d4254e5bb5ffc9d3ac, length
+-- 5315) where 837 ran, 631's five-argument close (md5 cdf650311f7667ab2ec97fbe99ee38cf, length
+-- 4504) where it did not. The first is the same pin 856's own rollback carries, because it is the
+-- same body.
 --
 -- Returns are money history. This REFUSES, deliberately, while pos_returns holds any row:
 -- dropping the ledger would make every shift's expected cash that included returns wrong, and
@@ -48,8 +51,13 @@ $guard$;
 -- close never existed before 984 and must not exist after a rollback either: re-creating it
 -- there would put a returns-blind close back within reach of the five-key path, which is the
 -- bug 984 exists to remove, reintroduced on the rehearsal database. So ask the database which
--- shape it had. The registry says it: production has 837 absent (its max is 877, with 849, 853
--- and 877 present in the 830-880 range and 837 and 856 both missing), staging has 837 present.
+-- shape it had, and the registry is what says which.
+--
+-- Read from both environments on 2026-12-06: production's and staging's registries both stop at
+-- 877 and neither carries an 837 row, so both take the 837-absent branch - the same shape, reached
+-- by asking rather than by assuming. The other branch is not dead code: a database built fresh
+-- from the chain records every migration it applies, 837 included, so a CI build or a new
+-- environment takes it.
 --
 -- Where 837 is absent this restores 631's five-argument body byte for byte, with 631's own
 -- grant pair: prosrc md5 cdf650311f7667ab2ec97fbe99ee38cf, length 4504 - the same pre-image 837
@@ -298,8 +306,13 @@ ALTER TABLE public.pos_stock_moves DROP CONSTRAINT pos_stock_moves_kind_check;
 ALTER TABLE public.pos_stock_moves ADD CONSTRAINT pos_stock_moves_kind_check
   CHECK (kind IN ('sale','restock','count_adjustment','return','dispense','void_restore'));
 
-REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric) TO authenticated;
+-- No grant pair for the six-argument close stands here. It exists only in the 837-present branch,
+-- where CREATE OR REPLACE preserves the privileges it already had, and in the other branch it has
+-- just been dropped. The pair that used to sit here named a function that may not exist, which is
+-- how this file failed on the only database it was written for: 42883 on the REVOKE, after the
+-- correct DROP, in a file whose end state was right. A rollback that makes an object's existence
+-- conditional puts every later statement naming that object back in scope, whether or not the diff
+-- shows it.
 
 DO $post$
 DECLARE

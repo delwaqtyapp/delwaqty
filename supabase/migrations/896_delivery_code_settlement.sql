@@ -1,10 +1,16 @@
 -- 896: the delivery code settles the order, and a wrong code costs an attempt.
 --
--- Owner decision 2026-12-06 00:34 (relayed by main): keep the QR working, and
--- add the six-digit code - numbers only - to the delivery confirmation. Every
--- wrong attempt counts, and after five the order locks for a time. The owner
--- also asked for the proof: delivery code first then handoff, and handoff
--- first then delivery code, each posting exactly one commission.
+-- Owner decision 2026-12-06 00:34: keep the QR working, and add the six-digit
+-- code - numbers only - to the delivery confirmation, so a captain whose phone
+-- has no working camera can take the code from the customer instead, and the
+-- commission starts there. The owner also asked for the proof: delivery code
+-- first then handoff, and handoff first then delivery code, each posting
+-- exactly one commission.
+--
+-- Main's decision, taken under the owner's 01:39 instruction to decide with
+-- the team: every wrong attempt counts, and after five the order locks for a
+-- time. The count and the lock are main's, not the owner's; he never saw or
+-- signed off on them.
 --
 -- 749 already generated a six-digit numeric code per order (§4t), unique and
 -- one-time. What it did not do is settle: captain_confirm_delivery_code
@@ -21,8 +27,8 @@
 -- Two confirmations in either order therefore post one captain row and one
 -- merchant row.
 --
--- The lock: five wrong attempts lock the order for 15 minutes. The owner said
--- "for a time" without naming one; 15 minutes is long enough that guessing a
+-- The lock: five wrong attempts lock the order for 15 minutes. Main's decision
+-- named the lock but not the duration; 15 minutes is long enough that guessing a
 -- six-digit code is hopeless (five tries per quarter hour) and short enough
 -- that a captain who mistyped five times is not stuck for the shift. It is a
 -- single constant in the function below and changes without touching anything

@@ -2,6 +2,14 @@
 -- Verifies: customers cannot rewrite their orders, merchants cannot mark
 -- delivered directly but can via merchant_complete_order (which records the
 -- commission idempotently), and rides reject client-side tampering.
+--
+-- Two traps this file is written around, both of which make a red look like a
+-- different failure than it is. A guard keyed on current_user is not exercised
+-- unless the role is actually set, so every probe below switches to
+-- 'authenticated' explicitly rather than relying on the session's role. And an
+-- UPDATE that RLS filters to zero rows never reaches the BEFORE trigger, so it
+-- raises nothing: the rides probes assert the stored fare and payment_status
+-- (read back as the owner) rather than the absence of an exception.
 BEGIN;
 DO $$
 DECLARE
@@ -11,6 +19,9 @@ DECLARE
   o uuid := gen_random_uuid();      -- order
   r uuid := gen_random_uuid();      -- ride
   v_blocked boolean;
+  v_rows integer;
+  v_fare_after numeric;
+  v_pay_after text;
   v_res jsonb;
   v_ride rides%ROWTYPE;
 BEGIN
@@ -75,9 +86,14 @@ BEGIN
 
   -- 616: merchant_complete_order now fails loud without a rate (was a silent
   -- 3% fallback); seed the explicit 3% account_type rule it records.
+  -- 556 revoked INSERT and UPDATE on commission_rules from authenticated, so
+  -- the rate is seeded the way the platform seeds it - as the owner - and the
+  -- merchant then reaches it only through the sanctioned RPC below.
+  PERFORM set_config('role','none',true);
   UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='merchant';
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active)
     VALUES ('account_type','merchant',3,'EGP',CURRENT_DATE - 30,true);
+  PERFORM set_config('role','authenticated',true);
 
   -- the sanctioned completion path records the commission
   SELECT public.merchant_complete_order(o) INTO v_res;
@@ -105,25 +121,75 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   PERFORM set_config('role','authenticated',true);
 
+  -- 430 revoked INSERT on rides from anon and authenticated: a ride is created
+  -- only by the SECURITY DEFINER RPCs (request_courier_delivery, accept_order),
+  -- which set rider_id and every money field server-side. The old block
+  -- inserted a ride here as the rider and checked that the guard trigger had
+  -- neutralised the client-supplied status and payment - it was asserting a
+  -- write path 430 removed. The denial is the contract now, and it is asserted
+  -- by SQLSTATE rather than by "something raised".
+  v_blocked := false;
+  BEGIN
+    INSERT INTO public.rides(id, rider_id, status, payment_status, fare,
+        pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
+      VALUES (r, c, 'completed', 'paid', 0, 30.0, 31.0, 30.1, 31.1);
+  EXCEPTION WHEN insufficient_privilege THEN v_blocked := true; END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'rider inserted a ride directly (430 revoked INSERT on rides)';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.rides WHERE id = r) THEN
+    RAISE EXCEPTION 'a refused ride insert left a row behind';
+  END IF;
+
+  -- The two tamper probes below need a row, so it is created the way the
+  -- platform creates one: as the owner, then read and attacked as the rider.
+  PERFORM set_config('role','none',true);
   INSERT INTO public.rides(id, rider_id, status, payment_status, fare,
       pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
-    VALUES (r, c, 'completed', 'paid', 0, 30.0, 31.0, 30.1, 31.1)
-    RETURNING * INTO v_ride;
-  IF v_ride.payment_status <> 'pending' OR v_ride.status <> 'searching' THEN
-    RAISE EXCEPTION 'ride insert kept client-supplied payment/status';
+    VALUES (r, c, 'searching', 'pending', 20, 30.0, 31.0, 30.1, 31.1);
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role','authenticated',true);
+
+  -- These two probes assert the outcome - what the row holds afterwards -
+  -- not "something raised". A refused write, an RLS-filtered no-op and a
+  -- silent rewrite all leave v_blocked false, and only the stored row can
+  -- tell them apart, so the row count and the resulting value go into the
+  -- failure message.
+  v_blocked := false;
+  v_rows := 0;
+  BEGIN
+    UPDATE public.rides SET fare = 0 WHERE id = r;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+  EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
+  PERFORM set_config('role','none',true);
+  SELECT fare INTO v_fare_after FROM public.rides WHERE id = r;
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role','authenticated',true);
+  IF v_fare_after IS DISTINCT FROM 20::numeric THEN
+    RAISE EXCEPTION 'rider rewrote ride fare: fare is now % (raised=%, rows touched=%)',
+      v_fare_after, v_blocked, v_rows;
+  END IF;
+  IF NOT v_blocked THEN
+    RAISE NOTICE 'ride fare probe: no exception and % row(s) touched, fare unchanged - the refusal is RLS visibility, not the guard trigger', v_rows;
   END IF;
 
   v_blocked := false;
-  BEGIN
-    UPDATE public.rides SET fare = 0 WHERE id = r;
-  EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
-  IF NOT v_blocked THEN RAISE EXCEPTION 'rider rewrote ride fare'; END IF;
-
-  v_blocked := false;
+  v_rows := 0;
   BEGIN
     UPDATE public.rides SET payment_status = 'paid' WHERE id = r;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
   EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
-  IF NOT v_blocked THEN RAISE EXCEPTION 'rider marked ride paid'; END IF;
+  PERFORM set_config('role','none',true);
+  SELECT payment_status INTO v_pay_after FROM public.rides WHERE id = r;
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role','authenticated',true);
+  IF v_pay_after IS DISTINCT FROM 'pending' THEN
+    RAISE EXCEPTION 'rider marked ride paid: payment_status is now % (raised=%, rows touched=%)',
+      v_pay_after, v_blocked, v_rows;
+  END IF;
+  IF NOT v_blocked THEN
+    RAISE NOTICE 'ride payment probe: no exception and % row(s) touched, payment_status unchanged - the refusal is RLS visibility, not the guard trigger', v_rows;
+  END IF;
 
   PERFORM set_config('role','none',true);
 END;

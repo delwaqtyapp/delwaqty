@@ -77,6 +77,16 @@ BEGIN
   SELECT array_agg(m[1]) INTO v_vals
     FROM regexp_matches(v_def, '''([a-zA-Z_]+)''::text', 'g') AS m;
   ASSERT v_vals IS NOT NULL AND cardinality(v_vals) >= 40, 'could not parse merchants_type_check';
+  -- 483 adds the advertising merchant type and puts it in is_cashier_type. The
+  -- condition is the constraint this file just parsed, not the tree's head: a
+  -- harness pinned before 483 carries the 445 chain and not this type, and a
+  -- fixture that assumed it would either fail there or pass for the wrong
+  -- reason. Everything below still cross-checks the partition against
+  -- is_cashier_type and against the constraint, so the entry is proven, not
+  -- declared.
+  IF v_vals @> ARRAY['advertising'] THEN
+    v_cashier := v_cashier || ARRAY['advertising'];
+  END IF;
   FOREACH v_val IN ARRAY v_vals LOOP
     ASSERT (v_val = ANY (v_cashier)) <> (v_val = ANY (v_simple)),
       'type in neither or both partitions: ' || v_val;

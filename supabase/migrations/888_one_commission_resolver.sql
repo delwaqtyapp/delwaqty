@@ -189,18 +189,21 @@ BEGIN
     RETURN jsonb_build_object('rate', v_rate, 'level', 'platform_rate');
   END IF;
 
-  -- ── 5. the owner's stated rates; no stated rate means no rate ─────────
-  IF p_entity_type = 'merchant' THEN
-    RETURN jsonb_build_object('rate', 3, 'level', 'default');
-  ELSIF p_entity_type = 'driver' THEN
-    RETURN jsonb_build_object('rate', 7, 'level', 'default');
-  END IF;
-  -- No stated rate for this type. This function is also the reader behind
-  -- get_member_ops_profile and the commission preview, which ask about
-  -- customers and admins; a raise here would break screens that are not
-  -- charging anybody. The money paths that must never settle at zero keep
-  -- their own fail-loud - 595's COMMISSION_RATE_MISSING - and it is now
-  -- reachable only for a type with no stated rate.
+  -- ── 5. no stated rate means no rate ────────────────────────────────────
+  -- Owner ruling, relayed by main 2026-12-06 03:15: a merchant with no rate
+  -- that anyone set must not be charged at a rate nobody set. This function
+  -- used to answer 3 for a merchant and 7 for a captain right here. Those two
+  -- numbers were a compiled constant standing in for configuration, and the
+  -- difference is not academic: a merchant asking why he was charged 3% has no
+  -- row to be shown, and the money has already left his wallet by the time he
+  -- asks. A rate is chargeable only when someone set it, in commission_rules or
+  -- in commission_rates, and both tables are read above.
+  --
+  -- This reader answers screens too (get_member_ops_profile, the commission
+  -- preview, my_commission_rate), which charge nobody and must keep working, so
+  -- a miss is reported here as level 'none' rather than raised. The money paths
+  -- refuse through _require_commission_rate below, or through their own
+  -- COMMISSION_RATE_MISSING guard.
   RETURN jsonb_build_object('rate', NULL, 'level', 'none');
 END;
 $function$;
@@ -215,31 +218,107 @@ CREATE OR REPLACE FUNCTION public._resolve_commission_rate(
  RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  -- The money. Same lookup as the explanation, by construction.
+  -- The money. Same lookup as the explanation, by construction. A NULL here is
+  -- "nobody set a rate", which the caller decides what to do about: a screen
+  -- shows nothing, a till keeps the sale and flags it, a settlement refuses.
   SELECT (public._commission_rate_resolution(p_entity_type, p_entity_id, p_governorate_id, p_user_id, p_service_category) ->> 'rate')::numeric;
 $function$;
 REVOKE ALL ON FUNCTION public._resolve_commission_rate(text, uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+
+-- The refusing entry point, for the paths where a missing rate must stop the
+-- transaction rather than charge 0 or charge a number nobody set. 749's wording
+-- is kept because the settlement's fail-loud contract has carried it since then,
+-- and the message now names both tables it consulted: the next source added to
+-- the ladder has an obvious place to be reported from, and the next person to
+-- read a failure knows what was looked at.
+CREATE OR REPLACE FUNCTION public._require_commission_rate(
+  p_entity_type text,
+  p_entity_id uuid,
+  p_governorate_id uuid,
+  p_user_id uuid DEFAULT NULL,
+  p_service_category text DEFAULT NULL)
+ RETURNS numeric LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := public._commission_rate_resolution(p_entity_type, p_entity_id, p_governorate_id, p_user_id, p_service_category);
+  IF (v_res ->> 'rate') IS NULL THEN
+    RAISE EXCEPTION '749: no platform commission rate for % (seed missing): no active commission_rules row and no commission_rates row answered for it', p_entity_type;
+  END IF;
+  RETURN (v_res ->> 'rate')::numeric;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._require_commission_rate(text, uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 
 -- The 3-argument form from 749 is replaced by this one: same first three
 -- arguments, so every existing call resolves here through the defaults.
 DROP FUNCTION IF EXISTS public._resolve_commission_rate(text, uuid, uuid);
 
+-- ── the money paths that would otherwise charge nothing ────────────────────
+-- Both of these read the ladder and multiply by the rate. Now that the compiled
+-- constants are gone, a missing rate reaches them as NULL, and round(x * NULL /
+-- 100, 2) is NULL: the debit is skipped, no error is raised, and the settlement
+-- reports success. A silent zero is the same failure as a silent 3% with the
+-- sign flipped, so the two calls that must refuse go through
+-- _require_commission_rate. The QR path is here because it settles a merchant's
+-- cash without any other guard, and the direct post because 604-2e proves it.
+DO $require$
+DECLARE
+  v_def text; v_n integer;
+  v_rd_a constant text := $q$  v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
+  v_rd_b constant text := $q$  v_dr := public._require_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
+  v_rm_a constant text := $q$  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
+  v_rm_b constant text := $q$  v_mr := public._require_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));$q$;
+  v_dp_a constant text := $q$  v_m_rate := public.get_commission_rate('merchant', 'direct_payment', v_merchant_owner);$q$;
+  v_dp_b constant text := $q$  v_m_rate := public._require_commission_rate('merchant', NULL, NULL, v_merchant_owner, 'direct_payment');$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  IF position('public._require_commission_rate' in v_def) > 0 THEN
+    RAISE NOTICE '888: the remittance commissions already refuse a missing rate';
+  ELSE
+    v_n := (length(v_def) - length(replace(v_def, v_rd_a, ''))) / length(v_rd_a);
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '888: remittance captain rate anchor found % times, expected 1', v_n;
+    END IF;
+    v_n := (length(v_def) - length(replace(v_def, v_rm_a, ''))) / length(v_rm_a);
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '888: remittance merchant rate anchor found % times, expected 1', v_n;
+    END IF;
+    EXECUTE replace(replace(v_def, v_rd_a, v_rd_b), v_rm_a, v_rm_b);
+  END IF;
+
+  v_def := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
+  IF position('public._require_commission_rate' in v_def) > 0 THEN
+    RAISE NOTICE '888: the direct post already refuses a missing rate';
+  ELSE
+    v_n := (length(v_def) - length(replace(v_def, v_dp_a, ''))) / length(v_dp_a);
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '888: direct post rate anchor found % times, expected 1', v_n;
+    END IF;
+    EXECUTE replace(v_def, v_dp_a, v_dp_b);
+  END IF;
+END $require$;
+
 -- ── The backfill asks a different question than the till ───────────────────
 -- Owner ruling, relayed by main 2026-12-06 00:43: a historical sale that has
--- no commission row stays missing. The stated default is for a sale that is
--- being recorded now, not for a sale made months ago that the platform is
--- backfilling on its own initiative. Charging a merchant 3% on such a sale
--- through a backfill he never asked for and cannot see takes his money after
--- the fact, and the first he would know is a lower wallet balance.
+-- no commission row stays missing. A platform-wide rate answers "what do I
+-- charge for a sale being recorded now", not "what was recorded for this
+-- merchant", and a sale made months ago that the platform backfills on its own
+-- initiative has no merchant decision behind it. Charging a merchant on such a
+-- sale through a backfill he never asked for and cannot see takes his money
+-- after the fact, and the first he would know is a lower wallet balance.
 --
 -- So the two paths ask different questions and look different:
---   * the till asks "what do I charge for this sale now?" and gets the stated
---     default when no rule exists (get_commission_rate, unchanged);
+--   * the till asks "what do I charge for this sale now?" and gets whatever
+--     the ladder answers, or no rate at all, which its own path then either
+--     refuses or keeps-and-flags (596);
 --   * the backfill asks "what rule was recorded for THIS merchant?" and gets
 --     no rate unless the answer is a merchant-specific decision: an account
 --     rule, an individual rate, a service-category rule or a governorate rate.
---     A platform-wide rate and the stated default are both "no decision about
---     this merchant", so a sale from before either existed stays missing.
+--     A platform-wide rate is "no decision about this merchant", so a sale from
+--     before that decision existed stays missing.
 --     That is the conservative direction on purpose: a sale left missing is a
 --     question a person can still answer, a sale charged at the platform rate
 --     is money already taken.
@@ -255,10 +334,10 @@ DECLARE
   v_res jsonb;   -- 888: the resolution, with the level that says whether a rule exists$q$;
   v_a_rate constant text := $q$    v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);
     IF v_rate IS NULL THEN$q$;
-  v_r_rate constant text := $q$    -- 888: the backfill acts only on a rule recorded for this merchant. The
-    -- platform-wide rate and the stated default are both answers about the
-    -- platform, not about this shop, so a sale from before either existed stays
-    -- missing instead of being charged after the fact.
+  v_r_rate constant text := $q$    -- 888: the backfill acts only on a rule recorded for this merchant. A
+    -- platform-wide rate is an answer about the platform, not about this shop,
+    -- so a sale from before that decision existed stays missing instead of
+    -- being charged after the fact.
     v_res := public._commission_rate_resolution('merchant', v_merchant.id, NULL, v_merchant.owner_user_id, v_merchant.type);
     v_rate := (v_res->>'rate')::numeric;
     IF v_rate IS NULL OR (v_res->>'level') NOT IN
@@ -409,6 +488,27 @@ BEGIN
   END IF;
   IF public._commission_rate_resolution('nosuchtype', NULL, NULL)->>'level' IS DISTINCT FROM 'none' THEN
     v_bad := array_append(v_bad, 'a type with no stated rate did not report level none');
+  END IF;
+  -- the compiled 3 and 7 are gone: a merchant with no configured row answers no
+  -- rate, and the paths that must refuse do so with the message 749 has carried
+  -- since the settlement first learned to fail loud
+  IF position($q$'rate', 3, 'level', 'default'$q$ in v_res) > 0
+     OR position($q$'rate', 7, 'level', 'default'$q$ in v_res) > 0 THEN
+    v_bad := array_append(v_bad, 'the resolver still invents a rate when nothing is configured');
+  END IF;
+  IF to_regprocedure('public._require_commission_rate(text,uuid,uuid,uuid,text)') IS NULL THEN
+    v_bad := array_append(v_bad, 'the refusing entry point is missing');
+  ELSIF position('749: no platform commission rate for' in
+                 pg_get_functiondef('public._require_commission_rate(text,uuid,uuid,uuid,text)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the refusing entry point does not carry the 749 message');
+  END IF;
+  IF position('public._require_commission_rate' in
+              pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the remittance commissions read the ladder without refusing a missing rate');
+  END IF;
+  IF position('public._require_commission_rate' in
+              pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the direct post reads the ladder without refusing a missing rate');
   END IF;
   -- a merchant resolved from a user id must never derive a shop row by
   -- picking one: with two shops the answer has to come from a level above it

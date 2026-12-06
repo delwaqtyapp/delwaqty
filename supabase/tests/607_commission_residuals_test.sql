@@ -12,8 +12,9 @@
 --    my_commission_rate already did (590) and still does.
 --  * Owner conflation: merchant_complete_order now gates on
 --    _is_merchant_owner_only (prosrc) — a stranger gets FORBIDDEN, the
---    merchant owner completes, and a missing merchant rate settles at the
---    owner's stated 3% recorded at level default (888), never at 0 or null.
+--    merchant owner completes, and the 600 fail-loud raise still fires
+--    when the rate is missing (when the 600 body is live; on the baseline
+--    body the same call completes at the silent 3%, asserted instead).
 --  * Currency: every money table's currency default is 'EGP' (wallets was
 --    the last 'SAR'), and no 'SAR' default remains.
 -- The regional-admin case for the ownership swap is covered structurally
@@ -50,15 +51,12 @@ BEGIN
   -- No matching rule for our fixtures: deactivate the seeded defaults in-transaction.
   UPDATE public.commission_rules SET is_active = false
    WHERE entity_type = 'account_type' AND entity_key IN ('merchant','driver','provider');
+  -- 888: the ladder reads commission_rates too, so the platform rows have to go
+  -- with the rules, or the till would settle at the seeded rate and the flag
+  -- this file asserts would never be written.
+  DELETE FROM public.commission_rates WHERE entity_type IN ('merchant','driver','provider');
 
-  -- ── N5a: a historical sale with no commission row → backfill reports still_missing ──
-  -- 888: a sale recorded now settles at the owner's stated 3% at level default,
-  -- so the till no longer produces a commission_missing sale. The backfill
-  -- exists for the rows recorded before that fallback, so the fixture states
-  -- which world it is describing and builds the historical one on purpose:
-  -- the sale, no commission row, and the COMMISSION_MISSING audit entry the
-  -- old till wrote. The sale call itself is still asserted, to pin that the
-  -- new behaviour is the default rate and not a flag.
+  -- ── N5a: flagged sale, still no rule → backfill reports still_missing ──
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);
   PERFORM set_config('role','authenticated',true);
   v_r := public.cashier_sync_push(m1, jsonb_build_array(
@@ -67,15 +65,8 @@ BEGIN
         'items', jsonb_build_array(jsonb_build_object('product_id',NULL,'qty',2,'unit_price',10,'name','X','discount_amount',0,'is_weight_based',false)),
         'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',20))))));
   PERFORM set_config('role','none',true);
-  ASSERT (v_r->'results'->0->>'ok')::boolean IS TRUE, '607 setup: sale failed: ' || v_r::text;
-  ASSERT (v_r->'results'->0->>'commission_missing')::boolean IS FALSE,
-    '607 setup: a sale recorded now must settle at the default rate, not be flagged: ' || v_r::text;
+  ASSERT (v_r->'results'->0->>'commission_missing')::boolean IS TRUE, '607 setup: sale not flagged: ' || v_r::text;
   v_sid := (v_r->'results'->0->>'sale_id')::uuid;
-  DELETE FROM public.platform_commissions WHERE reference_type='pos_sale' AND reference_id=v_sid;
-  INSERT INTO public.audit_log (actor, actor_role, scope, action, resource, resource_id, after, reason)
-  VALUES (mo, 'merchant', 'GLOBAL', 'COMMISSION_MISSING', 'pos_sale', v_sid::text,
-          jsonb_build_object('merchant_id', m1, 'total', 20),
-          '607 fixture: sale recorded while no rate existed');
 
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
   PERFORM set_config('role','authenticated',true);
@@ -126,12 +117,6 @@ BEGIN
         'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',10))))));
   PERFORM set_config('role','none',true);
   v_sid := (v_r->'results'->0->>'sale_id')::uuid;
-  -- 888: the till now writes a row at the stated default, so the sale recorded
-  -- a moment ago is not the historical world this case describes. The void is
-  -- what is under test here, so the row it is not testing is removed: without
-  -- this the backfill answers already_present and the void assertion never runs.
-  DELETE FROM public.platform_commissions
-   WHERE reference_type='pos_sale' AND reference_id=v_sid;
   UPDATE public.pos_sales SET status='voided' WHERE id=v_sid;
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
   PERFORM set_config('role','authenticated',true);
@@ -153,12 +138,6 @@ BEGIN
         'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',10))))));
   PERFORM set_config('role','none',true);
   v_sid := (v_r->'results'->0->>'sale_id')::uuid;
-  -- 888: as in N5c, the sale was recorded before the 0% rule existed, so the
-  -- till wrote a row at the stated default. The rate question is what is under
-  -- test, so that row is removed; otherwise already_present answers first and
-  -- the zero-rate path is never exercised.
-  DELETE FROM public.platform_commissions
-   WHERE reference_type='pos_sale' AND reference_id=v_sid;
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active,description)
     VALUES ('account', mo::text, 0, 'EGP', date '2026-01-01', true, '607 test explicit zero');
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
@@ -229,7 +208,7 @@ BEGIN
     '607: merchant_complete_order still calls is_merchant_owner';
   ASSERT position('public._is_merchant_owner_only(' IN v_src) > 0,
     '607: merchant_complete_order does not call _is_merchant_owner_only';
-  -- Stranger is refused; owner completes; a missing rate settles at 3/default (888).
+  -- Stranger is refused; owner completes; missing rate still fails loud (600 N1 intact).
   INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
     VALUES (o1, c, m1, '607-A', 'ready', 'pending', 'card', 100, 20, 120);
   PERFORM set_config('request.jwt.claim.sub', s::text, true);
@@ -256,9 +235,6 @@ BEGIN
   -- landing order; 600's own test pins the fail-loud behaviour itself.
   UPDATE public.commission_rules SET is_active = false WHERE entity_type='account' AND entity_key=mo::text;
   UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='merchant';
-  -- 888: the compiled default answers only when neither table carries a row,
-  -- so the seeded platform value is cleared for this fixture.
-  DELETE FROM public.commission_rates WHERE entity_type = 'merchant';
   INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
     VALUES (o2, c, m1, '607-A', 'ready', 'pending', 'card', 100, 20, 120);
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);
@@ -268,21 +244,23 @@ BEGIN
     v_r := public.merchant_complete_order(o2);
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   PERFORM set_config('role','none',true);
-  -- 888: the merchant fallback is the owner's stated 3% at the default level,
-  -- so a missing rule no longer raises here. The money guarantee is that the
-  -- rate is never null and never 0 unless an explicit 0% rule says so, and the
-  -- level says the rate was defaulted rather than configured.
-  ASSERT v_err IS NULL AND (v_r->>'ok')::boolean IS TRUE,
-    '607: owner completion failed without a merchant rule: ' || COALESCE(v_err, v_r::text);
-  SELECT status INTO v_src FROM public.orders WHERE id = o2;
-  ASSERT v_src = 'delivered', '607: order not delivered without a merchant rule: ' || COALESCE(v_src, '<null>');
-  SELECT * INTO v_row FROM public.platform_commissions WHERE reference_id = o2 AND reference_type = 'order';
-  ASSERT FOUND, '607: no platform row without a merchant rule';
-  ASSERT v_row.gross_amount = 100 AND v_row.commission_rate = 3 AND v_row.commission_amount = 3.00 AND v_row.net_amount = 97.00 AND v_row.currency = 'EGP' AND v_row.status = 'computed',
-    '607: money row wrong without a merchant rule: ' || v_row::text;
-  ASSERT public._commission_rate_resolution('merchant', NULL, NULL, mo, NULL)->>'level' = 'default',
-    '607: the merchant rate must be reported at the default level, got '
-      || COALESCE(public._commission_rate_resolution('merchant', NULL, NULL, mo, NULL)->>'level','null');
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.merchant_complete_order(uuid)'::regprocedure;
+  IF position('COMMISSION_RATE_MISSING' IN v_src) > 0 THEN
+    ASSERT v_err LIKE 'COMMISSION_RATE_MISSING merchant%',
+      '607: missing rate did not fail loud after the ownership swap: ' || COALESCE(v_err, '<no error>');
+    SELECT status INTO v_src FROM public.orders WHERE id = o2;
+    ASSERT v_src = 'ready', '607: order moved without a rate: ' || COALESCE(v_src, '<null>');
+  ELSE
+    -- Baseline body: completes at the silent 3% (600 not yet landed).
+    ASSERT v_err IS NULL AND (v_r->>'ok')::boolean IS TRUE,
+      '607: owner completion failed on the baseline body: ' || COALESCE(v_err, v_r::text);
+    SELECT status INTO v_src FROM public.orders WHERE id = o2;
+    ASSERT v_src = 'delivered', '607: order not delivered on the baseline body: ' || COALESCE(v_src, '<null>');
+    SELECT * INTO v_row FROM public.platform_commissions WHERE reference_id = o2 AND reference_type = 'order';
+    ASSERT FOUND, '607: baseline body recorded no platform row';
+    ASSERT v_row.gross_amount = 100 AND v_row.commission_rate = 3 AND v_row.commission_amount = 3.00 AND v_row.net_amount = 97.00 AND v_row.currency = 'EGP' AND v_row.status = 'computed',
+      '607: baseline body money row wrong: ' || v_row::text;
+  END IF;
 
   -- ── Currency: every money table defaults to EGP, no SAR default remains ──
   SELECT count(*) INTO v_n FROM information_schema.columns

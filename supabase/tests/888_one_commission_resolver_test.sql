@@ -14,7 +14,7 @@
 --   D. the user-id entry point finds the same account rule as the row-id one
 --   E. get_commission_rate delegates, so the screen and settlement agree
 --   F. with the rules inactive, the rate rows take over
---   G. with nothing anywhere, the compiled default answers
+--   G. with nothing anywhere, nothing answers and the money refuses
 --
 -- Without 888, A returns 5 (the rate row) and D returns NULL: settlement would
 -- charge a different rate from the one the app shows.
@@ -106,10 +106,26 @@ BEGIN
     '888/H: a shop passed by row must keep its own rate, got '
       || coalesce(public._commission_rate_resolution('merchant', m1, NULL)->>'rate', 'NULL');
 
-  -- G: nothing anywhere, so the compiled default answers
+  -- G: nothing anywhere, so nothing answers, and the money refuses
+  -- The compiled 3 and 7 are gone (owner ruling relayed by main 2026-12-06
+  -- 03:15): a merchant with no rate that anyone set must not be charged at a
+  -- rate nobody set. The reader reports the miss, and the refusing entry point
+  -- is where it becomes an error the transaction rolls back on.
   DELETE FROM public.commission_rates WHERE entity_type = 'merchant' AND (entity_id IS NULL OR entity_id IN (m1, m2, rg));
   SELECT public._resolve_commission_rate('merchant', m2, rg) INTO v;
-  ASSERT v = 3, '888/G: the compiled default must be 3, got '||coalesce(v::text,'NULL');
+  ASSERT v IS NULL, '888/G: with no configured row the resolver must answer no rate, got '||coalesce(v::text,'NULL');
+  ASSERT public._commission_rate_resolution('merchant', m2, rg)->>'level' = 'none',
+    '888/G: with no configured row the level must be none, got '
+      ||coalesce(public._commission_rate_resolution('merchant', m2, rg)->>'level','NULL');
+  DECLARE v_msg text;
+  BEGIN
+    PERFORM public._require_commission_rate('merchant', m2, rg);
+    RAISE EXCEPTION '888/G: the money resolver charged a merchant with no configured rate';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+    IF v_msg LIKE '888/G%' THEN RAISE; END IF;
+    ASSERT v_msg LIKE '749: no platform commission rate for merchant%', '888/G: wrong error: '||v_msg;
+  END;
 
   -- and the screen reports the individual rate row as custom, so what it shows
   -- is what settlement charges
@@ -125,8 +141,9 @@ BEGIN
   -- read off the level instead of from the resolver's code
   ASSERT public._commission_rate_resolution('merchant', m1, rg)->>'level' IN ('account_rule','individual_rate','governorate','platform_rule','platform_rate','default'),
     '888: the resolution must name a known level, got '||coalesce(public._commission_rate_resolution('merchant', m1, rg)->>'level','NULL');
-  ASSERT public._commission_rate_resolution('driver', d1, rg)->>'level' = 'default',
-    '888: the captain after the deletes must resolve at the default level, got '||coalesce(public._commission_rate_resolution('driver', d1, rg)->>'level','NULL');
+  ASSERT public._commission_rate_resolution('driver', d1, rg)->>'level' = 'none',
+    '888: the captain after the deletes must report no rate, got '
+      ||coalesce(public._commission_rate_resolution('driver', d1, rg)->>'level','NULL');
   -- a type with no stated rate answers none here, and the money path is where
   -- that turns loud (595's COMMISSION_RATE_MISSING)
   ASSERT public._commission_rate_resolution('nosuchtype', NULL, NULL)->>'rate' IS NULL,

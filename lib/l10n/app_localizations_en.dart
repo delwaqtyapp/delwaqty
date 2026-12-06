@@ -8336,6 +8336,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get posNoProducts => 'No sellable products yet';
 
   @override
+  String get posSalesHistory => 'Today\'s sales';
+
+  @override
+  String get posSaleVoided => 'Sale voided';
+
+  @override
+  String get posNoSalesToday => 'No sales today yet';
+
+  @override
   String get each => 'each';
 
   @override

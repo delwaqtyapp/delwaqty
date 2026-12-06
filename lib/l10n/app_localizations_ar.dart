@@ -8267,6 +8267,15 @@ class AppLocalizationsAr extends AppLocalizations {
   String get posNoProducts => 'لا توجد منتجات قابلة للبيع بعد';
 
   @override
+  String get posSalesHistory => 'مبيعات اليوم';
+
+  @override
+  String get posSaleVoided => 'تم إلغاء البيع';
+
+  @override
+  String get posNoSalesToday => 'لا توجد مبيعات اليوم بعد';
+
+  @override
   String get each => 'للقطعة';
 
   @override

@@ -15,13 +15,41 @@
 # a fixture - m415 followed by anything, m623e, m415- plus a word nobody wrote -
 # is reported.
 #
-# Regenerate this list from the scanner, never by hand. Current tree:
+# Regenerate this list from the scanner and the test tree together, never by hand,
+# and never with the fixture exemption or the baseline in place: a scan run with
+# either reports only the values the list already names, which is how a list like
+# this goes wrong while looking clean. The findings it needs to learn about are
+# exactly the ones it suppresses.
+#
+# What the scanner reports, with the exemption stripped and the baseline disabled:
+#
+#   grep -v "^  '''^(m415" .gitleaks.toml > /tmp/gitleaks-no-fixtures.toml
+#   grep -q "^  '''^(m415" /tmp/gitleaks-no-fixtures.toml && {
+#     echo "the probe config still exempts fixtures; nothing regenerated"; exit 1; }
+#   mkdir -p /tmp/no-baseline
+#   gitleaks git . --config /tmp/gitleaks-no-fixtures.toml \
+#     --gitleaks-ignore-path /tmp/no-baseline \
+#     --report-format json --report-path /tmp/gitleaks-fixtures.json
+#   jq -r '.[] | select(.File|test("supabase/tests/(415|623)_")) | .Secret' \
+#     /tmp/gitleaks-fixtures.json | sort -u
+#
+# The pattern in the first two lines is anchored to the start of a TOML element - two
+# spaces, three quotes, the regex - so it matches the exemption and not the prose
+# above that quotes it. The guard line is the one that matters: it refuses to
+# regenerate from a config that still has the exemption, because that scan would
+# return the list it is supposed to be checking. --gitleaks-ignore-path points at an
+# empty directory for the same reason, so no baseline entry can hide a finding either.
+# No --redact on purpose: this scan exists to print the values.
+#
+# What the tests contain, which the scanner does not report today because it does not
+# read every form as an assignment:
+#
 #   grep -rhoE "'m(415|623)[a-z0-9-]*'" supabase/tests | tr -d "'" | sort -u
-# plus, for a value only an older revision used, what the full-history scan reports:
-#   gitleaks git . --config .gitleaks.toml --report-format json --report-path /tmp/gl.json
-#   jq -r '.[] | select(.File|test("supabase/tests/(415|623)_")) | .Secret' /tmp/gl.json
-# A value that is not named here is reported, which is the point: look at it
-# before adding it.
+#
+# The exemption is the union of those two. Today that is 14 values: the scan supplies
+# m623-wallet-short, an older revision of the 623 test that only history still holds,
+# and the tree supplies the other 13. A value either one prints and this file does
+# not name is a value to read before exempting.
 [extend]
 useDefault = true
 

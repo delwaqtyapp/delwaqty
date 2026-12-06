@@ -112,6 +112,12 @@ ALTER TABLE public.platform_commissions
 ALTER TABLE public.pos_sales
   ADD COLUMN IF NOT EXISTS customer_id uuid REFERENCES public.pos_customers(id) ON DELETE RESTRICT;
 
+-- 565's rule: every pos_* foreign key carries a leading index, or a customer delete
+-- (and the restrict check that goes with it) scans the whole sales table. 565's own
+-- regression test fails the build without this.
+CREATE INDEX IF NOT EXISTS ix953_pos_sales_customer_id
+  ON public.pos_sales (customer_id);
+
 -- ─── 2. the sale accepts credit ──────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.pos_create_sale(p_merchant_id uuid, p_items jsonb, p_discount numeric DEFAULT 0, p_payment_method text DEFAULT 'cash'::text, p_customer_name text DEFAULT NULL::text, p_notes text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text, p_cash_tendered numeric DEFAULT NULL, p_transfer_ref text DEFAULT NULL, p_customer_id uuid DEFAULT NULL)
  RETURNS jsonb
@@ -658,6 +664,10 @@ BEGIN
     RAISE EXCEPTION '953 postcheck: nothing writes the deferred commission state';
   END IF;
 
+  IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                  WHERE c.relname = 'ix953_pos_sales_customer_id' AND i.indisvalid) THEN
+    RAISE EXCEPTION '953 postcheck: pos_sales.customer_id has no covering index (565 rule)';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'pos_sales'
                     AND column_name = 'customer_id') THEN

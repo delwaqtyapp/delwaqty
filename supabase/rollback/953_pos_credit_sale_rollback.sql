@@ -517,6 +517,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema='public' AND table_name='pos_sales' AND column_name='customer_id') THEN
     RAISE NOTICE '953 rollback: dropping pos_sales.customer_id; the sale-to-customer link stays in pos_debt_ledger (sale_id + customer_id)';
+    DROP INDEX IF EXISTS public.ix953_pos_sales_customer_id;
     ALTER TABLE public.pos_sales DROP CONSTRAINT IF EXISTS pos_sales_customer_id_fkey;
     ALTER TABLE public.pos_sales DROP COLUMN IF EXISTS customer_id;
   END IF;

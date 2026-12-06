@@ -67,8 +67,9 @@ UPDATE _t953 SET m1=(SELECT id FROM merchants WHERE owner_user_id=o1), m2=(SELEC
 -- a real cashier license for both shops. Without these the entitlement gate (471/612)
 -- refuses the very first sale and the test only passes because a harness stub said
 -- yes - which would make every assertion below a statement about the stub.
-INSERT INTO public.cashier_licenses(merchant_id, status, expires_at)
-SELECT m, 'active', NULL FROM (SELECT m1 AS m FROM _t953 UNION ALL SELECT m2 FROM _t953) x
+INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, expires_at)
+SELECT m, 'zz-953-license-' || m::text, 'core_lifetime', 'active', NULL
+  FROM (SELECT m1 AS m FROM _t953 UNION ALL SELECT m2 FROM _t953) x
 WHERE NOT EXISTS (SELECT 1 FROM public.cashier_licenses l WHERE l.merchant_id = x.m);
 
 DO $test$

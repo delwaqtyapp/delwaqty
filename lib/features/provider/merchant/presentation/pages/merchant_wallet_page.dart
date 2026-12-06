@@ -224,6 +224,9 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
     final font = Theme.of(context).textTheme.bodyMedium?.fontFamily;
     return Scaffold(
       appBar: AppBar(
+        // The title is one line in a fixed 56dp bar. At a large text scale it
+        // does not fit and is clipped, so the bar grows with the scale.
+        toolbarHeight: MediaQuery.textScalerOf(context).scale(kToolbarHeight),
         title: Text(l.walletTitle, style: TextStyle(fontFamily: font)),
         actions: [
           IconButton(
@@ -386,18 +389,18 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  TextField(
+                  _WalletField(
                     controller: _amount,
+                    label: l.walletTopupAmount,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: InputDecoration(labelText: l.walletTopupAmount),
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  TextField(
+                  _WalletField(
                     controller: _ref,
+                    label: l.walletTopupRef,
                     maxLength: 80,
-                    decoration: InputDecoration(labelText: l.walletTopupRef),
                   ),
                   FilledButton(
                     style: FilledButton.styleFrom(
@@ -503,25 +506,112 @@ class _WalletFigure extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = isDebt ? theme.colorScheme.error : null;
+    final labelStyle = theme.textTheme.bodyMedium?.copyWith(color: color);
+    final valueStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+      color: color,
+    );
+    // At a large text scale the label and the amount cannot share one row:
+    // the label then gets a column too narrow for its longest word and breaks
+    // inside it ("Earni/ngs"). Measure first: when both fit, the row stays as
+    // it is; when they do not, the amount drops below the label instead of
+    // squeezing it.
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: AppSpacing.sm),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: theme.textTheme.bodyMedium?.copyWith(color: color),
-            ),
-          ),
-          Text(
-            value,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scaler = MediaQuery.textScalerOf(context);
+          double widthOf(String text, TextStyle? style) {
+            final tp = TextPainter(
+              text: TextSpan(text: text, style: style),
+              textDirection: Directionality.of(context),
+              textScaler: scaler,
+              maxLines: 1,
+            )..layout();
+            final w = tp.width;
+            tp.dispose();
+            return w;
+          }
+
+          final labelWidth = widthOf(label, labelStyle);
+          final valueWidth = widthOf(value, valueStyle);
+          const gap = AppSpacing.md;
+          final fits = labelWidth + valueWidth + gap <= constraints.maxWidth;
+          if (!fits) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: labelStyle),
+                Text(value, style: valueStyle),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: Text(label, style: labelStyle)),
+              Text(value, style: valueStyle),
+            ],
+          );
+        },
       ),
+    );
+  }
+}
+
+/// A text field whose label sits inside the box while the box can hold it.
+/// At a large text scale a long label is clipped to an ellipsis inside the
+/// decoration, so it moves above the field instead - the content does not
+/// change, the space does.
+class _WalletField extends StatelessWidget {
+  const _WalletField({
+    required this.controller,
+    required this.label,
+    this.keyboardType,
+    this.maxLength,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final TextInputType? keyboardType;
+  final int? maxLength;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaler = MediaQuery.textScalerOf(context);
+        final style = theme.textTheme.bodyLarge;
+        final tp = TextPainter(
+          text: TextSpan(text: label, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        final fits = tp.width + 32 <= constraints.maxWidth;
+        tp.dispose();
+        if (fits) {
+          return TextField(
+            controller: controller,
+            keyboardType: keyboardType,
+            maxLength: maxLength,
+            decoration: InputDecoration(labelText: label),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: AppSpacing.xs),
+            TextField(
+              controller: controller,
+              keyboardType: keyboardType,
+              maxLength: maxLength,
+              decoration: const InputDecoration(),
+            ),
+          ],
+        );
+      },
     );
   }
 }

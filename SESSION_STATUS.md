@@ -697,7 +697,7 @@ Google Play / internal track delivers only the user's exact ABI + screen-density
 - `adb shell cat file > local` writes UTF-16 via PowerShell redirection → use `adb pull` for byte-exact dumps (uiautomator text lives in `content-desc`, Flutter semantics).
 - `adb install -r` silently no-ops on identical versionCode → uninstall+install for guaranteed update.
 - Truecaller CallUIActivity can steal foreground → check `dumpsys activity activities | grep topResumedActivity` first.
-- Admin login creds (user-provided): `said.3pkarino@gmail.com` / `Ed@20266`. Owner: `owner@delwaqty.com`. Live DB has 4 real users (owner, said.astora, cyfyfuf, e2etest user).
+- Admin login: **credential removed 2026-12-06.** A password was recorded here; it has been redacted from this line. Redaction removes it from the working tree only - the repository is public and the commit history still carries it, so it must be rotated. Do not re-add a credential to a tracked file.
 - PowerShell console can't display Arabic → verify via hex/byte patterns (`\uXXXX` regex) instead.
 
 ### Files modified (this session)

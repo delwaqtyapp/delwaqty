@@ -6,6 +6,13 @@
 -- goes through admin_waive_obligation and leaves both audit rows; a decided
 -- dispute cannot be decided twice; and the queue lists an open dispute with its
 -- age and drops it once decided. Fixtures rolled back.
+--
+-- A stub that is more permissive than production is a test that passes for a
+-- reason that does not exist. This file's fixture once gave the admin himself as
+-- his own supervisor: baseline 000:173-174 refuses that row, but the local stub
+-- had admin_management as a bare table with no check and no key, so the test
+-- was green against a row production cannot hold. When you add a table to the
+-- stub, take its constraints from the baseline too, not just its columns.
 BEGIN;
 
 DO $$

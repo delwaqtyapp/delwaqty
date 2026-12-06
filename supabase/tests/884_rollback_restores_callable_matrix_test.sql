@@ -17,8 +17,22 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', u::text, true);
 END $f$;
 
--- A. the rollback, executed in this transaction
-\i supabase/rollback/884_drop_flat_default_admin_permissions_rollback.sql
+-- anon exists in a Supabase database. A plain Postgres may not have it, and both
+-- the rollback (its REVOKE names anon) and the assertion below are about anon's
+-- privilege, so create it here when it is missing rather than fail inside the
+-- rollback for a reason that is not the thing under test. Roles are
+-- transactional, so the ROLLBACK at the end removes it again.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    CREATE ROLE anon NOLOGIN;
+    RAISE NOTICE '884 rollback test: created role anon inside this transaction';
+  END IF;
+END $$;
+
+-- A. the rollback, executed in this transaction. \ir resolves the path relative
+-- to this file, so the test does not depend on the runner's working directory.
+\ir ../rollback/884_drop_flat_default_admin_permissions_rollback.sql
 
 DO $$
 DECLARE

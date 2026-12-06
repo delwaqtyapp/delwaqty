@@ -57,6 +57,22 @@ BEGIN
   IF position('array_agg(s.id) INTO v_ob_ids' in v_def) = 0 THEN
     RAISE NOTICE '904 rollback: the scan is already the loop 749 shipped';
   ELSE
+    -- The account lock 904 added before the loop is cut by its markers, not
+    -- restored from a copy: the copy in this file would go stale the moment the
+    -- migration's text changed, and then the rollback refuses on its own deploy.
+    v_from := position('  -- 904:ACCOUNT:START' in v_def);
+    v_to   := position('  -- 904:ACCOUNT:END' in v_def);
+    IF v_from > 0 OR v_to > 0 THEN
+      IF v_from = 0 OR v_to = 0 OR v_to < v_from THEN
+        RAISE EXCEPTION '904 rollback: the scan carries one of the account-lock markers but not the other (start=%, end=%); nothing has been changed by this attempt', v_from, v_to;
+      END IF;
+      -- the marker lines and the newline after the closing one, so what is left
+      -- is byte for byte the text 904 found
+      v_def := substr(v_def, 1, v_from - 1)
+            || substr(v_def, v_to + length('  -- 904:ACCOUNT:END') + 1);
+    END IF;
+    -- the guard reads the body after the cut: the account block sits inside the
+    -- loop span, so the patched text it names only matches once the block is gone
     IF position(v_qr_loop_b in v_def) = 0 OR position(v_qr_decl_b in v_def) = 0 THEN
       RAISE EXCEPTION '904 rollback: the scan''s patched text is not in the deployed body. Something other than 904 changed it; nothing has been changed by this attempt';
     END IF;
@@ -98,6 +114,9 @@ BEGIN
   END IF;
   IF position('v_ob_ids uuid[]' in v_def) > 0 THEN
     RAISE EXCEPTION '904 rollback postcheck: the scan still declares the set variables';
+  END IF;
+  IF position('904:ACCOUNT:START' in v_def) > 0 THEN
+    RAISE EXCEPTION '904 rollback postcheck: the scan still takes the account before its loop';
   END IF;
 
   v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);

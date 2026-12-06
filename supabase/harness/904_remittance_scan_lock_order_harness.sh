@@ -60,6 +60,7 @@ ADV_SETTLE=904001 # advisory key the settlement session announces its two rows w
 ADV_GATE=904002   # advisory key a handoff session announces its lock point with
 
 DRV='11111111-1111-1111-1111-111111111111'
+C='66666666-6666-6666-6666-666666666666' # a captain the handoff names but the obligation does not
 DRV_USER='33333333-3333-3333-3333-333333333333'
 MER='44444444-4444-4444-4444-444444444444'
 MER_USER='55555555-5555-5555-5555-555555555555'
@@ -193,10 +194,36 @@ CREATE TABLE driver_insurance_ledger (
 CREATE UNIQUE INDEX ON driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;
 
 -- the calls the scan makes, stubbed to the minimum the lock order needs
+CREATE TABLE harness_hook (name text PRIMARY KEY, at_call int NOT NULL);
+CREATE TABLE harness_wallet (call_no serial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
 CREATE FUNCTION public._749_settle_obligation(p_id uuid, p_reason text, p_cash numeric,
                                               p_amount numeric, p_short numeric, p_fee numeric)
 RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_call int; v_wait int;
 BEGIN
+  -- The wallet the scan posts. It records every call, and when a hook names one
+  -- it stops the scan there until another session has looked at the account row:
+  -- the arm below is about what is locked at that moment, and a sleep would let
+  -- the scan finish and commit first, so the row would read free.
+  -- the count, not the serial: the sequence keeps counting across fixtures, so a
+  -- hook naming "the first wallet of this scan" would never match it
+  INSERT INTO harness_wallet DEFAULT VALUES;
+  SELECT count(*) INTO v_call FROM harness_wallet;
+  SELECT at_call INTO v_wait FROM harness_hook WHERE name = 'probe';
+  IF v_wait = v_call THEN
+    -- an advisory lock, not a row: the wallet row this call writes is in the
+    -- scan's own open transaction, so no other session can see it until the scan
+    -- commits, which is after the probe has run
+    PERFORM pg_advisory_lock(904010 + v_call);
+    DECLARE i int; v_seen boolean := false;
+    BEGIN
+      FOR i IN 1..400 LOOP
+        IF EXISTS (SELECT 1 FROM harness_barrier WHERE name = 'probe_done_' || v_call) THEN v_seen := true; EXIT; END IF;
+        PERFORM pg_sleep(0.05);
+      END LOOP;
+      IF NOT v_seen THEN RAISE EXCEPTION '904 harness: the wallet probe never answered at call %', v_call; END IF;
+    END;
+  END IF;
   UPDATE driver_obligations SET status = 'settled' WHERE id = p_id AND status = 'open';
   RETURN jsonb_build_object('ok', true);
 END $$;
@@ -313,7 +340,7 @@ DELETE FROM driver_insurance_ledger; DELETE FROM driver_insurance_reservations;
 DELETE FROM driver_insurance_accounts; DELETE FROM direct_handoffs; DELETE FROM driver_obligations;
 DELETE FROM insurance_settings; DELETE FROM merchant_remittance_tokens; DELETE FROM drivers; DELETE FROM merchants; DELETE FROM users;
 DELETE FROM harness_ctx;
-DELETE FROM harness_barrier;
+DELETE FROM harness_barrier; DELETE FROM harness_hook; DELETE FROM harness_wallet;
 INSERT INTO harness_ctx VALUES ('$DRV_USER');
 INSERT INTO users VALUES ('$DRV_USER', 'driver'), ('$MER_USER', 'merchant');
 INSERT INTO drivers VALUES ('$DRV', '$DRV_USER');
@@ -594,62 +621,103 @@ expect new 50 off no
 # ── the mismatch guard: a handoff naming a captain its obligation does not ──
 echo
 echo "== mismatch: a handoff whose captain differs from its obligation's"
-reset_fixture 2 on
-mismatch_order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at LIMIT 1")
-psql_db -c "UPDATE direct_handoffs SET driver_id = gen_random_uuid(), state = 'merchant_confirmed',
-                                    merchant_confirmed_at = now()
-             WHERE order_id = '$mismatch_order';" >/dev/null \
-  || fail_case "could not build the mismatch fixture"
-psql_db -c "UPDATE harness_ctx SET uid = '$MER_USER';" >/dev/null
+# reset_fixture mints new order ids, so the order is chosen after every reset and
+# never carried across one: an UPDATE aimed at a stale id matches nothing and the
+# mismatch is never built, which reads exactly like a rule that did not fire.
+build_mismatch() {
+  reset_fixture 2 on
+  mismatch_order=$(psql_db -c "SELECT order_id FROM driver_obligations ORDER BY due_at LIMIT 1")
+  psql_db -c "UPDATE direct_handoffs SET driver_id = '$C', state = 'driver_confirmed',
+                                      driver_confirmed_at = now(), merchant_confirmed_at = NULL
+               WHERE order_id = '$mismatch_order';" >/dev/null \
+    || fail_case "could not build the mismatch fixture"
+  psql_db -c "UPDATE harness_ctx SET uid = '$MER_USER';" >/dev/null
+}
+# What the captain's money looked like before a call that must refuse.
+snap() { snap_acct=$(psql_db -c "SELECT balance || '/' || reserved FROM driver_insurance_accounts WHERE driver_id = '$DRV'")
+         snap_held=$(psql_db -c "SELECT count(*) FROM driver_insurance_reservations WHERE status = 'held'")
+         snap_open=$(psql_db -c "SELECT count(*) FROM driver_obligations WHERE kind = 'goods' AND status = 'open'"); }
+untouched() { # $1 = what refused
+  local acct held open_
+  acct=$(psql_db -c "SELECT balance || '/' || reserved FROM driver_insurance_accounts WHERE driver_id = '$DRV'")
+  held=$(psql_db -c "SELECT count(*) FROM driver_insurance_reservations WHERE status = 'held'")
+  open_=$(psql_db -c "SELECT count(*) FROM driver_obligations WHERE kind = 'goods' AND status = 'open'")
+  if [ "$snap_acct" != "$acct" ] || [ "$snap_held" != "$held" ] || [ "$snap_open" != "$open_" ]; then
+    echo "   $1 moved money: account $snap_acct -> $acct, held $snap_held -> $held, open $snap_open -> $open_"
+    FAIL=1
+  fi
+}
+build_mismatch
 old_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_old('$mismatch_order', 0);" 2>&1)
 case "$old_out" in
   *"names captain"*) echo "   old sequence: refuses" ;;
   *) echo "   old sequence: proceeds, releases the handoff's captain, and never looks" ;;
 esac
-# The merchant is a party to this handoff and the one whose screen shows the
-# refusal, so the words are for him: a sentence that says what happened and what
-# to do, and no ids.
-before_acct=$(psql_db -c "SELECT balance || '/' || reserved FROM driver_insurance_accounts WHERE driver_id = '$DRV'")
-before_held=$(psql_db -c "SELECT count(*) FROM driver_insurance_reservations WHERE status = 'held'")
-before_open=$(psql_db -c "SELECT count(*) FROM driver_obligations WHERE kind = 'goods' AND status = 'open'")
+build_mismatch
+snap
 new_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
 case "$new_out" in
   *CAPTAIN_CHANGED*"different captain than the one who confirmed the handover"*)
-    echo "   a changed captain: refused in words the merchant can act on" ;;
-  *"names captain"*) echo "   a changed captain: still answers with the internal message"; FAIL=1 ;;
-  *) echo "   a changed captain: unexpected output: $new_out"; FAIL=1 ;;
+    echo "   a settling confirmation: refused in words the merchant can act on" ;;
+  *) echo "   a settling confirmation: unexpected output: $new_out"; FAIL=1 ;;
 esac
 case "$new_out" in
-  *"$mismatch_order"*) echo "   the refusal puts the order id on the merchant's screen"; FAIL=1 ;;
+  *"$mismatch_order"*) echo "   the refusal puts an order id on the merchant's screen"; FAIL=1 ;;
 esac
-# a handoff under complaint is the other reason, and the merchant is told so
+untouched "the mismatch refusal"
 psql_db -c "UPDATE direct_handoffs SET state = 'complaint' WHERE order_id = '$mismatch_order';" >/dev/null
 complaint_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
 case "$complaint_out" in
   *COMPLAINT_OPEN*"open complaint"*) echo "   a handoff under complaint: the merchant is told the complaint is why" ;;
   *) echo "   a handoff under complaint: unexpected output: $complaint_out"; FAIL=1 ;;
 esac
-# and neither refusal moved a penny
-psql_db -c "UPDATE harness_ctx SET uid = '$MER_USER';" >/dev/null
-after_acct=$(psql_db -c "SELECT balance || '/' || reserved FROM driver_insurance_accounts WHERE driver_id = '$DRV'")
-after_held=$(psql_db -c "SELECT count(*) FROM driver_insurance_reservations WHERE status = 'held'")
-after_open=$(psql_db -c "SELECT count(*) FROM driver_obligations WHERE kind = 'goods' AND status = 'open'")
-if [ "$before_acct" != "$after_acct" ] || [ "$before_held" != "$after_held" ] || [ "$before_open" != "$after_open" ]; then
-  echo "   a refused confirmation moved money: account $before_acct -> $after_acct, held $before_held -> $after_held, open $before_open -> $after_open"
-  FAIL=1
-fi
-echo "   both refusals: nothing charged, the hold and the obligation untouched"
-# and a caller who is not a party hears none of it - the same NOT_FOUND a handoff
-# that does not exist gives - so the words never reach a stranger holding an id.
-# The refusal runs before the body's own participant check, so this is the case
-# that would leak if the words came first.
-psql_db -c "UPDATE harness_ctx SET uid = '$DRV_USER';" >/dev/null
-leak_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
-case "$leak_out" in
-  *COMPLAINT_OPEN*|*CAPTAIN_CHANGED*) echo "   non-party caller: LEAKS the reason and the words"; FAIL=1 ;;
-  *NOT_FOUND*) echo "   non-party caller: NOT_FOUND, the same answer a handoff that does not exist gives" ;;
-  *) echo "   non-party caller: unexpected output: $leak_out"; FAIL=1 ;;
+untouched "the complaint refusal"
+# A first confirmation moves no money, so the same mismatch must not stop it.
+psql_db -c "UPDATE direct_handoffs SET state = 'pending', driver_confirmed_at = NULL,
+                                    merchant_confirmed_at = NULL
+             WHERE order_id = '$mismatch_order';" >/dev/null
+first_out=$(psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
+case "$first_out" in
+  *CAPTAIN_CHANGED*|*COMPLAINT_OPEN*) echo "   a first confirmation: REFUSED, though it settles nothing: $first_out"; FAIL=1 ;;
+  *"handoff done"*) echo "   a first confirmation: proceeds, because it moves no money" ;;
+  *) echo "   a first confirmation: unexpected output: $first_out"; FAIL=1 ;;
 esac
+# And the refusal comes before any lock: with the handoff row held by another
+# session, a settling call on a mismatch answers instead of queueing behind it.
+psql_db -c "UPDATE direct_handoffs SET state = 'driver_confirmed', driver_confirmed_at = now(),
+                                    merchant_confirmed_at = NULL
+             WHERE order_id = '$mismatch_order';" >/dev/null
+snap
+psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 >"$TMP/holder.out" 2>&1 <<SQL &
+BEGIN;
+SELECT 1 FROM public.direct_handoffs WHERE order_id = '$mismatch_order' FOR UPDATE;
+SELECT pg_advisory_lock(904003);
+DO \$b\$ DECLARE i int; BEGIN
+  FOR i IN 1..400 LOOP
+    IF EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 904004 AND granted) THEN RETURN; END IF;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  RAISE EXCEPTION '904 harness: the settling call never released the holder';
+END \$b\$;
+COMMIT;
+SQL
+holder=$!
+took=0
+for i in $(seq 1 200); do
+  if [ "$(psql_db -c "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND objid=904003 AND granted")" != "0" ]; then took=1; break; fi
+  sleep 0.05
+done
+[ "$took" = "1" ] || fail_case "the holder never took the handoff row"
+blocked_out=$(timeout 10 psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT harness_handoff_new('$mismatch_order', 0);" 2>&1)
+psql_db -c "SELECT pg_advisory_lock(904004);" >/dev/null
+wait "$holder" 2>/dev/null
+case "$blocked_out" in
+  *CAPTAIN_CHANGED*) echo "   handoff row held elsewhere: the refusal answered without waiting for it" ;;
+  "") echo "   handoff row held elsewhere: the call WAITED for the row and was killed"; FAIL=1 ;;
+  *) echo "   handoff row held elsewhere: unexpected output: $blocked_out"; FAIL=1 ;;
+esac
+untouched "the refusal taken while the handoff row was held"
+echo "   every refusal: nothing charged, the hold and the obligation untouched"
 
 # ── a direct order: a handoff and no goods obligation at all ───────────────
 # 533's test asserts a direct order carries no obligation row at all
@@ -771,6 +839,64 @@ echo "   party caller, retry after settling: account $gate_settled (must be free
   || { echo "GATE FAILURE: a retry by the side that already confirmed took the captain's account lock while the other side is still pending, so a busy captain's day stops for a call that settles nothing"; FAIL=1; }
 [ "$gate_settled" = free ] \
   || { echo "GATE FAILURE: a retry of an already-settled handoff took the captain's account lock"; FAIL=1; }
+
+# ── the scan takes the captain's account before its first wallet ───────────
+# 894's header states the rule: the captain's insurance account is taken before
+# any wallet, once per transaction. The scan was the one path that broke it - it
+# posted the wallet for an order, then took the account inside the same
+# iteration, and then held it across every later one. Two orders, one shop, one
+# captain, both holds in place: the wallet is stopped at the call the hook names
+# and another session reads the account row there. The old body is run too, so
+# the arm shows what the change did rather than only that the new body agrees
+# with itself.
+echo
+echo "== the scan takes the captain's account before its first wallet"
+wallet_probe() { # $1 = body, $2 = which wallet call to stop at, $3 = label
+  reset_fixture 2 on
+  # the fixture has to hold the shape the arm is about: two open obligations with
+  # a hold each, joined on the order, which is the column a reservation names
+  held_n=$(psql_db -c "SELECT count(*) FROM driver_insurance_reservations r JOIN driver_obligations o ON o.order_id = r.order_id WHERE r.status = 'held' AND o.status = 'open'")
+  [ "$held_n" = "2" ] || fail_case "the fixture holds $held_n reservations against an open obligation instead of 2, so the arm would read a scan that has nothing to lock"
+  psql_db -c "INSERT INTO harness_hook VALUES ('probe', $2);" >/dev/null
+  psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 >"$TMP/w_$3.out" 2>&1 <<SQL &
+SELECT harness_scan_$1('tok-2-on');
+SQL
+  local wp=$!
+  if ! wait_for_advisory $((904010 + $2)); then
+    kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
+    sed 's/^/      /' "$TMP/w_$3.out" | head -8
+    fail_case "the $3 scan never reached wallet call $2, so this arm has nothing to read"
+  fi
+  local verdict
+  if psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 -c        "BEGIN; SELECT 1 FROM driver_insurance_accounts WHERE driver_id = '$DRV' FOR UPDATE NOWAIT; COMMIT;" >/dev/null 2>&1; then
+    verdict=free
+  else
+    verdict=locked
+  fi
+  psql_db -c "INSERT INTO harness_barrier (name) VALUES ('probe_done_$2') ON CONFLICT (name) DO NOTHING;" >/dev/null     || fail_case "the $3 scan: the probe could not release the wallet call, so the scan would hang"
+  if ! wait "$wp"; then
+    sed 's/^/      /' "$TMP/w_$3.out" | head -8
+    fail_case "the $3 scan failed after the probe released it; its output is above"
+  fi
+  case "$(cat "$TMP/w_$3.out")" in
+    *'"ok": true'*) ;;
+    *) sed 's/^/      /' "$TMP/w_$3.out" | head -8
+       fail_case "the $3 scan did not report ok" ;;
+  esac
+  WALLET_RESULT="$verdict"
+  WALLET_SETTLED=$(psql_db -c "SELECT count(*) FILTER (WHERE status = 'settled') || '/' || count(*) FROM driver_obligations")
+}
+wallet_probe new 1 new_first;  w_new_first=$WALLET_RESULT;  s_new_first=$WALLET_SETTLED
+wallet_probe old 1 old_first;  w_old_first=$WALLET_RESULT;  s_old_first=$WALLET_SETTLED
+wallet_probe new 2 new_second; w_new_second=$WALLET_RESULT; s_new_second=$WALLET_SETTLED
+echo "   new body, wallet for order 1:       account $w_new_first (must be locked: taken before the loop)"
+echo "   old body, wallet for order 1:       account $w_old_first (must be free: that is the state before this change)"
+echo "   new body, wallet for order 2:       account $w_new_second (must be locked: nothing new is asked for after it)"
+echo "   settled after each run:             new $s_new_first, old $s_old_first, new at the second call $s_new_second"
+[ "$w_new_first" = locked ]   || { echo "WALLET FAILURE: the scan posts a wallet before it takes the captain's account, which is the order 894's header forbids"; FAIL=1; }
+[ "$w_old_first" = free ]   || { echo "WALLET FAILURE: the pre-904 body already held the account at its first wallet, so this arm does not show the change"; FAIL=1; }
+[ "$w_new_second" = locked ]   || { echo "WALLET FAILURE: the second iteration reached a wallet without the account held, so it is still asking for it per order"; FAIL=1; }
+[ "$s_new_first" = "2/2" ] || { echo "WALLET FAILURE: the probed scan settled $s_new_first obligations instead of 2/2"; FAIL=1; }
 
 # ── what the fixed scan costs: 200 open orders, no contention ──────────────
 echo

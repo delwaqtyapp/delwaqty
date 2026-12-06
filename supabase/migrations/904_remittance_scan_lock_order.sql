@@ -7,10 +7,17 @@
 -- captain's driver_insurance_accounts row (through _driver_insurance_release,
 -- 877's body: account first, then reservation). The loop locks each order as
 -- the cursor emits it, so after settling one order the scan holds the account
--- while it may still be waiting for the next order. A settlement path that
--- holds that order and then asks for the account (confirm_handoff did:
--- obligation, handoff, account) closes the cycle, and the detector aborts one
--- of them with 40P01.
+-- while it may still be waiting for the next order. The path that closes the
+-- cycle is admin_settle_customer_refusal (749:3602): it locks the order, then
+-- takes the insurance pair (account, then reservation), then posts the merchant
+-- wallet, and it never touches driver_obligations, so the scan's set lock does
+-- not reach it. The detector aborts one of them with 40P01.
+--
+-- confirm_handoff is NOT the other half, though it was the first suspect. It
+-- takes the obligation before anything else, so it meets the scan there and
+-- blocks holding nothing; it cannot cycle with the scan. It still took the
+-- handoff row before the account, a second order over the same pair, which is
+-- why this file changes it too - consistency, not the cycle.
 --
 -- The handoff row is NOT one of the cycle's edges. Measured: with the handoff
 -- row locked before the account, and with it locked after, the deadlock is the
@@ -38,7 +45,11 @@
 -- WHAT THIS DOES
 --   1. captain_confirm_remittance_qr: lock the whole open set in one statement
 --      before the first insurance lock, then settle from that fixed set. The
---      scan no longer holds the account while waiting for an obligation.
+--      scan no longer holds the account while waiting for an obligation. It
+--      then takes the captain's insurance account once, before the first
+--      wallet, when the set holds any reservation: 894's header states the rule
+--      (the account before any wallet, once per transaction) and the scan was
+--      the one path that broke it.
 --   2. confirm_handoff: take the captain's insurance account before the
 --      handoff row, which is the order every other path that touches both rows
 --      already takes. This one is consistency: on its own it does not remove
@@ -85,6 +96,28 @@ DECLARE
     SELECT id FROM public.driver_obligations
      WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
      ORDER BY due_at ASC, created_at ASC FOR UPDATE) s;
+  -- 904:ACCOUNT:START
+  -- 894's header states the rule: the captain's insurance account is taken
+  -- before any wallet, once per transaction. This scan was the one path that
+  -- broke it - it took the account inside the first iteration, after that
+  -- iteration's wallet, and held it across every later one. Taken here, once,
+  -- for the whole scan, so a set that holds any reservation is account-then-
+  -- wallet from the first order to the last. The release inside the loop then
+  -- finds the row already held. The rollback cuts this span by its markers
+  -- rather than carrying a copy of it.
+  -- The set is read again here rather than compared with v_ob_ids: that array
+  -- holds the obligations' row ids and a reservation names the order, so
+  -- comparing the two matches nothing and the lock is silently skipped - the
+  -- failure this arm caught. The rows are already locked by the statement above,
+  -- so this reads the same set.
+  PERFORM 1 FROM public.driver_insurance_accounts a
+   WHERE a.driver_id = v_d
+     AND EXISTS (SELECT 1 FROM public.driver_obligations o
+                   JOIN public.driver_insurance_reservations r ON r.order_id = o.order_id
+                  WHERE o.driver_id = v_d AND o.merchant_id = v_m
+                    AND o.kind = 'goods' AND o.status = 'open' AND r.status = 'held')
+     FOR UPDATE;
+  -- 904:ACCOUNT:END
   FOREACH v_ob_id IN ARRAY COALESCE(v_ob_ids, ARRAY[]::uuid[]) LOOP
     SELECT * INTO ob FROM public.driver_obligations WHERE id = v_ob_id;$q$;
 
@@ -114,109 +147,70 @@ DECLARE
    WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
   SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
   v_hf_lock_b constant text := $q$  -- 904:START
-  PERFORM 1 FROM public.driver_obligations
-   WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
-  -- The captain's insurance account before the handoff row. Every other path
-  -- that touches both rows takes the account first (894's header states the
-  -- order); this one took the handoff first, a second order over the same pair.
-  -- The lock is gated on the caller being a party to the handoff. One account row
-  -- per captain, shared by every order and every shop he works, so a caller who is
-  -- neither the merchant owner nor the assigned captain must not be able to hold
-  -- it: a stranger with an order id could otherwise block that captain's
-  -- settlements and insurance operations, across shops, for as long as their
-  -- transaction runs. Participation is read here without a lock, only to decide
-  -- whether to take it. The NOT_FOUND below still runs against the locked handoff
-  -- row, so this narrows what a stranger can lock, not what a stranger can do.
-  -- The captain's insurance account before the handoff row: every other path
-  -- that touches both rows takes the account first (894's header states the
-  -- order); this one took the handoff first, a second order over the same pair.
-  --
-  -- Two conditions, both read without a lock and only to decide whether to take
-  -- it. One account row per captain, shared by every order and every shop he
-  -- works: a lock taken when nothing will move makes a captain's whole workload
-  -- queue behind a request that settles nothing.
-  --
-  --   who: the caller must be a party to the handoff. A stranger holding an
-  --   order id could otherwise take that account, across shops, for as long as
-  --   their transaction runs.
-  --   what: this call must be the one that settles. Settlement happens when the
-  --   second side confirms, so the caller has to be the side that has not
-  --   confirmed yet and the other side has to have confirmed already. The side
-  --   that already confirmed, retrying its own acknowledgment while the other
-  --   side is still pending, settles nothing - the body answers it 'already' -
-  --   and it must not take the captain's account for it. A first confirmation
-  --   moves nothing either, and a retry after settlement finds the obligation
-  --   closed.
-  PERFORM 1 FROM public.driver_insurance_accounts a
-   WHERE a.driver_id = (SELECT o.driver_id FROM public.driver_obligations o
-                         WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1)
-     -- GATE:START
-     AND (EXISTS (SELECT 1 FROM public.direct_handoffs h2
-                    JOIN public.merchants m ON m.id = h2.merchant_id
-                   WHERE h2.order_id = p_order_id AND m.owner_user_id = auth.uid()
-                     AND h2.state NOT IN ('complaint', 'resolved')
-                     AND h2.merchant_confirmed_at IS NULL
-                     AND h2.driver_confirmed_at IS NOT NULL)
-          OR EXISTS (SELECT 1 FROM public.direct_handoffs h2
-                       JOIN public.drivers d ON d.id = h2.driver_id
-                      WHERE h2.order_id = p_order_id AND d.user_id = auth.uid()
-                        AND h2.state NOT IN ('complaint', 'resolved')
-                        AND h2.driver_confirmed_at IS NULL
-                        AND h2.merchant_confirmed_at IS NOT NULL))
-     -- GATE:END
-     AND EXISTS (SELECT 1 FROM public.driver_obligations o
-                  WHERE o.order_id = p_order_id AND o.kind = 'goods' AND o.status = 'open')
-     AND EXISTS (SELECT 1 FROM public.driver_insurance_reservations r
-                  WHERE r.order_id = p_order_id AND r.status = 'held')
-     FOR UPDATE;
-  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
-  -- A handoff written before its goods obligation (533's direct-order trigger)
-  -- can name a different captain than the obligation that arrived later, if the
-  -- order was reassigned in between. The account locked above is the
-  -- obligation's captain; the release below targets the handoff's. Refuse
-  -- rather than release the wrong captain's hold, or none at all, in silence.
-  --
-  -- Only a goods obligation that is THERE and NAMES A CAPTAIN can disagree. A
-  -- direct order carries a handoff and no goods obligation at all: 533's own
-  -- test asserts that at 533_merchant_commission_wallet_test.sql:80 and then
-  -- confirms the handoff on the same order at 213. Folding "no row" into "a
-  -- different captain" - which is what a bare IS DISTINCT FROM against a
-  -- subquery does, because an empty subquery is NULL - refused every
-  -- direct-order handoff in production, both the driver's confirm and the
-  -- merchant's.
-  IF h.driver_id IS NOT NULL AND EXISTS (
-       SELECT 1 FROM public.driver_obligations o
-        WHERE o.order_id = p_order_id AND o.kind = 'goods'
-          AND o.driver_id IS NOT NULL
-          AND o.driver_id IS DISTINCT FROM h.driver_id) THEN
-    -- Who hears what. This refusal runs before the body's own participant check,
-    -- because the account has to be taken before the handoff row and the check
-    -- needs the row. A caller who is not a party gets the answer the body gives
-    -- when the row does not exist at all - the same NOT_FOUND - so "not yours"
-    -- and "not there" stay indistinguishable.
-    IF NOT (EXISTS (SELECT 1 FROM public.merchants m4
-                     WHERE m4.id = h.merchant_id AND m4.owner_user_id = auth.uid())
-         OR EXISTS (SELECT 1 FROM public.drivers d4
-                     WHERE d4.id = h.driver_id AND d4.user_id = auth.uid())) THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
-    END IF;
-    -- A party gets a line he can read. A merchant whose order will not complete
-    -- is standing in front of a customer: a constraint name or a pair of uuids
-    -- tells him nothing he can do, so he retries, calls support, and is told
-    -- nothing there either. Two reasons, two codes, and neither message carries
-    -- an id.
-    --   complaint: the captain who handed the order over is disputing it, and
-    --   that handover stays with him (907's trigger refuses to move a handoff in
-    --   complaint to the next captain), so the merchant is told who closes it.
-    --   anything else: the order and its handover name different captains, which
-    --   support has to put right before this order can complete.
-    IF h.state = 'complaint' THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'COMPLAINT_OPEN',
-        'message', 'This order cannot be completed yet. The captain who handed it over has an open complaint about it, so the handover stays with him until support closes the complaint. Nothing has been charged.');
-    END IF;
-    RETURN jsonb_build_object('ok', false, 'code', 'CAPTAIN_CHANGED',
-      'message', 'This order was handed to a different captain than the one who confirmed the handover, so this confirmation cannot complete it. Nothing has been charged. Contact support so the order and its handover name the same captain.');
-  END IF;
+  -- Everything this file adds to confirm_handoff runs in its own block, so the
+  -- two variables it needs are declared next to the rule that uses them.
+  DECLARE
+    v_settles boolean;
+    v_refusal jsonb;
+  BEGIN
+    -- Would this call settle? Settlement is the second confirmation: the caller
+    -- has not confirmed and the other side has. It also carries participation,
+    -- because only a party can be the side that settles. Computed once: the
+    -- account lock below and the mismatch refusal both read this variable, so
+    -- the rule is stated in one place instead of twice. A complaint is not
+    -- excluded: the rule below answers a complaint in its own words, so it has
+    -- to see the call to do that. Only a resolved handoff is out, because that
+    -- one is finished business and settles nothing.
+    SELECT EXISTS (SELECT 1 FROM public.direct_handoffs h2
+                     JOIN public.merchants m2 ON m2.id = h2.merchant_id
+                    WHERE h2.order_id = p_order_id AND m2.owner_user_id = auth.uid()
+                      AND h2.state <> 'resolved'
+                      AND h2.merchant_confirmed_at IS NULL
+                      AND h2.driver_confirmed_at IS NOT NULL)
+        OR EXISTS (SELECT 1 FROM public.direct_handoffs h2
+                     JOIN public.drivers d2 ON d2.id = h2.driver_id
+                    WHERE h2.order_id = p_order_id AND d2.user_id = auth.uid()
+                      AND h2.state <> 'resolved'
+                      AND h2.driver_confirmed_at IS NULL
+                      AND h2.merchant_confirmed_at IS NOT NULL)
+      INTO v_settles;
+
+    -- Check first, then lock. A settling call on a handoff whose captain is not
+    -- its obligation's captain refuses here, before any row lock: the refusal
+    -- needs no lock to be right, and taking another captain's account in order
+    -- to discover it would queue that captain's work behind a call that can
+    -- never settle. A first confirmation moves no money, so the same mismatch
+    -- does not stop it - the acknowledgement is the party's own statement, and
+    -- refusing it would leave them with nothing to do about a row only an
+    -- operator can repair.
+    v_refusal := public._904_handoff_refusal(p_order_id, v_settles);
+    IF v_refusal IS NOT NULL THEN RETURN v_refusal; END IF;
+
+    PERFORM 1 FROM public.driver_obligations
+     WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
+    -- 894's header states the rule: the captain's insurance account before any
+    -- wallet, once per transaction. This call satisfies it here, ahead of the
+    -- handoff row and the wallets that follow it. The gate is about the cost of
+    -- the lock, not its order: the account row is one per captain and shared by
+    -- every order and shop he works, so a call that moves nothing must not take
+    -- it. v_settles is that condition, plus who is allowed to take it at all.
+    PERFORM 1 FROM public.driver_insurance_accounts a
+     WHERE a.driver_id = (SELECT o.driver_id FROM public.driver_obligations o
+                           WHERE o.order_id = p_order_id AND o.kind = 'goods' LIMIT 1)
+       -- GATE:START
+       AND v_settles
+       -- GATE:END
+       AND EXISTS (SELECT 1 FROM public.driver_obligations o
+                    WHERE o.order_id = p_order_id AND o.kind = 'goods' AND o.status = 'open')
+       AND EXISTS (SELECT 1 FROM public.driver_insurance_reservations r
+                    WHERE r.order_id = p_order_id AND r.status = 'held')
+       FOR UPDATE;
+    SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;
+    -- The same refusal again, now against the locked row: the check above read
+    -- it unlocked, and a handoff can change captain between the two reads.
+    v_refusal := public._904_handoff_refusal(p_order_id, v_settles);
+    IF v_refusal IS NOT NULL THEN RETURN v_refusal; END IF;
+  END;
   -- 904:END$q$;
 BEGIN
   -- ── 1. the scan ──────────────────────────────────────────────────────────
@@ -244,6 +238,46 @@ BEGIN
     EXECUTE v_new;
     RAISE NOTICE '904: captain_confirm_remittance_qr locks its open set before the account';
   END IF;
+
+  -- ── 2a. the mismatch rule, in one place ─────────────────────────────────
+  EXECUTE $c$
+CREATE OR REPLACE FUNCTION public._904_handoff_refusal(p_order uuid, p_settles boolean)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE h public.direct_handoffs%ROWTYPE; v_uid uuid := auth.uid(); v_o uuid;
+BEGIN
+  -- Only a call that would settle is refused. A first confirmation moves no
+  -- money, so a mismatch must not stop it.
+  IF NOT p_settles THEN RETURN NULL; END IF;
+  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order;
+  IF NOT FOUND OR h.driver_id IS NULL THEN RETURN NULL; END IF;
+  -- Only a goods obligation that is there and names a captain can disagree. A
+  -- direct order carries a handoff and no goods obligation at all, and folding
+  -- "no row" into "a different captain" refused every direct-order handoff.
+  SELECT o.driver_id INTO v_o FROM public.driver_obligations o
+   WHERE o.order_id = p_order AND o.kind = 'goods' AND o.driver_id IS NOT NULL LIMIT 1;
+  IF v_o IS NULL OR v_o = h.driver_id THEN RETURN NULL; END IF;
+  -- The words are for a party. Anyone else gets the body's own NOT_FOUND, and
+  -- gets it later, so "not yours" and "not there" stay indistinguishable.
+  IF NOT (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = h.merchant_id AND m.owner_user_id = v_uid)
+       OR EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = h.driver_id AND d.user_id = v_uid)) THEN
+    RETURN NULL;
+  END IF;
+  -- A party gets a line he can read: a constraint name or a pair of uuids tells
+  -- a merchant standing in front of a customer nothing he can do, so he retries,
+  -- calls support, and is told nothing there either. Two reasons, two codes,
+  -- and neither message carries an id.
+  IF h.state = 'complaint' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'COMPLAINT_OPEN',
+      'message', 'This order cannot be completed yet. The captain who handed it over has an open complaint about it, so the handover stays with him until support closes the complaint. Nothing has been charged.');
+  END IF;
+  RETURN jsonb_build_object('ok', false, 'code', 'CAPTAIN_CHANGED',
+    'message', 'This order was handed to a different captain than the one who confirmed the handover, so this confirmation cannot complete it. Nothing has been charged. Contact support so the order and its handover name the same captain.');
+END;
+$function$;
+$c$;
+  EXECUTE 'REVOKE ALL ON FUNCTION public._904_handoff_refusal(uuid, boolean) FROM PUBLIC, anon, authenticated';
 
   -- ── 2. confirm_handoff ───────────────────────────────────────────────────
   v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
@@ -275,6 +309,14 @@ BEGIN
   IF position('one of these orders changed while the token was being scanned' in v_def) = 0 THEN
     RAISE EXCEPTION '904 postcheck: the scan can still report success with part of the token unapplied';
   END IF;
+  -- 894's rule, checked where it is easiest to lose: the account is taken once,
+  -- ahead of the loop, so it is ahead of every wallet the loop posts.
+  IF position('-- 904:ACCOUNT:START' in v_def) = 0 THEN
+    RAISE EXCEPTION '904 postcheck: the scan does not take the captain''s account before its loop';
+  END IF;
+  IF position('-- 904:ACCOUNT:START' in v_def) > position('public._749_settle_obligation' in v_def) THEN
+    RAISE EXCEPTION '904 postcheck: the scan takes the account after the first wallet, which is the order 894''s header forbids';
+  END IF;
 
   v_def := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
   IF position('public.driver_insurance_accounts a' in v_def) = 0 THEN
@@ -284,10 +326,23 @@ BEGIN
     RAISE EXCEPTION '904 postcheck: confirm_handoff still takes the handoff row before the account';
   END IF;
   -- The refusal a merchant meets when the order and its handover name different
-  -- captains has to keep saying why. A later edit that turns it back into a bare
-  -- exception passes every other check in this file and takes the words away.
-  IF position('COMPLAINT_OPEN' in v_def) = 0 OR position('CAPTAIN_CHANGED' in v_def) = 0 THEN
+  -- captains has to keep saying why, and it has to keep running before any lock
+  -- and again after the handoff row is locked. A later edit that drops either
+  -- call, or turns the refusal back into a bare exception, passes every other
+  -- check in this file.
+  IF (length(v_def) - length(replace(v_def, '_904_handoff_refusal(p_order_id, v_settles)', '')))
+     / length('_904_handoff_refusal(p_order_id, v_settles)') <> 2 THEN
+    RAISE EXCEPTION '904 postcheck: confirm_handoff does not run the mismatch rule both before any lock and after the handoff row is locked';
+  END IF;
+  IF to_regprocedure('public._904_handoff_refusal(uuid, boolean)') IS NULL THEN
+    RAISE EXCEPTION '904 postcheck: the mismatch rule is not installed';
+  END IF;
+  IF position('COMPLAINT_OPEN' in pg_get_functiondef('public._904_handoff_refusal(uuid,boolean)'::regprocedure)) = 0
+     OR position('CAPTAIN_CHANGED' in pg_get_functiondef('public._904_handoff_refusal(uuid,boolean)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '904 postcheck: the captain-mismatch refusal no longer tells the caller why';
+  END IF;
+  IF position('IF NOT p_settles THEN RETURN NULL; END IF;' in pg_get_functiondef('public._904_handoff_refusal(uuid,boolean)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '904 postcheck: the mismatch rule can refuse a confirmation that settles nothing';
   END IF;
 
   -- Apply-time data check, not the guard. The standing guard is inside
@@ -306,18 +361,26 @@ BEGIN
   -- are a work list that blocks nothing.
   --
   -- It cannot see rows written after it runs, and it never runs again.
-  SELECT count(*), min(h.order_id::text), min(h.driver_id::text), min(o.driver_id::text)
+  -- One row, not four independent minima: the count and the three identifiers
+  -- are aggregated in one statement ordered by the same key, so the order and
+  -- both captains the message names always describe the same mismatch. Three
+  -- separate min() calls could each come from a different row.
+  SELECT count(*),
+         (array_agg(m.order_id::text ORDER BY m.order_id))[1],
+         (array_agg(m.h_driver::text ORDER BY m.order_id))[1],
+         (array_agg(m.o_driver::text ORDER BY m.order_id))[1]
     INTO v_n, v_row, v_h, v_o
-    FROM public.direct_handoffs h
-    JOIN public.driver_obligations o
-      ON o.order_id = h.order_id AND o.kind = 'goods'
-   WHERE h.driver_id IS DISTINCT FROM o.driver_id
-     AND o.status = 'open'
-     AND h.state NOT IN ('complaint', 'resolved')
-     AND EXISTS (SELECT 1 FROM public.driver_insurance_reservations r
-                  WHERE r.order_id = h.order_id AND r.status = 'held')
-     AND ((h.merchant_confirmed_at IS NULL AND h.driver_confirmed_at IS NOT NULL)
-       OR (h.driver_confirmed_at IS NULL AND h.merchant_confirmed_at IS NOT NULL));
+    FROM (SELECT h.order_id, h.driver_id AS h_driver, o.driver_id AS o_driver
+            FROM public.direct_handoffs h
+            JOIN public.driver_obligations o
+              ON o.order_id = h.order_id AND o.kind = 'goods'
+           WHERE h.driver_id IS DISTINCT FROM o.driver_id
+             AND o.status = 'open'
+             AND h.state NOT IN ('complaint', 'resolved')
+             AND EXISTS (SELECT 1 FROM public.driver_insurance_reservations r
+                          WHERE r.order_id = h.order_id AND r.status = 'held')
+             AND ((h.merchant_confirmed_at IS NULL AND h.driver_confirmed_at IS NOT NULL)
+               OR (h.driver_confirmed_at IS NULL AND h.merchant_confirmed_at IS NOT NULL))) m;
   IF v_n > 0 THEN
     RAISE EXCEPTION '904: handoff % is one of % live handoff row(s) whose captain (%) is not the captain its open goods obligation names (%). A settling call would lock the obligation''s captain and release the handoff''s, so the lock order this file installs would be wrong for it. Put the handoff and the obligation on the same captain and run this file again', v_row, v_n, v_h, v_o;
   END IF;

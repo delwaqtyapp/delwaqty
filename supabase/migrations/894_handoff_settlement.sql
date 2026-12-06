@@ -45,19 +45,39 @@
 -- handoff confirmed through this path settled the money and left the captain's
 -- hold standing. It is released here now, by the same function those paths use.
 --
--- Lock order (review on #759). Two pairs of functions took the same two rows in
--- opposite order, which is a deadlock, and a deadlock in settlement holds a
--- wallet lock while it hangs. One global order, highest first:
---   driver_obligations, direct_handoffs, driver_insurance_reservations,
---   driver_insurance_accounts, merchant_commission_accounts,
---   driver_commission_accounts, platform_commissions.
--- confirm_handoff used to take the handoff row first and the obligation second;
--- the QR scan, stop_remittance and admin_settle_from_insurance take the
--- obligation first and touch the handoff last. confirm_handoff now takes the
--- obligation first too. The wallet pair is fixed in the poster, which every one
--- of these paths calls: it now takes the merchant wallet before the driver
--- wallet, and stop_remittance and admin_settle_from_insurance already take the
--- merchant wallet first through _merchant_cash_credit.
+-- Lock order (review on #759; corrected 2026-12-06). Settlement paths take the
+-- same rows, and the order between them is written here once, because getting
+-- it wrong is a deadlock and a deadlock in settlement hangs holding a wallet.
+-- What the code does, in the order it does it:
+--   1. the obligation: driver_obligations is taken first by every path that
+--      settles one - the QR scan (its whole open set, 904), confirm_handoff,
+--      merchant_stop_remittance, admin_settle_from_insurance.
+--   2. the captain's driver_insurance_accounts row, before any wallet. consume
+--      and release both take it first; 904 moved the QR scan ahead of its first
+--      wallet and confirm_handoff ahead of the handoff row.
+--   3. the wallets: merchant_commission_accounts, then driver_commission_accounts,
+--      then platform_commissions, in the poster every one of these paths ends in.
+--   4. driver_insurance_reservations directly after the account in whichever
+--      path takes it, so it is never ranked against the wallets. That is safe
+--      only because of 2: every path that takes a reservation takes the same
+--      captain's account first, and that account is one row per captain, so two
+--      settlements of his orders meet there before either reaches a wallet.
+-- The rule, and the reason this paragraph exists: the captain's insurance
+-- account is taken before any wallet, once per transaction. A path that takes a
+-- wallet first reopens the cycle 904 closes, because the account is shared by
+-- every order and every shop the captain works.
+-- The one asymmetry: the handoff row. confirm_handoff takes it after the
+-- obligation and the account and before the wallets; the QR scan updates it
+-- after the wallets and after the release. That is safe only because every path
+-- that touches a handoff row holds that order's obligation first, so two paths
+-- meet at the obligation before either holds anything the other wants. A path
+-- that wrote a handoff without the obligation first would reopen the cycle.
+-- This replaces two earlier statements that contradicted each other and the
+-- code: this header listed obligations, handoffs, reservations, accounts and
+-- wallets as one order, and the wallet block below listed obligations,
+-- handoffs, reservations, accounts, wallets. No path took either one - the
+-- reservation was never ahead of the wallets everywhere, and since 904 the
+-- account is ahead of the handoff row in confirm_handoff.
 
 -- ── the producer ───────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public._cash_handoff_from_goods_obligation()
@@ -149,12 +169,13 @@ DECLARE
   v_def text;
   v_a constant text := $q$  v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
   v_r constant text := $q$  -- 894: the merchant wallet is the higher-ranked lock in the global order
-  -- (obligations, handoffs, insurance reservations, insurance accounts,
-  -- merchant wallet, driver wallet, platform_commissions), so it is taken
-  -- before any driver lock. stop_remittance and admin_settle_from_insurance
-  -- already take it first through _merchant_cash_credit; the QR scan and the
-  -- handoff confirmation did not, and two settlements on one order then
-  -- deadlock on the two wallet rows while holding one of them.
+  -- stated in this file's header: the obligation, then the captain's insurance
+  -- account, then the wallets (merchant, driver, platform), with the
+  -- reservation following the account. The merchant wallet is taken here before
+  -- any driver lock. stop_remittance and admin_settle_from_insurance already
+  -- take it first through _merchant_cash_credit; the QR scan and the handoff
+  -- confirmation did not, and two settlements on one order then deadlocked on
+  -- the two wallet rows while holding one of them.
   INSERT INTO public.merchant_commission_accounts (merchant_id)
   VALUES (p_merchant) ON CONFLICT (merchant_id) DO NOTHING;
   PERFORM 1 FROM public.merchant_commission_accounts

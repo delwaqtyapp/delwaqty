@@ -37,7 +37,22 @@ void main() {
   R2AssetStorage build({
     required R2FunctionInvoker invoke,
     required http.Client client,
-  }) => R2AssetStorage(invoke: invoke, logger: logger, httpClient: client);
+    R2LegacyUpload? legacyUpload,
+    R2LegacyRemove? legacyRemove,
+  }) => R2AssetStorage(
+    invoke: invoke,
+    legacyUpload:
+        legacyUpload ??
+        ({
+          required String folder,
+          required Uint8List bytes,
+          required String contentType,
+          String? categoryId,
+        }) async => 'https://legacy.example/$folder',
+    legacyRemove: legacyRemove ?? (bucket, path) async {},
+    logger: logger,
+    httpClient: client,
+  );
 
   final bytes = Uint8List.fromList([1, 2, 3, 4]);
 
@@ -165,5 +180,36 @@ void main() {
     await storage.deleteByUrl(_publicUrl);
 
     verify(() => logger.w(any())).called(1);
+  });
+
+  test('falls back to the Supabase path when R2 is not configured', () async {
+    var legacyCalls = 0;
+    final storage = build(
+      invoke: (name, body) async => throw const R2NotConfiguredException(),
+      client: MockClient((request) async {
+        fail('no PUT should reach R2 when it is not configured');
+      }),
+      legacyUpload:
+          ({
+            required String folder,
+            required Uint8List bytes,
+            required String contentType,
+            String? categoryId,
+          }) async {
+            legacyCalls++;
+            expect(folder, R2AssetStorage.folderProducts);
+            expect(contentType, 'image/jpeg');
+            return 'https://legacy.example/profile-photos/uid/products/1.jpg';
+          },
+    );
+
+    final url = await storage.uploadImage(
+      folder: R2AssetStorage.folderProducts,
+      bytes: bytes,
+      contentType: 'image/jpeg',
+    );
+
+    expect(legacyCalls, 1);
+    expect(url, 'https://legacy.example/profile-photos/uid/products/1.jpg');
   });
 }

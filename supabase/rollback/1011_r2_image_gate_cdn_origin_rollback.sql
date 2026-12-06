@@ -97,3 +97,12 @@ END
 $r1011_check$;
 
 DROP FUNCTION IF EXISTS public._product_image_storage_prefixes();
+
+-- The column this migration added goes with it. The guard above has already
+-- refused while any image row sits under the origin it holds, so nothing in the
+-- data depends on the value. A database rolled back to the single-prefix gate
+-- has no use for it, and leaving the column behind would let a later reader
+-- believe a second origin is configured. Re-applying the migration means
+-- entering the origin again; that is the honest cost of narrowing the gate.
+ALTER TABLE public.platform_settings
+  DROP COLUMN IF EXISTS r2_public_base;

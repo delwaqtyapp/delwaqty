@@ -25,14 +25,20 @@
 // upload can never be saved as a product image.
 //
 // Secrets (set once on the project, never in the repo):
-//   R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
-//   R2_PUBLIC_BASE (the bucket's public origin, no trailing slash)
+//   R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+//
+// The bucket's public origin is NOT a secret and NOT an environment variable:
+// it is the column `r2_public_base` on the single row of public.platform_settings
+// (the settings row this project already has), read here with the service key
+// and read by the database gate (migration 1011) from the same row. One value,
+// one place: the signer cannot hand out a URL the gate will then refuse, and
+// moving the bucket to a custom domain is one UPDATE.
 //
 // verify_jwt is ON (config.toml): the gateway rejects an anonymous call before
 // this code runs, and the handler still checks the caller's identity itself.
 //
-// KNOWN CONSTRAINT - the public origin is an r2.dev subdomain.
-// R2_PUBLIC_BASE is a Cloudflare-managed r2.dev URL. Cloudflare documents that
+// KNOWN CONSTRAINT - today the configured origin is an r2.dev subdomain.
+// `r2_public_base` holds a Cloudflare-managed r2.dev URL. Cloudflare documents that
 // endpoint as "intended for non-production traffic", rate-limited, and without
 // Cloudflare's cache, WAF or access controls; only a custom domain on a zone in
 // the account gets those. So this path has no CDN cache and carries a rate
@@ -40,10 +46,14 @@
 // neither is reachable, and it is the right answer today: a custom domain
 // costs money, and there is none for fees until the platform earns.
 // This is a constraint with a shape, not a task someone owes: when the account
-// holds a domain, attach it to the bucket, set R2_PUBLIC_BASE to it and add the
-// origin to public._product_image_storage_prefixes() (migration 1011). Nothing
-// in the client changes, because it stores whatever URL this function returns.
+// holds a domain, attach it to the bucket and UPDATE the `r2_public_base` row.
+// Nothing in this file, the migration or the client changes, because the gate
+// reads the same row and the client stores whatever URL this function returns.
 // Until then, do not read the absence of a cache as a bug in this code.
+//
+// When the row is empty the function answers `not_configured`, and the app
+// uploads to Supabase Storage exactly as it did before this function existed.
+// Nothing is broken by an unset row; it only means R2 is not in use yet.
 
 import { createClient } from "npm:@supabase/supabase-js@2.39.0";
 
@@ -58,12 +68,10 @@ const ACCOUNT_ID = (Deno.env.get("R2_ACCOUNT_ID") ?? "").trim();
 const BUCKET = (Deno.env.get("R2_BUCKET") ?? "").trim();
 const ACCESS_KEY_ID = (Deno.env.get("R2_ACCESS_KEY_ID") ?? "").trim();
 const SECRET_ACCESS_KEY = (Deno.env.get("R2_SECRET_ACCESS_KEY") ?? "").trim();
-const PUBLIC_BASE = (Deno.env.get("R2_PUBLIC_BASE") ?? "").trim().replace(
-  /\/+$/,
-  "",
-);
 const SUPABASE_URL = (Deno.env.get("SUPABASE_URL") ?? "").trim();
 const SUPABASE_ANON_KEY = (Deno.env.get("SUPABASE_ANON_KEY") ?? "").trim();
+const SUPABASE_SERVICE_ROLE_KEY =
+  (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
 
 /// Matches maxUploadImageBytes in lib/core/utils/upload_content_type.dart.
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -89,12 +97,33 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+/// The bucket's public origin, from public.platform_settings.r2_public_base.
+/// Empty means the bucket has no public origin yet, and the caller falls back
+/// to Supabase. Read with the service key: the settings row is not readable by
+/// an app session.
+async function configuredPublicBase(): Promise<string | null> {
+  const service = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { persistSession: false },
+  });
+  const { data, error } = await service
+    .from("platform_settings")
+    .select("r2_public_base")
+    .eq("id", "default")
+    .maybeSingle();
+  if (error) {
+    console.error(`r2-assets: setting read failed: ${error.message}`);
+    return null;
+  }
+  const raw = (data as Record<string, unknown> | null)?.["r2_public_base"];
+  return String(raw ?? "").trim().replace(/\/+$/, "");
+}
+
 function configError(): string | null {
   if (!ACCOUNT_ID) return "R2_ACCOUNT_ID is not set";
   if (!BUCKET) return "R2_BUCKET is not set";
   if (!ACCESS_KEY_ID) return "R2_ACCESS_KEY_ID is not set";
   if (!SECRET_ACCESS_KEY) return "R2_SECRET_ACCESS_KEY is not set";
-  if (!PUBLIC_BASE) return "R2_PUBLIC_BASE is not set";
+  if (!SUPABASE_SERVICE_ROLE_KEY) return "SUPABASE_SERVICE_ROLE_KEY is not set";
   return null;
 }
 
@@ -247,9 +276,9 @@ function objectKey(
 /// Only a URL this function itself handed out may be deleted: the prefix is
 /// the bucket's own public origin, so a caller cannot aim a delete at another
 /// host or walk out of the bucket.
-function keyFromPublicUrl(url: string): string | null {
-  if (!PUBLIC_BASE) return null;
-  const prefix = `${PUBLIC_BASE}/`;
+function keyFromPublicUrl(url: string, publicBase: string): string | null {
+  if (!publicBase) return null;
+  const prefix = `${publicBase}/`;
   if (!url.startsWith(prefix)) return null;
   const rest = url.slice(prefix.length).split("?")[0];
   if (!rest || rest.includes("..")) return null;
@@ -270,6 +299,16 @@ Deno.serve(async (req: Request) => {
   if (missing) {
     console.error(`r2-assets: ${missing}`);
     return json({ error: "not_configured", detail: missing }, 500);
+  }
+
+  // Empty row = R2 is not in use yet. The app treats this answer as "use the
+  // Supabase path", not as an error to show anyone.
+  const publicBase = await configuredPublicBase();
+  if (!publicBase) {
+    return json(
+      { error: "not_configured", detail: "platform_settings.r2_public_base is empty" },
+      503,
+    );
   }
 
   const authHeader = req.headers.get("Authorization") ?? "";
@@ -330,7 +369,7 @@ Deno.serve(async (req: Request) => {
     return json({
       key,
       upload_url: uploadUrl,
-      public_url: `${PUBLIC_BASE}/${key}`,
+      public_url: `${publicBase}/${key}`,
       content_type: contentType,
       cache_control: CACHE_CONTROL,
       expires_in: EXPIRES_SECONDS,
@@ -338,7 +377,7 @@ Deno.serve(async (req: Request) => {
   }
 
   if (action === "delete") {
-    const key = keyFromPublicUrl(String(body.url ?? ""));
+    const key = keyFromPublicUrl(String(body.url ?? ""), publicBase);
     if (!key) return json({ error: "not_our_url" }, 400);
     // Owner-scoped keys only: <uid>/... or categories/... (owner already
     // proven by the admin surface). A member must not delete another member's

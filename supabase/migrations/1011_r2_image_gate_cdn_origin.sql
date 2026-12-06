@@ -1,15 +1,23 @@
 -- 1011: product images may come from the Cloudflare R2 CDN, not only Supabase
 -- Storage. Migration number 1011, assigned by the DB keeper (970 was taken).
 --
--- DRAFT: the CDN origin below is the placeholder <R2_CDN_ORIGIN> until the
--- bucket's public origin exists (it is created in the Cloudflare dashboard).
--- Filling it is the only edit left; do not merge before it is a real origin.
---
 -- Why: public images (product photos, shop logo/cover, category images) moved
 -- off Supabase Storage to Cloudflare R2 - R2 charges nothing for egress and
 -- serves through Cloudflare's edge, so a picture view stops costing the project
 -- money and stops loading the database server. The app now uploads through the
 -- r2-assets edge function and stores the CDN URL.
+--
+-- THE ORIGIN IS CONFIGURATION, NOT A CONSTANT.
+-- The bucket's public origin lives in `public.platform_settings.r2_public_base`,
+-- the single settings row this project already has, and this gate reads it
+-- every time it runs. Empty means the
+-- bucket has no public origin yet: the gate then accepts only the Supabase
+-- storage origin, the app's signer answers `not_configured`, and uploads keep
+-- going to Supabase exactly as they do today. Setting the row moves new uploads
+-- to R2 with no code change, no migration and no deploy. That is why the origin
+-- is not written into this file: a Cloudflare-managed r2.dev subdomain is a
+-- non-production endpoint that will be replaced by a custom domain when the
+-- account has one, and a value that changes is configuration, not schema.
 --
 -- The gate this changes: set_product_images (641) and the
 -- _sync_product_image_url trigger refuse any image URL that is not this
@@ -27,18 +35,37 @@
 --
 -- Rollback: supabase/rollback/1011_r2_image_gate_cdn_origin_rollback.sql
 
+-- 0. The origin is a column on the settings row this project already has.
+--    platform_settings is one row (id='default') with one column per operator
+--    setting - settlement_*, direct_*, discovery_radius_km. A string an operator
+--    sets once belongs there, not in a table of its own and not in this file.
+--    Empty is the default, and empty means "no public origin yet".
+ALTER TABLE public.platform_settings
+  ADD COLUMN IF NOT EXISTS r2_public_base text NOT NULL DEFAULT '';
+
 -- 1. The origins the gate accepts. A list rather than one prefix, so the next
---    move (a custom domain on the bucket) is one more entry here.
+--    move (a custom domain on the bucket) is one more entry here. The R2 entry
+--    is present only while `r2_public_base` is set; the trailing slash is added
+--    here so the stored value never has to carry one.
 CREATE OR REPLACE FUNCTION public._product_image_storage_prefixes()
 RETURNS text[]
 LANGUAGE sql
-IMMUTABLE
+STABLE
+SECURITY DEFINER
 SET search_path TO 'public', 'pg_temp'
 AS $function$
-  SELECT ARRAY[
-    'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/',
-    '<R2_CDN_ORIGIN>/'
-  ]::text[];
+  SELECT array_remove(
+    ARRAY[
+      'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/',
+      NULLIF(
+        rtrim((SELECT COALESCE(s.r2_public_base, '')
+                 FROM public.platform_settings s
+                WHERE s.id = 'default'), '/') || '/',
+        '/'
+      )
+    ]::text[],
+    NULL
+  );
 $function$;
 
 REVOKE ALL ON FUNCTION public._product_image_storage_prefixes() FROM PUBLIC, anon, authenticated;
@@ -106,6 +133,12 @@ BEGIN
   END IF;
   IF position('public._product_image_storage_prefix())' in v_trg) > 0 THEN
     RAISE EXCEPTION '1011: _sync_product_image_url still carries the single-prefix gate';
+  END IF;
+  -- The setting must read as empty on a database that has not been given an
+  -- origin yet, and the list must then hold exactly the Supabase prefix.
+  IF COALESCE((SELECT s.r2_public_base FROM public.platform_settings s WHERE s.id = 'default'), '') = ''
+     AND array_length(public._product_image_storage_prefixes(), 1) <> 1 THEN
+    RAISE EXCEPTION '1011: the origin list is wider than the configured origin';
   END IF;
 END
 $m1011_check$;

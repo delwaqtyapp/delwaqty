@@ -28,8 +28,24 @@ edge, so a picture view costs nothing and does not touch the database server.
    saved as a product image.
 
 The R2 secret lives only in the function's secrets (`R2_ACCOUNT_ID`,
-`R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BASE`).
-It is never in the app, never in the repo, and never in a message.
+`R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`). It is never in the
+app, never in the repo, and never in a message.
+
+The bucket's public origin is not a secret and not a secret variable: it is the
+column `r2_public_base` on the single `platform_settings` row (`id = 'default'`),
+the settings row the platform already keeps its operator settings in. The function reads it with
+the service key and the database gate reads the same row, so the signer can
+never hand out a URL the gate would refuse.
+
+## When R2 is not configured
+
+An empty `r2_public_base` means the bucket has no public origin yet. Then the
+function answers `not_configured`, and the app uploads to Supabase Storage
+exactly as it did before R2 existed, with the same buckets and path shapes, and
+stores that URL. Nothing is broken by an unset row, and no release is needed to
+turn R2 on: setting the row moves new uploads to R2 on the next image. Images
+already in Supabase keep working, because the Supabase origin stays in the
+gate's list.
 
 ## Keys
 
@@ -42,7 +58,7 @@ extension is derived from the content type server-side.
 
 ## Known constraint: the origin is an r2.dev subdomain
 
-`R2_PUBLIC_BASE` is a Cloudflare-managed `r2.dev` URL. Cloudflare's own R2
+The configured `r2_public_base` is a Cloudflare-managed `r2.dev` URL. Cloudflare's own R2
 documentation describes that endpoint as intended for non-production traffic,
 rate-limited, and without Cloudflare's cache, WAF or access controls - a custom
 domain on a zone in the account is what gets those.
@@ -54,22 +70,26 @@ the platform earns. This is a constraint, not a task someone owes - nothing in
 this repository can remove it.
 
 What removes it, when the Cloudflare account holds a domain: attach the domain
-to the bucket, set `R2_PUBLIC_BASE` to it, add the origin to
-`public._product_image_storage_prefixes()` (migration 1011) and keep the old
-entry while objects still live under it. No client change: the app stores
-whatever URL the function returns.
+to the bucket and set the column (`UPDATE public.platform_settings SET
+r2_public_base = '<the domain>' WHERE id = 'default'`). No code change, no migration, no
+client change: the gate reads the same row, and the app stores whatever URL the
+function returns. Existing URLs are not rewritten, so the old objects keep
+working wherever they are.
 
 ## Changing the public origin
 
-The bucket's public origin appears in exactly two places:
+It is one column on one row:
 
-1. `R2_PUBLIC_BASE` - the edge function secret (what new uploads are given).
-2. `_product_image_storage_prefixes()` - the database gate that decides which
-   origins a product image may come from (migration 1011).
+```sql
+UPDATE public.platform_settings
+   SET r2_public_base = 'https://cdn.example.com', updated_at = now()
+ WHERE id = 'default';
+```
 
-Both must be updated together, and the old origin stays in the list while
-objects still live under it. The client needs no change: it stores whatever URL
-the function returns.
+Both readers (the function and `_product_image_storage_prefixes()`) take it from
+there, so there is nothing to keep in sync by hand. A new origin takes effect on
+the next upload; existing URLs are not rewritten, which is why the old objects
+keep working wherever they are.
 
 ## Deleting
 

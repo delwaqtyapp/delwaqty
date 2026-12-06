@@ -570,9 +570,18 @@ jobs:
                 # exit code under ON_ERROR_STOP is the verdict and there is no
                 # plan to count. Say that rather than printing a bare PASS.
                 echo "PASS  $f  no TAP plan (asserts by raising); psql exited 0"
-              elif [ "${plan#1..}" = "0" ] || { [ "$okc" -gt 0 ] && [ "$okc" = "$skipc" ]; }; then
+              elif [ "${plan#1..}" = "0" ]; then
                 skipped+=("$f")
-                echo "SKIP  $f  plan $plan, ok $okc, $skipc skipped: the file ran and asserted nothing"
+                echo "SKIP  $f  plan $plan, nothing to assert"
+              elif [ "$okc" -eq 0 ]; then
+                # A plan with no ok lines: the file announced assertions and ran
+                # none. finish() would normally catch this as "planned N, ran 0",
+                # but a file that plans and never finishes says nothing at all.
+                skipped+=("$f")
+                echo "SKIP  $f  plan $plan but no ok lines: it planned assertions and ran none"
+              elif [ "$okc" = "$skipc" ]; then
+                skipped+=("$f")
+                echo "SKIP  $f  plan $plan, ok $okc, all $skipc skipped: the file ran and asserted nothing"
               else
                 echo "PASS  $f  plan $plan, ok $okc${skipc:+, $skipc skipped}"
               fi

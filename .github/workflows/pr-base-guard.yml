@@ -28,6 +28,16 @@ name: PR base branch
 # known-good PR and a known-bad one, and see the same verdicts before anybody makes
 # the status required.
 #
+# Where this check cannot run, and what happens instead. Because the workflow comes
+# from the base branch, a pull request whose base predates this file gets no run: no
+# pass, no failure, nothing at all. That is not a skip this job can turn into a
+# failure - GitHub never starts it. It is covered from outside: the nightly sweep
+# (.github/workflows/dead-base-sweep.yml) asks, for every open pull request whose
+# base is not master, whether that base carries this file, and where it does not it
+# posts a failing check run under this same name on the pull request's head. The
+# wording there is "this pull request cannot be judged", because that is the honest
+# answer, and an unjudged pull request must not look like a passing one.
+#
 # Scope, stated plainly: a required status check configured on master gates pull
 # requests that target master. It does not gate a merge into any other branch, and
 # this check cannot fix that from inside a workflow - that is a repository ruleset

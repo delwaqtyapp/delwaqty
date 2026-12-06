@@ -19,12 +19,15 @@
 -- subordinate and only a superior target is refused. Role, supervisor, suspend and
 -- reactivate change who is above whom, so they are STRICTLY BELOW.
 --
--- A. deactivate_admin, the whole matrix: strictly above succeeds, a peer and a
---    superior are APPOINT_NOT_BELOW, outside the region is APPOINT_OUTSIDE_REGION,
---    a target holding one region inside the scope and one outside it is refused on
---    region, an admin without the code is APPOINT_NO_PERMISSION, the owner passes.
---    Every actor here is active and holds what the case needs, so each refusal is
---    the rule the case names and not an earlier check in disguise.
+-- A. deactivate_admin, the whole matrix: a village admin below the actor is
+--    suspended on his own authority, a second one in the same 24 hours is
+--    SUSPEND_SECOND_ADMIN_NEEDS_OWNER, a target above the village rung is
+--    SUSPEND_ADMIN_NEEDS_OWNER, a peer and a superior are APPOINT_NOT_BELOW,
+--    outside the region is APPOINT_OUTSIDE_REGION, a target holding one region
+--    inside the scope and one outside it is refused on region, an admin without the
+--    code is APPOINT_NO_PERMISSION, the owner passes through all of it. Every actor
+--    here is active and holds what the case needs, so each refusal is the rule the
+--    case names and not an earlier check in disguise.
 -- B. the other wrappers each take the gate: one success and one refusal, so a
 --    guard replaced with nothing at all cannot pass this file.
 -- C. grant/revoke: not above. A same-level subordinate in the tree is reachable -
@@ -54,6 +57,8 @@ DECLARE
   ga2   uuid := gen_random_uuid();
   cta   uuid := gen_random_uuid();
   ct2   uuid := gen_random_uuid();
+  va    uuid := gen_random_uuid();
+  va2   uuid := gen_random_uuid();
   far   uuid := gen_random_uuid();
   rc    uuid := gen_random_uuid();
   rg    uuid := gen_random_uuid();
@@ -62,6 +67,8 @@ DECLARE
   rfar  uuid := gen_random_uuid();
   rvfar uuid := gen_random_uuid();
   rct2  uuid := gen_random_uuid();
+  rv1   uuid := gen_random_uuid();
+  rv2   uuid := gen_random_uuid();
   v     uuid[] := ARRAY[]::uuid[];
   rv    uuid;
   i     int;
@@ -70,12 +77,12 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email)
     SELECT x, x::text||'@example.invalid'
-      FROM unnest(ARRAY[o,sp,ca,ga,ga2,cta,ct2,far]) x;
+      FROM unnest(ARRAY[o,sp,ca,ga,ga2,cta,ct2,va,va2,far]) x;
   INSERT INTO public.users(id,email,role)
-    SELECT id, email, 'customer' FROM auth.users WHERE id = ANY (ARRAY[o,sp,ca,ga,ga2,cta,ct2,far])
+    SELECT id, email, 'customer' FROM auth.users WHERE id = ANY (ARRAY[o,sp,ca,ga,ga2,cta,ct2,va,va2,far])
     ON CONFLICT (id) DO NOTHING;
   UPDATE public.users SET role = 'owner' WHERE id = o;
-  UPDATE public.users SET role = 'admin' WHERE id = ANY (ARRAY[sp,ca,ga,ga2,cta,ct2,far]);
+  UPDATE public.users SET role = 'admin' WHERE id = ANY (ARRAY[sp,ca,ga,ga2,cta,ct2,va,va2,far]);
 
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
     (rc,'T886-C','country','دولة',NULL),
@@ -83,6 +90,8 @@ BEGIN
     (rg2,'T886-G2','governorate','محافظة ٢',rg),
     (rct,'T886-CT','city','مدينة',rg),
     (rct2,'T886-CT2','city','مدينة ٢',rg2),
+    (rv1,'T886-V1','village','قرية ١',rg),
+    (rv2,'T886-V2','village','قرية ٢',rg),
     (rfar,'T886-FAR','governorate','محافظة بعيدة',rc),
     (rvfar,'T886-FARV','village','قرية بعيدة',rfar);
 
@@ -93,6 +102,8 @@ BEGIN
     (ga2,ga,true,o),   -- a peer in level, subordinate in the tree
     (cta,ga,true,o),
     (ct2,ga2,true,o),
+    (va,ga,true,o),
+    (va2,ga,true,o),
     (far,ga,true,o);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES
     (sp,rc,o,'descendants'),
@@ -101,6 +112,8 @@ BEGIN
     (ga2,rg2,o,'descendants'),
     (cta,rct,o,'descendants'),
     (ct2,rct2,o,'descendants'),
+    (va,rv1,o,'descendants'),
+    (va2,rv2,o,'descendants'),
     (far,rvfar,o,'descendants');
 
   -- the action codes, granted explicitly: no level hands them out by default
@@ -119,11 +132,59 @@ BEGIN
     RAISE EXCEPTION '886 A: the owner could not deactivate an admin';
   END IF;
 
+  -- every region the target holds, not the first one: ct2 sits in a center inside
+  -- ga's scope and in a village outside it, so a first-region proxy would let this
+  -- through whenever the center happened to sort first. Run before ga spends his one
+  -- suspension, so a missing check shows up as a success and not as the cap
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope)
+    VALUES (ct2, rvfar, o, 'descendants');
   PERFORM pg_temp.as_user(ga);
-  PERFORM public.deactivate_admin(cta, '886 A below');
-  IF (SELECT is_active FROM public.admin_management WHERE admin_id = cta) THEN
-    RAISE EXCEPTION '886 A: a governorate admin did not deactivate a center admin below him';
+  BEGIN
+    PERFORM public.deactivate_admin(ct2, '886 A two regions');
+    RAISE EXCEPTION '886 A: a target with a region outside the scope must be refused';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'APPOINT_OUTSIDE_REGION' THEN
+      RAISE EXCEPTION '886 A: two-region target refused with %, expected APPOINT_OUTSIDE_REGION', SQLERRM;
+    END IF;
+  END;
+  DELETE FROM public.admin_region_assignments WHERE admin_id = ct2 AND region_id = rvfar;
+
+  -- the ordinary case, single-actor: a governorate admin suspends the village admin
+  -- under him, with the code, in scope, and nothing above him in the tree
+  PERFORM public.deactivate_admin(va, '886 A village');
+  IF (SELECT is_active FROM public.admin_management WHERE admin_id = va) THEN
+    RAISE EXCEPTION '886 A: a governorate admin did not deactivate the village admin under him';
   END IF;
+
+  -- and the cap: the second admin in the same 24 hours needs the owner
+  BEGIN
+    PERFORM public.deactivate_admin(va2, '886 A second village');
+    RAISE EXCEPTION '886 A: a second suspension in the same day must need the owner';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'SUSPEND_SECOND_ADMIN_NEEDS_OWNER' THEN
+      RAISE EXCEPTION '886 A: second suspension refused with %, expected SUSPEND_SECOND_ADMIN_NEEDS_OWNER', SQLERRM;
+    END IF;
+  END;
+
+  -- above the village rung the owner is needed even for the first one
+  BEGIN
+    PERFORM public.deactivate_admin(cta, '886 A above the rung');
+    RAISE EXCEPTION '886 A: suspending above the village rung must need the owner';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'SUSPEND_ADMIN_NEEDS_OWNER' THEN
+      RAISE EXCEPTION '886 A: above-rung refused with %, expected SUSPEND_ADMIN_NEEDS_OWNER', SQLERRM;
+    END IF;
+  END;
+
+  -- the owner is not fenced by any of it: a second suspension and a center admin
+  PERFORM pg_temp.as_user(o);
+  PERFORM public.deactivate_admin(va2, '886 A owner second');
+  PERFORM public.deactivate_admin(cta, '886 A owner center');
+  IF (SELECT is_active FROM public.admin_management WHERE admin_id = cta) THEN
+    RAISE EXCEPTION '886 A: the owner could not deactivate a center admin';
+  END IF;
+  PERFORM public.reactivate_admin(cta, '886 A owner restore');
+  PERFORM public.reactivate_admin(va, '886 A owner restore');
 
   -- a peer: same level, subordinate in the tree
   BEGIN
@@ -148,10 +209,7 @@ BEGIN
   END;
 
   -- a superior, and the actor is active and holds ADMIN_SUSPEND: the level is the
-  -- only thing left that can refuse this. cta was the target above, so it is
-  -- reactivated first - an inactive actor would be refused for the wrong reason
-  PERFORM pg_temp.as_user(o);
-  PERFORM public.reactivate_admin(cta, '886 A reactivate the actor');
+  -- only thing left that can refuse this
   PERFORM pg_temp.as_user(cta);
   BEGIN
     PERFORM public.deactivate_admin(ga, '886 A superior');
@@ -173,24 +231,12 @@ BEGIN
     END IF;
   END;
 
-  -- every region the target holds, not the first one: ct2 sits in a center inside
-  -- ga's scope and in a village outside it, so a first-region proxy would let this
-  -- through whenever the center happened to sort first
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope)
-    VALUES (ct2, rvfar, o, 'descendants');
-  BEGIN
-    PERFORM public.deactivate_admin(ct2, '886 A two regions');
-    RAISE EXCEPTION '886 A: a target with a region outside the scope must be refused';
-  EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM <> 'APPOINT_OUTSIDE_REGION' THEN
-      RAISE EXCEPTION '886 A: two-region target refused with %, expected APPOINT_OUTSIDE_REGION', SQLERRM;
-    END IF;
-  END;
-  DELETE FROM public.admin_region_assignments WHERE admin_id = ct2 AND region_id = rvfar;
-
   -- B. the other wrappers take the gate too
-  PERFORM pg_temp.as_user(ga);
+  -- the owner suspends ct2 (a center admin needs him), ga reactivates: reactivate
+  -- carries no cap, so the gate is the only thing that can refuse it
+  PERFORM pg_temp.as_user(o);
   PERFORM public.deactivate_admin(ct2, '886 B prepare');
+  PERFORM pg_temp.as_user(ga);
   PERFORM public.reactivate_admin(ct2, '886 B reactivate');
   IF NOT (SELECT is_active FROM public.admin_management WHERE admin_id = ct2) THEN
     RAISE EXCEPTION '886 B: reactivate_admin did not reactivate the target';
@@ -320,7 +366,9 @@ BEGIN
     INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES (u,rv,o,'descendants');
   END LOOP;
 
-  PERFORM pg_temp.as_user(ga);
+  -- the owner, because a non-owner meets the suspension cap at the second one and
+  -- this section is about the batch boundary in the legacy loop, not the cap
+  PERFORM pg_temp.as_user(o);
   FOREACH u IN ARRAY v LOOP
     PERFORM public.deactivate_admin(u, '886 D batch');
   END LOOP;

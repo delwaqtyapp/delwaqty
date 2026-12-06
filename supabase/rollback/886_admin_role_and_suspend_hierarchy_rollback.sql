@@ -1,6 +1,7 @@
 -- Rollback for 886: put the five 534 wrappers back to the owner-only guard,
--- take the not-above gate out of the two permission RPCs, and drop the three
--- helpers 886 added (the row lock, the every-region check, the not-above gate).
+-- take the not-above gate out of the two permission RPCs, and drop the four
+-- helpers 886 added (the row lock, the every-region check, the not-above gate and
+-- the suspension cap).
 --
 -- Each change runs inside the block that checks it: a raise in one statement does
 -- not stop the next one when the file runs without ON_ERROR_STOP, so a guard that
@@ -54,7 +55,8 @@ BEGIN
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
     'ADMIN_SUSPEND');
-  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);
+  PERFORM public._assert_suspend_needs_owner(auth.uid(), p_admin_id);$q$),
       ('public.reactivate_admin(uuid,text)', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -79,6 +81,7 @@ BEGIN
     v_def := pg_get_functiondef(r.sig::regprocedure);
     IF position('_assert_may_appoint' in v_def) > 0
        OR position('_assert_admin_regions_in_scope' in v_def) > 0
+       OR position('_assert_suspend_needs_owner' in v_def) > 0
        OR position('forbidden: owner only' in v_def) = 0 THEN
       RAISE EXCEPTION 'r886 postcheck: % did not go back to the owner-only guard', r.sig;
     END IF;
@@ -170,6 +173,7 @@ DECLARE
   v_left text;
 BEGIN
   FOREACH v_helper IN ARRAY ARRAY[
+      'public._assert_suspend_needs_owner(uuid,uuid)',
       'public._assert_admin_regions_in_scope(uuid,uuid)',
       'public._assert_may_delegate(uuid,uuid,text,text)',
       'public._lock_admin_row(uuid)']

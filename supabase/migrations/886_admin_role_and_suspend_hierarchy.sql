@@ -29,6 +29,8 @@
 --   reactivate_admin
 --     STRICTLY BELOW. These change who is above whom, so a peer and a superior are
 --     both refused. This is where the ladder earns its keep.
+--   deactivate_admin also carries the suspension cap below: one admin per 24 hours
+--   without the owner, and above the village rung not even one.
 --   All seven: the owner passes everywhere and a null actor is refused before
 --   anything is read. The actor must also hold what the action requires: for the
 --   five that is the action's own code, and for grant/revoke it is 610's rule - the
@@ -78,6 +80,22 @@
 -- taken before admin_permission_grants: grant and revoke touch the grants table
 -- only after the same lock. One order everywhere, so two admins deactivating each
 -- other do not deadlock - one waits and then loses cleanly with a refusal.
+--
+-- THE SUSPENSION CAP, AND WHAT IT IS FOR. deactivate_admin is the one action whose
+-- damage is counted in accounts, so it carries a second fence on top of the ladder: a
+-- non-owner may suspend a village-rung admin once in any 24 hours, and a suspension
+-- above the village rung needs the owner. A center admin suspending the village admin
+-- under him is the ordinary case and stays single-actor; a sweep of ten meets the
+-- owner at the second one, so one compromised admin account costs at most one account.
+-- The threat fenced is a stolen or misused admin account, not a dishonest admin: the
+-- ADMIN_* codes are owner-only permissions that only the owner can grant, so an admin
+-- cannot arm another admin, and a dishonest one is a personnel problem no migration
+-- fixes. The village rung is exempt because it is the bottom of the ladder and the
+-- work a center or governorate admin does daily; the 24-hour count is what stops that
+-- exemption from becoming the sweep. The count reads the ADMIN_DEACTIVATED rows the
+-- action already writes, in the same transaction, so there is no counter to drift
+-- away from the audit, and a refused attempt rolls back with its own row and spends
+-- nothing.
 --
 -- EVERY REGION, NOT THE FIRST. The five person actions act on the person, so the
 -- region check cannot be the gate's single region: a target assigned to a center
@@ -241,6 +259,44 @@ $f$;
 REVOKE ALL ON FUNCTION public._assert_may_delegate(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._assert_may_delegate(uuid, uuid, text, text) TO service_role;
 
+-- ------------------------------------------------- one admin, then the owner --
+-- See THE SUSPENSION CAP in the header. Village rung: one per actor per 24 hours.
+-- Anything above the village rung: the owner, always. Counted from activity_logs,
+-- which is where the action's own ADMIN_DEACTIVATED row already lands, in the same
+-- transaction as the suspension it records.
+CREATE OR REPLACE FUNCTION public._assert_suspend_needs_owner(p_actor uuid, p_target uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_level text;
+  v_recent int;
+BEGIN
+  IF p_actor IS NULL THEN
+    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
+  END IF;
+  IF public._is_owner_uid(p_actor) THEN
+    RETURN;
+  END IF;
+  v_level := public._admin_level_uid(p_target);
+  IF public._admin_level_rank(v_level) > public._admin_level_rank('village') THEN
+    RAISE EXCEPTION 'SUSPEND_ADMIN_NEEDS_OWNER' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT count(*) INTO v_recent
+    FROM public.activity_logs l
+   WHERE l.action = 'ADMIN_DEACTIVATED'
+     AND l.user_id = p_actor::text
+     AND l.timestamp > now() - interval '24 hours';
+  IF v_recent >= 1 THEN
+    RAISE EXCEPTION 'SUSPEND_SECOND_ADMIN_NEEDS_OWNER' USING ERRCODE = 'P0001';
+  END IF;
+END;
+$f$;
+REVOKE ALL ON FUNCTION public._assert_suspend_needs_owner(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._assert_suspend_needs_owner(uuid, uuid) TO service_role;
+
 -- ------------------------------------------------- the five 534 wrappers --
 DO $b0$
 DECLARE
@@ -282,7 +338,8 @@ BEGIN
     (SELECT a.region_id FROM public.admin_region_assignments a
       WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
     'ADMIN_SUSPEND');
-  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);$q$),
+  PERFORM public._assert_admin_regions_in_scope(auth.uid(), p_admin_id);
+  PERFORM public._assert_suspend_needs_owner(auth.uid(), p_admin_id);$q$),
       ('public.reactivate_admin(uuid,text)', 'ADMIN_SUSPEND', $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
@@ -439,6 +496,14 @@ BEGIN
       RAISE EXCEPTION '886 postcheck: % took the not-above gate instead of strictly below', r.sig;
     END IF;
   END LOOP;
+  IF position('_assert_suspend_needs_owner'
+              in pg_get_functiondef('public.deactivate_admin(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '886 postcheck: deactivate_admin lost the suspension cap';
+  END IF;
+  IF position('_assert_suspend_needs_owner'
+              in pg_get_functiondef('public.reactivate_admin(uuid,text)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '886 postcheck: reactivate_admin took the suspension cap';
+  END IF;
   -- the two permission RPCs: not above, and none of the strictly-below rule
   FOR r IN
     SELECT * FROM (VALUES

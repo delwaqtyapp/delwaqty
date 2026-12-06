@@ -547,10 +547,12 @@
                         <TextBox x:Name="ClosingCashBox" FontSize="18" Padding="6" Margin="0,4"/>
                         <Button Content="تقفيل الوردية" FontSize="17" Padding="14,8" Margin="0,8"
                                 Click="CloseShift_Click" Background="#00695C" Foreground="White"/>
+                        <Button Content="فتح الدرج بدون بيع" Padding="14,8" Margin="0,4"
+                                Click="OpenDrawerNoSale_Click"/>
                         <TextBlock x:Name="CloseResultText" TextWrapping="Wrap" Foreground="#2E7D32"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                        <TextBlock Text="مبيعات الوردية (اختر فاتورة لإلغائها):" FontWeight="Bold"/>
+                        <TextBlock Text="مبيعات الوردية (اختر فاتورة للإرجاع أو الإلغاء):" FontWeight="Bold"/>
                         <DataGrid x:Name="ShiftSalesGrid" AutoGenerateColumns="False" IsReadOnly="True" Height="420" Margin="0,8">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="المرجع" Width="*" Binding="{Binding ShortId}"/>
@@ -559,8 +561,14 @@
                                 <DataGridTextColumn Header="الحالة" Width="*" Binding="{Binding StatusAr}"/>
                             </DataGrid.Columns>
                         </DataGrid>
-                        <Button Content="إلغاء الفاتورة المحددة (مرتجع)" Padding="14,8" HorizontalAlignment="Left"
+                        <Button Content="إلغاء الفاتورة كلها (عملية بالخطأ)" Padding="14,8" HorizontalAlignment="Left"
                                 Click="VoidSale_Click" Background="#B71C1C" Foreground="White"/>
+                        <Button Content="إرفاق إثبات تحويل للفاتورة المحددة" Padding="14,8" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                Click="AttachProof_Click" Background="#1565C0" Foreground="White"/>
+                        <Button Content="مرتجع أصناف من الفاتورة المحددة" Padding="14,8" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                Click="ReturnItems_Click" Background="#E65100" Foreground="White"/>
+                        <Button Content="سجل المرتجعات" Padding="14,8" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                Click="ReturnsHistory_Click"/>
                     </StackPanel>
                 </Grid>
             </TabItem>
@@ -583,6 +591,24 @@
                             Margin="0,8,0,0" Click="CheckUpdate_Click" Background="#2E7D32" Foreground="White"/>
                     <Button x:Name="ReceiptHeaderButton" Content="رأس الإيصال 🧾" FontSize="15" Padding="14,8" HorizontalAlignment="Left"
                             Margin="0,8,0,0" Click="ReceiptHeader_Click" Background="#455A64" Foreground="White"/>
+                    <Border BorderBrush="#FBC02D" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="درج النقدية" FontWeight="Bold" Margin="0,0,0,6"/>
+                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSub}"
+                                       Text="الدرج بيتوصل على كابل طابعة الإيصالات. متوقف افتراضياً لحد ما تفعّله بنفسك."/>
+                            <CheckBox x:Name="DrawerEnabledCheck" Content="فتح الدرج تلقائياً مع كل بيع" Margin="0,8,0,0"/>
+                            <TextBlock Text="اسم الطابعة زي ما هو مكتوب في ويندوز:" Margin="0,8,0,2"/>
+                            <TextBox x:Name="DrawerPrinterBox" Padding="6"/>
+                            <TextBlock Text="منفذ الدرج:" Margin="0,8,0,2"/>
+                            <ComboBox x:Name="DrawerPinCombo" Width="180" HorizontalAlignment="Right">
+                                <ComboBoxItem Content="بن 2 (الأشهر)"/>
+                                <ComboBoxItem Content="بن 5"/>
+                            </ComboBox>
+                            <Button Content="حفظ إعداد الدرج" Padding="12,6" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                    Click="SaveDrawer_Click" Background="#455A64" Foreground="White"/>
+                            <TextBlock x:Name="DrawerStatusText" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="#455A64"/>
+                        </StackPanel>
+                    </Border>
                     <Button Content="تسجيل الخروج من الجهاز" Padding="14,8" HorizontalAlignment="Left"
                             Click="SignOut_Click" Background="#B71C1C" Foreground="White"/>
                 </StackPanel>
@@ -590,7 +616,19 @@
         </TabControl>
 
         <StatusBar Grid.Row="4" Background="{DynamicResource StatusBg}" Foreground="{DynamicResource StatusFg}" Padding="8,2">
-            <StatusBarItem><TextBlock x:Name="StatusText" Text="جاهز"/></StatusBarItem>
+            <!-- 14pt semibold: the status line carries refusals ("الفاتورة بلا دفعة
+                 إنستاباي أو فودافون كاش"), and at the default size on a maximised till
+                 it is the smallest thing on the screen. The colour is the theme's
+                 StatusFg and measures 6.56:1 against StatusBg in the b257 capture, so
+                 this is a size and weight fix, not a contrast one. -->
+            <StatusBarItem><TextBlock x:Name="StatusText" Text="جاهز" FontSize="14" FontWeight="SemiBold"/></StatusBarItem>
+            <!-- The drawer's yellow line: visible wherever the cashier is, never a dialog. -->
+            <StatusBarItem>
+                <Border x:Name="DrawerWarningBar" Visibility="Collapsed" Background="#FFF9C4"
+                        BorderBrush="#FBC02D" BorderThickness="1" CornerRadius="4" Padding="8,1">
+                    <TextBlock x:Name="DrawerWarningText" Foreground="#5D4037" TextWrapping="Wrap" MaxWidth="620"/>
+                </Border>
+            </StatusBarItem>
             <StatusBarItem HorizontalAlignment="Left"><TextBlock x:Name="ClockText"/></StatusBarItem>
         </StatusBar>
     </Grid>

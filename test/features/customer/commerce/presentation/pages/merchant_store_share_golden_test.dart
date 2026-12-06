@@ -6,6 +6,7 @@ import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/catalog_category.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/nearby_merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/review.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/cart_repository.dart';
@@ -41,7 +42,7 @@ final _products = [
   Product(
     id: 'p1',
     merchantId: 'm1',
-    categoryId: '',
+    categoryId: 'علب',
     name: '50 بوكس 12.5*12.5*5 ايتاب معالج مقوي',
     price: 550,
     createdAt: DateTime(2026),
@@ -49,7 +50,7 @@ final _products = [
   Product(
     id: 'p2',
     merchantId: 'm1',
-    categoryId: '',
+    categoryId: 'أكياس',
     name: 'علب كرتون للتغليف',
     price: 120,
     originalPrice: 150,
@@ -68,6 +69,12 @@ class _Merchants implements MerchantRepository {
     dynamic filter,
     int limit = 20,
     int offset = 0,
+  }) async => [];
+  @override
+  Future<List<NearbyMerchant>> getNearbyMerchants({
+    required double latitude,
+    required double longitude,
+    int limit = 20,
   }) async => [];
   @override
   Future<List<Merchant>> getFeaturedMerchants() async => [];
@@ -94,6 +101,17 @@ class _Products implements ProductRepository {
   Future<Product?> getProductById(String id) async => null;
   @override
   Future<List<Product>> getFeaturedProducts(String merchantId) async => [];
+  @override
+  Future<List<String>> getProductCategories(String merchantId) async {
+    final seen = <String>{};
+    for (final product in _products) {
+      if (product.categoryId.trim().isNotEmpty) {
+        seen.add(product.categoryId.trim());
+      }
+    }
+    return seen.toList()..sort();
+  }
+
   @override
   Future<List<Product>> searchProducts(
     String query, {
@@ -229,6 +247,18 @@ void main() {
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/merchant_store_menu_${e.key}.png'),
+      );
+      // The chip row's selected state: tapping a category chip is the only way
+      // to reach it, so the golden is taken after a real tap rather than from a
+      // fixture that fakes the state.
+      await tester.tap(find.text('أكياس'));
+      await tester.pump();
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      await expectLater(
+        find.byKey(const ValueKey('capture')),
+        matchesGoldenFile('goldens/merchant_store_menu_selected_${e.key}.png'),
       );
     });
   }

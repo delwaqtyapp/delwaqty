@@ -149,11 +149,11 @@ BEGIN
     (r1v,'T744-1V','village','اختبار ١ق',r1c),
     (r2,'T744-2','governorate','اختبار ٢',r0),
     (r2c,'T744-2C','markaz','اختبار ٢ج',r2);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES
-    (c1,r1,o),
-    (g1,r1,o),(g2,r1,o),(g3,r1,o),(g4,r1,o),(g5,r1,o),(g6,r1,o),
-    (s1,r1c,o),(s2,r1c,o),(s3,r1c,o),(s4,r1c,o),
-    (s5,r1c,o),(s6,r1c,o),(s7,r1c,o),(s8,r1c,o),(s9,r1c,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES
+    (c1,r1,o,'descendants'),
+    (g1,r1,o,'descendants'),(g2,r1,o,'descendants'),(g3,r1,o,'descendants'),(g4,r1,o,'descendants'),(g5,r1,o,'descendants'),(g6,r1,o,'descendants'),
+    (s1,r1c,o,'descendants'),(s2,r1c,o,'descendants'),(s3,r1c,o,'descendants'),(s4,r1c,o,'descendants'),
+    (s5,r1c,o,'descendants'),(s6,r1c,o,'descendants'),(s7,r1c,o,'descendants'),(s8,r1c,o,'descendants'),(s9,r1c,o,'descendants');
   -- Explicit permission seeds (direct inserts, as in 603/649 fixtures).
   -- Each grantor holds ORDER_VIEW + MEMBER_VIEW scoped to r1 (which covers
   -- r1c via _region_within); c1 holds unscoped ADMIN_CREATE.
@@ -267,13 +267,13 @@ BEGIN
   IF NOT has_function_privilege('authenticated','public.grant_appointment_right(uuid,text,uuid)','EXECUTE') THEN
     RAISE EXCEPTION '744 S7: grant_appointment_right must be callable by authenticated';
   END IF;
-  IF NOT has_function_privilege('authenticated','public.revoke_appointment_right(uuid,text,uuid)','EXECUTE') THEN
+  IF NOT has_function_privilege('authenticated','public.revoke_appointment_right(uuid,text,uuid,timestamptz)','EXECUTE') THEN
     RAISE EXCEPTION '744 S7: revoke_appointment_right must be callable by authenticated';
   END IF;
   IF has_function_privilege('anon','public.grant_appointment_right(uuid,text,uuid)','EXECUTE') THEN
     RAISE EXCEPTION '744 S7: grant_appointment_right must stay closed to anon';
   END IF;
-  IF has_function_privilege('anon','public.revoke_appointment_right(uuid,text,uuid)','EXECUTE') THEN
+  IF has_function_privilege('anon','public.revoke_appointment_right(uuid,text,uuid,timestamptz)','EXECUTE') THEN
     RAISE EXCEPTION '744 S7: revoke_appointment_right must stay closed to anon';
   END IF;
   -- S8: the 744 markers are in the patched bodies; the 649 block survived
@@ -312,7 +312,10 @@ BEGIN
     '744 B2: delegate grant_appointment_right');
   -- B3: owner revokes a right (row gone + audit)
   PERFORM pg_temp.as_user(o);
-  PERFORM public.revoke_appointment_right(w1, 'MEMBER_VIEW', NULL);
+  -- 917: the revoke names the grant it was confirmed against
+  PERFORM public.revoke_appointment_right(w1, 'MEMBER_VIEW', NULL,
+    (SELECT granted_at FROM public.admin_appointment_grants
+      WHERE admin_id = w1 AND permission = 'MEMBER_VIEW' AND region_id IS NULL));
   IF EXISTS (SELECT 1 FROM public.admin_appointment_grants
               WHERE admin_id = w1 AND permission = 'MEMBER_VIEW') THEN
     RAISE EXCEPTION '744 B3: owner revoke_appointment_right must delete the row';
@@ -323,12 +326,12 @@ BEGIN
   -- B4: a delegate cannot revoke a right
   PERFORM pg_temp.as_user(g1);
   PERFORM pg_temp.must_fail(
-    format('SELECT public.revoke_appointment_right(%L,%L,NULL)', w1, 'MEMBER_VIEW'),
+    format('SELECT public.revoke_appointment_right(%L,%L,NULL,now())', w1, 'MEMBER_VIEW'),
     '744 B4: delegate revoke_appointment_right');
   -- B5: revoking a right that does not exist fails (P0001, not 42501)
   PERFORM pg_temp.as_user(o);
   PERFORM pg_temp.must_fail(
-    format('SELECT public.revoke_appointment_right(%L,%L,NULL)', w1, 'ORDER_VIEW'),
+    format('SELECT public.revoke_appointment_right(%L,%L,NULL,now())', w1, 'ORDER_VIEW'),
     '744 B5: revoke a right that does not exist', 'P0001');
   -- B6: unknown permission fails
   PERFORM pg_temp.must_fail(
@@ -345,7 +348,9 @@ BEGIN
    WHERE admin_id = w1 AND permission = 'ORDER_VIEW' AND region_id IS NULL;
   IF n <> 1 THEN RAISE EXCEPTION '744 B8: a repeated grant must leave exactly one row, got %', n; END IF;
   -- B9: tidy up the throwaway right (w1 must hold no rights afterwards)
-  PERFORM public.revoke_appointment_right(w1, 'ORDER_VIEW', NULL);
+  PERFORM public.revoke_appointment_right(w1, 'ORDER_VIEW', NULL,
+    (SELECT granted_at FROM public.admin_appointment_grants
+      WHERE admin_id = w1 AND permission = 'ORDER_VIEW' AND region_id IS NULL));
   IF EXISTS (SELECT 1 FROM public.admin_appointment_grants WHERE admin_id = w1) THEN
     RAISE EXCEPTION '744 B9: w1 must hold no appointment rows after cleanup';
   END IF;

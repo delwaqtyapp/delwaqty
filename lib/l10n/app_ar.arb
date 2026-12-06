@@ -2233,7 +2233,7 @@
   "paymentInstapay": "انستا باي",
   "paymentVodafoneCash": "فودافون كاش",
   "paymentWallet": "المحفظة",
-  "walletPaymentFailed": "رصيد المحفظة مش كافي",
+  "walletPaymentFailed": "رصيد المحفظة مش كافي، اشحن الأول",
   "paymentCash": "كاش",
   "proofOfPayment": "إثبات التحويل",
   "tapToAddProof": "اضغط لإرفاق إثبات التحويل",
@@ -2810,6 +2810,14 @@
   "@checkoutAccountSuspended": {
     "description": "Checkout RPC error mapping"
   },
+  "checkoutRecipientPhoneRequired": "أضف رقم موبايل يقدر الكابتن يتصل بيه، وجرب تاني",
+  "@checkoutRecipientPhoneRequired": {
+    "description": "Checkout RPC error mapping (788: the delivery needs a reachable recipient)"
+  },
+  "checkoutRecipientNameRequired": "أضف اسم اللي هيستلم الطلب، وجرب تاني",
+  "@checkoutRecipientNameRequired": {
+    "description": "Checkout RPC error mapping (788: the recipient name is required)"
+  },
   "checkoutItemOutOfStock": "هذا الصنف غير متوفر في المخزون حالياً",
   "@checkoutItemOutOfStock": {
     "description": "Checkout RPC error mapping (no product detail)"
@@ -3338,6 +3346,11 @@
   "adminReturnApproveBody": "المبلغ المسترد نقدًا للعميل (البضاعة ناقص توصيل الإرجاع):",
   "adminReturnConfirmHanded": "تأكيد تسليم المبلغ نقدًا",
   "adminReturnHanded": "تم تسجيل تسليم المبلغ",
+  "referralTitle": "ادعُ أصدقاءك",
+  "referralInviteCodeHint": "كود الدعوة (اختياري)",
+  "referralCopyCode": "نسخ الكود",
+  "referralCodeCopied": "تم نسخ الكود",
+  "referralFreeDeliveryActive": "توصيل مجاني هذا الأسبوع",
   "adminRefundRequests": "طلبات الاسترداد",
   "adminRefundNone": "لا توجد طلبات استرداد معلقة",
   "adminRefundApproveBody": "إضافة هذا المبلغ إلى محفظة العميل:",
@@ -4036,6 +4049,13 @@
   "adminOwnerOnly": "صاحب الحساب فقط هو من يقدر يعمل ده حاليا.",
   "walletTitle": "حساب العمولة",
   "walletOwed": "عليك للمنصة",
+  "walletAvailable": "المتاح",
+  "walletAvailableUnknown": "مش متاح دلوقتي",
+  "walletDues": "اللي عليك",
+  "walletDuesLine": "اللي عليك {amount}",
+  "walletDuesUnknown": "لسه مش نهائي",
+  "walletCompensations": "تعويضات",
+  "walletPrepaidCredit": "رصيد مدفوع مقدمًا",
   "walletCredit": "رصيدك",
   "walletSettled": "الحساب مسدّد",
   "walletStateGrace": "سدّد خلال فترة السماح علشان تفضل تستقبل طلبات.",
@@ -4338,5 +4358,882 @@
   "storeShareCopied": "اتنسخ اللينك",
   "acceptDeliveries": "قبول التوصيلات",
   "acceptingDeliveries": "تقبل التوصيلات الجديدة",
-  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة"
+  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة",
+  "driverApplicationTitle": "طلب انضمام الكابتن",
+  "plateOnRegistration": "اللوحة على رخصة السيارة",
+  "plateOnProfile": "اللوحة على البروفايل",
+  "plateMismatch": "اللوحة اللي على البروفايل مش مطابقة للوحة اللي في صورة الرخصة",
+  "duplicateIdentityBanner": "يمكن يكون كابتن مكرر",
+  "duplicatePhoneMatches": "في كابتن تاني بنفس رقم الموبايل",
+  "duplicateNationalIdMatches": "في كابتن تاني بنفس رقم البطاقة",
+  "identityReviewTitle": "مراجعة البطاقة",
+  "nationalIdHint": "14 رقم من صورة البطاقة",
+  "nationalIdInvalid": "رقم البطاقة لازم يكون 14 رقم",
+  "nationalIdRequired": "سجّل رقم البطاقة قبل الموافقة",
+  "identityDocumentMissing": "مفيش صورة بطاقة على الملف",
+  "duplicateNationalId": "رقم البطاقة ده مسجّل لكابتن تاني",
+  "duplicateIdentity": "في كابتن تاني بنفس الموبايل أو رقم البطاقة",
+  "identityOnFile": "صورة البطاقة",
+  "identityGraceUntil": "مهلة البطاقة لحد",
+  "identitySuspended": "الطلبات الجديدة واقفة لحد ما البطاقة تتقبل",
+  "backgroundCheckTitle": "الفحص الجنائي",
+  "backgroundCheckNotChecked": "لم يتم الفحص",
+  "backgroundCheckInProgress": "جاري الفحص",
+  "backgroundCheckClean": "تم الفحص - سليم",
+  "backgroundCheckNotClean": "تم الفحص - غير سليم",
+  "backgroundCheckRecord": "تسجيل نتيجة الفحص",
+  "backgroundCheckStatus": "النتيجة",
+  "backgroundCheckNote": "ملاحظة",
+  "backgroundNoteMissing": "ملاحظة الفحص مطلوبة",
+  "rejectReasonMissing": "لازم تكتب سبب الرفض",
+  "insuranceExpires": "ينتهي",
+  "insuranceExpired": "التأمين منتهي",
+  "readyToApproveHint": "الطلب ناقصه مستندات مطلوبة",
+  "activeVehicleRequired": "لازم عربية نشطة",
+  "driverNotFound": "الكابتن مش موجود",
+  "noPermission": "مالكش صلاحية تعمل كده",
+  "backgroundStatusInvalid": "اختار نتيجة فحص صحيحة",
+  "notRecorded": "غير مسجل",
+  "rereviewRequired": "محتاج مراجعة تانية",
+  "expiryRequired": "حدّد تاريخ انتهاء المستند قبل الموافقة",
+  "plateShared": "اللوحة دي موجودة كمان على عربية كابتن تاني",
+  "documentExpiryMissing": "مفيش تاريخ انتهاء",
+  "offersOnHold": "ضيف رقم موبايل أو جدّد مستندك عشان الطلبات ترجع",
+  "addPhoneNumber": "ضيف رقم الموبايل",
+  "renewDocument": "جدّد المستند",
+  "setExpiryDate": "حدّد تاريخ الانتهاء",
+  "missingDocuments": "مستندات ناقصة",
+  "homeMoreCategories": "+{count}",
+  "customerRefusedAction": "العميل رفض الاستلام",
+  "customerRefusedTitle": "العميل رفض الاستلام",
+  "customerRefusedBody": "العميل مش هيستلم الطلب. رسوم التوصيل بتفضل على العميل والباقي بيرجع له، وانت بتاخد رسوم التوصيل من المنصة.",
+  "customerRefusedNoteHint": "ملاحظة (اختياري، 300 حرف كحد أقصى)",
+  "customerRefusedRecorded": "اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.",
+  "customerRefusedAlready": "الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.",
+  "customerRefusedDeliveryProven": "العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.",
+  "customerRefusedFailed": "مقدرناش نسجل الرفض. جرب تاني.",
+  "insInsuranceIsStoppedRightNow": "التأمين واقف دلوقتي.",
+  "@insInsuranceIsStoppedRightNow": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheAmountIsNotValid": "المبلغ مش صح.",
+  "@insTheAmountIsNotValid": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAddTheTransferScreenshotFirst": "لازم تضيف صورة التحويل.",
+  "@insAddTheTransferScreenshotFirst": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheTransferImageWasNot": "صورة التحويل مش مقبولة. ارفعها تاني.",
+  "@insTheTransferImageWasNot": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheAmountIsBelowThe": "المبلغ أقل من الحد الأدنى للتأمين.",
+  "@insTheAmountIsBelowThe": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insYouHaveTooManyTop": "عندك طلبات شحن كتير لسه بتتراجع. استنى لما تخلص.",
+  "@insYouHaveTooManyTop": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insThereIsNoFreeBalance": "مفيش رصيد فاضي تطلب تسويته.",
+  "@insThereIsNoFreeBalance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insYouAlreadyHaveASettlement": "عندك طلب تسوية لسه بيتراجع.",
+  "@insYouAlreadyHaveASettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insEnterTheAccountNumberThe": "اكتب رقم الحساب اللي هيتحول عليه.",
+  "@insEnterTheAccountNumberThe": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheTimeYouPickedHas": "الوقت اللي اخترته عدّى.",
+  "@insTheTimeYouPickedHas": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheHalfHourForEditing": "نص الساعة بتاعة التعديل خلصت.",
+  "@insTheHalfHourForEditing": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insThisOrderHasNoCaptain": "الطلب لسه مالوش كابتن.",
+  "@insThisOrderHasNoCaptain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insThisOrderIsInsideA": "الطلب ده جوه دفعة. وافق من شاشة الدفعة.",
+  "@insThisOrderIsInsideA": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insNotAMerchant": "الحساب ده مش تاجر.",
+  "@insNotAMerchant": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insNotACaptain": "الحساب ده مش كابتن.",
+  "@insNotACaptain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheOrderChangedRefreshThe": "الطلب اتغيّر. حدّث الشاشة.",
+  "@insTheOrderChangedRefreshThe": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSomethingWentWrongTryAgain": "حصلت مشكلة. جرب تاني.",
+  "@insSomethingWentWrongTryAgain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insCaptain": "كابتن",
+  "@insCaptain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insMerchant": "تاجر",
+  "@insMerchant": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insCancel": "إلغاء",
+  "@insCancel": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insConfirm": "تأكيد",
+  "@insConfirm": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insInsuranceManagement": "إدارة التأمين",
+  "@insInsuranceManagement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTryAgain": "حاول تاني",
+  "@insTryAgain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insInsuranceIsOn": "التأمين شغال",
+  "@insInsuranceIsOn": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insStoppedBalancesStillOut": "التأمين واقف (الأرصدة لسه بتتسحب بالتسوية)",
+  "@insStoppedBalancesStillOut": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insCaptainsMoneyEgpMerchantsMoney": "فلوس الكباتن: {p1} جنيه · فلوس التجار: {p2} جنيه",
+  "@insCaptainsMoneyEgpMerchantsMoney": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "insTopUpRequests": "طلبات الشحن",
+  "@insTopUpRequests": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insOnlyTheOwnerCanApprove": "الموافقة على الشحن للمالك بس.",
+  "@insOnlyTheOwnerCanApprove": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insPartyLine": "{p1}: {p2} · {p3} جنيه",
+  "@insPartyLine": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      },
+      "p3": {
+        "type": "String"
+      }
+    }
+  },
+  "insReferenceNumber": "رقم العملية: {p1}",
+  "@insReferenceNumber": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insTopUpApproved": "اتقبل الشحن.",
+  "@insTopUpApproved": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insRejectTopUp": "رفض الشحن",
+  "@insRejectTopUp": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insReason": "السبب",
+  "@insReason": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTopUpRejected": "اترفض الشحن.",
+  "@insTopUpRejected": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlementRequests": "طلبات التسوية",
+  "@insSettlementRequests": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAccountRequestedTime": "الحساب: {p1}\nالميعاد المطلوب: {p2}",
+  "@insAccountRequestedTime": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "insApproveSettlement": "موافقة على التسوية",
+  "@insApproveSettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTransferTimeForExampleToday": "ميعاد التحويل (مثال: النهاردة بعد العصر)",
+  "@insTransferTimeForExampleToday": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlementApproved": "اتقبلت التسوية.",
+  "@insSettlementApproved": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insPostponeSettlement": "تأجيل التسوية",
+  "@insPostponeSettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insReasonForPostponing": "سبب التأجيل",
+  "@insReasonForPostponing": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlementPostponed": "اتأجلت التسوية.",
+  "@insSettlementPostponed": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTransfersWaiting": "تحويلات مستنية",
+  "@insTransfersWaiting": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAccountPromisedTime": "الحساب: {p1}\nالميعاد: {p2}",
+  "@insAccountPromisedTime": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "insTransferRecorded": "اتسجل التحويل.",
+  "@insTransferRecorded": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insRejectTransfer": "رفض التحويل",
+  "@insRejectTransfer": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTransferRejected": "اترفض التحويل.",
+  "@insTransferRejected": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insOrdersWithoutFullCover14": "طلبات من غير تغطية كاملة (14 يوم)",
+  "@insOrdersWithoutFullCover14": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insOrdersShortByEgp": "{p1} طلب · الناقص {p2} جنيه",
+  "@insOrdersShortByEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "insCaptainInsurance": "تأمين الكابتن",
+  "@insCaptainInsurance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insShopInsurance": "تأمين المحل",
+  "@insShopInsurance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insInsurance": "التأمين",
+  "@insInsurance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insBalanceEgp": "الرصيد {p1} جنيه",
+  "@insBalanceEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insStoppedYourBalanceIsEgp": "واقف. رصيدك {p1} جنيه وتقدر تسحبه",
+  "@insStoppedYourBalanceIsEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insMoneyEgp": "{p1} جنيه",
+  "@insMoneyEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insTopUp": "شحن",
+  "@insTopUp": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insWithdrawal": "سحب",
+  "@insWithdrawal": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insHeldForAnOrder": "حجز لطلب",
+  "@insHeldForAnOrder": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insHoldReleased": "فك حجز",
+  "@insHoldReleased": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insGuaranteePaidToTheMerchant": "ضمان اتدفع للتاجر",
+  "@insGuaranteePaidToTheMerchant": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insRefundToACustomer": "استرداد لعميل",
+  "@insRefundToACustomer": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlement": "تسوية",
+  "@insSettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insUnderReview": "قيد المراجعة",
+  "@insUnderReview": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insApproved": "اتقبل",
+  "@insApproved": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insRejected": "اترفض",
+  "@insRejected": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTransferred": "اتحوّل",
+  "@insTransferred": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insPostponed": "اتأجل",
+  "@insPostponed": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insEnterAValidAmount": "اكتب مبلغ صح.",
+  "@insEnterAValidAmount": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAttachTheTransferImageFirst": "ضيف صورة التحويل الأول.",
+  "@insAttachTheTransferImageFirst": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheTopUpRequestWas": "طلب الشحن اتبعت. هيتراجع وبعدها الرصيد يزيد.",
+  "@insTheTopUpRequestWas": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlementRequestTitle": "طلب تسوية",
+  "@insSettlementRequestTitle": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAmountLine": "المبلغ: {p1}",
+  "@insAmountLine": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insAccountNumberForTheTransfer": "رقم الحساب اللي هيتحول عليه",
+  "@insAccountNumberForTheTransfer": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insNow": "دلوقتي",
+  "@insNow": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTomorrow": "بكرة",
+  "@insTomorrow": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAnotherDay": "يوم تاني",
+  "@insAnotherDay": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insContinue": "كمّل",
+  "@insContinue": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insConfirmTheNumber": "تأكيد الرقم",
+  "@insConfirmTheNumber": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheMoneyWillBeSent": "الفلوس هتتحول على الرقم ده بالظبط:\n{p1}\nمتأكد إنه صح؟",
+  "@insTheMoneyWillBeSent": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insFinalConfirmation": "تأكيد أخير",
+  "@insFinalConfirmation": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insYouAreAskingToSettle": "هتطلب تسوية {p1}. بعد التحويل عندك مهلة تشحن فيها تاني، وإلا الحساب يوقف.",
+  "@insYouAreAskingToSettle": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insTheSettlementRequestWasSent": "طلب التسوية اتبعت. تقدر تعدّل الرقم خلال نص ساعة.",
+  "@insTheSettlementRequestWasSent": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insNo": "لا",
+  "@insNo": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insYes": "أيوه",
+  "@insYes": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insEditAccountNumber": "تعديل رقم الحساب",
+  "@insEditAccountNumber": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSave": "احفظ",
+  "@insSave": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTheNumberWasUpdated": "الرقم اتعدّل.",
+  "@insTheNumberWasUpdated": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insThisServiceIsNotAvailable": "الخدمة دي مش متاحة دلوقتي.",
+  "@insThisServiceIsNotAvailable": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insStoppedBanner": "التأمين واقف دلوقتي. فلوسك محفوظة وتقدر تطلب تسوية وتسحبها. مفيش شحن ولا تغطية جديدة لحد ما يرجع يشتغل.",
+  "@insStoppedBanner": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insInsuranceBalance": "رصيد التأمين",
+  "@insInsuranceBalance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insHeldForActiveOrders": "محجوز لطلبات شغالة: {p1}",
+  "@insHeldForActiveOrders": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insFreeForNewOrders": "فاضي للطلبات الجديدة: {p1}",
+  "@insFreeForNewOrders": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insMinimum": "الحد الأدنى: {p1}",
+  "@insMinimum": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insBelowMinimumCaptain": "رصيدك تحت الحد الأدنى. اشحن عشان تستلم طلبات كاش.",
+  "@insBelowMinimumCaptain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insBelowMinimumMerchant": "رصيدك تحت الحد الأدنى. اشحن عشان التأمين يفضل شغال.",
+  "@insBelowMinimumMerchant": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAfterTheLastSettlementThe": "بعد آخر تسوية فاتت مهلة الشحن. اشحن للحد الأدنى.",
+  "@insAfterTheLastSettlementThe": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTopUpInsurance": "اشحن التأمين",
+  "@insTopUpInsurance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insInstapay": "إنستاباي",
+  "@insInstapay": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insVodafoneCash": "فودافون كاش",
+  "@insVodafoneCash": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSendTheAmountToOne": "حوّل المبلغ على أحد الحسابات دي، وارفع صورة التحويل. الرصيد بيزيد بعد ما المالك يراجع.",
+  "@insSendTheAmountToOne": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAmountEgp": "المبلغ (جنيه)",
+  "@insAmountEgp": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insReferenceNumberOptional": "رقم العملية (اختياري)",
+  "@insReferenceNumberOptional": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAddTheTransferScreenshot": "ضيف صورة التحويل",
+  "@insAddTheTransferScreenshot": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insScreenshotAdded": "الصورة اتضافت: {p1}",
+  "@insScreenshotAdded": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insSendTheTopUpRequest": "ابعت طلب الشحن",
+  "@insSendTheTopUpRequest": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insWithdrawBalance": "سحب الرصيد",
+  "@insWithdrawBalance": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insYouCanRequestASettlement": "تقدر تطلب تسوية الرصيد الفاضي. المالك بيراجع ويحدد ميعاد التحويل.",
+  "@insYouCanRequestASettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insRequestASettlement": "اطلب تسوية",
+  "@insRequestASettlement": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insSettlementRequestAmount": "طلب تسوية {p1}",
+  "@insSettlementRequestAmount": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insEditTheNumber": "عدّل الرقم",
+  "@insEditTheNumber": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insTransfers": "التحويلات",
+  "@insTransfers": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insOrdersDeliveredToYouWithout": "طلبات اتسلمت لك من غير تغطية كاملة",
+  "@insOrdersDeliveredToYouWithout": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insShortBy": "الناقص {p1}",
+  "@insShortBy": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "insFromGoodsValue": "من {p1} · {p2}",
+  "@insFromGoodsValue": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "insActivity": "الحركة",
+  "@insActivity": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insNoActivityYet": "مفيش حركة لسه.",
+  "@insNoActivityYet": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAcceptedTheShortfallIsOn": "وافقت. النقص عليك لو الكابتن ورّد أقل.",
+  "@insAcceptedTheShortfallIsOn": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insCaptainCoverIncomplete": "تأمين الكابتن مش مغطي الطلب كله",
+  "@insCaptainCoverIncomplete": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insCoverLine": "مغطي {p1} من {p2} جنيه. الناقص {p3} جنيه.",
+  "@insCoverLine": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      },
+      "p3": {
+        "type": "String"
+      }
+    }
+  },
+  "insYouAcceptedThisDifference": "وافقت على الفرق ده.",
+  "@insYouAcceptedThisDifference": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "insAcceptAndCarryTheDifference": "أوافق وأتحمل الفرق",
+  "@insAcceptAndCarryTheDifference": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchTurnOnQuestion": "تشغيل {p1}؟",
+  "@pswitchTurnOnQuestion": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchStopQuestion": "إيقاف {p1}؟",
+  "@pswitchStopQuestion": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchReasonRequired": "السبب (مطلوب)",
+  "@pswitchReasonRequired": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchTurnOnAction": "شغّل",
+  "@pswitchTurnOnAction": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchStopAction": "أوقف",
+  "@pswitchStopAction": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchCaptainsHoldEgp": "{p1} كابتن عندهم {p2} جنيه",
+  "@pswitchCaptainsHoldEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchMerchantsHoldEgp": "{p1} تاجر عندهم {p2} جنيه",
+  "@pswitchMerchantsHoldEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchPeopleStillHoldMoneyInside": "فيه فلوس عند ناس جوه الخدمة دي",
+  "@pswitchPeopleStillHoldMoneyInside": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchIfYouStopItTheir": "{p1}\n\nلو وقفتها: محفظتهم تختفي من عندهم ومفيش شحن ولا تغطية جديدة. فلوسهم متتلمسش، وكل واحد منهم لسه يقدر يفتح محفظته ويطلب تسوية ويسحب رصيده.\n\nتكمّل الإيقاف؟",
+  "@pswitchIfYouStopItTheir": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchNoKeepItRunning": "لا، سيبها شغالة",
+  "@pswitchNoKeepItRunning": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchStopNamed": "أوقف {p1}",
+  "@pswitchStopNamed": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchTurnedOnDone": "اتشغّلت {p1}",
+  "@pswitchTurnedOnDone": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchStoppedDone": "اتوقفت {p1}",
+  "@pswitchStoppedDone": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchNothingChangedTryAgain": "ماتغيّرتش. جرب تاني.",
+  "@pswitchNothingChangedTryAgain": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchLastChange": "آخر تغيير: {p1}، {p2}",
+  "@pswitchLastChange": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchPlatformSwitches": "صلاحيات تشغيل المنصة",
+  "@pswitchPlatformSwitches": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchRefresh": "تحديث",
+  "@pswitchRefresh": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchCouldNotLoadTheSwitches": "مقدرناش نحمّل الصلاحيات",
+  "@pswitchCouldNotLoadTheSwitches": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchOn": "شغّال",
+  "@pswitchOn": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchStopped": "واقف",
+  "@pswitchStopped": {
+    "description": "Insurance wallets and platform switches"
+  },
+  "pswitchWhenOn": "لو شغّال: {p1}",
+  "@pswitchWhenOn": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchWhenStopped": "لو واقف: {p1}",
+  "@pswitchWhenStopped": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "pswitchMoneyHeldRightNowEgp": "فلوس عند الناس دلوقتي: {p1} جنيه في {p2} حساب",
+  "@pswitchMoneyHeldRightNowEgp": {
+    "description": "Insurance wallets and platform switches",
+    "placeholders": {
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "denialCardTitle": "صلاحيات ممنوعة",
+  "denialCardEmpty": "مفيش صلاحية ممنوعة للأدمن ده",
+  "denialDeny": "امنع صلاحية",
+  "denialDenyTitle": "منع صلاحية",
+  "denialDenied": "الصلاحية اتمنعت",
+  "denialLift": "الغاء المنع",
+  "denialLiftTitle": "الغاء منع صلاحية",
+  "denialLiftBody": "هيتم الغاء منع {permission} للأدمن ده. متأكد؟",
+  "denialLifted": "المنع اتلغى",
+  "denialReasonLabel": "السبب",
+  "denialReasonHelper": "اكتب السبب، عشان القرار يتفهم بعدين",
+  "denialPermissionLabel": "الصلاحية",
+  "denialReplaced": "فيه منع أحدث لنفس الصلاحية. افتح الشاشة تاني وحدد المنع الصح",
+  "denialNotIdentified": "المنع اللي بتحاول تلغيه مش محدد. افتح الشاشة تاني",
+  "denialOwnerCannotBeDenied": "مش ممكن تمنع صلاحية عن المالك",
+  "denialUnknownPermission": "الصلاحية دي مش موجودة",
+  "appointmentCardTitle": "حقوق التعيين",
+  "appointmentCardEmpty": "الأدمن ده مش معاه حقوق تعيين",
+  "appointmentGrant": "امنح حق",
+  "appointmentGrantTitle": "منح حق تعيين",
+  "appointmentGranted": "الحق اتمنح",
+  "appointmentRevokePathMissing": "نسخة السيرفر الحالية لا تستطيع سحب صلاحية التعيين بعد، فمنحها سيكون بلا رجعة. حدّث السيرفر أولًا.",
+  "appointmentRevoke": "اسحب",
+  "appointmentRevokeTitle": "سحب حق تعيين",
+  "appointmentRevokeBody": "هيتم سحب صلاحية {permission} على {region} من الأدمن ده. متأكد؟",
+  "appointmentRevoked": "الحق اتسحب",
+  "appointmentAllRegions": "كل المناطق",
+  "appointmentUnknownRegion": "منطقة غير معروفة",
+  "appointmentGrantChanged": "حق التعيين ده اتغير من ساعة ما فتحته. القائمة اتحدثت، بص عليها قبل ما تسحب تاني.",
+  "ownerCheckFailed": "مش عارفين نتأكد إن ده حساب المالك.",
+  "appointmentChooseRegion": "اختار منطقة",
+  "appointmentRightLabel": "الحق",
+  "appointmentNoSuchRight": "الحق ده مش موجود خلاص",
+  "posCustomersTitle": "العملاء والديون",
+  "posCustomersEmpty": "لا يوجد عملاء بعد. أضف أول عميل من الزر أدناه.",
+  "posCustomersSearchHint": "ابحث بالاسم أو رقم الهاتف",
+  "posCustomerNew": "عميل جديد",
+  "posCustomerSaved": "تم حفظ العميل",
+  "posCustomerOwes": "عليه",
+  "posCustomerTotalOutstanding": "إجمالي المستحق",
+  "posDebtLedgerTitle": "حركة الحساب",
+  "posDebtEmpty": "لا توجد حركات على هذا الحساب بعد",
+  "posDebtCharge": "بيع آجل",
+  "posDebtPayment": "دفعة",
+  "posDebtReversal": "عكس قيد",
+  "posCustomerErrorGeneric": "تعذر تحميل البيانات. حاول مرة أخرى.",
+  "posCustomerErrorSave": "تعذر حفظ العميل. حاول مرة أخرى.",
+  "posCustomerErrorNoShop": "لا يوجد متجر مرتبط بحسابك.",
+  "posCustomerErrorForbidden": "شاشة العملاء والديون للمالك فقط."
 }

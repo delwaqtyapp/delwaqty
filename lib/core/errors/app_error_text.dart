@@ -124,6 +124,17 @@ AppErrorKind classifyAppError(Object? error) {
   return AppErrorKind.unknown;
 }
 
+String? _readHintField(Object? error) {
+  if (error == null) return null;
+  try {
+    final dynamic value = error as dynamic;
+    final Object? hint = value.hint;
+    return hint is String ? hint : null;
+  } on NoSuchMethodError {
+    return null;
+  }
+}
+
 dynamic _readStringField(Object? error, String name) {
   if (error == null) return null;
   try {
@@ -135,10 +146,48 @@ dynamic _readStringField(Object? error, String name) {
   }
 }
 
+/// Captain onboarding guards (migration 790). A duplicate phone or national ID
+/// arrives as a unique violation whose HINT is the Arabic sentence the captain
+/// should read, and the identity guard raises IDENTITY_DOCUMENT_REQUIRED with
+/// the same shape when the offers switch is locked until the ID is approved.
+/// The hint is the wording the database already ships, so it wins over a
+/// generic line; a missing hint still gets a localized sentence.
+String? captainOnboardingErrorText(AppLocalizations l10n, Object? error) {
+  final message = _readStringField(error, 'message') ?? error.toString();
+  final hint = _readHintField(error)?.trim();
+  final code = _readStringField(error, 'code');
+  final duplicate =
+      code == '23505' &&
+      (message.contains('DUPLICATE_DRIVER_PHONE') ||
+          message.contains('DUPLICATE_DRIVER_NATIONAL_ID'));
+  if (duplicate) {
+    return (hint != null && hint.isNotEmpty) ? hint : l10n.errorConflict;
+  }
+  if (message.contains('IDENTITY_DOCUMENT_REQUIRED')) {
+    return (hint != null && hint.isNotEmpty)
+        ? hint
+        : l10n.identityDocumentMissing;
+  }
+  if (message.contains('OFFERS_ON_HOLD')) {
+    return (hint != null && hint.isNotEmpty) ? hint : l10n.offersOnHold;
+  }
+  return null;
+}
+
+/// True when the offers switch was refused because the captain has to add a
+/// phone number or renew a document first (791): the two things the captain can
+/// act on, each with its own screen.
+bool isOffersOnHoldError(Object? error) {
+  final message = _readStringField(error, 'message') ?? error.toString();
+  return message.contains('OFFERS_ON_HOLD');
+}
+
 /// Localized, user-safe text for [error]. Never contains the raw exception.
 String appErrorMessage(AppLocalizations l10n, Object? error) {
   final delegation = _delegationErrorText(l10n, error);
   if (delegation != null) return delegation;
+  final captainOnboarding = captainOnboardingErrorText(l10n, error);
+  if (captainOnboarding != null) return captainOnboarding;
   final driverLifecycle = _driverLifecycleErrorText(l10n, error);
   if (driverLifecycle != null) return driverLifecycle;
   // Server machine codes that carry their own localized sentence, wherever
@@ -177,7 +226,7 @@ String appErrorMessage(AppLocalizations l10n, Object? error) {
 String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString());
   final match = RegExp(
-    r'(COMMISSION_RATE_MISSING|IDEMPOTENCY_MISMATCH|INSUFFICIENT_STOCK|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|CARD_PAYMENT_NOT_AVAILABLE)\b\s*([^\n]*)',
+    r'(COMMISSION_RATE_MISSING|IDEMPOTENCY_MISMATCH|RECIPIENT_PHONE_REQUIRED|RECIPIENT_NAME_REQUIRED|INSUFFICIENT_STOCK|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|INSUFFICIENT_WALLET_BALANCE|CARD_PAYMENT_NOT_AVAILABLE)\b\s*([^\n]*)',
   ).firstMatch(raw);
   if (match == null) return appErrorMessage(l10n, error);
   final code = match.group(1)!;
@@ -208,8 +257,18 @@ String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
       return l10n.checkoutDeliveryOutOfZone;
     case 'ACCOUNT_SUSPENDED':
       return l10n.checkoutAccountSuspended;
+    case 'RECIPIENT_PHONE_REQUIRED':
+      return l10n.checkoutRecipientPhoneRequired;
+    case 'RECIPIENT_NAME_REQUIRED':
+      return l10n.checkoutRecipientNameRequired;
     case 'WALLET_PAYMENT_NOT_AVAILABLE':
       return l10n.checkoutWalletNotAvailable;
+    case 'INSUFFICIENT_WALLET_BALANCE':
+      // The server debits the wallet at create_order (migration 623), so
+      // a balance that dropped after the pre-send check raises this code:
+      // the top-up message, not the generic error. The checkout catch
+      // adds the Top Up action next to it.
+      return l10n.walletPaymentFailed;
     case 'CARD_PAYMENT_NOT_AVAILABLE':
       return l10n.checkoutCardNotAvailable;
     case 'REQUIRED_MODIFIER_MISSING':

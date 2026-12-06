@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/insurance/presentation/pages/insurance_wallet_pages.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_methods_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_wallet_page.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +14,9 @@ import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_
 import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_license_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_pos_page.dart';
+import 'package:delwaqty/features/provider/merchant/data/pos_customers_api.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_customers_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_customer_detail_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_products_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_inventory_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_storefront_page.dart';
@@ -80,6 +84,21 @@ class MerchantModule extends FeatureModule {
               builder: (context, state) => const MerchantPosPage(),
             ),
             GoRoute(
+              path: 'customers',
+              builder: (context, state) => const MerchantCustomersPage(),
+              routes: [
+                GoRoute(
+                  path: ':id',
+                  builder: (context, state) => MerchantCustomerDetailPage(
+                    customerId: state.pathParameters['id']!,
+                    initial: state.extra is PosCustomer
+                        ? state.extra! as PosCustomer
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+            GoRoute(
               path: 'direct-methods',
               builder: (context, state) => MerchantDirectMethodsPage(
                 merchantId: state.uri.queryParameters['merchantId'],
@@ -90,6 +109,10 @@ class MerchantModule extends FeatureModule {
               builder: (context, state) => MerchantWalletPage(
                 merchantId: state.uri.queryParameters['merchantId'],
               ),
+            ),
+            GoRoute(
+              path: 'insurance',
+              builder: (context, state) => const MerchantInsurancePage(),
             ),
             GoRoute(
               path: 'payouts',

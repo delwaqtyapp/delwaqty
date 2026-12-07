@@ -136,15 +136,22 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
                   style: Theme.of(ctx).textTheme.bodySmall,
                 )
               else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                // The sentence takes the full content width and the retry
+                // always sits below it. The Row this replaced did the
+                // opposite: the button took its natural width first, so at
+                // 320dp with text scale 2 the sentence was left about ten
+                // points, wrapped one character per line, and the dialog's
+                // Column overflowed by 299px. Stacking at every width is
+                // deliberate: a layout that changes shape at a threshold
+                // nobody can name is worse than one that always stacks. The
+                // button keeps its natural size and the text scale is not
+                // touched.
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        l10n.adminPayoutCapsUnknown,
-                        style: warnStyle,
-                      ),
-                    ),
+                    Text(l10n.adminPayoutCapsUnknown, style: warnStyle),
                     TextButton(
                       // Retry here rather than sending the admin back to the
                       // list: the queue already loaded, and only the limit is

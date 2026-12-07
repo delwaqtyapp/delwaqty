@@ -54,19 +54,28 @@ case "$host" in
   *) refuse "host must be localhost, 127.0.0.1, ::1 or a unix socket; got '$host'" ;;
 esac
 
+# A connection option in the query string overrides the path database: `?dbname=x` makes a URL
+# that names one database connect to another. This harness decides what to run against by
+# rewriting the path, so a query string makes the rewrite a lie and there is no safe reading of
+# it. Refused before anything connects, which is the only place the refusal is worth anything.
+case "$URL" in
+  *\?*) refuse "the connection URL carries a query string; a libpq option in it (dbname= above all) overrides the path database, so this harness cannot tell which database it would run against" ;;
+esac
+
 for v in PGHOST PGPORT PGUSER PGDATABASE PGSERVICE PGSERVICEFILE PGOPTIONS; do unset "$v"; done
 
-psql_q() { psql "$URL" -X -q -v ON_ERROR_STOP=1 -tAc "$1" 2>&1; }
+# Every statement after the disposable database exists goes to it. $URL is for the two that
+# cannot: CREATE DATABASE (nothing to connect to yet) and the DROP in cleanup (a session cannot
+# drop the database it is attached to). Any other use of $URL is the defect coming back.
+psql_q() { psql "$DBURL" -X -q -v ON_ERROR_STOP=1 -tAc "$1" 2>&1; }
 
 DB="guards_harness_$$_$RANDOM"
 psql "$URL" -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DB" >/dev/null 2>&1 \
   || refuse "could not create the throwaway database"
-case "$URL" in
-  *\?*) BASE="${URL%%\?*}"; QS="${URL#*\?}" ;;
-  *)    BASE="$URL"; QS="" ;;
-esac
-DBURL="${BASE%/*}/$DB"
-[ -n "$QS" ] && DBURL="$DBURL?$QS"
+# No query string can survive the check above, so the rewrite is the whole story: the path
+# component is replaced and nothing else is carried over.
+DBURL="${URL%/*}/$DB"
+[ "$DBURL" != "$URL" ] || refuse "could not derive a database URL from '$URL'; it needs a path component naming a database"
 cleanup() { psql "$URL" -X -q -c "DROP DATABASE IF EXISTS $DB" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
@@ -117,9 +126,16 @@ else
   bad "case5-900-refuses-when-on" "the same message did not come back with check_asserts on"
 fi
 
-printf '%s' "$out"
-
 if [ "$SELFCHECK" = "--selfcheck" ]; then
+  # The precondition is a comment until something runs it: point the harness at a URL carrying
+  # ?dbname= and require the refusal. The child gets no --selfcheck, so it cannot recurse.
+  urlguard=$(HARNESS_CONFIRM_DISPOSABLE=yes "$0" "${URL}?dbname=definitely_not_this_database" 2>&1); urc=$?
+  if [ $urc -eq 1 ] && case "$urlguard" in *"carries a query string"*) true ;; *) false ;; esac; then
+    out="case0-url-with-query-refused: OK"$'\n'"$out"
+  else
+    out="case0-url-with-query-refused: FAILED - a URL carrying ?dbname= was not refused (rc=$urc): $(printf '%s' "$urlguard" | head -1)"$'\n'"$out"
+  fi
+  printf '%s' "$out"
   if diff -q <(printf '%s' "$out") "$HERE/guards_raise_not_assert_harness.expected.txt" >/dev/null; then
     echo "selfcheck: output matches expected.txt"
     exit 0

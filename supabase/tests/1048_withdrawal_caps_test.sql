@@ -199,4 +199,38 @@ begin
 end;
 $c6$;
 
+-- ─── case 7: the four-argument form is the signature the chain carries ──────
+-- 423 creates request_withdrawal(uuid, double precision, text, text) and 749 patches its
+-- balance read in place, so the keyed form is the one every caller in the chain resolves to.
+-- A cap that only exists on the three-argument shape is not a cap: the client passes a key.
+do $c7$
+declare v_r jsonb; v_first uuid;
+begin
+  delete from public.withdrawal_requests;
+  perform set_config('request.jwt.claim.sub', (select cap_uid::text from _1048_fx), true);
+
+  v_r := public.request_withdrawal((select driver_id from _1048_fx), 6000, 'bank', '1048-key-cap');
+  if coalesce((v_r->>'success')::boolean, false) or v_r->>'reason' <> 'LIMIT_PER_REQUEST' then
+    raise exception 'CASE 7 (four-argument): a keyed 6000 request must hit the per-request cap, got %', v_r;
+  end if;
+
+  v_r := public.request_withdrawal((select driver_id from _1048_fx), 5000, 'bank', '1048-key-a');
+  if not coalesce((v_r->>'success')::boolean, false) then
+    raise exception 'CASE 7 (four-argument): a keyed 5000 request must be accepted, got %', v_r;
+  end if;
+  v_first := (v_r->>'withdrawal_id')::uuid;
+
+  v_r := public.request_withdrawal((select driver_id from _1048_fx), 5000, 'bank', '1048-key-a');
+  if coalesce((v_r->>'duplicate')::boolean, false) is not true
+     or (v_r->>'withdrawal_id')::uuid <> v_first then
+    raise exception 'CASE 7 (four-argument): the same key and amount must replay the original request, got %', v_r;
+  end if;
+
+  v_r := public.request_withdrawal((select driver_id from _1048_fx), 4000, 'bank', '1048-key-a');
+  if v_r->>'reason' <> 'idempotency_conflict' then
+    raise exception 'CASE 7 (four-argument): the same key with a different amount must conflict, got %', v_r;
+  end if;
+end;
+$c7$;
+
 rollback;

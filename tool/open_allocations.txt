@@ -1,0 +1,66 @@
+#
+#
+#
+#
+#   NNNN<TAB>ref-or-(unwritten)<TAB>owning-lane<TAB>YYYY-MM-DD
+# (unwritten) means claimed and not yet on any ref. It is not a reservation of
+# Append only. Never edit a line, never delete one, never renumber in place.
+# Format, one claim per line, tab separated:
+# The allocator is the authority. A number not on this list is not allocated.
+# The tree always wins: if a number appears under supabase/migrations on any ref,
+# allocator has claimed, so a lane can see a number is taken before it writes a
+# file, and so two lanes cannot claim the same number from two different ledgers.
+# open_allocations.txt - migration numbers the allocator has claimed.
+# that ref is the truth and the line here is history. This file records what the
+# the number's content, only of the number.
+1002	origin/mig/1002-region-scoped-admin	mig/1002-region-scoped-admin	unknown
+1003	origin/fix/1003-cash-settlement	fix/1003-cash-settlement	unknown
+1004	origin/1004/nullable-stock-on-master	1004/nullable-stock-on-master	unknown
+1005	origin/fix/1005-platform-obligation-no-reject	fix/1005-platform-obligation-no-reject	unknown
+1006	origin/wallet/1006-insurance-ledger-payment-state	wallet/1006-insurance-ledger-payment-state	unknown
+1007	origin/pr/1071	sec/1007-ops-scope-single-root	unknown
+1011	origin/feature/r2-public-images	feature/r2-public-images	unknown
+1012	origin/fix/checkout-expected-total	fix/checkout-expected-total	unknown
+1013	origin/wallet/1013-payout-debit-on-paid	mig/1013-payout-debit	unknown
+1016	origin/fix/1016-user-region-write-path	fix/wallet-flag-clean-base	unknown
+1017	origin/mig/1017-admin-set-merchant-status	mig/1017-admin-set-merchant-status	unknown
+1018	(unwritten)	reserved-for-admin_upsert_product-wide	unknown
+1019	origin/fix/1019-user-region-write-path	fix/1019-user-region-write-path	unknown
+1020	origin/pos/1020-replay-before-eligibility	pos/1020-replay-before-eligibility	unknown
+1022	mig/1123-pos-replay-before-eligibility	fix/admin-payout-owner-only	unknown
+1023	mig/1123-pos-replay-before-eligibility	admin-panel-lane	unknown
+1024	origin/fix/1024-refund-cap-is-what-is-left	money-chain-lane	unknown
+1025	origin/feat/admin-scope-header	money-lane	unknown
+1026	origin/fix/1026-commission-adjustment-link	fix/1026-commission-adjustment-link	unknown
+1027	origin/fix/1027-commission-settlement-fk	fix/1027-commission-settlement-fk	unknown
+1028	origin/fix/1028-settlement-cannot-be-deleted	fix/1028-settlement-cannot-be-deleted	unknown
+1029	origin/fix/payout-currency-grouping	fix/payout-currency-grouping	unknown
+1030	origin/fix/1030-merchant-ledger-append-only	fix/1030-merchant-ledger-append-only	unknown
+1031	origin/fix/1031-commission-buckets-partition	fix/1031-commission-buckets-partition	unknown
+1032	origin/fix/1032-merchant-amount-two-decimals	fix/1032-merchant-amount-two-decimals	unknown
+1033	origin/mig/1033-sync-push-foreign-product	mig/1033-sync-push-foreign-product	unknown
+1034	keeper/1034-fixes	sec/1034-admin-scope-guard	unknown
+1035	mig/1123-pos-replay-before-eligibility	sec/1035-member-scope-guard	unknown
+1036	origin/fix/1036-insurance-debit-gating	fix/1036-price-cache-text	unknown
+1037	origin/cashier/1037-daily-close-override	cashier/1037-daily-close-override	unknown
+1038	origin/feat/rollback-records	feat/rollback-records	unknown
+1039	origin/fix/pos-return-commission-credit	fix/pos-return-commission-credit	unknown
+1040	origin/migration/1040-default-permissions-by-level	money-chain-lane	unknown
+1041	origin/fix/pos-return-commission-credit	money-chain-lane	unknown
+1042	(unwritten)	money-chain-lane	unknown
+1043	(unwritten)	unknown-lane	unknown
+1045	origin/pr/1115	wallet/1045-funded-compensations	unknown
+1046	origin/fix/1046-finalize-driver-earnings-boundary	fix/1046-finalize-driver-earnings-boundary	unknown
+1047	origin/merchant/1047-insurance-acceptances-policy	merchant/1047-insurance-acceptances-policy	unknown
+1048	origin/fix/1048-withdrawal-caps	fix/1048-withdrawal-caps-v2	unknown
+1049	origin/pr/1109	sec/1049-anon-grants	unknown
+1050	origin/pr/1110	-	unknown
+1051	origin/fix/1015-revoke-client-cash-payout	fix/1015-revoke-client-cash-payout	2026-12-07
+1052	origin/fix/1052-commission-topup-two-decimals	money-lane	2026-12-07
+1053	origin/feat/pos-stock-batches	feat/pos-stock-batches	2026-12-07
+1054	origin/feat/pos-stock-batches	feat/pos-stock-batches	2026-12-07
+1055	origin/db/1055-deliveries-party-mask	mig/1013-payout-debit	2026-12-07
+1056	origin/feat/pos-stock-batches	feat/pos-stock-batches	2026-12-07
+1080	origin/pos/1069-lock-key-match	pos/837-non-positive-lines	unknown
+1123	mig/1123-pos-replay-before-eligibility	mig/1123-pos-replay-before-eligibility	2026-12-07
+1124	(unwritten)	keeper-906-successor	2026-12-07

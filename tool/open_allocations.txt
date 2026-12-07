@@ -1,0 +1,34 @@
+# Migration number allocations above 1001 - the list of record.
+#
+# One allocation per line, three fields separated by " | ":
+#
+#     1016 | wallet checkout rollout flag | this lane, fix/wallet-flag-clean-base
+#
+# The coordinator adds a line when a number is allocated and removes it when the migration lands.
+# An allocation counts from the moment it is named here, not from the moment it appears on a ref:
+# enumerating branches finds what exists, not what is spoken for.
+#
+# 1007 is the case that taught both rules. It was named as the wallet lane's third patch; that
+# lane's three were renumbered to 1005, 1006 and 1013, and 1007 stayed here looking spoken for
+# when nothing held it - which is how a scan of all 1031 branches reported it free on 2026-12-07
+# and cost the cashier lane a wrong guess. When a number moves, correct its line in the same
+# change that moves it, and say what superseded it rather than deleting the line outright.
+
+1002 | region-scoped admin | mig/1002-region-scoped-admin
+1003 | cash settlement | fix/1003-cash-settlement
+1004 | nullable product stock | merchant/1004-nullable-stock-preflight
+1005 | platform obligation cannot be rejected | wallet lane
+1006 | insurance ledger payment state | wallet lane
+1007 | free - superseded by 1005, 1006 and 1013 | nothing holds it
+1008 | allocated, holder not recorded here yet | unknown
+1009 | refund settlement | unrecorded
+1010 | top-up | unrecorded
+1011 | R2 image gate and CDN origin | feature/r2-public-images
+1012 | checkout expected total | this lane, fix/checkout-expected-total
+1013 | payout debit on paid; also the number held for the checkout contract that drops 1012's default | wallet/1013-payout-debit-on-paid
+1014 | merchant delivery-policy clear | merchant lane
+1015 | POS return commission credit | this lane, fix/pos-return-commission-credit
+1016 | wallet checkout rollout flag | this lane, fix/wallet-flag-clean-base
+1017 | merchant admin_set_merchant_status | merchant lane
+1018 | cashier lane, if it moves | cashier lane
+1019 | region write path, authority split | this lane, fix/1019-user-region-write-path

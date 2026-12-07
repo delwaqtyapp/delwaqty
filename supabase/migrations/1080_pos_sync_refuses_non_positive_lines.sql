@@ -312,6 +312,16 @@ BEGIN
         FOR v_item IN SELECT * FROM jsonb_array_elements(v_op->'payload'->'items') LOOP
           v_prod := NULLIF(v_item->>'product_id','')::uuid;
           v_qty := (v_item->>'qty')::numeric;
+          -- 1080 (M2): NaN and +/-Infinity are numbers to numeric and not money. A
+          -- NaN qty passes the <= 0 test below, because NaN sorts above every other
+          -- numeric, so it died later in a ::int conversion with an unnamed error
+          -- that the till retries forever and shows in English. A NaN price went
+          -- further: it booked a sale whose total is NaN, and NaN propagates through
+          -- every SUM that touches that row - shift totals, earnings, commission.
+          IF v_qty = 'NaN'::numeric OR v_qty = 'Infinity'::numeric OR v_qty = '-Infinity'::numeric THEN
+            RAISE EXCEPTION 'NON_FINITE_QTY:%',
+              COALESCE(NULLIF(v_item->>'product_id',''), NULLIF(v_item->>'name',''), '?');
+          END IF;
           -- 1080: a line that is not a sale never reaches the money maths. A
           -- non-positive qty used to fall through the discount clamp below,
           -- LEAST(GREATEST(discount,0), v_unit * v_qty): for a negative qty the
@@ -373,6 +383,14 @@ BEGIN
             END IF;
             v_cp := true;
             v_client_priced := v_client_priced + 1;
+          END IF;
+          -- 1080 (M2): the price that is multiplied into the total must be a finite
+          -- number, whether it came from the products row or from the payload. A
+          -- non-finite price is refused here, after the resolution above, so a NaN
+          -- product price cannot ride in through the server-price branch either.
+          IF v_unit = 'NaN'::numeric OR v_unit = 'Infinity'::numeric OR v_unit = '-Infinity'::numeric THEN
+            RAISE EXCEPTION 'NON_FINITE_PRICE:%',
+              COALESCE(NULLIF(v_item->>'name',''), NULLIF(v_item->>'product_id',''), '?');
           END IF;
           v_line_disc := LEAST(GREATEST(COALESCE((v_item->>'discount_amount')::numeric, 0), 0),
                                v_unit * v_qty);
@@ -730,7 +748,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  IF md5(v_src) <> 'eb43767573977816a1d110b600ef0571' OR length(v_src) <> 35368 THEN
+  IF md5(v_src) <> '2c6d248b66d14380843a0faf44f846de' OR length(v_src) <> 36731 THEN
     RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;

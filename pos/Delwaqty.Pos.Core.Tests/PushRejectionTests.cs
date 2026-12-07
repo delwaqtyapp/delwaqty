@@ -237,6 +237,8 @@ namespace Delwaqty.Pos.Core.Tests
                 "NON_POSITIVE_QTY:9f2c-11",
                 "MISSING_CLIENT_PRICE:ghost",
                 "NEGATIVE_CLIENT_PRICE:ghost",
+                "NON_FINITE_QTY:9f2c-11",
+                "NON_FINITE_PRICE:ghost",
             };
             foreach (var reason in reasons)
             {
@@ -253,6 +255,19 @@ namespace Delwaqty.Pos.Core.Tests
                 // cancel a return would send him looking for one that does not exist.
                 Assert.DoesNotContain("سجل المرتجعات", text);
             }
+            // 1080 (M2): the non-finite sentences are their own, and each says only its
+            // own half. "The quantity is zero or less" is false for NaN, so reusing that
+            // sentence would tell the cashier something that is not true.
+            var nanQty = PushRejection.Arabic("sale", "NON_FINITE_QTY:9f2c-11");
+            var nanPrice = PushRejection.Arabic("sale", "NON_FINITE_PRICE:ghost");
+            Assert.Contains("كمية", nanQty);
+            Assert.DoesNotContain("سعر", nanQty);
+            Assert.Contains("سعر", nanPrice);
+            Assert.DoesNotContain("كمية", nanPrice);
+            Assert.DoesNotContain("صفر أو أقل", nanQty);
+            Assert.NotEqual(nanQty, nanPrice);
+            Assert.True(PushRejection.IsTerminal("sale", "NON_FINITE_QTY:9f2c-11"));
+            Assert.True(PushRejection.IsTerminal("sale", "NON_FINITE_PRICE:ghost"));
             Assert.Equal("9f2c-11", PushRejection.DetailOf("NON_POSITIVE_QTY:9f2c-11"));
             Assert.Equal("ghost", PushRejection.DetailOf("MISSING_CLIENT_PRICE:ghost"));
             Assert.Null(PushRejection.DetailOf("NON_POSITIVE_QTY"));

@@ -223,5 +223,56 @@ BEGIN
   ASSERT v_n2 = v_n, '1080 H: the replay charged commission again: ' || v_n || ' -> ' || v_n2;
   SELECT stock_quantity INTO v_stock2 FROM public.products WHERE id = v_p;
   ASSERT v_stock2 = v_stock, '1080 H: the replay moved stock: ' || v_stock || ' -> ' || v_stock2;
+
+  -- I (M2): a qty that is not a finite number. NaN sorts above every numeric, so
+  -- the <= 0 test passes it and it used to die in a ::int conversion with an
+  -- unnamed error - not terminal, retried forever, English inside the Arabic panel.
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty','NaN','unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    '1080 I: a NaN qty was accepted: ' || v_r::text;
+  v_reason := v_r->'results'->0->>'reason';
+  ASSERT v_reason LIKE 'NON_FINITE_QTY:%',
+    '1080 I: a NaN qty must be named NON_FINITE_QTY, got ' || COALESCE(v_reason,'null');
+  ASSERT v_reason NOT LIKE '%convert%',
+    '1080 I: the refusal is a conversion error, not a guard: ' || v_reason;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 3, '1080 I: a refused NaN sale wrote a row, found ' || v_n;
+
+  -- K (M2): the same boundary for Infinity, which reaches the same conversion.
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty','Infinity','unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT (v_r->'results'->0->>'reason') LIKE 'NON_FINITE_QTY:%',
+    '1080 K: an Infinity qty must be named NON_FINITE_QTY, got ' || COALESCE(v_r->'results'->0->>'reason','null');
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 3, '1080 K: a refused Infinity sale wrote a row, found ' || v_n;
+
+  -- J (M2): a client-priced line whose price is NaN. This one USED to be accepted:
+  -- the sale was written with total_amount NaN, subtotal NaN and client_priced 1,
+  -- and NaN then propagates through every SUM that touches the row.
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('name','nan-price','qty',1,'unit_price','NaN')),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    '1080 J: a NaN client price was accepted: ' || v_r::text;
+  v_reason := v_r->'results'->0->>'reason';
+  ASSERT v_reason LIKE 'NON_FINITE_PRICE:%',
+    '1080 J: a NaN price must be named NON_FINITE_PRICE, got ' || COALESCE(v_reason,'null');
+  ASSERT v_reason LIKE '%nan-price%', '1080 J: the refusal must name the line, got ' || v_reason;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 3, '1080 J: a refused NaN-price sale wrote a row, found ' || v_n;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m AND total_amount::text IN ('NaN','Infinity','-Infinity');
+  ASSERT v_n = 0, '1080 J: a sale with a non-finite total exists, found ' || v_n;
 END $$;
 ROLLBACK;

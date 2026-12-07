@@ -42,6 +42,8 @@ namespace Delwaqty.Pos.Core.Sync
         public const string NonPositiveQty = "NON_POSITIVE_QTY";
         public const string MissingClientPrice = "MISSING_CLIENT_PRICE";
         public const string NegativeClientPrice = "NEGATIVE_CLIENT_PRICE";
+        public const string NonFiniteQty = "NON_FINITE_QTY";
+        public const string NonFinitePrice = "NON_FINITE_PRICE";
 
         /// <summary>The reason without its detail: everything before the first colon.</summary>
         public static string CodeOf(string reason)
@@ -111,7 +113,9 @@ namespace Delwaqty.Pos.Core.Sync
                 var code = CodeOf(r);
                 if (string.Equals(code, NonPositiveQty, StringComparison.Ordinal) ||
                     string.Equals(code, MissingClientPrice, StringComparison.Ordinal) ||
-                    string.Equals(code, NegativeClientPrice, StringComparison.Ordinal))
+                    string.Equals(code, NegativeClientPrice, StringComparison.Ordinal) ||
+                    string.Equals(code, NonFiniteQty, StringComparison.Ordinal) ||
+                    string.Equals(code, NonFinitePrice, StringComparison.Ordinal))
                     return true;
             }
             return false;
@@ -179,6 +183,15 @@ namespace Delwaqty.Pos.Core.Sync
                            "حدّد سعر الصنف وأعد إدخال الفاتورة، والصنف المرفوض مذكور في تفاصيل المزامنة.";
                 if (string.Equals(saleCode, NegativeClientPrice, StringComparison.Ordinal))
                     return "الفاتورة فيها صنف بسعر سالب، فلم يقبلها الخادم. لم تُسجَّل على الخادم ولم تُعَد المحاولة. " +
+                           "صحّح سعر الصنف وأعد إدخال الفاتورة، والصنف المرفوض مذكور في تفاصيل المزامنة.";
+                // 1080 (M2): a quantity or a price that is not a finite number. Its own
+                // sentence, matched on its own code: "zero or less" is false for NaN,
+                // and reusing it would tell the cashier something that is not true.
+                if (string.Equals(saleCode, NonFiniteQty, StringComparison.Ordinal))
+                    return "الفاتورة فيها صنف بكمية غير صالحة، فلم يقبلها الخادم. لم تُسجَّل على الخادم ولم تُعَد المحاولة. " +
+                           "صحّح كمية الصنف وأعد إدخال الفاتورة، والصنف المرفوض مذكور في تفاصيل المزامنة.";
+                if (string.Equals(saleCode, NonFinitePrice, StringComparison.Ordinal))
+                    return "الفاتورة فيها صنف بسعر غير صالح، فلم يقبلها الخادم. لم تُسجَّل على الخادم ولم تُعَد المحاولة. " +
                            "صحّح سعر الصنف وأعد إدخال الفاتورة، والصنف المرفوض مذكور في تفاصيل المزامنة.";
             }
             if (IsTerminal(opType, reason))

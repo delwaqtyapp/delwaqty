@@ -4934,6 +4934,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get regionSelectionFailed => 'تعذر حفظ المنطقة';
 
   @override
+  String get regionUnavailable => 'هذه المنطقة لم تعد متاحة. اختر منطقة أخرى.';
+
+  @override
   String get selectPlace => 'اختر هذا المكان';
 
   @override

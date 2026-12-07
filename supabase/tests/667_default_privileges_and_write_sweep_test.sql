@@ -271,10 +271,19 @@ BEGIN
           AND has_table_privilege('authenticated','public.merchant_staff_settings','UPDATE')) THEN
     RAISE EXCEPTION '667 D: authenticated lost the merchant_staff_settings owner write path';
   END IF;
-  IF NOT (has_table_privilege('authenticated','public.user_region_preferences','INSERT')
-          AND has_table_privilege('authenticated','public.user_region_preferences','UPDATE')
-          AND has_table_privilege('authenticated','public.user_region_preferences','DELETE')) THEN
-    RAISE EXCEPTION '667 D: authenticated lost its write on user_region_preferences';
+  -- 971 revoked this write on purpose, so this is the one table in section D
+  -- that must NOT be writable by authenticated. The row is a preference the
+  -- member may change, but it also decided which admin could approve their
+  -- money, and a member could relabel their own row 'verified' while changing
+  -- it. Authenticated keeps SELECT; the member's write goes through
+  -- set_my_region(), which accepts 'manual' or 'detected' only, and 'verified'
+  -- is written by the admin path admin_assign_region_by_id (baseline:3837).
+  -- Asserting the old grant here would make 667 the test that stops the fix
+  -- from landing.
+  IF has_table_privilege('authenticated','public.user_region_preferences','INSERT')
+     OR has_table_privilege('authenticated','public.user_region_preferences','UPDATE')
+     OR has_table_privilege('authenticated','public.user_region_preferences','DELETE') THEN
+    RAISE EXCEPTION '667 D: authenticated can write user_region_preferences again; 971 revoked that and set_my_region is the only member write';
   END IF;
   IF NOT (has_table_privilege('authenticated','public.campaign_banners','INSERT')
           AND has_table_privilege('authenticated','public.campaign_banners','UPDATE')

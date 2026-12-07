@@ -117,8 +117,12 @@ BEGIN
     (a1,'ORDER_VIEW',r1,o),(a2,'VERIFICATION_GRANT',r1,o),
     (a9,'FINANCIAL_SETTLEMENT_APPROVE',r1,o);
   -- merchant regions: m1 -> r1, m2 -> r2, m3 -> none.
+  -- 971: the money exits read the AUTHORITY helper, which counts only a
+  -- 'verified' row, so the fixture's regions are 'verified' rather than
+  -- 'manual'. The product path that writes it is admin_assign_region_by_id
+  -- (baseline:3837); the fixture writes it directly.
   INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
-    (m1,r1,'manual'),(m2,r2,'manual');
+    (m1,r1,'verified'),(m2,r2,'verified');
   INSERT INTO public.merchants(id,name,owner_user_id) VALUES
     (merch1,'M610 One',m1),(merch2,'M610 Two',m2),(merch3,'M610 Three',m3);
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,currency,description,created_by) VALUES

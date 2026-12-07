@@ -100,6 +100,7 @@
 
 851 requires 849
 910 requires 471
+971 requires 410 361 408 610
 
 # 984 installs 856's returns feature above production's high-water mark. It declares NO hard
 # dependency, and that absence is the decision, not an omission: its stock-kind guard reads the

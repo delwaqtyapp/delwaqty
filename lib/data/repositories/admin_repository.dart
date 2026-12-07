@@ -521,13 +521,16 @@ class AdminRepository implements admin.AdminRepository {
   @override
   Future<void> updateMerchantStatus(String merchantId, String status) async {
     try {
-      await _supabase
-          .from('merchants')
-          .update({
-            'status': status,
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', merchantId);
+      // 1035: the status write goes through a SECURITY DEFINER RPC. The direct
+      // table update cannot work: the only SELECT policy on public.merchants is
+      // 367:76 (status = 'active' OR the owner), and PostgreSQL applies SELECT
+      // policies to the rows an UPDATE reads, so an admin could only ever update
+      // a merchant that was already active, and the update matched zero rows
+      // with no error for anything else. The RPC raises on refusal instead.
+      await _supabase.rpc(
+        'admin_set_merchant_status',
+        params: {'p_merchant_id': merchantId, 'p_status': status},
+      );
     } catch (e) {
       throw AdminException('Failed to update merchant status: $e');
     }

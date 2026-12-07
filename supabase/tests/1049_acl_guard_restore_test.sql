@@ -113,6 +113,15 @@ BEGIN
                   WHERE migration = '1049' AND restored_at IS NOT NULL),
     'F2: the first cycle must leave a restored row for the second cycle to meet';
   REVOKE SELECT ON public.order_items FROM anon;       -- the privilege changes between cycles
+  -- The first cycle recorded the privilege as present; put the row back there before the
+  -- second cycle, or the assertion below passes because nothing changed rather than
+  -- because the rule worked. A test whose two states are the same state proves neither.
+  UPDATE public.ops_acl_guard_prestate SET present = true
+   WHERE migration = '1049' AND object_name = 'public.order_items' AND privilege = 'SELECT';
+  SELECT present INTO v_before FROM public.ops_acl_guard_prestate
+   WHERE migration = '1049' AND object_name = 'public.order_items' AND privilege = 'SELECT';
+  ASSERT v_before IS TRUE,
+    'F2: the fixture must leave the row at present=true, or the second cycle below has nothing to change';
   PERFORM public._acl_guard_record('1049', 'public.order_items', 'SELECT', false, NULL);
   SELECT present INTO v_present FROM public.ops_acl_guard_prestate
    WHERE migration = '1049' AND object_name = 'public.order_items' AND privilege = 'SELECT';

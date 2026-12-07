@@ -102,6 +102,13 @@ BEGIN
     RAISE EXCEPTION 'ACL_GUARD: run 1049 first - public.ops_acl_guard_prestate is where this file records its pre-state';
   END IF;
 
+  -- The registry outlives 1049's rollback and its writer does not, so "the table is
+  -- there" is not the same as "1049 is installed". Say which state this is instead of
+  -- failing at the PERFORM below with a missing-function error that reads like a bug.
+  IF to_regprocedure('public._acl_guard_record(text, text, text, boolean, name)') IS NULL THEN
+    RAISE EXCEPTION 'ACL_GUARD: public.ops_acl_guard_prestate exists but its writer public._acl_guard_record does not, which is the state 1049''s rollback leaves: the registry is shared and kept, the helpers are dropped. Re-apply 1049 before this file.';
+  END IF;
+
   FOREACH v_case SLICE 1 IN ARRAY v_cases LOOP
     v_obj   := v_case[1]::regclass;
     v_owner := (SELECT pg_get_userbyid(relowner)::name FROM pg_class WHERE oid = v_obj);

@@ -23,6 +23,16 @@
 -- so dropping it here would delete records this migration does not own and cannot
 -- recreate. It outlives an uninstall of 1049; the rows this migration wrote are
 -- marked restored, not removed.
+--
+-- IT DOES DROP THE TWO HELPERS, ALSO ON PURPOSE, AND THAT LEAVES ONE ORDER THAT
+-- MATTERS. 1049b records through public._acl_guard_record, so rolling back 1049 after
+-- 1049b has run leaves a registry with no writer: re-applying 1049b then fails at its
+-- first PERFORM with "function public._acl_guard_record(...) does not exist". That is
+-- the intended direction - a rollback that left the writer behind would leave a
+-- function able to write the registry after the migration that owns it is gone, which
+-- is the injection path this pair exists to close. The order is therefore 1049b, then
+-- 1049. 1049b is blocked and not in the chain, so nothing applies it by accident; the
+-- check at the top of 1049b names this state rather than failing on a missing function.
 
 SELECT public._acl_guard_restore('1049');
 

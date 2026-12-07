@@ -7,6 +7,14 @@ import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.da
 import 'package:delwaqty/features/admin/presentation/widgets/admin_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
+/// Money in the admin finance tables, grouped by thousands.
+///
+/// This is the one grouped money formatter in the app, on purpose: these are
+/// columns of large figures scanned rather than read one at a time, and
+/// `1,234,567.00` is easier to scan than `1234567.00`. Customer figures go
+/// through `formatMoney`, which does not group and says why in its own doc.
+/// Unifying the two is a separate change with its own before/after; it is not
+/// an oversight in either place.
 String financeMoney(AppLocalizations l10n, double v) => l10n.amountWithCurrency(
   NumberFormat('#,##0.00', 'en').format(v),
   l10n.currencySymbol,

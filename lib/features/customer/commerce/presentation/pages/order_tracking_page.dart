@@ -511,6 +511,7 @@ class _OrderDetailsCard extends StatelessWidget {
                       Flexible(
                         flex: 2,
                         child: ReadableFitText(
+                          atomic: true,
                           '${item.totalPrice.toStringAsFixed(2)} ${l10n.egp}',
                           style: textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w500,
@@ -589,6 +590,7 @@ class _PriceRow extends StatelessWidget {
           flex: 2,
           child: ReadableFitText(
             value,
+            atomic: true,
             style: textTheme.bodyMedium?.copyWith(
               fontWeight: isBold ? FontWeight.bold : FontWeight.w500,
             ),

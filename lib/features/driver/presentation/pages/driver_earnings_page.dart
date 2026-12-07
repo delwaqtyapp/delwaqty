@@ -17,6 +17,7 @@ import 'package:delwaqty/features/driver/domain/entities/wallet_detail.dart';
 import 'package:delwaqty/features/customer/driver/presentation/providers/dispatch_providers.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/daily_target_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _walletDetailProvider = FutureProvider.family<WalletDetail, String>((
   ref,
@@ -193,7 +194,7 @@ class _EarningsBody extends ConsumerWidget {
                         Align(
                           alignment: AlignmentDirectional.centerEnd,
                           child: Text(
-                            '${positive ? '+' : ''}${l10n.amountWithCurrency(e.amount.toStringAsFixed(0), l10n.currencySymbol)}',
+                            '${positive ? '+' : ''}${l10n.amountWithCurrency(formatMoney(e.amount), l10n.currencySymbol)}',
                             style: AppTextStyles.bodyMedium.copyWith(
                               fontWeight: FontWeight.bold,
                               color: positive
@@ -377,10 +378,7 @@ class _BreakdownRow extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(
-          l10n.amountWithCurrency(
-            value.toStringAsFixed(0),
-            l10n.currencySymbol,
-          ),
+          l10n.amountWithCurrency(formatMoney(value), l10n.currencySymbol),
           style: AppTextStyles.bodyMedium.copyWith(
             fontWeight: FontWeight.w600,
             color: color,
@@ -491,10 +489,7 @@ class _BalanceCard extends ConsumerWidget {
           ),
         ),
         Text(
-          l10n.amountWithCurrency(
-            value.toStringAsFixed(0),
-            l10n.currencySymbol,
-          ),
+          l10n.amountWithCurrency(formatMoney(value), l10n.currencySymbol),
           style: AppTextStyles.bodyMedium.copyWith(
             color: Theme.of(context).colorScheme.onPrimary,
             fontWeight: FontWeight.bold,
@@ -510,9 +505,7 @@ class _BalanceCard extends ConsumerWidget {
     DriverStats stats,
   ) async {
     final l10n = AppLocalizations.of(context);
-    final controller = TextEditingController(
-      text: stats.balance.toStringAsFixed(0),
-    );
+    final controller = TextEditingController(text: formatMoney(stats.balance));
     final double? amount;
     try {
       amount = await showDialog<double>(

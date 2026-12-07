@@ -77,7 +77,7 @@
 # of composing onto a body 985 never installed. It does NOT declare 983: 1053 does not read 983's
 # output, it re-applies 983's two set_config pairs itself, which is the whole reason it exists -
 # 985 rebuilt _pos_void_core from the pre-983 body, so on any database in this chain 983's patch
-# is already gone by the time 1053 runs. 998 sits above it and pins 1053's output.
+# is already gone by the time 1053 runs. 1054 sits above it and pins 1053's output.
 1053 requires 985
 
 # 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites

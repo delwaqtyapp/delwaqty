@@ -105,3 +105,34 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+
+# 1016 requires 442 and 673. 442 installs feature_enabled(text), which is the only thing the switch
+# reads, and 673 is the shape it copies: one boolean RPC, authenticated only, revoked from PUBLIC
+# and anon, so platform_settings stays admin-only. It declares nothing on 623: the switch is about
+# what the client offers, not about what the server can charge, and 623 is exactly why those two
+# questions are different.
+1016 requires 442 673
+
+# ─── Allocations above 1001 - the list of record ───────────────────────────────────────────
+#
+# An allocation counts from the moment it is named here, not from the moment it appears on a ref.
+# 1007 is the wallet front-end lane's third patch, allocated with 1005 and 1006, and it is on no
+# ref - which is exactly how a scan of all 1031 branches reported it free on 2026-12-07. Read this
+# list before taking a number: enumerating branches finds what exists, not what is spoken for.
+#
+# 1002  region-scoped admin                (mig/1002-region-scoped-admin)
+# 1003  cash settlement                    (fix/1003-cash-settlement)
+# 1004  nullable product stock             (merchant/1004-nullable-stock-preflight)
+# 1005  platform obligation cannot be rejected (wallet lane)
+# 1006  insurance ledger payment state     (wallet lane)
+# 1007  wallet front end, third patch      (wallet lane - allocated, on no ref yet)
+# 1008  allocated, holder not recorded here yet
+# 1009  refund settlement
+# 1010  top-up
+# 1011  R2 image gate and CDN origin       (feature/r2-public-images)
+# 1012  checkout expected total            (this lane, fix/checkout-expected-total)
+# 1013  payout debit on paid               (wallet/1013-payout-debit-on-paid); also the number held
+#                                           for the checkout contract that drops 1012's default
+# 1014  merchant delivery-policy clear     (merchant lane)
+# 1015  POS return commission credit       (this lane, fix/pos-return-commission-credit)
+# 1016  wallet checkout rollout flag       (this file)

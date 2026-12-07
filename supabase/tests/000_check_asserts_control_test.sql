@@ -16,11 +16,20 @@
 --
 -- All three are RAISE, never ASSERT: a control written with ASSERT is silenced by
 -- exactly the condition it exists to detect.
+--
+-- The handlers name assert_failure and do not use WHEN OTHERS to catch it.
+-- OTHERS looks like "catch anything" and is not: PostgreSQL excludes
+-- ASSERT_FAILURE and QUERY_CANCELED from it, so a probe wrapped in OTHERS is
+-- not caught at all when assertions are on - the exception escapes, the block
+-- fails, and the control goes red exactly when the thing it tests is working.
+-- Anything that is not assert_failure is re-raised, so the inversion cannot
+-- come back through a handler that swallows a different error instead.
 
 do $control$
 declare
   v_ambient text;
   v_fired boolean;
+  v_state text;
 begin
   -- 1. the ambient setting, before this file changes anything
   v_ambient := current_setting('plpgsql.check_asserts', true);
@@ -31,12 +40,17 @@ begin
 
   -- 2. an ASSERT in this session must actually execute and raise
   v_fired := false;
+  v_state := null;
   begin
     assert false, 'check_asserts control: this assertion must fire';
-  exception when others then
-    v_fired := true;
+  exception
+    when assert_failure then
+      v_fired := true;
+      v_state := sqlstate;
+    when others then
+      raise;
   end;
-  if not v_fired then
+  if not v_fired or v_state is distinct from 'P0004' then
     raise exception 'check_asserts control: current_setting says on but ASSERT did not fire, so the setting is not what silences assertions and this control proves nothing'
       using errcode = 'raise_exception';
   end if;
@@ -46,8 +60,11 @@ begin
   v_fired := false;
   begin
     assert false, 'check_asserts control: with the setting off this must NOT fire';
-  exception when others then
-    v_fired := true;
+  exception
+    when assert_failure then
+      v_fired := true;
+    when others then
+      raise;
   end;
   if v_fired then
     raise exception 'check_asserts control: ASSERT fired with plpgsql.check_asserts off, so the setting does not silence assertions and this control is worthless'

@@ -14,6 +14,30 @@
 #     "unrecorded" when they are already there, because then the target was
 #     built outside the registry and its registry cannot say what has run on it.
 #
+# ---------------------------------------------------------------------------
+# ALLOCATIONS - who holds which migration number, highest last. This is the file a
+# migration author already reads, so the list lives here rather than in a branch
+# name. Read it before you claim a number, and update it in the same PR that
+# claims one. A branch name is not a claim; this list is.
+#
+#   970   retired. Never merged. The same change landed as 1000 from another
+#         branch, and a rebuild prepared at 970 was dropped as a duplicate.
+#   1000  cashier   MERGED  pos_create_sale stamps stock_applied
+#   1001  cashier   open in #1040, not merged  return stock update rowcount
+#   1002  free      not used. Dropped as a duplicate of 1000.
+#   1003  wallet    allocated, relayed, not merged
+#   1004  wallet    allocated, relayed, not merged
+#   1005  wallet    allocated, relayed, not merged
+#   1006  cash settlement  renumbered from 1003 (fix/1003-cash-settlement)
+#   1007  and above: free.
+#
+# Merges happen in ascending number order. A migration that merges below a number
+# already on master is stranded: the production applier refuses a file at or below
+# the registry high-water (apply_migration.py plan() marks it refused and writes
+# nothing; build_batch() raises the same refusal inside the transaction). So 1001
+# merges before any of the wallet three, and the wallet three before the cash
+# settlement.
+#
 # Why 851 requires 849: 851's _pay_shop_cancel_compensation inserts a
 # driver_earnings row of type 'cancellation_compensation', and 849 is the file
 # that puts that kind into driver_earnings_type_check (849:68, asserted by 849's

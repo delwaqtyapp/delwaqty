@@ -1,12 +1,34 @@
 -- Rollback of 1025: drop the admin surface and the revoked state, and put
 -- register_referral back to the 941 body.
 --
--- DROP COLUMN takes the revocation reasons with it. If any code was revoked,
--- export the three columns first: this rollback cannot restore them, and the
--- codes it un-revokes start working again.
+-- DROP COLUMN takes the revocation reasons with it, and the codes it un-revokes
+-- start working again. Warning about that in a comment is not enough: a warning
+-- is read by whoever runs the file, and the consequence is paid by whoever
+-- redeems a cancelled code afterwards. So the rollback REFUSES while any code is
+-- revoked, and says what the operator has to decide. Re-applying 1025 afterwards
+-- does not restore which codes were cancelled, so the decision cannot be undone
+-- by re-running the migration.
+
+DO $rb1025$
+DECLARE
+  v_revoked integer;
+BEGIN
+  IF to_regclass('public.referral_codes') IS NOT NULL
+     AND EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public'
+                    AND table_name = 'referral_codes'
+                    AND column_name = 'revoked_at') THEN
+    EXECUTE 'SELECT count(*) FROM public.referral_codes WHERE revoked_at IS NOT NULL'
+      INTO v_revoked;
+    IF v_revoked > 0 THEN
+      RAISE EXCEPTION '1025 rollback refused: % referral code(s) are revoked. Dropping the revoked state would silently re-enable them, and re-applying 1025 would not restore which ones were cancelled. Decide deliberately: keep 1025, or record code, revoked_at, revoked_by and revocation_reason somewhere durable first and accept that those codes work again.', v_revoked;
+    END IF;
+  END IF;
+END
+$rb1025$;
 
 DROP FUNCTION IF EXISTS public.admin_revoke_referral_code(text, text);
-DROP FUNCTION IF EXISTS public.admin_list_referral_codes(integer);
+DROP FUNCTION IF EXISTS public.admin_list_referral_codes(integer, timestamptz, text, text);
 
 ALTER TABLE public.referral_codes
   DROP COLUMN IF EXISTS revocation_reason,

@@ -13131,6 +13131,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminReferralCancelled => 'Cancelled';
 
   @override
+  String get adminReferralSearchHint => 'Find a code';
+
+  @override
+  String get adminReferralSearchAction => 'Find';
+
+  @override
+  String get adminReferralSearchClear => 'Show all';
+
+  @override
+  String get adminReferralLoadMore => 'Load older codes';
+
+  @override
+  String adminReferralRegionHidden(int count) {
+    return 'Not shown: $count codes whose inviter has no region.';
+  }
+
+  @override
+  String get adminReferralRegionForbidden =>
+      'That code belongs to an inviter outside your region.';
+
+  @override
+  String get adminReferralRegionUnknown =>
+      'That inviter has no region, so only the owner can cancel this code.';
+
+  @override
   String adminReferralCancelReason(String reason) {
     return 'Cancelled because: $reason';
   }

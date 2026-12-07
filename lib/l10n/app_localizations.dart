@@ -24186,6 +24186,48 @@ abstract class AppLocalizations {
   /// **'Cancelled'**
   String get adminReferralCancelled;
 
+  /// No description provided for @adminReferralSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Find a code'**
+  String get adminReferralSearchHint;
+
+  /// No description provided for @adminReferralSearchAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Find'**
+  String get adminReferralSearchAction;
+
+  /// No description provided for @adminReferralSearchClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all'**
+  String get adminReferralSearchClear;
+
+  /// No description provided for @adminReferralLoadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load older codes'**
+  String get adminReferralLoadMore;
+
+  /// No description provided for @adminReferralRegionHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Not shown: {count} codes whose inviter has no region.'**
+  String adminReferralRegionHidden(int count);
+
+  /// No description provided for @adminReferralRegionForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'That code belongs to an inviter outside your region.'**
+  String get adminReferralRegionForbidden;
+
+  /// No description provided for @adminReferralRegionUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'That inviter has no region, so only the owner can cancel this code.'**
+  String get adminReferralRegionUnknown;
+
   /// No description provided for @adminReferralCancelReason.
   ///
   /// In en, this message translates to:

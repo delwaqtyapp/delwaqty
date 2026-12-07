@@ -111,8 +111,12 @@ BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
+  -- 1025: FOR SHARE, so a registration and a revocation serialize. A
+  -- registration that committed first stays valid; nothing attaches to the
+  -- code after the revocation commits. A plain SELECT would read past the
+  -- admin's FOR UPDATE and insert a referral onto a revoked code.
   SELECT user_id, revoked_at INTO v_inviter, v_revoked
-    FROM public.referral_codes WHERE code = v_code;
+    FROM public.referral_codes WHERE code = v_code FOR SHARE;
   IF v_inviter IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'CODE_NOT_FOUND');
   END IF;
@@ -156,27 +160,93 @@ END;
 $function$;
 
 -- ─── the admin surface ────────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION public.admin_list_referral_codes(p_limit integer DEFAULT 50)
+-- Both RPCs are region-scoped, and the scope is applied per row: a code belongs
+-- to the inviter, so the region that decides authority is the inviter's,
+-- resolved the same way the payout queue resolves a merchant's. An inviter with
+-- no resolvable region is NOT treated as "every region" - their code is shown to
+-- the platform owner and to nobody else, and the response says how many are
+-- hidden for that reason, so a scoped admin reads a number instead of a silently
+-- short list.
+--
+-- Paging is keyset on (created_at, code) descending - unique together because
+-- code is unique - with an exact code lookup beside it. Without that an admin
+-- could only ever reach the newest 200 codes, and revocation is final, so an
+-- abused older code would be unreachable from the panel.
+DROP FUNCTION IF EXISTS public.admin_list_referral_codes(integer);
+
+CREATE OR REPLACE FUNCTION public.admin_list_referral_codes(
+  p_limit integer DEFAULT 50,
+  p_before_created_at timestamptz DEFAULT NULL,
+  p_before_code text DEFAULT NULL,
+  p_code text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_is_owner boolean;
+  v_limit integer := least(greatest(coalesce(p_limit, 50), 1), 200);
+  v_lookup text := nullif(upper(btrim(coalesce(p_code, ''))), '');
+  v_cursor_code text := nullif(upper(btrim(coalesce(p_before_code, ''))), '');
+  v_rows jsonb;
+  v_more boolean;
+  v_hidden integer := 0;
+  v_next_created timestamptz;
+  v_next_code text;
 BEGIN
-  IF auth.uid() IS NULL OR NOT public.has_permission('REFERRAL_REVOKE') THEN
+  IF v_actor IS NULL OR NOT public.has_permission('REFERRAL_REVOKE') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  RETURN jsonb_build_object('ok', true, 'codes', COALESCE((
-    SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC) FROM (
-      SELECT c.code, c.user_id, u.full_name AS inviter_name, u.phone AS inviter_phone,
-             c.created_at, c.revoked_at, c.revocation_reason,
-             (SELECT count(*) FROM public.referrals r WHERE r.code = c.code) AS invites,
-             (SELECT count(*) FROM public.referral_free_deliveries d
-               WHERE d.inviter_id = c.user_id) AS free_deliveries_used
-        FROM public.referral_codes c
-        LEFT JOIN public.users u ON u.id = c.user_id
-       ORDER BY c.created_at DESC
-       LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
+  v_is_owner := public._is_owner_uid(v_actor);
+
+  WITH scoped AS (
+    SELECT c.code, c.user_id, c.created_at, c.revoked_at, c.revocation_reason,
+           public._member_region_id(c.user_id) AS inviter_region
+      FROM public.referral_codes c
+  ), visible AS (
+    SELECT s.* FROM scoped s
+     WHERE v_is_owner
+        OR (s.inviter_region IS NOT NULL
+            AND public._region_in_scope(v_actor, s.inviter_region))
+  ), page AS (
+    SELECT v.* FROM visible v
+     WHERE (v_lookup IS NULL OR v.code = v_lookup)
+       AND (p_before_created_at IS NULL
+            OR (v.created_at, v.code) < (p_before_created_at, coalesce(v_cursor_code, '')))
+     ORDER BY v.created_at DESC, v.code DESC
+     LIMIT v_limit + 1
+  ), final AS (
+    SELECT * FROM page ORDER BY created_at DESC, code DESC LIMIT v_limit
+  )
+  SELECT
+    COALESCE((
+      SELECT jsonb_agg(to_jsonb(y) ORDER BY y.created_at DESC, y.code DESC) FROM (
+        SELECT f.code, f.user_id, u.full_name AS inviter_name, u.phone AS inviter_phone,
+               f.created_at, f.revoked_at, f.revocation_reason,
+               (SELECT count(*) FROM public.referrals r WHERE r.code = f.code) AS invites,
+               (SELECT count(*) FROM public.referral_free_deliveries d
+                 WHERE d.inviter_id = f.user_id) AS free_deliveries_used
+          FROM final f
+          LEFT JOIN public.users u ON u.id = f.user_id
+      ) y), '[]'::jsonb),
+    (SELECT count(*) FROM page) > v_limit,
+    (SELECT created_at FROM final ORDER BY created_at ASC, code ASC LIMIT 1),
+    (SELECT code FROM final ORDER BY created_at ASC, code ASC LIMIT 1),
+    CASE WHEN v_is_owner THEN 0 ELSE (
+      SELECT count(*) FROM scoped s
+       WHERE s.inviter_region IS NULL
+         AND (v_lookup IS NULL OR s.code = v_lookup)) END
+  INTO v_rows, v_more, v_next_created, v_next_code, v_hidden;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'codes', v_rows,
+    'has_more', v_more,
+    'next_before_created_at', v_next_created,
+    'next_before_code', v_next_code,
+    'region_unresolved', v_hidden);
 END $$;
 
-REVOKE ALL ON FUNCTION public.admin_list_referral_codes(integer) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_list_referral_codes(integer) TO authenticated, postgres, service_role;
+REVOKE ALL ON FUNCTION public.admin_list_referral_codes(integer, timestamptz, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_list_referral_codes(integer, timestamptz, text, text) TO authenticated, postgres, service_role;
 
 CREATE OR REPLACE FUNCTION public.admin_revoke_referral_code(p_code text, p_reason text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
@@ -184,7 +254,13 @@ DECLARE
   v_code text := upper(btrim(coalesce(p_code, '')));
   v_row public.referral_codes%ROWTYPE;
   v_paid integer;
+  v_region uuid;
+  v_is_owner boolean;
 BEGIN
+  -- The entry gate is deliberately unscoped: a regional grant must open the
+  -- door. The region check below is what decides which doors, because
+  -- has_permission('REFERRAL_REVOKE') with no region counts ANY matching grant
+  -- row, and that is the bypass this function exists to close.
   IF auth.uid() IS NULL OR NOT public.has_permission('REFERRAL_REVOKE') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
@@ -200,6 +276,23 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'CODE_NOT_FOUND');
   END IF;
+
+  -- 1025: authority follows the inviter's region. The platform owner acts
+  -- everywhere; a delegated supervisor acts only where the grant and the
+  -- assignment both reach. An inviter with no resolvable region fails closed
+  -- with a named refusal rather than being treated as every region.
+  v_is_owner := public._is_owner_uid(auth.uid());
+  v_region := public._member_region_id(v_row.user_id);
+  IF NOT v_is_owner THEN
+    IF v_region IS NULL THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
+    END IF;
+    IF NOT public.has_permission('REFERRAL_REVOKE', v_region)
+       OR NOT public._region_in_scope(auth.uid(), v_region) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
+    END IF;
+  END IF;
+
   IF v_row.revoked_at IS NOT NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_REVOKED');
   END IF;
@@ -213,7 +306,7 @@ BEGIN
   PERFORM public.log_admin_action(
     'REFERRAL_CODE_REVOKED', 'referral_code', v_code, NULL,
     jsonb_build_object('reason', btrim(p_reason), 'paid_rewards_kept', v_paid),
-    p_reason, 'NONE');
+    p_reason, COALESCE(v_region::text, 'NONE'));
   RETURN jsonb_build_object('ok', true, 'code', v_code, 'paid_rewards_kept', v_paid);
 END $$;
 

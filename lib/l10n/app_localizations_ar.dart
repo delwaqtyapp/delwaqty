@@ -12974,6 +12974,30 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminReferralCancelled => 'ملغى';
 
   @override
+  String get adminReferralSearchHint => 'ابحث عن كود';
+
+  @override
+  String get adminReferralSearchAction => 'بحث';
+
+  @override
+  String get adminReferralSearchClear => 'عرض الكل';
+
+  @override
+  String get adminReferralLoadMore => 'تحميل أكواد أقدم';
+
+  @override
+  String adminReferralRegionHidden(int count) {
+    return 'غير معروضة: $count أكواد مدعوّوها بلا منطقة.';
+  }
+
+  @override
+  String get adminReferralRegionForbidden => 'هذا الكود لمدعوّ خارج منطقتك.';
+
+  @override
+  String get adminReferralRegionUnknown =>
+      'هذا المدعوّ بلا منطقة، فلا يلغي كوده إلا المالك.';
+
+  @override
   String adminReferralCancelReason(String reason) {
     return 'سبب الإلغاء: $reason';
   }

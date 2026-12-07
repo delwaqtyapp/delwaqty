@@ -28,6 +28,14 @@ supabase/migrations/ is ordering. One rule cannot police both.
 If a test-number check ever comes back, it has to allow many suites per
 migration number and catch only a genuine duplicate. tool/test_number_collisions.txt
 is kept, emptied, with that note in it.
+
+What this DOES report, second rule: a file whose position in the CLI's walk differs
+from its numeric position. `supabase db start` applies migrations by walking the
+directory in filename order, and that walk is text, not arithmetic - so `1000_x.sql`
+sorts between `000_baseline.sql` and `215_y.sql` and runs before every three-digit
+migration. That is not a duplicate and it is not a merge-time number question; it is
+a file that would be applied in the wrong place, and the failure it produces names a
+precondition deep inside whichever migration it should have followed.
 """
 
 import argparse
@@ -78,6 +86,51 @@ def scan(directory):
     return duplicates, skipped
 
 
+WALL = """
+There is no safe number at or above 1000 while CI builds its database with
+`supabase db start`: that command orders migrations by filename, so a four-digit
+number is applied immediately after `000_baseline.sql`. A number below 999 is not a
+workaround either - it would be applied before 984, 985 and 999. The cap lifts when
+the CI database is built by an applier we control instead of the CLI's directory
+walk; until then the highest usable number is 999.
+"""
+
+# What `supabase db start` will actually apply: <digits>_<name>.sql. A letter
+# suffix (424a, 424b) does not match its pattern, so those files are skipped and
+# cannot be mis-ordered - including them here would report a hazard on a tree the
+# CLI handles correctly.
+CLI_APPLIED_RE = re.compile(r"^(\d+)_[^/]*\.sql$")
+
+
+def cli_order_hazards(directory):
+    """Adjacent pairs the CLI's filename walk applies in the wrong numeric order.
+
+    Returns [(name_applied_first, name_applied_second)]. Empty means the CLI applies
+    this directory in numeric order, which is the only thing the walk has to get right.
+
+    The pairs are the actual reversals, not displaced positions: two files, named, in
+    the order the walk puts them, so the message can say "this one is applied before
+    that one although its number is higher". A displaced-position report names files
+    that are in the right relative order and leaves the reader to find the wrong pair.
+    """
+    applied = []
+    for path in Path(directory).iterdir():
+        if not path.is_file():
+            continue
+        match = CLI_APPLIED_RE.match(path.name)
+        if not match:
+            continue
+        applied.append((path.name, int(match.group(1))))
+    by_name = sorted(applied)
+    reversals = []
+    for index in range(len(by_name) - 1):
+        first, first_number = by_name[index]
+        second, second_number = by_name[index + 1]
+        if first_number > second_number:
+            reversals.append((first, second))
+    return reversals
+
+
 def render(key):
     number, letters = key
     return f"{number}{letters}" if letters else str(number)
@@ -91,8 +144,13 @@ def check(directory, out=sys.stdout):
             % (len(skipped), ", ".join(skipped)),
             file=out,
         )
-    if not duplicates:
-        print("migration number guard: ok, no two migrations share a number", file=out)
+    hazards = cli_order_hazards(directory)
+    if not duplicates and not hazards:
+        print(
+            "migration number guard: ok, no two migrations share a number, and the "
+            "CLI's filename walk applies this directory in numeric order",
+            file=out,
+        )
         return 0
     for key in sorted(duplicates):
         names = duplicates[key]
@@ -101,7 +159,19 @@ def check(directory, out=sys.stdout):
             % (len(names), render(key), ", ".join(names)),
             file=out,
         )
-    print(MERGE_RULE, file=out)
+    if duplicates:
+        print(MERGE_RULE, file=out)
+    for first, second in hazards:
+        print(
+            "migration number guard: %s is applied before %s by `supabase db start`, "
+            "which walks the directory by filename - and %s has the higher number. "
+            "The migration that should have run first is the one whose precondition "
+            "the other file will fail on."
+            % (first, second, first),
+            file=out,
+        )
+    if hazards:
+        print(WALL, file=out)
     return 1
 
 
@@ -114,6 +184,10 @@ def self_test():
         ("below master's high-water is not a duplicate", ["050_a.sql", "900_b.sql"], 0),
         ("non-sql files are skipped", ["SUPERSEDED.txt", "100_a.sql"], 0),
         ("a suffix after the number does not make it unique", ["100_a.sql", "100_a_v2.sql"], 1),
+        ("three-digit numbers the CLI applies in numeric order", ["215_a.sql", "999_b.sql"], 0),
+        ("a four-digit number sorts before every three-digit one", ["215_a.sql", "999_b.sql", "1000_c.sql"], 1),
+        ("leading zeros sort before the number they mean", ["0863_a.sql", "215_b.sql"], 1),
+        ("a letter-suffixed file the CLI skips is not a hazard", ["424a_x.sql", "425_y.sql"], 0),
     ]
     failures = 0
     for label, names, expected in cases:
@@ -125,6 +199,25 @@ def self_test():
             if got != expected:
                 failures += 1
             print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
+    # The message has to name the pair, not describe a position: a guard that says
+    # "this file would be applied where that one belongs" leaves the reader to find
+    # the reversal. This asserts both filenames appear in the output.
+    import io as _io
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ["215_a.sql", "999_b.sql", "1000_c.sql"]:
+            (Path(tmp) / name).write_text("-- test\n", encoding="utf-8")
+        buffer = _io.StringIO()
+        check(tmp, out=buffer)
+        text = buffer.getvalue()
+        for name in ("1000_c.sql", "215_a.sql"):
+            if name not in text:
+                failures += 1
+                print("self-test FAIL: the reversal message does not name %s" % name)
+        if "is applied before" not in text:
+            failures += 1
+            print("self-test FAIL: the reversal message does not say which is applied first")
+        else:
+            print("self-test ok: the reversal message names both files")
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1

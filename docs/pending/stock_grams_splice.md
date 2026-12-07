@@ -109,3 +109,35 @@ count of 2.5 kg for a weight product has to write `stock_grams = 2500`, not 3.
   means the recut was taken from the wrong body.
 - Whether the sync payload should carry grams as well as kilos. That reaches the client
   contract and is not settled here.
+
+## Settled on 8 December, after the first draft of this document
+
+**Do not change the meaning of `stock_applied`.** A field whose meaning changes with its
+value is the same disease as two columns for one quantity: the reader who does not know
+will be right for pieces and wrong for grams, with nothing in the payload to tell them
+apart. So the stamp becomes the applied amount **plus its unit**, and every reader takes
+the unit instead of assuming one.
+
+- The push stamps `stock_applied` (the number it stamps today) and `stock_applied_unit`
+  (`'kg'` or `'piece'`).
+- The count-adjustment arm has no line to carry a unit, so it reads the product's
+  `base_unit_kind`: a count of 2.5 kg writes `stock_grams = 2500`, never 3.
+- `pos_stock_moves` gets no unit column. Its rows carry `product_id`, so a reader joins the
+  product's `base_unit_kind`; a stored unit could disagree with the kind after a product
+  changes kind, which is a second source for one fact.
+
+**The returns path is part of this, not a follow-up.** `cashier_return_sale` (999) computes
+a cumulative target from the line's applied amount and **truncates** the difference against
+what `pos_return_lines.stock_restored` already records. The trunc is deliberate and argued
+in that file: understating the shelf costs a sale, overstating it promises goods that are
+not there. Under kilos `trunc(0.5)` is `0`, so a returned half-kilo line would restore
+nothing at all - the goods come back and the shelf never learns. `cashier_return_undo`
+(984) mirrors the same arithmetic and inherits it.
+
+So `pos_return_lines` names its unit beside `stock_restored` (`stock_restored_unit`),
+because without it there is no correct trunc for both kinds, and the undo reads that column
+back to decide what to reverse.
+
+**The test has to fail against the tree as it stands.** With 1115 and 985 unchanged,
+`stock_grams` never moves while `stock_quantity` takes the piece round trip, so an
+assertion that counts rows passes on the broken code. Every case below names the column.

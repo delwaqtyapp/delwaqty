@@ -2027,6 +2027,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmTopUp => 'Confirm Top Up';
 
   @override
+  String get claimTransfer => 'Record this transfer';
+
+  @override
+  String get claimHowSent => 'How did you send it?';
+
+  @override
+  String get walletMethodCashHandedOver => 'Cash handed over';
+
+  @override
+  String claimTransferMessage(Object amount, Object currency) {
+    return 'Record a transfer of $amount $currency that you already sent? The platform checks it and credits your wallet.';
+  }
+
+  @override
   String get loginToViewWallet => 'Please log in to view your wallet';
 
   @override

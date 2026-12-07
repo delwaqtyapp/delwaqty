@@ -94,7 +94,10 @@ void main() {
     await t.pumpWidget(_app(const WalletPage(), canSpend: false));
     await _settle(t);
 
-    expect(find.text(l10n.topUp), findsNothing);
+    // The tile stays and disables rather than vanishing: a customer who knows
+    // this page reads one wide banner where a control used to be as a layout
+    // bug, not as a policy. The subtitle is what says why.
+    expect(find.text(l10n.topUp), findsOneWidget);
     expect(find.text(l10n.topUpToGetStarted), findsNothing);
     expect(find.text(l10n.walletTopupUnavailable), findsWidgets);
 
@@ -152,7 +155,7 @@ void main() {
     await t.pumpWidget(_app(const WalletPage(), serverSays: false));
     await _settle(t);
 
-    expect(find.text(l10n.topUp), findsNothing);
+    expect(find.text(l10n.topUp), findsOneWidget);
     expect(find.text(l10n.walletTopupUnavailable), findsWidgets);
   });
 
@@ -162,7 +165,7 @@ void main() {
     await t.pumpWidget(_app(const WalletPage()));
     await _settle(t);
 
-    expect(find.text(l10n.topUp), findsNothing);
+    expect(find.text(l10n.topUp), findsOneWidget);
     expect(find.text(l10n.walletTopupUnavailable), findsWidgets);
   });
 

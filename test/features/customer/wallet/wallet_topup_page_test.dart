@@ -63,7 +63,9 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     await t.pumpWidget(_app([_insta]));
     await t.pumpAndSettle();
-    await t.tap(find.text('Cash on Delivery'));
+    // The label changed on this screen to "Cash handed over"; the value the
+    // request carries is still 'cash'.
+    await t.tap(find.text('Cash handed over'));
     await t.pumpAndSettle();
     expect(find.text('delwaqty@instapay'), findsNothing);
     expect(find.byType(TextField), findsOneWidget);

@@ -150,18 +150,22 @@ class WalletPage extends ConsumerWidget {
               delay: const Duration(milliseconds: 100),
               child: Row(
                 children: [
-                  if (canSpend) ...[
-                    Expanded(
-                      child: _QuickAction(
-                        icon: Icons.add_rounded,
-                        label: l10n.topUp,
-                        subtitle:
-                            '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}',
-                        onTap: () => context.push('/wallet/topup'),
-                      ),
+                  // The tile stays and disables rather than disappearing: a
+                  // customer who knows this page reads one wide banner where a
+                  // control used to be as a layout bug, not as a policy.
+                  Expanded(
+                    child: _QuickAction(
+                      icon: Icons.add_rounded,
+                      label: l10n.topUp,
+                      subtitle: canSpend
+                          ? '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}'
+                          : l10n.walletTopupUnavailable,
+                      onTap: canSpend
+                          ? () => context.push('/wallet/topup')
+                          : null,
                     ),
-                    const SizedBox(width: AppSpacing.d12),
-                  ],
+                  ),
+                  const SizedBox(width: AppSpacing.d12),
                   Expanded(
                     child: _QuickAction(
                       icon: Icons.receipt_long_rounded,
@@ -246,7 +250,7 @@ class _QuickAction extends StatelessWidget {
     required this.icon,
     required this.label,
     this.subtitle,
-    required this.onTap,
+    this.onTap,
   });
 
   final IconData icon;
@@ -254,56 +258,65 @@ class _QuickAction extends StatelessWidget {
 
   /// Small hint under the label, e.g. the top-up methods.
   final String? subtitle;
-  final VoidCallback onTap;
+
+  /// Null disables the tile: it keeps its place and its label, and says why in
+  /// the subtitle, instead of vanishing and leaving the row to rearrange.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final enabled = onTap != null;
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.d16),
-        decoration: BoxDecoration(
-          color: isDark
-              ? AppColors.brandPurpleDeep.withValues(alpha: 0.22)
-              : AppColors.brandLavenderSoft,
-          borderRadius: AppSpacing.borderRadiusLg,
-          border: Border.all(
+      child: Opacity(
+        opacity: enabled ? 1 : 0.55,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.d16),
+          decoration: BoxDecoration(
             color: isDark
-                ? AppColors.brandViolet.withValues(alpha: 0.35)
-                : AppColors.brandPurple.withValues(alpha: 0.15),
+                ? AppColors.brandPurpleDeep.withValues(alpha: 0.22)
+                : AppColors.brandLavenderSoft,
+            borderRadius: AppSpacing.borderRadiusLg,
+            border: Border.all(
+              color: isDark
+                  ? AppColors.brandViolet.withValues(alpha: 0.35)
+                  : AppColors.brandPurple.withValues(alpha: 0.15),
+            ),
           ),
-        ),
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              color: isDark ? AppColors.brandViolet : AppColors.brandPurple,
-              size: 28,
-            ),
-            const SizedBox(height: AppSpacing.d4),
-            Text(
-              label,
-              style: AppTextStyles.labelLarge.copyWith(
-                fontWeight: FontWeight.w600,
-                color: _primaryText(context),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                color: isDark ? AppColors.brandViolet : AppColors.brandPurple,
+                size: 28,
               ),
-              textAlign: TextAlign.center,
-            ),
-            if (subtitle != null) ...[
               const SizedBox(height: AppSpacing.d4),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d8),
-                child: Text(
-                  subtitle!,
-                  style: AppTextStyles.labelSmall.copyWith(
-                    color: _mutedText(context),
-                  ),
-                  textAlign: TextAlign.center,
+              Text(
+                label,
+                style: AppTextStyles.labelLarge.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: _primaryText(context),
                 ),
+                textAlign: TextAlign.center,
               ),
+              if (subtitle != null) ...[
+                const SizedBox(height: AppSpacing.d4),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.d8,
+                  ),
+                  child: Text(
+                    subtitle!,
+                    style: AppTextStyles.labelSmall.copyWith(
+                      color: _mutedText(context),
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

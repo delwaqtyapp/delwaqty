@@ -683,6 +683,13 @@
   "selectAmount": "Select Amount",
   "bankTransfer": "Bank Transfer",
   "confirmTopUp": "Confirm Top Up",
+  "claimTransfer": "Record this transfer",
+  "claimHowSent": "How did you send it?",
+  "walletMethodCashHandedOver": "Cash handed over",
+
+
+  "claimTransferMessage": "Record a transfer of {amount} {currency} that you already sent? The platform checks it and credits your wallet.",
+
   "loginToViewWallet": "Please log in to view your wallet",
   "driverDashboard": "Dashboard",
   "deliveryAccess": "Your Access",

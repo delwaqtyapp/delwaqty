@@ -144,3 +144,50 @@ definition; a body's own source text is safe only for `pg_get_functiondef`, and 
 direction. An absence check must always be paired with a positive check that the replacement
 actually happened, and both must have been seen to fail - a check nobody has watched refuse is a
 claim, not a check.
+
+## A mutation that stops the file installing proves the file did not exist
+
+`1080_pos_sync_refuses_non_positive_lines.sql` pins its own body twice: a pre-image check that the
+installed function is the one 837 wrote (`md5 9eefe3f5... / 32534`), and a post-install check that
+the body now in the catalog is the one this file carries (`md5 45276ed6... / 39509`). A mutation
+changes the body, so it changes the second hash and nothing else. The first attempt at the case G
+proof moved the wrong pin - the pre-image - and the run came back with the migration refusing to
+install: `1080 pre: the installed body is not the one this migration carries`. That is a proof that
+the file did not install. It says nothing at all about whether the test depends on the refusal.
+
+The check: before reading a mutation run, ask which pin the mutation moved, and read the failure
+line to see whether it came from the migration or from the test. A migration that refuses to install
+and a test that fails are both red, and only one of them is evidence. The same shape recurs wherever
+a file checks itself: a marker check, a body hash, a length, a column comment. Move every one the
+mutation touches, then confirm the run got far enough to execute the assertion.
+
+## A removed guard is replaced by whatever is behind it, and what is behind it may be a clamp
+
+The `NON_POSITIVE_QTY` refusal in 1080 was removed to see whether the suite depended on it. The
+answer was not a crash. The op returned `ok: true`, wrote sale `e749f51b`, and reported
+`total: 200.00`: a sale with a `qty -1` line booked at a plausible number, the till told it
+succeeded, and no constraint raised a hand. The line had been clamped by the repricing and discount
+clamps rather than refused, so the money was wrong and looked right.
+
+That is the argument for mutating a refusal rather than reading it. A refusal's value is not the
+sentence it prints. Without it, the code behind it decides, and the code behind it is often a
+`GREATEST`/`LEAST` pair whose whole job is to make a bad input into a number. A crash is visible. A
+clamp is not, and a clamp on a money path is the worse failure of the two.
+
+The check: for every refusal, ask what happens if it is deleted - not "would the test fail" but "what
+does the function do instead". If the answer is "it books a sale with a different number", the
+refusal is the only thing standing between the client and a wrong total, and that is the sentence
+the report should carry. If the answer is "a constraint raises", say which constraint, because a
+constraint on a computed column and a check on an input are not the same surface.
+
+## `psql -f` without `ON_ERROR_STOP=1` prints the error, keeps going, and exits 0
+
+Run by hand, a file whose third statement fails prints the error to stderr, executes the rest, and
+returns success. An assertion file run that way reports `ok` lines, a stack of errors and a zero exit
+status, and the exit status is what a shell `&&` chain reads. The whole file can be red and the run
+green.
+
+The check: any `psql` invocation that carries a verdict passes `-v ON_ERROR_STOP=1`, and a harness
+that runs a directory of `.sql` files passes it per file and fails the step on a non-zero exit. The
+CI harness does this and reports `ERROR <file> (exit 3)`. A hand run that did not is not evidence of
+anything, including its own last line.

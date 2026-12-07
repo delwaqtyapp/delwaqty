@@ -2,10 +2,32 @@
 --
 -- 1001 changes no table, no column and no data; it replaces two functions and then checks their
 -- hashes. The rollback therefore restores exactly the bodies installed before it - 999's
--- cashier_return_sale and 984's cashier_return_undo - and pins what it restores, so a rollback that
--- quietly restores something else cannot pass.
+-- cashier_return_sale and 984's cashier_return_undo - and pins both ends: it refuses unless the live
+-- bodies are the ones 1001 installed, and refuses again unless what it restored is the pair 999 and
+-- 984 assert. A rollback that quietly restores something else cannot pass, in either direction.
 --
 -- No BEGIN/COMMIT: the runner wraps the file.
+
+-- Precondition: refuse unless the live bodies are the ones 1001 installed. A rollback that restores
+-- the pre-1001 bodies over a database that no longer carries them would overwrite somebody else's
+-- change and report success. RAISE, never ASSERT: plpgsql.check_asserts is a session setting an
+-- applier can switch off.
+DO $rbprecondition$
+DECLARE
+  v_src text;
+BEGIN
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
+  IF v_src IS NULL OR md5(v_src) <> 'b17ac9a0d521c736189fa8ee90e27a05' OR length(v_src) <> 17878 THEN
+    RAISE EXCEPTION '1001 rollback refused: cashier_return_sale is not the body 1001 installed (md5 %, length %; expected b17ac9a0d521c736189fa8ee90e27a05 / 17878)', md5(v_src), length(v_src);
+  END IF;
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)');
+  IF v_src IS NULL OR md5(v_src) <> '4d062d63966b8371263b147ce264124c' OR length(v_src) <> 8129 THEN
+    RAISE EXCEPTION '1001 rollback refused: cashier_return_undo is not the body 1001 installed (md5 %, length %; expected 4d062d63966b8371263b147ce264124c / 8129)', md5(v_src), length(v_src);
+  END IF;
+END
+$rbprecondition$;
 
 CREATE OR REPLACE FUNCTION public.cashier_return_sale(p_merchant_id uuid, p_sale_ref text, p_lines jsonb,
                                            p_reason text DEFAULT NULL, p_client_op_id uuid DEFAULT NULL)

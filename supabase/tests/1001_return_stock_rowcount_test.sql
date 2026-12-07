@@ -86,6 +86,10 @@ BEGIN
   ASSERT v_returns = 0, '1001 A: the refused return must write nothing, found ' || v_returns || ' return row(s)';
   SELECT stock_quantity INTO v_stock FROM public.products WHERE id = p_track;
   ASSERT v_stock = 100, '1001 A: stock must not move on a refusal, found ' || v_stock;
+  -- A stock move written outside the subtransaction would leave the shelf right and the ledger
+  -- wrong, so the refusal is checked against pos_stock_moves too, not just against products.
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE sale_id = s_track) = 0,
+    '1001 A: the refused return must write no stock move';
 
   -- B. the same return with the update able to match: it goes through and moves the stock.
   PERFORM set_config('t1001.skip', '', true);
@@ -126,6 +130,8 @@ BEGIN
     '1001 D: the refused undo must leave the return in place';
   SELECT stock_quantity INTO v_stock FROM public.products WHERE id = p_track;
   ASSERT v_stock = 101, '1001 D: the refused undo must not move stock, found ' || v_stock;
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE sale_id = s_track AND kind = 'return_undo') = 0,
+    '1001 D: the refused undo must write no return_undo stock move';
 
   -- and with the update able to match, the undo goes through and takes the unit back off.
   PERFORM set_config('t1001.skip', '', true);

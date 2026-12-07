@@ -14,9 +14,18 @@
 --     entitled to make.
 --   * the row exists, belongs to this merchant, and is tracked, and the update still matched nothing.
 --     That cannot happen through this WHERE clause, which is the point: if it ever does, the cause is
---     a defect somewhere else - a product id from another merchant in the sale line, a row replaced
---     mid-transaction - and the old code reported success. Zero is WRONG, and this file raises
---     RETURN_STOCK_NOT_MOVED naming the product instead.
+--     something that stops an UPDATE matching a row it should match - a row-level policy on products
+--     denying the write, which matches nothing and raises nothing, or a BEFORE UPDATE trigger
+--     returning NULL and swallowing the row - and the old code reported success. Zero is WRONG, and
+--     this file raises RETURN_STOCK_NOT_MOVED naming the product instead.
+--
+-- A product id from another merchant is NOT one of the causes, and the lookup is deliberately not
+-- built for it. A sale line cannot carry one: pos_create_sale prices every line through
+-- _price_order_line, which selects the product WHERE id = ... AND merchant_id = p_merchant_id and
+-- raises PRODUCT_NOT_FOUND otherwise, and the line stores the id of the product it found. So the
+-- lookup at zero can require p.merchant_id = p_merchant_id without losing a case, and a line that
+-- somehow did carry a foreign id would still not move that merchant's stock - correctly, since the
+-- stock is not this merchant's to move.
 --
 -- The check is two steps, not one: capture ROW_COUNT, and only at zero look the product up to find
 -- out which case this is. A bare ROW_COUNT raise would have been the wrong fix, and a bare IF FOUND
@@ -464,36 +473,45 @@ END;
 $function$;
 
 
--- Post-check: both bodies this file installs, counted from the file. The substring checks name the
--- defects they guard, so a repin made without reading the body cannot delete them as "already
--- covered by the md5".
+-- Post-check: both bodies this file installs, counted from the file. RAISE, never ASSERT, for the
+-- same reason the precondition raises: plpgsql.check_asserts is a session setting an applier can
+-- switch off, and a post-check that can be silenced is not a post-check. 1000's does the same.
+-- Four checks per body: the hash and length this file installs, the ROW_COUNT capture, and the
+-- two branches. The capture is separate from the branches because a later re-emit could keep both
+-- branches and lose the diagnostics call, and then the fix would be dead while the shape looked
+-- right.
 DO $postcheck$
 DECLARE
   v_src text;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
-  ASSERT v_src IS NOT NULL, '1001 post-check: cashier_return_sale is missing after this migration';
-  ASSERT md5(v_src) = 'b17ac9a0d521c736189fa8ee90e27a05' AND length(v_src) = 17878,
-    '1001 post-check: cashier_return_sale is not the body this file installs (md5 '
-      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>') || ')';
-  -- GUARDS the ROW_COUNT defect this file closes: the restore must read its own row count.
-  ASSERT position('GET DIAGNOSTICS v_rows = ROW_COUNT' IN v_src) > 0,
-    '1001 post-check: the restore does not capture its own ROW_COUNT - measured cashier_return_sale md5 '
-      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
-  -- GUARDS the wrong fix: a bare ROW_COUNT raise refuses a return of an untracked product, which is
-  -- the one case where matching nothing is correct. The lookup and the two branches have to be there.
-  ASSERT position('IF v_rows = 0 THEN' IN v_src) > 0 AND position('IF v_rows > 0 THEN' IN v_src) > 0,
-    '1001 post-check: the row count is not branched into zero and non-zero - measured cashier_return_sale md5 '
-      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '1001 post-check: cashier_return_sale is missing after this migration';
+  END IF;
+  IF md5(v_src) <> 'b17ac9a0d521c736189fa8ee90e27a05' OR length(v_src) <> 17878 THEN
+    RAISE EXCEPTION '1001 post-check: cashier_return_sale is not the body this file installs (md5 %, length %; expected b17ac9a0d521c736189fa8ee90e27a05 / 17878)', md5(v_src), length(v_src);
+  END IF;
+  IF position('GET DIAGNOSTICS v_rows = ROW_COUNT' IN v_src) = 0 THEN
+    RAISE EXCEPTION '1001 post-check: the restore does not capture its own ROW_COUNT - measured cashier_return_sale md5 %, length %', md5(v_src), length(v_src);
+  END IF;
+  IF position('IF v_rows = 0 THEN' IN v_src) = 0 OR position('IF v_rows > 0 THEN' IN v_src) = 0 THEN
+    RAISE EXCEPTION '1001 post-check: the row count is not branched into zero and non-zero - measured cashier_return_sale md5 %, length %', md5(v_src), length(v_src);
+  END IF;
+
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)');
-  ASSERT v_src IS NOT NULL, '1001 post-check: cashier_return_undo is missing after this migration';
-  ASSERT md5(v_src) = '4d062d63966b8371263b147ce264124c' AND length(v_src) = 8129,
-    '1001 post-check: cashier_return_undo is not the body this file installs (md5 '
-      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>') || ')';
-  ASSERT position('GET DIAGNOSTICS v_rows = ROW_COUNT' IN v_src) > 0,
-    '1001 post-check: the undo does not capture its own ROW_COUNT - measured cashier_return_undo md5 '
-      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '1001 post-check: cashier_return_undo is missing after this migration';
+  END IF;
+  IF md5(v_src) <> '4d062d63966b8371263b147ce264124c' OR length(v_src) <> 8129 THEN
+    RAISE EXCEPTION '1001 post-check: cashier_return_undo is not the body this file installs (md5 %, length %; expected 4d062d63966b8371263b147ce264124c / 8129)', md5(v_src), length(v_src);
+  END IF;
+  IF position('GET DIAGNOSTICS v_rows = ROW_COUNT' IN v_src) = 0 THEN
+    RAISE EXCEPTION '1001 post-check: the undo does not capture its own ROW_COUNT - measured cashier_return_undo md5 %, length %', md5(v_src), length(v_src);
+  END IF;
+  IF position('IF v_rows = 0 THEN' IN v_src) = 0 OR position('IF v_rows > 0 THEN' IN v_src) = 0 THEN
+    RAISE EXCEPTION '1001 post-check: the undo''s row count is not branched into zero and non-zero - measured cashier_return_undo md5 %, length %', md5(v_src), length(v_src);
+  END IF;
 END
 $postcheck$;

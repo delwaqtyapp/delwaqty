@@ -106,6 +106,13 @@
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
 
+
+# 1080 requires 837: it pins cashier_sync_push as the body 837 installs (9eefe3f5.../32534)
+# and refuses on any other body, so a target without 837 is refused rather than given a
+# function built on a body it never had. Nothing between 837 and 1080 re-emits the
+# function - 1000 re-emits pos_create_sale, 1001 the return functions, 984/999 the
+# returns path - so 837 is the direct parent and no other migration is declared.
+1080 requires 837
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each
@@ -128,3 +135,4 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+ 32332a09

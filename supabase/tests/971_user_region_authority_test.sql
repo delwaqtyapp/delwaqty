@@ -254,6 +254,9 @@ DECLARE
   v_sup uuid := gen_random_uuid();
   v_m uuid := gen_random_uuid();
   v_m2 uuid := gen_random_uuid();
+  v_m3 uuid := gen_random_uuid();
+  v_noregion uuid := gen_random_uuid();
+  v_req4 uuid;
   v_a uuid := gen_random_uuid();
   v_b uuid := gen_random_uuid();
   v_req uuid;
@@ -357,28 +360,45 @@ BEGIN
     RAISE EXCEPTION '971: the refused approval changed the row';
   END IF;
 
-  -- (c2) The same row, approved by the platform owner. Their authority is not
-  -- geographic: they hold no region and never did, so the row records platform
-  -- authority rather than a region that would say something false about who
-  -- decided. This is the case that stops every merchant payout on a platform
-  -- whose merchants mostly have no region row.
+  -- (c2) A merchant whose owner holds no region, approved by the platform
+  -- owner. Their authority is not geographic: they hold no region and never
+  -- did, so the row records platform authority rather than a region that would
+  -- say something false about who decided. This is the case that would
+  -- otherwise stop every merchant payout on a platform whose merchants mostly
+  -- have no region row. The approver must not be the requester - a merchant
+  -- cannot approve its own payout - so this merchant has its own owner.
+  INSERT INTO auth.users(id, email)
+  VALUES (v_noregion, v_noregion::text || '@971.invalid') ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id, email, role)
+  VALUES (v_noregion, v_noregion::text || '@971.invalid', 'merchant') ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  INSERT INTO public.merchants(id, owner_user_id, name, type) VALUES (v_m3, v_noregion, '971-c', 'grocery');
+  INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, description) VALUES (v_m3, 'credit', 500, '971 fixture');
+  PERFORM set_config('request.jwt.claim.sub', v_noregion::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_request_payout(100, v_m3);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the region-less merchant could not request a payout: %', v_res;
+  END IF;
+  v_req4 := (v_res->>'id')::uuid;
+
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_review_payout(v_req2, true);
+  v_res := public.admin_review_payout(v_req4, true);
   PERFORM set_config('role','none',true);
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: the platform owner could not approve a payout with no region: %', v_res;
   END IF;
-  IF (SELECT authority_level FROM public.merchant_payout_requests WHERE id = v_req2) IS DISTINCT FROM 'platform' THEN
+  IF (SELECT authority_level FROM public.merchant_payout_requests WHERE id = v_req4) IS DISTINCT FROM 'platform' THEN
     RAISE EXCEPTION '971: the platform approval did not record platform authority';
   END IF;
-  IF (SELECT region_authority_id FROM public.merchant_payout_requests WHERE id = v_req2) IS NOT NULL THEN
+  IF (SELECT region_authority_id FROM public.merchant_payout_requests WHERE id = v_req4) IS NOT NULL THEN
     RAISE EXCEPTION '971: the platform approval recorded a region';
   END IF;
   -- A regional admin still cannot finish it: there is no region to be inside.
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req2, '971 platform');
+  v_res := public.admin_mark_payout_paid(v_req4, '971 platform');
   PERFORM set_config('role','none',true);
   IF v_res->>'code' IS DISTINCT FROM 'REGION_UNKNOWN' THEN
     RAISE EXCEPTION '971: a regional admin paid a platform-authority row: %', v_res;
@@ -386,7 +406,7 @@ BEGIN
   -- The platform owner can.
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req2, '971 platform');
+  v_res := public.admin_mark_payout_paid(v_req4, '971 platform');
   PERFORM set_config('role','none',true);
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: the platform owner could not pay a platform-authority row: %', v_res;

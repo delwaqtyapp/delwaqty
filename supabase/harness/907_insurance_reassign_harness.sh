@@ -282,14 +282,19 @@ install_pre_907() {
 
 reset_fixture() {
   psql_db >/dev/null <<SQL || fail_case "fixture reset failed"
+-- Children before parents. drivers used to be deleted third, before direct_handoffs and
+-- driver_obligations, and the run failed on it: direct_handoffs_complaint_filed_by_fkey still
+-- pointed at a driver row, so the delete raised and every case after the first one ran against a
+-- half-reset fixture. The order below is the dependency order, not the order the tables were
+-- written in.
 DELETE FROM driver_insurance_ledger;
 DELETE FROM delivery_batches;
-DELETE FROM drivers;
-DELETE FROM harness_ctx;
+DELETE FROM direct_handoffs;
+DELETE FROM driver_obligations;
 DELETE FROM driver_insurance_reservations;
 DELETE FROM driver_insurance_accounts;
-DELETE FROM driver_obligations;
-DELETE FROM direct_handoffs;
+DELETE FROM harness_ctx;
+DELETE FROM drivers;
 DELETE FROM orders;
 INSERT INTO driver_insurance_accounts (driver_id, balance, reserved) VALUES
   ('$A', 5000, 0), ('$B', 5000, 0), ('$C', 5000, 0), ('$D', 300, 0);

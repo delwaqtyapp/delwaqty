@@ -18,32 +18,43 @@
 /// falls back to the DEFAULT 0 and zeroes the stock, which is the very bug.
 library;
 
-/// The precision `products.stock_quantity` enforces once it is `numeric(12,3)`:
-/// nine integer digits and three decimals.
-const int kStockScale = 3;
-const int kStockIntegerDigits = 9;
+/// The scale `products.stock_quantity` enforces: none. The column is `integer`
+/// on the tree this client ships against. The widening to `numeric(12,3)` is a
+/// later migration that sorts after the one this branch depends on, so a fraction
+/// cannot be stored until it lands, and a field that accepts one is offering a
+/// value the column will refuse.
+const int kStockScale = 0;
+
+/// `int4`'s ceiling. Ten digits, not nine: `numeric(12,3)` would cap at
+/// 999,999,999.999, but the column is `integer` and a legacy row can hold more.
+const int kStockMax = 2147483647;
 
 /// Why [stockText] cannot be saved, or null when it can.
 ///
-/// The column is `numeric(12,3)`, so a fractional quantity is legitimate and
-/// rejecting every non-integer would be wrong the moment the merchant lane
-/// sells by weight. What it cannot take is more precision than the column keeps,
-/// a value too large for its nine integer digits, or text that is not a number.
+/// The column is `integer`, so a fraction is refused before submit rather than
+/// accepted and left for the server to round or reject: a refused keystroke is a
+/// message, a rounded save is a number the merchant never agreed to. A whole
+/// number written with a zero fraction (`2.000`) is a whole number and is kept.
 /// Blank is valid: zero on a new product, "unchanged" on an existing one.
 String? adminProductStockError(String stockText) {
   final text = stockText.trim();
   if (text.isEmpty) return null;
   if (!RegExp(r'^\d+(\.\d+)?$').hasMatch(text)) return 'not_a_number';
   final dot = text.indexOf('.');
-  if (dot >= 0 && text.length - dot - 1 > kStockScale) return 'too_precise';
-  final digits = dot >= 0 ? text.substring(0, dot) : text;
-  final significant = digits.replaceFirst(RegExp(r'^0+'), '');
-  if (significant.length > kStockIntegerDigits) return 'too_large';
+  final wholePart = dot >= 0 ? text.substring(0, dot) : text;
+  final fraction = dot >= 0 ? text.substring(dot + 1) : '';
+  final significantFraction = fraction.replaceFirst(RegExp(r'0+$'), '');
+  if (significantFraction.isNotEmpty && kStockScale == 0) return 'not_whole';
+  if (significantFraction.length > kStockScale) return 'too_precise';
+  final value = num.parse(
+    significantFraction.isEmpty ? wholePart : '$wholePart.$significantFraction',
+  );
+  if (value > kStockMax) return 'too_large';
   return null;
 }
 
 num _parseStock(String text) {
-  final value = num.parse(text);
+  final value = num.parse(text.trim());
   return value % 1 == 0 ? value.toInt() : value;
 }
 
@@ -77,7 +88,14 @@ num? adminProductStockToSend({
 }) {
   final text = stockText.trim();
   final usable = adminProductStockError(text) == null;
-  if (isNew) return usable && text.isNotEmpty ? _parseStock(text) : 0;
+  if (isNew) {
+    // A new product with a blank box is zero, which is what the column defaults
+    // to anyway. Text the rule refuses is never turned into a number here: the
+    // editor refuses it first, and inventing 0 for it is how a typo used to
+    // wipe a stock.
+    if (!usable) return null;
+    return text.isEmpty ? 0 : _parseStock(text);
+  }
   // Compared against the text the field was pre-filled with, not against the
   // parsed number. A NULL stock pre-fills as an empty field, and treating an
   // untouched empty field as "0" is how a rename used to start tracking an

@@ -142,18 +142,20 @@ void main() {
     });
   });
   group('adminProductStockError', () {
-    test('accepts what numeric(12,3) accepts', () {
+    test('accepts what the integer column accepts', () {
       expect(adminProductStockError(''), isNull);
       expect(adminProductStockError('0'), isNull);
       expect(adminProductStockError('12'), isNull);
-      expect(adminProductStockError('1.5'), isNull);
-      expect(adminProductStockError('1.234'), isNull);
-      expect(adminProductStockError('999999999.999'), isNull);
+      expect(adminProductStockError('2147483647'), isNull);
+      // A whole number written with a zero fraction is still a whole number.
+      expect(adminProductStockError('2.000'), isNull);
     });
 
-    test('refuses more precision than the column keeps', () {
-      expect(adminProductStockError('1.2345'), 'too_precise');
-      expect(adminProductStockError('0.0001'), 'too_precise');
+    test('refuses a fraction, because the column is integer', () {
+      expect(adminProductStockError('2.5'), 'not_whole');
+      expect(adminProductStockError('1.5'), 'not_whole');
+      expect(adminProductStockError('1.2345'), 'not_whole');
+      expect(adminProductStockError('0.001'), 'not_whole');
     });
 
     test('refuses what is not a number', () {
@@ -163,29 +165,44 @@ void main() {
       expect(adminProductStockError('1e3'), 'not_a_number');
     });
 
-    test('refuses more than nine integer digits', () {
-      expect(adminProductStockError('1000000000'), 'too_large');
-      expect(adminProductStockError('0000000001'), isNull);
+    test('refuses more than int4 can hold', () {
+      expect(adminProductStockError('2147483648'), 'too_large');
+      expect(adminProductStockError('1000000000'), isNull);
     });
   });
 
-  group('a fractional stock', () {
-    test('is sent as typed instead of being turned into zero', () {
+  group('a stock value', () {
+    test('is sent as an integer when it is whole', () {
       expect(
-        adminProductStockToSend(
-          stockText: '1.5',
-          originalStock: 1,
-          isNew: false,
-        ),
-        1.5,
+        adminProductStockToSend(stockText: '7', originalStock: 1, isNew: false),
+        7,
       );
       expect(
         adminProductStockToSend(
-          stockText: '1.5',
+          stockText: '7.000',
+          originalStock: 1,
+          isNew: false,
+        ),
+        7,
+      );
+    });
+
+    test('a fraction sends nothing rather than a rounded number', () {
+      expect(
+        adminProductStockToSend(
+          stockText: '2.5',
+          originalStock: 1,
+          isNew: false,
+        ),
+        isNull,
+      );
+      expect(
+        adminProductStockToSend(
+          stockText: '2.5',
           originalStock: null,
           isNew: true,
         ),
-        1.5,
+        isNull,
       );
     });
 
@@ -198,16 +215,9 @@ void main() {
         ),
         isNull,
       );
-      expect(
-        adminProductStockToSend(
-          stockText: '1.2345',
-          originalStock: 1,
-          isNew: false,
-        ),
-        isNull,
-      );
     });
   });
+
   group('adminProductStockUnchanged', () {
     test('an untouched box counts as unchanged, a retyped value does not', () {
       expect(

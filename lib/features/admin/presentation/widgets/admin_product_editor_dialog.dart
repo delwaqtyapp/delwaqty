@@ -188,6 +188,7 @@ class _AdminProductEditorDialogState extends State<AdminProductEditorDialog> {
               controller: _stockController,
               decoration: InputDecoration(
                 labelText: l10n.productStock,
+                helperText: l10n.stockQuantityHint,
                 border: const OutlineInputBorder(),
                 errorText: _stockError,
               ),

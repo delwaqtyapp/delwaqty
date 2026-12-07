@@ -131,6 +131,9 @@ void main() {
       isEmpty,
       reason: 'NULL stock must not read as 0',
     );
+    // The helper states the unit the column stores, so the admin knows the rule
+    // before they break it rather than after.
+    expect(find.text('Whole units'), findsOneWidget);
   });
 
   testWidgets('renaming an untracked product sends no stock at all', (
@@ -202,9 +205,10 @@ void main() {
     final popped = await _openAndSave(tester, _untracked, typeIntoStock: '3');
     expect(popped!['stock_quantity'], 3);
   });
-  testWidgets('a fractional stock is sent as typed', (tester) async {
-    final popped = await _openAndSave(tester, _tracked, typeIntoStock: '1.5');
-    expect(popped!['stock_quantity'], 1.5);
+  testWidgets('a whole stock is sent as an integer', (tester) async {
+    final popped = await _openAndSave(tester, _tracked, typeIntoStock: '7');
+    expect(popped!['stock_quantity'], 7);
+    expect(popped['stock_quantity'], isA<int>());
   });
 
   testWidgets('unusable stock is refused, and the dialog stays open', (
@@ -242,7 +246,7 @@ void main() {
 
     await tester.enterText(
       find.widgetWithText(TextField, 'Stock quantity'),
-      '1.2345',
+      '2.5',
     );
     await tester.tap(find.text('Save Product'));
     await tester.pumpAndSettle();
@@ -253,7 +257,7 @@ void main() {
       reason: 'a refused save must not close the dialog',
     );
     expect(find.text('Save Product'), findsOneWidget);
-    expect(find.text('Use up to 3 decimals'), findsOneWidget);
+    expect(find.text('Whole units only'), findsOneWidget);
 
     // Typing clears the message rather than leaving it up.
     await tester.enterText(
@@ -261,7 +265,7 @@ void main() {
       '2',
     );
     await tester.pumpAndSettle();
-    expect(find.text('Use up to 3 decimals'), findsNothing);
+    expect(find.text('Whole units only'), findsNothing);
   });
   testWidgets('a legacy stock the rule would refuse does not block a rename', (
     tester,

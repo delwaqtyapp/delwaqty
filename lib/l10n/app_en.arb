@@ -5680,6 +5680,7 @@
   "posCustomerErrorSave": "Could not save the customer. Try again.",
   "posCustomerErrorNoShop": "No shop is linked to your account.",
   "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner.",
-  "invalidStockQuantity": "Use up to 3 decimals",
-  "stockQuantityTooLarge": "Too large"
+  "invalidStockQuantity": "Whole units only",
+  "stockQuantityTooLarge": "Too large",
+  "stockQuantityHint": "Whole units"
 }

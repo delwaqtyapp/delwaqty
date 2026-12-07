@@ -13098,8 +13098,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'The customers and debts screen is for the shop owner.';
 
   @override
-  String get invalidStockQuantity => 'Use up to 3 decimals';
+  String get invalidStockQuantity => 'Whole units only';
 
   @override
   String get stockQuantityTooLarge => 'Too large';
+
+  @override
+  String get stockQuantityHint => 'Whole units';
 }

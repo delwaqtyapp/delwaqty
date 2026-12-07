@@ -24135,7 +24135,7 @@ abstract class AppLocalizations {
   /// No description provided for @invalidStockQuantity.
   ///
   /// In en, this message translates to:
-  /// **'Use up to 3 decimals'**
+  /// **'Whole units only'**
   String get invalidStockQuantity;
 
   /// No description provided for @stockQuantityTooLarge.
@@ -24143,6 +24143,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Too large'**
   String get stockQuantityTooLarge;
+
+  /// No description provided for @stockQuantityHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Whole units'**
+  String get stockQuantityHint;
 }
 
 class _AppLocalizationsDelegate

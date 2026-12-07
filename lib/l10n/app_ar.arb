@@ -5293,6 +5293,7 @@
   "posCustomerErrorSave": "تعذر حفظ العميل. حاول مرة أخرى.",
   "posCustomerErrorNoShop": "لا يوجد متجر مرتبط بحسابك.",
   "posCustomerErrorForbidden": "شاشة العملاء والديون للمالك فقط.",
-  "invalidStockQuantity": "بحد أقصى 3 أرقام عشرية",
-  "stockQuantityTooLarge": "كبيرة جدًا"
+  "invalidStockQuantity": "وحدات كاملة فقط",
+  "stockQuantityTooLarge": "كبيرة جدًا",
+  "stockQuantityHint": "وحدات كاملة"
 }

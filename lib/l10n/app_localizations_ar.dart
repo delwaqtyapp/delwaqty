@@ -12942,8 +12942,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';
 
   @override
-  String get invalidStockQuantity => 'بحد أقصى 3 أرقام عشرية';
+  String get invalidStockQuantity => 'وحدات كاملة فقط';
 
   @override
   String get stockQuantityTooLarge => 'كبيرة جدًا';
+
+  @override
+  String get stockQuantityHint => 'وحدات كاملة';
 }

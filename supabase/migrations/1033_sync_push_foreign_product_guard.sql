@@ -22,10 +22,14 @@
 -- merchant's product id is told FOREIGN_PRODUCT and nothing is written.
 --
 -- WHAT DOES NOT CHANGE. An id that exists nowhere - a product deleted since the device cached it,
--- or a catalogue-only line - is not foreign, and every branch behaves exactly as it does today:
--- the sale stays client-priced, and the two writers keep their current no-op-then-row behaviour.
--- That case is deliberate, and a fix that closed the foreign case by refusing it would break
--- offline sales of delisted products, which is the worse trade.
+-- or a catalogue-only line - is not foreign, and this guard does not touch it: the sale stays
+-- client-priced, and the two writers behave as they do today. What that behaviour IS, measured
+-- rather than assumed: pos_stock_moves.product_id and pos_price_history.product_id both
+-- reference public.products(id) (340_cashier_core.sql:120-150), so a ledger write naming a
+-- product that exists nowhere is refused by the database, the op answers ok:false with that
+-- foreign-key message, and no ledger row is written. The guard is worth having because that FK
+-- exists. Refusing the unknown id as FOREIGN_PRODUCT instead would be a lie about what happened,
+-- and the test asserts it does not.
 --
 -- WHO ELSE CAN NAME A PRODUCT, and why this guard is not the only door to the property.
 --
@@ -115,6 +119,10 @@ AS $fn$
   );
 $fn$;
 
+-- The till calls this as an authenticated user. Stated here rather than left to the body
+-- it replaced, so applying 1033 - forward, or again after its rollback - always puts the
+-- RPC back in service; the rollback revokes it on purpose.
+GRANT EXECUTE ON FUNCTION public.cashier_sync_push(uuid, jsonb, uuid, text) TO authenticated;
 REVOKE ALL ON FUNCTION public._pos_product_is_foreign(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops jsonb, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)

@@ -8,9 +8,13 @@
 --      pos_price_history row - the row that would have recorded a price change against another
 --      store's product that never happened;
 --   C. the sale branch still refuses a foreign product id, as it has since 837:225-243;
---   D. an id that exists nowhere is not foreign: stock_count and price_change accept it and write
---      the same rows they write today, because refusing a delisted product would break offline
---      sales of products the device still has cached;
+--   D. an id that exists nowhere is not FOREIGN: the guard is about ownership, not existence, so
+--      the refusal that comes back is the ledger's own foreign key and not FOREIGN_PRODUCT - and
+--      no ledger row is written. This case used to expect both writers to succeed, which is not
+--      what the system does: pos_stock_moves.product_id and pos_price_history.product_id both
+--      reference public.products(id) (340_cashier_core.sql:120-150), so a write naming a
+--      nonexistent product is refused by the database. The guard is worth having precisely
+--      because that FK exists; the test was wrong about the system, not the other way round;
 --   E. this merchant's own product still goes through both writers - the guard refuses foreign
 --      ids, not every id.
 BEGIN;
@@ -75,22 +79,34 @@ BEGIN
   ASSERT (r->'results'->0->>'ok')::boolean IS FALSE, '1033 C: a sale naming another store''s product must be refused, got ' || r::text;
   ASSERT r->'results'->0->>'reason' = 'FOREIGN_PRODUCT', '1033 C: expected FOREIGN_PRODUCT, got ' || coalesce(r->'results'->0->>'reason', 'null');
 
-  -- D. an id that exists nowhere is not foreign: both writers behave as they do today.
+  -- D. an id that exists nowhere is not FOREIGN: the guard is about ownership, not existence, so
+  -- what refuses it is the ledger's own foreign key, and the per-op answer says so instead of
+  -- claiming a foreign product. No ledger row is written either way.
   v_op := gen_random_uuid();
   r := public.cashier_sync_push(mer, jsonb_build_array(jsonb_build_object(
          'type', 'stock_count', 'op_id', v_op,
          'payload', jsonb_build_object('product_id', p_nowhere, 'counted', 3))));
-  ASSERT (r->'results'->0->>'ok')::boolean IS TRUE, '1033 D: an unknown product id must still be accepted by stock_count, got ' || r::text;
+  ASSERT (r->'results'->0->>'ok')::boolean IS FALSE,
+    '1033 D: an unknown product id cannot be counted - the ledger foreign key refuses it, got ' || r::text;
+  ASSERT coalesce(r->'results'->0->>'reason', '') LIKE '%foreign key%',
+    '1033 D: the refusal must be the ledger foreign key, got ' || coalesce(r->'results'->0->>'reason', 'null');
+  ASSERT coalesce(r->'results'->0->>'reason', '') <> 'FOREIGN_PRODUCT',
+    '1033 D: an id that exists nowhere must not be reported as another merchant''s product';
   SELECT count(*) INTO v_n FROM public.pos_stock_moves WHERE merchant_id = mer AND client_op_id = v_op;
-  ASSERT v_n = 1, '1033 D: the unknown-id count must still write its movement row, found ' || v_n;
+  ASSERT v_n = 0, '1033 D: the refused count must write no movement row, found ' || v_n;
 
   v_op := gen_random_uuid();
   r := public.cashier_sync_push(mer, jsonb_build_array(jsonb_build_object(
          'type', 'price_change', 'op_id', v_op,
          'payload', jsonb_build_object('product_id', p_nowhere, 'new_price', 4))));
-  ASSERT (r->'results'->0->>'ok')::boolean IS TRUE, '1033 D: an unknown product id must still be accepted by price_change, got ' || r::text;
+  ASSERT (r->'results'->0->>'ok')::boolean IS FALSE,
+    '1033 D: an unknown product id cannot take a price change - the ledger foreign key refuses it, got ' || r::text;
+  ASSERT coalesce(r->'results'->0->>'reason', '') LIKE '%foreign key%',
+    '1033 D: the refusal must be the ledger foreign key, got ' || coalesce(r->'results'->0->>'reason', 'null');
+  ASSERT coalesce(r->'results'->0->>'reason', '') <> 'FOREIGN_PRODUCT',
+    '1033 D: an id that exists nowhere must not be reported as another merchant''s product';
   SELECT count(*) INTO v_n FROM public.pos_price_history WHERE merchant_id = mer AND product_id = p_nowhere;
-  ASSERT v_n = 1, '1033 D: the unknown-id price change must still write its history row, found ' || v_n;
+  ASSERT v_n = 0, '1033 D: the refused price change must write no history row, found ' || v_n;
 
   -- E. this merchant's own product still goes through both writers.
   v_op := gen_random_uuid();

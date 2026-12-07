@@ -10,6 +10,15 @@
 -- precondition here refuses rather than overwriting it, and rolling 1033 back becomes a decision
 -- for whoever wrote that migration.
 --
+-- WHAT THIS ROLLBACK DOES ABOUT THE HOLE IT REOPENS. The body it restores writes
+-- cross-merchant stock_count and price_change ledger rows: the product UPDATE is scoped by
+-- merchant_id, but the pos_stock_moves and pos_price_history rows are written for whatever
+-- product_id arrived, and the op answers ok while doing it. Restoring that body and leaving it
+-- reachable is a rollback that reopens the hole quietly, so this rollback takes the RPC out of
+-- service: EXECUTE is revoked from PUBLIC, anon and authenticated, and the till's pushes fail
+-- loudly with a permission error instead of landing cross-merchant rows. Re-applying 1033 puts
+-- it back in service, because the migration grants EXECUTE itself.
+--
 -- No BEGIN/COMMIT: the runner wraps the file.
 
 -- Precondition: the live body is the one 1033 installed, and the helper it added is present.
@@ -647,3 +656,14 @@ BEGIN
   END IF;
 END
 $rbcheck$;
+
+-- Take the RPC out of service: the restored body is weaker than the one this rollback replaced.
+REVOKE ALL ON FUNCTION public.cashier_sync_push(uuid, jsonb, uuid, text) FROM PUBLIC, anon, authenticated;
+
+DO $rbdisabled$
+BEGIN
+  IF has_function_privilege('authenticated', 'public.cashier_sync_push(uuid,jsonb,uuid,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'rollback 1033: cashier_sync_push is still executable by authenticated after the restore, so the reopened cross-merchant ledger writes are reachable';
+  END IF;
+END
+$rbdisabled$;

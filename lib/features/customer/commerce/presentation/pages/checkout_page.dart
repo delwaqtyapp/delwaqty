@@ -797,9 +797,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   /// reader; anything else returns null, so the caller falls back to the
   /// ordinary error rather than showing a price this screen made up.
   double? _serverTotalFromMismatch(Object error) {
-    final match = RegExp(
-      r'totals\s+([0-9]+(?:\.[0-9]+)?)',
-    ).firstMatch(error.toString());
+    final match = RegExp(r'totals\s+([0-9]+(?:\.[0-9]+)?)')
+        .firstMatch(error.toString());
     return match == null ? null : double.tryParse(match.group(1)!);
   }
 

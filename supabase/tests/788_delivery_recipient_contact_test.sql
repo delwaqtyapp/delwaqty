@@ -89,15 +89,15 @@ BEGIN
      AND NOT has_table_privilege('authenticated','public.order_recipient_phones','UPDATE')
      AND NOT has_table_privilege('authenticated','public.order_recipient_phones','DELETE'),
     '788: a client can write order_recipient_phones';
-  ASSERT to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)') IS NOT NULL,
-    '788: the 12-arg create_order is missing';
+  ASSERT to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text,numeric)') IS NOT NULL,
+    '788: create_order with the recipient parameters is missing';
   ASSERT to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)') IS NULL,
     '788: the 10-arg create_order survived - PostgREST would see two overloads';
   ASSERT has_function_privilege('authenticated',
-           'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)','EXECUTE'),
+           'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text,numeric)','EXECUTE'),
     '788: authenticated cannot execute create_order';
   ASSERT NOT has_function_privilege('anon',
-           'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)','EXECUTE'),
+           'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text,numeric)','EXECUTE'),
     '788: create_order is executable by anon';
   ASSERT to_regprocedure('public.delivery_contact_reason(uuid)') IS NOT NULL,
     '788: the delivery_contact_reason helper is missing';
@@ -105,7 +105,7 @@ BEGIN
     '788: the helper is executable by anon';
   ASSERT NOT has_function_privilege('authenticated','public.delivery_contact_reason(uuid)','EXECUTE'),
     '788: any signed-in caller can probe delivery_contact_reason for a known account id';
-  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure);
+  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text,numeric)'::regprocedure);
   ASSERT position('RECIPIENT_PHONE_REQUIRED' in v_def) > 0
      AND position('RECIPIENT_NAME_REQUIRED' in v_def) > 0,
     '788: create_order carries no recipient guard';

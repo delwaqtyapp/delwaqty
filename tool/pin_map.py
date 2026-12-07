@@ -26,6 +26,12 @@ What it reports, per pin:
   re-emitted   more than one migration creates the function, so the pin names a body that
                has been rewritten somewhere; the signature in the pin decides which one
 
+A reference is not a defect. 534 names `_legacy_grant_admin_permission`, which only 554
+creates, and it names it inside `IF to_regprocedure(...) IS NOT NULL THEN ... RAISE` - a
+presence check used as an ordering guard, so the reference is the point rather than a
+mistake. The tool reports references; whether a given one is a hazard is a reading of the
+file that no regex should pretend to do.
+
 Limits, stated rather than implied: functions are matched by name, not by signature, so
 an overloaded name maps every overload to every creator of that name. A pin inside a
 branch that only runs when the function already exists is still reported, because the
@@ -49,7 +55,7 @@ import tempfile
 MIGRATIONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "supabase", "migrations")
 
 FILE_RE = re.compile(r"^(\d+)_.*\.sql$")
-CREATE_RE = re.compile(r"CREATE\s+OR\s+REPLACE\s+FUNCTION\s+(?:public\.)?\"?([a-z_][a-z0-9_]*)\"?\s*\(", re.I)
+CREATE_RE = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?\"?([a-z_][a-z0-9_]*)\"?\s*\(", re.I)
 PIN_CAST_RE = re.compile(r"'public\.([a-z_][a-z0-9_]*)\s*\(([^']*)\)'\s*::\s*regprocedure", re.I)
 PIN_TO_RE = re.compile(r"to_regprocedure\(\s*'public\.([a-z_][a-z0-9_]*)\s*\(", re.I)
 
@@ -100,7 +106,11 @@ def classify(creators, pins):
                 rows.append({"number": number, "file": name, "function": function,
                              "creators": [0], "forward": [], "re_emitted": False, "baseline": True})
                 continue
-            forward = sorted(c for c in found if c > number)
+            # A creator at or below this file satisfies the pin under numeric order, even if a
+            # higher-numbered file re-creates the function later: the body exists when this file
+            # runs. Only a function whose every creator is above this file is a forward reference.
+            lower = [c for c in found if c < number]
+            forward = [] if lower else sorted(found)
             rows.append({
                 "number": number,
                 "file": name,
@@ -164,6 +174,14 @@ def self_test():
         creators, pins, declared = scan(tmp)
         rows = classify(creators, pins)
         assert all(r["function"] != "own" for r in rows), rows
+
+        # a lower creator makes a later re-creation order-safe: the body exists when the pin runs
+        write("250_f.sql", "select position('q' in pg_get_functiondef('public.late(integer)'::regprocedure));\n")
+        creators, pins, declared = scan(tmp)
+        rows = classify(creators, pins)
+        early_pin = [r for r in rows if r["number"] == 250][0]
+        assert early_pin["forward"] == [], early_pin
+        assert early_pin["creators"] == [200, 400], early_pin
 
         # a name created by two files is reported as re-emitted
         write("400_e.sql", "CREATE OR REPLACE FUNCTION public.late() RETURNS int LANGUAGE sql AS $$ select 4 $$;\n")

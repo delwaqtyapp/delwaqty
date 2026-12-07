@@ -139,7 +139,11 @@ DECLARE
 BEGIN
   FOREACH v_fn IN ARRAY ARRAY['public.merchant_request_payout(numeric,uuid,text)',
                               'public.admin_review_payout(uuid,boolean,text)',
-                              'public.admin_mark_payout_paid(uuid,text,text)',
+                              -- The door that exists before this file is the two-argument
+                              -- one: 1055 drops it and creates (uuid,text,text) with the
+                              -- reference. Checking the three-argument form here would refuse
+                              -- every chain, because nothing has created it yet.
+                              'public.admin_mark_payout_paid(uuid,text)',
                               'public.admin_reverse_payout(uuid,text)',
                               'public.admin_list_payout_requests(text,integer)'] LOOP
     IF to_regprocedure(v_fn) IS NULL THEN
@@ -155,7 +159,7 @@ BEGIN
   END IF;
 
   FOREACH v_fn IN ARRAY ARRAY['public.admin_review_payout(uuid,boolean,text)',
-                              'public.admin_mark_payout_paid(uuid,text,text)',
+                              'public.admin_mark_payout_paid(uuid,text)',
                               'public.admin_reverse_payout(uuid,text)',
                               'public.admin_list_payout_requests(text,integer)'] LOOP
     v_def := pg_get_functiondef(v_fn::regprocedure);

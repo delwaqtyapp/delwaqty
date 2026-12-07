@@ -1724,7 +1724,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get productCategory => 'الفئة';
 
   @override
-  String get productStock => 'الكمية المتاحة';
+  String get productStock => 'الكمية المخزنة';
 
   @override
   String get productAvailable => 'متاح للعملاء';
@@ -12940,4 +12940,13 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';
+
+  @override
+  String get invalidStockQuantity => 'وحدات كاملة فقط';
+
+  @override
+  String get stockQuantityTooLarge => 'كبيرة جدًا';
+
+  @override
+  String get stockQuantityHint => 'وحدات كاملة';
 }

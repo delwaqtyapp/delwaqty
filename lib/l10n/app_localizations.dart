@@ -24131,6 +24131,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The customers and debts screen is for the shop owner.'**
   String get posCustomerErrorForbidden;
+
+  /// No description provided for @invalidStockQuantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Whole units only'**
+  String get invalidStockQuantity;
+
+  /// No description provided for @stockQuantityTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Too large'**
+  String get stockQuantityTooLarge;
+
+  /// No description provided for @stockQuantityHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Whole units'**
+  String get stockQuantityHint;
 }
 
 class _AppLocalizationsDelegate

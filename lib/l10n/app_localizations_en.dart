@@ -13096,4 +13096,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get posCustomerErrorForbidden =>
       'The customers and debts screen is for the shop owner.';
+
+  @override
+  String get invalidStockQuantity => 'Whole units only';
+
+  @override
+  String get stockQuantityTooLarge => 'Too large';
+
+  @override
+  String get stockQuantityHint => 'Whole units';
 }

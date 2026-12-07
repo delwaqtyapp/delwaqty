@@ -574,7 +574,7 @@
   "comparePrice": "السعر القديم (قبل الخصم)",
   "productDescription": "الوصف",
   "productCategory": "الفئة",
-  "productStock": "الكمية المتاحة",
+  "productStock": "الكمية المخزنة",
   "productAvailable": "متاح للعملاء",
   "productImageUrl": "رابط الصورة (اختياري)",
   "saveProduct": "حفظ المنتج",
@@ -2550,17 +2550,41 @@
   "uploadProductPhoto": "رفع صورة المنتج",
   "productImagesTitle": "صور المنتج",
   "productImagesCount": "{count} من {max}",
-  "@productImagesCount": {"placeholders": {"count": {"type": "String"}, "max": {"type": "String"}}},
+  "@productImagesCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
   "productImagesHint": "اضغط مطولًا واسحب لترتيب الصور. الصورة الأولى هي الرئيسية.",
   "productImagesLoadFailed": "تعذر تحميل صور هذا المنتج. أعد المحاولة قبل تعديلها.",
   "productImagesAdd": "إضافة صور",
   "productImagesMainBadge": "رئيسية",
   "productImagesRemove": "حذف الصورة",
   "productImagesLimit": "يمكنك إضافة حتى {max} صور لكل منتج.",
-  "@productImagesLimit": {"placeholders": {"max": {"type": "String"}}},
+  "@productImagesLimit": {
+    "placeholders": {
+      "max": {
+        "type": "String"
+      }
+    }
+  },
   "productImagesFormats": "JPG أو PNG أو WebP، حتى 5 ميجا للصورة. يتم تصغير الصور تلقائيًا لتحميل أسرع على الهواتف القديمة.",
   "productGalleryPhotoLabel": "صورة {n} من {total}",
-  "@productGalleryPhotoLabel": {"placeholders": {"n": {"type": "String"}, "total": {"type": "String"}}},
+  "@productGalleryPhotoLabel": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
   "toggleProductAvailability": "تغيير حالة التوفر",
   "startOrderDelivery": "بدء التوصيل للعميل",
   "orderCustomerPhone": "هاتف العميل",
@@ -3319,8 +3343,12 @@
   "returnCashBackHint": "سعر البضاعة: {goods} ج.م. تكلفة التوصيل الأصلي ({delivery} ج.م) لا تُسترد، وتُخصم تكلفة توصيل الإرجاع من المبلغ المسترد.",
   "@returnCashBackHint": {
     "placeholders": {
-      "goods": {"type": "String"},
-      "delivery": {"type": "String"}
+      "goods": {
+        "type": "String"
+      },
+      "delivery": {
+        "type": "String"
+      }
     }
   },
   "returnFoodNotAllowed": "لا يمكن إرجاع الطعام والشراب.",
@@ -4339,17 +4367,44 @@
   "capEditorLoadFailedTitle": "مقدرناش نحمّل الصلاحيات",
   "capEditorLoadFailedBody": "اتأكد من النت وحاول تاني.",
   "capEditorScopeArea": "التغييرات هتتطبق على: {area}",
-  "@capEditorScopeArea": {"placeholders": {"area": {"type": "String"}}},
+  "@capEditorScopeArea": {
+    "placeholders": {
+      "area": {
+        "type": "String"
+      }
+    }
+  },
   "capEditorScopeAll": "التغييرات هتتطبق في كل المناطق",
   "capEditorSave": "حفظ التغييرات ({count})",
-  "@capEditorSave": {"placeholders": {"count": {"type": "int"}}},
+  "@capEditorSave": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "capEditorSaveNone": "مفيش تغييرات",
   "capEditorDiscard": "تجاهل",
   "capEditorSaved": "اتحدّثت الصلاحيات",
   "capEditorPartial": "{failed} من {total} تغييرات اترفضت. الباقي اتحفظ.",
-  "@capEditorPartial": {"placeholders": {"failed": {"type": "int"}, "total": {"type": "int"}}},
+  "@capEditorPartial": {
+    "placeholders": {
+      "failed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "capEditorPending": "{count} لسه متحفظتش",
-  "@capEditorPending": {"placeholders": {"count": {"type": "int"}}},
+  "@capEditorPending": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "capEditorLeaveTitle": "تخرج من غير حفظ؟",
   "capEditorLeaveBody": "التغييرات اللي لسه متحفظتش هتضيع.",
   "capEditorLeaveYes": "اخرج",
@@ -5237,5 +5292,8 @@
   "posCustomerErrorGeneric": "تعذر تحميل البيانات. حاول مرة أخرى.",
   "posCustomerErrorSave": "تعذر حفظ العميل. حاول مرة أخرى.",
   "posCustomerErrorNoShop": "لا يوجد متجر مرتبط بحسابك.",
-  "posCustomerErrorForbidden": "شاشة العملاء والديون للمالك فقط."
+  "posCustomerErrorForbidden": "شاشة العملاء والديون للمالك فقط.",
+  "invalidStockQuantity": "وحدات كاملة فقط",
+  "stockQuantityTooLarge": "كبيرة جدًا",
+  "stockQuantityHint": "وحدات كاملة"
 }

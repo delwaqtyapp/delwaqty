@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Delwaqty.Pos.Core.Sales;
 using Xunit;
 
@@ -61,11 +62,19 @@ namespace Delwaqty.Pos.Core.Tests
             AssertShopLanguage(ex);
         }
 
-        [Fact]
-        public void A_Zero_Payment_Row_Is_Refused_With_A_Code()
+        /// <summary>
+        /// Zero and negative are the same branch in AddPayment, and zero is the one a
+        /// cashier reaches by fat-fingering the amount field - a shop-floor event, not a
+        /// theoretical one. Coverage, not a red-first proof: both were refused before the
+        /// code existed, so these cases are green on the code they land with.
+        /// </summary>
+        [Theory]
+        [InlineData(0.0)]
+        [InlineData(-5.0)]
+        public void A_Zero_Or_Negative_Payment_Is_Refused_With_A_Code(double amount)
         {
             var s = OneLine();
-            var ex = Assert.Throws<SaleEntryRefused>(() => s.AddPayment("cash", 0m));
+            var ex = Assert.Throws<SaleEntryRefused>(() => s.AddPayment("cash", (decimal)amount));
             Assert.Equal(SaleEntryCodes.PaymentZeroRow, ex.Code);
             AssertShopLanguage(ex);
         }
@@ -77,6 +86,45 @@ namespace Delwaqty.Pos.Core.Tests
             var ex = Assert.Throws<SaleEntryRefused>(() => s.AddPayment("crypto", 10m));
             Assert.Equal(SaleEntryCodes.UnknownMethod, ex.Code);
             AssertShopLanguage(ex);
+        }
+
+        private static SaleEntryRefused Capture(Action act)
+        {
+            var ex = Record.Exception(act) as SaleEntryRefused;
+            Assert.NotNull(ex);
+            return ex!;
+        }
+
+        /// <summary>
+        /// The point of the set is not that each refusal fires - it is that the four are
+        /// refused together and each one is distinguishable from the others by what it
+        /// says. Without this test a future edit could collapse two messages into one and
+        /// every individual case would still pass.
+        ///
+        /// The declared code list is read from SaleEntryCodes by reflection, so a code
+        /// added without a case here fails this test rather than slipping through.
+        /// </summary>
+        [Fact]
+        public void Every_Refusal_Is_Distinguishable_From_Every_Other()
+        {
+            var all = new[]
+            {
+                Capture(() => { var s = OneLine(); s.AddPayment("cash", 150m); s.Close(); }),
+                Capture(() => { var s = OneLine(); s.CustomerId = "cust-1"; s.AddPayment("deferred", 150m); s.Close(); }),
+                Capture(() => { var s = OneLine(); s.AddPayment("cash", 0m); }),
+                Capture(() => { var s = OneLine(); s.AddPayment("crypto", 10m); }),
+                Capture(() => { var s = OneLine(); s.AddPayment("deferred", 20m); s.Close(); }),
+            };
+
+            Assert.Equal(all.Length, all.Select(x => x.Code).Distinct().Count());
+            Assert.Equal(all.Length, all.Select(x => x.Message).Distinct().Count());
+
+            var declared = typeof(SaleEntryCodes)
+                .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+                .Select(f => (string)f.GetValue(null))
+                .OrderBy(x => x, StringComparer.Ordinal)
+                .ToArray();
+            Assert.Equal(declared, all.Select(x => x.Code).OrderBy(x => x, StringComparer.Ordinal).ToArray());
         }
     }
 }

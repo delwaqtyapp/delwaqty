@@ -249,7 +249,8 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  -- 1022 owner-only: the owner's decision of 2026-12-07. Approving, marking
+  -- 1022: owner only. Delegation cannot reach a payout.
+  -- The owner's decision of 2026-12-07: approving, marking
   -- paid and reversing a merchant payout are owner only. FINANCIAL_SETTLEMENT_
   -- APPROVE stays a real code, but it is no longer sufficient: 554 lets the
   -- owner grant it, so the code alone let a delegated admin move merchant

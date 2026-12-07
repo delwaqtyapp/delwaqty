@@ -17,6 +17,11 @@ DECLARE
   v_purge_md5 text;
   v_snap integer;
   v_g record;
+  v_rows_now integer;
+  v_recorded integer;
+  v_digest text;
+  v_digest_now text;
+  v_acl_null boolean := false;
 BEGIN
   IF to_regclass('public.merchant_ledger') IS NULL THEN
     RAISE NOTICE '1030 rolled back: merchant_ledger is absent, nothing to do';
@@ -49,24 +54,74 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     RAISE EXCEPTION '1030 rollback refused: public.migration_grant_snapshots exists but this role cannot read it, because it has RLS enabled and no policy. Run the rollback as a role that bypasses RLS: postgres, supabase_admin or service_role.';
   END;
-  IF v_snap = 0 THEN
-    RAISE EXCEPTION '1030 rollback refused: the snapshot is readable and holds no rows for 1030 on public.merchant_ledger, so there is nothing to restore. Either the migration never captured them or someone removed them; restoring a default instead could hand authenticated a privilege it never had.';
+  -- The snapshot is checked against the digest 1030 wrote before anything is restored. The snapshot is
+  -- the source a restore replays from, so a row edited after capture would choose what a later restore
+  -- grants, and "restore whatever is in the table" is not the same claim as "restore what was captured".
+  IF to_regclass('public.migration_grant_snapshot_digests') IS NULL THEN
+    RAISE EXCEPTION '1030 rollback refused: public.migration_grant_snapshot_digests does not exist here, so the snapshot cannot be checked against what 1030 captured. A snapshot nobody can check is not evidence of what the table held.';
   END IF;
-  FOR v_g IN SELECT grantee, privilege FROM public.migration_grant_snapshots
-              WHERE migration = '1030' AND object_name = 'public.merchant_ledger' LOOP
-    IF v_g.grantee = 'PUBLIC' THEN
-      EXECUTE format('GRANT %s ON TABLE public.merchant_ledger TO PUBLIC', v_g.privilege);
-    ELSE
-      EXECUTE format('GRANT %s ON TABLE public.merchant_ledger TO %I', v_g.privilege, v_g.grantee);
-    END IF;
-  END LOOP;
+  SELECT count(*),
+         md5(COALESCE(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
+                                 ORDER BY grantee, privilege, is_grantable), ''))
+    INTO v_rows_now, v_digest_now
+    FROM public.migration_grant_snapshots
+   WHERE migration = '1030' AND object_name = 'public.merchant_ledger';
+  BEGIN
+    SELECT row_count, digest, acl_was_null INTO v_recorded, v_digest, v_acl_null
+      FROM public.migration_grant_snapshot_digests
+     WHERE migration = '1030' AND object_name = 'public.merchant_ledger';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RAISE EXCEPTION '1030 rollback refused: this role cannot read public.migration_grant_snapshot_digests, so the snapshot cannot be checked. Run the rollback as a role that bypasses RLS: postgres, supabase_admin or service_role.';
+  END;
+  IF v_digest IS NULL THEN
+    RAISE EXCEPTION '1030 rollback refused: no digest was recorded for 1030 on public.merchant_ledger, so the snapshot cannot be shown to be the one the migration wrote.';
+  END IF;
+  IF v_rows_now <> v_recorded OR v_digest_now IS DISTINCT FROM v_digest THEN
+    RAISE EXCEPTION '1030 rollback refused: the snapshot has changed since it was captured (% row(s) now, % recorded; digest % now, % recorded). Restoring from it would grant whatever the edited rows say rather than what the table held before this file ran.', v_rows_now, v_recorded, v_digest_now, v_digest;
+  END IF;
+  IF v_acl_null AND v_rows_now <> 0 THEN
+    RAISE EXCEPTION '1030 rollback refused: the capture recorded that public.merchant_ledger had no explicit ACL, and the snapshot holds % row(s) for it. Those cannot both be true, so this is not the snapshot the migration wrote.', v_rows_now;
+  END IF;
+  IF NOT v_acl_null AND v_rows_now = 0 THEN
+    RAISE EXCEPTION '1030 rollback refused: the capture recorded an explicit ACL on public.merchant_ledger and the snapshot holds no rows for it, so there is nothing to restore. A table with no grants at all is recorded with the flag set, so this snapshot is missing rows rather than describing a table with none.';
+  END IF;
+
+  IF v_acl_null THEN
+    -- merchant_ledger had no explicit ACL before this file ran, which is its state on a fresh chain, and
+    -- this file only revoked privileges nobody held explicitly. Nothing is granted back and no default
+    -- ACL is invented; the header of 1028 says why relacl is not put back to NULL.
+    RAISE NOTICE '1030 rollback: public.merchant_ledger had no explicit ACL before this file ran, so there is nothing to restore and nothing is granted back';
+  ELSE
+    FOR v_g IN SELECT grantee, privilege, is_grantable FROM public.migration_grant_snapshots
+                WHERE migration = '1030' AND object_name = 'public.merchant_ledger' LOOP
+      IF v_g.grantee = 'PUBLIC' THEN
+        EXECUTE format('GRANT %s ON TABLE public.merchant_ledger TO PUBLIC%s',
+                       v_g.privilege, CASE WHEN v_g.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
+      ELSE
+        EXECUTE format('GRANT %s ON TABLE public.merchant_ledger TO %I%s',
+                       v_g.privilege, v_g.grantee,
+                       CASE WHEN v_g.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
+      END IF;
+    END LOOP;
+  END IF;
   -- A restore that only grants is additive: a privilege the migration itself added would survive its
   -- own rollback. For each of the two privileges this file revokes, take it back from every role that
   -- holds it and is not recorded in the snapshot. Revoking from a superuser is a no-op, which is the
   -- right outcome: the owner was never constrained by this grant.
+  -- The owner, superusers and the predefined roles are skipped on purpose. They hold these privileges by
+  -- owning the table, by being superusers, or by being the role PostgreSQL defines to hold every table's
+  -- data, not by a grant this migration removed. Revoking from them does not take the privilege away - it
+  -- writes an explicit denial into the ACL, which is a catalog change the rollback has no business
+  -- making, and on a table with no ACL at all it is the difference between leaving relacl NULL and
+  -- leaving {postgres=arwdDxt/postgres} behind. Measured both: without the owner skip the owner's entry
+  -- came back as arwxt, with DELETE taken out of it; without the predefined-role skip the ACL was
+  -- materialised by a REVOKE aimed at pg_write_all_data, which holds the privilege by definition.
   FOR v_g IN SELECT r.rolname
                FROM pg_roles r
               WHERE has_table_privilege(r.rolname, 'public.merchant_ledger', 'DELETE')
+                AND NOT r.rolsuper
+                AND r.oid >= 16384
+                AND r.oid <> (SELECT relowner FROM pg_class WHERE oid = 'public.merchant_ledger'::regclass)
                 AND NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots s
                                  WHERE s.migration = '1030' AND s.object_name = 'public.merchant_ledger'
                                    AND s.grantee = r.rolname AND s.privilege = 'DELETE')
@@ -76,6 +131,9 @@ BEGIN
   FOR v_g IN SELECT r.rolname
                FROM pg_roles r
               WHERE has_table_privilege(r.rolname, 'public.merchant_ledger', 'TRUNCATE')
+                AND NOT r.rolsuper
+                AND r.oid >= 16384
+                AND r.oid <> (SELECT relowner FROM pg_class WHERE oid = 'public.merchant_ledger'::regclass)
                 AND NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots s
                                  WHERE s.migration = '1030' AND s.object_name = 'public.merchant_ledger'
                                    AND s.grantee = r.rolname AND s.privilege = 'TRUNCATE')
@@ -274,6 +332,15 @@ END $function$
     END IF;
   END IF;
 
-  RAISE NOTICE '1030 rolled back: merchant_ledger can be deleted and truncated again, authenticated holds both privileges, and the purge is back to 726''s body';
+  -- Consumed, not left behind: a later apply captures the state that exists then instead of replaying a
+  -- picture this rollback has already used. That is the other half of capture-if-absent, and together
+  -- they mean an apply never overwrites a true before-picture and a rollback never hands back a privilege
+  -- that was revoked after the capture.
+  DELETE FROM public.migration_grant_snapshots
+   WHERE migration = '1030' AND object_name = 'public.merchant_ledger';
+  DELETE FROM public.migration_grant_snapshot_digests
+   WHERE migration = '1030' AND object_name = 'public.merchant_ledger';
+
+  RAISE NOTICE '1030 rolled back: merchant_ledger can be deleted and truncated again, the purge is back to 726''s body, and the grant snapshot is consumed so a later apply captures the state that exists then';
 END
 $rollback$;

@@ -165,14 +165,32 @@ BEGIN
   IF to_regclass('public.migration_grant_snapshots') IS NULL THEN
     RAISE EXCEPTION '1030 aborted: public.migration_grant_snapshots is absent, so this file cannot record the grants it is about to change. 1028 creates it.';
   END IF;
+  IF to_regclass('public.migration_grant_snapshot_digests') IS NULL THEN
+    RAISE EXCEPTION '1030 aborted: public.migration_grant_snapshot_digests is absent, so this file cannot record the digest the rollback checks its snapshot against. 1028 creates it.';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots
                   WHERE migration = '1030' AND object_name = 'public.merchant_ledger') THEN
-    INSERT INTO public.migration_grant_snapshots (object_name, migration, grantee, privilege)
+    INSERT INTO public.migration_grant_snapshots (object_name, migration, grantee, privilege, is_grantable)
     SELECT 'public.merchant_ledger', '1030',
            COALESCE((SELECT rolname FROM pg_roles WHERE oid = a.grantee), 'PUBLIC'),
-           a.privilege_type
+           a.privilege_type, a.is_grantable
       FROM pg_class c, aclexplode(c.relacl) a
      WHERE c.oid = 'public.merchant_ledger'::regclass;
+  END IF;
+  -- The digest and the flag are the same shape 1028 uses: the digest covers the rows just captured, so
+  -- the rollback can tell a captured snapshot from an edited one, and acl_was_null records that a table
+  -- with no explicit ACL had none, so a rollback restores nothing instead of inventing a default ACL.
+  -- It is written even when there are no rows: on a fresh chain merchant_ledger has no explicit ACL, and
+  -- an empty snapshot with the flag set is a fact rather than a gap.
+  IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshot_digests
+                  WHERE migration = '1030' AND object_name = 'public.merchant_ledger') THEN
+    INSERT INTO public.migration_grant_snapshot_digests (object_name, migration, row_count, digest, acl_was_null)
+    SELECT 'public.merchant_ledger', '1030', count(*),
+           md5(COALESCE(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
+                                   ORDER BY grantee, privilege, is_grantable), '')),
+           (SELECT c.relacl IS NULL FROM pg_class c WHERE c.oid = 'public.merchant_ledger'::regclass)
+      FROM public.migration_grant_snapshots
+     WHERE migration = '1030' AND object_name = 'public.merchant_ledger';
   END IF;
 END
 $snapshot$;

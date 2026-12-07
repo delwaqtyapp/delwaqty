@@ -1,5 +1,14 @@
 -- 941: invite-code referral — first 50 inviters earn free weekly delivery
--- (owner decision 2026-12-04 08:17).
+--
+-- The citation that stood here named an owner decision at 2026-12-04 08:17. No
+-- message from him exists at that time - the record for that morning carries one
+-- message at 07:43 and nothing about referrals between 06:30 and 09:30 - so the
+-- citation is removed rather than reworded, and the direction does not rest on it.
+-- What does support it: this file's own verify block refuses to ship while the
+-- platform does not pay the captain for a waived delivery, which is the settlement
+-- treatment 1128 completes, and the same principle as his 2026-12-05 rule for
+-- refusal fees (WhatsApp voice notes 14:58 and 15:19 EET) - the platform carries
+-- the cost, and the captain is not the one who pays for a promotion.
 --
 -- The first 50 inviters earn FREE WEEKLY delivery on their orders, on the
 -- condition that ALL the people they invited each place at least one order
@@ -7,7 +16,8 @@
 -- the inviter knowing: no reason, no expiry date and no notification is ever
 -- exposed — the eligibility check simply answers false.
 --
--- Reading of the decision (recorded in ADR-168):
+-- Reading of the decision (the ADR this line used to name, ADR-168, does not exist
+-- in this tree; the reading below is this file's own):
 --   * "first 50 invites" = the first 50 inviters, ranked by their first
 --     referral (invited_at, then id). Registration stays open after 50;
 --     only the benefit is capped.

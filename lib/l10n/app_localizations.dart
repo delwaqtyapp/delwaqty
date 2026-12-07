@@ -24155,6 +24155,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Limit: {perRequest} per request, {perDay} per day.'**
   String adminPayoutCapsLine(String perRequest, String perDay);
+
+  /// No description provided for @merchantStatusSignedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'You are signed out. Sign in again, then change the status.'**
+  String get merchantStatusSignedOut;
+
+  /// No description provided for @merchantStatusNotAuthorized.
+  ///
+  /// In en, this message translates to:
+  /// **'You are not allowed to change this merchant status.'**
+  String get merchantStatusNotAuthorized;
+
+  /// No description provided for @merchantStatusNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'That merchant no longer exists. Refresh the list.'**
+  String get merchantStatusNotFound;
+
+  /// No description provided for @merchantStatusOutsideRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'That merchant is outside your region, so you cannot change the status.'**
+  String get merchantStatusOutsideRegion;
+
+  /// No description provided for @merchantStatusInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'That is not a status a merchant can be set to.'**
+  String get merchantStatusInvalid;
 }
 
 class _AppLocalizationsDelegate

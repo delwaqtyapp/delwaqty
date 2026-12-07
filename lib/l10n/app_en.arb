@@ -5516,5 +5516,10 @@
   "payoutErrorOverDailyLimit": "Today's payouts would pass {limit}. You have {remaining} left today.",
   "@payoutErrorOverDailyLimit": {"placeholders": {"limit": {"type": "String"}, "remaining": {"type": "String"}}},
   "adminPayoutCapsLine": "Limit: {perRequest} per request, {perDay} per day.",
-  "@adminPayoutCapsLine": {"placeholders": {"perRequest": {"type": "String"}, "perDay": {"type": "String"}}}
+  "@adminPayoutCapsLine": {"placeholders": {"perRequest": {"type": "String"}, "perDay": {"type": "String"}}},
+  "merchantStatusSignedOut": "You are signed out. Sign in again, then change the status.",
+  "merchantStatusNotAuthorized": "You are not allowed to change this merchant status.",
+  "merchantStatusNotFound": "That merchant no longer exists. Refresh the list.",
+  "merchantStatusOutsideRegion": "That merchant is outside your region, so you cannot change the status.",
+  "merchantStatusInvalid": "That is not a status a merchant can be set to."
 }

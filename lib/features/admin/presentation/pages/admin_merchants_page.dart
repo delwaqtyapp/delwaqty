@@ -13,6 +13,7 @@ import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_l
 import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_policy_dialog.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/admin/domain/entities/merchant_status_refusal.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 
 import 'dart:async';
@@ -163,8 +164,8 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                         merchant: merchant,
                         l10n: l10n,
                         onStatusChanged: (status) async {
-                          final adminService = ref.read(adminServiceProvider);
-                          final ok = await adminService.updateMerchantStatus(
+                          final service = ref.read(adminServiceProvider);
+                          final refusal = await service.updateMerchantStatus(
                             merchant['id'] as String,
                             status,
                           );
@@ -172,16 +173,17 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                           // data: refresh all of them, not just this view.
                           ref.invalidate(adminMerchantsProvider);
                           ref.invalidate(adminPendingMerchantsCountProvider);
-                          // The service swallows the error and answers false,
-                          // and this call used to drop that answer, so a write
-                          // the server rejected closed the menu and said nothing.
-                          // It cannot catch the silent case: an UPDATE the RLS
-                          // SELECT policy hides matches zero rows without an
-                          // error, which needs a server-side verdict, not a
-                          // RETURNING check (see the PR body).
-                          if (!ok && context.mounted) {
+                          // 1035: the RPC raises five distinct refusals and
+                          // this used to print one generic line over all of
+                          // them, which told an admin outside the merchant's
+                          // region to try again all night. Each case gets its
+                          // own sentence; an unrecognised one keeps the
+                          // generic line rather than showing raw Postgres text.
+                          if (refusal != null && context.mounted) {
                             ScaffoldMessenger.of(context).showTrackedSnackBar(
-                              SnackBar(content: Text(l10n.somethingWentWrong)),
+                              SnackBar(
+                                content: Text(_refusalText(l10n, refusal)),
+                              ),
                             );
                           }
                         },
@@ -1235,5 +1237,25 @@ String _merchantTypeLabel(AppLocalizations l10n, String type) {
       return l10n.cafe;
     default:
       return type;
+  }
+}
+
+/// The five refusals `admin_set_merchant_status` can raise, each with the
+/// sentence the admin needs. A generic "try again" here is worse than nothing:
+/// three of the five cannot be fixed by trying again.
+String _refusalText(AppLocalizations l10n, MerchantStatusRefusal refusal) {
+  switch (refusal) {
+    case MerchantStatusRefusal.signedOut:
+      return l10n.merchantStatusSignedOut;
+    case MerchantStatusRefusal.notAuthorized:
+      return l10n.merchantStatusNotAuthorized;
+    case MerchantStatusRefusal.merchantNotFound:
+      return l10n.merchantStatusNotFound;
+    case MerchantStatusRefusal.outsideRegion:
+      return l10n.merchantStatusOutsideRegion;
+    case MerchantStatusRefusal.invalidStatus:
+      return l10n.merchantStatusInvalid;
+    case MerchantStatusRefusal.unknown:
+      return l10n.somethingWentWrong;
   }
 }

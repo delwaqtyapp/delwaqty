@@ -13115,4 +13115,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String adminPayoutCapsLine(String perRequest, String perDay) {
     return 'Limit: $perRequest per request, $perDay per day.';
   }
+
+  @override
+  String get merchantStatusSignedOut =>
+      'You are signed out. Sign in again, then change the status.';
+
+  @override
+  String get merchantStatusNotAuthorized =>
+      'You are not allowed to change this merchant status.';
+
+  @override
+  String get merchantStatusNotFound =>
+      'That merchant no longer exists. Refresh the list.';
+
+  @override
+  String get merchantStatusOutsideRegion =>
+      'That merchant is outside your region, so you cannot change the status.';
+
+  @override
+  String get merchantStatusInvalid =>
+      'That is not a status a merchant can be set to.';
 }

@@ -531,6 +531,11 @@ class AdminRepository implements admin.AdminRepository {
         'admin_set_merchant_status',
         params: {'p_merchant_id': merchantId, 'p_status': status},
       );
+    } on PostgrestException catch (e) {
+      // The RPC raises five different refusals. Pass the server's own words up
+      // unwrapped: the panel tells them apart, and a wrapper here would leave
+      // the caller parsing a prefix instead of reading the message.
+      throw AdminException(e.message);
     } catch (e) {
       throw AdminException('Failed to update merchant status: $e');
     }

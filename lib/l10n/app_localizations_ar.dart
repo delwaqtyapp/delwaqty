@@ -12958,4 +12958,23 @@ class AppLocalizationsAr extends AppLocalizations {
   String adminPayoutCapsLine(String perRequest, String perDay) {
     return 'الحد: $perRequest للطلب الواحد، و$perDay في اليوم.';
   }
+
+  @override
+  String get merchantStatusSignedOut =>
+      'أنت مسجّل الخروج. سجّل الدخول من جديد ثم غيّر الحالة.';
+
+  @override
+  String get merchantStatusNotAuthorized =>
+      'ليس لديك صلاحية لتغيير حالة هذا التاجر.';
+
+  @override
+  String get merchantStatusNotFound =>
+      'هذا التاجر لم يعد موجودًا. حدّث القائمة.';
+
+  @override
+  String get merchantStatusOutsideRegion =>
+      'هذا التاجر خارج منطقتك، لذلك لا يمكنك تغيير حالته.';
+
+  @override
+  String get merchantStatusInvalid => 'هذه ليست حالة يمكن ضبط التاجر عليها.';
 }

@@ -7,6 +7,7 @@ import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/features/provider/merchant/domain/entities/merchant_order.dart';
 import 'package:delwaqty/features/provider/merchant/domain/entities/merchant_stats.dart';
+import 'package:delwaqty/features/provider/merchant/domain/product_images_logic.dart';
 
 final supabaseMerchantDashboardDataSourceProvider =
     Provider<SupabaseMerchantDashboardDataSource>((ref) {
@@ -303,15 +304,47 @@ class SupabaseMerchantDashboardDataSource {
     String merchantId,
     Map<String, dynamic> product,
   ) async {
+    final productId = (product['id'] as String?) ?? newProductId();
+    // products.stock_quantity defaults to 0 when the caller sends no figure (baseline), so the
+    // inventory row below carries the number the product itself will store. A caller that sends an
+    // explicit null gets no row: a product nobody has counted is not counted, and this method will
+    // not invent a figure for it.
+    final stock = product.containsKey('stock_quantity')
+        ? product['stock_quantity'] as num?
+        : 0;
     try {
       await _client.from('products').insert({
         ...product,
+        'id': productId,
         'merchant_id': merchantId,
         'created_at': DateTime.now().toIso8601String(),
       });
     } catch (e) {
       _logger.e('Failed to create product', e);
       rethrow;
+    }
+    // 1034 drops trg_auto_sync_product_inventory, which created this row for every product insert
+    // (seeded at 50 when the product carried no figure). Nothing else creates it for a product
+    // inserted here, and the stock screen reads product_inventory as its source, so without this
+    // the product would be missing from that screen until its first stock movement.
+    if (stock == null) return;
+    try {
+      // upsert, not insert: while the trigger still exists it has already written this row by the
+      // time we get here, so the two orderings of this commit and its migration both work and
+      // neither logs a duplicate-key error.
+      await _client.from('product_inventory').upsert({
+        'product_id': productId,
+        'merchant_id': merchantId,
+        'stock_quantity': stock,
+        'reserved_quantity': 0,
+        'low_stock_threshold': 5,
+        'is_in_stock': stock > 0,
+      }, onConflict: 'product_id');
+    } catch (e) {
+      // The product exists, so this is not a failed creation and must not be reported as one: the
+      // row is created by the first stock movement (adjust_stock inserts it when it is missing).
+      // The log names the product id, which is the only place this gap is visible.
+      _logger.e('Product $productId was created but its inventory row was not', e);
     }
   }
 

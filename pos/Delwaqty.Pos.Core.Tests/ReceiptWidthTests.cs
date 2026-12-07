@@ -64,12 +64,21 @@ namespace Delwaqty.Pos.Core.Tests
                 s.Close();
 
                 var text = ReceiptBuilder.Build(Ctx(), s);
-                Assert.Contains("12.50", text);
-                Assert.Contains("25", text);
-                foreach (var arabicIndic in new[] { '\u0660','\u0661','\u0662','\u0663','\u0664','\u0665','\u0666','\u0667','\u0668','\u0669' })
-                {
-                    Assert.DoesNotContain(arabicIndic.ToString(), text);
-                }
+
+                // Ordinal on purpose. A culture-sensitive search under ar-EG treats the
+                // Arabic-Indic zero as equal to the Latin zero, so the first version of
+                // this test matched the "0" in the shop's phone number and went red on a
+                // receipt that was already correct. The comparison has to be byte-for-byte
+                // or the check cannot tell the two numeral systems apart.
+                Assert.Contains("12.50", text, StringComparison.Ordinal);
+                Assert.Contains("25", text, StringComparison.Ordinal);
+
+                // Prove the instrument can tell "no Arabic-Indic digit" from "did not look":
+                // the same predicate has to find one when one is there.
+                Assert.True(HasArabicIndic("الإجمالي: ١٢.٥٠"),
+                    "the digit check cannot see Arabic-Indic digits at all, so its silence about the receipt means nothing");
+                Assert.False(HasArabicIndic(text),
+                    "the receipt printed Arabic-Indic digits under ar-EG:\n" + text);
             }
             finally { Thread.CurrentThread.CurrentCulture = before; }
         }
@@ -97,6 +106,16 @@ namespace Delwaqty.Pos.Core.Tests
             }
             Assert.True(found, "the line total " + totalText + " is not whole on any single line of:\n" + text);
             Assert.DoesNotContain("***", text);
+        }
+
+        /// <summary>Ordinal by construction: a codepoint range, not a culture-aware compare.</summary>
+        private static bool HasArabicIndic(string s)
+        {
+            foreach (var ch in s)
+            {
+                if (ch >= '\u0660' && ch <= '\u0669') return true;
+            }
+            return false;
         }
 
         private static ReceiptBuilder.Context Ctx()

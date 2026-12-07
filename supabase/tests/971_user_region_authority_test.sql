@@ -382,7 +382,10 @@ BEGIN
 
   -- (b2) a second mark-paid on the same payout writes no second row and leaves the
   -- state alone: one payout, one debit, at the moment the money moved.
-  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  -- 1022: the caller is the platform owner. As a delegated admin this call would stop
+  -- at FORBIDDEN and never reach the state this case is about, which is the second
+  -- attempt on an already paid row.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_mark_payout_paid(v_req, '971 paid twice', 'TRX-971-A2');
   PERFORM set_config('role','none',true);
@@ -403,7 +406,9 @@ BEGIN
 
   -- (b3) the reversal returns exactly what the debit took and the payout nets zero.
   -- One compensating row, not one per debit and not a fresh credit of the request.
-  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  -- 1022: owner only, same reason as (b2). The delegated admin's refusal is asserted
+  -- in (c) and (c2), where the gate is the subject rather than an obstacle.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_reverse_payout(v_req, '971 reversal');
   PERFORM set_config('role','none',true);
@@ -601,7 +606,9 @@ BEGIN
   INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description)
   SELECT v_m4, 'debit', r.amount, r.currency, 'hand written at a psql prompt'
     FROM public.merchant_payout_requests r WHERE r.id = v_req5;
-  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  -- 1022: owner only. As a delegated admin this would answer FORBIDDEN and the
+  -- ambiguous-debit branch would never be reached.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_mark_payout_paid(v_req5, '971 ambiguous debit', 'TRX-971-D');
   PERFORM set_config('role','none',true);
@@ -922,27 +929,45 @@ BEGIN
       public._member_region_id(v_o_disc), v_country;
   END IF;
 
-  -- the list itself
+  -- the list itself. 1022 gated admin_list_payout_requests to the platform owner,
+  -- so the country admin is refused at that gate. This caller is deliberately kept
+  -- fully qualified - it holds the region assignment and the permission above - so
+  -- FORBIDDEN can only be the owner gate and not a missing grant.
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_list_payout_requests('pending', 50);
   PERFORM set_config('role','none',true);
-  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
-    RAISE EXCEPTION '971 list: the country admin could not read the payout queue: %', v_res;
+  IF v_res->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
+    RAISE EXCEPTION '971 list: a country admin was not refused the payout queue: %', v_res;
   END IF;
-  SELECT array_agg((x->>'id')::uuid) INTO v_ids
-    FROM jsonb_array_elements(coalesce(v_res->'requests','[]'::jsonb)) x;
-  IF v_req_in <> ALL (coalesce(v_ids,'{}')) THEN
-    RAISE EXCEPTION '971 list: the queue does not show a pending payout from inside the admin''s region';
-  END IF;
-  IF v_req_out = ANY (coalesce(v_ids,'{}')) THEN
-    RAISE EXCEPTION '971 list: the queue shows a pending payout from a region outside the admin''s scope';
-  END IF;
-  IF v_req_disc = ANY (coalesce(v_ids,'{}')) THEN
-    RAISE EXCEPTION '971 list: the queue filters on the member''s own choice (discovery) instead of the verified region (authority): the owner verified in % is listed because they chose %', v_a, v_country;
+  -- A refusal that still carried rows would pass a code-only check, which is the
+  -- shape of a gate that returns the answer and the error together.
+  IF v_res ? 'requests' THEN
+    RAISE EXCEPTION '971 list: the refused queue call still returned a requests key: %', v_res;
   END IF;
 
-  -- the source of the filter, not just its effect: a behavioural check on a country admin cannot
-  -- fail for a discovery filter alone on a database where the two agree, so the body is checked too
+  -- WHAT THIS CASE NO LONGER ASSERTS, AND WHERE IT WENT.
+  --
+  -- The behavioural half is gone, and it is gone because the code bypasses the thing
+  -- it was testing. 1022 gates this function to the owner, and the body then bypasses
+  -- its own region filter for that caller:
+  --     WHERE (public._is_owner_uid(auth.uid()) OR ( ...region checks... ))
+  -- So the only caller who can reach the function is the caller who never evaluates
+  -- the filter, and no fixture can observe it through the RPC. Three assertions were
+  -- removed rather than left failing or made to pass by a weaker reading:
+  --   1. the in-scope pending payout is listed;
+  --   2. the out-of-scope pending payout is not listed;
+  --   3. the owner verified in A who chose the country is not listed by discovery.
+  -- The three fixtures below (v_req_in, v_req_out, v_req_disc) are kept, unused by any
+  -- assertion, precisely so they are staged for the restoration: they are the rows
+  -- those three assertions need. todo-01M9826465QPN6WN0V3NQQ9SGT owns the bypass,
+  -- asks whether the owner path should be region-scoped rather than filter-bypassing,
+  -- and whoever fixes it restores those three assertions here. Until then the filter
+  -- is pinned in source only, which is the honest thing it can be.
+
+  -- the source of the filter, now its only witness: a behavioural check on a country
+  -- admin cannot fail for a discovery filter alone on a database where the two agree,
+  -- so the body is checked with its comments stripped - the form the code calls the
+  -- helper, not a LIKE over a name a comment would satisfy
   SELECT pg_get_functiondef('public.admin_list_payout_requests(text,integer)'::regprocedure) INTO v_res_text;
   v_res_text := regexp_replace(v_res_text, '--[^\n]*', '', 'g');
   IF position('_member_verified_region_id(' in v_res_text) = 0 THEN
@@ -960,4 +985,4 @@ BEGIN
 END
 $t10$;
 
-select 'PASS 971: member write path closed, authority and discovery are separate columns, the authority helper answers only its owner, an admin or a backend, the removal path downgrades the authority it wrote, the payout records its approval region, mark-paid writes the debit once when the money moves, refuses one short of its request and refuses one it cannot recognise as this payout''s rather than guessing, the reversal nets the payout to zero, the payout queue filters on the verified region and reads the list, and the discovery-helper consumer set is pinned' as result;
+select 'PASS 971: member write path closed, authority and discovery are separate columns, the authority helper answers only its owner, an admin or a backend, the removal path downgrades the authority it wrote, the payout records its approval region, mark-paid writes the debit once when the money moves, refuses one short of its request and refuses one it cannot recognise as this payout''s rather than guessing, the reversal nets the payout to zero, the payout queue is owner-only under 1022 with its region filter pinned in source until the owner bypass is scoped, and the discovery-helper consumer set is pinned' as result;

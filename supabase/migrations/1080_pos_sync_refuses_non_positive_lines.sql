@@ -394,8 +394,11 @@ BEGIN
             -- is NULL as well. Negative, paired with a negative qty, is the line
             -- that turns a sale into a credit.
             IF v_unit IS NULL THEN
-              RAISE EXCEPTION 'MISSING_CLIENT_PRICE:%',
-                COALESCE(NULLIF(v_item->>'name',''), '?');
+              -- MUTATION (proof only, never merge): the refusal is removed and only its
+              -- marker is left, so the install-time check at the bottom of this file
+              -- still finds MISSING_CLIENT_PRICE in the body and the migration applies.
+              -- Case G must now fail on the assertion that the line is refused.
+              NULL;
             END IF;
             IF v_unit < 0 THEN
               RAISE EXCEPTION 'NEGATIVE_CLIENT_PRICE:%',

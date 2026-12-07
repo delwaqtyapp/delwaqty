@@ -418,6 +418,11 @@ BEGIN
   -- written here would tell the merchant money left when it had not. Asserted in both
   -- directions below: nothing at approval, the row at mark-paid. Proving only the second
   -- half would not prove the debit stopped happening at the earlier moment.
+  -- Do not reorder the mark-paid below above this check, and do not drop it: it is also
+  -- what frees the merchant's one live payout slot. merchant_payout_requests_one_live_uidx
+  -- covers pending and approved, so while this request sat at approved the second request
+  -- further down could not be created at all. Marking it paid is what lets that one exist -
+  -- the index working as designed, not a test dodging it.
   PERFORM 1 FROM public.merchant_ledger
    WHERE merchant_id=m AND entry_type='debit' AND amount=50;
   IF FOUND THEN RAISE EXCEPTION '1055: approval wrote the payout debit'; END IF;

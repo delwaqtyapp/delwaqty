@@ -87,8 +87,11 @@ BEGIN
   EXECUTE 'SET LOCAL ROLE authenticated';
   v_res := public.admin_review_withdrawal(v_w1, true, NULL);
   EXECUTE 'RESET ROLE';
-  ASSERT v_res->>'code' = 'FORBIDDEN',
-    format('1097 FAIL: a captain approved his own withdrawal under the fallback (%s)', v_res::text);
+  -- The refusal is SELF_REVIEW_NOT_ALLOWED, not the generic FORBIDDEN: the door asks the one
+  -- predicate now, so the answer names the rule that refuses him rather than the absence of a
+  -- permission. What matters is that the decision was refused and the request did not move.
+  ASSERT v_res->>'code' = 'SELF_REVIEW_NOT_ALLOWED',
+    format('1097 FAIL: a captain approving his own withdrawal was not refused as self-review (%s)', v_res::text);
   SELECT status INTO v_status FROM public.withdrawal_requests WHERE id = v_w1;
   ASSERT v_status = 'pending', '1097 FAIL: the refused approval changed the request';
 

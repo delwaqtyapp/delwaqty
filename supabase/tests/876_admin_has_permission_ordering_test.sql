@@ -47,9 +47,10 @@ DECLARE
   a  uuid := gen_random_uuid();   -- granted, then denied
   d  uuid := gen_random_uuid();   -- denied, then granted
   b  uuid := gen_random_uuid();   -- no grants, no denials
+  e  uuid := gen_random_uuid();   -- granted, never denied: the only case that can answer TRUE
 BEGIN
   INSERT INTO auth.users(id,email)
-  SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[ow,a,d,b]) z;
+  SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[ow,a,d,b,e]) z;
   -- The auth.users insert above fires whatever creates the public.users row, and that row is a
   -- customer. An INSERT ... ON CONFLICT DO NOTHING here would therefore do nothing at all and
   -- leave the three admins as customers - which is how this file came to fail at "Not an active
@@ -57,23 +58,23 @@ BEGIN
   -- not the row already existed.
   INSERT INTO public.users(id,email,full_name,role,phone)
   SELECT z, z::text||'@example.invalid','876 ordering fixture','admin','876-'||z::text
-  FROM unnest(ARRAY[ow,a,d,b]) z ON CONFLICT(id) DO NOTHING;
+  FROM unnest(ARRAY[ow,a,d,b,e]) z ON CONFLICT(id) DO NOTHING;
   UPDATE public.users
      SET role = CASE WHEN id = ow THEN 'owner' ELSE 'admin' END,
          user_type = 'admin',
          account_status = 'active'
-   WHERE id IN (ow, a, d, b);
+   WHERE id IN (ow, a, d, b, e);
 
   INSERT INTO public.regions(id,code,type,name_ar,name_en)
   VALUES (rg, rg::text, 'governorate','القاهرة','Cairo');
 
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
-  VALUES (a, ow, true), (d, ow, true), (b, ow, true);
+  VALUES (a, ow, true), (d, ow, true), (b, ow, true), (e, ow, true);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
-  VALUES (a, rg, 'descendants'), (d, rg, 'descendants'), (b, rg, 'descendants');
+  VALUES (a, rg, 'descendants'), (d, rg, 'descendants'), (b, rg, 'descendants'), (e, rg, 'descendants');
 
   CREATE TEMP TABLE _876fx(k text primary key, v uuid) ON COMMIT DROP;
-  INSERT INTO _876fx VALUES ('ow',ow),('rg',rg),('a',a),('d',d),('b',b);
+  INSERT INTO _876fx VALUES ('ow',ow),('rg',rg),('a',a),('d',d),('b',b),('e',e);
 END
 $setup$;
 
@@ -158,10 +159,28 @@ DO $case4$
 DECLARE rg uuid := (SELECT v FROM _876fx WHERE k='rg');
         a  uuid := (SELECT v FROM _876fx WHERE k='a');
         d  uuid := (SELECT v FROM _876fx WHERE k='d');
+        e  uuid := (SELECT v FROM _876fx WHERE k='e');
+        ow uuid := (SELECT v FROM _876fx WHERE k='ow');
 BEGIN
-  IF public._admin_has_permission(a,'FINANCIAL_SETTLEMENT_APPROVE',rg)
-     IS NOT DISTINCT FROM public._admin_has_permission(d,'FINANCIAL_SETTLEMENT_APPROVE',rg) THEN
-    RAISE EXCEPTION 'case 4: granted-then-denied and denied-then-granted gave the same answer (%), so one of the two paths is not reading admin_permission_denials', public._admin_has_permission(a,'FINANCIAL_SETTLEMENT_APPROVE',rg);
+  -- The rule is that a denial always wins, so the ORDER does not change the answer: granted then
+  -- denied is FALSE, and denied then granted is FALSE too because the grant rolls back. This case
+  -- used to require the two to differ, which no database with 876 can satisfy.
+  IF public._admin_has_permission(a,'FINANCIAL_SETTLEMENT_APPROVE',rg) IS NOT FALSE THEN
+    RAISE EXCEPTION 'case 4: granted-then-denied answered % - a denial must win over an earlier grant', public._admin_has_permission(a,'FINANCIAL_SETTLEMENT_APPROVE',rg);
+  END IF;
+  IF public._admin_has_permission(d,'FINANCIAL_SETTLEMENT_APPROVE',rg) IS NOT FALSE THEN
+    RAISE EXCEPTION 'case 4: denied-then-granted answered % - the grant must roll back under the denial', public._admin_has_permission(d,'FINANCIAL_SETTLEMENT_APPROVE',rg);
+  END IF;
+  -- And the case that makes the file a test rather than a ritual: an admin who is granted and never
+  -- denied must be TRUE. Every assertion above ends FALSE, so without this one the whole file would
+  -- pass against a _admin_has_permission that always returned FALSE.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', ow::text, 'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  PERFORM public.grant_admin_permission(e, 'FINANCIAL_SETTLEMENT_APPROVE', rg);
+  PERFORM set_config('role','none',true);
+  IF public._admin_has_permission(e,'FINANCIAL_SETTLEMENT_APPROVE',rg) IS NOT TRUE THEN
+    RAISE EXCEPTION 'case 4: a granted admin with no denial answered % - a function that always returned FALSE would pass every other case in this file', public._admin_has_permission(e,'FINANCIAL_SETTLEMENT_APPROVE',rg);
   END IF;
 END
 $case4$;

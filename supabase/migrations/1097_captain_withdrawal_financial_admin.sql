@@ -198,23 +198,37 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'SELF_REVIEW_NOT_ALLOWED',
                               'reason', 'a captain cannot decide his own withdrawal');
   END IF;
+  -- 1097: a driver whose row resolves to no user is an applicant nobody can identify. The approval
+  -- is refused rather than granted to whoever asks: "we could not tell who this is, so we let the
+  -- owner through" is the sentence that must not exist in a money path. Refusal is limited to the
+  -- approve decision, so such a request can still be rejected and closed.
+  -- The tree declares drivers.user_id nullable (000_baseline:90) and nothing in the live chain sets
+  -- it NOT NULL, so this is reachable in every database CI builds; production carries the NOT NULL,
+  -- which is why the guard protects a database the constraint has not reached yet.
+  IF v_driver_user IS NULL AND COALESCE(p_approve, true) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'APPLICANT_UNRESOLVED',
+      'reason', 'the withdrawal''s driver resolves to no user, so the applicant cannot be identified and the approval cannot be given');
+  END IF;
   v_state := public._captain_withdrawal_approval_state(p_request_id);
   IF COALESCE(p_approve, true) THEN
-    IF v_state->>'state' = 'financial_admin' THEN
-      IF p_actor::text IN (SELECT jsonb_array_elements_text(v_state->'admins')) THEN
-        RETURN jsonb_build_object('ok', true, 'code', 'OK', 'route', 'financial_admin', 'region', v_region);
-      END IF;
-      RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN',
-        'reason', 'a financial admin covers this region and it is not this actor',
-        'route', 'financial_admin', 'region', v_region);
-    END IF;
-    -- No eligible covering admin: the owner is the terminal fallback, and nothing bars him.
+    -- The rule is a disjunction, and the owner is tested first because nothing bars him: not the
+    -- absence of a covering admin and not its presence. This file used to answer FORBIDDEN for the
+    -- owner whenever a covering admin existed, which is the dead end 601 and 805 report from the
+    -- other side - an authority that exists and a decision nobody holding it may make.
     IF public._is_owner_uid(p_actor) THEN
-      RETURN jsonb_build_object('ok', true, 'code', 'OK', 'route', 'owner_no_financial_admin', 'region', v_region);
+      RETURN jsonb_build_object('ok', true, 'code', 'OK',
+        'route', CASE WHEN v_state->>'state' = 'financial_admin' THEN 'owner' ELSE 'owner_no_financial_admin' END,
+        'region', v_region);
+    END IF;
+    IF v_state->>'state' = 'financial_admin'
+       AND p_actor::text IN (SELECT jsonb_array_elements_text(v_state->'admins')) THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'OK', 'route', 'financial_admin', 'region', v_region);
     END IF;
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN',
-      'reason', 'no financial admin covers this region, so only the owner may approve',
-      'region', v_region);
+      'reason', CASE WHEN v_state->>'state' = 'financial_admin'
+                     THEN 'a financial admin covers this region, it is not this actor, and this actor is not the owner'
+                     ELSE 'no financial admin covers this region, so only the owner may approve' END,
+      'route', v_state->>'state', 'region', v_region);
   END IF;
   -- A rejection stops money leaving, so it needs no coverage: the owner always may, and a
   -- covering financial admin may.
@@ -260,11 +274,11 @@ BEGIN
   SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint
    WHERE conrelid = 'public.withdrawal_requests'::regclass
      AND conname = 'withdrawal_requests_approval_source_check';
-  IF v_def IS NULL OR position('owner_rejection' in v_def) = 0 THEN
+  IF v_def IS NULL OR position('owner_rejection' in v_def) = 0 OR position('''owner''' in v_def) = 0 THEN
     ALTER TABLE public.withdrawal_requests DROP CONSTRAINT IF EXISTS withdrawal_requests_approval_source_check;
     ALTER TABLE public.withdrawal_requests ADD CONSTRAINT withdrawal_requests_approval_source_check
       CHECK (approval_source IS NULL
-             OR approval_source IN ('financial_admin', 'owner_no_financial_admin',
+             OR approval_source IN ('financial_admin', 'owner', 'owner_no_financial_admin',
                                     'owner_rejection', 'financial_admin_rejection'));
   END IF;
 END
@@ -543,6 +557,17 @@ BEGIN
                   WHERE table_schema = 'public' AND table_name = 'withdrawal_requests'
                     AND column_name = 'approval_source') THEN
     RAISE EXCEPTION '1097 postcheck: withdrawal_requests.approval_source is missing';
+  END IF;
+  -- The owner may approve while a covering admin exists, and that approval records its own route,
+  -- so the check has to admit it. Asserted by definition, because a check that does not admit the
+  -- route turns a permitted approval into a constraint violation at the moment it is written.
+  SELECT pg_get_constraintdef(oid) INTO v_def
+    FROM pg_constraint
+   WHERE conrelid = 'public.withdrawal_requests'::regclass
+     AND contype = 'c'
+     AND conname = 'withdrawal_requests_approval_source_check';
+  IF v_def IS NULL OR position('''owner''' in v_def) = 0 THEN
+    RAISE EXCEPTION '1097 postcheck: withdrawal_requests.approval_source does not admit the owner route (%)', coalesce(v_def, 'constraint missing');
   END IF;
 
   -- The self-review guard resolves the applicant through drivers.user_id, so what makes it total is

@@ -3640,7 +3640,7 @@
   "authSessionExpired": "Your session ended. Please sign in again.",
   "authInvalidCredentials": "Wrong login details or password.",
   "authTooManyAttempts": "Too many attempts. Please try again in a little while.",
-  "authSignupFailed": "We could not create your account right now. Please try again later.",
+  "authSignupFailed": "We could not create your account. If you already have an account with this email, sign in or reset your password.",
   "authApplicantHint": "New here? Create a customer account first, then tap \"Work with us\" in your profile to apply.",
   "resetPasswordTitle": "Set a new password",
   "resetPasswordIntro": "Choose a new password for your account.",

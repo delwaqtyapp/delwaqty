@@ -113,12 +113,21 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             ),
           );
         },
-        error: (message) => context.showAppSnackBar(
-          classifyAuthFailure(message) == AuthFailureKind.other
-              ? signupErrorText(l10n, message)
-              : authFailureText(l10n, message),
-          isError: true,
-        ),
+        error: (message) {
+          final router = GoRouter.of(context);
+          if (classifyAuthFailure(message) != AuthFailureKind.other) {
+            context.showAppSnackBar(authFailureText(l10n, message),
+                isError: true);
+            return;
+          }
+          final signup = signupErrorText(l10n, message);
+          context.showAppSnackBar(
+            signup.text,
+            isError: true,
+            actionLabel: signup.offerSignIn ? l10n.signIn : null,
+            onAction: signup.offerSignIn ? () => router.go('/login') : null,
+          );
+        },
       );
     });
 

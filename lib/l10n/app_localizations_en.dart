@@ -9832,7 +9832,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get authSignupFailed =>
-      'We could not create your account right now. Please try again later.';
+      'We could not create your account. If you already have an account with this email, sign in or reset your password.';
 
   @override
   String get authApplicantHint =>

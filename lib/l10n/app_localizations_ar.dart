@@ -9737,7 +9737,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get authTooManyAttempts => 'محاولات كتير. حاول تاني بعد شوية.';
 
   @override
-  String get authSignupFailed => 'تعذر إنشاء حسابك الآن. حاول مرة أخرى لاحقًا.';
+  String get authSignupFailed =>
+      'تعذر إنشاء حسابك. لو عندك حساب بالإيميل ده، سجّل الدخول أو استعد كلمة المرور.';
 
   @override
   String get authApplicantHint =>

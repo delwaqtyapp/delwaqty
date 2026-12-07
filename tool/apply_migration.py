@@ -1238,7 +1238,7 @@ def function_identity(schema, name, arglist):
 
 
 def function_definitions(text):
-    """[(identity, md5, length, line)] for every function the text defines.
+    """[(identity, md5, length, line, body)] for every function the text defines.
 
     DDL that sits inside EXECUTE inside a DO block is found too, because the
     text is literal in the file either way. `length` counts characters, which is
@@ -1259,14 +1259,57 @@ def function_definitions(text):
             raise Refused("cannot find the body of %s at line %d. The preflight "
                           "refuses a function it cannot read" % (ident, line))
         out.append((ident, hashlib.md5(raw.encode("utf-8")).hexdigest(),
-                    len(raw), line))
+                    len(raw), line, raw))
     return out
+
+
+_TEXT_CONST = re.compile(
+    r"(\w+)\s+constant\s+text\s*:=\s*\$([A-Za-z_]\w*)?\$(.*?)\$\2\$", re.S | re.I)
+
+
+def text_constants(text):
+    """[(value, line)] for the long text literals a file declares as constants.
+
+    This is how a migration patches a function body without ever writing a
+    CREATE OR REPLACE: 749_settlement_fix declares the old fragment and the new
+    one, reads the definition with pg_get_functiondef, and EXECUTEs
+    replace(v_def, old, new). The resulting body appears in no file, so an index
+    of definitions cannot see it and a preflight that only reads definitions
+    reports the patch as drift. The values are kept so a body that contains one
+    can be traced to the file that put it there.
+    """
+    out = []
+    for m in _TEXT_CONST.finditer(text):
+        value = m.group(3)
+        if len(value) >= 20:
+            out.append((value, text.count("\n", 0, m.start()) + 1))
+    return out
+
+
+def explained_by_patch(target_body, expected_body, low, high, applied):
+    """(file, line, value) of an applied migration whose declared replacement
+    text is in the target's body but not in the expected one, or None.
+
+    Conservative on purpose: it can only turn a refusal into a reported
+    explanation, never the other way, and it names the file and line so the
+    reader can check it.
+    """
+    if not target_body:
+        return None
+    tree_index()
+    for digits in sorted(applied):
+        if digits <= low or digits >= high:
+            continue
+        for value, name, line in _CONSTANTS.get(digits, []):
+            if value in target_body and value not in expected_body:
+                return (name, line, value)
+    return None
 
 
 def replaced_functions(text):
     """Identities the text defines or drops, in file order."""
     seen, out = set(), []
-    for ident, _md5, _length, _line in function_definitions(text):
+    for ident, _md5, _length, _line, _body in function_definitions(text):
         if ident not in seen:
             seen.add(ident)
             out.append(ident)
@@ -1309,11 +1352,12 @@ def parse_declarations(text):
 
 
 _INDEX = {}
+_CONSTANTS = {}
 
 
 def tree_index():
-    """{identity: [(digits, filename, line, md5, length)]} over the migrations
-    directory, in numeric order. One pass per process.
+    """{identity: [(digits, filename, line, md5, length, body)]} over the
+    migrations directory, in numeric order. One pass per process.
 
     A file the scanner cannot read is skipped rather than guessed at. That
     direction is the safe one: a skipped definition makes the expected body look
@@ -1329,11 +1373,23 @@ def tree_index():
             defs = function_definitions(text)
         except (Refused, OSError):
             continue
-        for ident, digest, length, line in defs:
-            _INDEX.setdefault(ident, []).append((digits, name, line, digest, length))
+        for ident, digest, length, line, body in defs:
+            _INDEX.setdefault(ident, []).append(
+                (digits, name, line, digest, length, body))
+        for value, line in text_constants(text):
+            _CONSTANTS.setdefault(digits, []).append((value, name, line))
     for ident in _INDEX:
         _INDEX[ident].sort()
     return _INDEX
+
+
+def _body_of(ident, expected):
+    """The expected body text, for the substring comparison in
+    explained_by_patch."""
+    for d, name, line, digest, length, body in tree_index().get(ident, []):
+        if digest == expected[0] and length == expected[1] and name == expected[2]:
+            return body
+    return ""
 
 
 def expected_definition(ident, digits, applied):
@@ -1344,11 +1400,11 @@ def expected_definition(ident, digits, applied):
     so any body it holds now came from outside the tree.
     """
     best = None
-    for d, name, line, digest, length in tree_index().get(ident, []):
+    for d, name, line, digest, length, _body in tree_index().get(ident, []):
         if d >= digits:
             break
         if d in applied:
-            best = (digest, length, name, line)
+            best = (digest, length, name, line, d)
     return best
 
 
@@ -1469,7 +1525,8 @@ def actual_bodies(rows, wanted):
         if len(row) < 4:
             continue
         here = str(row[3]).strip().lower() in ("t", "true", "1")
-        actual[row[0]] = (row[1], int(row[2])) if here else None
+        body = row[4] if len(row) > 4 else ""
+        actual[row[0]] = (row[1], int(row[2]), body) if here else None
         if here:
             present += 1
     for ident in wanted:
@@ -1490,6 +1547,13 @@ def preflight(transport, migrations):
         m = re.match(r"^([0-9]+)", row[0] if row else "")
         if m:
             applied.add(int(m.group(1)))
+    # The baseline is the schema every later migration builds on, and it has no
+    # row of its own: production's ledger starts at 001_initial_schema, so
+    # mapping the applied set from the ledger alone leaves 000_baseline outside
+    # the history and every function defined only there looks unaccounted for.
+    # It is applied whenever anything above it is.
+    if applied:
+        applied.add(0)
     refused = 0
     compared = 0
     for migration in migrations:
@@ -1509,7 +1573,8 @@ def preflight(transport, migrations):
             transport,
             "SELECT want.ident, coalesce(md5(p.prosrc), ''), "
             "coalesce(length(p.prosrc), 0), "
-            "CASE WHEN p.oid IS NULL THEN 'f' ELSE 't' END "
+            "CASE WHEN p.oid IS NULL THEN 'f' ELSE 't' END, "
+            "coalesce(p.prosrc, '') "
             "FROM (SELECT unnest(ARRAY[%s]) AS ident) want "
             "LEFT JOIN pg_proc p ON p.oid = to_regprocedure(want.ident)" % literal,
             read_only=True)
@@ -1518,13 +1583,37 @@ def preflight(transport, migrations):
                     for ident in wanted}
         problems, accepted = preflight_diff(replaced, expected, actual,
                                             declarations)
+        # A body that differs from its newest definition may still be accounted
+        # for: an applied migration can patch it by text anchor, in which case
+        # the body appears in no file at all. Report that rather than refuse it,
+        # naming the file and line so it can be checked.
+        explained, real = [], []
+        for problem in problems:
+            kind, ident = problem[0], problem[1]
+            exp = expected.get(ident)
+            body = (actual.get(ident) or ("", 0, ""))[2]
+            hit = None
+            if kind == "undeclared" and exp is not None:
+                hit = explained_by_patch(body, _body_of(ident, exp), exp[4],
+                                         migration.digits, applied)
+            if hit:
+                explained.append((ident, hit))
+            else:
+                real.append(problem)
+        for ident, (name, line, value) in explained:
+            print("preflight: %s is accounted for by an anchored patch in %s:%d "
+                  "(the target's body contains the replacement that file "
+                  "declares, which no definition in the tree contains)"
+                  % (ident, name, line))
+        problems = real
         compared += len(replaced)
         # Counted and printed, because a check that reports nothing is
         # indistinguishable from a check that compared nothing.
         print("preflight: %s replaces %d function(s), %d of them present on the "
-              "target, %d declared, %d accepted, %d differing"
+              "target, %d declared, %d accepted, %d explained by an anchored "
+              "patch, %d differing"
               % (migration.name, len(replaced), present, len(declarations),
-                 len(accepted), len(problems)))
+                 len(accepted), len(explained), len(problems)))
         if problems:
             refused += 1
             print("")
@@ -2389,8 +2478,23 @@ def self_test():
     bodies, present = actual_bodies(rows, [fn, "public.gone()"])
     case("a body present on the target is keyed on the identity this tool "
          "computed, not on Postgres's unqualified regprocedure text",
-         bodies[fn] == (OTHER, 12) and present == 1
+         bodies[fn] == (OTHER, 12, "") and present == 1
          and bodies["public.gone()"] is None)
+    # The baseline has no ledger row of its own (production's ledger starts at
+    # 001_initial_schema), so it is applied whenever anything above it is.
+    case("a function defined only in the baseline is in the applied history",
+         (expected_definition("public.get_my_obligations()", 879, {0, 877})
+          or ("",))[0] == "ab3343962b375cc472892d7cb87b59fd")
+    # 749 patches admin_review_withdrawal's body by text anchor, so the body
+    # production runs appears in no file: an index of definitions cannot see it.
+    patched = explained_by_patch(
+        "    UPDATE public.drivers\n       SET earnings_balance = "
+        "public._driver_withdrawable_balance(v_req.driver_id)",
+        "    UPDATE public.drivers\n       SET earnings_balance = (SELECT "
+        "COALESCE(SUM(amount), 0)",
+        601, 887, {0, 601, 749, 877})
+    case("a body patched by text anchor is traced to the file that patched it",
+         bool(patched) and patched[0].startswith("749_settlement_fix"))
     case("a body that matches its applied history passes with no declaration",
          preflight_diff([fn], hist, {fn: (SAME, 10)}, []) == ([], []))
     probs, accepted = preflight_diff([fn], hist, {fn: (OTHER, 12)}, [])

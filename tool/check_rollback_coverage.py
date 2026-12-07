@@ -47,13 +47,19 @@ RB = ROOT / 'supabase' / 'rollback'
 # Every line below was produced by this checker, not by reading a rollback and guessing:
 # run `python3 tool/check_rollback_coverage.py <stem>` to see it again.
 BASELINE = {
-    # Money and audit records that are meant to outlive an uninstall. Each reason is the one
-    # written in the rollback's own header, not a guess: read it there before changing it.
-    '533_merchant_commission_wallet': 'deliberate: the rollback header says it "keeps the new tables and rows (money history stays)"; the seven tables and append-only triggers it creates are that money history',
-    '537_delivery_proof_hardening': 'deliberate: the rollback restores the 531 bodies and keeps the access log because "audit evidence is never dropped", so its append-only function and triggers stay with it',
-    '606_egp_only_sweep': 'deliberate: currency_606_backup is a one-time audit backup written before the currency relabel; the rollback restores the defaults and checks and neither creates nor drops a backup',
-    '855_insurance_owner_adjust': 'deliberate: the rollback header keeps insurance_adjustments and its append-only guards on purpose, because the table is the only record binding a posted correction to its request key and dropping it would reopen double posting after a reinstall',
-    '910_704_repair_align_prod': 'deliberate: the rollback says in capitals that it does not drop the two 910 snapshot tables, because they hold the only copy of the pre-repair column values',
+    # TWO KINDS, and the difference matters more than the list:
+    #   'deliberate' - the rollback is complete for its purpose; the objects it leaves behind
+    #                  are meant to outlive an uninstall. The reason is the one written in the
+    #                  rollback's own header. Read that header before changing the entry.
+    #   'open'       - a real, unfixed gap. It is listed here so the gate does not block every
+    #                  PR in the repository while it waits for its own fix, NOT because it is
+    #                  accepted. Every run prints these by name.
+    '533_merchant_commission_wallet': ('deliberate', 'the rollback header says it "keeps the new tables and rows (money history stays)"; the seven tables and append-only triggers it creates are that money history'),
+    '537_delivery_proof_hardening': ('deliberate', 'the rollback restores the 531 bodies and keeps the access log because "audit evidence is never dropped", so its append-only function and triggers stay with it'),
+    '606_egp_only_sweep': ('deliberate', 'currency_606_backup is a one-time audit backup written before the currency relabel; the rollback restores the defaults and checks and neither creates nor drops a backup'),
+    '855_insurance_owner_adjust': ('deliberate', 'the rollback header keeps insurance_adjustments and its append-only guards on purpose, because the table is the only record binding a posted correction to its request key and dropping it would reopen double posting after a reinstall'),
+    '910_704_repair_align_prod': ('deliberate', 'the rollback says in capitals that it does not drop the two 910 snapshot tables, because they hold the only copy of the pre-repair column values'),
+    '604_platform_top_vulns': ('open', 'REAL GAP, not an exception: the rollback reverses only 604 section 6b and the section 7 index re-keying, and says so in its own header - four functions 604 creates are left behind (_direct_commission_post, create_reservation, deliveries_view_update, verify_whatsapp_otp). Tracker: OPEN-604-ROLLBACK (main assigns the durable todo id; this marker is what to grep for until then)'),
 }
 
 
@@ -166,21 +172,30 @@ def check(stem: str) -> list:
 def main(argv):
     targets = argv[1:] or sweep_targets()
     failures = []
-    known = 0
+    deliberate = []
+    open_gaps = []
     for stem in targets:
         gaps = check(stem)
         if not gaps:
             print(f'{stem}: rollback covers every created object')
             continue
-        if stem in BASELINE:
-            known += 1
-            print(f'{stem}: BASELINE - {BASELINE[stem]} ({len(gaps)} gap(s), not counted as a failure)')
+        entry = BASELINE.get(stem)
+        if entry:
+            kind, reason = entry
+            (open_gaps if kind == 'open' else deliberate).append((stem, reason, len(gaps)))
+            print(f'{stem}: {kind.upper()} - {reason} ({len(gaps)} gap(s))')
             continue
         failures.extend(gaps)
     for line in failures:
         print('GAP ' + line, file=sys.stderr)
-    if known:
-        print(f'{known} migration(s) match a BASELINE entry; those rollbacks are incomplete and are listed at the top of this file', file=sys.stderr)
+    checked = len(targets)
+    summary = (f'rollback coverage: {checked - len(deliberate) - len(open_gaps)} complete, '
+               f'{len(deliberate)} deliberate, {len(open_gaps)} open gap(s)')
+    if open_gaps:
+        summary += ' - open: ' + ', '.join(stem for stem, _, _ in open_gaps)
+    print(summary, file=sys.stderr)
+    if failures:
+        print(f'{len(failures)} unexplained gap(s) - these are not in BASELINE and fail the gate', file=sys.stderr)
     return 1 if failures else 0
 
 

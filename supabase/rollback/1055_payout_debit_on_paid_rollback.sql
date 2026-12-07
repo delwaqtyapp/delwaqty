@@ -1,26 +1,36 @@
 -- 1055 rollback: the payout debit goes back to approval, and the cash door reopens.
 --
--- ─────────────────────────────────────────────────────────────────────────────
--- DO NOT RUN THIS FILE. It is incomplete, and running it would make the database
--- worse than leaving 1055 applied.
+-- -----------------------------------------------------------------------------
+-- WHAT THIS FILE RESTORES, AND WHERE IT CAME FROM.
 --
--- The bodies it restores are the ones this file was first written against: 610's,
--- before 971 recorded the region that approved a payout, before 1022 made the four
--- admin doors owner-only, and before 1023 capped merchant_request_payout. Restoring
--- them does not return the database to the state immediately before 1055 - it
--- returns it to a state several migrations earlier, and it does that silently:
---   * all four admin payout doors go back to any country admin, from owner only;
---   * merchant_request_payout loses 1023's request and daily caps;
---   * admin_review_payout stops recording the region that approved the payout, which
---     is what 971 added and what 971's test asserts.
--- 1022's own patch refuses these bodies with "admin_review_payout lost 971's
--- approval-region recording", which is the proof that they are pre-971.
+-- The bodies below are the ones live immediately before 1055: 417's
+-- merchant_request_payout with 1023's caps, 749's cash door, and 610's four admin
+-- doors with 971's authority recording and 1022's owner-only gate. They were not
+-- written by editing an older body: they were captured with pg_get_functiondef
+-- from a database built by the chain through the 1023 mark (417, 458, 557, 601,
+-- 610 and 749, then 971's and 1022's patches and 1023, applied in numeric order),
+-- which is the only place that state exists. 1055 then applied on top of that
+-- database without a single error, which is the check that the capture is the
+-- state 1055 itself expects to start from.
 --
--- What belongs here is what the chain holds immediately before 1055: the bodies that
--- 417, 610, 971, 1022 and 1023 install, captured with pg_get_functiondef and embedded
--- as literals with their hashes, compared after the restore. That capture is owed.
--- The guard below refuses until it is here, so this file cannot be run by accident.
--- ─────────────────────────────────────────────────────────────────────────────
+-- THE PINS ARE THE POINT. Each body carries md5(prosrc) and length(prosrc) beside
+-- it, and the block after the restores compares both against what the database
+-- now holds. A body edited here without its pin updated fails the rollback
+-- instead of installing a definition nobody captured, and a pin that stops
+-- matching tells the next person the chain moved rather than that the rollback
+-- broke. md5 is over prosrc, the text between the dollar quotes, because that is
+-- what CREATE OR REPLACE stores and what a later capture returns.
+--
+-- A DATABASE AT 1055 ALWAYS HAD 1023. 1055's own preflight refuses to apply unless
+-- the live bodies carry 1022's owner-only gate and 1023's caps, so the state these
+-- bodies restore the caps to is the state that database came from. If 1023 never
+-- merges, 1055 never applies, and this file never runs.
+--
+-- Do not replace a body here with one built by transformation. If the chain below
+-- 1055 changes, re-capture at the new mark and update the body and its pin
+-- together; a body that was never executed is exactly how this file came to carry
+-- pre-971 bodies in the first place.
+-- -----------------------------------------------------------------------------
 --
 -- Written for a database at 1055. Restores, exactly as their own migrations write
 -- them: 417's merchant_request_payout, 749's merchant_request_cash_payout, 610's
@@ -112,14 +122,6 @@ BEGIN
 END
 $reconcile$;
 
--- The refusal, before anything is dropped. It has no override: an acknowledgement
--- cannot repair a body, so there is nothing an operator could be asked to confirm.
-DO $unusable$
-BEGIN
-  RAISE EXCEPTION '1055 rollback: this file is not usable yet. It restores the bodies from before 971 and 1022, so running it would re-widen the four admin payout doors from owner-only to any country admin and drop 1023''s caps from merchant_request_payout. The pre-image captured from a target at the 1023 mark has not been embedded. Do not bypass this: replace the restored bodies with that capture and pin their hashes.';
-END
-$unusable$;
-
 DROP FUNCTION IF EXISTS public.admin_mark_payout_paid(uuid, text, text);
 DROP FUNCTION IF EXISTS public._payout_rollback_refusal();
 DROP FUNCTION IF EXISTS public._merchant_payout_cap(uuid);
@@ -149,6 +151,7 @@ DECLARE
   v_amount numeric;
   v_status text;
   v_owned int;
+  v_used numeric; -- 1023: today's committed total, Cairo day
 BEGIN
   IF auth.uid() IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
@@ -226,6 +229,24 @@ BEGIN
     END IF;
   END IF;
 
+  -- 1023: the owner's caps, refused here so the merchant never creates a
+  -- request that cannot be approved. Both refusals carry the number, because
+  -- the merchant reads the limit, not "not allowed". Placed after the
+  -- idempotent-retry branch on purpose: a retry of an already-created request
+  -- must still come back as the duplicate it is, not as a cap refusal caused by
+  -- its own row.
+  IF p_amount > public._payout_request_limit() THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OVER_REQUEST_LIMIT',
+                              'limit', public._payout_request_limit());
+  END IF;
+  v_used := public._payout_daily_used(v_merchant.id);
+  IF v_used + p_amount > public._payout_daily_limit() THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OVER_DAILY_LIMIT',
+                              'limit', public._payout_daily_limit(),
+                              'used', v_used,
+                              'remaining', GREATEST(public._payout_daily_limit() - v_used, 0));
+  END IF;
+
   SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END), 0)
     INTO v_balance
     FROM public.merchant_ledger WHERE merchant_id = v_merchant.id;
@@ -244,9 +265,10 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', v_id);
 END;
 $function$;
-
-CREATE OR REPLACE FUNCTION public.merchant_request_cash_payout(p_amount numeric, p_account text, p_merchant_id uuid DEFAULT NULL)
- RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+CREATE OR REPLACE FUNCTION public.merchant_request_cash_payout(p_amount numeric, p_account text, p_merchant_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE v_m uuid; v_bal numeric; v_id uuid; v_acc text; v_n integer;
@@ -282,7 +304,6 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'request_id', v_id, 'amount', round(p_amount, 2), 'status', 'pending');
 END;
 $function$;
-
 CREATE OR REPLACE FUNCTION public.admin_review_payout(p_request_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -296,7 +317,8 @@ DECLARE
   v_balance numeric;
   v_region uuid; -- 610 M2
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
+  -- 1022: owner only. Delegation cannot reach a payout.
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   -- 557: approving or rejecting a payout moves merchant money, so it needs
@@ -342,7 +364,14 @@ BEGIN
   END IF;
   -- 610 M2: region scope. Owner bypasses; everyone else must be in scope
   -- for the merchant's region, and an unresolvable region fails closed.
-  v_region := public._member_region_id(v_merchant.owner_user_id);
+  v_region := public._member_verified_region_id(v_merchant.owner_user_id);
+  -- 971b: the resolution above now asks the AUTHORITY helper, so an owner's
+  -- approval records the region that decides it when there is one. The guard
+  -- keeps its original shape on purpose: the platform owner bypasses the region
+  -- check because they have no region, and their approval is recorded as
+  -- platform authority by the update below. A regional admin is unchanged -
+  -- without a verified region the answer is REGION_UNKNOWN, and outside their
+  -- region it is REGION_FORBIDDEN.
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
@@ -359,6 +388,24 @@ BEGIN
   END IF;
 
   IF p_approve THEN
+    -- 1023: the caps apply at approval too. A request created before this
+    -- migration, or by any path that bypasses merchant_request_payout, must not
+    -- be approvable over the limit.
+    IF v_req.amount > public._payout_request_limit() THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'OVER_REQUEST_LIMIT',
+                                'limit', public._payout_request_limit());
+    END IF;
+    -- Measured on the day of approval, not the day of the request. The request
+    -- being approved is taken out of the sum and its amount added back, so a request
+    -- carried over from an earlier day is counted in full today rather than counted
+    -- twice or not at all.
+    IF public._payout_daily_used(v_req.merchant_id, v_req.id) + v_req.amount
+         > public._payout_daily_limit() THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'OVER_DAILY_LIMIT',
+                                'limit', public._payout_daily_limit(),
+                                'used', public._payout_daily_used(v_req.merchant_id, v_req.id) + v_req.amount,
+                                'remaining', GREATEST(public._payout_daily_limit() - public._payout_daily_used(v_req.merchant_id, v_req.id), 0));
+    END IF;
     -- Re-evaluate available funds at approve time, under the merchant lock.
     -- Balance = credits - debits; pending requests hold no ledger rows, so
     -- this reflects only committed entries.
@@ -373,7 +420,9 @@ BEGIN
 
   UPDATE public.merchant_payout_requests
      SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
-         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason
+         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason,
+         region_authority_id = CASE WHEN p_approve THEN v_region ELSE NULL END,
+         authority_level = CASE WHEN p_approve AND v_region IS NULL THEN 'platform' ELSE 'region' END
    WHERE id = p_request_id;
   IF p_approve THEN
     INSERT INTO public.merchant_ledger
@@ -390,7 +439,6 @@ BEGIN
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;
-
 CREATE OR REPLACE FUNCTION public.admin_mark_payout_paid(p_request_id uuid, p_note text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -403,7 +451,8 @@ DECLARE
   v_merchant public.merchants%ROWTYPE;
   v_region uuid; -- 610 M2
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
+  -- 1022: owner only. Delegation cannot reach a payout.
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
@@ -429,7 +478,9 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
   END IF;
   -- 610 M2: same region gate as the review (marking paid is the same money).
-  v_region := public._member_region_id(v_merchant.owner_user_id);
+  -- 971b: the region recorded at approval, not the member's rows now. A write
+  -- between approval and payment must not move who may finish the payment.
+  v_region := v_req.region_authority_id;
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
@@ -439,6 +490,19 @@ BEGIN
     END IF;
   END IF;
 
+  -- 971b: the approve-time debit must exist before a row is called paid. A paid
+  -- row whose debit was never written is a bank transfer the ledger does not
+  -- know about, and no later step would find it.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.merchant_ledger l
+     WHERE l.merchant_id = v_req.merchant_id
+       AND l.entry_type = 'debit'
+       AND l.amount = v_req.amount
+       AND l.currency = v_req.currency
+       AND l.description = 'Payout request ' || p_request_id::text
+  ) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'LEDGER_NOT_RECONCILED');
+  END IF;
   -- The ledger debit was already inserted at approve time (557); marking
   -- paid only records that the bank transfer left the platform.
   UPDATE public.merchant_payout_requests
@@ -455,7 +519,6 @@ BEGIN
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;
-
 CREATE OR REPLACE FUNCTION public.admin_reverse_payout(p_request_id uuid, p_reason text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -468,7 +531,8 @@ DECLARE
   v_merchant public.merchants%ROWTYPE;
   v_region uuid; -- 610 M2
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
+  -- 1022: owner only. Delegation cannot reach a payout.
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
@@ -498,7 +562,8 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
   END IF;
   -- 610 M2: same region gate as the review (a reversal moves money back).
-  v_region := public._member_region_id(v_merchant.owner_user_id);
+  -- 971b: the region recorded at approval, not the member's rows now.
+  v_region := v_req.region_authority_id;
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
@@ -508,6 +573,18 @@ BEGIN
     END IF;
   END IF;
 
+  -- 971b: a reversal credits money back, so the debit it undoes must exist. A
+  -- credit against a debit that was never written creates money.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.merchant_ledger l
+     WHERE l.merchant_id = v_req.merchant_id
+       AND l.entry_type = 'debit'
+       AND l.amount = v_req.amount
+       AND l.currency = v_req.currency
+       AND l.description = 'Payout request ' || p_request_id::text
+  ) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'LEDGER_NOT_RECONCILED');
+  END IF;
   -- 601 (M3): the approve-time debit is undone here. The compensating row
   -- is entry_type 'credit', NOT 'reversal': every balance consumer in the
   -- repo computes credits - debits with CASE WHEN entry_type = 'credit'
@@ -535,12 +612,15 @@ BEGIN
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;
-
-CREATE OR REPLACE FUNCTION public.admin_list_payout_requests(
-  p_status text DEFAULT 'pending', p_limit integer DEFAULT 50)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path TO 'public', 'pg_temp' AS $$
+CREATE OR REPLACE FUNCTION public.admin_list_payout_requests(p_status text DEFAULT 'pending'::text, p_limit integer DEFAULT 50)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
+  -- 1022: owner only. Delegation cannot reach a payout.
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   -- 557: same permission as admin_review_payout, so the list and the action agree.
@@ -568,7 +648,40 @@ BEGIN
                   AND public._region_in_scope(auth.uid(), public._member_region_id(m.owner_user_id))))
        ORDER BY r.created_at
        LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
-END $$;
+END $function$;
+
+-- -- The pre-image, checked rather than asserted -----------------------------
+-- One row per restored body: signature, md5(prosrc), length(prosrc). Both are
+-- compared. The length is redundant against md5 on purpose: it names a truncated
+-- or padded body in the message instead of only saying the hash is wrong.
+DO $pins$
+DECLARE
+  v_want record;
+  v_bad text := '';
+  v_oid regprocedure;
+  v_md5 text;
+  v_len integer;
+BEGIN
+  FOR v_want IN SELECT * FROM (VALUES
+    ('merchant_request_payout(numeric,uuid,text)', 'e44df181161e975b6ad6fdfc6feb37b1', 5550),
+    ('merchant_request_cash_payout(numeric,text,uuid)', '1b0c200366c1ed6584079bc346e14a38', 2244),
+    ('admin_review_payout(uuid,boolean,text)', 'e7941202a1d7b325dbc8ed681f4d783d', 6721),
+    ('admin_mark_payout_paid(uuid,text)', 'b9bb404227f3c3a2abd701de6aedf778', 3384),
+    ('admin_reverse_payout(uuid,text)', '009c77d70c2eb168366855c8f02d7db9', 4076),
+    ('admin_list_payout_requests(text,integer)', '5fc5d69718c1d91767eea91819dbe4dc', 1930)
+  ) AS t(sig, want_md5, want_len) LOOP
+    v_oid := ('public.' || v_want.sig)::regprocedure;
+    SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc WHERE oid = v_oid;
+    IF v_md5 IS DISTINCT FROM v_want.want_md5 OR v_len IS DISTINCT FROM v_want.want_len THEN
+      v_bad := v_bad || v_want.sig || ' (want ' || v_want.want_md5 || '/' || v_want.want_len
+               || ', have ' || COALESCE(v_md5, 'absent') || '/' || COALESCE(v_len::text, 'absent') || '); ';
+    END IF;
+  END LOOP;
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '1055 rollback: the restored bodies are not the captured pre-image: %', v_bad;
+  END IF;
+END
+$pins$;
 
 GRANT EXECUTE ON FUNCTION public.admin_mark_payout_paid(uuid, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_mark_payout_paid(uuid, text) TO postgres;

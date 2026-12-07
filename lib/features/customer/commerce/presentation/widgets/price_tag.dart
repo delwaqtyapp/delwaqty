@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class PriceTag extends StatelessWidget {
   const PriceTag({
@@ -34,13 +35,13 @@ class PriceTag extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          '${price.toStringAsFixed(0)} ${l10n.currencySymbol}',
+          '${formatMoney(price)} ${l10n.currencySymbol}',
           style: _priceStyle(context),
         ),
         if (hasDiscount) ...[
           const SizedBox(width: 6),
           Text(
-            originalPrice!.toStringAsFixed(0),
+            formatMoney(originalPrice),
             style: TextStyle(
               fontSize: size == 'small' ? 10 : 12,
               decoration: TextDecoration.lineThrough,

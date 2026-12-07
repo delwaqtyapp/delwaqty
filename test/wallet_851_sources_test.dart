@@ -26,6 +26,26 @@ const _oldCaptainNumber = 28.95;
 const _viewAvailable = 27.90;
 const _captainDues = 1.05;
 
+/// A captain with period earnings on his card: the zero guards below watch the
+/// headline, and a period tile reading 0.00 is a true statement about an
+/// account with no rides, not the bug those tests exist for.
+const _earnedPerformance = DriverPerformance(
+  totalTrips: 2,
+  completedTrips: 2,
+  cancelledTrips: 0,
+  rating: 4.8,
+  acceptanceRate: 100,
+  cancellationRate: 0,
+  todayRides: 2,
+  todayEarnings: 12.5,
+  weekEarnings: 40,
+  monthEarnings: 155.75,
+  balance: 0,
+  bonusBalance: 0,
+  incentiveBalance: 0,
+  pendingWithdrawals: 0,
+);
+
 class MockHttpClient extends Mock implements http.Client {}
 
 Widget _app(Widget home, {String locale = 'en'}) => MaterialApp(
@@ -124,9 +144,12 @@ void main() {
                 'acceptance_rate': 100,
                 'cancellation_rate': 0,
                 'today_rides': 2,
-                'today_earnings': 28.95,
-                'week_earnings': 28.95,
-                'month_earnings': 28.95,
+                // Not 28.95: that is the balance sum this card must never
+                // print, and a period total equal to it would let the
+                // assertion below pass on the wrong widget.
+                'today_earnings': 12.50,
+                'week_earnings': 40.00,
+                'month_earnings': 155.75,
                 'balance': _oldCaptainNumber,
                 'bonus_balance': 0,
                 'incentive_balance': 0,
@@ -188,6 +211,9 @@ void main() {
         ),
       );
       expect(find.textContaining('27.90'), findsOneWidget);
+      // The period totals do render, piastres and all, and none of them is the
+      // balance sum.
+      expect(find.textContaining('12.50'), findsWidgets);
       expect(find.textContaining('28.95'), findsNothing);
       expect(find.textContaining('You owe'), findsOneWidget);
       expect(find.textContaining('1.05'), findsOneWidget);
@@ -257,14 +283,18 @@ void main() {
         _app(
           Scaffold(
             body: DriverWalletCard(
-              performance: DriverPerformance.empty,
+              performance: _earnedPerformance,
               wallet: AsyncValue.error(StateError('offline'), StackTrace.empty),
             ),
           ),
         ),
       );
       expect(find.text('Not available yet'), findsOneWidget);
-      expect(find.textContaining('0.00'), findsNothing);
+      // Nothing in the card reads as a zero figure: the headline is unknown and
+      // the period tiles carry real earnings, so a figure starting 0.00 here is
+      // the headline lying. Anchored at the start so a 40.00 tile is not
+      // mistaken for one.
+      expect(find.textContaining(RegExp(r'^0\.00')), findsNothing);
       expect(find.textContaining('You owe'), findsNothing);
     });
 
@@ -275,7 +305,7 @@ void main() {
         _app(
           Scaffold(
             body: DriverWalletCard(
-              performance: DriverPerformance.empty,
+              performance: _earnedPerformance,
               wallet: AsyncValue.data(
                 const DriverWalletSummary(
                   available: null,
@@ -293,7 +323,7 @@ void main() {
       expect(find.text('Not available yet'), findsOneWidget);
       expect(find.textContaining('You owe'), findsOneWidget);
       expect(find.textContaining('Not final yet'), findsOneWidget);
-      expect(find.textContaining('0.00'), findsNothing);
+      expect(find.textContaining(RegExp(r'^0\.00')), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

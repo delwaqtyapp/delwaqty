@@ -886,9 +886,7 @@ void _registerDriverDeliveryDetailTest(
         ],
       );
       expect(tester.takeException(), isNull);
-      // Fare renders whole (toStringAsFixed(0)) with the localized
-      // currency symbol.
-      expect(find.textContaining('1235'), findsWidgets);
+      expect(find.textContaining('1234.56'), findsWidgets);
       expect(find.textContaining('ج.م'), findsWidgets);
     });
   });

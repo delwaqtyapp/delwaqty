@@ -6,6 +6,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 String _targetKey(String driverId) => 'driver_daily_target_egp_$driverId';
 const _kEarnedTypes = {'trip', 'bonus', 'tip'};
@@ -43,9 +44,8 @@ final dailyTargetProvider = FutureProvider.autoDispose.family<double?, String>((
   return prefs.getDouble(_targetKey(driverId));
 });
 
-/// Whole numbers show without decimals, fractions with two.
-String formatEgp(double v) =>
-    v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+/// The day's figures, always with their piastres.
+String formatEgp(double v) => formatMoney(v);
 
 /// Today's earnings with an optional personal target and progress bar.
 /// Local-only target (no server), shown above the balance.

@@ -132,4 +132,4 @@
 # 1094 (formerly 760) adds a write guard on platform_settings, layered on the
 # guards 393 and 672 already install: its postcheck asserts those are still in
 # place, and its allowlists are written against the columns those two introduced.
-1094 requires 672 393
+1095 requires 672 393

@@ -47,6 +47,16 @@
 -- server's, so the books can be read on one clock and audited against the other.
 -- Choosing one of the two is what produced the defect this file fixes.
 ALTER TABLE public.pos_shifts ADD COLUMN IF NOT EXISTS pushed_at timestamptz;
+-- A new column changes what cashier_policy_pin_drift() measures for pos_shifts, so the
+-- pin is retaken here, in the same file that changed the surface - 910's own pattern:
+-- the re-pin goes where the change is, not in each of the files that notice it. The
+-- pins that fire on this (471, 670, 671, 906, 910) are doing their job; none of them
+-- needs editing, and a pin re-taken in a file that did not make the change is a pin
+-- nobody can audit.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('pos_shifts', public._cashier_policy_set_md5('pos_shifts'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
 COMMENT ON COLUMN public.pos_shifts.pushed_at IS
   'When the server received the shift_open op. opened_at is the till''s clock and is what the drawer reconciles against; this is the server''s, and the pair answers "was this till''s clock wrong". Nothing reads this column yet - it is written so the fact exists, because a shift''s arrival time cannot be reconstructed later.';
 

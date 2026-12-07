@@ -54,6 +54,10 @@ CREATE TABLE IF NOT EXISTS public.cashier_pending_devices (
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
   claimed_device_id uuid NULL,
+  -- The merchant this credential was claimed for, recorded on the row so a replayed claim
+  -- answers from what happened rather than recomputing it: a retry that recomputed could
+  -- point at a different shop than the first answer did.
+  claimed_merchant_id uuid NULL,
   claimed_at timestamptz NULL
 );
 

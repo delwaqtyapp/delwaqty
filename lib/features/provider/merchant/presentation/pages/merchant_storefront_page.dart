@@ -559,6 +559,10 @@ class _MerchantStorefrontPageState
                   padding: const EdgeInsets.only(bottom: 12),
                   child: DropdownButtonFormField<String>(
                     initialValue: _storeType,
+                    // Expanded so the value gets the width that is left after
+                    // the arrow instead of overflowing the field (23px in
+                    // Arabic at text scale 2).
+                    isExpanded: true,
                     decoration: InputDecoration(
                       labelText: l10n.storeCategoryLabel,
                       border: OutlineInputBorder(
@@ -576,7 +580,11 @@ class _MerchantStorefrontPageState
                             .map(
                               (cat) => DropdownMenuItem<String>(
                                 value: cat,
-                                child: Text(_categoryLabel(l10n, cat)),
+                                child: Text(
+                                  _categoryLabel(l10n, cat),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             )
                             .toList(),
@@ -700,61 +708,50 @@ class _MerchantStorefrontPageState
                   ),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _gettingGps ? null : _useCurrentGps,
-                        icon: _gettingGps
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.my_location_rounded),
-                        label: Text(l10n.useCurrentStoreGps),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: _openMapSearchPicker,
-                        icon: const Icon(Icons.search_rounded),
-                        label: Text(l10n.pickLocationOnMap),
-                      ),
-                    ),
-                  ],
+                // Two full-width rows rather than two halves: at text scale 2
+                // these labels are two lines of content, and half of a 320dp
+                // screen broke the words ("Location" painted as "Locat" /
+                // "ion") and cut the label off.
+                OutlinedButton.icon(
+                  onPressed: _gettingGps ? null : _useCurrentGps,
+                  icon: _gettingGps
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.my_location_rounded),
+                  label: Text(l10n.useCurrentStoreGps),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.tonalIcon(
+                  onPressed: _openMapSearchPicker,
+                  icon: const Icon(Icons.search_rounded),
+                  label: Text(l10n.pickLocationOnMap),
                 ),
                 const SizedBox(height: 16),
                 _SectionTitle(title: l10n.deliveryPolicy),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _field(
-                        _deliveryFee,
-                        l10n.deliveryFee,
-                        helper: l10n.merchantDeliveryFeeHelper,
-                        readOnly: true,
-                        keyboard: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _field(
-                        _minOrder,
-                        l10n.minimumOrder,
-                        helper: l10n.merchantMinOrderHelper,
-                        readOnly: true,
-                        keyboard: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                      ),
-                    ),
-                  ],
+                // Stacked, not side by side. Both are readOnly summary values,
+                // so nothing moves under a thumb, and at text scale 2 a half
+                // width field truncated its own label in both languages
+                // ("رسوم ا…", "Deliver…", "Min. or…").
+                _field(
+                  _deliveryFee,
+                  l10n.deliveryFee,
+                  helper: l10n.merchantDeliveryFeeHelper,
+                  readOnly: true,
+                  keyboard: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                ),
+                _field(
+                  _minOrder,
+                  l10n.minimumOrder,
+                  helper: l10n.merchantMinOrderHelper,
+                  readOnly: true,
+                  keyboard: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                 ),
                 _field(
                   _deliveryTime,
@@ -860,7 +857,11 @@ class _MerchantStorefrontPageState
         decoration: InputDecoration(
           labelText: label,
           helperText: helper,
-          helperMaxLines: 6,
+          // 8 rather than the old 6, and rather than null: null makes the
+          // decorator reserve a single line and ellipsize the helper, which is
+          // worse than the cap it replaces. No helper on this page needs more
+          // than 3 lines at 320dp, even at text scale 2.
+          helperMaxLines: 8,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         ),
         validator: required

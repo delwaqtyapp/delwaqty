@@ -48,3 +48,14 @@ jobs:
         # make is gone with the list itself, because check_rollback_coverage.py
         # now sweeps every migration that ships a rollback. See the header.
         run: python3 tool/check_ci_lists.py
+      - name: Self-test the rollback coverage checker
+        run: python3 tool/check_rollback_coverage.py --self-test
+      - name: A rollback on the base branch is still here, or its migration went with it
+        # The one thing a sweep loses that the old hand-kept list caught by accident:
+        # delete a rollback, keep its migration, and the sweep quietly stops checking
+        # that migration while staying green. The information is in the diff, so this
+        # is a diff check and it cannot go stale. fetch-depth: 0 above is what makes
+        # the base ref readable; an unreadable ref fails rather than skipping.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 tool/check_rollback_coverage.py --base-ref "origin/$BASE_REF"

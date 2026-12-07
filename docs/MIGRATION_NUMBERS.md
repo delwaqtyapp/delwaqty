@@ -34,7 +34,7 @@ read.
 
 ## The list
 
-State as of 2026-12-07 12:10 EET, master `15c29dae6`, read from every branch head at blob
+State as of 2026-12-07 12:14 EET, master `15c29dae6`, read from every branch head at blob
 level rather than from branch names.
 
 | Number | File | Held by | State |
@@ -60,9 +60,9 @@ level rather than from branch names.
 | 1020 | `1020_pos_replay_before_eligibility.sql` | `pos/1020-replay-before-eligibility` | ALLOCATED, merchant integrity |
 | 1021 | `1021_pos_void_core_stock_and_deferred.sql` | pos-stock lane, #1056 | ALLOCATED |
 | 1022 | `1022_admin_payout_owner_only.sql` | `fix/admin-payout-owner-only`, PR #1100, head `06265d32` | ALLOCATED, the admin panel's owner-only payout RPCs |
-| 1023 | - | admin panel lane, withdrawal caps for the same RPCs | RESERVED, filename to be recorded when cut |
+| 1023 | `1023_admin_payout_caps.sql` | admin panel lane, PR #1104 | ALLOCATED: caps `merchant_request_payout` and `admin_review_payout` at 5000 per request and 10000 per Cairo day |
 | 1024 | - | money chain lane | RESERVED, the order refund path: `request_refund`, `admin_review_refund`, `_finalize_order_cancel` and the insurance settle all derive what is still refundable independently |
-| 1025 | - | - | FREE |
+| 1025 | `1025_referral_revocation.sql` | money lane, PR #1118 | ALLOCATED: an admin can revoke a referral code |
 | 1026 | `1026_commission_adjustment_settlement_link.sql` | `fix/1026-commission-adjustment-link` | ALLOCATED, never applied anywhere |
 | 1027 | `1027_commission_settlement_foreign_key.sql` | `fix/1027-commission-settlement-fk` | ALLOCATED |
 | 1028 | `1028_settlement_cannot_be_deleted.sql` | `fix/1028-settlement-cannot-be-deleted`, PR #1074 | ALLOCATED, open, creates `public.migration_grant_snapshots` |
@@ -80,15 +80,16 @@ level rather than from branch names.
 | 1040 | filename to be recorded when cut | money chain lane | RESERVED, must be built on 1029's body, not baseline's |
 | 1041 | - | money chain lane | RESERVED, return defect A: a return counted as debt forgiveness instead of cash |
 | 1042 | - | money chain lane | RESERVED, `cashier_return_undo` refuses `UNDO_SHIFT_CLOSED` across a shift boundary |
-| 1043 | - | money chain lane | RESERVED, merchant withdrawal caps: 5000 per request, 10000 per day |
-| 1044 | - | money chain lane | RESERVED, referral rules: the new-customer test on `register_referral` and an admin-only revoke |
+| 1043-1044 | - | - | FREE, released 12:12 EET. Reserved for merchant withdrawal caps and referral rules; both were cut under lower numbers, at 1023 and 1025, so neither reservation was used. See the allocation log |
 | 1045 | `1045_wallet_funded_compensations.sql` | `wallet/1045-funded-compensations`, PR #1115 | ALLOCATED, open |
 | 1046 | `1046_finalize_driver_earnings_boundary.sql` | `fix/1046-finalize-driver-earnings-boundary`, PR #1105 | ALLOCATED, open |
 | 1047 | `1047_insurance_acceptances_policy.sql` | `merchant/1047-insurance-acceptances-policy`, PR #1106 | ALLOCATED, open |
 | 1048 | `1048_withdrawal_caps.sql` | `fix/1048-withdrawal-caps-v2`, PR #1113 | ALLOCATED, open |
 | 1049 | `1049_anon_grants_on_public_tables.sql` | `sec/1049-anon-grants`, PR #1109 | ALLOCATED, open |
-| 1050 | filename to be recorded when cut | cashier lane, replay reconciliation, server half | RESERVED 2026-12-07 12:10 EET |
-| 1051-1079 | - | - | FREE |
+| 1050 | - | - | FREE, withdrawn 12:12 EET: the change it was reserved for replaces a body that 1080 re-emits, so a number below 1080 loses it silently. See the allocation log |
+| 1051 | filename to be recorded when cut | money lane, revoking EXECUTE on the cash-payout pair, PR #1128, branch `fix/1015-revoke-client-cash-payout` | RESERVED 2026-12-07 12:12 EET |
+| 1052 | filename to be recorded when cut | money lane, the top-up rounding close on `merchant_request_commission_topup` | RESERVED 2026-12-07 12:12 EET |
+| 1053-1079 | - | - | FREE |
 | 1080 | `1080_pos_sync_refuses_non_positive_lines.sql` | `pos/837-non-positive-lines`, PR #1069 | ALLOCATED |
 
 ## Which copy of this list is live
@@ -122,6 +123,10 @@ either one quietly.
 | 2026-12-07 | 1024 | money chain lane | the order refund path: `request_refund` allows any amount up to the order total, `admin_review_refund` caps at the total rather than the remaining refundable and only flips the order to `refunded` when the amount equals the total, and `_finalize_order_cancel` then refunds the full total because the order still reads `paid` - a 30 refund followed by a cancel pays 130 on a 100 invoice. The insurance settle has the same blindness | to be recorded when cut |
 | 2026-12-07 | 1041-1044 | money chain lane | four files, contiguous: return defect A, `cashier_return_undo` across a closed shift, merchant withdrawal caps, referral rules. All sort above 1039 because 1039 re-points the returns chain | to be recorded as each is cut |
 | 2026-12-07 | 1040 | money chain lane | `public.finalize_driver_earnings`: the SUM in the payout loop and the UPDATE that marks what it summed must agree on `settlement_id IS NULL`, or a second run inside one settlement counts already-marked rows and pays them again | to be recorded when cut |
+| 2026-12-07 | 1050 | cashier lane | reserved at 12:10 EET for the server half of the replay reconciliation fix, withdrawn at 12:12 EET and the number left free: the change replaces a function body that 1080 re-emits, so any number below 1080 loses the change on apply order, silently. A number is not a claim about order of effect | - |
+| 2026-12-07 | 1043-1044 | money chain lane, released by the keeper | reserved for merchant withdrawal caps and for referral rules, and never used: the work was cut under lower numbers, `1023_admin_payout_caps.sql` in PR #1104 and `1025_referral_revocation.sql` in PR #1118. This line is "reserved for work that was cut under a lower number", which is not the same entry as a renumbering | - |
+| 2026-12-07 | 1051 | money lane | revoking EXECUTE on `merchant_request_cash_payout` and `owner_review_merchant_cash_payout`, the cash-balance pair 749 created. Not the RPCs 1023 caps, so no `requires` line is owed; 1013 re-grants `authenticated` and sorts below it | `fix/1015-revoke-client-cash-payout`, PR #1128. The branch name keeps 1015 because renaming a pushed branch means deleting it, so a scan of refs will see 1015 in a branch name and find no 1015 file |
+| 2026-12-07 | 1052 | money lane | the top-up rounding close on `merchant_request_commission_topup`: the only migration in the tree that carries that body is 535, so nothing above 1052 re-emits it | to be recorded when cut |
 | 2026-12-07 | 1038 | production lane | `supabase_migrations.rollback_records`, written by the rollback file inside its own transaction and read by the applier on every run. Allocated because the lane had cut it at 1015, which was already held | `feat/rollback-records`, PR #1091 |
 
 A reserved number is held for the work named against it. If the branch is renamed the
@@ -134,6 +139,11 @@ and leaves no trace is worse than a number that is late, because the next reader
 and fills it. The allocation log above records the number a lane ends up with; this table
 records the move, and it is filled from the lane's statement or the keeper's own decision,
 never from a branch name that looks like it moved.
+
+A reservation released because the work was cut under a lower number is a different entry
+from a renumbering. The work moved before it had a file, so there is no old number to name
+and nothing was renamed; the only fact is that the number was never used. Those entries say
+so in that phrase rather than calling it a move.
 
 | Date | From | To | Decided by | Why |
 | --- | --- | --- | --- | --- |
@@ -155,6 +165,41 @@ that would have caught both:
 
 Dependencies are declared in `DEPENDENCIES.txt` (see below). The number is checked here: a
 file whose dependency has a higher number is refused a number until it is re-cut.
+
+## A number is not an order of effect
+
+A number is a queue position for the file. It says nothing about which body wins. Two
+migrations can both replace the same function, the higher number is applied second, and the
+body it installs is the one left in the database: the lower-numbered change to that body is
+not deferred, it is gone. That is the high-water rule one layer down, and this list has been
+missing it.
+
+1050 was allocated to the cashier lane at 12:10 EET and withdrawn at 12:12 EET for exactly
+this. The change it was reserved for replaces a body that 1080 re-emits, so any number below
+1080 loses the change on apply order, silently. The number is free again.
+
+Two rules follow.
+
+**Allocation reads the body.** A lane that asks for a number names the functions its file
+replaces, and the number must sit above the highest migration that re-emits any of them. The
+map from function to highest number is derivable - scan each ref's migrations for
+`create or replace function <schema>.<name>(` and take the highest number per function - and
+it is evidence, not a guard: it cannot see a holder who has not cut a file yet, a body
+installed by EXECUTE or dynamic SQL, an `ALTER FUNCTION`, or a rename.
+
+**The pin is the guard.** A migration that replaces a function body ships a pin of
+`md5(prosrc)` of the body installed at its own number. Two properties make it work:
+
+- The hash comes from an install, not from the file text. A hash computed from the file
+  proves what the file says and not what the database has, which is the same defect as a
+  test that copies the rule it tests.
+- It names the body installed at that migration's own number, not the body in the first
+  file that ever carried the function. 533 and 535 both carry
+  `merchant_request_commission_topup`, and 533's body is history rather than truth.
+
+The pin aborts with a message that names both hashes and tells the operator to patch the
+body that is there rather than overwrite it. A migration that replaces a body with no pin
+does not land. The checker can follow; the rule holds today.
 
 ## Numbers and rollbacks
 
@@ -380,6 +425,18 @@ Every row above was read from a ref, not from a branch name and not from a log w
 `git ls-remote`), then `git ls-tree -r <ref> -- supabase/migrations` per ref, then compare
 blobs. A check that covers less than the thing it appears to cover is worse than no check,
 because it reports clean.
+
+A scan of files cannot see a holder who has not cut one. An allocation is a promise, and a
+promise has no file, which is why reservations are written down here before anything exists.
+It is also why FREE means unheld and not safe: 1015 was free when the money lane numbered its
+revoke there, and the number was still wrong, because 1023 re-emits the same bodies above it.
+
+Two rules about the rows themselves. A row is written from a file that exists, and an
+intention is recorded as an intention - the ALLOCATIONS block in DEPENDENCIES.txt carried
+"1006 renumbered from 1003" for a move that never became a file. And a collision note or a
+dependency names the function, not the family it belongs to: two pairs of payout RPCs with the
+same cap figures, and two functions with "payout" in the name, were each taken for a match
+once in one morning.
 
 ## What this list does not do
 

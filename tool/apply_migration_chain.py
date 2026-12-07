@@ -121,7 +121,10 @@ def script_for(migrations):
     total = len(migrations)
     own = 0
     for index, migration in enumerate(migrations, 1):
-        parts.append("\\echo chain: applying %d/%d %s\n"
+        # \\warn, not \\echo: psql -q swallows \\echo, and without -q psql prints a
+        # command tag for every statement in the chain, which is tens of thousands of
+        # lines of noise. \\warn writes the marker to stderr, which -q leaves alone.
+        parts.append("\\warn chain: applying %d/%d %s\n"
                      % (index, total, migration.name))
         if owns_transaction(migration):
             own += 1
@@ -174,16 +177,19 @@ def main(argv):
                                      encoding="utf-8") as handle:
         handle.write(script)
         path = handle.name
+    # The order, before it runs: the script is applied top to bottom, and these lines
+    # are what the run is evidence about. The \\warn markers below are the same order
+    # as psql reached it, on stderr, so a failure names the file it died on.
+    for index, migration in enumerate(migrations, 1):
+        print("chain: script order %d/%d %s" % (index, len(migrations), migration.name))
     try:
-        # No -q: psql's quiet mode swallows \echo, and those lines are the evidence
-        # of the order that ran - the whole point of the run.
         proc = subprocess.run(
-            ["psql", transport.url, "-X", "-v", "ON_ERROR_STOP=1", "-f", path],
+            ["psql", transport.url, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-f", path],
             capture_output=True, text=True, timeout=7200)
     finally:
         os.unlink(path)
 
-    printed = [line for line in (proc.stdout or "").splitlines() if line.strip()]
+    printed = [line for line in (proc.stderr or "").splitlines() if line.strip()]
     for line in printed:
         print(line)
     if proc.returncode != 0:

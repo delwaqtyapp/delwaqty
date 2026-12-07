@@ -1,0 +1,68 @@
+# Migrations in this repository that production never ran, and why the gap job hides them.
+#
+# Established 2026-12-07 by comparing production's supabase_migrations.schema_migrations
+# (557 rows over the read-only pooler, max version 877) against the 428 .sql files in
+# supabase/migrations at 0c2b6268, by leading number. 56 numbers at or below 877 have no
+# production row; 55 of them are listed here.
+#
+# NOT listed, deliberately: 000_baseline.sql. Production has no "0" row because its rows are
+# 001_initial_schema .. 214_*, which is that file's content under its own version strings.
+# Hiding the baseline would build a database with no baseline at all, where every later
+# migration fails for a reason that has nothing to do with the gap.
+#
+# Format: <leading number>|<file>|<reason>
+301|301_geo_seed_01.sql|geo seed block: production has 327_geo_seed_28..334_geo_seed_35 only; see the assertion step
+302|302_geo_seed_02.sql|geo seed block, as above
+303|303_geo_seed_03.sql|geo seed block, as above
+304|304_geo_seed_04.sql|geo seed block, as above
+305|305_geo_seed_05.sql|geo seed block, as above
+306|306_geo_seed_06.sql|geo seed block, as above
+307|307_geo_seed_07.sql|geo seed block, as above
+308|308_geo_seed_08.sql|geo seed block, as above
+309|309_geo_seed_09.sql|geo seed block, as above
+310|310_geo_seed_10.sql|geo seed block, as above
+311|311_geo_seed_11.sql|geo seed block, as above
+312|312_geo_seed_12.sql|geo seed block, as above
+313|313_geo_seed_13.sql|geo seed block, as above
+314|314_geo_seed_14.sql|geo seed block, as above
+315|315_geo_seed_15.sql|geo seed block, as above
+316|316_geo_seed_16.sql|geo seed block, as above
+317|317_geo_seed_17.sql|geo seed block, as above
+318|318_geo_seed_18.sql|geo seed block, as above
+319|319_geo_seed_19.sql|geo seed block, as above
+320|320_geo_seed_20.sql|geo seed block, as above
+321|321_geo_seed_21.sql|geo seed block, as above
+322|322_geo_seed_22.sql|geo seed block, as above
+323|323_geo_seed_23.sql|geo seed block, as above
+324|324_geo_seed_24.sql|geo seed block, as above
+325|325_geo_seed_25.sql|geo seed block, as above
+326|326_geo_seed_26.sql|geo seed block, as above
+588|588_sweep_grants_destructive.sql|ACCEPTED UNKNOWN: sits between 587 and 589, both of which production has; the filename says destructive, which is not evidence
+721|721_products_category_from_merchant_type.sql|never ran on production
+788|788_delivery_recipient_contact.sql|never ran on production
+790|790_captain_onboarding_trust.sql|never ran on production
+791|791_captain_expiry_and_holds.sql|never ran on production
+794|794_receiver_resolver_role_gate.sql|never ran on production
+796|796_cashier_create_shop.sql|never ran on production
+797|797_users_insert_guard.sql|never ran on production
+798|798_audit_tail.sql|never ran on production
+803|803_exec_grant_and_write_gates.sql|never ran on production
+830|830_settlement_sweep_exclude_merchant_owed.sql|never ran on production
+835|835_resolve_merchant_shop_lock.sql|never ran on production
+837|837_shift_float_correction.sql|never ran on production
+840|840_search_path_hardening.sql|never ran on production
+851|851_wallet_accounting.sql|never ran on production
+854|854_captain_open_obligations.sql|never ran on production
+855|855_insurance_owner_adjust.sql|never ran on production
+856|856_cashier_returns.sql|the returns feature production skipped; 984 restores its content
+858|858_cashier_pull_available_only.sql|never ran on production
+860|860_admin_region_assignments_scope_default_self.sql|never ran on production
+861|861_driver_block_reason.sql|never ran on production
+863|863_driver_documents_bucket.sql|never ran on production
+864|864_postgis_view_grants.sql|never ran on production
+865|865_incremental_pull.sql|never ran on production
+872|872_id_card_approval_grants_badge.sql|never ran on production
+873|873_id_verification_customer_only.sql|never ran on production
+874|874_work_request_region_fail_closed.sql|never ran on production
+875|875_admin_default_permissions_by_level.sql|never ran on production
+876|876_admin_multi_role_and_denials.sql|never ran on production

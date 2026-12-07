@@ -1,0 +1,160 @@
+name: Returns chain against the production gap
+
+# WHY THIS JOB EXISTS
+#
+# Production skipped 856 and then applied 877 over the hole. CI cannot see that
+# defect: `supabase db start` applies every migration from scratch, so 856 runs
+# there and the returns objects exist before 984 ever touches them. A green CI run
+# is therefore not evidence about production - CI is the only place this chain has
+# ever worked, because CI is the only place 856 ran.
+#
+# This job builds the other database: every migration in numeric order except the
+# 55 that production never ran (tool/prod_gap_skip_list.txt), so the gap exists,
+# then applies the returns chain on top of it. The chain's own preconditions pin
+# function bodies by md5 and length; if the database is the wrong shape for what
+# they expect, they refuse, and the refusal is the answer.
+#
+# WHAT THIS JOB DOES NOT CLAIM
+#
+# It is not a copy of production. Production's seed data, grants state and the
+# 588 skip are not reproduced, and the geo-seed block is asserted rather than
+# gated (see the last step). The condition under test is narrow and that is
+# deliberate: a database where pos_returns, pos_return_lines and
+# _pos_return_commission do not exist, so that 984 has to create them.
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gap-chain:
+    name: returns chain against the gap
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+
+      - name: Hide the migrations production never ran
+        # The list is data, not code, and it fails closed: a listed file that is not
+        # in the tree stops the job instead of hiding nothing. A stale list that
+        # silently skips the wrong migrations would produce a database that looks
+        # like production and is not, which is the failure this whole job exists to
+        # stop happening.
+        run: |
+          set -euo pipefail
+          list=tool/prod_gap_skip_list.txt
+          test -f "$list"
+          mkdir -p .gap-hidden
+          n=0
+          while IFS='|' read -r num file reason; do
+            case "$num" in ''|'#'*) continue;; esac
+            if [ -z "${reason:-}" ]; then
+              echo "::error::skip-list line without a reason: $num|$file"; exit 1
+            fi
+            path=$(ls supabase/migrations/"${num}"_*.sql 2>/dev/null | head -1 || true)
+            if [ -z "$path" ]; then
+              echo "::error::skip list names $num but no supabase/migrations/${num}_*.sql exists. The list is stale; fix it before trusting this job."
+              exit 1
+            fi
+            if [ "$(basename "$path")" != "$file" ]; then
+              echo "::error::$num resolves to $(basename "$path") but the list says $file. Renumbering or a rename: update the list deliberately."
+              exit 1
+            fi
+            mv "$path" .gap-hidden/
+            n=$((n+1))
+          done < "$list"
+          echo "hid $n migrations; $(ls supabase/migrations/*.sql | wc -l) remain"
+
+      - name: Start local database
+        run: tool/start_local_db.sh --debug
+
+      - name: The gap is real
+        # Before the chain runs, the three objects production lacks must not exist
+        # here either. If they do, the list above is wrong and everything after this
+        # step is meaningless.
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          for obj in "to_regclass('public.pos_returns')" "to_regclass('public.pos_return_lines')" "to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)')"; do
+            v=$(psql "$DB" -Atc "select coalesce($obj::text,'MISSING')")
+            if [ "$v" != "MISSING" ]; then
+              echo "::error::$obj exists ($v) on a database that is supposed to have the gap. The skip list is wrong."
+              exit 1
+            fi
+          done
+          echo "gap confirmed: pos_returns, pos_return_lines and _pos_return_commission are absent"
+
+      - name: Apply the returns chain
+        # 984 -> 985 -> 999, in that order, each in its own transaction. ON_ERROR_STOP
+        # is the point: a precondition that refuses must fail this job with its own
+        # message, not be swallowed and reported as a partial apply.
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          shopt -s nullglob
+          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql)
+          if [ ${#chain[@]} -eq 0 ]; then
+            echo "::notice::the returns chain (984/985/999) is not on this ref yet; nothing to apply. This job starts testing the moment it lands."
+            exit 0
+          fi
+          if [ ${#chain[@]} -ne 3 ]; then
+            echo "::error::expected exactly 984, 985 and 999; found: ${chain[*]}"
+            exit 1
+          fi
+          for f in "${chain[@]}"; do
+            echo "::group::applying $f"
+            psql "$DB" -v ON_ERROR_STOP=1 -f "$f"
+            echo "::endgroup::"
+          done
+
+      - name: The chain's own pins, re-checked from outside
+        # The migrations assert these themselves; this step asserts them again from
+        # a fresh session so a migration that printed a notice instead of raising
+        # cannot pass. Skipped when the chain is not on this ref.
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          if ! ls supabase/migrations/984_*.sql >/dev/null 2>&1; then
+            echo "::notice::chain not on this ref; pin check skipped"
+            exit 0
+          fi
+          check() {
+            got=$(psql "$DB" -AtF'|' -c "select substr(md5(prosrc),1,8)||'/'||octet_length(prosrc) from pg_proc where oid = to_regprocedure('$1')")
+            if [ "$got" != "$2" ]; then
+              echo "::error::$1 is $got, expected $2"
+              return 1
+            fi
+            echo "$1 = $got"
+          }
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' '69514320/13525'
+          check 'public.cashier_return_undo(uuid,uuid,uuid)' '6a571b0f/7533'
+          check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' '0a7a2fc5/989'
+          check 'public._pos_block_void_returned()' '55c3d194/582'
+
+      - name: Gap seed counts against production
+        # NOT A GATE. Production at 2026-12-07 had geo_places 237, geo_aliases 11322,
+        # regions 6157. The 26 geo_seed files 301-326 are in the skip list because
+        # production has no row for them, but the registry cannot distinguish
+        # "deliberately dropped when the seeds were renumbered" from "reached
+        # production another way". If these counts diverge, that is a finding about
+        # the migration registry, not a reason to fail the returns chain.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          for pair in "geo_places:237" "geo_aliases:11322" "regions:6157"; do
+            tbl=${pair%%:*}; want=${pair##*:}
+            got=$(psql "$DB" -Atc "select count(*) from public.$tbl" 2>/dev/null || echo "absent")
+            if [ "$got" = "$want" ]; then
+              echo "$tbl $got (matches production)"
+            else
+              echo "::warning::$tbl is $got here, production has $want - report it, do not gate on it"
+            fi
+          done

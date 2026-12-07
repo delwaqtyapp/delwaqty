@@ -16,6 +16,15 @@ character. On _pos_void_core it did not: the tree resolves to 5d9080e5, the chai
 point has ff0ca9cb, and the pin was right. A disagreement means "go and read the chain",
 never "the pin is stale".
 
+WHY AN APPROXIMATION EXISTS AT ALL
+
+Because the chain cannot be built where this lane runs. The box has PostgreSQL without
+postgis, and 000_baseline.sql stops at line 19 on CREATE EXTENSION postgis, so a full
+apply has never run there. Every pin number produced on that box came from the files, and
+the first set produced that way was wrong in exactly the case this header describes. Keep
+the reason: a limitation nobody understands gets removed by the next person who finds it
+inconvenient; a limitation with a reason gets kept.
+
 The claim is checked at apply time, which is the worst moment to discover it is stale:
 the migration refuses, on production or weeks later, and the person who wrote the pin is
 not there. This script makes the same check against the tree, before anything runs.

@@ -39,6 +39,15 @@
 -- after 1092. It is not the file that goes in last on the strength of a guard that fails
 -- closed: it goes in last because 885 is the last of the eight refusals the rehearsal named.
 --
+-- 885 IS STRANDED THE SAME WAY, and this file is where its dependency lives. 885:79 asserts
+-- _admin_level_uid, which this file installs at :125-147 (875:79 is the original), so 885 refuses
+-- without 875 until this carrier runs, and 885 <= 1093 bars it for good once 1093 is recorded.
+-- 876 is the other half of that failure: its A0 does not assert the level reader, so it installs
+-- without 875 and its wrapper at 876:218 fails at call time instead of refusing. In 876-884 the
+-- only other file a later migration requires is 877 (_driver_insurance_release, 877:32, called at
+-- 894:130); 881's cashier_daily_close is dropped and re-created by 984:757-759 rather than
+-- required, and nothing later needs 885's own _admin_level_rank, _region_level or _assert_may_appoint.
+--
 -- Idempotent, and it says so itself: each patch block returns early when its own marker comment
 -- is already in the live definition, the default-set block re-reads the body it installed and
 -- refuses if it is not the shape its condition chose, and the final block is a postcheck on the

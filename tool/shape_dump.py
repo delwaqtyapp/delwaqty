@@ -415,19 +415,33 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     return 0
 
 
+# Extension-owned objects are not the dump's to recreate: postgis's spatial_ref_sys
+# and pg_trgm's C functions come from CREATE EXTENSION, and a dump that names them
+# fails on a non-superuser restore with 850 statements of "permission denied for
+# language c" and "must be superuser to specify a support function". They are
+# excluded here, and the extension is installed first.
+EXTENSION_OWNED = """NOT EXISTS (SELECT 1 FROM pg_depend d
+                              WHERE d.objid = %s AND d.deptype = 'e')"""
+
 ALL_TABLES = """
 SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
- WHERE n.nspname = %s AND c.relkind = 'r' ORDER BY c.relname
+ WHERE n.nspname = %s AND c.relkind = 'r'
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
+ ORDER BY c.relname
 """
 
 ALL_VIEWS = """
 SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
- WHERE n.nspname = %s AND c.relkind = 'v' ORDER BY c.relname
+ WHERE n.nspname = %s AND c.relkind = 'v'
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
+ ORDER BY c.relname
 """
 
 ALL_FUNCTIONS = """
 SELECT DISTINCT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
- WHERE n.nspname = %s AND p.prokind = 'f' ORDER BY p.proname
+ WHERE n.nspname = %s AND p.prokind = 'f'
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+ ORDER BY p.proname
 """
 
 EXTENSIONS = """

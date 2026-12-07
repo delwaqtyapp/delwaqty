@@ -150,6 +150,14 @@ BEGIN
   RETURN v_count;
 END;
 $function$;
+-- 550 hardened this function to search_path = public, pg_temp with ALTER FUNCTION.
+-- That is config, not body: CREATE OR REPLACE above writes proconfig from the SET clause
+-- of the statement it is given, so restoring the body would reset the hardening and undo
+-- 550 on this function. The ALTER below puts the config back and leaves the body exactly as
+-- it is. The body is the reversal of the migration this file is for; the ALTER is the
+-- restoration of a hardening this file was never meant to reverse.
+ALTER FUNCTION public._settlement_escalation_sweep() SET search_path TO 'public', 'pg_temp';
+
 -- restore the 528 definition of owner_resolve_direct_dispute
 CREATE OR REPLACE FUNCTION public.owner_resolve_direct_dispute(p_order_id uuid, p_outcome text)
  RETURNS jsonb
@@ -194,3 +202,22 @@ DROP FUNCTION IF EXISTS public.merchant_mark_fee_due_paid(uuid);
 DROP TABLE IF EXISTS public.merchant_fee_dues;
 ALTER TABLE public.drivers DROP COLUMN IF EXISTS cash_warn_at;
 ALTER TABLE public.platform_settings DROP COLUMN IF EXISTS settlement_warn_percent;
+
+-- Postcheck: a rollback that resets search_path is not a rollback. Every function
+-- this file restores must end with pg_temp in proconfig. It refuses rather than
+-- reporting success, so a restore that silently dropped the hardening is visible.
+DO $post$
+DECLARE
+  v_bad text;
+BEGIN
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname IN ('_settlement_escalation_sweep')
+     AND NOT EXISTS (
+       SELECT 1 FROM unnest(p.proconfig) c
+        WHERE c LIKE 'search_path=%public%pg_temp%');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '529 rollback: search_path hardening missing on %', v_bad;
+  END IF;
+END $post$;

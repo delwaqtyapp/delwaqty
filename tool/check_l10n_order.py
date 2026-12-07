@@ -17,12 +17,23 @@ This needs no Flutter and no Dart toolchain: it reads the template ARB's key
 order with json, and the declaration order of the generated files with a line
 scanner.
 
+WHY THE TEMPLATE AND NOT THE THREE FILES AGAINST EACH OTHER. Three generated
+files that agree on the wrong order would pass a comparison between them, and
+that is the shape the two branches carry today: feat/961 and fix/977 have all
+three files agreeing with each other and disagreeing with the ARB at one
+position, which is a stale generated file after an ARB edit, not a merge. The
+ARB is what gen-l10n reads and what a person edits, so its order is the only
+authority; the generated files are the thing being checked.
+
 Both directions refuse the empty set, because a scanner that stops matching
-would otherwise report perfect order over nothing. That is not hypothetical:
-the rollback header check written an hour before this one found zero claims on
-master because its pattern was missing re.MULTILINE, and the only reason it did
-not go green was the rule that refuses to pass over an empty set. A check whose
-only evidence is the absence of complaints is a check that cannot fail.
+would otherwise report perfect order over nothing. That is not hypothetical.
+The sibling check written an hour before this one, for the rollback a migration's
+header claims, was first run without this rule: its pattern was missing
+re.MULTILINE, it found zero claims in a tree that has two, and it printed
+"0 state their rollback, 0 name a file that is missing" and exited 0 - a green
+over a parser that matched nothing, which is exactly what it was written to
+catch. The rule turned that first run into a failure. A check whose only evidence
+is the absence of complaints is a check that cannot fail, so keep this one.
 
 What it reports, every run, so the numbers can be seen to hold:
   * how many messages the template ARB lists,

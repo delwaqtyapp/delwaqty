@@ -93,6 +93,10 @@ BEGIN
   ASSERT v_owner_sale IS NOT NULL, '631B: owner sale not written';
 
   -- ── 631C: cashier with a verified device sells clean ──────────────────
+  -- 1115: a sale resolves to a shift; the cashier needs one of their own.
+  INSERT INTO public.pos_shifts(merchant_id, opened_by, opened_at, opening_float)
+    VALUES (v_m, v_cashier, now() - interval '1 hour', 0);
+  -- ── 631C: cashier with a verified device sells clean ──────────────────
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_cashier,'role','authenticated')::text, true);
   v_sale := gen_random_uuid();
   v_saleop := jsonb_build_object('type','sale','op_id',v_sale,'created_offline_at',now(),

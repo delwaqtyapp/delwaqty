@@ -8,6 +8,8 @@
 --   D  no shift open at that time  -> SHIFT_UNKNOWN, no sale row
 --   E  two open for that cashier   -> SHIFT_UNKNOWN, and the message names the count
 --   F  another merchant's shift id -> not this merchant's shift; derived, not trusted
+--   G  a shift_open dated 30 days back -> SHIFT_TIME_INVALID, no shift row
+--   H  a shift_open dated 2 hours back -> accepted, both clocks recorded
 --
 -- Nothing here is stubbed: the function runs against real pos_shifts rows and the real
 -- pos_sales table. What the assertions can still miss is stated where it applies.
@@ -33,6 +35,8 @@ DECLARE
   v_reason text;
   v_shift uuid;
   v_n int;
+  v_opened timestamptz;
+  v_pushed timestamptz;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (v_owner, 'z1115.cashier@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status)
@@ -163,6 +167,36 @@ BEGIN
     '1115 E: the refusal must name the action that clears it, got ' || v_reason;
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
   ASSERT v_n = 3, '1115 E: an ambiguous sale wrote a row; expected 3 sales, found ' || v_n;
+
+  -- G: a shift_open whose date is not skew but a wrong device date.
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','shift_open','op_id',gen_random_uuid(),
+    'created_offline_at', now() - interval '30 days',
+    'payload', jsonb_build_object('opening_float', 0))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    '1115 G: a shift dated 30 days back was accepted: ' || v_r::text;
+  v_reason := v_r->'results'->0->>'reason';
+  ASSERT split_part(v_reason, ':', 1) = 'SHIFT_TIME_INVALID',
+    '1115 G: the refusal must be named SHIFT_TIME_INVALID, got ' || COALESCE(v_reason,'null');
+  ASSERT v_reason LIKE '%set the till''s date and time%',
+    '1115 G: the refusal must name the action, got ' || v_reason;
+  SELECT count(*) INTO v_n FROM public.pos_shifts
+   WHERE merchant_id = v_m AND opened_at < now() - interval '7 days';
+  ASSERT v_n = 0, '1115 G: a refused shift was written';
+
+  -- H: two hours of drift is skew, not a wrong date, and must be tolerated.
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','shift_open','op_id',gen_random_uuid(),
+    'created_offline_at', now() - interval '2 hours',
+    'payload', jsonb_build_object('opening_float', 0))));
+  ASSERT (v_r->'results'->0->>'ok')::boolean,
+    '1115 H: two hours of drift was refused, which is the defect coming back: ' || v_r::text;
+  SELECT s.opened_at, s.pushed_at INTO v_opened, v_pushed FROM public.pos_shifts s
+   WHERE s.id = (v_r->'results'->0->>'shift_id')::uuid;
+  ASSERT v_opened BETWEEN now() - interval '2 hours 1 minute' AND now() - interval '1 hour 59 minutes',
+    '1115 H: opened_at must be the till''s claimed time, got ' || COALESCE(v_opened::text,'null');
+  ASSERT v_pushed BETWEEN now() - interval '1 minute' AND now() + interval '1 minute',
+    '1115 H: pushed_at must be the server''s time, got ' || COALESCE(v_pushed::text,'null');
 END
 $t$;
 

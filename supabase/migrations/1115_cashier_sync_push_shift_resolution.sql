@@ -42,6 +42,12 @@
 --
 -- No top-level BEGIN/COMMIT: the Management API splits statements, and DDL is top-level.
 
+-- 1115: both clocks on the shift. opened_at is the till's time (what the drawer
+-- reconciles against and what the sale window is measured in); pushed_at is the
+-- server's, so the books can be read on one clock and audited against the other.
+-- Choosing one of the two is what produced the defect this file fixes.
+ALTER TABLE public.pos_shifts ADD COLUMN IF NOT EXISTS pushed_at timestamptz;
+
 DO $guard$
 DECLARE
   v_enc text;
@@ -227,7 +233,23 @@ BEGIN
           'perm_violation', NULLIF(v_perm, '[]'::jsonb));
       WHEN 'shift_open' THEN
         v_shift_id := NULL;
-        INSERT INTO public.pos_shifts (merchant_id, client_op_id, opened_by, opened_at, opening_float, created_offline_at, perm_violation)
+        -- 1115: record both clocks, and refuse only the absurd.
+        --
+        -- A cheap till with no NTP drifts by hours routinely, and hours of skew must be
+        -- tolerated rather than refused - that is the whole reason opened_at is the till's
+        -- time. Seven days is not clock skew, it is a device whose date is wrong, and every
+        -- sale in that shift would be dated into a meaningless window. So the guard is
+        -- wide on purpose: narrow it and the refusals nobody can clear come back.
+        IF (v_op->>'created_offline_at') IS NOT NULL
+           AND abs(extract(epoch from ((v_op->>'created_offline_at')::timestamptz - now()))) > 604800 THEN
+          v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', false,
+            'reason', 'SHIFT_TIME_INVALID:this till''s date is '
+                      || to_char((v_op->>'created_offline_at')::timestamptz, 'YYYY-MM-DD HH24:MI')
+                      || ' but the server''s is ' || to_char(now(), 'YYYY-MM-DD HH24:MI')
+                      || ' - set the till''s date and time, then push the batch again');
+          CONTINUE;
+        END IF;
+        INSERT INTO public.pos_shifts (merchant_id, client_op_id, opened_by, opened_at, opening_float, created_offline_at, perm_violation, pushed_at)
         VALUES (p_merchant_id, v_op_id, v_uid,
                 -- 1115: the shift is dated on the TILL's clock, from the op's own
                 -- created_offline_at, and only an online op with none falls back to now().
@@ -239,7 +261,8 @@ BEGIN
                 -- a fact rather than an accident of arrival order.
                 COALESCE((v_op->>'created_offline_at')::timestamptz, now()),
                 COALESCE((v_op->'payload'->>'opening_float')::numeric, 0),
-                (v_op->>'created_offline_at')::timestamptz, NULLIF(v_perm, '[]'::jsonb))
+                (v_op->>'created_offline_at')::timestamptz, NULLIF(v_perm, '[]'::jsonb),
+                now())
         ON CONFLICT (merchant_id, client_op_id) DO UPDATE
           SET opening_float = EXCLUDED.opening_float
           WHERE pos_shifts.closed_at IS NULL

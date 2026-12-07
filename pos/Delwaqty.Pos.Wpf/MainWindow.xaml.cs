@@ -69,6 +69,14 @@ namespace Delwaqty.Pos.Wpf
         private readonly ObservableCollection<SaleLine> _cart = new ObservableCollection<SaleLine>();
         private List<PullApplier.PosCustomer> _customers = new List<PullApplier.PosCustomer>();
         private string _currentShiftId;   // local grouping id (op id until adopted)
+        /// <summary>
+        /// The shift whose sales list decided the note column's visibility. Decided once per
+        /// shift, not per refresh: a column that appears under the cashier's cursor mid-scroll
+        /// moves four columns sideways, which is worse than a note waiting for the next open of
+        /// the shift. When a note arrives after the decision, the row shows it in the column that
+        /// exists - or shows nothing until the list is rebuilt for this shift.
+        /// </summary>
+        private string _figuresColumnShift;
         private string _serverShiftId;    // real pos_shifts id once the shift_open synced
         private decimal _currentFloat;
         private readonly DispatcherTimer _syncTimer;
@@ -908,12 +916,19 @@ namespace Delwaqty.Pos.Wpf
                     FiguresNote = s.FiguresUnconfirmed ? "اتسجلت على الخادم، والأرقام ما اتأكدتش من عندنا" : "",
                 }).ToList();
             ShiftSalesGrid.ItemsSource = rows;
-            // The note column exists only for the shift that needs it. A star column would take
-            // its share from the four beside it on every screen; a fixed one costs nothing while
-            // it is collapsed, and appears when there is something to say.
-            FiguresNoteColumn.Visibility = rows.Any(r => !string.IsNullOrEmpty(r.FiguresNote))
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            // The note column is decided once for this shift and then left alone. A star column
+            // would take its share from the four beside it on every screen; a fixed one costs
+            // nothing while it is collapsed. Deciding it on every refresh would make it appear
+            // under the cashier's cursor when a sync brought a replayed sale, and shift four
+            // columns sideways while he was reading them.
+            var shiftKey = _currentShiftId ?? "";
+            if (!string.Equals(_figuresColumnShift, shiftKey, StringComparison.Ordinal))
+            {
+                _figuresColumnShift = shiftKey;
+                FiguresNoteColumn.Visibility = rows.Any(r => !string.IsNullOrEmpty(r.FiguresNote))
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
         }
 
         private async void VoidSale_Click(object sender, RoutedEventArgs e)

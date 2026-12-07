@@ -420,8 +420,12 @@ BEGIN
         RAISE EXCEPTION '984 rollback post: no five-argument close existed before 984, so none may exist after it';
       END IF;
     ELSE
+      v_src := NULL;
       SELECT prosrc INTO v_src FROM pg_proc
        WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
+      IF v_src IS NULL THEN
+        RAISE EXCEPTION '984: public.cashier_daily_close is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected cdf650311f7667ab2ec97fbe99ee38cf / 4504)';
+      END IF;
       IF NOT (md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504) THEN
         RAISE EXCEPTION '984 rollback post: the five-argument close is not 631 body - the pre-984 shape is not restored';
       END IF;
@@ -429,8 +433,12 @@ BEGIN
   ELSE
     -- 984 replaced a six-argument body it recorded as 837's; that body is back, and the
     -- five-argument one exists only if it was here before 984.
+    v_src := NULL;
     SELECT prosrc INTO v_src FROM pg_proc
      WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
+    IF v_src IS NULL THEN
+      RAISE EXCEPTION '984: public.cashier_daily_close is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected b5a02ce2d41829d4254e5bb5ffc9d3ac / 5315)';
+    END IF;
     IF NOT (md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315) THEN
       RAISE EXCEPTION '984 rollback post: the six-argument close is not 837 body - the body 984 replaced is not restored';
     END IF;
@@ -442,8 +450,12 @@ BEGIN
         RAISE EXCEPTION '984 rollback post: no five-argument close existed before 984, so none may exist after it';
       END IF;
     ELSE
+      v_src := NULL;
       SELECT prosrc INTO v_src FROM pg_proc
        WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
+      IF v_src IS NULL THEN
+        RAISE EXCEPTION '984: public.cashier_daily_close is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected cdf650311f7667ab2ec97fbe99ee38cf / 4504)';
+      END IF;
       IF NOT (md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504) THEN
         RAISE EXCEPTION '984 rollback post: the five-argument close is not 631 body - the pre-984 shape is not restored';
       END IF;

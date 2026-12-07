@@ -17,6 +17,8 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
+import 'package:delwaqty/shared/widgets/summary_row.dart';
 
 final _cartFutureProvider = Provider<AsyncValue<List<Cart>>>((ref) {
   return ref.watch(cartProvider);
@@ -42,6 +44,12 @@ class CartPage extends ConsumerWidget {
       (c) => c.items.isNotEmpty,
     );
 
+    // A 320dp bar cannot hold the title and the words "Clear Cart" together,
+    // at 1x in Arabic or at 2x in either language.
+    final compactActions =
+        MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(1) > 1.3;
+
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -58,33 +66,23 @@ class CartPage extends ConsumerWidget {
         ),
         actions: [
           if (hasItems)
-            TextButton(
-              onPressed: () async {
-                final confirmed = await showDialog<bool>(
-                  context: context,
-                  barrierColor: kGlassBarrierColor,
-                  builder: (dialogContext) => GlassDialog(
-                    genieAsset: GenieKind.emptyCart.path,
-                    title: Text(l10n.clearCartTitle),
-                    content: Text(l10n.clearCartConfirm),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(false),
-                        child: Text(l10n.cancel),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(true),
-                        child: Text(l10n.clearCart),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirmed == true) {
-                  await ref.read(cartProvider.notifier).clear();
-                }
-              },
-              child: Text(l10n.clearCart, style: AppTextStyles.labelLarge),
-            ),
+            // The title tells the customer where they are; the clear action is
+            // recoverable twice over (tooltip, then a confirm dialog), so the
+            // action is what compresses. At 320dp the Arabic title is already
+            // clipped at 1x by the words "تفريغ السلة" - the title box measured
+            // 81.2dp against 121.2dp of text - so the words become the icon the
+            // app already uses for delete below 360dp or above 1.3x text.
+            if (compactActions)
+              IconButton(
+                tooltip: l10n.clearCart,
+                icon: Icon(Icons.delete_outline, color: colorScheme.error),
+                onPressed: () => _confirmClearCart(context, ref, l10n),
+              )
+            else
+              TextButton(
+                onPressed: () => _confirmClearCart(context, ref, l10n),
+                child: Text(l10n.clearCart, style: AppTextStyles.labelLarge),
+              ),
           const Padding(
             padding: EdgeInsetsDirectional.only(end: 12),
             child: Center(child: FloatingNotificationCircleButton(size: 40)),
@@ -224,6 +222,7 @@ class CartPage extends ConsumerWidget {
                       _SummaryRow(
                         label: l10n.deliveryTime,
                         value: deliveryTimeValue,
+                        isMoney: false,
                       ),
                       if (discount > 0)
                         _SummaryRow(
@@ -375,6 +374,36 @@ class CartPage extends ConsumerWidget {
         ),
       ),
     );
+  }
+  /// Clearing the whole cart, from the app bar: words or icon, the same
+  /// confirm dialog and the same call.
+  Future<void> _confirmClearCart(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: kGlassBarrierColor,
+      builder: (dialogContext) => GlassDialog(
+        genieAsset: GenieKind.emptyCart.path,
+        title: Text(l10n.clearCartTitle),
+        content: Text(l10n.clearCartConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.clearCart),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(cartProvider.notifier).clear();
+    }
   }
 }
 
@@ -611,11 +640,21 @@ class _CartItemCard extends ConsumerWidget {
                         );
                   },
                 ),
-                const Spacer(),
-                Text(
-                  '${formatMoney(lineTotal)} ${l10n.egp}',
-                  style: AppTextStyles.price.copyWith(
-                    color: colorScheme.primary,
+                // The stepper is a fixed width; the line total takes what
+                // is left and shrinks rather than pushing the minus button
+                // off the card (measured 62px over at 320dp English 2x, and
+                // the minus button entirely outside the card at 360dp
+                // Arabic 2x).
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: ReadableFitText(
+                      '${formatMoney(lineTotal)} ${l10n.egp}',
+                      atomic: true,
+                      style: AppTextStyles.price.copyWith(
+                        color: colorScheme.primary,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -676,6 +715,7 @@ class _SummaryRow extends StatelessWidget {
     required this.value,
     this.color,
     this.isBold = false,
+    this.isMoney = true,
   });
 
   final String label;
@@ -683,26 +723,24 @@ class _SummaryRow extends StatelessWidget {
   final Color? color;
   final bool isBold;
 
+  /// False for the delivery time, which is words: it wraps instead of
+  /// staying on one line the way a money amount must.
+  final bool isMoney;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style:
-                (isBold ? AppTextStyles.titleMedium : AppTextStyles.bodyMedium)
-                    .copyWith(color: colorScheme.onSurface),
-          ),
-          Text(
-            value,
-            style: (isBold ? AppTextStyles.price : AppTextStyles.bodyMedium)
-                .copyWith(color: color ?? colorScheme.onSurface),
-          ),
-        ],
+      child: SummaryRow(
+        label: label,
+        value: value,
+        isMoney: isMoney,
+        labelStyle:
+            (isBold ? AppTextStyles.titleMedium : AppTextStyles.bodyMedium)
+                .copyWith(color: colorScheme.onSurface),
+        valueStyle: (isBold ? AppTextStyles.price : AppTextStyles.bodyMedium)
+            .copyWith(color: color ?? colorScheme.onSurface),
       ),
     );
   }

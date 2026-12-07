@@ -17,6 +17,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/summary_row.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -674,12 +675,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             _SummaryRow(
                               label: l10n.estimatedDelivery,
                               value: deliveryTimeValue,
+                              isMoney: false,
                             ),
                           if (checkoutContactPhone(ref.watch(authStateProvider))
                               case final phone?)
                             _SummaryRow(
                               label: l10n.phoneNumber,
                               value: '\u2066$phone\u2069',
+                              isMoney: false,
                             ),
                           Divider(color: colorScheme.outlineVariant),
                           _SummaryRow(
@@ -1192,6 +1195,7 @@ class _SummaryRow extends StatelessWidget {
     required this.value,
     this.color,
     this.isBold = false,
+    this.isMoney = true,
   });
 
   final String label;
@@ -1199,32 +1203,27 @@ class _SummaryRow extends StatelessWidget {
   final Color? color;
   final bool isBold;
 
+  /// False for the delivery time and the phone number, which are words: they
+  /// wrap instead of staying on one line the way a money amount must.
+  final bool isMoney;
+
   @override
   Widget build(BuildContext context) {
     final textTheme = context.textTheme;
+    final TextStyle? valueStyle = textTheme.bodyMedium?.copyWith(
+      color: color,
+      fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(
-            child: Text(
-              label,
-              style: textTheme.bodyMedium?.copyWith(
-                fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            value,
-            style: textTheme.bodyMedium?.copyWith(
-              color: color,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-            ),
-          ),
-        ],
+      child: SummaryRow(
+        label: label,
+        value: value,
+        isMoney: isMoney,
+        labelStyle: textTheme.bodyMedium?.copyWith(
+          fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+        ),
+        valueStyle: valueStyle,
       ),
     );
   }

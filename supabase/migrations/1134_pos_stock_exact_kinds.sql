@@ -349,11 +349,11 @@ BEGIN
   IF v_src LIKE '%pos.stock_kind%' THEN
     RAISE NOTICE '1134: cashier_return_sale already states its kind, skipped';
   ELSE
-    -- The chain run says this body is b17ac9a0.../17878 at the point 1134 applies, not the
-    -- 1730a88e/10936 pinned here (that is 856's body). Left on the old value rather than
-    -- half-quoted from a truncated hash: the full 32 characters come from the chain, and
-    -- inventing them is how the last set of pins broke.
-    IF md5(v_src) <> '1730a88e5df0f21454a623acc9864d73' OR length(v_src) <> 10936 THEN
+    -- From the chain, not the tree: at the point 1134 applies this body is
+    -- b17ac9a0d521c736189fa8ee90e27a05 / 17878, which the apply chain reported on its own
+    -- error line. The 1730a88e/10936 that stood here is 856's body and no longer what the
+    -- database holds by the time this runs.
+    IF md5(v_src) <> 'b17ac9a0d521c736189fa8ee90e27a05' OR length(v_src) <> 17878 THEN
       RAISE EXCEPTION '1134: cashier_return_sale is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);

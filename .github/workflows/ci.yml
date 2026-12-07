@@ -524,13 +524,8 @@ jobs:
           # are enforced. QUARANTINE_CEILING must equal the number of lines exactly: the
           # number only goes down, in the same commit that deletes the fixed file's line.
           # Raising it needs the owner of this repo's word in the PR body, not an edit.
-          QUARANTINE_CEILING=29
+          QUARANTINE_CEILING=24
           quarantine=(
-            "supabase/tests/392_cash_handoff_test.sql|MONEY|money chain|driver_obligations unchanged: money chain to say whether test or code is wrong"
-            "supabase/tests/395_platform_credit_test.sql|MONEY|money chain|goods obligation net of gift: money chain to say whether test or code is wrong"
-            "supabase/tests/settlement_system_regression.sql|MONEY|money chain|no goods obligation for cash order: money chain to say whether test or code is wrong"
-            "supabase/tests/wallet_integrity_regression.sql|MONEY|money chain|wallet rows must start at 0 under the 410 ledger guard: fixture or wallet model"
-            "supabase/tests/417_merchant_payout_race_test.sql|MONEY|money chain|NULL decision acted on at line 150"
             "supabase/tests/400_pos_barcode_uniqueness_test.sql|STALE|cashier team|pos_create_sale raises at line 57 for the fixture sale"
             "supabase/tests/424_hardening_test.sql|STALE-PIN|cashier team|pos body md5 pin is older than the current body"
             "supabase/tests/445_cashier_type_gates_test.sql|STALE|cashier team|merchants.staff_settings column no longer exists"
@@ -586,6 +581,61 @@ jobs:
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
           echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # The quarantine directory and the vendor directory are both skipped by
+          # discovery and appear on no list, so both are pinned BY NAME, not by a
+          # count: replacing the one file keeps a count the same and changes which
+          # test runs nowhere.
+          #
+          # Names come out of git NUL-delimited and are filtered here, never by a
+          # grep on line output: without -z git quotes any path with non-ASCII bytes
+          # ("caf\303\251.sql"), a `.sql$` match then misses it, and a file added to
+          # either directory would pass the pin. -z prints the name unquoted.
+          git_sql_files() {  # <path>; NUL-delimited, .sql only, sorted
+            local p
+            while IFS= read -r -d '' p; do
+              case "$p" in *.sql) printf '%s\0' "$p" ;; esac
+            done < <(git ls-files -z -- "$1") | sort -z
+          }
+          QUARANTINE_DIR_FILES=(
+            "supabase/tests/quarantine/431_pharmacy_retirement_test.sql"
+          )
+          # vendor holds the pgTAP helper library and nothing else. It is skipped by
+          # discovery, so a test dropped here would run nowhere; hence the list.
+          VENDOR_FILES=(
+            "supabase/tests/vendor/supabase_test_helpers_0_0_6.sql"
+          )
+          mapfile -d '' -t qdir_files < <(git_sql_files supabase/tests/quarantine)
+          mapfile -d '' -t vdir_files < <(git_sql_files supabase/tests/vendor)
+          if [ "${#qdir_files[@]}" -eq 0 ]; then qjoin=""; else qjoin=$(printf '%s|' "${qdir_files[@]}"); fi
+          qwant=$(printf '%s|' "${QUARANTINE_DIR_FILES[@]}")
+          if [ "$qjoin" != "$qwant" ]; then
+            echo "::error::supabase/tests/quarantine must hold exactly the files pinned in QUARANTINE_DIR_FILES; found: ${qjoin:-none}. A file there does not run and is on no list: moving one in needs its own PR that changes this list, or add it to the quarantine array above, where it runs on purpose."
+            exit 1
+          fi
+          if [ "${#vdir_files[@]}" -eq 0 ]; then vjoin=""; else vjoin=$(printf '%s|' "${vdir_files[@]}"); fi
+          vwant=$(printf '%s|' "${VENDOR_FILES[@]}")
+          if [ "$vjoin" != "$vwant" ]; then
+            echo "::error::supabase/tests/vendor must hold only the pinned helper library; found: ${vjoin:-none}. A test placed there does not run."
+            exit 1
+          fi
+          # Every tracked .sql under supabase/tests must land in exactly one bucket:
+          # run, excluded with a reason, quarantine, or vendor. Enumerated from git
+          # and not from the find above, because a check that starts from the buckets
+          # cannot fail: it would only re-examine files the buckets already produced.
+          accounted=("${run[@]}" "${excluded[@]}")
+          unaccounted=()
+          while IFS= read -r -d '' bucketf; do
+            case "$bucketf" in
+              supabase/tests/vendor/*|supabase/tests/quarantine/*) continue ;;
+            esac
+            bucketkeep=0
+            for r in "${accounted[@]}"; do if [ "$bucketf" = "$r" ]; then bucketkeep=1; break; fi; done
+            if [ "$bucketkeep" -eq 0 ]; then unaccounted+=("$bucketf"); fi
+          done < <(git_sql_files supabase/tests)
+          if [ "${#unaccounted[@]}" -gt 0 ]; then
+            echo "::error::${#unaccounted[@]} SQL file(s) under supabase/tests are in no bucket, neither run nor excluded nor quarantine nor vendor: ${unaccounted[*]}"
+            exit 1
+          fi
           # Fixtures a suite needs in the SAME session, applied in order:
           # <pre-sql>|<fixture file>. 449_seed.sql creates public.zz449 and the
           # personas the 449 and 451 suites read; a global seed step would leave

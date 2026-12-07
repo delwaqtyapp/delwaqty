@@ -164,6 +164,20 @@ namespace Delwaqty.Pos.Wpf
                         shopError = "ملف المتجر المحلي غير مقروء";
                     }
                 }
+                // A shop registered on this PC is claimed on the first launch that can reach the
+                // server: the credential is enrolled if there is none, then the claim binds the
+                // shop. Nothing is attempted when nothing answered, and a refusal leaves the
+                // local shop exactly as it was - the till keeps selling on it either way.
+                if (shop != null && LocalShopStore.IsLocalId(shop.Id) && shopError == null
+                    && resolution != null && resolution.NoShop)
+                {
+                    var claimed = RunBlocking(accounts.ClaimLocalShopAsync(shop, DeviceNameForThisPc()), 25);
+                    if (claimed != null)
+                    {
+                        shop = claimed;
+                        accounts.RememberCreatedShop(claimed.Id);
+                    }
+                }
                 if (shop == null && shopError == null && resolution != null && resolution.NoShop)
                 {
                     var createShop = new CreateShopWindow(accounts);

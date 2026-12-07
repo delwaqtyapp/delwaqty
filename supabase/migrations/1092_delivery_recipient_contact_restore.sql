@@ -10,12 +10,13 @@
 --
 -- PROVENANCE. The text below is byte for byte the text of
 -- supabase/migrations/788_delivery_recipient_contact.sql, header and all, under this one. 788
--- remains the original: if the two files ever disagree, this file is the one that is wrong.
--- There is no body hash in this carrier because 788 patches bodies by anchor rather than
--- installing a pinned one, and each of its four DO blocks proves its own result by re-reading
--- the definition it just patched.
+-- remains the original: if the two files ever disagree, this file is the one that is wrong - with
+-- one exception, the guard named under THE SECOND DIVERGENCE below, where 788's own text is the
+-- defect and this file is right. There is no body hash in this carrier because 788 patches bodies
+-- by anchor rather than installing a pinned one, and each of its four DO blocks proves its own
+-- result by re-reading the definition it just patched.
 --
--- ONE DIVERGENCE FROM 788, deliberate, and the only one. 788's dispatch patch (788:332 and
+-- THE FIRST OF TWO DIVERGENCES FROM 788, deliberate. 788's dispatch patch (788:332 and
 -- :344-350) puts users.contact_phone at the end of the coalesce that fills rides.recipient_phone
 -- for an order with no stored and no profile recipient phone. This file does not. The captain
 -- assigned to the ride reads rides.recipient_phone twice over: directly, through the "rides
@@ -26,6 +27,14 @@
 -- confining the number to the merchant on this path is not merely unproven, it is impossible: a
 -- sign-up number the customer never gave for that order would reach a driver who has no
 -- relationship with them. The term is therefore removed, not masked.
+--
+-- THE SECOND DIVERGENCE, and the one exception to the provenance rule above. 788's guard at
+-- 788:301 tests the raw body for 'recipient_name, recipient_phone', and on this body that needle
+-- cannot match: the INSERT writes one column per line, so the comma-and-space form never occurs
+-- and the refusal is a guard that can never fire. This file normalises the body's whitespace
+-- first (:442) and tests the normalised copy (:443), so the check can fail when it should. Here
+-- 788 is wrong and this file is right; a reader who reverts this to match 788 restores a guard
+-- that never refuses.
 --
 -- What removing it costs, plainly: an order created before 788, with no stored recipient phone
 -- and no profile phone, now dispatches with an empty recipient number and the captain cannot call
@@ -611,6 +620,18 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM pg_policy WHERE polrelid = 'public.order_recipient_phones'::regclass) <> 1 THEN
     RAISE EXCEPTION '788: order_recipient_phones carries an unexpected policy set';
+  END IF;
+  -- A count is not a check. One policy of USING (true) passes the count above and opens the table
+  -- this file exists to confine, so the qual itself is asserted, the way 563 pins its pre-image
+  -- (563:55-59). polcmd 'r' is SELECT.
+  IF NOT EXISTS (
+       SELECT 1 FROM pg_policy
+        WHERE polrelid = 'public.order_recipient_phones'::regclass
+          AND polcmd = 'r'
+          AND position('_order_recipient_phone_visible' in pg_get_expr(polqual, polrelid)) > 0) THEN
+    RAISE EXCEPTION '788: the one policy on order_recipient_phones is not the visibility predicate (found: %)',
+      COALESCE((SELECT pg_get_expr(polqual, polrelid) FROM pg_policy
+                 WHERE polrelid = 'public.order_recipient_phones'::regclass), 'nothing');
   END IF;
   IF has_table_privilege('anon', 'public.order_recipient_phones', 'SELECT') THEN
     RAISE EXCEPTION '788: anon can read order_recipient_phones';

@@ -232,17 +232,27 @@ AS $f$
 $f$;
 $def$;
   v_def text;
+  v_body text;
 BEGIN
   EXECUTE CASE WHEN v_level THEN v_wrapper ELSE v_flat END;
   v_def := pg_get_functiondef(to_regprocedure('public._default_admin_permissions_for(uuid)'));
-  IF v_level AND position('_level_default_permissions' in v_def) = 0 THEN
-    RAISE EXCEPTION '1093: 876 is present but _default_admin_permissions_for is not 876''s wrapper';
+  -- The re-read compares the body it installed, not the name inside it. A body that mentions
+  -- _level_default_permissions in a comment or in a dead reference would satisfy a name test
+  -- while not being 876's wrapper, so the expected body is taken from the literal above - the two
+  -- cannot drift - and required in what the catalog now holds. Whitespace is normalised on both
+  -- sides, so the comparison turns on the text being that text and not on how pg_get_functiondef
+  -- frames it.
+  v_body := btrim(regexp_replace(
+              substr(v_wrapper, position('AS $f$' in v_wrapper) + length('AS $f$')), '\$f\$.*$', '', 'n'));
+  IF v_level AND position(regexp_replace(v_body, '\s+', ' ', 'g')
+                          in regexp_replace(v_def, '\s+', ' ', 'g')) = 0 THEN
+    RAISE EXCEPTION '1093: 876 is present but _default_admin_permissions_for is not 876''s wrapper body';
   END IF;
-  IF NOT v_level AND position('_level_default_permissions' in v_def) > 0 THEN
-    RAISE EXCEPTION '1093: 876 is absent but the installed body reads _level_default_permissions';
-  END IF;
-  IF NOT v_level AND position('_admin_level_uid' in v_def) = 0 THEN
-    RAISE EXCEPTION '1093: the flat 875 body was not installed';
+  v_body := btrim(regexp_replace(
+              substr(v_flat, position('AS $f$' in v_flat) + length('AS $f$')), '\$f\$.*$', '', 'n'));
+  IF NOT v_level AND position(regexp_replace(v_body, '\s+', ' ', 'g')
+                               in regexp_replace(v_def, '\s+', ' ', 'g')) = 0 THEN
+    RAISE EXCEPTION '1093: 876 is absent but the installed body is not 875''s flat body';
   END IF;
 END
 $m1093_default_for$;
@@ -300,11 +310,22 @@ END $m875_get_admin_permissions$;
 DO $m875_matrix$
 DECLARE
   v_def text;
+  -- 1774: the per-level map is the second copy of the ladder, and it goes stale the moment a level
+  -- changes. Where 876 is present the codes are read from _level_default_permissions, the one place
+  -- they live (876:172-175); the inline map survives only for a target that has no such function,
+  -- where there is nothing to read. Same branch as the default-set block above.
+  v_level boolean := to_regprocedure('public._level_default_permissions(text)') IS NOT NULL;
   v_anchor constant text := $A$    'defaults', to_jsonb(public._default_admin_permissions()),$A$;
-  v_insert constant text := $I$    -- 875: the defaults shown are the defaults the reader actually has, and
+  v_head constant text := $I$    -- 875: the defaults shown are the defaults the reader actually has, and
     -- the per-level map is there for the page that wants to explain the ladder. /* 875 */
     'defaults', to_jsonb(public._default_admin_permissions_for(auth.uid())),
-    'defaults_by_level', jsonb_build_object(
+    'defaults_by_level', jsonb_build_object($I$;
+  v_map_level constant text := $I$
+      'country', to_jsonb(public._level_default_permissions('country')),
+      'governorate', to_jsonb(public._level_default_permissions('governorate')),
+      'center', to_jsonb(public._level_default_permissions('center')),
+      'village', to_jsonb(public._level_default_permissions('village'))),$I$;
+  v_map_flat constant text := $I$
       'country', to_jsonb(ARRAY[
           'MEMBER_VIEW', 'MEMBER_VIEW_LOCATION', 'MEMBER_VIEW_CHAT_HISTORY',
         'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_MODERATE',
@@ -321,6 +342,8 @@ DECLARE
         'MEMBER_MODERATE', 'MEMBER_WARN', 'MEMBER_RESTRICT',
         'OFFER_REVIEW', 'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW']::text[]),
       'village', to_jsonb(ARRAY['ORDER_VIEW']::text[])),$I$;
+  v_map constant text := CASE WHEN v_level THEN v_map_level ELSE v_map_flat END;
+  v_insert text := v_head || v_map;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.get_permission_matrix()'));
   IF position('/* 875 */' in v_def) > 0 THEN
@@ -333,5 +356,10 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.get_permission_matrix()'));
   IF position('/* 875 */' in v_def) = 0 THEN
     RAISE EXCEPTION '875 postcheck failed for get_permission_matrix';
+  END IF;
+  -- The map the branch chose must be the map that landed, derived from the same literal.
+  IF position(v_map in v_def) = 0 THEN
+    RAISE EXCEPTION '875 postcheck failed for get_permission_matrix: the % per-level map is not installed',
+      CASE WHEN v_level THEN '876-reading' ELSE 'inline' END;
   END IF;
 END $m875_matrix$;

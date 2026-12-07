@@ -245,7 +245,13 @@ BEGIN
    WHERE r.status IN ('approved', 'paid')
      -- The one exemption: paid entirely from compensations, where the money left
      -- through merchant_cash_ledger and no merchant_ledger row is owed.
-     AND NOT (r.status = 'paid' AND COALESCE(r.paid_cash_part, 0) > 0)
+     -- Exempt only a row paid WHOLLY from compensations: no earnings part, and the
+     -- cash part equal to the whole amount. A mixed row owes an earnings debit and is
+     -- counted here; the split branch below names it for the other reason, and the two
+     -- agree on why each row is refused.
+     AND NOT (r.status = 'paid'
+              AND COALESCE(r.paid_earnings_part, 0) = 0
+              AND COALESCE(r.paid_cash_part, 0) = r.amount)
      AND NOT EXISTS (
        SELECT 1
          FROM public.merchant_ledger l
@@ -297,23 +303,21 @@ BEGIN
 
   IF v_paid > 0 THEN
     v_message := v_message || format(
-      ' %s paid request(s), %s in total, have no ledger debit and no compensations '
-      'part. The repair above will not touch them. Their money has left the '
+      ' %s paid request(s), %s in total, carry no earnings debit. The repair above '
+      'will not touch them. Their money has left the '
       'platform and nothing records which ledger it left from, so a merchant_ledger '
       'debit written now would assert it came out of earnings and would reduce the '
       'balance of a payout already made: a fabricated row, indistinguishable from a '
       'real one. Establish where each went first - merchant_cash_ledger rows of '
       'kind ''payout'' for that merchant and request, or a manual transfer that '
-      'never reached any ledger. If you can say where it went, write one hand-made '
-      'debit per row and word it the way every function in this repository writes '
-      'one: payout_request_id = r.id, and description exactly ''Payout request '' || '
-      'r.id::text. This guard looks for exactly that, so the rollback proceeds once '
-      'every counted row has one. A row worded any other way is not read as a debit '
-      'for this request: admin_mark_payout_paid refuses it by name '
-      '(PAYOUT_DEBIT_AMBIGUOUS) rather than debit the payout twice. If you cannot say '
-      'where the money went, do not write it - the rollback keeps refusing, and that '
-      'refusal is where the row stays until someone can. The count is printed either '
-      'way.',
+      'never reached any ledger. There is no supported way to write that debit by '
+      'hand and this file does not describe one: a ledger row typed against '
+      'production to make a rollback apply is a row nobody reviewed, and every '
+      'function here words its own. The app''s payout reversal is the way back for a '
+      'payout whose money is recorded - but the reversal needs the debit these rows '
+      'are missing, so it refuses them too. Until someone can account for the money, '
+      'this rollback stays refused, and that refusal is the correct state rather than '
+      'a step to work around. The count is printed either way.',
       v_paid, v_paid_amount);
   END IF;
 

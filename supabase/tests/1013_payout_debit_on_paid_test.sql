@@ -5,7 +5,7 @@
 -- 610's own test) and the migration-time refusal when a merchant already holds two
 -- live requests (it only runs while the migration applies).
 BEGIN;
-SELECT plan(60);
+SELECT plan(62);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -406,6 +406,28 @@ SELECT is((SELECT (e ->> 'payout_cap')::numeric
             WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1013)::text),
           (public._merchant_payout_cap((SELECT m1 FROM _t1013)) ->> 'cap')::numeric,
   'list: the cap beside the request is the cap the door applies');
+
+-- ── a mixed paid row with no earnings debit is named by both counts ─────────
+-- The exemption used to cover any paid row with a cash part. It covers only a row
+-- paid wholly from compensations now, so a mixed row owes its earnings debit and is
+-- counted by the paid branch; the split branch names it too, for the compensations it
+-- cannot return. Two reasons, two counts, one row - and they agree.
+CREATE TEMP TABLE _t1013e AS
+  SELECT gen_random_uuid() AS m7u, gen_random_uuid() AS m7, gen_random_uuid() AS r6;
+GRANT SELECT ON _t1013e TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m7u, m7u::text||'@example.invalid' FROM _t1013e;
+INSERT INTO public.users(id, email, full_name, role)
+  SELECT m7u, m7u::text||'@example.invalid', 'Shop Seven Owner', 'merchant' FROM _t1013e;
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  SELECT m7, m7u, 'Payout Shop Seven', 15, 20, 'active', true FROM _t1013e;
+INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
+                                            reference, paid_earnings_part, paid_cash_part, reviewed_by, reviewed_at)
+  SELECT r6, m7, 100, m7u, 'paid', 'platform', 'TRX-7', 40, 60, (SELECT o FROM _t1013), now() FROM _t1013e;
+
+SELECT matches(public._payout_rollback_refusal(), '1 paid request\(s\), 100(\.00)? in total',
+  'mixed row: counted as owing an earnings debit, because its earnings part is unrecorded');
+SELECT matches(public._payout_rollback_refusal(), '1 paid request\(s\), 60(\.00)? in total, were paid partly',
+  'mixed row: and counted by the split branch for the compensations it cannot return');
 
 SELECT * FROM finish();
 ROLLBACK;

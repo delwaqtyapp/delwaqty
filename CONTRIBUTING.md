@@ -452,7 +452,7 @@ It prints the highest number on that ref and the next free one. It cannot see a 
 
 If you cannot run the listing, do not guess and do not wait for a promise: take master's highest plus one, and say in the PR body which number you took and that it is provisional, because the merge is where it becomes real. A number below master's high-water is not a reservation, it is a file that will never run.
 
-This section used to point at a pinned issue that recorded allocations. On 2026-12-07 that issue said the next free number was 914 while master's highest was 1115: it had drifted 211 numbers, and a lane trusting it would have taken a number that could never run. A hand-maintained authority drifts; the tree does not.
+This section used to point at a pinned issue that recorded allocations. On 2026-12-07 that issue said the next free number was 914 while master's highest was 1115: it had drifted 201 numbers, and a lane trusting it would have taken a number that could never run. A hand-maintained authority drifts; the tree does not.
 
 ## Reporting Issues
 

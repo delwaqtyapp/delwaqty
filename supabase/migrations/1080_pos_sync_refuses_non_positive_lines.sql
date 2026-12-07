@@ -785,7 +785,8 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  IF md5(v_src) <> '371e7263a6b05f3aeb67f1492dbb1116' OR length(v_src) <> 39405 THEN
+  -- MUTATION: the pin follows the mutated body, so the file installs and case G can run.
+  IF md5(v_src) <> '07c6ee32c22ab1e77872d405d29f3707' OR length(v_src) <> 39655 THEN
     RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;

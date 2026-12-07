@@ -17,13 +17,21 @@ then the name, never the filename.
 Each file gets the batch tool/apply_migration.py writes for production - the
 advisory lock, the in-transaction re-check of the registry, the file, the registry
 row, COMMIT - because the database CI tests has to be the database the applier
-builds, or the tests are evidence about a different database. The registry table is
-created here when the CLI did not get to create it, in production's shape
-(version text primary key, statements text[], name text).
+builds, or the tests are evidence about a different database.
 
-One psql process for the whole chain: psql runs each file's transaction as it
-reaches it, and prints one `chain: applying n/total <file>` line first, so the run's
-log is the order that ran.
+The exception is the files that carry their own BEGIN/COMMIT: 58 of them, the
+baseline among them, and the applier refuses them by design, because it cannot put
+the registry row inside a transaction the file closes itself. The CLI applied those
+as they are and recorded them after their COMMIT, and this does the same, so the
+database gets the treatment it has always had for them. A failure here fails the
+job and the whole database is discarded, so there is no half-applied state for the
+registry to disagree with.
+
+The registry table is created here when the CLI did not get to create it, in
+production's shape (version text primary key, statements text[], name text). One
+psql process for the whole chain: psql runs each file's transaction as it reaches
+it, and prints one `chain: applying n/total <file>` line first, so the run's log is
+the order that ran.
 """
 
 import argparse
@@ -80,15 +88,48 @@ def chain_files(directory):
     return applied, skipped
 
 
+def owns_transaction(migration):
+    """True when the file opens or ends its own transaction.
+
+    The applier's own parser answers this, not a second regex here: a regex would
+    drift from tool/apply_migration.py's definition of the same thing, and the drift
+    would be silent in one direction. A file that does not parse raises, which is
+    the applier's refusal too.
+    """
+    pglast, transaction_stmt = am.require_pglast()
+    control, statements = am.transaction_control(pglast, transaction_stmt,
+                                                 migration.text)
+    if statements == 0:
+        raise SystemExit("chain: %s has no statements: a migration that does nothing "
+                         "reads exactly like a migration that worked" % migration.name)
+    return bool(control)
+
+
+def record_statement(migration):
+    """The registry row, for a file that has already committed its own work."""
+    tag = am.dollar_tag("migration_body_%s" % migration.version,
+                        migration.recorded_text)
+    return ("INSERT INTO %s (version, name, statements) VALUES (%s, %s, "
+            "ARRAY[%s%s%s]);\n"
+            % (am.LEDGER, am.sql_literal(migration.version),
+               am.sql_literal(migration.name), tag, migration.recorded_text, tag))
+
+
 def script_for(migrations):
-    """The one script psql runs: the registry, then each file's own transaction."""
+    """(the one script psql runs, how many files carry their own transaction)."""
     parts = [LEDGER_BOOTSTRAP]
     total = len(migrations)
+    own = 0
     for index, migration in enumerate(migrations, 1):
         parts.append("\\echo chain: applying %d/%d %s\n"
                      % (index, total, migration.name))
-        parts.append(am.build_batch(migration))
-    return "".join(parts)
+        if owns_transaction(migration):
+            own += 1
+            parts.append(migration.text.rstrip("\n") + "\n\n"
+                         + record_statement(migration))
+        else:
+            parts.append(am.build_batch(migration))
+    return "".join(parts), own
 
 
 def main(argv):
@@ -99,6 +140,8 @@ def main(argv):
     parser.add_argument("--dir", default=str(am.MIGRATIONS_DIR))
     parser.add_argument("--print-order", action="store_true",
                         help="print the order and apply nothing")
+    parser.add_argument("--check", action="store_true",
+                        help="build the script and report it, connecting to nothing")
     args = parser.parse_args(argv)
 
     applied, skipped = chain_files(args.dir)
@@ -112,19 +155,24 @@ def main(argv):
             print("  %4d/%4d %s" % (index, len(applied), name))
         return 0
 
-    # resolve_all refuses a list that is not ascending by number, refuses the same
-    # version twice, and parses every file for transaction control - so a file that
-    # opens its own BEGIN cannot silently break the per-file transaction. It runs
-    # before anything connects, and it needs pglast; a missing parser is a refusal,
-    # not a degraded mode.
+    # check_transactions is False because the files that carry their own BEGIN/COMMIT
+    # would be refused here, and this tool is the thing that decides what to do with
+    # them: owns_transaction asks the same parser the same question, per file.
     migrations = am.resolve_all([str(row[2]) for row in applied],
-                                allow_uncommitted=True)
+                                allow_uncommitted=True, check_transactions=False)
+    script, own = script_for(migrations)
+    print("chain: %d file(s) wrapped with their registry row, %d carrying their own "
+          "transaction" % (len(migrations) - own, own))
+    if args.check:
+        print("chain: script is %d bytes, nothing connected" % len(script))
+        return 0
+
     transport = am.transport_for(args.target)
     database, _server, _user = am.prove_target(transport)
 
     with tempfile.NamedTemporaryFile("w", suffix=".sql", delete=False,
                                      encoding="utf-8") as handle:
-        handle.write(script_for(migrations))
+        handle.write(script)
         path = handle.name
     try:
         proc = subprocess.run(

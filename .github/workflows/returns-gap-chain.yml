@@ -165,8 +165,9 @@ jobs:
         # ON_ERROR_STOP is the point: a precondition that refuses must fail this job
         # with its own message, not be swallowed and reported as a partial apply. 1000
         # comes after 985 because it re-emits 985's function and pins its body; 1001
-        # comes last because it pins 999's cashier_return_sale and 984's
-        # cashier_return_undo and replaces both.
+        # comes after that because it pins 999's cashier_return_sale and 984's
+        # cashier_return_undo and replaces both; 1015 comes last because it replaces
+        # cashier_return_sale again, on 1001's body, and pins it before it does.
         run: |
           set -euo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
@@ -177,11 +178,11 @@ jobs:
           fi
           chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql supabase/migrations/1015_*.sql)
           if [ ${#chain[@]} -eq 0 ]; then
-            echo "::notice::the returns chain (984/985/999/1000) and 1001 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
+            echo "::notice::the returns chain (984/985/999/1000), 1001 and 1015 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
             exit 0
           fi
-          if [ ${#chain[@]} -ne 5 ]; then
-            echo "::error::expected exactly 984, 985, 999, 1000 and 1001; found: ${chain[*]}"
+          if [ ${#chain[@]} -ne 6 ]; then
+            echo "::error::expected exactly 984, 985, 999, 1000, 1001 and 1015; found: ${chain[*]}"
             exit 1
           fi
           for f in "${chain[@]}"; do

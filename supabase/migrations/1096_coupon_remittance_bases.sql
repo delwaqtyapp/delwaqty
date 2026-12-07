@@ -1,0 +1,278 @@
+-- 1096 — a coupon is money already taken off the bill, everywhere the money is computed.
+--
+-- create_order (221:137-148) prices the coupon into orders.discount and sets
+-- orders.total_amount = subtotal + delivery_fee - discount, so the customer handed the
+-- captain the discounted goods money. Nothing downstream read the discount, and the same
+-- wrong base was written in four places:
+--
+--   * _record_order_settlement  goods obligation  = subtotal          (captain owed list price)
+--   * _record_delivery_earnings goods obligation  = subtotal          (same, cash path)
+--   * _record_order_settlement  merchant base     = subtotal          (commission on money the
+--   * _record_delivery_earnings merchant base     = subtotal           shop never received)
+--   * _749_post_remittance_commissions            = p_goods_total      (the debit and the row)
+--
+-- On a 90 goods bill with a 9 coupon the captain was obliged to remit 90 while holding 81, and
+-- a shop that funded its own coupon paid 3% on 90 instead of on 81.
+--
+-- The rule, per funder (coupons.merchant_id tells them apart; create_order sets
+-- orders.discount to the coupon's own discount, one coupon per order):
+--
+--   merchant-funded   subtotal 90, coupon 9, customer pays 81 goods + 15 delivery
+--     captain obligation      81.00   (what he actually collected)
+--     merchant commission     3% of 81.00 = 2.43
+--
+--   platform-funded   same numbers
+--     captain obligation      81.00
+--     merchant commission     3% of 90.00 = 2.70   (the platform paid that 9)
+--     shop goods credit       +9.00 into the shop's cash ledger as 'platform_coupon'
+--
+-- A coupon never changes what the captain owes: his obligation is always the goods money he
+-- holds. A platform-funded coupon does change the merchant's commission base, because the
+-- platform paid that money and still charges its rate on it.
+--
+-- Applies on top of 749 (and 595's _record_delivery_earnings). Every patch below is anchored
+-- string surgery on the body the target actually has: each anchor must appear exactly once or
+-- the file refuses and changes nothing. Re-running it is a NOTICE, not a second patch.
+-- No top-level BEGIN/COMMIT.
+
+-- ─── 1. who funded the coupon on this order ──────────────────────────────────────────────
+-- 0 when there is no coupon or the shop funded it; the coupon value when the platform did.
+CREATE OR REPLACE FUNCTION public._order_platform_coupon(p_order uuid)
+ RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(o.discount, 0)
+    FROM public.orders o
+    JOIN public.coupons c ON c.id = o.coupon_id
+   WHERE o.id = p_order AND c.merchant_id IS NULL;
+$function$;
+REVOKE ALL ON FUNCTION public._order_platform_coupon(uuid) FROM PUBLIC, anon, authenticated;
+
+-- ─── 2. the shop's cash ledger learns a coupon kind ──────────────────────────────────────
+-- The installed CHECK also allows 'gift_cover' (395). The replacement carries every kind the
+-- current constraint has plus 'platform_coupon': a rewrite that drops a kind silently rejects
+-- rows another file writes.
+DO $ck$
+DECLARE c RECORD; v_def text;
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO v_def
+    FROM pg_constraint
+   WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
+     AND conname = 'merchant_cash_ledger_kind_check';
+  IF v_def IS NOT NULL AND position('platform_coupon' in v_def) > 0 THEN
+    RAISE NOTICE '1096: merchant_cash_ledger already accepts platform_coupon';
+  ELSE
+    FOR c IN SELECT conname FROM pg_constraint
+              WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
+                AND pg_get_constraintdef(oid) LIKE '%stop_remittance_shortfall%' LOOP
+      EXECUTE format('ALTER TABLE public.merchant_cash_ledger DROP CONSTRAINT %I', c.conname);
+    END LOOP;
+    ALTER TABLE public.merchant_cash_ledger ADD CONSTRAINT merchant_cash_ledger_kind_check
+      CHECK (kind IN ('stop_remittance_shortfall', 'guarantee_payout', 'customer_refusal',
+                      'merchant_borne_excess', 'adjust', 'payout', 'gift_cover',
+                      'platform_coupon'));
+  END IF;
+END
+$ck$;
+
+-- ─── 3. _record_order_settlement: the captain owes the goods he collected ────────────────
+DO $p1$
+DECLARE v_def text; v_new text;
+  v_a constant text := $q$        v_goods_pre := GREATEST(COALESCE(o.subtotal, 0), 0);$q$;
+  v_r constant text := $q$        -- 1096: a coupon is money someone already took off the bill.
+        -- The captain only ever collected the discounted goods, so his obligation
+        -- is what he holds, never the pre-coupon subtotal.
+        v_goods_pre := GREATEST(COALESCE(o.subtotal, 0) - COALESCE(o.discount, 0), 0);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('1096: a coupon is money' in v_def) > 0 THEN
+    RAISE NOTICE '1096: _record_order_settlement goods base already patched';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+      RAISE EXCEPTION '1096: _record_order_settlement anchor (goods base) not found exactly once - is 749 the body this target has?';
+    END IF;
+    v_new := replace(v_def, v_a, v_r);
+    EXECUTE v_new;
+  END IF;
+END
+$p1$;
+
+-- ─── 4. _record_order_settlement: the merchant base follows the funder ───────────────────
+DO $p2$
+DECLARE v_def text; v_new text;
+  v_a constant text := $q$      v_gross := COALESCE(o.subtotal, 0);$q$;
+  v_r constant text := $q$      -- 1096: a merchant-funded coupon means the shop set a lower
+      -- price, so the platform charges its rate on what the customer actually paid for goods.
+      -- A platform-funded coupon is the platform's own money, so the base stays the full
+      -- goods value.
+      v_gross := COALESCE(o.subtotal, 0);
+      IF o.coupon_id IS NOT NULL AND COALESCE(o.discount, 0) > 0
+         AND EXISTS (SELECT 1 FROM public.coupons c
+                      WHERE c.id = o.coupon_id AND c.merchant_id IS NOT NULL) THEN
+        v_gross := GREATEST(v_gross - o.discount, 0);
+      END IF;$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('1096: a merchant-funded coupon means' in v_def) > 0 THEN
+    RAISE NOTICE '1096: _record_order_settlement merchant base already patched';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+      RAISE EXCEPTION '1096: _record_order_settlement anchor (merchant base) not found exactly once - review by hand';
+    END IF;
+    v_new := replace(v_def, v_a, v_r);
+    EXECUTE v_new;
+  END IF;
+END
+$p2$;
+
+-- ─── 5. _record_delivery_earnings: the same merchant base, on the delivery-time row ───────
+-- The row this writes is the one _749_post_remittance_commissions later settles, and that
+-- settle only moves the status. A wrong base here is a wrong commission row forever.
+DO $p3$
+DECLARE v_def text; v_new text;
+  v_a constant text := $q$        v_gross := COALESCE(v_order.subtotal, 0);$q$;
+  v_r constant text := $q$        -- 1096: a merchant-funded coupon means the shop set a lower
+        -- price; the platform charges its rate on what the customer actually paid for goods.
+        v_gross := COALESCE(v_order.subtotal, 0);
+        IF v_order.coupon_id IS NOT NULL AND COALESCE(v_order.discount, 0) > 0
+           AND EXISTS (SELECT 1 FROM public.coupons c
+                        WHERE c.id = v_order.coupon_id AND c.merchant_id IS NOT NULL) THEN
+          v_gross := GREATEST(v_gross - v_order.discount, 0);
+        END IF;$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position('1096: a merchant-funded coupon means the shop set a lower' in v_def) > 0 THEN
+    RAISE NOTICE '1096: _record_delivery_earnings merchant base already patched';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+      RAISE EXCEPTION '1096: _record_delivery_earnings anchor (merchant base) not found exactly once - review by hand';
+    END IF;
+    v_new := replace(v_def, v_a, v_r);
+    EXECUTE v_new;
+  END IF;
+END
+$p3$;
+
+-- ─── 6. _record_delivery_earnings: the goods obligation on the cash path ──────────────────
+DO $p4$
+DECLARE v_def text; v_new text;
+  v_a constant text := $q$          v_goods_pre := GREATEST(COALESCE(v_order.subtotal, 0), 0);$q$;
+  v_r constant text := $q$          -- 1096: the captain collected the discounted goods.
+          v_goods_pre := GREATEST(COALESCE(v_order.subtotal, 0) - COALESCE(v_order.discount, 0), 0);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position('1096: the captain collected the discounted goods' in v_def) > 0 THEN
+    RAISE NOTICE '1096: _record_delivery_earnings goods base already patched';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+      RAISE EXCEPTION '1096: _record_delivery_earnings anchor (goods base) not found exactly once - review by hand';
+    END IF;
+    v_new := replace(v_def, v_a, v_r);
+    EXECUTE v_new;
+  END IF;
+END
+$p4$;
+
+-- ─── 7. the QR-scan money moment: split the two bases, pay the platform's coupon ─────────
+DO $p5$
+DECLARE v_def text; v_new text;
+  v_a3 constant text := $q$DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric;$q$;
+  v_r3 constant text := $q$DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_m_base numeric;$q$;
+  v_a4 constant text := $q$  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
+  v_mc := round(p_goods_total * v_mr / 100, 2);$q$;
+  v_r4 constant text := $q$  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
+  -- 1096: the captain's base (p_goods_total) is what he collected. The merchant's base is
+  -- that plus any coupon the platform funded, because the platform paid that money and still
+  -- charges its rate on it.
+  v_m_base := p_goods_total + COALESCE(public._order_platform_coupon(p_order), 0);
+  v_mc := round(v_m_base * v_mr / 100, 2);$q$;
+  -- 894 turned the bare PERFORM into an assignment so the merchant can be told the balance.
+  -- The anchor is the assignment, and the coupon credit goes after it, inside the same
+  -- function, before the row is written.
+  v_a5 constant text := $q$  v_mw := public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);$q$;
+  v_r5 constant text := $q$  v_mw := public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  -- 1096: a platform-funded coupon is the platform's share of the bill; pay it into the
+  -- shop's goods money, once per order (_merchant_cash_credit is idempotent per (order, kind)
+  -- and the ledger refuses a zero row, so this is guarded rather than passed 0).
+  IF COALESCE(public._order_platform_coupon(p_order), 0) > 0 THEN
+    PERFORM public._merchant_cash_credit(p_merchant,
+              COALESCE(public._order_platform_coupon(p_order), 0),
+              p_order, 'platform_coupon', 'platform-funded coupon', NULL);
+  END IF;$q$;
+  v_a6 constant text := $q$          'order', p_order, p_goods_total, v_mr,
+          v_mc, p_goods_total - v_mc, 'EGP', 'settled', now())$q$;
+  v_r6 constant text := $q$          'order', p_order, v_m_base, v_mr,
+          v_mc, v_m_base - v_mc, 'EGP', 'settled', now())$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  IF position('1096: the captain''s base (p_goods_total) is what he collected' in v_def) > 0 THEN
+    RAISE NOTICE '1096: _749_post_remittance_commissions already patched';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
+      RAISE EXCEPTION '1096: remittance anchor 1 (declare) not found exactly once';
+    END IF;
+    IF (length(v_def) - length(replace(v_def, v_a4, ''))) / length(v_a4) <> 1 THEN
+      RAISE EXCEPTION '1096: remittance anchor 2 (merchant base) not found exactly once';
+    END IF;
+    IF (length(v_def) - length(replace(v_def, v_a5, ''))) / length(v_a5) <> 1 THEN
+      RAISE EXCEPTION '1096: remittance anchor 3 (merchant debit) not found exactly once - 894 may have moved it again';
+    END IF;
+    IF (length(v_def) - length(replace(v_def, v_a6, ''))) / length(v_a6) <> 1 THEN
+      RAISE EXCEPTION '1096: remittance anchor 4 (commission row) not found exactly once';
+    END IF;
+    v_new := replace(replace(replace(replace(v_def, v_a3, v_r3), v_a4, v_r4), v_a5, v_r5), v_a6, v_r6);
+    EXECUTE v_new;
+  END IF;
+END
+$p5$;
+
+-- ─── 8. postchecks: against the catalog, not against what this file believes ─────────────
+DO $post$
+DECLARE v_def text; v_kinds text; v_n int;
+BEGIN
+  IF to_regprocedure('public._order_platform_coupon(uuid)') IS NULL THEN
+    RAISE EXCEPTION '1096 postcheck: _order_platform_coupon is missing';
+  END IF;
+
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('1096: a coupon is money' in v_def) = 0 THEN
+    RAISE EXCEPTION '1096 postcheck: _record_order_settlement goods base was not patched';
+  END IF;
+  IF position('1096: a merchant-funded coupon means' in v_def) = 0 THEN
+    RAISE EXCEPTION '1096 postcheck: _record_order_settlement merchant base was not patched';
+  END IF;
+
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position('1096: a merchant-funded coupon means the shop set a lower' in v_def) = 0 THEN
+    RAISE EXCEPTION '1096 postcheck: _record_delivery_earnings merchant base was not patched';
+  END IF;
+  IF position('1096: the captain collected the discounted goods' in v_def) = 0 THEN
+    RAISE EXCEPTION '1096 postcheck: _record_delivery_earnings goods base was not patched';
+  END IF;
+
+  v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  IF position('1096: the captain''s base (p_goods_total) is what he collected' in v_def) = 0 THEN
+    RAISE EXCEPTION '1096 postcheck: the remittance split was not patched';
+  END IF;
+  IF position('v_m_base := p_goods_total' in v_def) = 0 THEN
+    RAISE EXCEPTION '1096 postcheck: the merchant base is not computed from the coupon';
+  END IF;
+
+  SELECT pg_get_constraintdef(oid) INTO v_kinds
+    FROM pg_constraint
+   WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
+     AND pg_get_constraintdef(oid) LIKE '%platform_coupon%';
+  IF v_kinds IS NULL THEN
+    RAISE EXCEPTION '1096 postcheck: merchant_cash_ledger does not accept a platform_coupon row';
+  END IF;
+  IF position('gift_cover' in v_kinds) = 0 THEN
+    RAISE EXCEPTION '1096 postcheck: the kind check lost gift_cover, which 395 writes';
+  END IF;
+  SELECT count(*) INTO v_n FROM pg_constraint
+   WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
+     AND pg_get_constraintdef(oid) LIKE '%platform_coupon%';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1096 postcheck: % constraints allow platform_coupon, expected exactly 1', v_n;
+  END IF;
+END
+$post$;

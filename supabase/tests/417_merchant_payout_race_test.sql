@@ -86,7 +86,11 @@ BEGIN
   ASSERT v_r->>'code' = 'PENDING_EXISTS', '417: second pending allowed';
   v_r := public.merchant_request_payout(100000, m2a);
   ASSERT v_r->>'code' = 'FORBIDDEN', '417: foreign merchant not refused';
-  v_r := public.merchant_request_payout(100000, m1);
+  -- 1023: the amount is over the balance (500) but inside both caps (5000 per
+  -- request, 10000 per day), so this still tests the balance guard. At 100000
+  -- the cap check answers first and the case would be asserting the wrong rule;
+  -- 1023's own suite covers an amount that is over both.
+  v_r := public.merchant_request_payout(600, m1);
   ASSERT v_r->>'code' = 'INSUFFICIENT_BALANCE', '417: over-balance request allowed';
   v_r := public.merchant_request_payout(0, m1);
   ASSERT v_r->>'code' = 'INVALID_AMOUNT', '417: zero amount accepted';

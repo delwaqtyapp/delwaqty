@@ -105,3 +105,10 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+
+# 1015 requires 985 and 958. 985 is the last definition of _pos_return_commission, whose live body
+# this file rebuilds by surgery, and of the credit-sale branches the rebuilt body must keep; 984 and
+# 999 are the definitions of the two callers it re-points, both older than 985's body. 958 is the
+# status semantics the credit row relies on: settled counts as fulfilled, computed as pending, total
+# as settled plus computed with reversed excluded. The number is provisional, allocated by the merger, and renames at merge if something lands first.
+1015 requires 985 958

@@ -1,0 +1,166 @@
+-- 1015: a POS sale returned after its commission was settled nets to zero at the
+-- next settlement. Run after 1015_pos_return_commission_credit_when_settled.
+--
+-- The assertions are about the settlement totals, not about the rows: what the
+-- merchant is owed is the sum the settlement run pays, so that is what the test
+-- reads. The row-level checks come after, as evidence of how the total got there.
+--
+-- The fixture sits in one day in 2001 so no other suite's rows are in range.
+BEGIN;
+
+DO $$
+DECLARE
+  v_owner uuid := gen_random_uuid();
+  v_sale_full uuid := gen_random_uuid();
+  v_sale_part uuid := gen_random_uuid();
+  v_ret_full uuid := gen_random_uuid();
+  v_ret_part uuid := gen_random_uuid();
+  v_b jsonb;
+  v_status text;
+  v_n integer;
+  v_g numeric;
+  v_c numeric;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid');
+  INSERT INTO public.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid')
+    ON CONFLICT(id) DO NOTHING;
+  UPDATE public.users SET role='owner' WHERE id=v_owner;
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+
+  -- Two sales whose commission was already collected: 100 at 10% and 50 at 10%.
+  INSERT INTO public.platform_commissions
+    (member_id,reference_type,reference_id,gross_amount,commission_rate,
+     commission_amount,net_amount,currency,status,created_at)
+  VALUES
+    (v_owner,'pos_sale',v_sale_full,100,10,10, 90,'EGP','settled','2001-03-04 12:00:00+00'),
+    (v_owner,'pos_sale',v_sale_part, 50,10, 5, 45,'EGP','settled','2001-03-04 12:00:00+00');
+
+  -- ── The full return of the 100 sale ──────────────────────────────────────
+  v_status := public._pos_return_commission(v_sale_full, 100, 0, 100, v_ret_full);
+  IF v_status IS DISTINCT FROM 'settled' THEN
+    RAISE EXCEPTION '1015: a return of a settled sale returned %, expected settled', v_status;
+  END IF;
+
+  -- The collected row is untouched: it is the evidence of what was collected.
+  SELECT gross_amount, commission_amount INTO v_g, v_c
+    FROM public.platform_commissions
+   WHERE reference_type='pos_sale' AND reference_id=v_sale_full;
+  IF v_g IS DISTINCT FROM 100 OR v_c IS DISTINCT FROM 10 THEN
+    RAISE EXCEPTION '1015: the settled row was mutated to gross % commission %, expected 100 and 10', v_g, v_c;
+  END IF;
+
+  -- The credit is its own row, negative, accrued, against the return header.
+  SELECT count(*), max(gross_amount), max(commission_amount)
+    INTO v_n, v_g, v_c
+    FROM public.platform_commissions
+   WHERE reference_type='pos_sale_return' AND reference_id=v_ret_full;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1015: the full return wrote % credit rows, expected 1', v_n;
+  END IF;
+  IF v_g IS DISTINCT FROM -100 OR v_c IS DISTINCT FROM -10 THEN
+    RAISE EXCEPTION '1015: the credit row is gross % commission %, expected -100 and -10', v_g, v_c;
+  END IF;
+
+  -- A retried return of the same header credits once, not twice.
+  PERFORM public._pos_return_commission(v_sale_full, 100, 0, 100, v_ret_full);
+  SELECT count(*) INTO v_n FROM public.platform_commissions
+   WHERE reference_type='pos_sale_return' AND reference_id=v_ret_full;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1015: a retried return wrote % credit rows, expected the same 1', v_n;
+  END IF;
+
+  -- ── A partial return of the 50 sale ──────────────────────────────────────
+  PERFORM public._pos_return_commission(v_sale_part, 50, 0, 20, v_ret_part);
+
+  -- The two credit rows were written now(); move them into the fixture's day so the
+  -- window below can see them. The settlement sweep keys on created_at, so this is
+  -- the same date the payout would have used.
+  UPDATE public.platform_commissions SET created_at='2001-03-04 12:00:00+00'
+   WHERE reference_type='pos_sale_return' AND reference_id IN (v_ret_full, v_ret_part);
+
+  -- ── What the settlement pays ─────────────────────────────────────────────
+  -- 10 + 5 collected, -10 - 2 credited: the platform is owed 3, not 15.
+  v_b := public.platform_revenue_breakdown('2001-03-04 00:00+00'::timestamptz,
+                                           '2001-03-05 00:00+00'::timestamptz, NULL);
+  IF (v_b->>'total_commission')::numeric IS DISTINCT FROM 3 THEN
+    RAISE EXCEPTION '1015: total_commission is %, expected 3 after both returns net out', v_b->>'total_commission';
+  END IF;
+  IF (v_b->>'fulfilled_commission')::numeric IS DISTINCT FROM 15 THEN
+    RAISE EXCEPTION '1015: fulfilled_commission is %, expected the 15 actually collected', v_b->>'fulfilled_commission';
+  END IF;
+  IF (v_b->>'pending_commission')::numeric IS DISTINCT FROM -12 THEN
+    RAISE EXCEPTION '1015: pending_commission is %, expected -12 waiting for the next settlement', v_b->>'pending_commission';
+  END IF;
+
+  -- ── The next settlement pays the credit ──────────────────────────────────
+  -- The settlement run sweeps the computed rows in its window into settled and
+  -- stamps the settlement id. Re-point them here the way it would, then read the
+  -- collected figure again: it must be the net, not the gross.
+  UPDATE public.platform_commissions SET status='settled', settlement_id=gen_random_uuid()
+   WHERE reference_type='pos_sale_return'
+     AND created_at >= '2001-03-04 00:00+00'::timestamptz
+     AND created_at <  '2001-03-05 00:00+00'::timestamptz;
+  v_b := public.platform_revenue_breakdown('2001-03-04 00:00+00'::timestamptz,
+                                           '2001-03-05 00:00+00'::timestamptz, NULL);
+  IF (v_b->>'total_commission')::numeric IS DISTINCT FROM 3 THEN
+    RAISE EXCEPTION '1015: total_commission is % after the settlement swept the credits, expected 3', v_b->>'total_commission';
+  END IF;
+  IF (v_b->>'fulfilled_commission')::numeric IS DISTINCT FROM 3 THEN
+    RAISE EXCEPTION '1015: fulfilled_commission is % after the settlement swept the credits, expected 3', v_b->>'fulfilled_commission';
+  END IF;
+
+  -- ── Undoing the return takes the credit back ─────────────────────────────
+  -- A third settled sale on its own day: 80 at 10%, returned in full, then the
+  -- return is undone. The credit was never paid, so it goes, and the collected
+  -- commission stands.
+  DECLARE
+    v_sale_undo uuid := gen_random_uuid();
+    v_ret_undo uuid := gen_random_uuid();
+  BEGIN
+    INSERT INTO public.platform_commissions
+      (member_id,reference_type,reference_id,gross_amount,commission_rate,
+       commission_amount,net_amount,currency,status,created_at)
+    VALUES (v_owner,'pos_sale',v_sale_undo,80,10,8,72,'EGP','settled','2001-03-06 12:00:00+00');
+
+    PERFORM public._pos_return_commission(v_sale_undo, 80, 0, 80, v_ret_undo);
+    UPDATE public.platform_commissions SET created_at='2001-03-06 12:00:00+00'
+     WHERE reference_type='pos_sale_return' AND reference_id=v_ret_undo;
+    v_b := public.platform_revenue_breakdown('2001-03-06 00:00+00'::timestamptz,
+                                             '2001-03-07 00:00+00'::timestamptz, NULL);
+    IF (v_b->>'total_commission')::numeric IS DISTINCT FROM 0 THEN
+      RAISE EXCEPTION '1015: total_commission is % on the undo day before the undo, expected 0', v_b->>'total_commission';
+    END IF;
+
+    PERFORM public._pos_return_commission(v_sale_undo, 80, 80, 0, v_ret_undo);
+    SELECT count(*) INTO v_n FROM public.platform_commissions
+     WHERE reference_type='pos_sale_return' AND reference_id=v_ret_undo;
+    IF v_n <> 0 THEN
+      RAISE EXCEPTION '1015: undoing an unpaid return left % credit row(s), expected none', v_n;
+    END IF;
+    v_b := public.platform_revenue_breakdown('2001-03-06 00:00+00'::timestamptz,
+                                             '2001-03-07 00:00+00'::timestamptz, NULL);
+    IF (v_b->>'total_commission')::numeric IS DISTINCT FROM 8 THEN
+      RAISE EXCEPTION '1015: total_commission is % after the undo, expected the 8 collected', v_b->>'total_commission';
+    END IF;
+
+    -- ── A netted credit cannot be undone by deleting a row ─────────────────
+    -- The full-return credit from the first case is settled by now. Undoing that
+    -- return must refuse by name rather than leave a credit for a cancelled return.
+    BEGIN
+      PERFORM public._pos_return_commission(v_sale_full, 100, 100, 0, v_ret_full);
+      RAISE EXCEPTION '1015: undoing a netted credit was allowed';
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLERRM NOT LIKE 'RETURN_CREDIT_SETTLED%' THEN
+        RAISE;
+      END IF;
+    END;
+  END;
+
+  -- The old overload is gone: nothing can reach the behaviour this replaces.
+  IF to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)') IS NOT NULL THEN
+    RAISE EXCEPTION '1015: the 4-argument _pos_return_commission is still installed';
+  END IF;
+END
+$$;
+
+ROLLBACK;

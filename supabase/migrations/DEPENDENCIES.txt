@@ -147,3 +147,11 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# 1036 requires 749 and 1024: it replaces the settle body whole, and the body it replaces is the one
+# 1024 installs - the one that caps the debit at refundable_remaining. On a target without 1024 the
+# body would still apply and its ledger reading would still be right, but its cap would be the order
+# total again, so 1036's preflight refuses by name rather than restoring an over-refund. 1036's own
+# rule is the write order of one function and needs nothing else: 749 creates the account, the
+# ledger, and the unique index its ROW_COUNT gate reads.
+1036 requires 749 1024

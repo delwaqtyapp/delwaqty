@@ -14,8 +14,25 @@
 --     captain_report_customer_refused (849)
 --                                        credits total_amount - delivery_fee outright
 --
---   So the invoice is a bound on each payout separately and on nothing together. Two of those
---   writers on one order refund more than the customer ever paid.
+--   So the invoice is a bound on each payout separately and on nothing together.
+--
+--   WHICH OF THOSE WRITERS CAN ACTUALLY MEET ON ONE ORDER - corrected, and the correction belongs
+--   with the finding. This header first said "two of those writers on one order refund more than
+--   the customer ever paid" and listed the cancel among them. That does not reproduce, and the
+--   reason is structural: request_refund refuses anything not delivered (457) and
+--   _finalize_order_cancel returns early on delivered (601), so the cancel and a refund request can
+--   never touch the same order. The cancel's cap here is still right on its own terms - it returns
+--   the remainder instead of the invoice again when something else has already given money back -
+--   but the cancel is not half of the pair that overpays.
+--   The pairs that can meet, on the statuses each writer actually accepts:
+--     a refund request approved (delivered, paid) + the insurance settle (any status, paid)
+--       -> the 130.00 measured below. This is the defect this file was written for.
+--     a captain's refusal (delivering, paid) + the insurance settle (any status, paid)
+--       -> settle 50.00 of a 100.00 invoice, then report the refusal, and the customer holds
+--          140.00 (the number DEPENDENCIES.txt records for this pair; the reachability is what
+--          the correction above re-checked - 849 refuses anything but 'delivering', and the
+--          settle needs only 'paid'). 849 is replaced here for that reason.
+--   Both are reachable with no race and no replay: an operator doing two reasonable things in a row.
 --
 --   Measured on PostgreSQL 16.2 against the bodies on master (398b9f3c), not reasoned about.
 --   Order total 100.00, paid, delivered, merchant insurance 1000.00:
@@ -139,20 +156,24 @@
 --   for 3.005s, then refused with the first one's result visible. Recorded in the PR body.
 --
 -- PINS
---   Each of the three bodies is replaced whole (no anchored surgery: all three exist in the
+--   Each of the four bodies is replaced whole (no anchored surgery: all three exist in the
 --   tree as literal text) and each pin is measured, not computed - md5(prosrc) and
 --   length(prosrc) read out of pg_proc on PostgreSQL 16.2 after installing the exact tree text
 --   of the body being replaced. Two independent methods agreed on every pre-pin: the md5 of the
 --   extracted tree text and the md5 pg_proc reports for it.
---   Pre-pins:  admin_review_refund 4dda54780a7db30eed119e24b20e900e / 3766
+--   These numbers were re-measured on PostgreSQL 16.2 while 1036 was written. Four post-pins and
+--   two pre-pins in this header had drifted from the values this file's own guard and verify blocks
+--   assert - and those executable numbers were the right ones. Prose that disagrees with the guard
+--   teaches the next reader to distrust the wrong half of the file.
+--   Pre-pins:  admin_review_refund 4dda54780a7db30eed119e24b20e900e / 3712
 --              _finalize_order_cancel 7fdfe2949adbf9d94669acb21c274e71 / 3151
---              admin_settle_... 3d3461957e8a21343368b19b98d048fe / 4900
+--              admin_settle_... 3d3461957e8a21343368b19b98d048fe / 4833
 --              captain_report_customer_refused 39ef09af93cea223ebc1c79889483e7b / 6068
 --   Post-pins (what this file installs, asserted at the end of the file):
 --              refundable_remaining 5d8f4fac9ec90d8902eb17d510d863de / 1918
---              admin_review_refund 1949be255fdfbebf1f1bb16f3003f909 / 4232
---              _finalize_order_cancel 88013af49afe0fe203c2ec1fa8dbe82b / 3728
---              admin_settle_... 2c5fb0d4d39842d4d82f69a840048304 / 6321
+--              admin_review_refund 1949be255fdfbebf1f1bb16f3003f909 / 4178
+--              _finalize_order_cancel 2e58e69b657b49c8c4a739e7b5ea2d62 / 3796
+--              admin_settle_... 2c5fb0d4d39842d4d82f69a840048304 / 6254
 --              captain_report_customer_refused d6cde8f420d1a3ecced8977b94611c69 / 6715
 --
 -- ORDERING: needs 601 (admin_review_refund, _finalize_order_cancel, _wallet_credit), 749 (the

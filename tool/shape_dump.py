@@ -140,6 +140,44 @@ SELECT DISTINCT v.relname AS view_name, rc.relname AS depends_on
    AND v.relkind = 'v' AND rc.relkind = 'v' AND rc.oid <> v.oid
 """
 
+# reloptions is where the settings that decide who can read what actually live:
+# a view is security_invoker or it runs as its owner, and the difference is every
+# row in the table under it. reloptions is in no object's ACL and in no CREATE
+# statement pg_get_viewdef returns, so a dump that omits it reports 15 views and
+# hands back 15 views that read differently. Found on 2026-12-07 by the parent,
+# from the artifact: public.deliveries is security_invoker=true on production and
+# carried nothing, and he read that as "any signed-in user can read every
+# customer's address through this view" - a conclusion the artifact supported and
+# production did not.
+RELOPTIONS = """
+SELECT c.relkind, c.relname, o AS option
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN LATERAL unnest(c.reloptions) AS o
+ WHERE n.nspname = %s AND c.reloptions IS NOT NULL
+   AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'i')
+ ORDER BY c.relname, o
+"""
+
+# Column privileges are not a subset of the table's ACL: a column with an entry in
+# attacl is granted separately, and a table-level REVOKE does not touch it. 38
+# columns on production carry one, and the dump carried none of them, so a restore
+# left those columns readable or writable by whoever the table grants allowed.
+COLUMN_ACLS = """
+SELECT c.relname,
+       a.attname,
+       coalesce(r.rolname, 'PUBLIC') AS grantee,
+       x.privilege_type,
+       x.is_grantable
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+  CROSS JOIN LATERAL aclexplode(a.attacl) x
+  LEFT JOIN pg_roles r ON r.oid = x.grantee
+ WHERE n.nspname = %s AND a.attacl IS NOT NULL
+ ORDER BY c.relname, a.attname, 3, 4
+"""
+
 DEFAULT_ACLS = """
 SELECT pg_get_userbyid(d.defaclrole) AS owner,
        coalesce(n.nspname, '') AS sch,
@@ -484,6 +522,14 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
                                            _view_rows[name].strip()))
         add("")
 
+    # Reloptions go on after the object they belong to exists, and they are the
+    # only carrier of security_invoker, security_barrier and the storage settings.
+    for relkind, name, option in transport.read_only_rows(RELOPTIONS % quote(schema)):
+        add("ALTER %s %s.%s SET (%s);"
+            % (RELOPTION_KEYWORD.get(relkind, "TABLE"), quote_ident(schema),
+               quote_ident(name), _reloption(option)))
+    add("")
+
 
     for table, name, definition in transport.read_only_rows(TRIGGERS % quote(schema)):
         add("%s;" % definition)
@@ -513,6 +559,25 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
             keyword = next(k[0] for k in acl_lines if k[1] == name)
             add("REVOKE ALL ON %s %s.%s FROM PUBLIC;"
                 % (keyword, quote_ident(schema), quote_ident(name)))
+    add("")
+
+    # Column grants, grouped per table and grantee so the statement is one grant
+    # per role per privilege rather than one per column.
+    col_acl_lines = {}
+    for table, column, grantee, privilege, grantable in \
+            transport.read_only_rows(COLUMN_ACLS % quote(schema)):
+        col_acl_lines.setdefault((table, grantee, privilege,
+                                  grantable in (True, "t", "true")), []).append(column)
+    for (table, grantee, privilege, grantable), columns in sorted(col_acl_lines.items()):
+        if grantee == "PUBLIC":
+            add("REVOKE %s (%s) ON TABLE %s.%s FROM PUBLIC;"
+                % (privilege, ", ".join(quote_ident(c) for c in sorted(set(columns))),
+                   quote_ident(schema), quote_ident(table)))
+            continue
+        add("GRANT %s (%s) ON TABLE %s.%s TO %s%s;"
+            % (privilege, ", ".join(quote_ident(c) for c in sorted(set(columns))),
+               quote_ident(schema), quote_ident(table), quote_ident(grantee),
+               " WITH GRANT OPTION" if grantable else ""))
     add("")
 
     func_acl_lines = {}
@@ -676,6 +741,22 @@ DEFACL_KEYWORD = {"r": "TABLES", "S": "SEQUENCES", "f": "FUNCTIONS",
 
 RELKIND_KEYWORD = {"r": "TABLE", "p": "TABLE", "v": "TABLE", "m": "TABLE",
                    "S": "SEQUENCE", "f": "FOREIGN TABLE"}
+
+# ALTER TABLE does not accept a view's options and ALTER VIEW does not accept a
+# table's, so the keyword follows the relkind rather than defaulting to TABLE.
+RELOPTION_KEYWORD = {"r": "TABLE", "p": "TABLE", "f": "FOREIGN TABLE",
+                     "v": "VIEW", "m": "MATERIALIZED VIEW", "i": "INDEX"}
+
+
+def _reloption(option):
+    """One reloptions entry as ALTER ... SET expects it: name=value, with the
+    value quoted when it is not a bare identifier, number or boolean."""
+    name, _, value = str(option).partition("=")
+    if not value:
+        return name
+    if all(ch.isalnum() or ch in "_.-" for ch in value):
+        return "%s=%s" % (name, value)
+    return "%s=%s" % (name, quote(value))
 
 
 def _truth(value):

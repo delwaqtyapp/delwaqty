@@ -1,5 +1,5 @@
--- 886: the captain remits the cash he is holding.
--- Run after 886. Fixtures rolled back.
+-- 1088: the captain remits the cash he is holding.
+-- Run after 1088. Fixtures rolled back.
 --
 -- Every case asserts the same sentence: the goods obligation equals what the
 -- customer paid minus the captain's own delivery fee. The coupon is the

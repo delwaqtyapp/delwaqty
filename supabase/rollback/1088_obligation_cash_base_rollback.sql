@@ -1,4 +1,4 @@
--- 886 rollback: restore 749's list-subtotal goods obligation.
+-- 1088 rollback: restore 749's list-subtotal goods obligation.
 --
 -- This puts the bug back. It exists so the change can be undone in one
 -- statement, and it is the reason 886's tests name what the captain remits

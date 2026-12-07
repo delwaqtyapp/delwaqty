@@ -1,4 +1,4 @@
--- 925: the captain remits the cash he is holding.
+-- 1088: the captain remits the cash he is holding.
 --
 -- THE BUG. 749 set the cash goods obligation to the order's list subtotal:
 --

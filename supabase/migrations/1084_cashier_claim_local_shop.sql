@@ -36,6 +36,8 @@
 --     bug in this file, and it is why the till's type choice is worth verifying on
 --     production after the first real claim.
 --
+-- p_type has NO default on purpose: see TYPE_REQUIRED in the body.
+--
 -- No top-level BEGIN/COMMIT. Rollback: rollback/1084_..._rollback.sql
 
 DO $prereq$
@@ -62,7 +64,7 @@ CREATE OR REPLACE FUNCTION public.cashier_claim_local_shop(
   p_pending_device_id uuid,
   p_device_secret text,
   p_name text,
-  p_type text DEFAULT 'general'::text)
+  p_type text)
  RETURNS jsonb
  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -83,6 +85,13 @@ BEGIN
   END IF;
   IF p_pending_device_id IS NULL OR COALESCE(p_device_secret, '') = '' THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'DEVICE_PROOF_INVALID');
+  END IF;
+  -- The type is required, with no default. A default of 'general' would be a default that
+  -- reproduces the exact symptom of the type-rewrite defect (30 of 44 types became
+  -- 'general'), and when it happened again nobody could tell the two apart. A caller with
+  -- no type is refused rather than given one.
+  IF p_type IS NULL OR btrim(p_type) = '' THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'TYPE_REQUIRED');
   END IF;
 
   -- Locked before the secret is checked and held to the end: two simultaneous retries must

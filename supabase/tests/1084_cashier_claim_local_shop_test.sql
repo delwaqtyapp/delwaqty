@@ -141,6 +141,25 @@ BEGIN
     '1084 t: a refused claim created a shop for the stranger';
 END $$;
 
+-- 7b-7c: a claim with no type is refused rather than given 'general'
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', current_setting('z1084.claimant'), true);
+  r := public.cashier_claim_local_shop('local-claim1', current_setting('z1084.pending')::uuid,
+                                       current_setting('z1084.secret'), 'بقالة بلا نوع', '');
+  ASSERT (r->>'ok')::boolean = false, '1084 p2: an empty type was accepted: ' || r::text;
+  ASSERT r->>'reason' = 'TYPE_REQUIRED', '1084 p3: wrong reason for an empty type: ' || r::text;
+
+  r := public.cashier_claim_local_shop('local-claim1', current_setting('z1084.pending')::uuid,
+                                       current_setting('z1084.secret'), 'بقالة بلا نوع', NULL);
+  ASSERT (r->>'ok')::boolean = false, '1084 p4: a null type was accepted: ' || r::text;
+  ASSERT r->>'reason' = 'TYPE_REQUIRED', '1084 p5: wrong reason for a null type: ' || r::text;
+END $$;
+RESET ROLE;
+
 -- 8: an expired credential is refused by name, not silently renewed
 SET LOCAL ROLE authenticated;
 DO $$

@@ -574,7 +574,7 @@
   "comparePrice": "السعر القديم (قبل الخصم)",
   "productDescription": "الوصف",
   "productCategory": "الفئة",
-  "productStock": "الكمية المتاحة",
+  "productStock": "الكمية المخزنة",
   "productAvailable": "متاح للعملاء",
   "productImageUrl": "رابط الصورة (اختياري)",
   "saveProduct": "حفظ المنتج",

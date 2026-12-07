@@ -1724,7 +1724,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get productCategory => 'الفئة';
 
   @override
-  String get productStock => 'الكمية المتاحة';
+  String get productStock => 'الكمية المخزنة';
 
   @override
   String get productAvailable => 'متاح للعملاء';

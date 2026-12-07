@@ -151,34 +151,52 @@ writes `supabase_migrations.schema_migrations`: that table belongs to the apply
 tool, and a rollback that edited it would fight the tool for one migration while
 every other rollback stayed silent.
 
-The consequence is worth stating plainly. After a rollback the environment still
-records the version as applied, so the pending-only procedure above will not
-re-apply it, and the migration's effect never comes back on its own. The operator
-removes the version row before the next deployment. 892's rollback prints that step
-as an `ACTION REQUIRED` notice at the end, because a rollback that restores the
-schema and leaves the ledger saying "applied" looks like success and behaves like
-a silent reversal. The other rollback files print nothing, so their silence is not
-a statement that no ledger action is needed.
+The consequence is worth stating plainly, and the rule is the opposite of what this
+section said before 2026-12-07. After a rollback the environment still records the
+version as applied, so the pending-only procedure above will not re-apply it.
+Removing the row does not make it applicable again either: `tool/apply_migration.py`
+refuses any file at or below the registry high-water, and the high-water is the
+highest number the registry has recorded, which rolling back an older migration
+never lowers. A deleted row therefore leaves the file neither recorded nor
+applicable, and it discards the row's `statements` text, which for the 240 rows that
+kept text is the only record of the file that actually ran.
 
-That manual step has an order and a precondition, and both matter:
+So a rollback keeps its row, and the fix comes back as a new number:
 
-1. **The rollback must have finished clean.** Every file in `supabase/rollback/`
-   verifies the state it restored before it ends. A run that raised, or that
-   stopped on a verification, leaves the schema between the two shapes; removing
-   the row then makes the next deployment apply a migration whose effects are
-   partly still there, which is the half-applied state the applier exists to
-   make impossible.
-2. **Only then remove the row, as its own statement, and read the count:**
-
-       DELETE FROM supabase_migrations.schema_migrations WHERE version = '892';
-
-   `DELETE 1` is the only answer that means the operator changed something.
-   `DELETE 0` means the row was already gone, and someone should ask why.
+1. **Keep the row.** A rollback changes the database; it does not change the
+   history of what was applied there. The row is the evidence that the migration
+   ran, and it is what tells the next reader that this environment has seen the
+   file. 892's and 984's rollbacks print this as a notice at the end, because a
+   rollback that restores the schema and leaves the ledger saying "applied" looks
+   like success and behaves like a silent reversal. The other rollback files print
+   nothing, so their silence is not a statement that no ledger action is needed.
+2. **Bring the fix back as a new migration**, numbered above the high-water, with
+   its own pre-image guard written for the state the rollback left behind. That is
+   the only route the applier supports, it is reviewable like any other migration,
+   and it cannot re-run a file written for a pre-state the database no longer has.
 3. **Never remove a row to clear an unknown outcome from an apply.** Unknown
    means the COMMIT may have landed. The tool prints the query that answers it,
    and the answer is either a row (applied) or no row (not applied). Deleting a
    row an apply wrote separates a schema change from its registry entry in the
    other direction, and the tool cannot detect that from the file.
+
+Where a rollback becomes visible rather than inferred is `--verify`: it probes the
+objects a file creates and reports `matches the recorded text, but objects it
+creates are MISSING` for a row whose text still matches while its objects are gone,
+which is what a rollback leaves behind. That verdict arrives with #1075. Until it
+lands, `--verify` compares text only, so a rolled-back row with recorded text reads
+as a match.
+
+The other obvious design is to have the applier verify the database rather than
+trust the row, so a rolled-back migration shows up as pending because its objects
+are gone. It is the wrong direction, and the reason is worth keeping: object
+presence is not a function of the migration. Later migrations legitimately drop and
+replace objects, so a migration whose object is gone has not necessarily been
+rolled back, and the applier would read a superseded migration as pending and re-run
+a file written for a pre-state the database no longer has. Failing toward
+re-application is the wrong direction for a file that can drop a guard or rewrite a
+policy. The registry row is the record of what ran; what the database holds right
+now is a separate question, and `--verify` is where it is asked.
 
 If the ledger should ever be the rollback's, it is one change across every
 rollback plus a contract with the apply tool, never a special case inside one

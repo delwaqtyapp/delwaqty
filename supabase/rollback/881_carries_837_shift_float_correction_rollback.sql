@@ -23,11 +23,13 @@
 -- cannot put back the function it replaced leaves the database in a state that never existed, so
 -- here the restore wins.
 --
--- It refuses unless 881 left its marker. 881 writes the comment '881: carried from 837' on
--- cashier_sync_push when it installs, and writes nothing at all when 837's bodies are already in
--- place. The bodies are the same either way, so that comment is the only thing that says whether
--- undoing them is this file's job; without it, a rollback of a no-op would revert content 837
--- owns.
+-- It refuses unless 881 left its markers. 881 writes the comment '881: carried from 837' on each
+-- function it installs - on cashier_sync_push and on the six-argument cashier_daily_close - and
+-- writes nothing at all on a function whose body is already 837's. The bodies are identical
+-- either way, so the comments are the only thing that says whether undoing them is this file's
+-- job; without them a rollback of a no-op would revert content 837 owns. They are separate
+-- markers because the two functions are decided separately: 881 can install the sync_push and
+-- leave the close alone, and the sync_push marker must not stand in for the close's.
 --
 -- What this rollback cannot restore, named:
 --   1. It refuses on a database where 984 or 856 has run and is still in place. Both install the
@@ -93,6 +95,12 @@ BEGIN
     END IF;
     IF to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NOT NULL THEN
       RAISE EXCEPTION '881 rollback: both the five-argument and the six-argument close exist; that is not a state this file knows';
+    END IF;
+    -- The close has its own marker. The sync_push marker says 881 installed the sync_push body;
+    -- it says nothing about the close, because the two functions are decided separately.
+    IF obj_description(to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)'), 'pg_proc')
+       IS DISTINCT FROM '881: carried from 837' THEN
+      RAISE EXCEPTION '881 rollback: the six-argument close does not carry 881''s marker, so 881 did not install it on this database - the body here is 837''s and undoing it is 837''s rollback, not this one';
     END IF;
   END IF;
 

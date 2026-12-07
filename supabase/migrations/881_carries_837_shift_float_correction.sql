@@ -834,6 +834,11 @@ BEGIN
                             'quarantined_count', v_q, 'quarantined', v_q_list);
 END;
 $function$;$ddl881$;
+    -- The close gets its own marker: the rollback may only re-create the five-argument close if
+    -- 881 is the one that replaced it. The sync_push marker cannot answer that question,
+    -- because the two functions are decided separately and one can install while the other is
+    -- left alone.
+    EXECUTE 'COMMENT ON FUNCTION public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) IS ''881: carried from 837''';
   ELSE
     RAISE NOTICE '881: six-argument cashier_daily_close left in place, a newer body owns it';
   END IF;
@@ -870,7 +875,7 @@ BEGIN
   END IF;
   SELECT prosrc INTO v_close6 FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
-  IF md5(v_close6) NOT IN ('b5a02ce2d41829d4254e5bb5ffc9d3ac', '103f581a16fb5ae132d9fa9e38b5abda') THEN
+  IF v_close6 IS NULL OR md5(v_close6) NOT IN ('b5a02ce2d41829d4254e5bb5ffc9d3ac', '103f581a16fb5ae132d9fa9e38b5abda') THEN
     RAISE EXCEPTION '881 post: the six-argument close is neither 837''s body nor the returns-aware one (live md5 %)', COALESCE(md5(v_close6), 'none');
   END IF;
   IF NOT has_function_privilege('authenticated', 'public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)', 'EXECUTE') THEN

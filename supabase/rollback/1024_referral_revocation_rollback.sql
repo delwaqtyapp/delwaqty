@@ -1,0 +1,75 @@
+-- Rollback of 1024: drop the admin surface and the revoked state, and put
+-- register_referral back to the 941 body.
+--
+-- DROP COLUMN takes the revocation reasons with it. If any code was revoked,
+-- export the three columns first: this rollback cannot restore them, and the
+-- codes it un-revokes start working again.
+
+DROP FUNCTION IF EXISTS public.admin_revoke_referral_code(text, text);
+DROP FUNCTION IF EXISTS public.admin_list_referral_codes(integer);
+
+ALTER TABLE public.referral_codes
+  DROP COLUMN IF EXISTS revocation_reason,
+  DROP COLUMN IF EXISTS revoked_by,
+  DROP COLUMN IF EXISTS revoked_at;
+
+CREATE OR REPLACE FUNCTION public.register_referral(p_code text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_code text := upper(btrim(coalesce(p_code, '')));
+  v_inviter uuid;
+  v_row public.referrals%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  SELECT user_id INTO v_inviter FROM public.referral_codes WHERE code = v_code;
+  IF v_inviter IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'CODE_NOT_FOUND');
+  END IF;
+  IF v_inviter = v_uid THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'SELF_REFERRAL');
+  END IF;
+  SELECT * INTO v_row FROM public.referrals WHERE invitee_id = v_uid;
+  IF v_row.id IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'already', true, 'inviter_id', v_row.inviter_id);
+  END IF;
+  BEGIN
+    INSERT INTO public.referrals (inviter_id, invitee_id, code)
+    VALUES (v_inviter, v_uid, v_code)
+    RETURNING * INTO v_row;
+  EXCEPTION WHEN unique_violation THEN
+    SELECT * INTO v_row FROM public.referrals WHERE invitee_id = v_uid;
+    RETURN jsonb_build_object('ok', true, 'already', true, 'inviter_id', v_row.inviter_id);
+  END;
+  RETURN jsonb_build_object('ok', true, 'inviter_id', v_inviter);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._valid_permission(p_permission text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT p_permission IN (
+    'ADMIN_CREATE', 'ADMIN_ASSIGN', 'ADMIN_ROLE_ASSIGN', 'ADMIN_REGION_ASSIGN',
+    'ADMIN_SUPERVISOR_ASSIGN', 'ADMIN_SUSPEND',
+    'MEMBER_VIEW', 'MEMBER_VIEW_LOCATION', 'MEMBER_VIEW_CHAT_HISTORY',
+    'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_VIEW_DOCUMENTS',
+    'MEMBER_MODERATE', 'MEMBER_WARN', 'MEMBER_RESTRICT', 'MEMBER_SUSPEND',
+    'MEMBER_BAN', 'MEMBER_DELETE',
+    'EMERGENCY_VIEW', 'EMERGENCY_AUDIO',
+    'OFFER_CREATE', 'OFFER_REVIEW', 'OFFER_APPROVE', 'OFFER_PUBLISH',
+    'PLATFORM_REVENUE',
+    'FINANCIAL_VIEW', 'FINANCIAL_SETTLEMENT_APPROVE', 'FINANCIAL_TOPUP_APPROVE', 'FINANCIAL_WALLET_MANAGE', 'FINANCIAL_COLLECT',
+    'ORDER_VIEW', 'ORDER_MANAGE', 'ORDER_DISPATCH', 'ORDER_CANCEL',
+    'MERCHANT_VIEW', 'MERCHANT_APPROVE', 'MERCHANT_SUSPEND', 'MERCHANT_EDIT',
+    'DRIVER_VIEW', 'DRIVER_APPROVE', 'DRIVER_VERIFY', 'DRIVER_SUSPEND',
+    'ESCALATION_VIEW', 'ESCALATION_RESOLVE',
+    'SETTINGS_VIEW', 'SETTINGS_EDIT',
+    'AUDIT_LOG_VIEW', 'ANALYTICS_VIEW',
+    'VERIFICATION_GRANT'
+  );
+$function$;

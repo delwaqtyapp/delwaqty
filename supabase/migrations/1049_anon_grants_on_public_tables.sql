@@ -1,0 +1,60 @@
+-- 1049: revoke anon write on spatial_ref_sys, and anon read on order_items.
+--
+-- WHY THIS EXISTS
+-- Production grants anon more on six public tables than staging does. The grant
+-- is not the exposure, so each one was checked for reachability before anything
+-- is revoked here. Both projects expose the same schemas - PostgREST db_schema
+-- is "public,graphql_public" on bttnlkmwhorjamzemwda and on
+-- adcgqoccrgauqdoplsgg - so every one of the six sits in an exposed schema and
+-- every grant below is reachable over /rest/v1/.
+--
+-- WHAT IS REACHABLE, table by table, read from production at 2026-12-07:
+--
+--   spatial_ref_sys      public, relkind r, RLS OFF, no policies.
+--                        anon: SELECT, INSERT, UPDATE, DELETE.
+--                        Reachable and WRITABLE: with RLS off there is no policy
+--                        in the way, so an unauthenticated caller can insert,
+--                        update or delete SRID rows. This is the hole.
+--   geometry_columns     public, relkind v (a view). anon holds DML too, but a
+--                        view without INSTEAD OF triggers refuses DML, so the
+--                        grants are inert. Revoked here for tidiness only.
+--   geography_columns    same as geometry_columns: a view, inert.
+--   order_items          public, RLS ON, three policies. The only PUBLIC policy
+--                        is "Order items viewable by order owner" with
+--                        qual order_id IN (SELECT id FROM orders WHERE
+--                        user_id = auth.uid()). An anon request has
+--                        auth.uid() = NULL, so the subquery matches nothing and
+--                        the response is an empty array. NOT a leak - the anon
+--                        SELECT is redundant, not exploitable. Revoked as
+--                        tidying.
+--   service_reviews      public, RLS ON, PUBLIC policy service_reviews_select_public
+--                        with qual true: genuinely readable without signing in.
+--                        NOT revoked here - see below.
+--   restaurant_settings  public, RLS ON, PUBLIC policies with qual true:
+--                        genuinely readable without signing in. NOT revoked
+--                        here - see below.
+--
+-- WHY THE TWO PUBLIC-READ TABLES ARE LEFT ALONE
+-- service_reviews and restaurant_settings are readable by anon by POLICY, with
+-- qual true, not by a stray grant. That is a product decision - public reviews
+-- and public shop settings - and revoking the grant would either break the
+-- public surface or leave a policy that says the data is public while the grant
+-- says it is not. That contradiction is worse than the exposure. It belongs to
+-- whoever owns those surfaces, with the question asked in plain terms: should an
+-- unauthenticated caller read these tables?
+--
+-- WHAT THIS FILE DOES NOT DO
+-- It does not touch authenticated. It does not touch service_role. It does not
+-- revoke SELECT on the PostGIS catalogue for anon: reading SRID definitions is
+-- harmless and the spatial functions need the catalogue.
+--
+-- Rollback: 1049_anon_grants_on_public_tables_rollback.sql restores exactly what
+-- production holds today, which is the state this file was cut against - not
+-- what master's grant sweeps would leave. The difference matters: a rollback
+-- written from the sweeps would grant anon LESS than production has, and a
+-- rollback that changes the state it claims to restore is not a rollback.
+
+REVOKE INSERT, UPDATE, DELETE ON public.spatial_ref_sys FROM anon;
+REVOKE INSERT, UPDATE, DELETE ON public.geometry_columns FROM anon;
+REVOKE INSERT, UPDATE, DELETE ON public.geography_columns FROM anon;
+REVOKE SELECT ON public.order_items FROM anon;

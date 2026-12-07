@@ -1,27 +1,34 @@
 """Apply shape.sql once, then retry only the statements that failed.
 
-THE HARD RULE: the shape dump opens with 261 `DROP TABLE IF EXISTS ... CASCADE` statements,
-so it is a dump of end state, not a script that can be replayed. Applying it a second time
-destroys what the first pass built, and once data is loaded it destroys the data too - with
-no error, because DROP IF EXISTS on a populated table succeeds. So: the file goes on exactly
-once; every later pass replays only the statements that failed, which is what the queue does
-here. The drop guard below refuses any batch that contains a DROP against a database that
-already holds tables, unless the caller passes --allow-drops.
+THE HARD RULE. The shape dump is a dump of end state, not a script. It opens with 261
+`DROP TABLE IF EXISTS ... CASCADE` statements, so applying it a second time destroys what
+the first pass built - and once data is loaded it destroys the data too, because
+`DROP IF EXISTS` on a populated table succeeds and reports nothing. So the file goes on
+exactly once, in order, sequentially; every later pass replays only the statements that
+failed, which is what the queue here does.
 
-Why this exists: the shape dump begins with 261 `DROP TABLE IF EXISTS ... CASCADE` statements.
-Re-running the file to pick up the statements that failed on a missing dependency therefore
-DESTROYS what the previous pass built, and would destroy loaded data. A retry pass has to be
-the failed statements only, never the file again.
+    python3 tool/restore_shape.py --shape SHAPE --db DB --expect-ref REF --queue
 
-    python3 apply_shape.py --shape ... --db ... --expect-ref ... --queue
-        # initialises the queue with every statement, then applies a batch and updates it
-    python3 apply_shape.py ... --queue --status
-        # prints the queue size and current object counts
+Each call applies one batch and updates the queue. Run it again until the queue stops
+shrinking or the object counts stop changing.
 
-Each call consumes one batch (default 2000 statements) from the queue and pushes that batch's
-failures to the back, so a later call retries them after their dependencies exist.
+WHAT THIS REFUSES TO DO
+  * It will not run a batch containing a DROP against a database that already holds public
+    tables, unless --allow-drops says so out loud. The check fails closed: if the guard's
+    own query errors, returns nothing, or returns something that is not a number, the run
+    stops. A guard that cannot see the target must not assume the target is empty.
+  * It will not mark a statement applied that it cannot show was applied. A slice is
+    credited only when psql exited 0; if psql failed, was killed, or lost its connection,
+    every statement in that slice goes back in the queue.
+  * It will not run slices in parallel. A DROP and the CREATE that follows it can land in
+    different slices, and nothing about a restore is parallel-safe.
+
+Statement attribution is by marker, not by line number: a statement can span many lines, so
+`psql:file:LINE` cannot be mapped back to a statement index, and mapping it wrongly sends a
+retry at the wrong statement.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -31,21 +38,22 @@ import sys
 PROD_REF = 'bttnlkmwhorjamzemwda'
 STG_HOST = 'aws-1-eu-north-1.pooler.supabase.com'
 PW_PATH = '/tmp/.replaypw'
+MARK = '@@%d@@'
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--shape', required=True)
 ap.add_argument('--db', required=True)
 ap.add_argument('--expect-ref', required=True)
-ap.add_argument('--batch', type=int, default=2000)
+ap.add_argument('--batch', type=int, default=600)
 ap.add_argument('--workdir', default='/tmp/shapeapply')
 ap.add_argument('--queue', action='store_true')
-ap.add_argument('--parallel', type=int, default=1)
-ap.add_argument('--allow-drops', action='store_true')
 ap.add_argument('--status', action='store_true')
+ap.add_argument('--allow-drops', action='store_true')
 args = ap.parse_args()
 if args.expect_ref == PROD_REF:
-    sys.exit('refusing: production')
+    sys.exit('refusing: production is never a target for this runner')
 os.makedirs(args.workdir, exist_ok=True)
+
 DSN = 'host=%s port=5432 user=replay_runner.%s dbname=%s sslmode=require connect_timeout=20' % (
     STG_HOST, args.expect_ref, args.db)
 env = dict(os.environ, PGPASSWORD=open(PW_PATH).read().strip(), PGCONNECT_TIMEOUT='20')
@@ -53,25 +61,22 @@ STATE = os.path.join(args.workdir, 'queue.json')
 SHAPE = os.path.join(args.workdir, 'statements.json')
 
 
-def split_with_lines(text):
-    out, buf, i, n, line, start_line, started = [], [], 0, len(text), 1, 1, False
+def split_statements(text):
+    """Statements, dollar-quote, string and comment aware. Strips a UTF-8 BOM first: a BOM
+    left on the front of the file turns the first statement into one that does not start
+    with CREATE, which is a silent way to lose it."""
+    if text.startswith('\ufeff'):
+        text = text[1:]
+    out, buf, i, n = [], [], 0, len(text)
     while i < n:
         ch = text[i]
-        if ch == '\n':
-            line += 1
-        if not started and not ch.isspace():
-            start_line, started = line, True
         if ch == '-' and text.startswith('--', i):
             j = text.find('\n', i)
             i = n if j < 0 else j
             continue
         if ch == '/' and text.startswith('/*', i):
             j = text.find('*/', i)
-            if j < 0:
-                i = n
-            else:
-                line += text.count('\n', i, j)
-                i = j + 2
+            i = n if j < 0 else j + 2
             continue
         if ch in "'\"":
             q, j = ch, i + 1
@@ -81,8 +86,6 @@ def split_with_lines(text):
                         j += 2
                         continue
                     break
-                if text[j] == '\n':
-                    line += 1
                 j += 1
             buf.append(text[i:j + 1])
             i = j + 1
@@ -93,7 +96,6 @@ def split_with_lines(text):
                 tag = m.group(0)
                 j = text.find(tag, i + len(tag))
                 j = n if j < 0 else j + len(tag)
-                line += text.count('\n', i, j)
                 buf.append(text[i:j])
                 i = j
                 continue
@@ -101,7 +103,7 @@ def split_with_lines(text):
             stmt = ''.join(buf).strip()
             if stmt:
                 out.append(stmt + ';')
-            buf, started, i = [], False, i + 1
+            buf, i = [], i + 1
             continue
         buf.append(ch)
         i += 1
@@ -111,82 +113,133 @@ def split_with_lines(text):
     return out
 
 
+def psql(sql, timeout=120):
+    """(returncode, stdout+stderr). Never raises: a caller that cannot see the answer must
+    be able to tell that from a caller that saw an empty one."""
+    try:
+        r = subprocess.run(['psql', DSN, '-tAc', sql], capture_output=True, text=True,
+                           env=env, timeout=timeout)
+        return r.returncode, (r.stdout or '') + (r.stderr or '')
+    except Exception as exc:                      # timeout, exec failure, anything
+        return 1, 'psql did not run: %s' % exc
+
+
+def public_table_count():
+    """The guard's own reading of the target. Returns an int, or None when the answer could
+    not be obtained - and the caller treats None as a refusal, not as zero."""
+    rc, out = psql("select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace"
+                   " where n.nspname='public' and c.relkind in ('r','p')")
+    if rc != 0:
+        print('guard: psql failed (rc=%d): %s' % (rc, out.strip()[:200]), file=sys.stderr)
+        return None
+    text = out.strip()
+    if not text:
+        print('guard: psql returned no output', file=sys.stderr)
+        return None
+    if not re.fullmatch(r'\d+', text):
+        print('guard: psql returned something that is not a count: %r' % text[:80], file=sys.stderr)
+        return None
+    return int(text)
+
+
 def counts():
     q = ("select (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace"
          " where n.nspname='public' and c.relkind='r'),"
          " (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace"
          " where n.nspname='public' and c.relkind='v'),"
-         " (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace"
-         " where n.nspname='public'),"
+         " (select count(*) from pg_proc p join pg_language l on l.oid=p.prolang"
+         " join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and l.lanname<>'c'),"
          " (select count(*) from pg_policy),"
          " (select count(*) from pg_trigger where not tgisinternal),"
          " (select count(*) from pg_constraint where contype='f')")
-    r = subprocess.run(['psql', DSN, '-tAc', q], capture_output=True, text=True, env=env, timeout=60)
-    return r.stdout.strip()
+    rc, out = psql(q)
+    return out.strip() if rc == 0 and out.strip() else 'UNKNOWN'
 
 
-if not os.path.exists(SHAPE):
-    st = split_with_lines(open(args.shape, encoding='utf-8').read())
-    json.dump(st, open(SHAPE, 'w'))
-    print('statements split: %d' % len(st), flush=True)
+digest = hashlib.sha256(open(args.shape, 'rb').read()).hexdigest()
+if not os.path.exists(SHAPE) or json.load(open(SHAPE)).get('sha256') != digest:
+    st = split_statements(open(args.shape, encoding='utf-8').read())
+    json.dump({'sha256': digest, 'statements': st}, open(SHAPE, 'w'))
+    print('statements split: %d (sha256 %s)' % (len(st), digest[:12]), flush=True)
+book = json.load(open(SHAPE))
+stmts = book['statements']
 
-stmts = json.load(open(SHAPE))
+# The queue belongs to one shape. A queue left over from a different file would retry the
+# wrong statements, so it is thrown away rather than trusted.
+if os.path.exists(STATE):
+    saved = json.load(open(STATE))
+    if saved.get('sha256') != digest:
+        print('queue was built for a different shape (sha256 %s); starting a new queue'
+              % str(saved.get('sha256'))[:12], flush=True)
+        os.unlink(STATE)
 if not os.path.exists(STATE):
-    json.dump({'queue': list(range(len(stmts))), 'done': 0}, open(STATE, 'w'))
-
+    json.dump({'sha256': digest, 'queue': list(range(len(stmts))), 'applied': 0}, open(STATE, 'w'))
 state = json.load(open(STATE))
+
 if args.status:
-    print('queue=%d applied=%d counts=%s' % (len(state['queue']), state['done'], counts()), flush=True)
+    print('queue=%d applied=%d counts=%s' % (len(state['queue']), state['applied'], counts()), flush=True)
     sys.exit(0)
 
 batch = state['queue'][:args.batch]
 rest = state['queue'][args.batch:]
 
-# THE HARD RULE. The shape dump opens with 261 `DROP TABLE IF EXISTS ... CASCADE`
-# statements, so replaying it against a database that already holds tables silently
-# destroys them - and DROP IF EXISTS on a populated table succeeds, so nothing reports
-# it. This guard is the difference between a retry and a wipe: a batch that contains a
-# DROP is refused unless the target has no tables at all, or the caller says
-# --allow-drops out loud.
-has_drop = any(re.match(r'\s*DROP\s', stmts[i], re.I) for i in batch)
-if has_drop and not args.allow_drops:
-    r = subprocess.run(['psql', DSN, '-tAc',
-                        "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace"
-                        " where n.nspname='public' and c.relkind in ('r','p')"],
-                       capture_output=True, text=True, env=env, timeout=60)
-    existing = int((r.stdout or '0').strip() or 0)
+drops = [i for i in batch if re.match(r'\s*DROP\s', stmts[i], re.I)]
+if drops and not args.allow_drops:
+    existing = public_table_count()
+    if existing is None:
+        sys.exit('refusing: the drop guard could not read the target database, so it will not '
+                 'assume the target is empty. Nothing was applied.')
     if existing:
-        sys.exit('refusing: this batch contains DROP statements and %s already holds %d public '
-                 'table(s). The shape dump is a dump of end state, not a script that can be '
-                 'replayed: re-running it here would destroy them and report success. To retry, '
-                 'apply only the failed statements (this queue already does that). To wipe on '
-                 'purpose, pass --allow-drops.' % (args.db, existing))
-    print('drop guard: target has no public tables, allowing %d DROP statement(s)' %
-          sum(1 for i in batch if re.match(r'\s*DROP\s', stmts[i], re.I)), flush=True)
+        sys.exit('refusing: this batch contains %d DROP statement(s) and %s already holds %d '
+                 'public table(s). The shape dump cannot be replayed: doing so destroys them and '
+                 'reports success. Apply only the failed statements, or pass --allow-drops to '
+                 'wipe on purpose.' % (len(drops), args.db, existing))
+    print('drop guard: target holds no public tables, allowing %d DROP statement(s)' % len(drops),
+          flush=True)
 
-# The statements are independent enough to run in parallel slices, and one connection
-# costs ~160ms per statement, so the wall clock is dominated by round trips.
-n = max(1, min(args.parallel, len(batch)))
-size = (len(batch) + n - 1) // n
-procs, files = [], []
-for k in range(n):
-    part = batch[k * size:(k + 1) * size]
-    if not part:
+path = os.path.join(args.workdir, 'batch.sql')
+with open(path, 'w') as fh:
+    # The platform's search_path. Without it every statement that calls a pgcrypto or
+    # PostGIS helper fails at creation time, and the failure names the function rather
+    # than the missing path, which is how three tables went missing on an earlier restore.
+    fh.write('SET search_path = "$user", public, extensions;\n')
+    for idx in batch:
+        fh.write('\\echo %s\n' % (MARK % idx))
+        fh.write(stmts[idx].rstrip().rstrip(';') + ';\n')
+
+try:
+    r = subprocess.run(['psql', DSN, '-q', '-v', 'ON_ERROR_STOP=0', '-f', path],
+                       capture_output=True, text=True, env=env, timeout=900)
+    rc, out = r.returncode, (r.stdout or '') + (r.stderr or '')
+except Exception as exc:
+    rc, out = 1, 'psql did not complete: %s' % exc
+
+if rc != 0:
+    # Nothing in this batch is credited. The statements may or may not have run, and the
+    # only honest answer to "which ones applied" is "not this batch".
+    print('batch aborted (rc=%d): nothing credited, %d statement(s) stay queued\n  %s'
+          % (rc, len(batch), out.strip().splitlines()[-1][:200] if out.strip() else ''), flush=True)
+    json.dump(state, open(STATE, 'w'))
+    sys.exit(1)
+
+failed, current, seen = [], None, set()
+for line in out.splitlines():
+    m = re.match(r'@@(\d+)@@', line.strip())
+    if m:
+        current = int(m.group(1))
+        seen.add(current)
         continue
-    path = os.path.join(args.workdir, 'batch%d.sql' % k)
-    files.append((path, part))
-    with open(path, 'w') as fh:
-        for idx in part:
-            fh.write(stmts[idx].rstrip().rstrip(';') + ';\n')
-    procs.append(subprocess.Popen(['psql', DSN, '-q', '-v', 'ON_ERROR_STOP=0', '-f', path],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env))
-failed = []
-for (path, part), pr in zip(files, procs):
-    err = pr.communicate()[1] or ''
-    fail_lines = {int(m.group(1)) for m in re.finditer(r'psql:[^:]+:(\d+): ERROR', err)}
-    failed += [part[k - 1] for k in sorted(fail_lines) if 0 < k <= len(part)]
-state['queue'] = rest + failed
-state['done'] += len(batch) - len(failed)
+    if 'ERROR:' in line and current is not None:
+        if 'already exists' in line or 'duplicate key value' in line:
+            continue
+        if current not in failed:
+            failed.append(current)
+
+# A statement whose marker never appeared never ran, whatever psql's exit code said.
+never_ran = [i for i in batch if i not in seen]
+state['queue'] = rest + failed + never_ran
+state['applied'] += len(batch) - len(failed) - len(never_ran)
 json.dump(state, open(STATE, 'w'))
-print('batch=%d failed=%d queue=%d applied=%d counts=%s' % (
-    len(batch), len(failed), len(state['queue']), state['done'], counts()), flush=True)
+print('batch=%d failed=%d never_ran=%d queue=%d applied=%d counts=%s' % (
+    len(batch), len(failed), len(never_ran), len(state['queue']), state['applied'], counts()),
+      flush=True)

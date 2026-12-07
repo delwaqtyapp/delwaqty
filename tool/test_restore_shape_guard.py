@@ -29,7 +29,7 @@ if not args.dsn:
     print('SKIP: no --dsn and no RESTORE_TEST_DSN; nothing to test against')
     sys.exit(0)
 
-db = 'restore_guard_test'
+db = 'restore_guard_test_%d' % os.getpid()
 ref = args.expect_ref
 if not ref:
     m = re.search(r'user=replay_runner\.([A-Za-z0-9_-]+)', args.dsn)
@@ -78,7 +78,8 @@ if rows != '1':
     print('FAIL: keepme holds %r rows after the run; the guard let the drop through' % rows)
     ok = False
 
-if not args.keep:
+if not args.keep and db.startswith('restore_guard_test_'):
+    # Only ever drop the database this run created, by its pid-suffixed name.
     psql(dsn_admin, 'drop database if exists %s with (force)' % db, check=False)
 
 print('PASS: the runner refused the drop and the row survived' if ok else 'FAILED')

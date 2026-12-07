@@ -92,5 +92,37 @@ namespace Delwaqty.Pos.Core.Tests
                 try { Directory.Delete(dir, true); } catch { }
             }
         }
+
+        [Fact]
+        public void The_Pull_Carries_The_Base_Unit_When_The_Server_Sends_It()
+        {
+            // The pull's jsonb (865) does not build base_unit_kind yet. This pins the
+            // client half so the day the server adds the field, a kilo product rings in
+            // kilos without another change here - and so the absence is visible rather
+            // than assumed.
+            var dir = Path.Combine(Path.GetTempPath(), "unit-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "products.db");
+            try
+            {
+                var pull = "{\"ok\":true,\"products\":[" +
+                    "{\"id\":\"p-kg\",\"name\":\"Tomato\",\"name_ar\":\"طماطم\",\"price\":12.5,\"base_unit_kind\":\"weight\"}," +
+                    "{\"id\":\"p-pc\",\"name\":\"Box\",\"name_ar\":\"علبة\",\"price\":5}" +
+                    "]}";
+                using (var cache = new RetailCatalogCache(path))
+                {
+                    var summary = Delwaqty.Pos.Core.Sync.PullApplier.Apply(pull, cache);
+                    Assert.True(summary.Ok);
+                    var kg = cache.Search("طماطم", 10).Select(h => h.Product).First(p => p.Id == "p-kg");
+                    var pc = cache.Search("علبة", 10).Select(h => h.Product).First(p => p.Id == "p-pc");
+                    Assert.True(SellingUnit.IsByWeight(kg.BaseUnitKind));
+                    Assert.False(SellingUnit.IsByWeight(pc.BaseUnitKind));
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
     }
 }

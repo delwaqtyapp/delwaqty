@@ -36,7 +36,6 @@ namespace Delwaqty.Pos.Core.Catalog
                     "CREATE INDEX IF NOT EXISTS products_norm ON products(search_norm);";
                 cmd.ExecuteNonQuery();
             }
-            }
             // A database created before the column existed keeps working: SQLite has no
             // ADD COLUMN IF NOT EXISTS, so the column is added when it is missing. Every
             // existing row gets 'piece', which is what those rows meant.

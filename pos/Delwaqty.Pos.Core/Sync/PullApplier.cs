@@ -102,6 +102,13 @@ namespace Delwaqty.Pos.Core.Sync
                             Stock = Dec(el, "stock"),
                             Barcode = Str(el, "barcode"),
                             UpdatedAt = Str(el, "updated_at"),
+                            // 704's base_unit_kind, when the pull carries it. The pull's
+                            // jsonb (865) does not build this field yet, so today it is
+                            // absent and the product reads back as 'piece'. Mapping it here
+                            // is the client half; the server half needs the field added to
+                            // that jsonb_build_object, and until it is, a kilo product still
+                            // rings by the piece.
+                            BaseUnitKind = Str(el, "base_unit_kind"),
                         });
                         summary.Products++;
                     }

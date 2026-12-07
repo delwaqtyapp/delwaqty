@@ -30,6 +30,16 @@ BEGIN
     RAISE EXCEPTION '1027 test: delete behaviour is %, expected r (RESTRICT)', v_del;
   END IF;
 
+  -- The fixtures come first. A settlement names an admin and a member, and a commission row names a
+  -- member, so the rows those keys point at exist before the rows that point at them. A test for a
+  -- foreign key that inserts rows the foreign key would reject is testing nothing.
+  INSERT INTO auth.users(id,email) VALUES
+    (v_admin,  v_admin::text||'@example.invalid'),
+    (v_member, v_member::text||'@example.invalid');
+  INSERT INTO public.users(id,email) VALUES
+    (v_admin,  v_admin::text||'@example.invalid'),
+    (v_member, v_member::text||'@example.invalid');
+
   INSERT INTO public.platform_settlements (admin_id, member_id, amount, currency, status)
   VALUES (v_admin, v_member, 10.00, 'EGP', 'pending')
   RETURNING id INTO v_settlement;

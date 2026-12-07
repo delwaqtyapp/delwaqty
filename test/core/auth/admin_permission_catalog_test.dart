@@ -14,11 +14,21 @@ Set<String> _quoted(String block) =>
 /// "Latest" is the highest migration NUMBER, not the last path in string
 /// order. Paths sort lexicographically, so `477_verified_badge.sql` came after
 /// `1025_referral_revocation.sql` and the pin silently read a list four digits
-/// out of date. Files with no leading number sort first.
+/// out of date.
+///
+/// A `.sql` file whose name does not start with a number fails the test instead
+/// of sorting somewhere arbitrary: the whole point is that this ordering must
+/// never be guessed silently.
 int _migrationNumber(File f) {
   final name = f.uri.pathSegments.last;
   final digits = RegExp(r'^(\d+)').firstMatch(name)?.group(1);
-  return digits == null ? -1 : int.parse(digits);
+  if (digits == null) {
+    throw StateError(
+      'migration file has no numeric prefix, so its order is unknowable: '
+      '$name. Rename it NNNN_name.sql or teach this helper how to order it.',
+    );
+  }
+  return int.parse(digits);
 }
 
 String _latestDefinition(String fn) {

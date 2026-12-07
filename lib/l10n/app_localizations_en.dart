@@ -13199,4 +13199,31 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get adminReferralRevokeBodyNone =>
       'New customers will no longer be able to use this code. Nobody has used a free delivery from it yet, so there is no reward to take back. A cancellation cannot be undone.';
+
+  @override
+  String get errorScopeUnresolved =>
+      'The platform could not work out which region you cover, so it refused this and nothing changed. Tell the owner: the region setup needs fixing.';
+
+  @override
+  String adminScopeShowing(String region) {
+    return 'Showing: $region';
+  }
+
+  @override
+  String get adminScopeAllRegions => 'Every region';
+
+  @override
+  String get adminScopeUnknown => 'Region unknown';
+
+  @override
+  String get adminScopeLoading => 'Checking your region…';
+
+  @override
+  String adminScopeNoMerchantsIn(String region) {
+    return 'No merchants in $region.';
+  }
+
+  @override
+  String get adminScopeNoMerchantsUnknown =>
+      'No merchants to show, and your region could not be worked out.';
 }

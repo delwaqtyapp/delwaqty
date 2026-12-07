@@ -26,6 +26,7 @@ enum AppErrorKind {
   conflict,
   server,
   location,
+  scopeUnresolved,
   unknown,
 }
 
@@ -88,7 +89,16 @@ AppErrorKind classifyAppError(Object? error) {
     }
   }
 
+  // SCOPE_UNRESOLVED (1050): the platform could not work out which region this
+  // admin covers, so _ops_scope_region refused the call. Matched on the bare
+  // token at the head of the message, never on the sentence after it: the
+  // prose will change and the token is the contract. Every other P0001 stays
+  // unclassified on purpose - an honest "unknown" sends nobody to the wrong
+  // place, and a wrong guess does.
   final message = _readStringField(error, 'message') ?? error.toString();
+  if (message.startsWith('SCOPE_UNRESOLVED')) {
+    return AppErrorKind.scopeUnresolved;
+  }
   final lowered = message.toLowerCase();
   if (lowered.contains('failed host lookup') ||
       lowered.contains('clientexception') ||
@@ -214,6 +224,8 @@ String appErrorMessage(AppLocalizations l10n, Object? error) {
       return l10n.errorServerIssue;
     case AppErrorKind.location:
       return l10n.locationPermissionRequired;
+    case AppErrorKind.scopeUnresolved:
+      return l10n.errorScopeUnresolved;
     case AppErrorKind.unknown:
       return l10n.somethingWentWrong;
   }

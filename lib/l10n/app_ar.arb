@@ -5271,5 +5271,14 @@
   "adminReferralForbidden": "لا تملك صلاحية إلغاء أكواد الإحالة.",
   "adminReferralLoadFailed": "تعذّر تحميل أكواد الإحالة.",
   "adminReferralGenericError": "تعذّر إلغاء الكود. حاول مرة أخرى.",
-  "adminReferralRevokeBodyNone": "لن يتمكن العملاء الجدد من استخدام هذا الكود. لم يستخدم أحد أي توصيل مجاني منه بعد، فلا توجد مكافأة تُسحب. الإلغاء نهائي ولا يمكن التراجع عنه."
+  "adminReferralRevokeBodyNone": "لن يتمكن العملاء الجدد من استخدام هذا الكود. لم يستخدم أحد أي توصيل مجاني منه بعد، فلا توجد مكافأة تُسحب. الإلغاء نهائي ولا يمكن التراجع عنه.",
+  "errorScopeUnresolved": "لم تتمكن المنصة من تحديد المنطقة التي تشرف عليها، فرفضت هذه العملية ولم يتغيّر شيء. أبلغ المالك: إعداد المناطق يحتاج إلى تصحيح.",
+  "adminScopeShowing": "تعرض الآن: {region}",
+  "@adminScopeShowing": {"placeholders": {"region": {"type": "String"}}},
+  "adminScopeAllRegions": "كل المناطق",
+  "adminScopeUnknown": "المنطقة غير معروفة",
+  "adminScopeLoading": "جارٍ التحقق من منطقتك…",
+  "adminScopeNoMerchantsIn": "لا يوجد تجار في {region}.",
+  "@adminScopeNoMerchantsIn": {"placeholders": {"region": {"type": "String"}}},
+  "adminScopeNoMerchantsUnknown": "لا يوجد تجار لعرضهم، ولم يتم تحديد منطقتك."
 }

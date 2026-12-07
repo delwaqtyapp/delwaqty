@@ -24293,6 +24293,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New customers will no longer be able to use this code. Nobody has used a free delivery from it yet, so there is no reward to take back. A cancellation cannot be undone.'**
   String get adminReferralRevokeBodyNone;
+
+  /// No description provided for @errorScopeUnresolved.
+  ///
+  /// In en, this message translates to:
+  /// **'The platform could not work out which region you cover, so it refused this and nothing changed. Tell the owner: the region setup needs fixing.'**
+  String get errorScopeUnresolved;
+
+  /// No description provided for @adminScopeShowing.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing: {region}'**
+  String adminScopeShowing(String region);
+
+  /// No description provided for @adminScopeAllRegions.
+  ///
+  /// In en, this message translates to:
+  /// **'Every region'**
+  String get adminScopeAllRegions;
+
+  /// No description provided for @adminScopeUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Region unknown'**
+  String get adminScopeUnknown;
+
+  /// No description provided for @adminScopeLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking your region…'**
+  String get adminScopeLoading;
+
+  /// No description provided for @adminScopeNoMerchantsIn.
+  ///
+  /// In en, this message translates to:
+  /// **'No merchants in {region}.'**
+  String adminScopeNoMerchantsIn(String region);
+
+  /// No description provided for @adminScopeNoMerchantsUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'No merchants to show, and your region could not be worked out.'**
+  String get adminScopeNoMerchantsUnknown;
 }
 
 class _AppLocalizationsDelegate

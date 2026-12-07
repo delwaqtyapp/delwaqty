@@ -5543,5 +5543,14 @@
   "adminReferralForbidden": "You do not have permission to cancel referral codes.",
   "adminReferralLoadFailed": "Could not load the referral codes.",
   "adminReferralGenericError": "Could not cancel the code. Try again.",
-  "adminReferralRevokeBodyNone": "New customers will no longer be able to use this code. Nobody has used a free delivery from it yet, so there is no reward to take back. A cancellation cannot be undone."
+  "adminReferralRevokeBodyNone": "New customers will no longer be able to use this code. Nobody has used a free delivery from it yet, so there is no reward to take back. A cancellation cannot be undone.",
+  "errorScopeUnresolved": "The platform could not work out which region you cover, so it refused this and nothing changed. Tell the owner: the region setup needs fixing.",
+  "adminScopeShowing": "Showing: {region}",
+  "@adminScopeShowing": {"placeholders": {"region": {"type": "String"}}},
+  "adminScopeAllRegions": "Every region",
+  "adminScopeUnknown": "Region unknown",
+  "adminScopeLoading": "Checking your region…",
+  "adminScopeNoMerchantsIn": "No merchants in {region}.",
+  "@adminScopeNoMerchantsIn": {"placeholders": {"region": {"type": "String"}}},
+  "adminScopeNoMerchantsUnknown": "No merchants to show, and your region could not be worked out."
 }

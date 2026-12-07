@@ -15,6 +15,7 @@ on:
   # publishing needs the owner's word. They now run in Build APK - nightly, and on
   # demand - so this workflow is only what gates a merge. Nothing about what a pull
   # request must pass changed; Build APK was never one of the required contexts.
+  merge_group:
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

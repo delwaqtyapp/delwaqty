@@ -13,7 +13,9 @@ const int kMinDeliveryMinutes = 5;
 const int kMaxDeliveryMinutes = 240;
 
 /// Parses the three fields. Returns null when any filled field is out of range
-/// or not a number; blank fields mean "leave unchanged".
+/// or not a number. A blank field carries no value: on its own it means "leave
+/// unchanged", and [clearedDeliveryPolicyFields] is what turns a blank field
+/// that had a value into an explicit clear.
 Map<String, Object>? parseDeliveryPolicy({
   required String fee,
   required String minOrder,
@@ -38,6 +40,44 @@ Map<String, Object>? parseDeliveryPolicy({
     out['p_delivery_time_min'] = v;
   }
   return out.isEmpty ? null : out;
+}
+
+/// The store's fulfillment type as the admin list row carries it.
+/// admin_list_merchants returns SETOF public.merchants, so fulfillment_type
+/// arrives with the row. Null when the row has no usable value (pre-673
+/// server), which hides the selector.
+///
+/// Reading it from the row is deliberate: the dialog used to re-read it with
+/// a direct select on public.merchants, which 556 refuses for authenticated
+/// (only the id column is granted there), so that read always failed, the
+/// catch swallowed it and no admin could flip a store's type.
+String? fulfillmentTypeFromMerchant(Map<String, dynamic> merchant) {
+  final v = merchant['fulfillment_type'];
+  return v == 'delivery' || v == 'shipping' ? v as String : null;
+}
+
+/// The fields the admin blanked that had a value when the dialog opened.
+///
+/// A blank field cannot mean "clear" by itself: the RPC reads a NULL parameter
+/// as "leave unchanged" (969), which is why clearing used to be silently
+/// ignored and the screen still said the whole policy was saved. The explicit
+/// list is how the dialog says "remove this", and the server refuses a name it
+/// does not know instead of ignoring it.
+List<String> clearedDeliveryPolicyFields({
+  required String fee,
+  required String minOrder,
+  required String minutes,
+  required String initialFee,
+  required String initialMinOrder,
+  required String initialMinutes,
+}) {
+  bool cleared(String now, String before) =>
+      before.trim().isNotEmpty && now.trim().isEmpty;
+  return [
+    if (cleared(fee, initialFee)) 'delivery_fee',
+    if (cleared(minOrder, initialMinOrder)) 'min_order',
+    if (cleared(minutes, initialMinutes)) 'delivery_time_min',
+  ];
 }
 
 /// Which of the three fields hold a value that the RPC would refuse. Blank is
@@ -77,9 +117,10 @@ class _PolicyDialog extends StatefulWidget {
   const _PolicyDialog({required this.merchant, this.fulfillmentType});
   final Map<String, dynamic> merchant;
 
-  /// The store's current fulfillment type (672), or null when it could not
-  /// be read (pre-672 server): the selector stays hidden then, there is
-  /// nothing to flip.
+  /// The store's current fulfillment type, taken from the merchant row the
+  /// admin list already returned (admin_list_merchants is SETOF merchants).
+  /// Null when the row carries no usable value, i.e. a pre-673 server: the
+  /// selector stays hidden then, there is nothing to flip.
   final String? fulfillmentType;
 
   @override
@@ -112,6 +153,20 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     super.dispose();
   }
 
+  /// Vertical space between one field and the next, scaled with the text.
+  ///
+  /// A constant gap does not survive a large text scale: the keeper measured
+  /// 18pt at scale 1 and 12pt at scale 2 while the line height went from 16 to
+  /// 32, so the gap ended up smaller than the leading inside a paragraph and a
+  /// field's helper read as the next field's label. Scaling the number with the
+  /// text keeps it at about one line at every scale.
+  double _blockGap() => MediaQuery.textScalerOf(context).scale(20);
+
+  /// One labelled field. The label stays a floating label: it is the pattern
+  /// every other field in the app uses, and a single screen that looks
+  /// different is a worse defect than a long label. A floating label cannot
+  /// wrap, so a label that does not fit at text scale 2 is too long and the fix
+  /// is shorter words (see minimumOrder in app_ar.arb), not a different layout.
   Widget _field(
     TextEditingController c,
     String label, {
@@ -120,7 +175,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     String? helper,
     TextInputType? keyboard,
   }) => Padding(
-    padding: const EdgeInsets.only(top: 24),
+    padding: EdgeInsets.only(top: _blockGap()),
     child: TextField(
       controller: c,
       keyboardType: keyboard,
@@ -129,7 +184,11 @@ class _PolicyDialogState extends State<_PolicyDialog> {
         suffixText: suffix,
         errorText: error,
         helperText: helper,
-        errorMaxLines: 3,
+        errorMaxLines: 4,
+        // A helper may legitimately run to several lines and the dialog
+        // scrolls, so the three-line cap that cut the shipping sentence is
+        // gone.
+        helperMaxLines: 6,
         contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 22, 16, 14),
       ),
     ),
@@ -181,13 +240,13 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             helper: l10n.merchantDeliveryPolicyReasonOptional,
           ),
           if (_fulfillmentType != null) ...[
-            const SizedBox(height: 24),
+            SizedBox(height: _blockGap()),
             DropdownButtonFormField<String>(
               initialValue: _fulfillmentType,
               decoration: InputDecoration(
                 labelText: l10n.fulfillmentTypeLabel,
                 helperText: l10n.fulfillmentTypeHelper,
-                helperMaxLines: 3,
+                helperMaxLines: 6,
                 contentPadding: const EdgeInsetsDirectional.fromSTEB(
                   16,
                   22,
@@ -229,19 +288,28 @@ class _PolicyDialogState extends State<_PolicyDialog> {
               minOrder: minOrder.text,
               minutes: minutes.text,
             );
+            final cleared = clearedDeliveryPolicyFields(
+              fee: fee.text,
+              minOrder: minOrder.text,
+              minutes: minutes.text,
+              initialFee: _initial(widget.merchant['delivery_fee']),
+              initialMinOrder: _initial(widget.merchant['min_order']),
+              initialMinutes: _initial(widget.merchant['delivery_time_min']),
+            );
             final typeChanged =
                 _fulfillmentType != null &&
                 _fulfillmentType != _fulfillmentTypeInitial;
             if (b.fee ||
                 b.minOrder ||
                 b.minutes ||
-                (p == null && !typeChanged)) {
+                (p == null && cleared.isEmpty && !typeChanged)) {
               setState(() => bad = b);
               return;
             }
             final note = reason.text.trim();
             Navigator.pop(context, <String, Object>{
               ...?p,
+              if (cleared.isNotEmpty) 'p_clear_fields': cleared,
               if (typeChanged) 'p_fulfillment_type': _fulfillmentType!,
               if (note.isNotEmpty) 'p_reason': note,
             });
@@ -260,19 +328,9 @@ Future<void> showMerchantDeliveryPolicyDialog(
 ) async {
   final l10n = AppLocalizations.of(context);
   final client = ref.read(supabaseClientProvider);
-  // 672: the store's fulfillment type feeds the dialog's selector. A
-  // server without the column answers an error; the selector stays hidden
-  // then, there is nothing to flip.
-  String? fulfillmentType;
-  try {
-    final row = await client
-        .from('merchants')
-        .select('fulfillment_type')
-        .eq('id', merchant['id'] as String)
-        .maybeSingle();
-    fulfillmentType = (row?['fulfillment_type'] as String?) ?? 'delivery';
-  } catch (_) {}
-  if (!context.mounted) return;
+  // 672/969: the store's fulfillment type comes from the row this dialog was
+  // handed, not from a second read (see fulfillmentTypeFromMerchant).
+  final fulfillmentType = fulfillmentTypeFromMerchant(merchant);
   final params = await showDialog<Map<String, Object>>(
     context: context,
     builder: (_) =>
@@ -283,7 +341,8 @@ Future<void> showMerchantDeliveryPolicyDialog(
     // 969: one RPC applies the type and the numeric fields in a single
     // transaction, so a failure leaves nothing applied and the failure
     // message below is true. (A lone p_reason is not a change; the server
-    // refuses it as 'Nothing to change'.)
+    // refuses it as 'Nothing to change'.) 1014: p_clear_fields carries the
+    // fields the admin blanked, because a NULL parameter means unchanged.
     await client.rpc(
       'admin_save_merchant_delivery_policy',
       params: {'p_merchant_id': merchant['id'], ...params},

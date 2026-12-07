@@ -338,5 +338,18 @@ namespace Delwaqty.Pos.Core.Tests
                 "\"total\":100,\"payments\":[{\"method\":\"cash\",\"amount\":100}]," +
                 "\"shift_id\":\"srv-shift-1\"}");
         }
+
+        [Fact]
+        public void A_Catalog_Price_Refusal_Names_The_Owner_Who_Can_Fix_It()
+        {
+            var reason = "CATALOG_PRICE_UNUSABLE:كونتافيفير";
+            var text = PushRejection.Arabic("sale", reason);
+            // The sentence must not tell the cashier to correct and re-enter: the price is the
+            // shop's catalog, not his line, and he has no way to change it.
+            Assert.DoesNotContain("أعد إدخال", text);
+            Assert.Contains("المخزن", text);
+            Assert.Contains("الطابور", text);
+            Assert.Equal("كونتافيفير", PushRejection.DetailOf(reason));
+        }
     }
 }

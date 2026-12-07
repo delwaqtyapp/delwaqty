@@ -51,6 +51,9 @@ DECLARE
   v_sale2 uuid;
   v_n2 int;
   v_stock2 int;
+  v_p2 uuid := gen_random_uuid();
+  v_m2 uuid := gen_random_uuid();
+  v_f uuid := gen_random_uuid();
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (v_owner, 'z1080.owner@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status)
@@ -59,6 +62,15 @@ BEGIN
     VALUES (v_m, '1080-K1', 'core_monthly', true, 'active', 3);
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity)
     VALUES (v_p, v_m, 'widget', 100, 10);
+  -- A catalog price that is not a finite number: the shop's own row, which nobody at
+  -- the till can change. Used by case L.
+  INSERT INTO public.products(id, merchant_id, name, price, stock_quantity)
+    VALUES (v_p2, v_m, 'nan-catalog', 'NaN', 10);
+  -- Another shop's product, for the replay in case M.
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+    VALUES (v_m2, 'z1080-other', v_owner, 'food', 'active');
+  INSERT INTO public.products(id, merchant_id, name, price, stock_quantity)
+    VALUES (v_f, v_m2, 'foreign-widget', 50, 10);
   INSERT INTO public.pos_shifts(id, merchant_id, opened_at, opening_float)
     VALUES (v_shift, v_m, now(), 0);
   PERFORM set_config('request.jwt.claims',
@@ -278,5 +290,52 @@ BEGIN
   ASSERT v_n = 3, '1080 J: a refused NaN-price sale wrote a row, found ' || v_n;
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m AND total_amount::text IN ('NaN','Infinity','-Infinity');
   ASSERT v_n = 0, '1080 J: a sale with a non-finite total exists, found ' || v_n;
+  -- L (review): a price the SERVER resolved from the products row, and it is not a
+  -- finite number. The till sent a perfectly good price (100); the NaN is the shop's
+  -- catalog. Refusing this for good asks the cashier to fix a number he cannot see, and
+  -- the sale never lands even after the catalog is corrected - so it gets its own code,
+  -- which the till treats as retryable. Nothing is booked either way.
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_p2,'name','nan-catalog','qty',1,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    '1080 L: a sale priced from a NaN catalog price was accepted: ' || v_r::text;
+  v_reason := v_r->'results'->0->>'reason';
+  ASSERT split_part(v_reason, ':', 1) = 'CATALOG_PRICE_UNUSABLE',
+    '1080 L: a catalog price must be named CATALOG_PRICE_UNUSABLE, not ' || COALESCE(v_reason,'null');
+  ASSERT split_part(v_reason, ':', 1) <> 'NON_FINITE_PRICE',
+    '1080 L: a catalog price was named as the client price refusal, so the till would ask the cashier to fix it';
+  ASSERT v_reason LIKE '%nan-catalog%', '1080 L: the refusal must name the line, got ' || v_reason;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 3, '1080 L: a refused catalog-price sale wrote a row, found ' || v_n;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m AND total_amount::text IN ('NaN','Infinity','-Infinity');
+  ASSERT v_n = 0, '1080 L: a sale with a non-finite total exists, found ' || v_n;
+
+  -- M (review): a replay of a booked sale whose payload carries ANOTHER shop's product.
+  -- The foreign-product scan used to run before the idempotency lookup, so this replay
+  -- was answered FOREIGN_PRODUCT - a refusal - for a sale that is already on the books.
+  v_op := gen_random_uuid();
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',v_op,'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',1,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT (v_r->'results'->0->>'ok')::boolean, '1080 M: the first push was refused: ' || v_r::text;
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',v_op,'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_f,'qty',1,'unit_price',50)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',50))))));
+  ASSERT (v_r->'results'->0->>'ok')::boolean,
+    '1080 M: a replay of a booked sale was refused instead of acknowledged: ' || v_r::text;
+  ASSERT (v_r->'results'->0->>'duplicate')::boolean,
+    '1080 M: a replay of a booked sale was not marked duplicate: ' || v_r::text;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 4, '1080 M: the replay booked a second sale, found ' || v_n || ' rows';
 END $$;
 ROLLBACK;

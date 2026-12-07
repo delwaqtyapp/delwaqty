@@ -1,5 +1,5 @@
 -- Rollback for 1080: cashier_sync_push goes back to the body 837 installs.
--- Pins the body it removes (2c6d248b66d14380843a0faf44f846de / 36731) and the body it puts back
+-- Pins the body it removes (919fbf38435ca7e6e46dc8a5bda61580 / 38544) and the body it puts back
 -- (9eefe3f5d4983c5801d31aaa22a4a7f1 / 32534), so it refuses on a target where 1080 was not applied and
 -- refuses again if the restore did not land byte for byte. No top-level BEGIN/COMMIT.
 
@@ -12,7 +12,7 @@ BEGIN
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1080 rollback: cashier_sync_push(uuid,jsonb,uuid,text) is missing';
   END IF;
-  IF md5(v_src) <> '2c6d248b66d14380843a0faf44f846de' OR length(v_src) <> 36731 THEN
+  IF md5(v_src) <> '919fbf38435ca7e6e46dc8a5bda61580' OR length(v_src) <> 38544 THEN
     RAISE EXCEPTION '1080 rollback: this is not the body 1080 installed (md5 %, length %) - refusing',
       md5(v_src), length(v_src);
   END IF;

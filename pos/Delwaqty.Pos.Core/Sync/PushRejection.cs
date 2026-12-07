@@ -45,6 +45,15 @@ namespace Delwaqty.Pos.Core.Sync
         public const string NonFiniteQty = "NON_FINITE_QTY";
         public const string NonFinitePrice = "NON_FINITE_PRICE";
 
+        /// <summary>
+        /// 1080 (review): a line whose price came from the products row and is not a finite
+        /// number. Unlike the refusals above, the till did not send this number and cannot
+        /// change it - the shop's catalog owns it - so this one is deliberately NOT terminal.
+        /// The op stays in the queue and the next flush after the price is corrected books
+        /// it. Nothing non-finite is recorded either way: the server still refuses.
+        /// </summary>
+        public const string CatalogPriceUnusable = "CATALOG_PRICE_UNUSABLE";
+
         /// <summary>The reason without its detail: everything before the first colon.</summary>
         public static string CodeOf(string reason)
         {
@@ -108,6 +117,11 @@ namespace Delwaqty.Pos.Core.Sync
             // compared, not the whole reason, because the reason carries a detail
             // suffix. A reason that merely starts with one of these codes is a
             // different code and keeps retrying.
+            //
+            // CatalogPriceUnusable is absent on purpose: it is a refusal, but its cause is
+            // a catalog price the shop owner can correct, so the op has to stay queued and
+            // land by itself afterwards. A refusal nobody at the till can clear is a dead
+            // end; this one has an owner who is not standing at the counter.
             if (string.Equals(opType, "sale", StringComparison.Ordinal))
             {
                 var code = CodeOf(r);
@@ -193,6 +207,13 @@ namespace Delwaqty.Pos.Core.Sync
                 if (string.Equals(saleCode, NonFinitePrice, StringComparison.Ordinal))
                     return "الفاتورة فيها صنف بسعر غير صالح، فلم يقبلها الخادم. لم تُسجَّل على الخادم ولم تُعَد المحاولة. " +
                            "صحّح سعر الصنف وأعد إدخال الفاتورة، والصنف المرفوض مذكور في تفاصيل المزامنة.";
+                // 1080 (review): the same non-finite price, but this one came from the
+                // catalog. The cashier cannot fix it, so the sentence names the owner and
+                // says the sale will go by itself; telling him to correct and re-enter
+                // would be asking for something he has no way to do.
+                if (string.Equals(saleCode, CatalogPriceUnusable, StringComparison.Ordinal))
+                    return "الفاتورة فيها صنف سعره في المخزن غير صالح، فلم يقبلها الخادم. لم تُسجَّل، وهي باقية في الطابور " +
+                           "وستُرسَل لوحدها بعد تصحيح السعر. صحّح سعر الصنف من إدارة المخزن، والصنف مذكور في تفاصيل المزامنة.";
             }
             if (IsTerminal(opType, reason))
                 return "الفاتورة عليها مرتجع، فلم يقبل الخادم إلغاءها. الأصناف والمبالغ المرتجعة في سجل المرتجعات: " +

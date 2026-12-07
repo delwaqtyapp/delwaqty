@@ -245,6 +245,35 @@ BEGIN
         v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', true, 'shift_id', v_shift_id,
           'perm_violation', NULLIF(v_perm, '[]'::jsonb));
       WHEN 'sale' THEN
+        -- 1080 (review): one push at a time per (merchant, op id), taken before anything
+        -- is read. Two pushes carrying the same op id used to race here: the first books
+        -- the sale, the second's duplicate lookup runs before that commit is visible, it
+        -- walks into a line guard, and the server answers a refusal the till reads as
+        -- permanent - for a sale that is on the books. Waiting here makes the second push
+        -- see the booking and answer duplicate. Transaction-scoped: it goes when the push
+        -- ends, however it ends.
+        PERFORM pg_advisory_xact_lock(hashtextextended(p_merchant_id::text || ':' || v_op_id::text, 0));
+        -- 1080 (M1): a replay of a sale the server already booked is answered as
+        -- booked, whatever its payload carries, and BEFORE any line is judged - and
+        -- before the foreign-product scan, so a replay carrying a foreign product id
+        -- or a malformed line list answers duplicate instead of a refusal. The line
+        -- guards below refuse a non-positive qty or a bad client price for good, and
+        -- the till reads such a refusal as "correct the line and re-enter the invoice"
+        -- and drops the op from every later flush - so a duplicate that reached them
+        -- would leave this booking here and send the cashier back to make a second
+        -- sale. The pre-scan below writes nothing, so answering here skips no state;
+        -- only a genuinely fresh op reaches the line guards, which is what makes a
+        -- refusal mean the sale is not on the server. The ON CONFLICT below stays as
+        -- the guard for a booking committed by a push that never released this lock.
+        SELECT s.id INTO v_sale_id
+          FROM public.pos_sales s
+         WHERE s.merchant_id = p_merchant_id
+           AND s.idempotency_key = v_op_id::text;
+        IF v_sale_id IS NOT NULL THEN
+          v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', true,
+            'duplicate', true, 'sale_id', v_sale_id);
+          CONTINUE;
+        END IF;
         -- #36: reject any sale carrying a product id that belongs to another
         -- store; the stock writer below would otherwise decrement the foreign
         -- store's inventory. Unknown (deleted/offline-catalog) ids stay
@@ -290,25 +319,6 @@ BEGIN
         v_repriced := 0;
         v_gross := 0;
         v_disc_total := 0;
-        -- 1080 (M1): a replay of a sale the server already booked is answered as
-        -- booked, whatever its payload carries, and BEFORE any line is judged. The
-        -- line guards below refuse a non-positive qty or a bad client price for
-        -- good, and the till reads such a refusal as "correct the line and re-enter
-        -- the invoice" and drops the op from every later flush - so a duplicate that
-        -- reached them would leave this booking here and send the cashier back to
-        -- make a second sale. The pre-scan below writes nothing, so answering here
-        -- skips no state; only a genuinely fresh op reaches the line guards, which
-        -- is what makes a refusal mean the sale is not on the server. The
-        -- ON CONFLICT below stays as the guard for two pushes racing each other.
-        SELECT s.id INTO v_sale_id
-          FROM public.pos_sales s
-         WHERE s.merchant_id = p_merchant_id
-           AND s.idempotency_key = v_op_id::text;
-        IF v_sale_id IS NOT NULL THEN
-          v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', true,
-            'duplicate', true, 'sale_id', v_sale_id);
-          CONTINUE;
-        END IF;
         FOR v_item IN SELECT * FROM jsonb_array_elements(v_op->'payload'->'items') LOOP
           v_prod := NULLIF(v_item->>'product_id','')::uuid;
           v_qty := (v_item->>'qty')::numeric;
@@ -388,8 +398,22 @@ BEGIN
           -- number, whether it came from the products row or from the payload. A
           -- non-finite price is refused here, after the resolution above, so a NaN
           -- product price cannot ride in through the server-price branch either.
+          --
+          -- 1080 (review): which refusal it is depends on who can fix it. A price the
+          -- client sent is the till's own number: the cashier can correct the line, so
+          -- it is refused for good and he is told to re-enter. A price resolved from
+          -- the products row is the shop's catalog, which nobody standing at the till
+          -- can change - refusing that for good asks him to fix something he cannot
+          -- see, and the sale never lands even after the catalog is corrected. So it
+          -- gets its own code, the till keeps it in the queue, and the next flush after
+          -- the correction books it. It still refuses: nothing non-finite is ever
+          -- recorded, now or later.
           IF v_unit = 'NaN'::numeric OR v_unit = 'Infinity'::numeric OR v_unit = '-Infinity'::numeric THEN
-            RAISE EXCEPTION 'NON_FINITE_PRICE:%',
+            IF v_cp THEN
+              RAISE EXCEPTION 'NON_FINITE_PRICE:%',
+                COALESCE(NULLIF(v_item->>'name',''), NULLIF(v_item->>'product_id',''), '?');
+            END IF;
+            RAISE EXCEPTION 'CATALOG_PRICE_UNUSABLE:%',
               COALESCE(NULLIF(v_item->>'name',''), NULLIF(v_item->>'product_id',''), '?');
           END IF;
           v_line_disc := LEAST(GREATEST(COALESCE((v_item->>'discount_amount')::numeric, 0), 0),
@@ -748,7 +772,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  IF md5(v_src) <> '2c6d248b66d14380843a0faf44f846de' OR length(v_src) <> 36731 THEN
+  IF md5(v_src) <> '919fbf38435ca7e6e46dc8a5bda61580' OR length(v_src) <> 38544 THEN
     RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;

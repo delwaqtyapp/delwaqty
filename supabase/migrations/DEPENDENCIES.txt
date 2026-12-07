@@ -107,12 +107,14 @@
 1001 requires 984 999
 
 
-# 1080 requires 837: it pins cashier_sync_push as the body 837 installs (9eefe3f5.../32534)
-# and refuses on any other body, so a target without 837 is refused rather than given a
-# function built on a body it never had. Nothing between 837 and 1080 re-emits the
-# function - 1000 re-emits pos_create_sale, 1001 the return functions, 984/999 the
-# returns path - so 837 is the direct parent and no other migration is declared.
-1080 requires 837
+# 1080 does NOT declare a requires line for 837, on purpose. It pins cashier_sync_push as the
+# body 837 installs (9eefe3f5.../32534) and refuses any other body, which is the real
+# enforcement. But 881 installs that exact same body on targets where 837 never ran, and with
+# the high-water gate 837 cannot then be applied afterwards - so "1080 requires 837" is
+# unsatisfiable on those targets while 1080's own body pin is satisfied there. The dependency
+# is expressed by the pin, and the manifest does not demand what the pin already proves.
+# Nothing between 837 and 1080 re-emits the function - 1000 re-emits pos_create_sale, 1001 the
+# return functions, 984/999 the returns path.
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each
@@ -135,4 +137,9 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
- 32332a09
+# 32332a09 is a commit reference, not a declaration. It sat here as a bare line, which
+# load_dependencies rejects - it accepts only comments and nonblank declarations - and a
+# manifest it cannot parse blocks every apply through the tool before a single write.
+# References stay commented.
+# 32332a09
+

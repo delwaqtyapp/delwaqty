@@ -35,6 +35,13 @@
 -- is untouched for the same reason: there the sign-up number becomes the order's own recipient
 -- phone, which is what the customer's order carries to the captain by design.
 --
+-- THE BOUNDARY, stated so it is not mistaken for a leak. The rule is not that a captain never
+-- sees a phone number. It is that a captain reaches the number that belongs to the order he is
+-- carrying, so he can deliver it, and nothing else: a sign-up number becoming that order's
+-- recipient phone is that case exactly, and without it the captain cannot call the customer and
+-- the order does not arrive. What must never happen is a captain reading a shop's contact phone
+-- given for another purpose, or reading any number on an order that is not his.
+--
 -- 788 also runs at its own number on a fresh chain, so block 4 below strips 788's term when it
 -- finds it already applied and refuses to leave it: both apply paths end in the same body, and
 -- the block asserts that end state rather than assuming it.

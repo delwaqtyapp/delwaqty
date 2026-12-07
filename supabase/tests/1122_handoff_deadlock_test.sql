@@ -9,16 +9,22 @@ BEGIN;
 DO $$
 DECLARE
   c uuid := gen_random_uuid(); mo uuid := gen_random_uuid(); du uuid := gen_random_uuid();
+  ow uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); dr uuid := gen_random_uuid();
   o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid(); o3 uuid := gen_random_uuid();
   ox uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
   r jsonb; st text; n integer; v_key text;
 BEGIN
-  INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du]) x;
+  INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du,ow]) x;
   INSERT INTO public.users(id,email,role,full_name,phone)
     SELECT x, x::text||'@example.invalid', 'customer', 'Fixture '||left(x::text,4),
            '+2010008'||lpad((row_number() over ())::text,5,'0')
-      FROM unnest(ARRAY[c,mo,du]) x ON CONFLICT(id) DO NOTHING;
+      FROM unnest(ARRAY[c,mo,du,ow]) x ON CONFLICT(id) DO NOTHING;
+  -- THE AUDIENCE. Both complaint paths notify `users WHERE role = 'owner'` (907:694, and the
+  -- merchant path mirrors it). No migration seeds an owner, so a fixture of three customers
+  -- gets zero notices and the assertion below would be measuring the fixture, not the code.
+  -- 533's own test promotes its owner the same way (533_merchant_commission_wallet_test.sql:15).
+  UPDATE public.users SET role = 'owner' WHERE id = ow;
   INSERT INTO public.merchants(id, owner_user_id, name, type, delivery_fee, min_order, status, is_open)
     VALUES (m1, mo, 'Handoff deadlock fixture', 'restaurant', 15, 20, 'active', true);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
@@ -54,6 +60,10 @@ BEGIN
     'the captain''s complaint did not record its side';
   ASSERT (SELECT complaint_filed_by FROM public.direct_handoffs WHERE order_id = o1) = dr,
     'the captain''s complaint did not record its filer';
+  ASSERT EXISTS (SELECT 1 FROM public.notifications
+                  WHERE user_id = ow AND type = 'handoff_complaint'
+                    AND (data->>'order_id')::uuid = o1),
+    'the captain''s complaint did not reach the owner';
 
   -- the complaint freezes the handoff: the merchant cannot confirm it into settlement
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);
@@ -97,8 +107,8 @@ BEGIN
   r := public.merchant_file_handoff_complaint(o2, 'الكابتن ماردش يأكد');
   ASSERT (r->>'already')::boolean IS TRUE, 'a repeat complaint was not answered already: ' || r::text;
   SELECT count(*) INTO n FROM public.notifications
-   WHERE type = 'handoff_complaint_merchant' AND (data->>'order_id')::uuid = o2;
-  ASSERT n = 1, 'the repeat complaint wrote ' || n || ' notifications, not one';
+   WHERE user_id = ow AND type = 'handoff_complaint_merchant' AND (data->>'order_id')::uuid = o2;
+  ASSERT n = 1, 'the two merchant complaint calls wrote ' || n || ' notices to the owner, not one';
 
   -- ── the 5-in-24h limit, counted per merchant and per side ──
   INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,subtotal,delivery_fee,total_amount)

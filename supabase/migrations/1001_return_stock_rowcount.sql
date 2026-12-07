@@ -27,6 +27,17 @@
 -- somehow did carry a foreign id would still not move that merchant's stock - correctly, since the
 -- stock is not this merchant's to move.
 --
+-- The guarantee is sale-op-scoped, not table-wide, and the difference is worth naming. A sale cannot
+-- carry a foreign product id on either writer: pos_create_sale refuses one through _price_order_line,
+-- and cashier_sync_push's sale op refuses one with FOREIGN_PRODUCT (837, the #36 fix). The other two
+-- ops that write to products are not guarded the same way: stock_count inserts a pos_stock_moves row
+-- for whatever product_id the op names, and price_change inserts a pos_price_history row, both with
+-- only the UPDATE itself scoped by merchant_id - so a foreign id is recorded against this merchant,
+-- with no stock and no price actually moved, until the pos-sync patch lands. Neither op can put a
+-- line into a sale, so neither reaches the restore below and neither changes the reasoning above;
+-- they are named here so nobody reads "a sale line cannot carry a foreign id" as "the table is
+-- guarded".
+--
 -- The check is two steps, not one: capture ROW_COUNT, and only at zero look the product up to find
 -- out which case this is. A bare ROW_COUNT raise would have been the wrong fix, and a bare IF FOUND
 -- is what was there.

@@ -9494,6 +9494,12 @@ abstract class AppLocalizations {
   /// **'Could not save region'**
   String get regionSelectionFailed;
 
+  /// No description provided for @regionUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'That area is no longer available. Pick another one.'**
+  String get regionUnavailable;
+
   /// No description provided for @selectPlace.
   ///
   /// In en, this message translates to:

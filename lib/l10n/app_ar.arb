@@ -1602,6 +1602,7 @@
   "regions": "المناطق",
   "regionSaved": "تم حفظ المنطقة",
   "regionSelectionFailed": "تعذر حفظ المنطقة",
+  "regionUnavailable": "هذه المنطقة لم تعد متاحة. اختر منطقة أخرى.",
   "selectPlace": "اختر هذا المكان",
   "allOfEgypt": "كل مصر",
   "storefrontLocationRequired": "حدد مكان متجرك على الخريطة الأول، وبعدين احفظ.",

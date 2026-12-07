@@ -140,8 +140,13 @@ const List<SellingUnitKind> countStockKinds = <SellingUnitKind>[
   SellingUnitKind.liter,
 ];
 
-/// Round a money value to 2 decimals (EGP), half away from zero.
-double roundEgp(double value) => (value * 100).round() / 100;
+/// Round a money value to 2 decimals (EGP), half away from zero, on the
+/// decimal it prints as. That is the rule the server's `round(numeric, 2)`
+/// applies, so a price computed here and the price the server charges are the
+/// same figure. `(value * 100).round() / 100` is not that rule: it multiplies
+/// the binary double first, so `1.005 * 100` is `100.49999999999999` and 1.005
+/// rounds down to 1.00 where the server rounds it up to 1.01.
+double roundEgp(double value) => roundMoney(value);
 
 /// Round a gram amount to the nearest 10 g (study rule for money -> weight).
 /// Minimum 10 g — a money amount that converts to less than 10 g is still

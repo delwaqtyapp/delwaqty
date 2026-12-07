@@ -256,4 +256,29 @@ void main() {
       expect(moneyWeightPreviewAr(10, 200), '≈ 50 جرام');
     });
   });
+
+  group('roundEgp', () {
+    // The server rounds `numeric` with round(x, 2), halves away from zero on
+    // the exact decimal. `(value * 100).round() / 100` multiplied the binary
+    // double first - 1.005 * 100 is 100.49999999999999 - and rounded these down
+    // by a piastre against the figure the server charges.
+    test('a half piastre rounds up, the way the server rounds it', () {
+      expect(roundEgp(1.005), 1.01);
+      expect(roundEgp(0.145), 0.15);
+      expect(roundEgp(9.995), 10);
+      expect(roundEgp(-1.005), -1.01);
+      expect(roundEgp(0.004), 0.0);
+      expect(roundEgp(12.5), 12.5);
+    });
+
+    test('a price computed from a half lands on the server figure', () {
+      // 0.58 EGP/kg for 250 g is 0.145 EGP, and the server stores 0.15.
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.weight,
+        grams: 250,
+      );
+      expect(unitPrice(unit: unit, pricePerBaseUnit: 0.58), 0.15);
+    });
+  });
 }

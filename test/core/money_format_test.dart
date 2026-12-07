@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -46,9 +47,6 @@ const Map<String, List<String>> _permittedFewerDecimals = {
     '_amountController.text == amount.toStringAsFixed(0)',
     '_amountController.text = amount.toStringAsFixed(0)',
   ],
-  // Money arithmetic, not display: it rounds a value to whole piastres before
-  // it is summed. What a person reads still goes through formatMoney.
-  'lib/core/units/selling_units.dart': ['(value * 100).round() / 100'],
 };
 
 /// Formats that show a figure with fewer decimals than its currency has, or cut
@@ -68,6 +66,26 @@ final RegExp _currencyInContext = RegExp(
 /// a figure built with `toInt`, `floor` or `ceil`: this guard is a floor under
 /// the rule, not a proof of it.
 const int _contextLines = 2;
+
+/// The server's `round(x, 2)`, written here from the rule rather than by
+/// calling the code under test: halves away from zero on the exact decimal, and
+/// the exact decimal the app holds is the one its double prints as.
+double _serverRound2(num value) {
+  final String text = value.toString();
+  if (text.contains('e') || text.contains('E')) {
+    return double.parse(value.toStringAsFixed(2));
+  }
+  final bool negative = text.startsWith('-');
+  final String unsigned = negative ? text.substring(1) : text;
+  final List<String> parts = unsigned.split('.');
+  final String fraction = parts.length > 1 ? parts[1] : '';
+  final String piastres = fraction.padRight(2, '0').substring(0, 2);
+  final String dropped = fraction.length > 2 ? fraction.substring(2) : '';
+  var minor = int.parse(parts[0] + piastres);
+  if (dropped.isNotEmpty && dropped.codeUnitAt(0) >= 0x35) minor += 1;
+  final double rounded = minor / 100;
+  return negative && minor != 0 ? -rounded : rounded;
+}
 
 /// Every line in [sources] that formats money with fewer decimals than its
 /// currency has, or truncates it, without being on the permitted list, as
@@ -189,6 +207,55 @@ void main() {
       expect(formatMoney(unitPrice * quantity), '25.00');
       expect(formatMoney(deliveryFee), '7.50');
       expect(formatMoney(unitPrice * quantity + deliveryFee), '32.50');
+    });
+  });
+
+  group('roundMoney applies the same half rule to the value', () {
+    // The oracle is the server's: Postgres rounds `numeric` with round(x, 2),
+    // halves away from zero on the exact decimal, and the exact decimal the app
+    // holds is the one its double prints as. Every value below is one that
+    // `(value * 100).round() / 100` got wrong - it multiplies the binary double
+    // first, and 1.005 * 100 is 100.49999999999999.
+    test('the halves the server rounds up are rounded up here', () {
+      expect(roundMoney(1.005), 1.01);
+      expect(roundMoney(0.145), 0.15);
+      expect(roundMoney(9.995), 10);
+      expect(roundMoney(2.675), 2.68);
+      expect(roundMoney(0.005), 0.01);
+      expect(roundMoney(1.015), 1.02);
+      expect(roundMoney(-1.005), -1.01);
+      expect(roundMoney(0.004), 0.0);
+      expect(roundMoney(12.5), 12.5);
+      expect(roundMoney(33.4), 33.4);
+      expect(roundMoney(0), 0.0);
+    });
+
+    test('a figure that is not finite comes back unchanged', () {
+      expect(roundMoney(double.nan).isNaN, isTrue);
+      expect(roundMoney(double.infinity), double.infinity);
+    });
+
+    // Twenty thousand figures, seeded so a failure reproduces. The oracle is
+    // written from the server's rule rather than by calling the code under
+    // test, so a revert to `(value * 100).round() / 100` fails here.
+    test('twenty thousand figures round the way the server rounds them', () {
+      final rng = Random(7);
+      final mismatches = <String>[];
+      for (var i = 0; i < 20000; i++) {
+        final places = 1 + rng.nextInt(4);
+        final value = double.parse(
+          (rng.nextDouble() * 10000 - 5000).toStringAsFixed(places),
+        );
+        final got = roundMoney(value);
+        final want = _serverRound2(value);
+        if (got != want) mismatches.add('$value -> $got, server $want');
+      }
+      expect(
+        mismatches,
+        isEmpty,
+        reason:
+            '${mismatches.length} of 20000: ${mismatches.take(5).join('; ')}',
+      );
     });
   });
 

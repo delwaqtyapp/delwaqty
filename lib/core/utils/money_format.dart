@@ -49,6 +49,25 @@ String formatMoney(
   return _fixedHalfAwayFromZero(value, decimals);
 }
 
+/// [amount] rounded to its currency's decimals: `32.5` becomes `32.5`, and
+/// `1.005` becomes `1.01`. The same rule as [formatMoney], applied to the
+/// value instead of the text.
+///
+/// Money arithmetic that has to agree with the server uses this. The server
+/// rounds `numeric` with `round(x, 2)`, which is exact; `(x * 100).round()`
+/// multiplies the binary double first, and `1.005 * 100` is
+/// `100.49999999999999`, so that form rounds 1.005 down to 1.00 where the
+/// server rounds it up to 1.01. A figure the app computes and the server
+/// charges must not differ by a piastre, because that is what raises the
+/// total-changed dialog.
+///
+/// A non-finite amount comes back unchanged: there is no piastre to round
+/// it to.
+double roundMoney(num amount, {String currency = 'EGP'}) {
+  final String text = formatMoney(amount, currency: currency);
+  return text.isEmpty ? amount.toDouble() : double.parse(text);
+}
+
 /// [value] at [decimals] places, halves away from zero, rounded on the decimal
 /// the number prints as rather than on the binary under it.
 String _fixedHalfAwayFromZero(double value, int decimals) {

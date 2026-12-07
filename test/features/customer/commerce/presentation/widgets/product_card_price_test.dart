@@ -1,0 +1,222 @@
+import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/product_card.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../../../../helpers/golden_harness.dart';
+
+/// A product card in the merchant menu grid on a 320dp phone: the grid pads
+/// 16 each side and spaces its two columns by 10, so a tile is
+/// (320 - 16 - 16 - 10) / 2 = 139dp, and the card's own margin and padding
+/// leave 115dp for the prices.
+const double _tile = 139;
+const double _content = 115;
+
+Product _product({
+  required double price,
+  double? originalPrice,
+  String name = 'وجبة فراخ مشوية',
+}) => Product(
+  id: 'p1',
+  merchantId: 'm1',
+  categoryId: 'c1',
+  name: name,
+  price: price,
+  originalPrice: originalPrice,
+  createdAt: DateTime(2026, 1, 1),
+);
+
+Widget _host(Widget child, {required double scale, required Locale locale}) =>
+    MaterialApp(
+      locale: locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      theme: ThemeData(fontFamily: 'Cairo', useMaterial3: true),
+      home: Builder(
+        builder: (BuildContext context) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: Directionality(
+            textDirection: locale.languageCode == 'ar'
+                ? TextDirection.rtl
+                : TextDirection.ltr,
+            child: Scaffold(body: Center(child: child)),
+          ),
+        ),
+      ),
+    );
+
+Future<void> _pumpCard(
+  WidgetTester tester, {
+  required Product product,
+  double scale = 1,
+  Locale locale = const Locale('ar'),
+  double tile = _tile,
+  double? height,
+}) async {
+  await tester.pumpWidget(
+    _host(
+      SizedBox(
+        width: tile,
+        height: height ?? tile * scale / 0.72,
+        child: ProductCard(product: product, onTap: () {}),
+      ),
+      scale: scale,
+      locale: locale,
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Text _text(WidgetTester tester, String data) {
+  final Finder finder = find.text(data);
+  expect(finder, findsOneWidget, reason: 'expected "$data" on screen');
+  return tester.widget<Text>(finder);
+}
+
+void main() {
+  setUpAll(() async {
+    await loadGoldenFonts();
+  });
+
+  testWidgets('a four-digit price keeps its currency at 320dp and 1.0x', (
+    WidgetTester tester,
+  ) async {
+    setGoldenViewport(tester, size: const Size(400, 400));
+    await _pumpCard(
+      tester,
+      product: _product(price: 1250.50, originalPrice: 1500.00),
+    );
+
+    expect(tester.takeException(), isNull);
+
+    // The regression the keeper found on #1137: the two decimals pushed the
+    // string over the line and the ellipsis took the currency, so the card
+    // showed "1250.50 …" with no unit at all.
+    final Text paid = _text(tester, '1250.50 ج.م');
+    expect(paid.overflow, isNot(TextOverflow.ellipsis));
+    expect(
+      tester.getSize(find.text('1250.50 ج.م')).height,
+      lessThan(1.5 * 22),
+      reason: 'the price renders on one line, it does not wrap',
+    );
+    expect(
+      tester.getSize(find.text('1250.50 ج.م')).width,
+      greaterThan(0.6 * _content),
+      reason: 'the price must keep most of the row, not share it in half',
+    );
+
+    // There is no height for a second line at 1.0x, so the struck price is
+    // the one that yields, not the currency.
+    expect(
+      find.text('1500.00'),
+      findsNothing,
+      reason: 'the struck price is dropped rather than the currency',
+    );
+  });
+
+  testWidgets('a three-digit discount still shows both prices at 320dp', (
+    WidgetTester tester,
+  ) async {
+    setGoldenViewport(tester, size: const Size(400, 400));
+    await _pumpCard(
+      tester,
+      product: _product(price: 125.0, originalPrice: 150.0),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(_text(tester, '125.00 ج.م').overflow, isNot(TextOverflow.ellipsis));
+    expect(
+      tester.getSize(find.text('125.00 ج.م')).height,
+      lessThan(1.5 * 22),
+      reason: 'the price renders on one line, it does not wrap',
+    );
+    expect(find.text('150.00'), findsOneWidget);
+  });
+
+  testWidgets('a pair that fits inside a pixel is not treated as fitting', (
+    WidgetTester tester,
+  ) async {
+    // The keeper measured about 142dp per tile on a real two-column grid.
+    // A four-digit pair needs 117.5dp and a 142dp tile leaves 118dp, so the
+    // pair lands inside half a pixel. That is a coin flip, not a fit: a font
+    // that resolves a hair wider on one device would drop the comparison
+    // while the phone beside it kept it. Below four logical pixels of spare
+    // room the struck price is left out.
+    setGoldenViewport(tester, size: const Size(400, 400));
+    await _pumpCard(
+      tester,
+      product: _product(price: 1250.50, originalPrice: 1500.00),
+      tile: 142,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(_text(tester, '1250.50 ج.م').overflow, isNot(TextOverflow.ellipsis));
+    expect(find.text('1500.00'), findsNothing);
+  });
+
+  testWidgets('with real room the struck price is shown', (
+    WidgetTester tester,
+  ) async {
+    setGoldenViewport(tester, size: const Size(400, 400));
+    await _pumpCard(
+      tester,
+      product: _product(price: 1250.50, originalPrice: 1500.00),
+      tile: 150,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(_text(tester, '1250.50 ج.م').overflow, isNot(TextOverflow.ellipsis));
+    expect(find.text('1500.00'), findsOneWidget);
+  });
+
+  testWidgets('above 1.3x the card gets the full width and the price holds', (
+    WidgetTester tester,
+  ) async {
+    setGoldenViewport(tester, size: const Size(400, 700));
+    // Above 1.3x the grid gives the card the full width: 288dp wide and
+    // 288 / 0.68 tall.
+    await _pumpCard(
+      tester,
+      product: _product(price: 1234.50, originalPrice: 1500.00),
+      scale: 1.6,
+      tile: 288,
+      height: 288 / 0.68,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(_text(tester, '1234.50 ج.م').overflow, isNot(TextOverflow.ellipsis));
+
+    final Rect paid = tester.getRect(find.text('1234.50 ج.م'));
+    // One line of this style at 1.6x is about 32dp; two lines are about 64.
+    expect(
+      paid.height,
+      lessThan(48),
+      reason: 'the price and its currency render on one line',
+    );
+    // The full width leaves room for both, so the struck price is still there
+    // rather than being dropped.
+    expect(find.text('1500.00'), findsOneWidget);
+  });
+
+  testWidgets('English keeps EGP on a four-digit price at 320dp and 1.0x', (
+    WidgetTester tester,
+  ) async {
+    setGoldenViewport(tester, size: const Size(400, 400));
+    await _pumpCard(
+      tester,
+      product: _product(
+        price: 1250.50,
+        originalPrice: 1500.00,
+        name: 'Grilled chicken meal',
+      ),
+      locale: const Locale('en'),
+    );
+
+    expect(tester.takeException(), isNull);
+    final Text paid = _text(tester, '1250.50 EGP');
+    expect(paid.overflow, isNot(TextOverflow.ellipsis));
+    expect(find.textContaining('EGP'), findsWidgets);
+  });
+}

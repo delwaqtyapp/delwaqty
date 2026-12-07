@@ -868,12 +868,17 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             // pinned basket bar.
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 90),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
+              // Above 1.3x text a two-column tile is too narrow to show a
+              // price with its currency on one line, and a money string is
+              // never broken or cut, so the grid gives the card the full
+              // width instead. The taller ratio is the square image plus the
+              // text under it, so the card does not become mostly empty.
+              crossAxisCount: textScale > 1.3 ? 1 : 2,
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
               // Taller cells at large text scales so the product info
               // below the image never clips.
-              childAspectRatio: 0.72 / textScale,
+              childAspectRatio: textScale > 1.3 ? 0.68 : 0.72 / textScale,
             ),
             itemCount: products.length,
             itemBuilder: (context, index) {

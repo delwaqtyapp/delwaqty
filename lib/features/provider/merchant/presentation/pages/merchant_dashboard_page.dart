@@ -1082,6 +1082,7 @@ class _StatCard extends StatelessWidget {
                   children: [
                     ReadableFitText(
                       value,
+                      atomic: true,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),

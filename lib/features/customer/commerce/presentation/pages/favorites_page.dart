@@ -285,11 +285,19 @@ class _ProductFavoritesTab extends ConsumerWidget {
         }
         return GridView.builder(
           padding: const EdgeInsets.all(16),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            // Above 1.3x text one card per row, for the same reason as the
+            // merchant menu: a price with its currency needs the full width.
+            crossAxisCount: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                ? 1
+                : 2,
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
-            childAspectRatio: 0.75,
+            // Taller cells at large text scales, so the price under the
+            // product name is never squeezed out of the card.
+            childAspectRatio: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                ? 0.68
+                : 0.75 / MediaQuery.textScalerOf(context).scale(1),
           ),
           itemCount: products.length,
           itemBuilder: (context, index) {

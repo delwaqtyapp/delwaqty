@@ -243,11 +243,13 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     # Sequences before tables: a column default that calls nextval on a sequence
     # cannot be created until the sequence exists, and a dump without them loses
     # the table rather than the default.
-    for name, start, inc, minv, maxv, cycle in transport.read_only_rows(SEQUENCES % quote(schema)):
+    _sequences = list(transport.read_only_rows(SEQUENCES % quote(schema)))
+    for name, start, inc, minv, maxv, cycle in _sequences:
         add('CREATE SEQUENCE IF NOT EXISTS %s.%s START WITH %s INCREMENT BY %s '
             'MINVALUE %s MAXVALUE %s %sCYCLE;'
             % (quote_ident(schema), quote_ident(name), start, inc, minv, maxv,
                "" if cycle else "NO "))
+    sequence_names = [row[0] for row in _sequences]
     add("")
 
     columns = transport.read_only_rows(COLUMNS % (quote(schema), sql_array(tables)))
@@ -365,7 +367,8 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     # have.
     acl_lines = {}
     for relkind, name, grantee, privilege, grantable in \
-            transport.read_only_rows(ACLS % (quote(schema), sql_array(tables + views))):
+            transport.read_only_rows(ACLS % (quote(schema),
+                                            sql_array(tables + views + sequence_names))):
         keyword = RELKIND_KEYWORD.get(relkind, "TABLE")
         key = (keyword, name, grantee, grantable in (True, "t", "true"))
         acl_lines.setdefault(key, []).append(privilege)

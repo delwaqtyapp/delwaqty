@@ -1,0 +1,116 @@
+-- 1007_ops_scope_region_single_root.sql
+--
+-- ORDERING: this file must run AFTER 361_lab_f06_f07_f08_regional_isolation.sql,
+-- which installs the current body of public._ops_scope_region. It must NOT be left
+-- to filename order: as text, "1007_" sorts before "361_", so a lexicographic walk
+-- applies this file first, CREATE OR REPLACE creates the function because nothing
+-- is there yet, and 361 then replaces it with the old body. The fix would appear
+-- applied and would be gone, with no error anywhere. The preflight below refuses
+-- that case rather than allowing it, and it also refuses to overwrite a definition
+-- it does not recognise.
+--
+-- WHY. _ops_scope_region answers one question: when an entity has no region, which
+-- region should the scope check use? Since 361 it answers with
+--
+--   SELECT r.id FROM public.regions r
+--   WHERE r.parent_region_id IS NULL ORDER BY r.created_at LIMIT 1
+--
+-- That is not a definition of the root. It is the oldest row that happens to be a
+-- root today. Twenty live policies route through this function (the chat set, the
+-- two reservations policies, order_tracking, the three product_inventory
+-- scoped-admin arms, merchant_ledger, merchant_payout_requests,
+-- driver_obligations), and the RPC layer reaches it through
+-- admin_has_row_permission. The day a second root region exists, every one of them
+-- silently changes what it grants: the tiebreak moves, no error is raised, and no
+-- test fails. A silent change in who can read merchant and member rows is the
+-- worst failure shape available, because nothing anywhere reports it.
+--
+-- Measured before this file was written: exactly one root region on production and
+-- on staging (Egypt, 00000000-0000-0000-0000-000000000001), so the tiebreak is
+-- invisible today and this migration changes no behaviour on either database.
+--
+-- WHAT IT DOES. A NULL region now resolves only when exactly one root region
+-- exists. If more than one exists the function raises and names every root it
+-- found, with its id, so whoever hits this mid-deploy knows which rows to look at.
+-- Three behaviours are preserved exactly:
+--
+--   * a non-NULL region is returned unchanged, without reading the regions table;
+--   * NULL with exactly one root returns that root, as before;
+--   * NULL with no root at all still returns NULL, as the COALESCE did.
+--
+-- Only the ambiguous case changes, and it changes from a guess to a refusal.
+--
+-- WHAT IT DOES NOT DO. It does not decide what a missing region means. Whether a
+-- NULL region should mean the root or mean nothing is an open question across 45
+-- live policies (25 plain, 20 through this wrapper) with no ADR recording either,
+-- and that is the owner's to settle. This file only refuses to guess where a guess
+-- would move access.
+--
+-- Signature, volatility, SECURITY DEFINER and search_path are unchanged, so the
+-- existing ACL (postgres, service_role, authenticated) survives CREATE OR REPLACE
+-- and no GRANT statement is needed here.
+--
+-- Test: supabase/tests/1007_ops_scope_region_single_root_test.sql
+
+-- ---------- preflight: the pre-image is 361's body, or nothing happens ----------
+DO $pre1007$
+DECLARE
+  v_body text;
+BEGIN
+  SELECT p.prosrc INTO v_body
+    FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public._ops_scope_region(uuid)');
+
+  IF v_body IS NULL THEN
+    RAISE EXCEPTION '1007 preflight: public._ops_scope_region(uuid) does not exist, so this file is running before 361_lab_f06_f07_f08_regional_isolation.sql. Creating it here would leave 361 to replace it with the old body and the fix would be silently gone. This file must be applied after 361, in numeric order.'
+      USING ERRCODE = 'raise_exception';
+  END IF;
+
+  IF v_body LIKE '%root regions exist%' THEN
+    RAISE NOTICE '1007: already applied - the body already carries the multi-root refusal';
+  ELSIF v_body NOT LIKE '%COALESCE(p_region%' OR v_body NOT LIKE '%ORDER BY r.created_at LIMIT 1%' THEN
+    RAISE EXCEPTION '1007 preflight: public._ops_scope_region exists but is neither 361''s body nor this file''s, so this is not the definition 1007 was written against. Refusing to overwrite it. Found: %', left(v_body, 300)
+      USING ERRCODE = 'raise_exception';
+  END IF;
+END
+$pre1007$;
+
+CREATE OR REPLACE FUNCTION public._ops_scope_region(p_region uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_roots uuid[];
+  v_named text;
+BEGIN
+  -- An explicit region is the caller's answer already. Return it untouched and do
+  -- not read the regions table: this is the path every scoped policy takes when the
+  -- entity does have a region.
+  IF p_region IS NOT NULL THEN
+    RETURN p_region;
+  END IF;
+
+  SELECT array_agg(r.id ORDER BY r.created_at, r.id),
+         string_agg(format('%s [%s]', coalesce(r.name_en, r.name_ar), r.id), ', ' ORDER BY r.created_at, r.id)
+    INTO v_roots, v_named
+    FROM public.regions r
+   WHERE r.parent_region_id IS NULL;
+
+  -- No root region at all: the COALESCE returned NULL here and still does.
+  IF v_roots IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  IF array_length(v_roots, 1) > 1 THEN
+    RAISE EXCEPTION
+      'ops_scope_region: % root regions exist (%), so a region-less entity has no single root to scope against',
+      array_length(v_roots, 1), v_named
+      USING ERRCODE = 'raise_exception',
+            HINT = 'Give the extra roots a parent, or have the caller pass an explicit region. Do not reorder by created_at to pick one.';
+  END IF;
+
+  RETURN v_roots[1];
+END
+$function$;

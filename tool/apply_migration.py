@@ -526,6 +526,34 @@ def check_source(migration):
 # ---------------------------------------------------------------------------
 # Transports
 # ---------------------------------------------------------------------------
+def timeout_message(read_only, timeout):
+    """What to say when a statement was cancelled for taking too long.
+
+    A read can say nothing was written, because a read writes nothing. A write
+    cannot: the server stops the statement, but a statement it had already
+    committed, or one it finished while this client had given up, may be in the
+    database. "Nothing was written" on that path is the sentence that produces a
+    half-applied database nobody checks, so the write branch says the outcome is
+    unknown and names what to look at. Pure, so the self-test can drive both
+    branches without a database.
+    """
+    if read_only:
+        return ("the read did not finish within %gs and was cancelled. "
+                "It is a read: nothing was written" % timeout)
+    return ("the statement did not finish within %gs and was cancelled. "
+            "This was a write, so whether it landed is UNKNOWN: the server "
+            "stops the statement, but a statement it had already committed, or "
+            "one it finished while this client had given up, may be in the "
+            "database. Do not re-run the file. Check, in this order: the "
+            "registry row for this version in %s; the objects the file creates, "
+            "by name, in the catalog; and whether a transaction from this "
+            "session is still open, which pg_stat_activity shows as a backend "
+            "on this database that is not idle. A row with the objects present "
+            "means it landed. No row with the objects absent means it did not. "
+            "Anything else means decide from the objects, not from this "
+            "message." % (timeout, LEDGER))
+
+
 class PsqlTransport:
     """psql, in a subprocess, so the batch is one session and one transaction."""
 
@@ -598,8 +626,7 @@ class PsqlTransport:
             proc = subprocess.run(cmd, input=sql, capture_output=True, text=True,
                                   timeout=timeout, env=env)
         except subprocess.TimeoutExpired:
-            return None, "", ("the read did not finish within %gs and was cancelled. "
-                              "It is a read: nothing was written" % timeout)
+            return None, "", timeout_message(read_only, timeout)
         except FileNotFoundError:
             raise Refused("psql is not installed. Use --target project:<ref> with "
                           "SUPABASE_ACCESS_TOKEN, or install the postgres client")
@@ -1759,6 +1786,22 @@ def self_test():
             return False
         except Refused:
             return True
+
+    # A cancelled statement says what is known. On a read that is "nothing was
+    # written"; on a write the tool has observed nothing, and the honest word is
+    # unknown. Both branches are here because a gate that refuses everything
+    # passes a single case.
+    read_msg = timeout_message(True, 30)
+    write_msg = timeout_message(False, 30)
+    case("a cancelled read says nothing was written",
+         "nothing was written" in read_msg and "UNKNOWN" not in read_msg)
+    case("a cancelled write does not claim nothing was written",
+         "nothing was written" not in write_msg and "UNKNOWN" in write_msg)
+    case("a cancelled write names what to check",
+         "registry row" in write_msg and "objects the file creates" in write_msg
+         and "pg_stat_activity" in write_msg)
+    case("both messages keep the timeout in them",
+         "30" in read_msg and "30" in write_msg)
 
     case("a bare target is refused", refused(lambda: transport_for("postgresql://host")))
     case("no default target", refused(lambda: transport_for("")))

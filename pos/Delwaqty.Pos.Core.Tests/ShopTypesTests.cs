@@ -6,16 +6,21 @@ using Xunit;
 namespace Delwaqty.Pos.Core.Tests
 {
     /// <summary>
-    /// The till offers a list of shop types, and the server stores what it is given - but
-    /// it maps an unknown value to 'general' rather than refusing it, so a type the
-    /// database does not allow is not an error the merchant sees. It is a shop created as
-    /// something else. These tests keep the offered list inside what the database allows.
+    /// The till offers a list of shop types, and `cashier_create_shop` (796) rewrites any
+    /// value outside its own `c_types` to 'general' rather than refusing it, so a type the
+    /// server does not accept is not an error the merchant sees. It is a shop created as
+    /// something else. These tests keep the offered list equal to what the function
+    /// accepts.
     ///
-    /// The Allowed array is copied from `merchants_type_check` in
-    /// supabase/migrations/000_baseline.sql on purpose. A second copy of the truth is
-    /// normally the defect; here the copy is the point, because a constraint change that
-    /// the till does not follow is exactly what nobody notices. When the constraint moves,
-    /// this test goes red and both are updated deliberately.
+    /// `CashierCreateShopTypes` below is a copy of 796's `c_types`, and the copy is the
+    /// point: a second copy of the truth is normally the defect, but here a change on
+    /// either side that the other does not follow is exactly what nobody notices, so the
+    /// copy turns it red.
+    ///
+    /// It is deliberately NOT `merchants_type_check`. The first version of this file was
+    /// pinned to that constraint as it appears in 000_baseline.sql, which is a superseded
+    /// definition - the constraint has been redefined by 435, 445 and 483 since - and the
+    /// test stayed green through all three. A test that can only pass is worse than none.
     /// </summary>
     public class ShopTypesTests
     {

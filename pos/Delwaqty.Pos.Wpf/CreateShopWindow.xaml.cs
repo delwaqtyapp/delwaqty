@@ -46,10 +46,10 @@ namespace Delwaqty.Pos.Wpf
         }
 
         /// <summary>The shop types the cashier is sold for. The list itself lives in
-        /// Core (ShopTypes) so a test can check it against merchants_type_check; this
-        /// wrapper only adapts it to the combo box. The server maps a value it does not
-        /// know to 'general' rather than refusing it, so a wrong value here is a shop
-        /// created as something else and never an error the merchant sees.</summary>
+        /// Core (ShopTypes) so a test can check it against cashier_create_shop's c_types;
+        /// this wrapper only adapts it to the combo box. The server rewrites a value it
+        /// does not know to 'general' rather than refusing it, so a wrong value here is a
+        /// shop created as something else and never an error the merchant sees.</summary>
         public sealed class ShopType
         {
             public string Value { get; set; }

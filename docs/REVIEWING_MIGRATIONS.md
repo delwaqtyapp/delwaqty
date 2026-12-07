@@ -41,6 +41,14 @@ Use the hashes to establish that you are reading the code you think you are read
 - **A guard whose condition can never be true.** A branch that reads as live coverage and is unreachable - `IF v_q IS NULL` after `SELECT COALESCE(x,'') INTO v_q`, or a flag set on a path a check above it has already refused. When a check is added, find the code it makes dead and say so.
 - **A guard whose message names a remedy that cannot apply.** An operator who follows the instruction, changes nothing, and gets the same refusal has no exit. If a repair is scoped more narrowly than the count that triggered it, the message must say which rows it will not touch and what to do about those.
 
+## A body pin is not an attributes pin
+
+`md5(prosrc)` proves the function's text and nothing else. It says nothing about `prosecdef`, `proconfig` (so a `SET search_path` can be dropped or added), `proowner`, or the grants on the object. A rollback can restore a function's body exactly and leave it running as a different kind of object, and that fails in the direction that looks safe: the pin matches, the test passes, and the function now executes with different privileges or a different search path than it had before.
+
+So a body pin is accompanied by an attributes assertion - `prosecdef`, `proconfig`, `proowner` - and by the grants, checked **in the rollback as well as in the migration**. A check that can only see one property of the thing it is guarding is a check that can pass while the thing changes underneath it.
+
+The same caution applies to the tree-to-tree pins the CI lane runs. They are exact about text and blind about attributes: a pin comparing a migration's body against the body the same tree installs catches a text edit and does not catch a function that has changed from `SECURITY DEFINER` to invoker, or lost its pinned `search_path`.
+
 ## Scope
 
 This guide is about how to read a migration. It says nothing about whether a migration should be applied: that stays with the owner and the applier.

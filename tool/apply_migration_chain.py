@@ -235,6 +235,12 @@ def main(argv):
         return 0
     if recorded:
         print("chain: resuming at %s" % pending[0].name)
+        for migration in pending:
+            if owns_transaction(migration):
+                print("chain: %s carries its own BEGIN/COMMIT, so its registry row "
+                      "is written after its commit: a missing row does not prove the "
+                      "file did not run. If it errors, check whether its work is "
+                      "already there before changing anything." % migration.name)
         migrations = pending
         script, own = script_for(migrations)
 

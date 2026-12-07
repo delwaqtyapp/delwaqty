@@ -1640,7 +1640,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get enterDiscountValue => 'أدخل قيمة الخصم';
 
   @override
-  String get minimumOrder => 'الحد الأدنى للطلب';
+  String get minimumOrder => 'أقل طلب';
 
   @override
   String get enterMinimumOrder => 'أدخل الحد الأدنى لمبلغ الطلب';
@@ -8521,7 +8521,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get barcodeFieldLabel => 'الباركود';
 
   @override
-  String get barcodeFieldHint => 'اكتب أو امسح باركود المنتج';
+  String get barcodeFieldHint => 'امسح الباركود';
 
   @override
   String get barcodeUniqueHint => 'باركود واحد لكل منتج في هذا المحل';

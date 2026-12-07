@@ -22,6 +22,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/utils/egypt_phone.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
@@ -804,14 +805,25 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 
   /// Puts the server's total in front of the customer and answers whether they
   /// agreed to it.
+  ///
+  /// The figure carries its piastres, through the shared formatter rather than
+  /// a local toStringAsFixed(0). A dialog whose only job is to state a price
+  /// cannot state one the customer cannot compare with the screen behind it:
+  /// when the server's 241.40 and the screen's 241 round to the same pound, a
+  /// zero-decimal figure reads as the number already on screen, so the guard
+  /// fires and nothing visible has changed.
+  ///
+  /// Glass, not AlertDialog: this was the one surface in the checkout that was
+  /// an opaque white modal inside a glass flow.
   Future<bool> _confirmNewTotal(double serverTotal) async {
     final l10n = AppLocalizations.of(context);
     final accepted = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (ctx) => GlassDialog(
         title: Text(l10n.checkoutTotalChangedTitle),
         content: Text(
-          l10n.checkoutTotalChangedBody(serverTotal.toStringAsFixed(0)),
+          l10n.checkoutTotalChangedBody(formatMoney(serverTotal)),
         ),
         actions: [
           TextButton(

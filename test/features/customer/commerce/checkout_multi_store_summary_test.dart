@@ -374,7 +374,12 @@ void main() {
     // customer is shown the server's number and asked about it.
     expect(orderRepo.calls, 1);
     expect(find.text('The total has changed'), findsOneWidget);
-    expect(find.textContaining('120'), findsWidgets);
+    // The figure is the server's, with its piastres, and the exact string the
+    // l10n template produces - not merely "something containing 120".
+    expect(
+      find.text('This order now totals 120.00 EGP. Place it at this price?'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
@@ -383,6 +388,61 @@ void main() {
     // the stale screen computed.
     expect(orderRepo.calls, 2);
     expect(orderRepo.sentExpectedTotals[1], 120.0);
+
+    // Flush the cart-change debounce timer so the tree disposes cleanly.
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('TOTAL_MISMATCH: a change inside the same pound is still '
+      'visible, because the dialog states the piastres (1012)', (tester) async {
+    final orderRepo = _ScriptedOrderRepository([
+      Exception(
+        'TOTAL_MISMATCH: this order totals 95.40 but the customer was shown 95.00',
+      ),
+      placedOrder('o1', 'm1', 'Store One'),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          multiStoreCartEnabledProvider.overrideWith((_) async => true),
+          platformCreditProvider.overrideWith((ref, due) async => 15.0),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Place Order'));
+    await tester.pumpAndSettle();
+
+    // The screen behind the dialog reads 95 EGP and the server's 95.40 rounds
+    // to the same pound. A dialog that dropped the piastres would say 95 too,
+    // and the customer would be asked to accept a price that reads as the one
+    // already on screen - the guard firing with nothing to see.
+    expect(find.text('95 EGP'), findsWidgets);
+    expect(
+      find.text('This order now totals 95.40 EGP. Place it at this price?'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('This order now totals 95 EGP. Place it at this price?'),
+      findsNothing,
+    );
+
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+
+    expect(orderRepo.calls, 2);
+    expect(orderRepo.sentExpectedTotals[1], 95.4);
 
     // Flush the cart-change debounce timer so the tree disposes cleanly.
     await tester.pump(const Duration(seconds: 1));

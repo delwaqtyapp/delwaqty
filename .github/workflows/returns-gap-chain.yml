@@ -167,16 +167,29 @@ jobs:
             exit 0
           fi
           check() {
-            got=$(psql "$DB" -AtF'|' -c "select substr(md5(prosrc),1,8)||'/'||octet_length(prosrc) from pg_proc where oid = to_regprocedure('$1')")
+            # length(), not octet_length(): every migration in the chain pins characters, and a
+            # cross-check measured in a different unit from the thing it cross-checks is not a
+            # cross-check. This body carries 185 non-ASCII characters (the Arabic note strings), so
+            # octet_length reported 17040 for a body the migrations call 16855 - two correct numbers
+            # that can never agree. md5 is the exact check; the length is the sanity check on top.
+            got=$(psql "$DB" -AtF'|' -c "select substr(md5(prosrc),1,8)||'/'||length(prosrc) from pg_proc where oid = to_regprocedure('$1')")
             if [ "$got" != "$2" ]; then
-              echo "::error::$1 is $got, expected $2"
+              echo "::error::$1 is $got (md5/characters), expected $2 (md5/characters)"
               return 1
             fi
             echo "$1 = $got"
           }
-          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' '69514320/13525'
+          # Each expectation is the hash the LAST migration installing that function asserts in its
+          # own post-check, so this job cross-checks the migrations instead of rubber-stamping them.
+          # Source of each number, read from the file that installs it:
+          #   cashier_return_sale         999 (post-check :449)  d5f5a9ab / 16855
+          #   cashier_return_undo         984 (post-check :907)  6a571b0f / 7533   - 985 and 999 do
+          #                               not install it, so 984's is still the installed body
+          #   _pos_return_commission      985 (postcheck)        b3ca700f / 3499   - not 984's 0a7a2fc5
+          #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'd5f5a9ab/16855'
           check 'public.cashier_return_undo(uuid,uuid,uuid)' '6a571b0f/7533'
-          check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' '0a7a2fc5/989'
+          check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' 'b3ca700f/3499'
           check 'public._pos_block_void_returned()' '55c3d194/582'
 
       - name: Gap seed counts against production

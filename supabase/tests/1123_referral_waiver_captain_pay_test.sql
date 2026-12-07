@@ -1,4 +1,5 @@
--- 979: a waived referral delivery pays the captain exactly what an unwaived one does
+-- 1123 (renumbered off 979 at merge time): a waived referral delivery pays the
+-- captain exactly what an unwaived one does
 --
 -- The claim this file proves, on two real checkouts of the same shop:
 --   * the waived order stores delivery_fee 0 and delivery_fee_waived = the fee;

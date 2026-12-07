@@ -1,4 +1,5 @@
--- 979: a waived referral delivery pays the captain as if the fee were collected
+-- 1123 (renumbered off 979 at merge time): a waived referral delivery pays the
+-- captain as if the fee were collected
 --
 -- THE DEFECT. 941 zeroes the delivery fee inside create_order before the total is
 -- computed, so a waived order stores delivery_fee = 0 and nothing on the row
@@ -47,11 +48,20 @@
 -- orders.delivery_fee when a captain's quote is accepted, so a later read cannot
 -- reconstruct what was waived at checkout.
 --
--- NUMBER. 979. 977 is reserved for the cancel lane, 972-976 and 978 are claimed by
--- open PRs, and the highest claimed number in the open set is 978, so 979 is the
--- first number that collides with nothing.
+-- NUMBER. 1123, not 979. Production is at 1023 and tool/apply_migration.py refuses
+-- any file at or below it, so every file in the late-landing queue moves above 1023;
+-- the merger parsed this file for created and referenced objects and found it
+-- independent of the other five, which is what makes a number of its own correct
+-- here rather than an accident of ordering.
 --
--- ROLLBACK. supabase/rollback/979_referral_waiver_captain_pay_rollback.sql removes
+-- THE MARKERS IN THE BODY STAY '979' ON PURPOSE. The patch markers ('979: ...'), the
+-- drift guards (position('979' in ...)) and the rollback's matching checks are one
+-- string spread across three files, and a database where this file was applied under
+-- its old name carries exactly the same markers. Renaming them here would make the
+-- guard miss an applied database and re-apply every patch on top of itself, and would
+-- leave the rollback unable to find what it is written to remove.
+--
+-- ROLLBACK. supabase/rollback/1123_referral_waiver_captain_pay_rollback.sql removes
 -- both patches by exact inverse replacement, then drops the table and the column.
 -- Its postcheck proves the pre-state text came back - the 979 markers absent, each
 -- anchor present exactly once again - rather than that some desired end state is

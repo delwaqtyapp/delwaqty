@@ -1,4 +1,6 @@
--- rollback for 979: a waived referral delivery pays the captain as if the fee were collected
+-- rollback for 1123 (renumbered off 979 at merge time): a waived referral delivery
+-- pays the captain as if the fee were collected. The body markers stay '979' because
+-- that is the string the migration wrote and this file removes.
 --
 -- What this proves, and what it cannot. The postcheck below proves the two function
 -- bodies came back to the text they had before 979 - the 979 markers are gone and

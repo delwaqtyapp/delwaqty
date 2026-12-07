@@ -362,8 +362,14 @@ INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_b
 SELECT matches(public._payout_rollback_refusal(),
   '1 paid request\(s\), 60(\.00)? in total, were paid partly from compensations',
   'split-paid: the rollback names the compensations part it cannot return');
-SELECT like(public._payout_rollback_refusal(),
-  '%a rollback is not a reason to hand a merchant their payout again%',
+-- like() with three arguments does not exist in the pgTAP this job installs: the call
+-- raised "function like(text, unknown, unknown) does not exist", which is a missing
+-- function rather than a failed assertion, so the file never reached a verdict on it. The
+-- predicate and the description are unchanged and the phrase is the pattern's, verbatim;
+-- only the function expressing it moved. The four like() calls in this file were the only
+-- ones in the suite, so nothing else had ever proved the three-argument form worked.
+SELECT ok(position('a rollback is not a reason to hand a merchant their payout again'
+                   in public._payout_rollback_refusal()) > 0,
   'split-paid: and refuses the reverse-to-clear exit, because it returns money the bank may have paid');
 
 -- ── the settled state cannot be written without its evidence ────────────────
@@ -510,11 +516,11 @@ INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, s
   VALUES ((SELECT m3 FROM _t1055), 5, (SELECT m3u FROM _t1055), 'paid', 'TRX-GONE');
 SELECT matches(public._payout_rollback_refusal(), '1 paid request\(s\), 5(\.00)? in total',
   'rollback guard: a paid row with nothing debited is counted apart, with its own total');
-SELECT like(public._payout_rollback_refusal(), '%merchant_cash_ledger%',
+SELECT ok(position('merchant_cash_ledger' in public._payout_rollback_refusal()) > 0,
   'rollback guard: says where the money could have left, so a person can go and look');
-SELECT like(public._payout_rollback_refusal(), '%will not touch them%',
+SELECT ok(position('will not touch them' in public._payout_rollback_refusal()) > 0,
   'rollback guard: says the repair does not cover a paid row');
-SELECT like(public._payout_rollback_refusal(), '%kind ''payout''%',
+SELECT ok(position('kind ''payout''' in public._payout_rollback_refusal()) > 0,
   'rollback guard: names the compensations rows to check');
 
 -- ── the admin list shows both figures, and the cap is the door's own ────────

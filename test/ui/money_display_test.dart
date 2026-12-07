@@ -56,6 +56,15 @@ void main() {
       );
       expect(find.text('12.50 ج.م'), findsOneWidget);
       expect(find.text('15.75'), findsOneWidget);
+      // Being on screen is not enough. Without the strike the original reads
+      // as a second price rather than a comparison, and a regression that
+      // dropped the decoration would pass the two assertions above.
+      final Text struck = tester.widget<Text>(find.text('15.75'));
+      expect(
+        struck.style?.decoration,
+        TextDecoration.lineThrough,
+        reason: 'the original price must read as a comparison, not a price',
+      );
     });
   });
 
@@ -78,25 +87,33 @@ void main() {
   });
 }
 
-Order _order(double total) => Order(
-  id: 'o1',
-  merchantId: 'm1',
-  merchantName: 'مطعم الاختبار',
-  items: [
-    OrderItem(
-      productId: 'p1',
-      productName: 'وجبة الاختبار',
-      quantity: 2,
-      unitPrice: total / 2,
-      totalPrice: total,
-    ),
-  ],
-  subtotal: total,
-  deliveryFee: 0,
-  total: total,
-  status: OrderStatus.preparing,
-  createdAt: DateTime(2026, 1, 1),
-);
+/// The line, the subtotal, the fee and the total are four different numbers on
+/// purpose. A fixture where they all equal `total` cannot tell which one the
+/// screen read, so the assertion would pass while proving nothing about the
+/// order total.
+Order _order(double total) {
+  const double deliveryFee = 40.5;
+  final double goods = total - deliveryFee;
+  return Order(
+    id: 'o1',
+    merchantId: 'm1',
+    merchantName: 'مطعم الاختبار',
+    items: [
+      OrderItem(
+        productId: 'p1',
+        productName: 'وجبة الاختبار',
+        quantity: 2,
+        unitPrice: goods / 2,
+        totalPrice: goods,
+      ),
+    ],
+    subtotal: goods,
+    deliveryFee: deliveryFee,
+    total: total,
+    status: OrderStatus.preparing,
+    createdAt: DateTime(2026, 1, 1),
+  );
+}
 
 class _FakeOrderRepository implements OrderRepository {
   _FakeOrderRepository({this.order, this.orders = const []});

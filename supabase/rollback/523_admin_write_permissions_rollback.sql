@@ -380,16 +380,25 @@ ALTER FUNCTION public.create_order(uuid, jsonb, text, numeric, numeric, text, te
 -- reporting success, so a restore that silently dropped the hardening is visible.
 DO $post$
 DECLARE
-  v_bad text;
+  v_sigs text[] := ARRAY['public.create_order(uuid, jsonb, text, numeric, numeric, text, text, text, text)'];
+  v_sig  text;
+  v_bad  text;
 BEGIN
-  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad
-    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public'
-     AND p.proname IN ('create_order')
-     AND NOT EXISTS (
-       SELECT 1 FROM unnest(p.proconfig) c
-        WHERE c LIKE 'search_path=%'
-          AND c ~ '^search_path=.*public.*pg_temp$');
+  -- The subject is the signature this file restored, not every routine that
+  -- carries its name: another overload can hold a different config, and a
+  -- name-wide match refuses this rollback over a function it never touched.
+  FOREACH v_sig IN ARRAY v_sigs LOOP
+    IF to_regprocedure(v_sig) IS NULL THEN
+      RAISE EXCEPTION '523 rollback: % is not in the database after the restore', v_sig;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc p, unnest(p.proconfig) c
+       WHERE p.oid = to_regprocedure(v_sig)
+         AND c LIKE 'search_path=%'
+         AND c ~ '^search_path=.*public.*pg_temp$') THEN
+      v_bad := concat_ws(', ', v_bad, v_sig);
+    END IF;
+  END LOOP;
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '523 rollback: search_path hardening missing on %', v_bad;
   END IF;

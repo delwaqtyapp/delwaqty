@@ -329,6 +329,12 @@ BEGIN
   -- irreversible: re-granting is a different operation from never having revoked.
   -- So the check that counts is this one. The earlier check stays because it is
   -- what keeps a refusal from holding a lock that redemptions need.
+  --
+  -- Known gap, stated here so it is a hole somebody knows about: no pgTAP case
+  -- covers this re-check. The case needs two transactions - one waiting on the
+  -- row, one removing the grant - and this suite runs in a single session. If a
+  -- two-connection harness ever lands in supabase/tests, this is the first case
+  -- to point at it.
   IF NOT v_is_owner THEN
     v_region := public._member_region_id(v_row.user_id);
     IF v_region IS NULL THEN

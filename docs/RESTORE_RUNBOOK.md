@@ -5,6 +5,14 @@ Written 2026-12-07, from a restore that has been run seven times into
 measured against production `bttnlkmwhorjamzemwda` with the same queries that measured the
 restore, on the same day. Nothing here is estimated.
 
+**Class six differs from the other five and deserves its own sentence.** The dump carries
+no `GRANT` line that mentions `MAINTAIN`, so a relation whose grant list includes `MAINTAIN`
+loses the *whole line* - REFERENCES, TRIGGER and everything else on it - rather than losing
+one privilege. **A dump that drops a line because of one privilege in it is worse than one
+that drops the privilege, because the absence reads as "this relation had no grants" rather
+than "this relation had grants that could not be expressed".** Measured: the money pass's
+own load produced 11 relations granting REFERENCES or TRIGGER where production has about 100.
+
 **The principle this run book is built on, because it is the one that failed us:** a check
 that counts objects cannot see a category that is not an object. Default privileges, view
 reloptions, column grants, function grants, publication membership and sequence values are
@@ -77,10 +85,12 @@ Does not reproduce:
   rows would collide on the first insert into those 19 tables. Today the dump carries no
   rows, so the collision is latent rather than immediate - it becomes real the moment a
   data load is added, which is the next artifact.
-* **Relation ownership.** 278 relations in `public` are owned by `postgres` and 3 by
-  `supabase_admin` (measured 2026-12-07 15:20; an earlier read reported 5, whose query has
-  not been reproduced - a count that includes sequences and views alongside tables would
-  account for it, and that is the one thing to check first when reconciling). The dump emits no `OWNER TO`, so every object belongs to the restoring
+* **Relation ownership.** In `public`, `postgres` owns 235 tables, 13 views, 670 indexes,
+  30 sequences and 1 composite type; `supabase_admin` owns **1 table, 2 views**, 1 index and
+  2 composite types. **So three relations are owned by a role the dump does not reproduce,
+  plus two composite types that no revoke acts on.** An earlier read reported "five", which
+  was the three relations and the two composite types together - both true, and only the
+  three is the number this check needs. The dump emits no `OWNER TO`, so every object belongs to the restoring
   role. `pg_has_role` answers differently as a result, and any security check that uses it
   answers differently too.
 * **The platform's own objects**: 7 event triggers, the `supabase_admin` default-ACL rows,
@@ -122,8 +132,11 @@ identity columns, RLS flags. Compared as sets keyed by identity, and for functio
      ORDER BY 1, 2, 3, 4, 5;
 
 **Provenance:** measured 2026-12-07 15:20. An earlier read that day reported 27 entries,
-missing `suggestions` (10 columns) and `merchants.id` (1); its query has not been
-reproduced, and the two figures differ by exactly those two tables. The 38 stands, and the
+missing `suggestions` (10 columns) and `merchants.id` (1). The earlier figure came from a
+dashboard results grid that renders about eleven rows at a time and whose first eleven rows
+were `cashier_devices` alone, so a truncated grid read as a complete list. The two mistakes
+to avoid: reading a paged grid as a full result, and counting only the tables that sort
+first. The 38 stands, and the
 disagreement is recorded here so the next person to re-measure knows it was resolved
 rather than that this document is stale.
 
@@ -169,9 +182,12 @@ for the first data load.
       FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace;
 
 **Provenance:** measured 2026-12-07 15:20 - 30 rows, 9 owned by `postgres`, 21 by
-`supabase_admin`. An earlier read that day reported 16 rows across `public`, `graphql`,
-`graphql_public` and `supabase_functions`; that set matches a fresh project's defaults more
-than production's catalog, and its query has not been reproduced.
+`supabase_admin`. `public` alone holds two of them, one owned by each role, so the same 30
+split two ways is not a disagreement; an earlier read that day reported 16 across `public`,
+`graphql`, `graphql_public` and `supabase_functions`, which is a subset rather than a
+different measurement. **The groups named here are the ones the read captured; the listing
+was truncated after `supabase_admin`'s `cron` rows, so the named groups do not add up to 30
+and no total should be inferred from them.**
 
 The row that matters for the rewrite is one of the 9: owned by `postgres` in `public`,
 `{postgres=arwdDxtm, authenticated=rxtm, service_role=arwdDxtm, backup=r, backup_ro=r}` -
@@ -196,7 +212,21 @@ the owner's rights and the caller's privileges are never consulted.
 
 Without it, writes land and no client is told, and nothing errors.
 
-### 5.8 Money-table row counts and the registry
+### 5.8 Grants that were dropped whole
+
+    SELECT n.nspname, count(DISTINCT c.relname)
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      CROSS JOIN LATERAL aclexplode(c.relacl) x
+     WHERE n.nspname IN ('public', 'supabase_functions')
+       AND x.privilege_type IN ('REFERENCES', 'TRIGGER')
+     GROUP BY 1;
+
+Production is about 100; a load from the current artifact produced 11. **A gap by a factor
+of nine is what this check looks like before it passes, and that is why it is here rather
+than in a footnote.**
+
+### 5.9 Money-table row counts and the registry
 
 The three money tables' row counts, plus `supabase_migrations.schema_migrations`' count and
 max version. **The registry has three columns - `version`, `name`, `statements` - and no
@@ -215,6 +245,7 @@ more than production has ever recorded.
 | cron jobs not carried (fixed) | sanctions never expire, retention never runs | reading `cron.job` |
 | sequence values not carried | collisions on first data load | reading `pg_sequences` |
 | relation ownership not carried | `pg_has_role` answers differently | reading `pg_class.relowner` |
+| grants dropped whole when they contain `MAINTAIN` | a relation's REFERENCES and TRIGGER grants vanish with the privilege that could not be named | the dump read as text: no `GRANT` line mentions `MAINTAIN`, so any line containing it is absent in full |
 
 **The "979 of 1,756 functions with explicit ACL" line that circulated on 2026-12-07 was a
 false positive and is not a defect of the artifact.** The number came from comparing
@@ -246,6 +277,39 @@ works inside the wrapped body and fails outside it.
 
 **Proven on staging, not on production.** Nothing in this section has been executed against
 production, and it must not be until the owner has approved a pass.
+
+### 7.1 The rehearsal of 7 December, and what it actually proved
+
+Run against `delwaqty_restore_v29` (built from `v10`), connected as `replay_runner`
+(`rolsuper = false`), the 36 files concatenated in **numeric** order inside one
+transaction:
+
+    ROLLED BACK: 885 aborted: the permission gate or the level reader is missing   (2.13s)
+    peak relation locks 12, waiting 0
+    after the rollback: publication members still 19, no partial state
+
+**The pass does not complete, and the reason is a hole below the ceiling, not the ceiling.**
+`885` requires `public._admin_level_uid(uuid)`; that function is created by
+`875_admin_default_permissions_by_level.sql`, and **875 has no registry row on production.**
+The applier refuses a version at or below the high-water, so 875 cannot be applied in place:
+it has to arrive as a renumbered successor, the same pattern as 910 being a renumbered 752.
+**Until that exists, a pass of the 36 stops at 885.**
+
+**What the rehearsal did prove is the reversibility claim, on a real failure rather than on
+a probe:** the body failed four files in, the transaction rolled back, and the database
+afterwards is the database before. A failed pass means nothing happened.
+
+**What the lock numbers are not.** 2.13 seconds, peak 12 relation locks, zero waiting, from
+a pass that died in its first fifth of a second. **That is not a measurement of a full
+pass's lock duration and must not be quoted as one.** A full-pass measurement needs a pass
+that can complete.
+
+**One harness defect, recorded because it is the third of its kind tonight.** The first run
+sorted filenames lexicographically, so `1000` executed before `879`, and the pass stopped on
+`1000` for a precondition `985` had not installed yet. **The harness reordered the input and
+then reported a defect in the input** - the same shape as a batch runner moving `CREATE
+SCHEMA` after the enums. The rule: when a test fails on a precondition, check the order the
+test ran things in before believing the precondition is missing.
 
 ## 8. What this run book cannot say
 

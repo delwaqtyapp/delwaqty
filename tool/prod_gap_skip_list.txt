@@ -5,47 +5,28 @@
 # supabase/migrations at 0c2b6268, by leading number. 56 numbers at or below 877 have no
 # production row.
 #
+# ONE ENTRY, DELIBERATELY. This list started at 55 and is now 856 alone. Hiding the others
+# cannot build a database, because migrations written after the gap depend on files production
+# skipped. Two refusals, both artefacts of the harness and neither a finding about production:
+#
+#   - the 26 geo seed files 301-326: 328_geo_seed_29 inserts geo_admin_boundaries with a
+#     region_id that 301_geo_seed_01 creates, so hiding the block builds a database where 328
+#     violates geo_admin_boundaries_region_id_fkey (SQLSTATE 23503, run 47735127546).
+#   - 875_admin_default_permissions_by_level: 885_admin_appointment_hierarchy requires
+#     public._admin_level_uid(uuid), and 875 is the only file in the tree that defines it
+#     (run 146354339133). 885 is above production's max version 877, so production never ran
+#     885 either - the refusal says nothing about production.
+#
+# WHAT THIS JOB THEREFORE TESTS, and the limit worth remembering: a database where 856 never
+# ran, with every other migration applied - including everything above 877. So the database is
+# AHEAD of production by the 28 other skipped files and by roughly 120 migrations above 877.
+# Green means the returns chain applies to a database with production's returns gap. It does
+# not mean the chain applies to production's exact schema.
+#
 # NOT listed, deliberately: 000_baseline.sql. Production has no "0" row because its rows are
 # 001_initial_schema .. 214_*, which is that file's content under its own version strings.
 # Hiding the baseline would build a database with no baseline at all, where every later
 # migration fails for a reason that has nothing to do with the gap.
 #
-# NOT listed, deliberately: the 26 geo seed files 301-326. Production has no row for them, but
-# they cannot be hidden. 328_geo_seed_29 inserts geo_admin_boundaries with a region_id that
-# 301_geo_seed_01 creates, so hiding the block builds a database where 328 violates a foreign
-# key (SQLSTATE 23503 on geo_admin_boundaries_region_id_fkey, seen in run 47735127546). That is
-# not evidence about production: it means the registry lost the rows for files whose content is
-# there, which is why the geo count step compares the three table counts against production
-# rather than trusting the registry. It also has nothing to do with the returns gap, which is
-# 856's objects.
-#
 # Format: <leading number>|<file>|<reason>
-588|588_sweep_grants_destructive.sql|ACCEPTED UNKNOWN: sits between 587 and 589, both of which production has; the filename says destructive, which is not evidence
-721|721_products_category_from_merchant_type.sql|never ran on production
-788|788_delivery_recipient_contact.sql|never ran on production
-790|790_captain_onboarding_trust.sql|never ran on production
-791|791_captain_expiry_and_holds.sql|never ran on production
-794|794_receiver_resolver_role_gate.sql|never ran on production
-796|796_cashier_create_shop.sql|never ran on production
-797|797_users_insert_guard.sql|never ran on production
-798|798_audit_tail.sql|never ran on production
-803|803_exec_grant_and_write_gates.sql|never ran on production
-830|830_settlement_sweep_exclude_merchant_owed.sql|never ran on production
-835|835_resolve_merchant_shop_lock.sql|never ran on production
-837|837_shift_float_correction.sql|never ran on production
-840|840_search_path_hardening.sql|never ran on production
-851|851_wallet_accounting.sql|never ran on production
-854|854_captain_open_obligations.sql|never ran on production
-855|855_insurance_owner_adjust.sql|never ran on production
 856|856_cashier_returns.sql|the returns feature production skipped; 984 restores its content
-858|858_cashier_pull_available_only.sql|never ran on production
-860|860_admin_region_assignments_scope_default_self.sql|never ran on production
-861|861_driver_block_reason.sql|never ran on production
-863|863_driver_documents_bucket.sql|never ran on production
-864|864_postgis_view_grants.sql|never ran on production
-865|865_incremental_pull.sql|never ran on production
-872|872_id_card_approval_grants_badge.sql|never ran on production
-873|873_id_verification_customer_only.sql|never ran on production
-874|874_work_request_region_fail_closed.sql|never ran on production
-875|875_admin_default_permissions_by_level.sql|never ran on production
-876|876_admin_multi_role_and_denials.sql|never ran on production

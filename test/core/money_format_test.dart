@@ -301,8 +301,20 @@ void main() {
     test(
       'no money figure in lib is formatted with fewer decimals, or cut off',
       () {
+        final sources = _libSources();
+        // A sweep that scanned nothing reports no offenders, and an empty map
+        // satisfies the assertion below. This is the guard on the guard: lib
+        // holds 798 Dart files at the time of writing, so a walk that returns
+        // fewer than 200 has stopped scanning rather than found nothing.
         expect(
-          moneyFormatOffenders(_libSources()),
+          sources.length,
+          greaterThan(200),
+          reason:
+              'the sweep read ${sources.length} files under lib; a walk that '
+              'short is a broken scan, not a clean one',
+        );
+        expect(
+          moneyFormatOffenders(sources),
           isEmpty,
           reason:
               'A money figure with fewer decimals than its currency has reads '

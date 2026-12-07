@@ -121,6 +121,35 @@ check_atomic_money_sites() {
   fi
 }
 
+# --- every ReadableFitText call site is accounted for ---
+# The list above is a contract for the files it names, so a seventh file that
+# renders a figure through ReadableFitText without atomic: true never appears
+# in it and never goes red. The set of files using the widget is pinned here
+# instead: a new call site lands in neither list and fails with its own path,
+# which forces the decision about whether its figure is money.
+ATOMIC_MONEY_DEFINITION="lib/shared/widgets/readable_fit_text.dart"
+
+check_readable_fit_text_sites() {
+  local f entry allowed
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if [ "$f" = "$ATOMIC_MONEY_DEFINITION" ]; then
+      continue
+    fi
+    allowed=0
+    for entry in "${ATOMIC_MONEY_SITES[@]}"; do
+      if [ "${entry%:*}" = "$f" ]; then
+        allowed=1
+        break
+      fi
+    done
+    if [ "$allowed" -eq 0 ]; then
+      echo "design_guard FAIL: $f renders ReadableFitText but is in neither ATOMIC_MONEY_SITES nor the definition file; decide whether its figure is money and pin it there" >&2
+      fail=1
+    fi
+  done < <(grep -rl --include='*.dart' 'ReadableFitText(' lib 2>/dev/null | sort)
+}
+
 # --- check mode ---
 if [ ! -f "$BASELINE_FILE" ]; then
   echo "design_guard: no baseline at $BASELINE_FILE; run: bash tool/design_guard.sh --force" >&2
@@ -145,6 +174,7 @@ check raw_colors   "$current_raw_colors"   "$raw_colors"
 check raw_radius   "$current_raw_radius"   "$raw_radius"
 check raw_fontsize "$current_raw_fontsize" "$raw_fontsize"
 check_atomic_money_sites
+check_readable_fit_text_sites
 
 if [ "$fail" -eq 1 ]; then
   echo >&2

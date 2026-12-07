@@ -27,7 +27,10 @@ them is true today:
    2026-12-07 covers the objects of 856, 851 and 875 only; it says nothing about the rest of
    the below-mark backlog.
 3. The order is fixed and written down, including which file installs a shape another file
-   needs. Ascending numbers are not an order on their own.
+   needs. Ascending numbers are not an order on their own. Declared dependencies live in
+   `supabase/migrations/DEPENDENCIES.txt` - one line per migration, `1030 requires 1028` -
+   and are read by `tool/apply_migration.py` before an apply. The path matters: the copy at
+   the repo root does not exist and returns 404, which has already cost one reader a fetch.
 
 Until all three hold, this is a plan under review.
 

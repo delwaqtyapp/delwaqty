@@ -1,3 +1,110 @@
+# Declared migration dependencies, read by tool/apply_migration.py before an apply.
+#
+# One line per migration: `851 requires 849`. A migration that patches an object
+# another migration creates, or writes a value another migration's CHECK
+# introduces, declares it here. More than one dependency goes on the same line,
+# space or comma separated.
+#
+# The gate refuses a migration whose declared dependency this target does not
+# satisfy, and it resolves each dependency in three states rather than two:
+#   * recorded in the target's registry - satisfied;
+#   * earlier in the same run - satisfied, so `--apply 849 851` works;
+#   * not recorded - a refusal either way, but it says which of the two it is:
+#     "missing" when the objects the dependency creates are absent, and
+#     "unrecorded" when they are already there, because then the target was
+#     built outside the registry and its registry cannot say what has run on it.
+#
+# Why 851 requires 849: 851's _pay_shop_cancel_compensation inserts a
+# driver_earnings row of type 'cancellation_compensation', and 849 is the file
+# that puts that kind into driver_earnings_type_check (849:68, asserted by 849's
+# own postcheck at :292). 851's A0 preflight reads the live kinds and requires
+# only that no live kind is undecided - it never requires that every kind 851
+# needs is live - so a target without 849 passes the preflight and then raises on
+# the CHECK, on the money path, when a shop cancels a delivery. 851 also patches
+# _cashier_cancel_delivery_core to call that writer, so the failing path is
+# reached from the ordinary cancellation flow.
+#
+# On prod this cannot happen today: prod's registry high-water is 877, 849 is
+# recorded there and 851 is not applied at all (measured 2026-12-06). The hole is
+# a rebuild path, not a live exposure.
+#
+# Why 910 requires 471: 910's section H re-pins `products` in 471's policy-pin
+# table and then asserts that nothing drifts anywhere. It calls three objects 471
+# creates, none of them guarded: public.cashier_policy_pin_drift() (910:739 and
+# :757), public.cashier_policy_pins and public._cashier_policy_set_md5()
+# (910:747-748). On a target without 471 the batch dies at section H, roughly 700
+# lines in, after the column work - inside the applier's transaction, so nothing
+# is half applied, but nothing lands either. 910 does not declare 704: 910 exists
+# to reconcile prod's substituted 704, whose registry row cannot vouch for what
+# actually ran there, so requiring a row for 704 would refuse the one target 910
+# is for.
+#
+# The gate only ever looks at the files in this run. A declaration that names a
+# version with no file here, or that points at a higher number, is kept against
+# the migration that declared it and refused only when that migration is the one
+# being applied: 519:4 says it follows 517 and 518, and 518 is no longer in this
+# tree while 519 is applied on prod. A declared cycle is satisfied when every
+# member is applied or in the run, because 528:7 and 529:2 point at each other
+# and only one of those directions is a build dependency.
+#
+# Still to declare, and deliberately not guessed at here: the keeper's money set
+# after 978. `975 requires 968` is the first of those and is not written yet
+# because neither 968 nor 975 is a file in this directory - both are on branches
+# today - and a manifest that names a file which is not here is a refusal on
+# every run. It goes in with the change that lands them.
+
+851 requires 849
+910 requires 471
+971 requires 410 361 408 610
+
+# 984 installs 856's returns feature above production's high-water mark. It declares NO hard
+# dependency, and that absence is the decision, not an omission: its stock-kind guard reads the
+# live pos_stock_moves kind list and installs the UNION of live and its own list, so it is correct
+# on a database where 967 and 983 have run (eleven and twelve kinds) and on one where they have
+# not (856's seven). A fixed list would narrow a newer database and make receive, move, write_off,
+# return_supplier and opening movements fail the check - a partial apply, which the applier allows.
+# 985 requires 984; that line goes in with 985, because a manifest naming a file that is not in
+# this directory is a refusal on every run.
+
+# 985 requires 984 because 984 installs the return path 985 re-emits, and 985's precondition pins
+# 984's body. It requires 945 because it re-emits pos_create_sale and pins 945's body before it
+# writes. It does NOT declare 856: 856 is deliberately never a registry row, and a line naming it
+# would be a manifest entry for a file this directory does not contain.
+985 requires 984 945
+
+# 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
+# _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database
+# where 985 has not run, which is what stops the credit fix being silently reverted. The number is
+# 999 because that was the next free number at merge time, not because four digits are unsafe.
+#
+# This block used to end: "Three digits on purpose: the deploy path compares versions as strings, so a
+# four-digit number would sort ahead of every migration it depends on." That was true when it was
+# written on 2026-12-07 04:01 in 0c2b6268 and stopped being true 86 minutes later in 8bce53a5, "ci:
+# build the CI database in numeric order, not by filename" - the branch commit that master carries
+# through the merge 7e0d113e (#1034), which is the commit to read if you are following it on master.
+#
+# `supabase db start` does walk supabase/migrations in filename order, and 1000_x.sql does sort
+# between 000_baseline.sql and 215_y.sql. That walk never sees a migration file here:
+# tool/start_local_db.sh stages every file out of the directory before the start and applies the chain
+# through tool/apply_migration_chain.py, which orders by number, and tool/check_migration_numbers.py
+# fails if a workflow runs `supabase db start` itself or if the start script stops calling the chain
+# tool. Production is written by tool/apply_migration.py, whose high-water is the digits of `version`
+# cast to bigint (line 211) and which refuses a batch that is not ascending by number (line 915). No
+# path that applies a migration compares versions as strings, so a four-digit number is not a hazard
+# and no file needs renumbering to stay behind 985.
+999 requires 984 985
+
+# 1000 requires 985: it re-emits pos_create_sale on 985's ten-argument body and pins that body in
+# its preflight, so a target without 985 refuses instead of rebuilding the nine-argument function
+# 985 dropped. It declares nothing on 984 or 999: it touches neither the returns path nor
+# _pos_block_void_returned, and its postcheck refuses if a nine-argument pos_create_sale is back.
+1000 requires 985
+
+# 1001 requires 984 and 999: it pins cashier_return_sale as 999's body and cashier_return_undo as
+# 984's, and replaces both. Nothing after 984 re-emits the undo, so 984 is a direct dependency and not
+# only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
+# names 985's function, and a target that satisfies 999 has 985 by construction.
+1001 requires 984 999
 
 # 1012 requires 788: it rebuilds create_order from the 11-argument body 788 installed by surgery
 # and refuses when that body is not there. 673 and 623 are older definitions of the same function,

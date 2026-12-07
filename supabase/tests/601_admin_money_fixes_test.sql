@@ -68,8 +68,13 @@ BEGIN
     (ra,child,'descendants',o),(mu2,root,'descendants',o),(du2,root,'descendants',o);
   -- 610 M2: payout review is region-scoped and a merchant whose region cannot
   -- be resolved fails closed, so the fixture merchants' owners get a region.
+  -- 971: the payout exits read the AUTHORITY helper, which counts only a
+  -- 'verified' row; a 'manual' row is the owner's own choice and no longer
+  -- decides which admin may approve their money. The product path that writes
+  -- 'verified' is admin_assign_region_by_id (baseline:3837); the fixture writes
+  -- it directly because there is no admin session here.
   INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
-    (mu2,root,'manual'),(mo,root,'manual');
+    (mu2,root,'verified'),(mo,root,'verified');
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES
     (cg,'FINANCIAL_SETTLEMENT_APPROVE',o),
     (ra,'FINANCIAL_SETTLEMENT_APPROVE',o),

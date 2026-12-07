@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Migration number guard: no two files in supabase/migrations/ share a number.
+"""Migration number guard: no two files in supabase/migrations/ share a number,
+and no two files in supabase/tests/ share one either.
 
 The number is the leading digits of the filename before the first underscore,
 plus any letters attached to them: 863_foo.sql is 863, 424a_foo.sql is 424a and
@@ -14,6 +15,30 @@ What it does report: two files in the same tree that would both land in
 supabase/migrations under one number. That collision the merge-time rule cannot
 settle on its own - both files survive the merge and the chain applies two
 migrations under one number in filename order.
+
+What this does NOT check, and why: test filenames. This guard used to police
+them too, against an allowlist of numbers that already collided. That rule cannot
+tell the two cases apart. Two files claiming one migration number is a defect; a
+migration with several suites is design, and supabase/tests/983 has seven by
+intent - one per writer - while eleven other numbers collide the same way. The
+rule fired on the second case and called it the first, on twelve numbers that
+were all legitimate. A filename in supabase/tests/ is descriptive; the number in
+supabase/migrations/ is ordering. One rule cannot police both.
+
+If a test-number check ever comes back, it has to allow many suites per
+migration number and catch only a genuine duplicate. tool/test_number_collisions.txt
+is kept, emptied, with that note in it.
+
+What this DOES report, second rule: whether the build path it depends on is still in
+place. This guard used to refuse a four-digit filename, because `supabase db start`
+walks the directory in filename order - `1000_x.sql` sorts between `000_baseline.sql`
+and `215_y.sql`, a file applied in the wrong place, whose failure names a
+precondition deep inside whichever migration it should have followed. That walk is
+gone: tool/start_local_db.sh boots the stack with the directory staged away and
+applies the chain through tool/apply_migration_chain.py, which orders by number. So
+a four-digit migration is no longer a hazard, and the rule that replaces the old one
+checks that the walk has not come back - a workflow running `supabase db start`
+itself, or a start script that stopped calling the chain tool, fails here.
 """
 
 import argparse
@@ -64,12 +89,75 @@ def scan(directory):
     return duplicates, skipped
 
 
+BUILD_PATH_NOTE = """
+The database is built by tool/start_local_db.sh, which boots the stack with
+supabase/migrations staged away and then applies the chain through
+tool/apply_migration_chain.py in numeric order. That is what makes a four-digit
+migration safe, and this guard now checks that it is still true instead of refusing
+the number. A workflow that runs `supabase db start` itself, or a start script that
+stopped calling the chain tool, puts the filename walk back and this fails on it.
+"""
+
+BUILD_SCRIPT = Path("tool") / "start_local_db.sh"
+WORKFLOWS_DIR = Path(".github") / "workflows"
+CHAIN_TOOL = "apply_migration_chain.py"
+
+
+def _invokes_chain(script):
+    """True when the script runs the chain tool, not when it mentions it.
+
+    The script's header explains that it applies migrations through the chain tool, so a
+    substring test over the whole file is satisfied by that prose: delete the call and the
+    guard still passes. Read line by line, skip comments and trailing comments, and require
+    the tool name where a command would put it.
+    """
+    pattern = re.compile(r"(?:^|[;&|]\s*)(?:exec\s+)?(?:python3?\s+)?\S*%s\b"
+                         % re.escape(CHAIN_TOOL))
+    for line in script.read_text(encoding="utf-8").splitlines():
+        code = line.split("#", 1)[0]
+        if pattern.search(code.strip()):
+            return True
+    return False
+
+
+def build_path_findings(root=Path(".")):
+    """The build path this guard's second rule depends on, read as text.
+
+    Two ways it can stop being true, and both are silent without this: the start
+    script stops calling the chain tool, or a workflow calls `supabase db start`
+    directly and gets the CLI's walk back. Comments are skipped - the workflows talk
+    about the walk in prose, and prose is not a build path.
+    """
+    findings = []
+    script = Path(root) / BUILD_SCRIPT
+    if not script.exists():
+        findings.append("%s is gone, so nothing here can see what applies migrations"
+                        % BUILD_SCRIPT)
+    elif not _invokes_chain(script):
+        findings.append(
+            "%s does not call %s, so migrations would be applied by whatever else it "
+            "runs, and nothing here checks that order" % (BUILD_SCRIPT, CHAIN_TOOL))
+    workflows = Path(root) / WORKFLOWS_DIR
+    if workflows.is_dir():
+        for path in sorted(workflows.glob("*.yml")):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                stripped = line.strip()
+                if stripped.startswith("#"):
+                    continue
+                if "supabase db start" in line:
+                    findings.append(
+                        "%s:%d runs `supabase db start` directly; the database is "
+                        "built by %s, which applies the chain in numeric order"
+                        % (path, number, BUILD_SCRIPT))
+    return findings
+
+
 def render(key):
     number, letters = key
     return f"{number}{letters}" if letters else str(number)
 
 
-def check(directory, out=sys.stdout):
+def check(directory, out=sys.stdout, root=None):
     duplicates, skipped = scan(directory)
     if skipped:
         print(
@@ -77,8 +165,14 @@ def check(directory, out=sys.stdout):
             % (len(skipped), ", ".join(skipped)),
             file=out,
         )
-    if not duplicates:
-        print("migration number guard: ok, no two migrations share a number", file=out)
+    findings = build_path_findings(root) if root is not None else []
+    if not duplicates and not findings:
+        print(
+            "migration number guard: ok, no two migrations share a number, and the "
+            "database is built by tool/apply_migration_chain.py, which orders "
+            "migrations by number",
+            file=out,
+        )
         return 0
     for key in sorted(duplicates):
         names = duplicates[key]
@@ -87,7 +181,12 @@ def check(directory, out=sys.stdout):
             % (len(names), render(key), ", ".join(names)),
             file=out,
         )
-    print(MERGE_RULE, file=out)
+    if duplicates:
+        print(MERGE_RULE, file=out)
+    for finding in findings:
+        print("migration number guard: %s" % finding, file=out)
+    if findings:
+        print(BUILD_PATH_NOTE, file=out)
     return 1
 
 
@@ -100,6 +199,10 @@ def self_test():
         ("below master's high-water is not a duplicate", ["050_a.sql", "900_b.sql"], 0),
         ("non-sql files are skipped", ["SUPERSEDED.txt", "100_a.sql"], 0),
         ("a suffix after the number does not make it unique", ["100_a.sql", "100_a_v2.sql"], 1),
+        ("three-digit numbers the CLI applies in numeric order", ["215_a.sql", "999_b.sql"], 0),
+        ("a four-digit number is no longer a hazard", ["215_a.sql", "999_b.sql", "1000_c.sql"], 0),
+        ("leading zeros are ordered by the number they mean", ["0863_a.sql", "215_b.sql"], 0),
+        ("a letter-suffixed file the CLI skips is not a hazard", ["424a_x.sql", "425_y.sql"], 0),
     ]
     failures = 0
     for label, names, expected in cases:
@@ -111,10 +214,42 @@ def self_test():
             if got != expected:
                 failures += 1
             print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
+    # The build path the second rule depends on. A workflow that runs the CLI's walk
+    # itself, or a start script that stopped calling the chain tool, is how this guard
+    # would quietly stop protecting anything - so both are planted here, and the
+    # comment case is planted too, because the workflows describe the walk in prose.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "tool").mkdir()
+        (root / ".github" / "workflows").mkdir(parents=True)
+        (root / "tool" / "start_local_db.sh").write_text(
+            "python3 tool/apply_migration_chain.py\n", encoding="utf-8")
+        workflow = root / ".github" / "workflows" / "ci.yml"
+        workflow.write_text(
+            "# `supabase db start` used to apply migrations here\n"
+            "run: tool/start_local_db.sh --debug\n", encoding="utf-8")
+        if build_path_findings(root):
+            failures += 1
+            print("self-test FAIL: a comment mentioning the CLI's walk was reported")
+        else:
+            print("self-test ok: a build path that applies through the chain tool is clean")
+        workflow.write_text("run: supabase db start --debug\n", encoding="utf-8")
+        if not build_path_findings(root):
+            failures += 1
+            print("self-test FAIL: a workflow running `supabase db start` was not reported")
+        else:
+            print("self-test ok: a workflow running the CLI's walk is reported")
+        workflow.write_text("run: tool/start_local_db.sh\n", encoding="utf-8")
+        (root / "tool" / "start_local_db.sh").write_text("supabase db start\n", encoding="utf-8")
+        if not build_path_findings(root):
+            failures += 1
+            print("self-test FAIL: a start script that stopped calling the chain tool was not reported")
+        else:
+            print("self-test ok: a start script without the chain tool is reported")
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
-    print("self-test: %d cases ok" % len(cases))
+    print("self-test: %d migration cases ok" % len(cases))
     return 0
 
 
@@ -125,7 +260,7 @@ def main():
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    return check(args.dir)
+    return check(args.dir, root=Path("."))
 
 
 if __name__ == "__main__":

@@ -155,3 +155,14 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+# The pos_stock series, renumbered from 967/981/982/983/986/989/1053/1054/1056 so it lands
+# in order. This is the one registry of the old-to-new mapping.
+1132 requires 1131
+1133 requires 1131
+1134 requires 1131 1132
+1135 requires 1131
+1136 requires 1131 1133
+1137 requires 985 1131
+1138 requires 1137
+1139 requires 1001 1131

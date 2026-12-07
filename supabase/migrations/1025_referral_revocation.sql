@@ -202,6 +202,16 @@ BEGIN
            public._member_region_id(c.user_id) AS inviter_region
       FROM public.referral_codes c
   ), visible AS (
+    -- THIS PREDICATE IS THE ONLY ACCESS CONTROL ON THE LIST.
+    -- This function is SECURITY DEFINER, and referral_codes has no FORCE ROW
+    -- LEVEL SECURITY, so the table's referral_codes_own policy is bypassed
+    -- inside it: nothing below this WHERE catches a widened condition. If you
+    -- are changing it, the pgTAP case "the out-of-region admin saw a code
+    -- outside their region" is the thing that fails when it is wrong.
+    -- Do NOT add FORCE ROW LEVEL SECURITY to referral_codes as a second line:
+    -- it would apply the own-row policy inside every SECURITY DEFINER function
+    -- that reads this table, including register_referral, and break paths a
+    -- long way from here. The predicate plus its test is the guard, by design.
     SELECT s.* FROM scoped s
      WHERE v_is_owner
         OR (s.inviter_region IS NOT NULL

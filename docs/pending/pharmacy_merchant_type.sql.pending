@@ -1,0 +1,61 @@
+-- PENDING NUMBER: this body is complete and it is not a migration until the merger
+-- assigns a number that is free across all refs. It lives under docs/pending so no
+-- applier picks it up. When the number arrives this file becomes
+-- supabase/migrations/<number>_cashier_pharmacy_merchant_type.sql and its rollback
+-- becomes supabase/rollback/<number>_..._rollback.sql.
+--
+-- Why: the owner asked for pharmacies inside the cashier on 6 December, with medicine
+-- sales on the platform stopped until the company is registered. The till cannot offer
+-- the type until the server accepts it: cashier_create_shop rewrites a value outside
+-- its own gate to 'general', so a pharmacy label in front of a server that discards it
+-- is a merchant silently getting a general shop.
+--
+-- Sequencing, and it is not optional: 1082 (PR 1140) rewrites cashier_create_shop to
+-- read merchants_type_check and refuse an unknown type. This file changes the same
+-- function if it lands first, so it lands AFTER 1140. Two migrations rewriting one
+-- function in flight is how the 1080 collision happened.
+--
+-- The three places a type has to exist, and which of them this file has to touch:
+--   1. merchants_type_check on public.merchants - last redefined by 483. THIS FILE.
+--   2. public.is_cashier_type(text) - 444, the eligibility gate. THIS FILE.
+--   3. cashier_create_shop's c_types - 796, a static array. AFTER 1140 this is read
+--      from the constraint instead, so this file does not restate the function. If the
+--      order is ever reversed and this lands first, c_types must be restated here too,
+--      with 1140's body diffed against it first - not a fresh body written from memory.
+
+BEGIN;
+
+-- 1. The constraint, rebuilt from 483's definition with pharmacy added. 483's list is
+--    quoted in full so this file is readable without opening 483, and so a mismatch is
+--    a diff rather than a surprise.
+ALTER TABLE public.merchants DROP CONSTRAINT IF EXISTS merchants_type_check;
+ALTER TABLE public.merchants ADD CONSTRAINT merchants_type_check CHECK ((type = ANY (ARRAY[
+  'food'::text, 'restaurant'::text, 'grocery'::text, 'supermarket'::text, 'pharmacy'::text,
+  'electronics'::text, 'fashion'::text, 'flowers'::text, 'bakery'::text, 'general'::text,
+  'fruits'::text, 'meat'::text, 'seafood'::text, 'sweets'::text, 'clothing'::text,
+  'shoes'::text, 'mobile'::text, 'furniture'::text, 'home'::text, 'cafe'::text,
+  'petShop'::text, 'fitness'::text, 'gas'::text, 'carwash'::text, 'perfumes'::text,
+  'spices'::text, 'dairy'::text, 'accessories'::text, 'butcher'::text, 'vegetables'::text,
+  'service'::text, 'home_services'::text, 'plumbing'::text, 'electrical'::text,
+  'cleaning'::text, 'handyman'::text, 'carpentry'::text, 'ac_maintenance'::text,
+  'painting'::text, 'pest_control'::text, 'appliance_repair'::text, 'doctor'::text,
+  'clinic'::text, 'advertising'::text, 'juice_shop'::text, 'other'::text
+])));
+
+-- 2. The eligibility gate, 444's body with pharmacy added.
+CREATE OR REPLACE FUNCTION public.is_cashier_type(p_type text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SECURITY INVOKER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT coalesce(p_type = ANY (ARRAY[
+    'restaurant','cafe','juice_shop','bakery','sweets','grocery','supermarket',
+    'fruits','vegetables','butcher','meat','seafood','dairy','spices','general',
+    'electronics','mobile','fashion','clothing','shoes','accessories','perfumes',
+    'flowers','petShop','furniture','home','pharmacy'
+  ]), false);
+$function$;
+
+COMMIT;

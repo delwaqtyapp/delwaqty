@@ -886,6 +886,13 @@ namespace Delwaqty.Pos.Wpf
             public string Total { get; set; }
             public string CustomerName { get; set; }
             public string StatusAr { get; set; }
+            /// <summary>
+            /// Empty for every ordinary sale. Set only when the server answered this sale as a
+            /// replay: it is booked, and the figures the server decided with never came back to
+            /// this till. A statement about what we know, never a failure and never a prompt to
+            /// press anything.
+            /// </summary>
+            public string FiguresNote { get; set; }
         }
 
         private void RefreshShiftSales()
@@ -898,6 +905,7 @@ namespace Delwaqty.Pos.Wpf
                     Total = s.Total.ToString("0.##"),
                     CustomerName = s.CustomerName,
                     StatusAr = s.Status == "voided" ? "ملغاة" : "مكتملة",
+                    FiguresNote = s.FiguresUnconfirmed ? "اتسجلت على الخادم، والأرقام ما اتأكدتش من عندنا" : "",
                 }).ToList();
             ShiftSalesGrid.ItemsSource = rows;
         }

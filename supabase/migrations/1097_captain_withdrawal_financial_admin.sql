@@ -135,9 +135,20 @@ AS $function$
 DECLARE
   v_region uuid;
   v_admins uuid[];
+  v_applicant uuid;
 BEGIN
   v_region := public._withdrawal_request_region(p_request_id);
-  v_admins := public._financial_admins_covering(v_region);
+  -- The applicant can never approve his own withdrawal, so he is not coverage. Counting him
+  -- makes the region look covered while the only covering admin is the man who asked, the
+  -- fallback then bars the owner, and the withdrawal has nobody who may approve it - a dead end
+  -- that no assertion about a single actor can see. Excluding him here re-opens the owner
+  -- fallback in exactly that case.
+  SELECT d.user_id INTO v_applicant
+    FROM public.withdrawal_requests w
+    JOIN public.drivers d ON d.id = w.driver_id
+   WHERE w.id = p_request_id;
+  v_admins := ARRAY(SELECT x FROM unnest(public._financial_admins_covering(v_region)) x
+                     WHERE v_applicant IS NULL OR x IS DISTINCT FROM v_applicant);
   RETURN jsonb_build_object(
     'region', v_region,
     'admins', to_jsonb(v_admins),
@@ -149,27 +160,86 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._captain_withdrawal_approval_state(uuid) FROM PUBLIC, anon, authenticated;
 
--- ─── 3. the door's predicate ────────────────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION public._may_approve_captain_withdrawal(p_uid uuid, p_request_id uuid)
- RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER
+-- ─── 3b. one predicate for "may this actor decide this withdrawal" ──────────────────────
+-- Every door asks this and nothing else: the queue, approve and refuse. Before it, the door ran
+-- two authority checks in sequence - 887's has_permission('FINANCIAL_SETTLEMENT_APPROVE', region),
+-- which refuses an owner who holds no grant row, and this file's own coverage gate - so the two
+-- had to agree, and they did not: the owner was refused by the first while the second allowed
+-- him. The queue had a third rule again, a country-admin bypass that let an admin with no grant
+-- read every request in the platform.
+--
+-- The rule, once:
+--   approve   the owner while no financial admin covers the captain's region; otherwise only a
+--             financial admin whose grant covers it
+--   refuse    the owner always, and a financial admin whose grant covers it
+--   never     a captain deciding his own withdrawal
+CREATE OR REPLACE FUNCTION public._may_decide_withdrawal(p_request_id uuid, p_actor uuid, p_approve boolean)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
+  v_region uuid;
   v_state jsonb;
+  v_driver_user uuid;
 BEGIN
-  IF p_uid IS NULL THEN
-    RETURN false;
+  IF p_actor IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'reason', 'no actor');
+  END IF;
+  v_region := public._withdrawal_request_region(p_request_id);
+  IF v_region IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNRESOLVED',
+                              'reason', 'the captain has no region and the database has no root');
+  END IF;
+  SELECT d.user_id INTO v_driver_user
+    FROM public.withdrawal_requests w
+    JOIN public.drivers d ON d.id = w.driver_id
+   WHERE w.id = p_request_id;
+  IF v_driver_user IS NOT NULL AND v_driver_user = p_actor THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'SELF_REVIEW_NOT_ALLOWED',
+                              'reason', 'a captain cannot decide his own withdrawal');
   END IF;
   v_state := public._captain_withdrawal_approval_state(p_request_id);
-  IF v_state->>'state' = 'financial_admin' THEN
-    -- the fallback is over for this region: a covering financial admin, and only one of them
-    RETURN p_uid::text IN (SELECT jsonb_array_elements_text(v_state->'admins'));
+  IF COALESCE(p_approve, true) THEN
+    IF v_state->>'state' = 'financial_admin' THEN
+      IF p_actor::text IN (SELECT jsonb_array_elements_text(v_state->'admins')) THEN
+        RETURN jsonb_build_object('ok', true, 'code', 'OK', 'route', 'financial_admin', 'region', v_region);
+      END IF;
+      RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN',
+        'reason', 'a financial admin covers this region and it is not this actor',
+        'route', 'financial_admin', 'region', v_region);
+    END IF;
+    -- No eligible covering admin: the owner is the terminal fallback, and nothing bars him.
+    IF public._is_owner_uid(p_actor) THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'OK', 'route', 'owner_no_financial_admin', 'region', v_region);
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN',
+      'reason', 'no financial admin covers this region, so only the owner may approve',
+      'region', v_region);
   END IF;
-  IF v_state->>'state' = 'owner_no_financial_admin' THEN
-    RETURN public._is_owner_uid(p_uid);
+  -- A rejection stops money leaving, so it needs no coverage: the owner always may, and a
+  -- covering financial admin may.
+  IF public._is_owner_uid(p_actor) THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'OK', 'route', 'owner_rejection', 'region', v_region);
   END IF;
-  RETURN false;  -- region_unresolved is refused earlier by the door, by name
+  IF public._admin_has_permission(p_actor, 'FINANCIAL_SETTLEMENT_APPROVE', v_region) THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'OK', 'route', 'financial_admin_rejection', 'region', v_region);
+  END IF;
+  RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN',
+    'reason', 'neither the owner nor a financial admin whose grant covers this region',
+    'region', v_region);
 END;
+$function$;
+REVOKE ALL ON FUNCTION public._may_decide_withdrawal(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated;
+
+-- ─── 3. the door's predicate ────────────────────────────────────────────────────────────
+-- The approve-only question, kept because callers outside the door ask it. It answers from the
+-- one predicate rather than re-implementing the rule: two implementations of "may approve" is how
+-- the door and the queue came to disagree in the first place.
+CREATE OR REPLACE FUNCTION public._may_approve_captain_withdrawal(p_uid uuid, p_request_id uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE((public._may_decide_withdrawal(p_request_id, p_uid, true)->>'ok')::boolean, false);
 $function$;
 REVOKE ALL ON FUNCTION public._may_approve_captain_withdrawal(uuid,uuid) FROM PUBLIC, anon, authenticated;
 
@@ -204,22 +274,14 @@ $ck$;
 DO $p1$
 DECLARE v_def text; v_new text;
   v_a constant text := $q$  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN$q$;
-  v_r constant text := $q$  -- 1097: the approver is the financial admin of the region that covers the
-  -- captain. While no such admin exists the owner approves, and the row records which of the two
-  -- it was, so the two approvals never look identical in the ledger.
+  v_r constant text := $q$  -- 1097: one predicate decides who may decide this withdrawal, and this door asks it
+  -- and nothing else. It used to run two checks in sequence - 887's has_permission(...) and this
+  -- file's coverage gate - and they disagreed, so an owner holding no grant row was refused by
+  -- the first while the second allowed him.
   -- The route is snapshotted HERE, before the decision, and the record below reads the snapshot
   -- rather than asking again: coverage can change between this statement and the UPDATE, and a
   -- record that re-read it could name a route that was not the one taken.
-  PERFORM set_config('delwaqty.approval_state',
-                     public._captain_withdrawal_approval_state(p_request_id)->>'state', true);
-  -- 1097: approve needs coverage - the region's financial admin, or the owner while there is
-  -- none. Reject does not: the gate exists to stop money leaving without someone accountable
-  -- saying yes, and a rejection stops it leaving. Requiring coverage to reject would leave a
-  -- withdrawal pending that the owner has decided must not go out, so the owner may always
-  -- reject, and a covering financial admin may reject. The route is snapshotted for both.
-  IF auth.uid() IS NULL
-     OR NOT (public._may_approve_captain_withdrawal(auth.uid(), p_request_id)
-             OR (coalesce(p_approve, true) = false AND public._is_owner_uid(auth.uid()))) THEN$q$;
+  IF NOT COALESCE((public._may_decide_withdrawal(p_request_id, auth.uid(), p_approve)->>'ok')::boolean, false) THEN$q$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
   -- A NULL body means the function this file patches is not installed. That is a missing
@@ -239,6 +301,76 @@ BEGIN
   END IF;
 END
 $p1$;
+
+
+DO $p1b$
+DECLARE v_def text; v_hit int := 0;
+  -- Two shapes of this gate exist and they are not the same code. The chain's 887 installs a
+  -- region-aware gate; the production shape dump carries the older one, which asks has_permission
+  -- with no region at all and has no region guard above it. Both refuse an owner who holds no
+  -- grant row, which is the defect, so both are removed - by whichever text the body actually has.
+  v_chain constant text := $q$  IF public._withdrawal_request_region(p_request_id) IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNRESOLVED');
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._withdrawal_request_region(p_request_id)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;$q$;
+  v_prod constant text := $q$  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;$q$;
+  v_r constant text := $q$  -- 1097: the region and the permission are decided by _may_decide_withdrawal above,
+  -- which is the only authority check this door makes. The gate that used to sit here asked
+  -- has_permission(), which refuses an owner who holds no grant row.$q$;
+BEGIN
+  v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
+  IF position('1097: the region and the permission are decided by' in v_def) > 0 THEN
+    RAISE NOTICE '1097: the 887/601 permission gate is already gone from the door';
+  ELSE
+    v_hit := (length(v_def) - length(replace(v_def, v_chain, ''))) / length(v_chain);
+    IF v_hit = 0 THEN
+      v_hit := (length(v_def) - length(replace(v_def, v_prod, ''))) / length(v_prod);
+      IF v_hit = 1 THEN
+        EXECUTE replace(v_def, v_prod, v_r);
+      END IF;
+    ELSIF v_hit = 1 THEN
+      EXECUTE replace(v_def, v_chain, v_r);
+    END IF;
+    IF v_hit <> 1 THEN
+      RAISE EXCEPTION '1097: the permission gate matched % times in the door, in neither the 887 shape nor the production shape - review by hand', v_hit;
+    END IF;
+  END IF;
+END
+$p1b$;
+
+
+DO $p1c$
+DECLARE v_def text;
+  v_a constant text := $q$  IF NOT COALESCE((public._may_decide_withdrawal(p_request_id, auth.uid(), p_approve)->>'ok')::boolean, false) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;$q$;
+  v_r constant text := $q$  IF NOT COALESCE((public._may_decide_withdrawal(p_request_id, auth.uid(), p_approve)->>'ok')::boolean, false) THEN
+    -- the refusal carries the predicate's own code (FORBIDDEN, REGION_UNRESOLVED,
+    -- SELF_REVIEW_NOT_ALLOWED) rather than flattening every refusal to FORBIDDEN
+    RETURN public._may_decide_withdrawal(p_request_id, auth.uid(), p_approve);
+  END IF;
+  -- The route is snapshotted HERE, before the decision, and the record below reads the snapshot
+  -- rather than asking again: coverage can change between this statement and the UPDATE, and a
+  -- record that re-read it could name a route that was not the one taken.
+  PERFORM set_config('delwaqty.approval_state',
+                     public._may_decide_withdrawal(p_request_id, auth.uid(), p_approve)->>'route', true);$q$;
+BEGIN
+  v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
+  IF position('delwaqty.approval_state' in v_def) > 0
+     AND position('1097: one predicate decides who may decide' in v_def) > 0 THEN
+    RAISE NOTICE '1097: the door already records the predicate route';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+      RAISE EXCEPTION '1097: the door gate (one predicate) was not found exactly once';
+    END IF;
+    EXECUTE replace(v_def, v_a, v_r);
+  END IF;
+END
+$p1c$;
 
 DO $p2$
 DECLARE v_def text; v_new text;
@@ -303,15 +435,17 @@ CREATE OR REPLACE FUNCTION public.admin_list_withdrawal_requests(
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path TO 'public', 'pg_temp' AS $function$
 DECLARE
   v_uid uuid := auth.uid();
-  v_country boolean;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  v_country := public._is_country_admin_uid(v_uid);
-  -- Same permission as admin_review_withdrawal, asked without a region: does this caller hold
-  -- it anywhere. The row filter below is what narrows it to the requests he may act on.
-  IF NOT v_country AND NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
+  -- 1097: authority comes from being the owner or holding an explicit grant, never from the
+  -- country scope on its own. A country admin with no grant used to pass this gate on the
+  -- country-admin test alone and read every request in the platform.
+  IF NOT public._is_owner_uid(v_uid)
+     AND NOT EXISTS (SELECT 1 FROM public.admin_permission_grants g
+                      WHERE g.admin_id = v_uid
+                        AND g.permission = 'FINANCIAL_SETTLEMENT_APPROVE') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   IF p_status IS NOT NULL AND p_status NOT IN ('all','pending','approved','rejected','paid') THEN
@@ -327,7 +461,7 @@ BEGIN
        WHERE (p_status IS NULL OR p_status = 'all' OR r.status = p_status)
          -- 1097: the queue is the set of requests this caller may actually decide. The owner
          -- and country admins see everything, as before; a regional financial admin sees his.
-         AND (v_country OR public._may_approve_captain_withdrawal(v_uid, r.id))
+         AND COALESCE((public._may_decide_withdrawal(r.id, v_uid, true)->>'ok')::boolean, false)
        ORDER BY r.created_at
        LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
 END $function$;
@@ -343,6 +477,29 @@ BEGIN
   IF to_regprocedure('public._admin_has_permission(uuid,text,uuid)') IS NULL THEN
     RAISE EXCEPTION '1097 postcheck: the named-admin predicate is missing';
   END IF;
+
+  IF to_regprocedure('public._may_decide_withdrawal(uuid,uuid,boolean)') IS NULL THEN
+    RAISE EXCEPTION '1097 postcheck: the one decision predicate is missing';
+  END IF;
+  -- The door must ask the predicate and nothing else. Both of 887's gates must be gone from it,
+  -- and a postcheck that only asserts presence would pass on a body that still carries them.
+  v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
+  IF position('_may_decide_withdrawal' in v_def) = 0 THEN
+    RAISE EXCEPTION '1097 postcheck: the door does not ask the one predicate';
+  END IF;
+  IF position('public.has_permission(''FINANCIAL_SETTLEMENT_APPROVE''' in v_def) > 0 THEN
+    RAISE EXCEPTION '1097 postcheck: the door still carries 887''s has_permission gate, which refuses an owner with no grant row';
+  END IF;
+  IF position('_is_country_admin_uid' in v_def) > 0 THEN
+    RAISE EXCEPTION '1097 postcheck: the door still carries the country-admin gate';
+  END IF;
+  v_def := pg_get_functiondef(to_regprocedure('public.admin_list_withdrawal_requests(text,integer)'));
+  IF position('_may_decide_withdrawal' in v_def) = 0 THEN
+    RAISE EXCEPTION '1097 postcheck: the queue does not ask the one predicate';
+  END IF;
+  IF position('_is_country_admin_uid' in v_def) > 0 THEN
+    RAISE EXCEPTION '1097 postcheck: the queue still carries the country-admin bypass';
+  END IF;
   IF position('_admin_has_permission' in pg_get_functiondef('public._financial_admins_covering(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: coverage does not ask the named-admin predicate, so it is a second implementation again';
   END IF;
@@ -353,7 +510,7 @@ BEGIN
   END IF;
 
   v_def := pg_get_functiondef('public.admin_review_withdrawal(uuid,boolean,text)'::regprocedure);
-  IF position('_may_approve_captain_withdrawal(auth.uid(), p_request_id)' in v_def) = 0 THEN
+  IF position('_may_decide_withdrawal(p_request_id, auth.uid(), p_approve)' in v_def) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: the door does not ask the approver predicate';
   END IF;
   IF position('_is_country_admin_uid(auth.uid())' in v_def) > 0 THEN
@@ -368,15 +525,18 @@ BEGIN
   IF position('set_config(''delwaqty.approval_state''' in v_def) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: the door does not snapshot the route before deciding';
   END IF;
-  IF position('FINANCIAL_SETTLEMENT_APPROVE' in v_def) = 0 THEN
-    RAISE EXCEPTION '1097 postcheck: the permission check left the door; it must stay as the server''s own statement of what the action needs';
+  -- The permission check moved out of the door and into _may_decide_withdrawal. A door that
+  -- still asks has_permission() itself is a second authority check, and two checks are how the
+  -- owner came to be refused by one of them while the other allowed him.
+  IF position('has_permission(''FINANCIAL_SETTLEMENT_APPROVE''' in v_def) > 0 THEN
+    RAISE EXCEPTION '1097 postcheck: the door still asks has_permission() itself - the second authority check this file exists to remove';
   END IF;
 
   v_def := pg_get_functiondef(to_regprocedure('public.admin_list_withdrawal_requests(text,integer)'));
   IF v_def IS NULL THEN
     RAISE EXCEPTION '1097: admin_list_withdrawal_requests(text,integer) is absent - this file rebuilds it and cannot run without it';
   END IF;
-  IF position('_may_approve_captain_withdrawal(v_uid, r.id)' in v_def) = 0 THEN
+  IF position('_may_decide_withdrawal(r.id, v_uid, true)' in v_def) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: the withdrawal queue is not filtered by the door predicate, so a covering financial admin cannot reach the request he may approve';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns

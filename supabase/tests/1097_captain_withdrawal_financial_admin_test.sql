@@ -204,12 +204,16 @@ BEGIN
                        '10970000-0000-4000-8000-0000000000d2',
                        '10970000-0000-4000-8000-0000000000d3');
 
+  -- A THIRD region, and the id matters: the fixture's own second root region is ...0002, which is
+  -- exactly the region v_o is the covering admin for. A captain placed there would be covered by
+  -- the admin T12 says must be refused, and the assertion would fail for the fixture's reason
+  -- rather than the code's. This region has no assignment and no grant, for anybody.
   INSERT INTO public.regions(id, code, type, name_ar, name_en)
-  VALUES ('10970000-0000-4000-8000-000000000002','1097-R2','governorate','الجيزة','Giza')
+  VALUES ('10970000-0000-4000-8000-000000000003','1097R3','governorate','1097R3','1097 Root 3')
   ON CONFLICT (id) DO NOTHING;
   INSERT INTO public.users(id, email, full_name, role, phone, region_id)
   VALUES ('10970000-0000-4000-8000-0000000000c4','1097-captain4@1097.invalid','1097 captain four',
-          'customer','1097-c4','10970000-0000-4000-8000-000000000002')
+          'customer','1097-c4','10970000-0000-4000-8000-000000000003')
   ON CONFLICT (id) DO NOTHING;
   INSERT INTO public.drivers(id, user_id, full_name)
   VALUES ('10970000-0000-4000-8000-0000000000d4','10970000-0000-4000-8000-0000000000c4','1097 captain four')
@@ -273,5 +277,29 @@ BEGIN
   ASSERT v_src = 'owner_no_financial_admin',
     format('1097 FAIL: the re-opened fallback recorded approval_source=%s', coalesce(v_src,'NULL'));
 END $$;
+
+-- ─── the property, not another example ─────────────────────────────────────────────────────
+-- Every withdrawal in this fixture must have at least one actor who may approve it. A dead end -
+-- coverage naming an admin the self-review guard then blocks, while the fallback bars the owner -
+-- passes every per-actor assertion above and is still a withdrawal nobody can approve. That is
+-- the failure 601 and 805 were reporting, and no single-actor assertion can see it.
+DO $prop$
+DECLARE r record; v_st jsonb; v_n int := 0;
+BEGIN
+  FOR r IN SELECT id FROM public.withdrawal_requests
+            WHERE id::text LIKE '10970000-0000-4000-8000-0000000000e%'
+            ORDER BY id LOOP
+    v_st := public._captain_withdrawal_approval_state(r.id);
+    IF COALESCE(jsonb_array_length(v_st->'admins'), 0) = 0
+       AND v_st->>'state' IS DISTINCT FROM 'owner_no_financial_admin' THEN
+      RAISE EXCEPTION '1097 property FAIL: withdrawal % has nobody who may approve it (state %)', r.id, coalesce(v_st->>'state','NULL');
+    END IF;
+    v_n := v_n + 1;
+  END LOOP;
+  IF v_n = 0 THEN
+    RAISE EXCEPTION '1097 property: the fixture has no withdrawals to check';
+  END IF;
+END
+$prop$;
 
 ROLLBACK;

@@ -50,10 +50,19 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email)
   SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[ow,a,d,b]) z;
+  -- The auth.users insert above fires whatever creates the public.users row, and that row is a
+  -- customer. An INSERT ... ON CONFLICT DO NOTHING here would therefore do nothing at all and
+  -- leave the three admins as customers - which is how this file came to fail at "Not an active
+  -- admin" before it asserted anything. Promote explicitly, so the fixture is true whether or
+  -- not the row already existed.
   INSERT INTO public.users(id,email,full_name,role,phone)
   SELECT z, z::text||'@example.invalid','876 ordering fixture','admin','876-'||z::text
   FROM unnest(ARRAY[ow,a,d,b]) z ON CONFLICT(id) DO NOTHING;
-  UPDATE public.users SET role='owner' WHERE id=ow;
+  UPDATE public.users
+     SET role = CASE WHEN id = ow THEN 'owner' ELSE 'admin' END,
+         user_type = 'admin',
+         account_status = 'active'
+   WHERE id IN (ow, a, d, b);
 
   INSERT INTO public.regions(id,code,type,name_ar,name_en)
   VALUES (rg, rg::text, 'governorate','القاهرة','Cairo');
@@ -103,16 +112,29 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', ow::text, 'role','authenticated')::text, true);
+  -- 876 (the file's own header, lines 24-33): a denial is NOT cleared by a grant. The grant
+  -- refuses while a denial stands and its insert rolls back, so no grant row is written that the
+  -- denial would nullify, and the only way to clear a denial is owner_lift_admin_permission_denial.
+  -- This case asserted the opposite ordering - that the hand grant lifts the denial it meets -
+  -- which no database with 876 can satisfy. It now asserts the rule the migration states.
   PERFORM set_config('role','authenticated',true);
-  PERFORM public.grant_admin_permission(d, 'FINANCIAL_SETTLEMENT_APPROVE', rg);
+  BEGIN
+    PERFORM public.grant_admin_permission(d, 'FINANCIAL_SETTLEMENT_APPROVE', rg);
+  EXCEPTION WHEN OTHERS THEN
+    NULL;  -- the refusal is the expected outcome; what it wrote is asserted below
+  END;
   PERFORM set_config('role','none',true);
 
-  IF EXISTS (SELECT 1 FROM public.admin_permission_denials WHERE admin_id=d) THEN
-    RAISE EXCEPTION 'case 2: the denial row survived the grant - 876 says a hand grant lifts the denial it meets, and the lift lives in grant_admin_permission';
+  IF EXISTS (SELECT 1 FROM public.admin_permission_grants g
+              WHERE g.admin_id = d AND g.permission = 'FINANCIAL_SETTLEMENT_APPROVE') THEN
+    RAISE EXCEPTION 'case 2: a grant row landed while a denial stood - 876 says the grant insert rolls back';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.admin_permission_denials WHERE admin_id=d) THEN
+    RAISE EXCEPTION 'case 2: the denial row did not survive the refused grant';
   END IF;
   got := public._admin_has_permission(d, 'FINANCIAL_SETTLEMENT_APPROVE', rg);
-  IF got IS NOT TRUE THEN
-    RAISE EXCEPTION 'case 2: expected TRUE (denied then granted), got %', got;
+  IF got IS NOT FALSE THEN
+    RAISE EXCEPTION 'case 2: expected FALSE (denied, and the grant refused), got %', got;
   END IF;
 END
 $case2$;

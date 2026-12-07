@@ -3,6 +3,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/app_bar_title.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -50,12 +51,7 @@ class CartPage extends ConsumerWidget {
           padding: EdgeInsetsDirectional.only(start: 12),
           child: Center(child: FloatingMenuCircleButton(size: 40)),
         ),
-        title: Text(
-          l10n.cart,
-          style: AppTextStyles.titleLarge.copyWith(
-            color: colorScheme.onSurface,
-          ),
-        ),
+        title: AppBarTitle(l10n.cart),
         actions: [
           if (hasItems)
             TextButton(

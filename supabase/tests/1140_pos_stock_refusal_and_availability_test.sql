@@ -1,0 +1,62 @@
+-- 1140: the two things the series must never get wrong again.
+--
+-- 1. A sale past the stock is refused AND the number does not move. This is the test
+--    that would have caught the FOUND clobber in 1134's surgery: the two
+--    PERFORM set_config calls sat between the guarded decrement and the IF NOT FOUND
+--    that read its result, PERFORM sets FOUND, and the raise was dead code. The sale
+--    was recorded, nothing was raised, and the count stayed where it was.
+-- 2. Availability follows stock in both directions: sold to zero it goes off sale, and
+--    restocked it comes back. 617's adjust_stock set is_available and 1131's totals
+--    write replaced it without the line, so both directions were broken.
+--
+-- Fixtures are named zz1140. Synthetic only.
+BEGIN;
+
+DO $$
+DECLARE
+  v_owner uuid := gen_random_uuid();
+  v_mer   uuid := gen_random_uuid();
+  v_p     uuid := gen_random_uuid();
+  v_err   text;
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES (v_owner, v_owner::text || '@example.invalid')
+    ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id, email, role, user_type, verification_status, username, account_status)
+    VALUES (v_owner, v_owner::text || '@example.invalid', 'customer', 'customer', 'approved',
+            'zz1140owner', 'active')
+    ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+    VALUES (v_mer, 'zz1140-shop', v_owner, 'food', 'active');
+  INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available)
+    VALUES (v_p, v_mer, 'zz1140-rice', 'أرز', 120, 2, true);
+
+  -- 1) sell 3 against 2: refused, and the number is still 2
+  BEGIN
+    PERFORM public._price_order_line(v_mer, jsonb_build_object('product_id', v_p, 'quantity', 3), true);
+    RAISE EXCEPTION 'zz1140 sentinel: an over-stock sale was allowed';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE 'zz1140 sentinel:%' THEN RAISE; END IF;
+      v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE 'INSUFFICIENT_STOCK%',
+    format('1140: an over-stock sale was not refused with INSUFFICIENT_STOCK (got %)', coalesce(v_err, 'no error'));
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 2,
+    '1140: the refused sale moved the stock anyway';
+
+  -- 2) sell exactly 2: allowed, and the product goes off sale
+  PERFORM public._price_order_line(v_mer, jsonb_build_object('product_id', v_p, 'quantity', 2), true);
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 0,
+    '1140: selling the whole shelf did not reach zero';
+  ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS FALSE,
+    '1140: a product at zero stock is still available, so the storefront offers what the shop cannot sell';
+
+  -- 3) restock: it comes back on sale
+  UPDATE public.products SET stock_quantity = 4 WHERE id = v_p;
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 4,
+    '1140: the restock did not land';
+  ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS TRUE,
+    '1140: a restocked product stayed off sale, so a shop that counts its stock back in still cannot sell it';
+END $$;
+
+ROLLBACK;

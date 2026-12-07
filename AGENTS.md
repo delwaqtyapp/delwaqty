@@ -213,3 +213,29 @@ sprint N: <description>
 | Git remote | `https://github.com/delwaqtyapp/delwaqty` |
 | Session env | `$env:PUB_CACHE = "E:\app\pub-cache"` |
 | Session env | `$env:GRADLE_USER_HOME = "E:\app\.gradle"` |
+
+## Guarded writes and the checks that read them
+
+No statement may be inserted between a guarded write and the check that reads its result.
+In PL/pgSQL `FOUND` is set by the last `PERFORM`, `UPDATE`, `INSERT`, `DELETE` or
+`SELECT INTO`, so a helper call slipped in between the write and its `IF NOT FOUND`
+silently disables the check. The body still compiles, the guard still looks present, and
+every count still matches.
+
+Where a function has to survive later string surgery, it captures the row count into a
+variable at the point of the write and tests the variable:
+
+```sql
+UPDATE public.products SET stock_quantity = stock_quantity - v_qty
+ WHERE id = v_product_id AND stock_quantity >= v_qty;
+GET DIAGNOSTICS v_rows = ROW_COUNT;
+IF v_rows = 0 THEN
+  RAISE EXCEPTION 'INSUFFICIENT_STOCK %', v_product_name;
+END IF;
+```
+
+A variable survives an inserted statement where `FOUND` does not.
+
+Enforced by `supabase/tests/1140_pos_stock_refusal_and_availability_test.sql`: a sale of 3
+against a stock of 2 must raise and must leave the number at 2. That test fails if the
+check is ever clobbered again, which is the only reason the rule is worth writing down.

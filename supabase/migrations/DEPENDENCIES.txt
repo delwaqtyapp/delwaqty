@@ -5,6 +5,11 @@
 # introduces, declares it here. More than one dependency goes on the same line,
 # space or comma separated.
 #
+# Lines beginning with # are ignored by the reader, and so are blank lines, so notes and
+# records can live in this file without touching the gate. A line that begins with a version
+# and is not a `V requires D` declaration is still refused: that is a malformed declaration,
+# not a note, and ignoring it would leave a dependency nothing enforces.
+#
 # The gate refuses a migration whose declared dependency this target does not
 # satisfy, and it resolves each dependency in three states rather than two:
 #   * recorded in the target's registry - satisfied;

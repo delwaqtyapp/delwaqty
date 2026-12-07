@@ -1,0 +1,92 @@
+name: Mutant check
+
+# Proves that an existing assertion covers a behaviour, by breaking the behaviour
+# and watching the test go red. Not a gate and not on master's path: this workflow
+# builds a database and applies arbitrary SQL to it, which is a fine tool and a
+# poor default.
+#
+# Two triggers, because a workflow that exists only on a branch cannot be
+# dispatched - GitHub registers a dispatchable workflow from the default branch.
+# workflow_dispatch takes the mutant as an input; push reads the same two values
+# from tool/mutants/run.env, so a branch can run it before it is ever merged.
+on:
+  workflow_dispatch:
+    inputs:
+      mutant:
+        description: Which mutant to apply before the test
+        type: choice
+        options: [none, M1, M2, M3, M4]
+        default: none
+      assertions:
+        description: Apply the 856 assertion patch before running the test
+        type: boolean
+        default: false
+  push:
+    paths:
+      - 'tool/mutants/run.env'
+
+permissions:
+  contents: read
+
+jobs:
+  mutant:
+    name: mutant
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decide which run this is
+        id: r
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            m='${{ inputs.mutant }}'; a='${{ inputs.assertions }}'
+          else
+            m=$(sed -n 's/^MUTANT=//p' tool/mutants/run.env); a=$(sed -n 's/^ASSERTIONS=//p' tool/mutants/run.env)
+          fi
+          case "$m" in none|M1|M2|M3|M4) ;; *) echo "::error::unknown mutant '$m'"; exit 1 ;; esac
+          echo "mutant=$m" >> "$GITHUB_OUTPUT"
+          echo "assertions=$a" >> "$GITHUB_OUTPUT"
+          echo "this run: mutant=$m assertions=$a"
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+      - name: Migration filenames the CLI will apply
+        run: python3 tool/check_migration_filenames.py
+      - name: Install the SQL parser
+        run: python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+      - name: Start local database
+        run: tool/start_local_db.sh --debug
+      - name: Install pgTAP and test helpers
+        run: >-
+          psql "postgresql://postgres:postgres@localhost:54322/postgres"
+          -v ON_ERROR_STOP=1
+          -c "create extension if not exists pgtap;"
+          -f supabase/tests/vendor/supabase_test_helpers_0_0_6.sql
+      - name: Seed default commission rules
+        run: >-
+          psql "postgresql://postgres:postgres@localhost:54322/postgres"
+          -v ON_ERROR_STOP=1
+          -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
+      - name: Body identity before the mutant
+        run: |
+          psql "postgresql://postgres:postgres@localhost:54322/postgres" -v ON_ERROR_STOP=1 -At -c \
+            "select 'cashier_return_sale md5=' || md5(prosrc) || ' characters=' || length(prosrc) || ' bytes=' || octet_length(prosrc) from pg_proc where proname = 'cashier_return_sale';"
+      - name: Apply the mutant
+        if: steps.r.outputs.mutant != 'none'
+        run: |
+          psql "postgresql://postgres:postgres@localhost:54322/postgres" -v ON_ERROR_STOP=1 \
+            -f "tool/mutants/${{ steps.r.outputs.mutant }}.sql"
+      - name: Body identity after the mutant
+        run: |
+          psql "postgresql://postgres:postgres@localhost:54322/postgres" -v ON_ERROR_STOP=1 -At -c \
+            "select 'cashier_return_sale md5=' || md5(prosrc) || ' characters=' || length(prosrc) || ' bytes=' || octet_length(prosrc) from pg_proc where proname = 'cashier_return_sale';"
+      - name: Apply the assertion patch
+        if: steps.r.outputs.assertions == '1' || steps.r.outputs.assertions == 'true'
+        run: git apply tool/mutants/856_assertions.patch
+      - name: Run the 856 cashier returns test
+        run: |
+          psql "postgresql://postgres:postgres@localhost:54322/postgres" -v ON_ERROR_STOP=1 -q \
+            -f supabase/tests/856_cashier_returns_test.sql 2>&1 | tee /tmp/856.out
+      - name: Failing assertions
+        if: failure()
+        run: |
+          grep -E '^[[:space:]]*not ok [0-9]+|^ERROR:|^DETAIL:|^CONTEXT:' /tmp/856.out | head -40 || true

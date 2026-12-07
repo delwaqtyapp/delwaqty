@@ -1,0 +1,50 @@
+diff --git a/supabase/tests/856_cashier_returns_test.sql b/supabase/tests/856_cashier_returns_test.sql
+index 357558b14..426fc25af 100644
+--- a/supabase/tests/856_cashier_returns_test.sql
++++ b/supabase/tests/856_cashier_returns_test.sql
+@@ -32,6 +32,7 @@ DECLARE
+   s3 uuid := gen_random_uuid();   -- settled commission
+   s4 uuid := gen_random_uuid();   -- voided
+   s5 uuid := gen_random_uuid();   -- prior-day sale in a closed shift
++  s6 uuid := gen_random_uuid();   -- deferred sale whose debt was settled before the return
+   r jsonb; r2 jsonb; v_id uuid; v_n int; v_n2 int; v_sum numeric; v_x numeric; v_status text; v_err text;
+   v_wallet_before int;
+   v_items jsonb; v_tot numeric; v_cashs numeric; v_debts numeric; v_others numeric; v_k int; v_first uuid; v_first_cash numeric; v_first_debt numeric; v_first_total numeric; v_first_other numeric; v_cash_before numeric;
+@@ -176,12 +177,37 @@ BEGIN
+   ASSERT v_x = 100, '856 F: a settled commission must not be touched';
+   ASSERT (SELECT message_ar FROM public.pos_return_flags WHERE return_id = (r2->>'return_id')::uuid) LIKE '%لا يترتب عليك أي مبلغ%',
+     '856 F: the flag must say in Arabic that the owner owes nothing';
++  -- M2 (tender split, no payment rows): s3 is the only sale here with no pos_sale_payments row, and
++  -- until now its split was only ever compared through v_x - a sum that BOTH sides of the shift-close
++  -- assertion below derive from the same rows. A refund that lands in 'other' instead of 'cash' moves
++  -- both sides together, so that comparison could not fail. This compares the return's own split.
++  ASSERT (r2->>'refund_cash')::numeric = 50 AND (r2->>'refund_other')::numeric = 0,
++    '856 F: a sale with no payment rows must refund by its own payment_method (50 cash), got ' || r2::text;
+   ASSERT jsonb_array_length(public.cashier_returns_list(mer)->'returns') >= 3, '856 F: the owner list must show the returns';
+   ASSERT jsonb_array_length((public.cashier_returns_list(mer)->'returns')->0->'flags') >= 0, '856 F: list shape';
+   ASSERT (public.cashier_returns_list(mer)->>'open_shift_cash_returned')::numeric
+        = (SELECT COALESCE(sum(refund_cash),0) FROM public.pos_returns WHERE shift_id = shf),
+     '856 F: the list must carry the open shift''s cash returned, as the server sums it';
+ 
++  -- M4 (tender split, deferred-to-cash): a deferred sale whose debt was already settled has no open
++  -- debt for the deferred part to land on, so the customer must be handed cash rather than credited.
++  -- No other fixture reaches that branch: s1's debt is only ever reduced by the returns themselves, so
++  -- v_def never exceeds open_debt there and the branch never fires.
++  INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
++                               payment_method, status, idempotency_key, shift_id, pos_customer_id)
++    VALUES (s6, mer, own, jsonb_build_array(jsonb_build_object('name','d','qty',3,'unit_price',10,'line_total',30)),
++            30, 0, 30, 'deferred', 'completed', 's6-op', shf, cust);
++  INSERT INTO public.pos_sale_payments(sale_id, method, amount) VALUES (s6, 'deferred', 30);
++  INSERT INTO public.pos_debt_ledger(merchant_id, customer_id, sale_id, kind, amount, created_by)
++    VALUES (mer, cust, s6, 'charge', 30, own), (mer, cust, s6, 'reversal', 30, own);
++  r2 := public.cashier_return_sale(mer, 's6-op', '[{"line_index":0,"qty":1}]'::jsonb, 'debt settled', gen_random_uuid());
++  ASSERT (r2->>'ok')::boolean, '856 F: a return on a sale whose debt was settled must be allowed: ' || r2::text;
++  ASSERT (r2->>'refund_cash')::numeric = 10 AND (r2->>'refund_debt')::numeric = 0,
++    '856 F: debt already paid off means the customer is owed cash, not credit: ' || r2::text;
++  ASSERT (SELECT COALESCE(sum(CASE kind WHEN 'charge' THEN amount WHEN 'reversal' THEN -amount END),0)
++            FROM public.pos_debt_ledger WHERE sale_id = s6) = 0,
++    '856 F: a return with no open debt must not re-charge the customer';
++
+   -- E: a voided sale cannot be returned
+   INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, discount, total_amount, payment_method, status, idempotency_key, shift_id)
+     VALUES (s4, mer, own, jsonb_build_array(jsonb_build_object('name','v','qty',1,'unit_price',5,'line_total',5)), 5, 0, 5, 'cash', 'voided', 's4-op', shf);

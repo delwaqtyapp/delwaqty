@@ -16223,7 +16223,7 @@ abstract class AppLocalizations {
   /// Product form: barcodeFieldHint
   ///
   /// In en, this message translates to:
-  /// **'Product ID'**
+  /// **'Type or scan the product barcode'**
   String get barcodeFieldHint;
 
   /// Product form: barcodeUniqueHint
@@ -17735,7 +17735,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminPayoutApproveBody.
   ///
   /// In en, this message translates to:
-  /// **'Approve this payout request:'**
+  /// **'Approve and debit the merchant ledger by:'**
   String get adminPayoutApproveBody;
 
   /// No description provided for @adminPayoutApproved.
@@ -17759,7 +17759,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminPayoutManualNote.
   ///
   /// In en, this message translates to:
-  /// **'Approving does not debit the merchant ledger. The debit is recorded when you mark the payout paid with its transfer reference. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.'**
+  /// **'Approving only records the debit in the merchant ledger. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.'**
   String get adminPayoutManualNote;
 
   /// No description provided for @adminWithdrawalApproveBody.

@@ -9345,7 +9345,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminPayoutNone => 'لا توجد طلبات سحب معلقة';
 
   @override
-  String get adminPayoutApproveBody => 'الموافقة على طلب السحب:';
+  String get adminPayoutApproveBody =>
+      'الموافقة وخصم هذا المبلغ من رصيد التاجر:';
 
   @override
   String get adminPayoutApproved => 'تمت الموافقة على السحب';
@@ -9359,7 +9360,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminPayoutManualNote =>
-      'الموافقة لا تخصم من حساب التاجر. الخصم يُسجَّل عند تسجيل السحب كمدفوع مع رقم التحويل. التحويل الفعلي (إنستاباي أو فودافون كاش أو نقداً) يتم يدوياً بواسطة الفريق.';
+      'الموافقة تسجّل الخصم في حساب التاجر فقط. التحويل الفعلي (إنستاباي أو فودافون كاش أو نقداً) يتم يدوياً بواسطة الفريق.';
 
   @override
   String get adminWithdrawalApproveBody =>

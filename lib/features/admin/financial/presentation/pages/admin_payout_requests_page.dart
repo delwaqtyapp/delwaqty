@@ -10,11 +10,13 @@ import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 
-/// Admin queue for merchant payout requests. Approving debits the merchant
-/// ledger (admin_review_payout re-checks the balance under lock). The server
-/// enforces the admin scope; payout RPCs are region-scoped (610 M2) — a
-/// non-owner admin only sees and approves payouts for merchants in regions
-/// inside their own scope.
+/// Admin queue for merchant payout requests. Approving records the decision and
+/// the region that authorised it; the merchant ledger is debited when the payout
+/// is marked paid (admin_mark_payout_paid), which is why that dialog asks for the
+/// transfer reference. Before 1013 the debit landed on the approve call, and the
+/// balance re-check moved with it. The server enforces the admin scope; payout
+/// RPCs are region-scoped (610 M2) — a non-owner admin only sees and approves
+/// payouts for merchants in regions inside their own scope.
 class AdminPayoutRequestsPage extends StatefulWidget {
   const AdminPayoutRequestsPage({super.key});
 

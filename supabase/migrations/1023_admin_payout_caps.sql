@@ -27,6 +27,20 @@
 -- comparison at all - the cap could be escaped by waiting until midnight, which is
 -- not a cap.
 --
+-- WHY THERE IS NO SECOND, REQUEST-DAY CAP. A cap on the day a request is made would
+-- bound something the server already refuses to let a merchant build: a new request is
+-- refused with PENDING_EXISTS while any request for that merchant is pending
+-- (merchant_id = v_merchant.id, not requested_by, so four owners of one shop still hold
+-- one pending request between them), and the per-request cap holds that one at 5000. The
+-- outstanding queue is therefore one request, and the approval-day cap is what bounds
+-- the money. A second cap would be decoration in a money path, which reads as protection
+-- and is not.
+--
+-- RECORDED, NOT FIXED: one pending request, however old, blocks every new request until
+-- it is decided, and nothing ages it out. That is an ops question - whether a request may
+-- sit pending indefinitely and who chases it - not a cap. Written here so it is a known
+-- shape rather than a surprise.
+--
 -- Requires 1022: the caps are inserted into whatever admin_review_payout body
 -- is installed, and the patch refuses to finish unless that body still carries
 -- 1022's owner-only gate. Must not merge before 1022.
@@ -116,6 +130,24 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.admin_payout_limits() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_payout_limits() TO authenticated, postgres, service_role;
+
+-- ─── a state that must not exist ──────────────────────────────────────────
+-- admin_review_payout writes reviewed_at in the same UPDATE that flips the status
+-- (610:771-772), and _payout_daily_used reads the approval day from it. A row in
+-- 'approved' with no reviewed_at would be an approval that counts against no day at all.
+-- The count of those on production today is zero, which protects today and not tomorrow;
+-- the constraint makes the state impossible rather than merely absent.
+DO $c1023_approved_reviewed$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'merchant_payout_requests_approved_reviewed'
+                    AND conrelid = 'public.merchant_payout_requests'::regclass) THEN
+    ALTER TABLE public.merchant_payout_requests
+      ADD CONSTRAINT merchant_payout_requests_approved_reviewed
+      CHECK (status <> 'approved' OR reviewed_at IS NOT NULL);
+  END IF;
+END
+$c1023_approved_reviewed$;
 
 -- ─── guards: never overwrite a body we were not written against ───────────
 DO $g1023$

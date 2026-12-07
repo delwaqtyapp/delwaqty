@@ -5,6 +5,8 @@
 -- are dropped: nothing else calls them, and leaving them behind would leave the
 -- panel showing a limit the server does not enforce.
 
+ALTER TABLE public.merchant_payout_requests
+  DROP CONSTRAINT IF EXISTS merchant_payout_requests_approved_reviewed;
 DROP FUNCTION IF EXISTS public.admin_payout_limits();
 DROP FUNCTION IF EXISTS public._payout_daily_used(uuid, uuid);
 DROP FUNCTION IF EXISTS public._payout_daily_used(uuid);

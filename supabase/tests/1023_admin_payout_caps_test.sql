@@ -73,6 +73,19 @@ begin
   v_used := public._payout_daily_used(m2);
   assert v_used = 100, '1023: a rejected request consumed the day, used='||v_used::text;
 
+  -- an approved row with no reviewed_at is the state the constraint forbids, because the
+  -- approval day is read from it and such a row would count against no day
+  perform set_config('role','postgres',true);
+  begin
+    insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)
+      values (m2,1,u_m,'approved', v_start + interval '4 seconds');
+    assert false, '1023: an approved row with a NULL reviewed_at was accepted';
+  exception when check_violation then
+    null;
+  end;
+  perform set_config('role','authenticated',true);
+  perform set_config('request.jwt.claim.sub',u_m::text,true);
+
   -- the limits themselves are not the merchant's to read
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claim.sub',u_m::text,true);

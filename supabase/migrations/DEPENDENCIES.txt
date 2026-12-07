@@ -116,16 +116,20 @@
 # ─── Allocations above 1001 - the list of record ───────────────────────────────────────────
 #
 # An allocation counts from the moment it is named here, not from the moment it appears on a ref.
-# 1007 is the wallet front-end lane's third patch, allocated with 1005 and 1006, and it is on no
-# ref - which is exactly how a scan of all 1031 branches reported it free on 2026-12-07. Read this
-# list before taking a number: enumerating branches finds what exists, not what is spoken for.
+# 1007 is the case that taught this list that rule, and then taught it a second one. It was named
+# as the wallet lane's third patch; that lane's three were renumbered to 1005, 1006 and 1013 and
+# 1007 was left here looking spoken for when nothing held it, which is how a scan of all 1031
+# branches reported it free on 2026-12-07 and cost the cashier lane a wrong guess. Read this list
+# before taking a number, and when a number moves, correct its line in the same change:
+# enumerating branches finds what exists, and this list is the only place that knows what was
+# spoken for and then let go.
 #
 # 1002  region-scoped admin                (mig/1002-region-scoped-admin)
 # 1003  cash settlement                    (fix/1003-cash-settlement)
 # 1004  nullable product stock             (merchant/1004-nullable-stock-preflight)
 # 1005  platform obligation cannot be rejected (wallet lane)
 # 1006  insurance ledger payment state     (wallet lane)
-# 1007  wallet front end, third patch      (wallet lane - allocated, on no ref yet)
+# 1007  free - superseded by 1005, 1006 and 1013; nothing holds it
 # 1008  allocated, holder not recorded here yet
 # 1009  refund settlement
 # 1010  top-up
@@ -136,3 +140,4 @@
 # 1014  merchant delivery-policy clear     (merchant lane)
 # 1015  POS return commission credit       (this lane, fix/pos-return-commission-credit)
 # 1016  wallet checkout rollout flag       (this file)
+# 1019  region write path, authority split (recovered from the closed 1011; fix/1019-user-region-write-path)

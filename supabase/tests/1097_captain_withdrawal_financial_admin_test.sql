@@ -1,14 +1,15 @@
 -- Run after migration 1097. Everything is rolled back.
--- Fixtures: two root regions, three captains in the first one each with a pending withdrawal,
--- the owner, a financial admin whose grant covers the captains' region, and an admin whose
--- grant covers the other root region.
+-- Fixtures: two root regions, three captains each with a pending withdrawal (two in the first
+-- region, one with no region of his own), the owner, and - appointed partway through, at T4 -
+-- a financial admin whose grant covers the first region and an admin whose grant covers the other.
 --
 -- What this proves, and why each step is here:
 --   while no financial admin covers the captain's region the owner approves, and the row says
 --   it was an owner approval under the fallback; the moment one covering admin exists the owner
 --   is refused, and only a covering financial admin approves; the record tells the two approvals
---   apart. The third captain has no region at all, and that is refused by name rather than
---   silently falling back to the owner.
+--   apart. The third captain has no region of his own, and 887's resolver falls back to the root
+--   region for that case (361:14-26), so his request stays approvable by someone - asserted,
+--   because the alternative would be a request that sits pending forever.
 BEGIN;
 
 INSERT INTO public.regions(id, code, type, name_ar, name_en) VALUES
@@ -33,17 +34,9 @@ UPDATE public.users SET region_id=NULL WHERE id='10970000-0000-4000-8000-0000000
 UPDATE public.users SET role='owner' WHERE id='8a23b719-a923-4a18-bd6e-04972097fb4b'
   AND role IS DISTINCT FROM 'owner';
 
-INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by) VALUES
- ('10970000-0000-4000-8000-0000000000a1','8a23b719-a923-4a18-bd6e-04972097fb4b',true,'8a23b719-a923-4a18-bd6e-04972097fb4b'),
- ('10970000-0000-4000-8000-0000000000a2','8a23b719-a923-4a18-bd6e-04972097fb4b',true,'8a23b719-a923-4a18-bd6e-04972097fb4b');
-
-INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES
- ('10970000-0000-4000-8000-0000000000a1','10970000-0000-4000-8000-000000000001','descendants'),
- ('10970000-0000-4000-8000-0000000000a2','10970000-0000-4000-8000-000000000002','descendants');
-
-INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by) VALUES
- ('10970000-0000-4000-8000-0000000000a1','FINANCIAL_SETTLEMENT_APPROVE','10970000-0000-4000-8000-000000000001','8a23b719-a923-4a18-bd6e-04972097fb4b'),
- ('10970000-0000-4000-8000-0000000000a2','FINANCIAL_SETTLEMENT_APPROVE','10970000-0000-4000-8000-000000000002','8a23b719-a923-4a18-bd6e-04972097fb4b');
+-- The two admin appointments are deliberately NOT here: T1-T3 are the "no financial admin exists"
+-- half of the rule, so the admins are appointed inside the DO block, at the point where the
+-- scenario appoints them. Creating them here would make T1 assert the opposite of its own name.
 
 INSERT INTO public.drivers(id, user_id, full_name) VALUES
  ('10970000-0000-4000-8000-0000000000d1','10970000-0000-4000-8000-0000000000c1','1097 captain one'),
@@ -100,8 +93,19 @@ BEGIN
   ASSERT v_src = 'owner_no_financial_admin',
     format('1097 FAIL: an owner approval under the fallback recorded approval_source=%s', coalesce(v_src,'NULL'));
 
-  -- T4 the region now has a covering financial admin (already inserted above, active and granted
-  -- on region 1097R1). The state flips, and it names exactly that admin.
+  -- T4 the region now has a covering financial admin. The state flips, and it names exactly that
+  -- admin. This is the appointment the owner would make: a financial admin covering 1097R1, and
+  -- a second one covering 1097R2 who must not count for a captain in 1097R1.
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by) VALUES
+   (v_a,'8a23b719-a923-4a18-bd6e-04972097fb4b',true,'8a23b719-a923-4a18-bd6e-04972097fb4b'),
+   (v_o,'8a23b719-a923-4a18-bd6e-04972097fb4b',true,'8a23b719-a923-4a18-bd6e-04972097fb4b');
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES
+   (v_a,'10970000-0000-4000-8000-000000000001','descendants'),
+   (v_o,'10970000-0000-4000-8000-000000000002','descendants');
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by) VALUES
+   (v_a,'FINANCIAL_SETTLEMENT_APPROVE','10970000-0000-4000-8000-000000000001','8a23b719-a923-4a18-bd6e-04972097fb4b'),
+   (v_o,'FINANCIAL_SETTLEMENT_APPROVE','10970000-0000-4000-8000-000000000002','8a23b719-a923-4a18-bd6e-04972097fb4b');
+
   v_st := public._captain_withdrawal_approval_state(v_w2);
   ASSERT v_st->>'state' = 'financial_admin',
     format('1097 FAIL: with a covering financial admin the state was %s (%s)',
@@ -146,19 +150,19 @@ BEGIN
            WHERE id IN (v_w1, v_w2)) = 2,
     '1097 FAIL: the owner fallback and the financial admin approval look identical in the record';
 
-  -- T9 a captain with no region is refused by name rather than falling back to the owner
+  -- T9 a captain with no region of his own is NOT a dead end, and this assertion says so rather
+  -- than the opposite. 887's resolver is _ops_scope_region(_driver_region(driver)), and
+  -- _ops_scope_region(NULL) falls back to the root region (361:14-26), so a captain with no
+  -- region resolves to the root and the rule "a withdrawal must be approvable by someone" still
+  -- holds. region_unresolved is reserved for a database with no root region at all, which this
+  -- fixture does not build - so asserting it here would assert a state this schema cannot reach.
   v_st := public._captain_withdrawal_approval_state(v_w3);
-  ASSERT v_st->>'state' = 'region_unresolved',
-    format('1097 FAIL: a captain with no region resolved to %s (%s)',
-           coalesce(v_st->>'state','NULL'), v_st::text);
-  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_ow,'role','authenticated')::text, true);
-  EXECUTE 'SET LOCAL ROLE authenticated';
-  v_res := public.admin_review_withdrawal(v_w3, true, NULL);
-  EXECUTE 'RESET ROLE';
-  ASSERT coalesce(v_res->>'ok','false') <> 'true',
-    format('1097 FAIL: an unresolved region fell back to the owner instead of refusing (%s)', v_res::text);
-  SELECT status INTO v_status FROM public.withdrawal_requests WHERE id = v_w3;
-  ASSERT v_status = 'pending', '1097 FAIL: the unresolved-region refusal changed the request';
+  ASSERT v_st->>'state' <> 'region_unresolved',
+    format('1097 FAIL: a captain with no region resolved to region_unresolved, which the root fallback in 887 should prevent (%s)', v_st::text);
+  ASSERT v_st->>'region' IS NOT NULL,
+    format('1097 FAIL: the fallback resolved to no region at all (%s)', v_st::text);
+  ASSERT (v_st->>'state' = 'owner_no_financial_admin') OR jsonb_array_length(v_st->'admins') > 0,
+    format('1097 FAIL: nobody can approve a withdrawal for a captain with no region - the dead end this assertion exists to rule out (%s)', v_st::text);
 END $$;
 
 ROLLBACK;

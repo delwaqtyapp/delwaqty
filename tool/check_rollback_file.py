@@ -43,6 +43,15 @@ With no argument it checks every file under `supabase/rollback`, which is how CI
 runs it. Until that was added, CI only ever ran `--self-test`: the scanner was
 proven and no file in this repository was ever read by it, so a rollback with a
 top-level BEGIN went green and the runner refused it at apply time instead.
+
+--require-record is a second mode with a different policy. The default check is
+the run-time one and must pass for every rollback in the tree, because a rollback
+refused during an incident is worse than an unrecorded one, and the 205 rollbacks
+written before `supabase_migrations.rollback_records` existed carry no record.
+--require-record is the CI mode: it is what a new or changed rollback file has to
+satisfy, so the requirement adopts without breaking the files already there. The
+sweep that brings the older files up to it is a separate change, and it runs after
+the CI step so the two cannot disagree.
 """
 
 import argparse
@@ -221,16 +230,28 @@ def record_problems(name, text):
         return ["the file name carries no version, so a rollback record cannot "
                 "name it"]
     version = match.group(1)
-    if "insert into %s" % RECORD_TABLE not in lowered:
+    at = lowered.find("insert into %s" % RECORD_TABLE)
+    if at < 0:
         return ["no rollback record: there is no INSERT INTO %s. The registry row "
                 "stays after a rollback, so this table is the only place that says "
                 "the fix is gone" % RECORD_TABLE]
+    # Both checks are scoped to the INSERT and to the guard around it, not to the
+    # file. A file that records the wrong version but mentions the right one
+    # somewhere else - in a notice, in a string, in another statement - passed a
+    # file-wide check, and the version is the one thing the record exists to carry.
+    end = lowered.find(";", at)
+    statement = body[at:] if end < 0 else body[at:end + 1]
+    # The guard has to be the IF that wraps this INSERT, so it must be in the same
+    # statement block: everything after the last semicolon before the INSERT. A
+    # to_regclass() in an earlier statement guards nothing.
+    before = body[max(0, at - 400):at]
+    guard = before[before.rfind(";") + 1:].lower()
     problems = []
-    if "to_regclass('%s')" % RECORD_TABLE not in lowered:
+    if ("to_regclass('%s')" % RECORD_TABLE not in guard or "then" not in guard):
         problems.append("the INSERT INTO %s is not guarded by to_regclass('%s'), so "
                         "the rollback fails on a database that predates the table"
                         % (RECORD_TABLE, RECORD_TABLE))
-    if "'%s'" % version not in body:
+    if "'%s'" % version not in statement:
         problems.append("the record does not name this file's version '%s', so it "
                         "would record a different migration as rolled back" % version)
     return problems
@@ -386,6 +407,17 @@ def self_test():
          "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT "
          "NULL THEN INSERT INTO supabase_migrations.rollback_records (version) VALUES "
          "('984'); END IF; END $r$;\n", 1),
+        ("a right version mentioned elsewhere does not cover a wrong one",
+         "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT "
+         "NULL THEN INSERT INTO supabase_migrations.rollback_records (version) VALUES "
+         "('984'); END IF; END $r$;\n-- 892 was rolled back here\n"
+         "RAISE NOTICE '892 rolled back';\n", 1),
+        ("a guard elsewhere in the file does not guard the INSERT",
+         "892_x_rollback.sql",
+         "SELECT to_regclass('supabase_migrations.rollback_records');\n"
+         "DO $r$ BEGIN INSERT INTO supabase_migrations.rollback_records (version) "
+         "VALUES ('892'); END $r$;\n", 1),
         ("a record mentioned only in a comment does not count", "892_x_rollback.sql",
          "-- INSERT INTO supabase_migrations.rollback_records VALUES ('892');\n"
          "DROP TABLE u;\n", 1),

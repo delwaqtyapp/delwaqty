@@ -192,6 +192,11 @@ ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = ROOT / "supabase" / "migrations"
 LEDGER = "supabase_migrations.schema_migrations"
 ROLLBACK_RECORDS = "supabase_migrations.rollback_records"
+# How long the rollback history may take before the report says it could not be
+# read. It is advisory: a rollback that happened is worth knowing about, and it
+# is never worth thirty minutes of an unrelated deployment. The transports
+# default to 1800s, which is the wait this bounds.
+HISTORY_READ_TIMEOUT = 5
 API_BASE = "https://api.supabase.com/v1"
 
 # The CLI's own pattern (tool/check_migration_filenames.py pins the same string
@@ -571,7 +576,7 @@ class PsqlTransport:
         self.expected_database = database
         self.target = "%s@%s/%s" % (parts.username or "", host, database)
 
-    def _run(self, args, sql=None, read_only=False):
+    def _run(self, args, sql=None, read_only=False, timeout=1800):
         cmd = ["psql", self.url, "-X", "-q", "-v", "ON_ERROR_STOP=1"] + args
         env = None
         if read_only:
@@ -584,10 +589,17 @@ class PsqlTransport:
                     "so a read-only session cannot be proven here. Unset it and "
                     "re-run")
             env = dict(os.environ)
-            env["PGOPTIONS"] = (opts + " -c default_transaction_read_only=on").strip()
+            # The server stops the query first, so a bounded read is bounded on
+            # both sides: the statement timeout ends it in the database, and the
+            # process timeout below ends it even if the server never answers.
+            env["PGOPTIONS"] = (opts + " -c default_transaction_read_only=on"
+                                " -c statement_timeout=%d" % int(timeout * 1000)).strip()
         try:
             proc = subprocess.run(cmd, input=sql, capture_output=True, text=True,
-                                  timeout=1800, env=env)
+                                  timeout=timeout, env=env)
+        except subprocess.TimeoutExpired:
+            return None, "", ("the read did not finish within %gs and was cancelled. "
+                              "It is a read: nothing was written" % timeout)
         except FileNotFoundError:
             raise Refused("psql is not installed. Use --target project:<ref> with "
                           "SUPABASE_ACCESS_TOKEN, or install the postgres client")
@@ -595,9 +607,9 @@ class PsqlTransport:
             return None, "", str(exc)
         return proc.returncode, proc.stdout, proc.stderr
 
-    def _rows(self, sql, read_only=False):
+    def _rows(self, sql, read_only=False, timeout=1800):
         rc, out, err = self._run(["-t", "-A", "-F", "\x1f", "-c", sql],
-                                 read_only=read_only)
+                                 read_only=read_only, timeout=timeout)
         if rc != 0:
             raise Refused("registry read failed: %s" % (err or out).strip()[:400])
         result = []
@@ -606,11 +618,11 @@ class PsqlTransport:
                 result.append(line.split("\x1f"))
         return result
 
-    def rows(self, sql):
-        return self._rows(sql)
+    def rows(self, sql, timeout=1800):
+        return self._rows(sql, timeout=timeout)
 
-    def read_only_rows(self, sql):
-        return self._rows(require_read_only(sql), read_only=True)
+    def read_only_rows(self, sql, timeout=1800):
+        return self._rows(require_read_only(sql), read_only=True, timeout=timeout)
 
     def execute_batch(self, batch):
         """(state, detail), where state is committed, rolled_back or unknown.
@@ -663,7 +675,7 @@ class ApiTransport:
         self.expected_database = "postgres"
         self.target = "project:%s" % project
 
-    def _post(self, sql):
+    def _post(self, sql, timeout=1800):
         body = json.dumps({"query": sql}).encode("utf-8")
         request = urllib.request.Request(
             "%s/projects/%s/database/query" % (API_BASE, self.project),
@@ -676,15 +688,15 @@ class ApiTransport:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=1800) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.status, response.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read().decode("utf-8", "replace")
         except Exception as exc:  # noqa: BLE001 - reported, not raised
             return None, str(exc)
 
-    def _rows_of(self, sql):
-        status, body = self._post(sql)
+    def _rows_of(self, sql, timeout=1800):
+        status, body = self._post(sql, timeout=timeout)
         if status != 200 and status != 201:
             raise Refused("registry read failed (HTTP %s): %s"
                           % (status, body.strip()[:400]))
@@ -705,10 +717,10 @@ class ApiTransport:
                            for k in row])
         return result
 
-    def rows(self, sql):
-        return self._rows_of(sql)
+    def rows(self, sql, timeout=1800):
+        return self._rows_of(sql, timeout=timeout)
 
-    def read_only_rows(self, sql):
+    def read_only_rows(self, sql, timeout=1800):
         """A read the server is told to refuse writes for, in the same session.
 
         The SET goes first in the same request, so the statement after it runs in
@@ -717,7 +729,7 @@ class ApiTransport:
         server rather than by this tool.
         """
         return self._rows_of("SET default_transaction_read_only = on;\n"
-                             + require_read_only(sql))
+                             + require_read_only(sql), timeout=timeout)
 
     def execute_batch(self, batch):
         """(state, detail). A timeout or a 5xx is unknown, never a rollback."""
@@ -806,11 +818,20 @@ def high_water(transport):
         raise Refused("the registry high-water could not be read: %r" % (rows,))
 
 
-def read(transport, sql, read_only=False):
-    """One read. read_only=True goes through the guard and the read-only session."""
+def read(transport, sql, read_only=False, timeout=None):
+    """One read. read_only=True goes through the guard and the read-only session.
+
+    timeout bounds the wait in seconds, on both sides where the transport allows
+    it. A caller that can do without the answer passes one, so a slow read cannot
+    hold a run that has other work to do.
+    """
+    if timeout is None:
+        if read_only:
+            return transport.read_only_rows(sql)
+        return transport.rows(sql)
     if read_only:
-        return transport.read_only_rows(sql)
-    return transport.rows(sql)
+        return transport.read_only_rows(sql, timeout=timeout)
+    return transport.rows(sql, timeout=timeout)
 
 
 def recorded(transport, versions, read_only=False):
@@ -846,20 +867,27 @@ def rollback_records(transport):
     every CI replay.
     """
     present = read(transport, "SELECT to_regclass(%s) IS NOT NULL"
-                   % sql_literal(ROLLBACK_RECORDS), read_only=True)
+                   % sql_literal(ROLLBACK_RECORDS), read_only=True,
+                   timeout=HISTORY_READ_TIMEOUT)
     if not present or str(present[0][0]).strip().lower() not in ("t", "true"):
         return {}
-    # The free text is base64 on the way out. psql's aligned-free output
-    # separates fields inside a row but not rows themselves, so a reason with a
-    # newline in it - which is what an operator pasting an explanation writes -
-    # arrived as two short rows and the row check below refused a legitimate
-    # rollback. Base64 has no newlines, so the row survives any transport.
+    # The free text is base64 on the way out, and the wrapping Postgres puts in
+    # base64 every 76 characters is stripped in the same expression. Without
+    # that, a long reason arrives as several output lines: psql's unaligned
+    # output separates fields inside a row and not rows themselves, so the
+    # wrapped text read as extra short rows and the row check refused a
+    # legitimate rollback. Every column is aliased distinctly because the
+    # management API answers a row as a JSON object keyed by column name, and
+    # two unnamed expressions come back under one key with one of them lost.
     rows = read(transport,
-                "SELECT version, rolled_back_at::text, "
-                "encode(convert_to(reason, 'UTF8'), 'base64'), "
-                "encode(convert_to(operator, 'UTF8'), 'base64') "
+                "SELECT version AS rollback_version, "
+                "rolled_back_at::text AS rollback_at_text, "
+                "replace(encode(convert_to(reason, 'UTF8'), 'base64'), E'\\n', '') "
+                "AS reason_b64, "
+                "replace(encode(convert_to(operator, 'UTF8'), 'base64'), E'\\n', '') "
+                "AS operator_b64 "
                 "FROM %s ORDER BY rolled_back_at" % ROLLBACK_RECORDS,
-                read_only=True)
+                read_only=True, timeout=HISTORY_READ_TIMEOUT)
     return parse_rollback_rows(rows)
 
 
@@ -908,8 +936,10 @@ def render_rollback_records(records, limit=20):
         return []
     if not records:
         return ["rollback records on this database: none"]
-    lines = ["rollback records on this database: %d. A rolled-back fix is NOT in "
-             "this database, even though its registry row is:" % len(records)]
+    lines = ["rollback records on this database: %d. Each is a rollback that "
+             "happened here. The registry row for that version still says applied, "
+             "so the row cannot tell you whether the fix is in force now - a later "
+             "migration may have brought it back:" % len(records)]
     for version in sorted(records, key=lambda v: (len(v), v))[:limit]:
         when, reason, operator = records[version]
         # One line per record, whatever the reason held: the text is preserved in
@@ -1649,7 +1679,10 @@ def attribution():
 class _FailingHistory:
     """A transport whose history read fails, for the non-fatal report case."""
 
-    def read_only_rows(self, sql):
+    def read_only_rows(self, sql, timeout=1800):
+        raise Refused("the history table is on fire")
+
+    def rows(self, sql, timeout=1800):
         raise Refused("the history table is on fire")
 
 
@@ -1878,8 +1911,10 @@ def self_test():
     case("a rollback record names the version, the time, who and why",
          render_rollback_records(
              {"892": ("2026-12-07 10:00:00+00", "restore the grants", "postgres")})
-         == ["rollback records on this database: 1. A rolled-back fix is NOT in this "
-             "database, even though its registry row is:",
+         == ["rollback records on this database: 1. Each is a rollback that "
+             "happened here. The registry row for that version still says applied, "
+             "so the row cannot tell you whether the fix is in force now - a later "
+             "migration may have brought it back:",
              "  892 rolled back 2026-12-07 10:00:00+00 by postgres: restore the grants"])
     case("a record with no operator or reason still prints",
          render_rollback_records({"984": ("t", None, "")})[1]
@@ -1903,6 +1938,21 @@ def self_test():
     case("a history query that fails is printed, not raised",
          report_rollback_records(_FailingHistory())[0].startswith(
              "rollback records could not be read: the history table is on fire"))
+    case("a long multiline reason round-trips whole",
+         parse_rollback_rows([["892", "t",
+                               _b64("x" * 200 + "\n" + "y" * 120),
+                               _b64("postgres")]])["892"][1]
+         == "x" * 200 + "\n" + "y" * 120)
+    case("the history query strips the line breaks Postgres wraps base64 in",
+         inspect.getsource(rollback_records).count("replace(encode(convert_to(") == 2
+         and "base64'), E'" in inspect.getsource(rollback_records))
+    case("the history query aliases every column distinctly",
+         all(alias in inspect.getsource(rollback_records) for alias in
+             ("AS rollback_version", "AS rollback_at_text", "AS reason_b64",
+              "AS operator_b64")))
+    case("the history read is bounded well below the transports' 1800s default",
+         HISTORY_READ_TIMEOUT <= 10
+         and "timeout=HISTORY_READ_TIMEOUT" in inspect.getsource(rollback_records))
     case("--verify never reads the rollback records, so it cannot be blocked by them",
          "rollback_records" not in inspect.getsource(verify))
     case("the report caps at the limit and counts the rest",

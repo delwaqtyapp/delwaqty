@@ -1,4 +1,4 @@
--- 977: the goods a refused delivery leaves with the captain come back to the
+-- 1119: the goods a refused delivery leaves with the captain come back to the
 --      shop, or go to a second customer, and the money already moved does not.
 --
 -- WHY THIS EXISTS
@@ -74,12 +74,12 @@
 --
 -- DEPENDS ON 912 (the incident, the fee, the debt) and on 970 for the debt path.
 --   Nothing here rewrites a body 912 or 849 owns: the attach point is a trigger.
--- ROLLBACK: supabase/rollback/977_refusal_goods_return_and_redelivery_rollback.sql.
+-- ROLLBACK: supabase/rollback/1119_refusal_goods_return_and_redelivery_rollback.sql.
 -- RUN BEFORE CI, ON A STUB, NOT ON THE REAL SCHEMA: this migration and both
 --   branches of its rollback were applied to a scratch PostgreSQL 16 whose tables
 --   were built from 000_baseline's column definitions, with pos_stock_apply
 --   stubbed to the interface 967 published and the pgTAP assertions shimmed. All
---   33 assertions in 977_goods_return_and_redelivery_test.sql passed there. That
+--   33 assertions in 1119_goods_return_and_redelivery_test.sql passed there. That
 --   proves the bodies parse and the state machine holds; it proves nothing about
 --   the real database's constraints, RLS or grants, which CI exercises first.
 
@@ -90,11 +90,11 @@ BEGIN
      OR to_regclass('public.order_items') IS NULL
      OR to_regclass('public.products') IS NULL
      OR to_regclass('public.platform_settings') IS NULL THEN
-    RAISE EXCEPTION '977 A0: a table this migration needs is missing';
+    RAISE EXCEPTION '1119 A0: a table this migration needs is missing';
   END IF;
   IF to_regprocedure('public.is_merchant_owner(uuid)') IS NULL
      OR to_regprocedure('public.write_audit(text,text,text,jsonb)') IS NULL THEN
-    RAISE EXCEPTION '977 A0: a helper this migration calls is missing';
+    RAISE EXCEPTION '1119 A0: a helper this migration calls is missing';
   END IF;
   -- 967 is the only writer of products.stock_quantity after it lands, and this
   -- file restores through it. Absent, this migration would create a second path
@@ -103,14 +103,14 @@ BEGIN
   -- The check is by NAME, not by a signature copied from memory: a wrong type
   -- list here would refuse to apply a correct migration, and the parameter names
   -- below are the ones 967's own interface names. What this guard must not do is
-  -- let 977 create a second stock writer, and a function called pos_stock_apply
+  -- let 1119 create a second stock writer, and a function called pos_stock_apply
   -- in public is what says that writer already exists.
   SELECT string_agg(p.oid::regprocedure::text, ' | ')
     INTO v_fn
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname = 'pos_stock_apply';
   IF v_fn IS NULL THEN
-    RAISE EXCEPTION '977 A0: pos_stock_apply is missing; 967 (stock batches) must merge before 977, because this file restores stock through it and must not write products.stock_quantity itself';
+    RAISE EXCEPTION '1119 A0: pos_stock_apply is missing; 967 (stock batches) must merge before 1119, because this file restores stock through it and must not write products.stock_quantity itself';
   END IF;
   -- These four are the arguments 967 published in its own interface: p_op,
   -- p_place, p_batch_id, p_client_op_id. The rest of the call (p_merchant_id,
@@ -124,16 +124,16 @@ BEGIN
         WHERE n.nspname = 'public' AND p.proname = 'pos_stock_apply'
           AND want.name = ANY (coalesce(p.proargnames, ARRAY[]::text[]))))
   THEN
-    RAISE EXCEPTION '977 A0: pos_stock_apply exists but not with the argument names 967 published (p_op, p_place, p_batch_id, p_client_op_id). Found: %', v_fn;
+    RAISE EXCEPTION '1119 A0: pos_stock_apply exists but not with the argument names 967 published (p_op, p_place, p_batch_id, p_client_op_id). Found: %', v_fn;
   END IF;
-  RAISE NOTICE '977 A0: restoring stock through %', v_fn;
+  RAISE NOTICE '1119 A0: restoring stock through %', v_fn;
   IF to_regclass('public.goods_returns') IS NOT NULL THEN
-    RAISE EXCEPTION '977 A0: goods_returns already exists';
+    RAISE EXCEPTION '1119 A0: goods_returns already exists';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
                     AND column_name = 'refusal_reason_code') THEN
-    RAISE EXCEPTION '977 A0: delivery_incidents.refusal_reason_code is missing; 912 must land first';
+    RAISE EXCEPTION '1119 A0: delivery_incidents.refusal_reason_code is missing; 912 must land first';
   END IF;
 END
 $a0$;
@@ -141,7 +141,7 @@ $a0$;
 ALTER TABLE public.platform_settings
   ADD COLUMN IF NOT EXISTS refusal_return_window_hours integer NOT NULL DEFAULT 12;
 COMMENT ON COLUMN public.platform_settings.refusal_return_window_hours IS
-  '977: how long a merchant has to confirm that refused goods came back before the return closes itself. A window, not a fee.';
+  '1119: how long a merchant has to confirm that refused goods came back before the return closes itself. A window, not a fee.';
 
 ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS redelivery_of uuid REFERENCES public.orders(id);
@@ -169,7 +169,7 @@ ALTER TABLE public.goods_returns ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.goods_returns FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.goods_returns TO service_role;
 COMMENT ON TABLE public.goods_returns IS
-  '977: the goods a refused delivery left with the captain. One row per order, one terminal outcome, one restock (restocked_at). No money lives here.';
+  '1119: the goods a refused delivery left with the captain. One row per order, one terminal outcome, one restock (restocked_at). No money lives here.';
 
 -- ─────────── the row opens itself, so 912 keeps owning the refusal ────────
 CREATE OR REPLACE FUNCTION public._open_goods_return()
@@ -242,7 +242,7 @@ BEGIN
         -- a replay of this exact restore: the units are already back
         CONTINUE;
       END IF;
-      RAISE EXCEPTION '977 restock failed for product %: %', r.product_id, v_res;
+      RAISE EXCEPTION '1119 restock failed for product %: %', r.product_id, v_res;
     END IF;
   END LOOP;
 
@@ -470,24 +470,24 @@ GRANT EXECUTE ON FUNCTION public.set_refusal_return_window(integer) TO authentic
 DO $post$
 BEGIN
   IF to_regclass('public.goods_returns') IS NULL THEN
-    RAISE EXCEPTION '977 postcheck: goods_returns was not created';
+    RAISE EXCEPTION '1119 postcheck: goods_returns was not created';
   END IF;
   IF to_regprocedure('public.merchant_confirm_return(uuid)') IS NULL
      OR to_regprocedure('public.link_redelivery(uuid,uuid)') IS NULL
      OR to_regprocedure('public.get_return_status(uuid)') IS NULL
      OR to_regprocedure('public.refusal_return_autoclose_sweep()') IS NULL THEN
-    RAISE EXCEPTION '977 postcheck: a function is missing';
+    RAISE EXCEPTION '1119 postcheck: a function is missing';
   END IF;
   IF has_function_privilege('anon', 'public.merchant_confirm_return(uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.link_redelivery(uuid,uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION '977 postcheck: anon can close a return';
+    RAISE EXCEPTION '1119 postcheck: anon can close a return';
   END IF;
   IF has_table_privilege('authenticated', 'public.goods_returns', 'SELECT') THEN
-    RAISE EXCEPTION '977 postcheck: a client can read the returns table directly';
+    RAISE EXCEPTION '1119 postcheck: a client can read the returns table directly';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_open_goods_return') THEN
-    RAISE EXCEPTION '977 postcheck: the trigger that opens a return is missing';
+    RAISE EXCEPTION '1119 postcheck: the trigger that opens a return is missing';
   END IF;
-  RAISE NOTICE '977 postcheck: returns open themselves, close once, and restock once';
+  RAISE NOTICE '1119 postcheck: returns open themselves, close once, and restock once';
 END
 $post$;

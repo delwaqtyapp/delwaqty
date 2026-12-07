@@ -1,9 +1,9 @@
--- 977: the goods a refused delivery leaves with the captain come back to the shop.
+-- 1119: the goods a refused delivery leaves with the captain come back to the shop.
 --
 -- It must: open a return the moment a refusal is recorded, and for nothing else;
 -- let the shop's own owner close it once and tell a second tap what happened;
 -- restore stock exactly once, through 967's pos_stock_apply, with no second writer
--- and no direct products.stock_quantity UPDATE in 977; let the same goods go to a
+-- and no direct products.stock_quantity UPDATE in 1119; let the same goods go to a
 -- second customer of the same shop and to nobody else; close a return the shop
 -- never confirmed once the window passes, and say so to the shop; and keep each of
 -- those answers readable to the three people involved and to nobody else.
@@ -17,20 +17,20 @@
 -- 967's column to assert; this file reads products.stock_quantity, the column the
 -- order path decrements and 601 restores.
 --
--- Run after migration 977, which itself refuses to apply until 967 is on master.
+-- Run after migration 1119, which itself refuses to apply until 967 is on master.
 
 BEGIN;
 SELECT plan(33);
 
-CREATE TEMP TABLE _t977 (cap uuid, cu_a uuid, cu_b uuid, oth uuid, own uuid,
+CREATE TEMP TABLE _t1119 (cap uuid, cu_a uuid, cu_b uuid, oth uuid, own uuid,
                          mow uuid, mow2 uuid, m1 uuid, m2 uuid, d1 uuid,
                          p1 uuid, p3 uuid,
                          o_a uuid, o_a3 uuid, o_a4 uuid, o_a5 uuid, o_a6 uuid,
                          o_b uuid, o_other uuid, o_same uuid, o_noret uuid);
-GRANT SELECT ON _t977 TO anon, authenticated;
+GRANT SELECT ON _t1119 TO anon, authenticated;
 -- The fixture records which step died, and why, in the test's own title: the CI
 -- log cuts a failing line at about 120 characters and drops the diagnostic.
-CREATE TEMP TABLE _t977_fxerr (step text, msg text);
+CREATE TEMP TABLE _t1119_fxerr (step text, msg text);
 
 DO $fx$
 DECLARE
@@ -137,20 +137,20 @@ BEGIN
            (r_a6,    o_a6,    cap, 'driver', 'customer_refused', 'مش عايزه', 'open', 'not_wanted');
 
   v_step := 'fixture table';
-  INSERT INTO _t977 VALUES (cap, cu_a, cu_b, oth, own, mow, mow2, m1, m2, d1,
+  INSERT INTO _t1119 VALUES (cap, cu_a, cu_b, oth, own, mow, mow2, m1, m2, d1,
     p1, p3, o_a, o_a3, o_a4, o_a5, o_a6, o_b, o_other, o_same, o_noret);
 EXCEPTION WHEN OTHERS THEN
-  INSERT INTO _t977_fxerr VALUES (v_step, SQLSTATE || ' ' || SQLERRM);
+  INSERT INTO _t1119_fxerr VALUES (v_step, SQLSTATE || ' ' || SQLERRM);
 END
 $fx$;
 
-SELECT ok(NOT EXISTS (SELECT 1 FROM _t977_fxerr),
+SELECT ok(NOT EXISTS (SELECT 1 FROM _t1119_fxerr),
   'fixture: ' || COALESCE((SELECT 'died at ' || step || ': ' || left(msg, 70)
-                             FROM _t977_fxerr LIMIT 1),
+                             FROM _t1119_fxerr LIMIT 1),
                           'two customers, two shops, a captain, nine orders, seven incidents'));
 
 -- helpers: call each function as a named person, the way the app does
-CREATE OR REPLACE FUNCTION pg_temp.t977_confirm(p_uid uuid, p_order uuid)
+CREATE OR REPLACE FUNCTION pg_temp.t1119_confirm(p_uid uuid, p_order uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE v jsonb;
 BEGIN
@@ -162,7 +162,7 @@ BEGIN
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION pg_temp.t977_link(p_uid uuid, p_a uuid, p_b uuid)
+CREATE OR REPLACE FUNCTION pg_temp.t1119_link(p_uid uuid, p_a uuid, p_b uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE v jsonb;
 BEGIN
@@ -174,7 +174,7 @@ BEGIN
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION pg_temp.t977_status(p_uid uuid, p_order uuid)
+CREATE OR REPLACE FUNCTION pg_temp.t1119_status(p_uid uuid, p_order uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE v jsonb;
 BEGIN
@@ -186,11 +186,11 @@ BEGIN
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION pg_temp.t977_read_returns()
+CREATE OR REPLACE FUNCTION pg_temp.t1119_read_returns()
 RETURNS text LANGUAGE plpgsql AS $fn$
 DECLARE v_n bigint;
 BEGIN
-  PERFORM set_config('request.jwt.claim.sub', (SELECT cu_a FROM _t977)::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT cu_a FROM _t1119)::text, true);
   PERFORM set_config('role', 'authenticated', true);
   BEGIN
     SELECT count(*) INTO v_n FROM public.goods_returns;
@@ -203,7 +203,7 @@ BEGIN
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION pg_temp.t977_window(p_uid uuid, p_hours integer)
+CREATE OR REPLACE FUNCTION pg_temp.t1119_window(p_uid uuid, p_hours integer)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE v jsonb;
 BEGIN
@@ -216,96 +216,96 @@ END
 $fn$;
 
 -- ── the row opens itself, once, and only for a refusal ───────────────────
-SELECT is((SELECT g.status FROM public.goods_returns g, _t977 t WHERE g.order_id = t.o_a),
+SELECT is((SELECT g.status FROM public.goods_returns g, _t1119 t WHERE g.order_id = t.o_a),
   'returning', 'a refusal opens a return for the order the captain kept the goods of');
 
-SELECT is((SELECT count(*) FROM public.goods_returns g, _t977 t WHERE g.order_id = t.o_noret),
+SELECT is((SELECT count(*) FROM public.goods_returns g, _t1119 t WHERE g.order_id = t.o_noret),
   0::bigint, 'an incident that is not a refusal opens no return');
 
-SELECT is((SELECT count(*) FROM public.goods_returns g, _t977 t WHERE g.order_id = t.o_a),
+SELECT is((SELECT count(*) FROM public.goods_returns g, _t1119 t WHERE g.order_id = t.o_a),
   1::bigint, 'a second refusal on the same order leaves one return, not two');
 
 -- ── the shop's own owner closes it, once ─────────────────────────────────
-SELECT is((pg_temp.t977_confirm((SELECT oth FROM _t977), (SELECT o_a FROM _t977)) ->> 'code'),
+SELECT is((pg_temp.t1119_confirm((SELECT oth FROM _t1119), (SELECT o_a FROM _t1119)) ->> 'code'),
   'FORBIDDEN', 'another shop''s owner cannot close this shop''s return');
 
-SELECT is((SELECT g.status FROM public.goods_returns g, _t977 t WHERE g.order_id = t.o_a),
+SELECT is((SELECT g.status FROM public.goods_returns g, _t1119 t WHERE g.order_id = t.o_a),
   'returning', 'the refused close changed nothing');
 
-SELECT is((pg_temp.t977_confirm((SELECT mow FROM _t977), (SELECT o_a FROM _t977)) ->> 'ok'),
+SELECT is((pg_temp.t1119_confirm((SELECT mow FROM _t1119), (SELECT o_a FROM _t1119)) ->> 'ok'),
   'true', 'the shop''s owner closes the return');
 
 SELECT is((SELECT g.status || '/' || (g.restocked_at IS NOT NULL)::text
-             FROM public.goods_returns g, _t977 t WHERE g.order_id = t.o_a),
+             FROM public.goods_returns g, _t1119 t WHERE g.order_id = t.o_a),
   'returned/true', 'the return is closed and records that the goods were restocked');
 
-SELECT is((pg_temp.t977_confirm((SELECT mow FROM _t977), (SELECT o_a FROM _t977)) ->> 'code'),
+SELECT is((pg_temp.t1119_confirm((SELECT mow FROM _t1119), (SELECT o_a FROM _t1119)) ->> 'code'),
   'ALREADY_CLOSED', 'a second tap is told it is already closed, not silently ignored');
 
-SELECT is((SELECT p.stock_quantity FROM public.products p, _t977 t WHERE p.id = t.p1),
-  102, 'the two units came back to the shelf through 967''s pos_stock_apply (if this fails, read pos_stock_apply, not 977)');
+SELECT is((SELECT p.stock_quantity FROM public.products p, _t1119 t WHERE p.id = t.p1),
+  102, 'the two units came back to the shelf through 967''s pos_stock_apply (if this fails, read pos_stock_apply, not 1119)');
 
-SELECT is((SELECT p.stock_quantity FROM public.products p, _t977 t WHERE p.id = t.p3),
+SELECT is((SELECT p.stock_quantity FROM public.products p, _t1119 t WHERE p.id = t.p3),
   NULL::integer, 'an uncounted product is skipped, never counted from nothing');
 
-SELECT is((SELECT count(*) FROM public.activity_logs a, _t977 t
+SELECT is((SELECT count(*) FROM public.activity_logs a, _t1119 t
             WHERE a.action = 'GOODS_RETURNED'
               AND a.resource_id = (SELECT g.id::text FROM public.goods_returns g WHERE g.order_id = t.o_a)),
   1::bigint, 'the close is in the audit log');
 
 -- ── the same goods go to a second customer, and to nobody else ───────────
-SELECT is((pg_temp.t977_link((SELECT mow FROM _t977), (SELECT o_a3 FROM _t977),
-                             (SELECT o_other FROM _t977)) ->> 'code'),
+SELECT is((pg_temp.t1119_link((SELECT mow FROM _t1119), (SELECT o_a3 FROM _t1119),
+                             (SELECT o_other FROM _t1119)) ->> 'code'),
   'OTHER_MERCHANT', 'a redelivery cannot point at another shop''s order');
 
-SELECT is((pg_temp.t977_link((SELECT mow FROM _t977), (SELECT o_a3 FROM _t977),
-                             (SELECT o_same FROM _t977)) ->> 'code'),
+SELECT is((pg_temp.t1119_link((SELECT mow FROM _t1119), (SELECT o_a3 FROM _t1119),
+                             (SELECT o_same FROM _t1119)) ->> 'code'),
   'SAME_CUSTOMER', 'a redelivery cannot point at the same customer''s next order');
 
-SELECT is((pg_temp.t977_link((SELECT mow FROM _t977), (SELECT o_a3 FROM _t977),
-                             (SELECT o_a3 FROM _t977)) ->> 'code'),
+SELECT is((pg_temp.t1119_link((SELECT mow FROM _t1119), (SELECT o_a3 FROM _t1119),
+                             (SELECT o_a3 FROM _t1119)) ->> 'code'),
   'SAME_ORDER', 'an order cannot be a redelivery of itself');
 
-SELECT is((pg_temp.t977_link((SELECT oth FROM _t977), (SELECT o_a3 FROM _t977),
-                             (SELECT o_b FROM _t977)) ->> 'code'),
+SELECT is((pg_temp.t1119_link((SELECT oth FROM _t1119), (SELECT o_a3 FROM _t1119),
+                             (SELECT o_b FROM _t1119)) ->> 'code'),
   'FORBIDDEN', 'someone outside the shop cannot link a redelivery');
 
-SELECT is((pg_temp.t977_link((SELECT mow FROM _t977), (SELECT o_a3 FROM _t977),
-                             (SELECT o_b FROM _t977)) ->> 'ok'),
+SELECT is((pg_temp.t1119_link((SELECT mow FROM _t1119), (SELECT o_a3 FROM _t1119),
+                             (SELECT o_b FROM _t1119)) ->> 'ok'),
   'true', 'the shop links the same goods to a second customer''s order');
 
 SELECT is((SELECT o.redelivery_of::text || '/' || g.redelivery_order_id::text
-             FROM public.orders o, public.goods_returns g, _t977 t
+             FROM public.orders o, public.goods_returns g, _t1119 t
             WHERE o.id = t.o_b AND g.order_id = t.o_a3),
-  (SELECT o_a3::text || '/' || o_b::text FROM _t977),
+  (SELECT o_a3::text || '/' || o_b::text FROM _t1119),
   'both rows say which order came from which');
 
-SELECT is((pg_temp.t977_link((SELECT mow FROM _t977), (SELECT o_a6 FROM _t977),
-                             (SELECT o_b FROM _t977)) ->> 'code'),
+SELECT is((pg_temp.t1119_link((SELECT mow FROM _t1119), (SELECT o_a6 FROM _t1119),
+                             (SELECT o_b FROM _t1119)) ->> 'code'),
   'ALREADY_A_REDELIVERY', 'one order cannot be the redelivery of two returns');
 
-SELECT is((pg_temp.t977_link((SELECT mow FROM _t977), (SELECT o_a FROM _t977),
-                             (SELECT o_b FROM _t977)) ->> 'code'),
+SELECT is((pg_temp.t1119_link((SELECT mow FROM _t1119), (SELECT o_a FROM _t1119),
+                             (SELECT o_b FROM _t1119)) ->> 'code'),
   'INVALID_STATUS', 'a return that is already closed cannot be linked again');
 
 -- ── a shop that never confirms does not hold the record open ─────────────
 UPDATE public.goods_returns SET opened_at = now() - interval '13 hours'
- WHERE order_id = (SELECT o_a4 FROM _t977);
+ WHERE order_id = (SELECT o_a4 FROM _t1119);
 
 SELECT is(public.refusal_return_autoclose_sweep(), 1,
   'the sweep closes the one return that outlived the window, and only that one');
 
 SELECT is((SELECT g.status || '/' || g.auto_closed::text
-             FROM public.goods_returns g, _t977 t WHERE g.order_id = t.o_a4),
+             FROM public.goods_returns g, _t1119 t WHERE g.order_id = t.o_a4),
   'returned/true', 'the swept return is closed as returned and says it closed itself');
 
-SELECT is((SELECT count(*) FROM public.notifications n, _t977 t
+SELECT is((SELECT count(*) FROM public.notifications n, _t1119 t
             WHERE n.user_id = t.mow
               AND n.data ->> 'event' = 'goods_return_autoclosed'
               AND n.data ->> 'order_id' = t.o_a4::text),
   1::bigint, 'the shop is told in Arabic that the return closed itself');
 
-SELECT is((SELECT g.status FROM public.goods_returns g, _t977 t WHERE g.order_id = t.o_a5),
+SELECT is((SELECT g.status FROM public.goods_returns g, _t1119 t WHERE g.order_id = t.o_a5),
   'returning', 'a return still inside the window is left alone');
 
 -- ── what each of the three people can read ───────────────────────────────
@@ -313,31 +313,31 @@ SELECT is((v ->> 'ok') || '/' || (v ->> 'exists') || '/' || (v ->> 'status')
           || '/' || (v ->> 'restocked'),
   'true/true/returned/true',
   'the customer reads his own return, and sees what the row says')
-  FROM (SELECT pg_temp.t977_status((SELECT cu_a FROM _t977), (SELECT o_a FROM _t977)) AS v) q;
+  FROM (SELECT pg_temp.t1119_status((SELECT cu_a FROM _t1119), (SELECT o_a FROM _t1119)) AS v) q;
 
-SELECT is((pg_temp.t977_status((SELECT oth FROM _t977), (SELECT o_a FROM _t977)) ->> 'code'),
+SELECT is((pg_temp.t1119_status((SELECT oth FROM _t1119), (SELECT o_a FROM _t1119)) ->> 'code'),
   'FORBIDDEN', 'a stranger reads no return');
 
 SELECT is((v ->> 'ok') || '/' || (v ->> 'exists'), 'true/false',
   'an order with no return answers that there is none')
-  FROM (SELECT pg_temp.t977_status((SELECT cu_a FROM _t977), (SELECT o_noret FROM _t977)) AS v) q;
+  FROM (SELECT pg_temp.t1119_status((SELECT cu_a FROM _t1119), (SELECT o_noret FROM _t1119)) AS v) q;
 
 -- ── the window is a setting, and only the owner sets it ──────────────────
-SELECT is((pg_temp.t977_window((SELECT mow FROM _t977), 12) ->> 'code'),
+SELECT is((pg_temp.t1119_window((SELECT mow FROM _t1119), 12) ->> 'code'),
   'FORBIDDEN', 'a merchant owner cannot change the platform window');
 
-SELECT is((pg_temp.t977_window((SELECT own FROM _t977), 0) ->> 'code'),
+SELECT is((pg_temp.t1119_window((SELECT own FROM _t1119), 0) ->> 'code'),
   'OUT_OF_RANGE', 'a window of zero hours is refused');
 
 -- The call and the read-back are two statements on purpose: in one statement the
 -- planner is free to evaluate the setting before the function that changes it.
-CREATE TEMP TABLE _t977_out (k text PRIMARY KEY, v jsonb);
-INSERT INTO _t977_out
-  SELECT 'window', pg_temp.t977_window((SELECT own FROM _t977), 18);
+CREATE TEMP TABLE _t1119_out (k text PRIMARY KEY, v jsonb);
+INSERT INTO _t1119_out
+  SELECT 'window', pg_temp.t1119_window((SELECT own FROM _t1119), 18);
 SELECT is((v ->> 'ok') || '/' || (SELECT s.refusal_return_window_hours::text
                                     FROM public.platform_settings s WHERE s.id = 'default'),
   'true/18', 'the owner sets the window and the setting reads back')
-  FROM _t977_out WHERE k = 'window';
+  FROM _t1119_out WHERE k = 'window';
 
 -- ── nobody without a session touches a return ────────────────────────────
 SELECT is(has_function_privilege('anon', 'public.merchant_confirm_return(uuid)', 'EXECUTE'),
@@ -345,7 +345,7 @@ SELECT is(has_function_privilege('anon', 'public.merchant_confirm_return(uuid)',
 SELECT is(has_function_privilege('anon', 'public.link_redelivery(uuid,uuid)', 'EXECUTE'),
   false, 'anon cannot link a redelivery');
 
-SELECT is(pg_temp.t977_read_returns(), 'DENIED',
+SELECT is(pg_temp.t1119_read_returns(), 'DENIED',
   'a signed-in client cannot read the returns table directly');
 
 SELECT * FROM finish();

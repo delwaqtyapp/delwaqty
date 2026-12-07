@@ -211,6 +211,39 @@ BEGIN
     END IF;
   END;
 
+
+  -- ── A dangling settlement_id is tolerated, and the tolerance is pinned ───
+  -- While 1027's foreign key is not in place a credit can name a settlement that no
+  -- longer exists. The undo must still write its reversal, with a NULL link, rather
+  -- than abort on a data problem that has nothing to do with this return. When 1027
+  -- lands this state becomes impossible, the join becomes a plain one, and this case
+  -- comes out with it in its own change.
+  DECLARE
+    v_sale_dang uuid := gen_random_uuid();
+    v_ret_dang uuid := gen_random_uuid();
+  BEGIN
+    INSERT INTO public.platform_commissions
+      (member_id,reference_type,reference_id,gross_amount,commission_rate,
+       commission_amount,net_amount,currency,status,created_at)
+    VALUES (v_owner,'pos_sale',v_sale_dang,60,10,6,54,'EGP','settled','2001-03-08 12:00:00+00');
+
+    PERFORM public._pos_return_commission(v_sale_dang, 60, 0, 60, v_ret_dang);
+    UPDATE public.platform_commissions SET status='settled', settlement_id=gen_random_uuid()
+     WHERE reference_type='pos_sale_return' AND reference_id=v_ret_dang;
+
+    PERFORM public._pos_return_commission(v_sale_dang, 60, 60, 0, v_ret_dang);
+
+    SELECT count(*), max(adjusts_settlement_id::text) INTO v_n, v_s
+      FROM public.platform_commissions
+     WHERE reference_type='pos_sale_return_undo' AND reference_id=v_ret_dang;
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '1015: a dangling settlement_id stopped the reversal (% rows written), expected the undo to tolerate it and still write 1', v_n;
+    END IF;
+    IF v_s IS NOT NULL THEN
+      RAISE EXCEPTION '1015: the reversal links settlement % from a credit whose settlement no longer exists, expected a NULL link', v_s;
+    END IF;
+  END;
+
   -- The old overload is gone: nothing can reach the behaviour this replaces.
   IF to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)') IS NOT NULL THEN
     RAISE EXCEPTION '1015: the 4-argument _pos_return_commission is still installed';

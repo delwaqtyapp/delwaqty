@@ -70,6 +70,19 @@
 --   is no credit row to reverse. That is the truth about that return: nothing was
 --   credited for it, so nothing comes back.
 --
+-- THE LINK JOIN IS TOLERANT ON PURPOSE, AND ONLY UNTIL 1027
+--   The reversal reads the credit's settlement_id through a LEFT JOIN, so a credit
+--   that names a settlement which no longer exists still produces its reversal, with
+--   a NULL link, instead of aborting the undo on a data problem that has nothing to
+--   do with the return being undone. That tolerance is a decision, not an oversight:
+--   the alternative is an undo that fails because of a dangling id somewhere else.
+--
+--   1027 adds the foreign key from platform_commissions.settlement_id to
+--   platform_settlements(id) ON DELETE RESTRICT, which makes a dangling id
+--   impossible. Once 1027 is applied and observed, this join becomes a plain join and
+--   the test case that pins the NULL link comes out with it - as its own change, not
+--   in the commit that adds the constraint, so the two stay attributable.
+--
 -- WHAT THIS FILE DOES
 --   1. adds 'pos_sale_return' and 'pos_sale_return_undo' to
 --      platform_commissions_reference_type_check, which without them refuses the

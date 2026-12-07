@@ -93,7 +93,7 @@ level rather than from branch names.
 | 1054 | `1054_pos_void_restore_ledger.sql`, renumbered from 998 | keeper, on PR #983 branch `feat/pos-stock-batches` | ALLOCATED 2026-12-07 12:50 EET, re-cut by the lane at 12:54 EET to 6,327 bytes, blob `97f1d65b`. The comment the file appends used to name 998, which is not a file in this chain; it now names nothing rather than 1054, because a comment inside the `$n$` literal is installed body text, so renumbering it would have moved `prosrc` and the file's own post-state assert would then have refused every install. The pin moved with the edit: `889b4ee3` / 6115 before, `6292c85d` / 6110 after. `DEPENDENCIES.txt` declares `1054 requires 1053`, the pin on the body 1053 composes |
 | 1055 | `1055_payout_debit_on_paid.sql`, with `supabase/rollback/1055_payout_debit_on_paid_rollback.sql` and `supabase/tests/1055_payout_debit_on_paid_test.sql`, renumbered from 1013 | production/payout lane, PR #1080, branch `mig/1013-payout-debit` | ALLOCATED 2026-12-07 12:37 EET, and cut by the lane: the branch carries the 1055 files and its `DEPENDENCIES.txt` line reads `1055 requires 417 557 601 610 749 851 971 1022 1023`, with the comment naming why 1022 and 1023 are owed. The rollback now opens with DO NOT RUN THIS FILE and refuses unconditionally, because the pre-image at the 1023 mark has not been embedded. The branch name and the PR title still say 1013 |
 | 1056 | `1056_pos_stock_ledger_ownership.sql`, 38,676 bytes, 616 lines | merchant app lane, on PR #983 branch `feat/pos-stock-batches`, blob `8871316d` | ALLOCATED 2026-12-07 12:37 EET: restores the stock-ledger ownership declaration on `cashier_return_sale` and `cashier_return_undo`, which 985, 999 and 1001 drop, plus a deferred tripwire that raises on a double. Cut. Its `DEPENDENCIES.txt` line reads `1056 requires 1001`; it named 986 when I first read the file and the lane withdrew it, with the comment recording that the string it needs is installed by 967 and preserved by 986 and that nothing in 1056 pins 986's body |
-| 1057-1079, 1087, 1094 | - | - | FREE |
+| 1057-1079, 1087, 1094 | - | - | FREE. 1094 was #1151, the renumber of 461, and 461 closed as superseded by `556_public_table_select_revokes.sql` on master, which is a port of the held 452 package - so there is nothing left to renumber and the number is free again |
 | 1080 | `1080_pos_sync_refuses_non_positive_lines.sql` | `pos/837-non-positive-lines`, PR #1069 | ALLOCATED |
 | 1081 | to be recorded when cut | single-root region constraint, branch `sec/1081-regions-single-root`, PR #1139 | ALLOCATED 2026-12-07 13:01 EET by the parent: exactly one root region, and the four payout bypasses say what they mean |
 | 1082 | to be recorded when cut | cashier lane | ALLOCATED 2026-12-07 13:02 EET: align 796's `cashier_create_shop` type whitelist with `merchants_type_check`, and refuse an unknown non-empty type instead of rewriting it to 'general'. The two disagree today - the constraint accepts 'meat' and 'home' and 796 does not list them, so a legal type is silently filed as a different one at 796:73-75, and `merchants.type` is the key `get_commission_rate('merchant', type)` reads |
@@ -109,6 +109,11 @@ level rather than from branch names.
 | 1091 | `1091_incremental_pull_restore.sql`, 14,531 bytes, 270 lines | keeper | ALLOCATED: a carrier for 865, twelve statements carried verbatim. It writes nothing where the four-argument pull already exists, because 900, 903 and 929 are numbered below it and each re-emits that body: installing 865's body there would undo the cursor cap, the single snapshot and the customer balances. Resolves `900:30`, `903:26` and `929:37` |
 | 1092 | `1092_delivery_recipient_contact_restore.sql`, 27,669 bytes, 512 lines | keeper | ALLOCATED: a carrier for 788, which adds the twelve-parameter `create_order` and `order_recipient_phones`. 788 decides for itself - four DO blocks returning early on visible work, every DDL statement IF NOT EXISTS or drop-then-create - so the carrier is its text under a new header and needs no gate of its own. It carries the set's one destructive statement, `DROP COLUMN IF EXISTS orders.recipient_phone`, on a column no shipped migration creates; the header names the read that settles whether it exists on production before the drop runs. Resolves `941:85`, and 942 with it |
 | 1093 | `1093_admin_default_permissions_by_level_restore.sql`, 14,738 bytes, 270 lines | keeper | ALLOCATED: a carrier for 875. The weakest evidence in the set: its guard needs six objects, five of them on the production load, the sixth `public.regions` whose CREATE TABLE fails there because its defaults call functions the dump defines later, so it applied only on a repaired load. Its correctness rests on production's inventory, which its own guard checks at run time. Resolves `885:88`. The merger had taken 1093 for a renumber and moves to 1094, so that renumbering shifts up one as a block |
+| 1095 | `1095_platform_settings_write_guard.sql`, renumbered from 760 | PR #1152, branch `renumber/1094-platform-settings-guard`, head `1d7858cde`, carrying PR #525's file | ALLOCATED 2026-12-07 13:21 EET on the parent's instruction: the renumber block starts at 1094 and 1095 is the first number after the keeper's span, and #525's file is the one it was named for. A rename only - 760's body is unchanged, and the file declares `1095 requires 672 393` |
+| 1096 | filename to be recorded from the lane's branch | money chain lane, allocated by the parent | ALLOCATED 2026-12-07 13:29 EET: the coupon-aware goods base, which closes the 9 EGP captain over-remittance - a captain remits 9 EGP more than the customer handed over. Written fresh against master's `749` rather than as a re-cut of a lower number, and the `v_mw` assignment is kept because it is read in the merchant notification block. Filename and blob are owed by the lane; the number sits above every file it depends on, 749 included |
+| 1097 and up | - | - | FREE |
+
+**Numbers deliberately not taken**, said so that a gap is not read as a missing allocation: #1153 changes a guard message inside `875_admin_default_permissions_by_level.sql` and #1154 is a Python tool under `tool/`. Neither carries a migration, so neither takes a number. A change to an existing migration does not need one - it needs that file's pin re-read, and 875 is one of the five carriers the keeper holds 1089 to 1093 for, so #1153 is a keeper question rather than a number question.
 
 ## Which copy of this list is live
 
@@ -166,6 +171,7 @@ the names before doubting the chain.
 | 2026-12-07 | 1087 | money lane, released by the keeper | the CHECK that an approved payout row cannot have a null `reviewed_at` is already in 1023 on `fix/admin-payout-caps`, lines 151-156, constraint `merchant_payout_requests_approved_reviewed`, so the provisional reservation is released rather than used and 1087 is free again | n/a |
 
 | 2026-12-07 | 1089-1093 | keeper, on the parent's instruction | the restore set for production: carriers for 851, 858, 865, 788 and 875, applied in that order before the chain resumes. A carrier exists because production's high-water passed the original number and no route can apply a file at or below the high-water; each installs the same objects through a number the applier will run, and leaves alone any database where a later file already owns them. After the set and before the chain the database is production plus those five files' objects with the registry unchanged, and the one gap the set does not close is 837, which is not missing by name and is carried by 881 inside the chain rather than here. The set is deliberately not the chain's prerequisites either: after the five, the chain still has its own work to do, and the five refusals the money lane measured - 906, 985, 999, 1000 and 1001 - are expected rather than failures. A refusal that looks like a failure at three in the morning is how someone reruns something they should not | to be recorded when the branch is cut |
+| 2026-12-07 | 1096 | money chain lane, allocated by the parent | the coupon defect: the goods base ignores the coupon, so a captain remits 9 EGP more than the customer handed over. Written fresh against master's 749; the v_mw assignment stays because the merchant notification block reads it | to be recorded when cut |
 
 A reserved number is held for the work named against it. If the branch is renamed the
 number follows the work, not the name, and the keeper records the new name.
@@ -489,6 +495,38 @@ with the filename, the version string and the notice re-cut to match.
 1013 on two, each with the same filename and different revisions - one migration moving
 forward, not two migrations. 1014 appears on eleven branches because master's 1014 came in
 with the merge base.
+
+## A dead number is three problems, not one
+
+A sweep of the 412 open PRs found 175 whose only migration sits at or below the tree's
+highest. That is one pile only at a distance. It is three, and each has a different
+treatment:
+
+- **Duplicated work, which closes.** The migration is already on master, often from another
+  branch and sometimes under another number. #81 (452) and #120 (461) are both the revoke
+  package that is on master as `556_public_table_select_revokes.sql`, described in its own
+  header as the port of the held 452 package. #988 and #1014 are earlier drafts of 984 and
+  999: same numbers, same subject lines, later and larger revisions on master.
+- **Abandoned but wanted work, which renumbers.** Nothing on master does it.
+- **A dead number riding on live code, which keeps its code.** The migration is already on
+  master but the branch carries code that is not. #684's `796_cashier_create_shop.sql` is
+  byte-identical to master's 796, while the branch carries unlanded receipt printing and
+  catalog code whose `AccountContext.cs` calls `cashier_create_shop`. #636's 749 is an
+  earlier draft of master's 749, while the branch carries `772_coupon_reconciliation.sql`
+  and `778_cash_refund.sql`, neither of which is on master. Closing either of those would
+  have looked exactly like housekeeping, and would have deleted work nobody had landed.
+
+The item tag is not the key to this. #617's 750 carries `R5-OF-01` as the name of a finding,
+and #607, #560 and #558 carry `R4-02` as the name of a review batch; neither means the work is
+on master. A tag is a label people write about work, not an identity for it. Number plus
+subject line is the objective key: two files with the same number and the same subject are
+the same work by construction.
+
+The high-water check in #1150 cannot catch the first kind, because a held file can be correct
+and then be ported under a different number, which is what happened to 452. What catches it
+is the subject line, and that is worth a comment on the PR rather than a required check: a
+follow-up that legitimately extends the same work carries the same subject, and a required
+context would block it for a reason its author cannot satisfy.
 
 ## How this list is checked
 

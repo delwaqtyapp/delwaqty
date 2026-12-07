@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Delwaqty.Pos.Core.Sales;
 using Xunit;
 
@@ -35,13 +36,16 @@ namespace Delwaqty.Pos.Core.Tests
             var s = new SaleBuilder();
             s.AddLine(new SaleLine { Name = "زيت عافية دوار الشمس عبوة 2 لتر", Qty = 1, UnitPrice = 12345.75m });
             s.AddLine(new SaleLine { Name = "لبن جهينة 1 لتر", Qty = 1, UnitPrice = 12.5m });
+            s.AddLine(new SaleLine { Name = "خبز بلدي", Qty = 2, UnitPrice = 6m });
             s.AddPayment("cash", s.Total);
             s.Close();
 
             var text = ReceiptBuilder.Build(Ctx(), s);
+            var lines = new List<string>();
             foreach (var raw in text.Split('\n'))
             {
                 var line = raw.TrimEnd('\r');
+                lines.Add(line);
                 Assert.True(line.Length <= ReceiptBuilder.Width,
                     "a line is " + line.Length + " columns in a " + ReceiptBuilder.Width + "-column receipt: [" + line + "]");
             }
@@ -49,7 +53,16 @@ namespace Delwaqty.Pos.Core.Tests
             // The money itself is never what gets trimmed.
             Assert.Contains("12345.75", text);
             Assert.Contains("12.50", text);
-            Assert.Contains("12358.25", text);
+            Assert.Contains("12370.25", text);
+
+            // And both halves of the rule appear on one receipt: the bread line is whole
+            // and reads "12", the milk line carries piastres and reads "12.50". A receipt
+            // that only showed fractional amounts would prove the easy half of the rule.
+            var bread = lines.FindIndex(l => l == "خبز بلدي");
+            Assert.True(bread >= 0, "the bread line is missing from the receipt");
+            var breadRow = lines[bread + 1];
+            Assert.Equal(ReceiptBuilder.Width, breadRow.Length);
+            Assert.Equal("       12", breadRow.Substring(breadRow.Length - 9));
         }
 
         /// <summary>

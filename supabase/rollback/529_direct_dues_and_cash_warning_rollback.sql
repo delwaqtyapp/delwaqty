@@ -216,7 +216,8 @@ BEGIN
      AND p.proname IN ('_settlement_escalation_sweep')
      AND NOT EXISTS (
        SELECT 1 FROM unnest(p.proconfig) c
-        WHERE c LIKE 'search_path=%public%pg_temp%');
+        WHERE c LIKE 'search_path=%'
+          AND c ~ '^search_path=.*public.*pg_temp$');
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '529 rollback: search_path hardening missing on %', v_bad;
   END IF;

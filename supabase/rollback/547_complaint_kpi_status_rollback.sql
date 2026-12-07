@@ -248,6 +248,13 @@ BEGIN
 END;
 $function$;
 
+-- This file restores a second function, and it is the one a count of one-per-file
+-- misses. 549 hardened platform_operational_alerts to search_path = public, pg_temp
+-- with ALTER FUNCTION - 550's own header says so - and the restore above resets
+-- proconfig to this body's SET clause, which undoes 549. The ALTER puts the config
+-- back; the body stays exactly as it is.
+ALTER FUNCTION public.platform_operational_alerts() SET search_path TO 'public', 'pg_temp';
+
 ALTER TABLE public.complaints DROP CONSTRAINT complaints_status_check;
 ALTER TABLE public.complaints ADD CONSTRAINT complaints_status_check
   CHECK (status = ANY (ARRAY['pending'::text,'investigating'::text,'resolved'::text,'rejected'::text,'escalated'::text,'open'::text,'dismissed'::text]));
@@ -262,10 +269,11 @@ BEGIN
   SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public'
-     AND p.proname IN ('platform_complaint_summary')
+     AND p.proname IN ('platform_complaint_summary', 'platform_operational_alerts')
      AND NOT EXISTS (
        SELECT 1 FROM unnest(p.proconfig) c
-        WHERE c LIKE 'search_path=%public%pg_temp%');
+        WHERE c LIKE 'search_path=%'
+          AND c ~ '^search_path=.*public.*pg_temp$');
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '547 rollback: search_path hardening missing on %', v_bad;
   END IF;

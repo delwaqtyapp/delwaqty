@@ -88,9 +88,13 @@ DECLARE
   v_q text; v_w text;
   v_ops_md5 text; v_ops_len int;
   -- 1007's body of public._ops_scope_region(uuid): PL/pgSQL, and the only body that can
-  -- raise "N root regions exist". Measured from the file, not from a database.
-  c_1007_md5 constant text := '8cf90cc021370faf0b3b81611d0fcbb6';
-  c_1007_len constant int  := 1125;
+  -- raise "N root regions exist". Measured from the file, not from a database - and from the
+  -- FOLDED body, which is what 1007 installs on a master carrying #1071: the pre-fold body
+  -- (8cf90cc021370faf0b3b81611d0fcbb6 / 1125) is not what any target runs, so pinning it made
+  -- this file refuse a correct database. Re-cut from
+  -- 1007_ops_scope_region_single_root.sql on sec/1007-ops-scope-single-root at de2926da.
+  c_1007_md5 constant text := 'a283d18a2f3422ea38a3a788d8dcbe36';
+  c_1007_len constant int  := 1142;
 BEGIN
   -- The dependency, enforced rather than assumed.
   SELECT md5(p.prosrc), length(p.prosrc) INTO v_ops_md5, v_ops_len

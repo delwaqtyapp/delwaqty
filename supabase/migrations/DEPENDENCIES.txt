@@ -106,6 +106,7 @@
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
 1057 requires 528 749 984
+1034 requires 1007
 
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #

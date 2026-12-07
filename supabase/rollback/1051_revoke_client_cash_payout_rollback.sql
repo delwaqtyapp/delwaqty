@@ -1,4 +1,4 @@
--- Rollback of 1015: give authenticated the reach back and take service_role's
+-- Rollback of 1051: give authenticated the reach back and take service_role's
 -- grant away, so the ACL is what 749 left: PUBLIC and anon revoked, authenticated
 -- granted, service_role not granted.
 --
@@ -22,10 +22,10 @@ DECLARE
 BEGIN
   FOREACH v_t IN ARRAY v_targets LOOP
     IF NOT has_function_privilege('authenticated', v_t::regprocedure, 'EXECUTE') THEN
-      RAISE EXCEPTION '1015 rollback postcheck: authenticated still cannot execute %', v_t;
+      RAISE EXCEPTION '1051 rollback postcheck: authenticated still cannot execute %', v_t;
     END IF;
     IF has_function_privilege('service_role', v_t::regprocedure, 'EXECUTE') THEN
-      RAISE EXCEPTION '1015 rollback postcheck: service_role still holds EXECUTE on %', v_t;
+      RAISE EXCEPTION '1051 rollback postcheck: service_role still holds EXECUTE on %', v_t;
     END IF;
   END LOOP;
 END

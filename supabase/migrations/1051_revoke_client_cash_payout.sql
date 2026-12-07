@@ -1,4 +1,4 @@
--- 1015: close the client-reachable, uncapped cash-payout pair.
+-- 1051: close the client-reachable, uncapped cash-payout pair.
 --
 -- MONEY. merchant_request_cash_payout(numeric,text,uuid) and
 -- owner_review_merchant_cash_payout(uuid,boolean,text) are 749's cash-balance
@@ -43,7 +43,7 @@
 --
 -- Apply order: after 749, which creates both functions. This file depends on
 -- nothing else, re-emits no body, and changes no signature.
--- Rollback: supabase/rollback/1015_revoke_client_cash_payout_rollback.sql
+-- Rollback: supabase/rollback/1051_revoke_client_cash_payout_rollback.sql
 
 -- ─── the three-place proof, before anything is revoked ────────────────────
 DO $guard$
@@ -60,7 +60,7 @@ DECLARE
 BEGIN
   FOREACH v_t IN ARRAY v_targets LOOP
     IF to_regprocedure(v_t) IS NULL THEN
-      RAISE EXCEPTION '1015: % does not exist; 749 creates it, apply 749 first', v_t;
+      RAISE EXCEPTION '1051: % does not exist; 749 creates it, apply 749 first', v_t;
     END IF;
 
     SELECT d.classid::regclass::text INTO v_dep
@@ -68,7 +68,7 @@ BEGIN
      WHERE d.refobjid = v_t::regprocedure
      LIMIT 1;
     IF v_dep IS NOT NULL THEN
-      RAISE EXCEPTION '1015 refusing to revoke %: a % depends on it', v_t, v_dep;
+      RAISE EXCEPTION '1051 refusing to revoke %: a % depends on it', v_t, v_dep;
     END IF;
 
     SELECT p.oid::regprocedure::text INTO v_body
@@ -77,7 +77,7 @@ BEGIN
        AND EXISTS (SELECT 1 FROM unnest(v_names) n WHERE p.prosrc ILIKE '%' || n || '%')
      LIMIT 1;
     IF v_body IS NOT NULL THEN
-      RAISE EXCEPTION '1015 refusing to revoke %: % mentions it', v_t, v_body;
+      RAISE EXCEPTION '1051 refusing to revoke %: % mentions it', v_t, v_body;
     END IF;
   END LOOP;
 END
@@ -99,13 +99,13 @@ DECLARE
 BEGIN
   FOREACH v_t IN ARRAY v_targets LOOP
     IF has_function_privilege('authenticated', v_t::regprocedure, 'EXECUTE') THEN
-      RAISE EXCEPTION '1015 postcheck: authenticated can still execute %', v_t;
+      RAISE EXCEPTION '1051 postcheck: authenticated can still execute %', v_t;
     END IF;
     IF has_function_privilege('anon', v_t::regprocedure, 'EXECUTE') THEN
-      RAISE EXCEPTION '1015 postcheck: anon can still execute %', v_t;
+      RAISE EXCEPTION '1051 postcheck: anon can still execute %', v_t;
     END IF;
     IF NOT has_function_privilege('service_role', v_t::regprocedure, 'EXECUTE') THEN
-      RAISE EXCEPTION '1015 postcheck: service_role cannot execute %', v_t;
+      RAISE EXCEPTION '1051 postcheck: service_role cannot execute %', v_t;
     END IF;
   END LOOP;
 END

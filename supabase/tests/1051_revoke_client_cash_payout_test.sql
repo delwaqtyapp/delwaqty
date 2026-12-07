@@ -1,4 +1,4 @@
--- Run after migration 1015. Every assertion is about the ACL, and the last two
+-- Run after migration 1051. Every assertion is about the ACL, and the last two
 -- call the functions as a client so the refusal is proven at the call, not only
 -- in the catalogue.
 --

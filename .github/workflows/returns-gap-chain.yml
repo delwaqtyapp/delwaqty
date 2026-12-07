@@ -227,6 +227,7 @@ jobs:
             psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
             echo "::endgroup::"
           done
+          applied=0
           for f in "${REST[@]}"; do
             [ -n "$f" ] || continue
             if [ ! -e "$f" ]; then
@@ -235,15 +236,40 @@ jobs:
             fi
             echo "::group::applying $f (held out because it requires a held file)"
             psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
+            applied=$((applied+1))
             echo "::endgroup::"
           done
-          expected=$(( ${#chain[@]} + ${#REST[@]} ))
+          # THE CHECK THAT MATTERS ASSERTS THE DATABASE, NOT THE PLAN. A count of
+          # |chain| + |REST| is the derivation compared with itself through a filter: it catches a
+          # plan that dropped an entry, and it cannot catch an application that never ran - with
+          # psql replaced by `true` the old check still printed "applied 6 file(s)" and exited 0.
+          # So each derived remainder file has to name the object it is supposed to leave behind,
+          # and the object is looked up in the database. A remainder file with no assertion here is
+          # an error rather than a silent pass, which is what keeps this from rotting.
+          for f in "${REST[@]}"; do
+            [ -n "$f" ] || continue
+            base=$(basename "$f")
+            case "$base" in
+              1057_merchant_receipts.sql)
+                obj="to_regprocedure('public.merchant_receipts(uuid,date,date)')" ;;
+              *)
+                echo "::error::$base is held out and applied but has no object assertion in this step; add one rather than letting it pass unchecked"
+                exit 1 ;;
+            esac
+            got=$(psql "$DB" -Atc "select coalesce($obj::text,'MISSING')")
+            if [ "$got" = "MISSING" ]; then
+              echo "::error::$base applied but $obj does not exist; the file ran without creating the thing the run is supposed to certify"
+              exit 1
+            fi
+            echo "asserted $obj after $base"
+          done
           derived=$(python3 tool/derive_chain_holdout.py --allow-absent-roots --paths-only | grep -c . || true)
-          if [ "$expected" -ne "$derived" ]; then
-            echo "::error::applied $expected file(s) but the derivation named $derived; a held file was skipped"
-            exit 1
-          fi
-          echo "applied $expected file(s): the five roots, then the derived remainder in numeric order"
+          echo "applied the five roots, then $applied of ${#REST[@]} derived remainder file(s) in numeric order (derivation names $derived in total)"
+          # What this run still does not prove, stated here so it is not discovered later: 1057 is
+          # one CREATE OR REPLACE FUNCTION plus REVOKE/GRANT, pos_returns appears only inside the
+          # body, so creation cannot fail for want of the table in either order, and nothing in
+          # this job calls merchant_receipts(). The run certifies the function exists, not that it
+          # works.
 
       - name: The chain's own pins, re-checked from outside
         # The migrations assert these themselves; this step asserts them again from

@@ -151,30 +151,37 @@ writes `supabase_migrations.schema_migrations`: that table belongs to the apply
 tool, and a rollback that edited it would fight the tool for one migration while
 every other rollback stayed silent.
 
-The consequence is worth stating plainly, and the rule is the opposite of what this
-section said before 2026-12-07. After a rollback the environment still records the
-version as applied, so the pending-only procedure above will not re-apply it.
-Removing the row does not make it applicable again either: `tool/apply_migration.py`
-refuses any file at or below the registry high-water, and the high-water is the
-highest number the registry has recorded, which rolling back an older migration
-never lowers. A deleted row therefore leaves the file neither recorded nor
-applicable, and it discards the row's `statements` text, which for the 240 rows that
-kept text is the only record of the file that actually ran.
+The consequence is worth stating plainly. After a rollback the environment still
+records the version as applied. That is correct and the row stays: it is the record
+that this version ran on this database, and a rollback reverses the schema, not the
+history. A rollback that restores the schema and leaves the ledger saying "applied"
+looks like success and behaves like a silent reversal, which is why the tool says
+so out loud - `scripts/run_rollback.sh` runs `tool/apply_migration.py
+--rollback-aftermath` after every rollback and prints an `ACTION REQUIRED` notice
+when the row is still there, and nothing when it is not.
 
-So a rollback keeps its row, and the fix comes back as a new number:
+Deleting the version row is not a recovery step, and it never did what it claimed.
+Once the row is gone the applier reads the file as pending and then refuses it for
+being at or below the registry high-water, so the deletion left a file that could
+not be applied and a record of what ran that no longer existed. It is worse after an
+unknown outcome, which is the case the notice exists for: the row is the only
+evidence of whether the work landed.
 
-1. **Keep the row.** A rollback changes the database; it does not change the
-   history of what was applied there. The row is the evidence that the migration
-   ran, and it is what tells the next reader that this environment has seen the
-   file. 892's and 984's rollbacks print this as a notice at the end, because a
-   rollback that restores the schema and leaves the ledger saying "applied" looks
-   like success and behaves like a silent reversal. The other rollback files print
-   nothing, so their silence is not a statement that no ledger action is needed.
-2. **Bring the fix back as a new migration**, numbered above the high-water, with
-   its own pre-image guard written for the state the rollback left behind. That is
-   the only route the applier supports, it is reviewable like any other migration,
-   and it cannot re-run a file written for a pre-state the database no longer has.
-3. **Never remove a row to clear an unknown outcome from an apply.** Unknown
+What to do instead, in this order:
+
+1. **The rollback must have finished clean.** Every file in `supabase/rollback/`
+   verifies the state it restored before it ends. A run that raised, or that
+   stopped on a verification, leaves the schema between the two shapes - and
+   deciding what to do next from a half-reversed schema is how the half-applied
+   state the applier exists to prevent gets made by hand.
+2. **Record the rollback** in `supabase_migrations.rollback_records`, with the
+   version, when it ran, why, and who ran it. That table is how the next run knows
+   a rollback happened at all: the registry row cannot say it, because the row
+   correctly still says applied. `--verify` prints the records it finds.
+3. **Go forward, not back through the ledger.** A change that has to go back on is
+   re-applied as a new migration numbered above the high-water. That is the only
+   route the applier accepts, and it keeps one row per version that ran.
+4. **Never remove a row to clear an unknown outcome from an apply.** Unknown
    means the COMMIT may have landed. The tool prints the query that answers it,
    and the answer is either a row (applied) or no row (not applied). Deleting a
    row an apply wrote separates a schema change from its registry entry in the

@@ -287,18 +287,19 @@ BEGIN
   RAISE NOTICE '892 rollback: restore complete, recovery records and the replay guard dropped';
 
   -- The migration ledger is the apply tool's, not this file's: no rollback in this
-  -- repo writes schema_migrations (205 of them, checked 2026-12-07), and
-  -- docs/migration-deployment.md, "Rolling back a migration", says why. The 892 row
-  -- stays on purpose. Deleting it would not make this file applicable again: the
-  -- applier refuses anything at or below the registry high-water, which a rollback
-  -- never lowers, and the row is the only record that 892 ever ran here. The
-  -- revocation comes back as a new migration above the mark, with its own pre-image
-  -- guard.
-  RAISE NOTICE '892 rollback: the grants are restored and this file did NOT touch '
-    'supabase_migrations.schema_migrations. The 892 row stays, on purpose: deleting it would not make '
-    '892 applicable again (the applier refuses anything at or below the registry high-water) and would '
-    'discard the record that it ran here. If the revocation should come back, bring it back as a new '
-    'migration numbered above the mark, with its own pre-image guard. See docs/migration-deployment.md, '
-    '"Rolling back a migration".';
+  -- repo writes schema_migrations (179 of them, checked), and
+  -- docs/migration-deployment.md, "Rolling back a migration", says why. The row stays
+  -- after a rollback: it is the record that 892 ran here, and a rollback reverses the
+  -- schema, not the history.
+  --
+  -- The generic wording lives in one place - tool/apply_migration.py's
+  -- --rollback-aftermath notice, which scripts/run_rollback.sh prints after every
+  -- rollback - so this file says only the thing that notice cannot: what this rollback
+  -- left behind, and that the grants it restored are the state now.
+  RAISE NOTICE '892 rollback: the grants are restored and the 892 row is still there, which is expected '
+    '- a rollback reverses the schema, not the registry. Keep the row. Record this rollback in '
+    'supabase_migrations.rollback_records with the reason, and if the revocation has to go back on, '
+    'apply it forward as a new migration numbered above the high-water. Do not delete the 892 row: it '
+    'destroys the record that 892 ran and does not make the file applicable again.';
 END
 $drop$;

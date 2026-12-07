@@ -103,6 +103,23 @@ WORKFLOWS_DIR = Path(".github") / "workflows"
 CHAIN_TOOL = "apply_migration_chain.py"
 
 
+def _invokes_chain(script):
+    """True when the script runs the chain tool, not when it mentions it.
+
+    The script's header explains that it applies migrations through the chain tool, so a
+    substring test over the whole file is satisfied by that prose: delete the call and the
+    guard still passes. Read line by line, skip comments and trailing comments, and require
+    the tool name where a command would put it.
+    """
+    pattern = re.compile(r"(?:^|[;&|]\s*)(?:exec\s+)?(?:python3?\s+)?\S*%s\b"
+                         % re.escape(CHAIN_TOOL))
+    for line in script.read_text(encoding="utf-8").splitlines():
+        code = line.split("#", 1)[0]
+        if pattern.search(code.strip()):
+            return True
+    return False
+
+
 def build_path_findings(root=Path(".")):
     """The build path this guard's second rule depends on, read as text.
 
@@ -116,7 +133,7 @@ def build_path_findings(root=Path(".")):
     if not script.exists():
         findings.append("%s is gone, so nothing here can see what applies migrations"
                         % BUILD_SCRIPT)
-    elif CHAIN_TOOL not in script.read_text(encoding="utf-8"):
+    elif not _invokes_chain(script):
         findings.append(
             "%s does not call %s, so migrations would be applied by whatever else it "
             "runs, and nothing here checks that order" % (BUILD_SCRIPT, CHAIN_TOOL))

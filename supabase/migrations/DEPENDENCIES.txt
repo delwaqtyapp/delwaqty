@@ -128,3 +128,10 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# 1097 reads admin_permission_denials and _admin_denied, which only 876 creates. Without 876 the
+# denial arm of _admin_has_permission is inert, so a financial admin the owner has denied would
+# still count as covering his region: the state would say someone can approve and every caller
+# would be refused. 876 in turn patches _has_explicit_grant and _exec_requires_grant, which 803
+# creates, so 876 cannot be applied where 803 has not been.
+1097 requires 876

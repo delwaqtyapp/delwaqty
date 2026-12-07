@@ -35,10 +35,86 @@
 -- the body the target has: each anchor must appear exactly once or the file refuses and changes
 -- nothing. No top-level BEGIN/COMMIT.
 
--- ─── 1. who is a financial admin covering this region ────────────────────────────────────
--- Mirrors has_permission's two grant sources and its region rule, for a named admin rather than
--- the caller. Owners are excluded: an owner is not a financial admin, and the fallback is the
--- owner's route.
+-- ─── 1. one predicate for "may this named admin do X in this region" ────────────────────
+-- has_permission answers that question about auth.uid(). Coverage has to answer it about
+-- somebody else, and the first draft of this file answered it with a second implementation
+-- instead - which drifted from the door in both directions at once:
+--
+--   * a denial is checked by has_permission (876) and was not checked here, so an admin the
+--     owner had explicitly denied was still counted as covering: the state said someone could
+--     act and every caller was refused. A lockout that looks like a working control.
+--   * a permission granted through a level role is counted by has_permission (876r) and was
+--     not counted here, so an admin who could approve was invisible: the state said nobody
+--     covered and the owner acted. A bypass that looks like the fallback working.
+--
+-- This is that question asked once, in has_permission's own order. The owner is forced false:
+-- the owner is the fallback, not a covering admin, and conflating the two would make the
+-- fallback unreachable in exactly the case it exists for. The 876 arms are read only when 876
+-- is installed, because this file has to run on a database that has not applied it yet.
+CREATE OR REPLACE FUNCTION public._admin_has_permission(p_admin uuid, p_permission text, p_region_id uuid)
+ RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_hit boolean;
+BEGIN
+  IF p_admin IS NULL OR p_permission IS NULL OR btrim(p_permission) = '' THEN
+    RETURN false;
+  END IF;
+  IF public._is_owner_uid(p_admin) THEN
+    RETURN false;                      -- the fallback, never a covering admin
+  END IF;
+  IF NOT public._valid_permission(p_permission) THEN
+    RETURN false;
+  END IF;
+  IF NOT public._is_active_admin_uid(p_admin) THEN
+    RETURN false;
+  END IF;
+  IF p_region_id IS NOT NULL AND NOT public._region_in_scope(p_admin, p_region_id) THEN
+    RETURN false;
+  END IF;
+  IF p_region_id IS NULL AND NOT EXISTS (
+       SELECT 1 FROM public.admin_region_assignments a WHERE a.admin_id = p_admin) THEN
+    RETURN false;
+  END IF;
+
+  -- 876: an explicit denial takes the code away, whatever would have given it.
+  IF to_regprocedure('public._admin_denied(uuid,text)') IS NOT NULL THEN
+    EXECUTE 'SELECT public._admin_denied($1, $2)' INTO v_hit USING p_admin, p_permission;
+    IF v_hit THEN
+      RETURN false;
+    END IF;
+  END IF;
+
+  IF EXISTS (
+       SELECT 1 FROM public.admin_permission_grants g
+        WHERE g.admin_id = p_admin AND g.permission = p_permission
+          AND (p_region_id IS NULL OR g.region_id IS NULL
+               OR public._region_within(g.region_id, p_region_id))) THEN
+    RETURN true;
+  END IF;
+
+  IF p_permission = ANY (public._default_admin_permissions_for(p_admin)) THEN
+    RETURN true;
+  END IF;
+
+  -- 876r: the set of every level role he holds counts as well.
+  IF to_regprocedure('public._admin_role_permissions_for(uuid)') IS NOT NULL THEN
+    EXECUTE 'SELECT $1 = ANY (public._admin_role_permissions_for($2))'
+       INTO v_hit USING p_permission, p_admin;
+    IF v_hit THEN
+      RETURN true;
+    END IF;
+  END IF;
+
+  RETURN false;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._admin_has_permission(uuid,text,uuid) FROM PUBLIC, anon, authenticated;
+
+-- ─── 1b. who is a financial admin covering this region ──────────────────────────────────
+-- Coverage is not a second implementation of the door; it is the door asked about each
+-- candidate. One predicate, read here and by the reviewer.
 CREATE OR REPLACE FUNCTION public._financial_admins_covering(p_region uuid)
  RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -46,16 +122,7 @@ AS $function$
   SELECT COALESCE(array_agg(DISTINCT a.admin_id), '{}'::uuid[])
     FROM public.admin_region_assignments a
    WHERE p_region IS NOT NULL
-     AND NOT public._is_owner_uid(a.admin_id)
-     AND public._is_active_admin_uid(a.admin_id)
-     AND public._region_in_scope(a.admin_id, p_region)
-     AND (
-       EXISTS (SELECT 1 FROM public.admin_permission_grants g
-                WHERE g.admin_id = a.admin_id
-                  AND g.permission = 'FINANCIAL_SETTLEMENT_APPROVE'
-                  AND (g.region_id IS NULL OR public._region_within(g.region_id, p_region)))
-       OR 'FINANCIAL_SETTLEMENT_APPROVE' = ANY (public._default_admin_permissions_for(a.admin_id))
-     );
+     AND public._admin_has_permission(a.admin_id, 'FINANCIAL_SETTLEMENT_APPROVE', p_region);
 $function$;
 REVOKE ALL ON FUNCTION public._financial_admins_covering(uuid) FROM PUBLIC, anon, authenticated;
 
@@ -128,7 +195,13 @@ DECLARE v_def text; v_new text;
   -- it was, so the two approvals never look identical in the ledger.
   IF auth.uid() IS NULL OR NOT public._may_approve_captain_withdrawal(auth.uid(), p_request_id) THEN$q$;
 BEGIN
-  v_def := pg_get_functiondef('public.admin_review_withdrawal(uuid,boolean,text)'::regprocedure);
+  v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
+  -- A NULL body means the function this file patches is not installed. That is a missing
+  -- dependency, not a moved anchor, and the arithmetic below cannot see the difference: with a
+  -- NULL body every length is NULL, NULL <> 1 is NULL, and the IF does not fire.
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1097: admin_review_withdrawal(uuid,boolean,text) is absent - this file patches it and cannot run without it';
+  END IF;
   IF position('1097: the approver is the financial admin' in v_def) > 0 THEN
     RAISE NOTICE '1097: admin_review_withdrawal gate already patched';
   ELSE
@@ -147,7 +220,10 @@ DECLARE v_def text; v_new text;
   v_r constant text := $q$           reviewed_by = auth.uid(), rejection_reason = NULL,
            approval_source = public._captain_withdrawal_approval_state(p_request_id)->>'state'$q$;
 BEGIN
-  v_def := pg_get_functiondef('public.admin_review_withdrawal(uuid,boolean,text)'::regprocedure);
+  v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1097: admin_review_withdrawal(uuid,boolean,text) is absent - this file patches it and cannot run without it';
+  END IF;
   IF position('approval_source = public._captain_withdrawal_approval_state' in v_def) > 0 THEN
     RAISE NOTICE '1097: admin_review_withdrawal approval record already patched';
   ELSE
@@ -160,10 +236,61 @@ BEGIN
 END
 $p2$;
 
+-- ─── 5b. the queue the reviewer can act on ─────────────────────────────────────────────
+-- 605's list gated on _is_country_admin_uid and its row query had no region predicate, so a
+-- regional financial admin - the approver this migration creates - was refused the list that
+-- would give him a request id. Whoever may approve may list: the gate lets in anyone who holds
+-- the permission somewhere, and the rows are filtered by the door's own predicate, so the two
+-- cannot disagree. Not a grant on 605: a second statement of who may see the queue is how the
+-- two drift apart again.
+CREATE OR REPLACE FUNCTION public.admin_list_withdrawal_requests(
+  p_status text DEFAULT 'pending', p_limit integer DEFAULT 50)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path TO 'public', 'pg_temp' AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_country boolean;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  v_country := public._is_country_admin_uid(v_uid);
+  -- Same permission as admin_review_withdrawal, asked without a region: does this caller hold
+  -- it anywhere. The row filter below is what narrows it to the requests he may act on.
+  IF NOT v_country AND NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  IF p_status IS NOT NULL AND p_status NOT IN ('all','pending','approved','rejected','paid') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATUS');
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'requests', coalesce((
+    SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at) FROM (
+      SELECT r.id, r.driver_id, d.full_name AS driver_name, r.amount,
+             r.method, r.status, r.created_at, r.processed_at,
+             r.reviewed_by, r.rejection_reason, r.paid_by
+        FROM public.withdrawal_requests r
+        LEFT JOIN public.drivers d ON d.id = r.driver_id
+       WHERE (p_status IS NULL OR p_status = 'all' OR r.status = p_status)
+         -- 1097: the queue is the set of requests this caller may actually decide. The owner
+         -- and country admins see everything, as before; a regional financial admin sees his.
+         AND (v_country OR public._may_approve_captain_withdrawal(v_uid, r.id))
+       ORDER BY r.created_at
+       LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
+END $function$;
+GRANT EXECUTE ON FUNCTION public.admin_list_withdrawal_requests(text, integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_list_withdrawal_requests(text, integer) TO postgres;
+GRANT EXECUTE ON FUNCTION public.admin_list_withdrawal_requests(text, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.admin_list_withdrawal_requests(text, integer) FROM PUBLIC;
+
 -- ─── 6. postchecks: the catalog, not this file's intentions ────────────────────────────
 DO $post$
 DECLARE v_def text;
 BEGIN
+  IF to_regprocedure('public._admin_has_permission(uuid,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '1097 postcheck: the named-admin predicate is missing';
+  END IF;
+  IF position('_admin_has_permission' in pg_get_functiondef('public._financial_admins_covering(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1097 postcheck: coverage does not ask the named-admin predicate, so it is a second implementation again';
+  END IF;
   IF to_regprocedure('public._financial_admins_covering(uuid)') IS NULL
      OR to_regprocedure('public._captain_withdrawal_approval_state(uuid)') IS NULL
      OR to_regprocedure('public._may_approve_captain_withdrawal(uuid,uuid)') IS NULL THEN
@@ -184,6 +311,10 @@ BEGIN
     RAISE EXCEPTION '1097 postcheck: the permission check left the door; it must stay as the server''s own statement of what the action needs';
   END IF;
 
+  v_def := pg_get_functiondef('public.admin_list_withdrawal_requests(text,integer)'::regprocedure);
+  IF position('_may_approve_captain_withdrawal(v_uid, r.id)' in v_def) = 0 THEN
+    RAISE EXCEPTION '1097 postcheck: the withdrawal queue is not filtered by the door predicate, so a covering financial admin cannot reach the request he may approve';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'withdrawal_requests'
                     AND column_name = 'approval_source') THEN

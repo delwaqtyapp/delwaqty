@@ -12943,4 +12943,19 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';
+
+  @override
+  String payoutErrorOverRequestLimit(String amount) {
+    return 'أقصى مبلغ لطلب السحب الواحد $amount.';
+  }
+
+  @override
+  String payoutErrorOverDailyLimit(String limit, String remaining) {
+    return 'إجمالي طلبات السحب اليوم سيتجاوز $limit. المتبقي لك اليوم $remaining.';
+  }
+
+  @override
+  String adminPayoutCapsLine(String perRequest, String perDay) {
+    return 'الحد: $perRequest للطلب الواحد، و$perDay في اليوم بتوقيت القاهرة.';
+  }
 }

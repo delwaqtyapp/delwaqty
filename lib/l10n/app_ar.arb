@@ -5238,5 +5238,8 @@
   "posCustomerErrorGeneric": "تعذر تحميل البيانات. حاول مرة أخرى.",
   "posCustomerErrorSave": "تعذر حفظ العميل. حاول مرة أخرى.",
   "posCustomerErrorNoShop": "لا يوجد متجر مرتبط بحسابك.",
-  "posCustomerErrorForbidden": "شاشة العملاء والديون للمالك فقط."
+  "posCustomerErrorForbidden": "شاشة العملاء والديون للمالك فقط.",
+  "payoutErrorOverRequestLimit": "أقصى مبلغ لطلب السحب الواحد {amount}.",
+  "payoutErrorOverDailyLimit": "إجمالي طلبات السحب اليوم سيتجاوز {limit}. المتبقي لك اليوم {remaining}.",
+  "adminPayoutCapsLine": "الحد: {perRequest} للطلب الواحد، و{perDay} في اليوم بتوقيت القاهرة."
 }

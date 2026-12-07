@@ -1,0 +1,99 @@
+-- 1023: merchant payout caps, 5000 per request and 10000 per Cairo day.
+--
+-- The day boundary assertions are the point of the fixture: a request one minute
+-- before Cairo midnight must not count today, and a request one second after it
+-- must. A cap that cuts the day at the server's midnight would pass every other
+-- assertion here and still let a merchant spend 10000 in the two hours between
+-- 22:00 and 00:00 Cairo and another 10000 immediately after.
+begin;
+do $$
+declare
+  u_owner uuid := gen_random_uuid();
+  u_m     uuid := gen_random_uuid();
+  m1      uuid := gen_random_uuid();
+  m2      uuid := gen_random_uuid();
+  v_r     jsonb;
+  v_id    uuid;
+  v_used  numeric;
+  v_start timestamptz;
+  v_n     integer;
+begin
+  insert into auth.users(id,email) select g, g::text||'@x.i' from unnest(array[u_owner,u_m]) g;
+  insert into public.users(id,email,role)
+    select g, g::text||'@x.i', case when g = u_owner then 'owner' else 'merchant' end
+      from unnest(array[u_owner,u_m]) g
+    on conflict (id) do update set role = excluded.role;
+  insert into public.merchants(id,owner_user_id,name,type) values
+    (m1,u_m,'1023-a','grocery'),
+    (m2,u_m,'1023-b','grocery');
+  insert into public.merchant_ledger(merchant_id,entry_type,amount,description) values
+    (m1,'credit',1000000,'1023 fixture'),
+    (m2,'credit',1000000,'1023 fixture');
+
+  -- the boundary is Cairo's midnight, not the server's
+  v_start := public._payout_day_start();
+  assert to_char(v_start at time zone 'Africa/Cairo','HH24:MI:SS') = '00:00:00',
+    '1023: the day does not start at Cairo midnight: '||(v_start at time zone 'Africa/Cairo')::text;
+  assert v_start <= now() and v_start > now() - interval '1 day',
+    '1023: the day start is not today: '||v_start::text;
+
+  -- one minute before Cairo midnight is yesterday; one second after is today
+  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)
+    values (m2,4000,u_m,'approved', v_start - interval '1 minute');
+  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)
+    values (m2,100,u_m,'approved', v_start + interval '1 second');
+  v_used := public._payout_daily_used(m2);
+  assert v_used = 100, '1023: the Cairo day boundary is wrong, used='||v_used::text;
+  -- a rejected request does not consume the day
+  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)
+    values (m2,9000,u_m,'rejected', v_start + interval '2 seconds');
+  v_used := public._payout_daily_used(m2);
+  assert v_used = 100, '1023: a rejected request consumed the day, used='||v_used::text;
+
+  -- the limits themselves are not the merchant's to read
+  perform set_config('role','authenticated',true);
+  perform set_config('request.jwt.claim.sub',u_m::text,true);
+  v_r := public.admin_payout_limits();
+  assert v_r->>'code' = 'FORBIDDEN', '1023: a merchant read the admin limits: '||v_r::text;
+
+  -- over the per-request cap, refused with the number
+  v_r := public.merchant_request_payout(5001, m1);
+  assert v_r->>'code' = 'OVER_REQUEST_LIMIT', '1023: over-request accepted: '||v_r::text;
+  assert (v_r->>'limit')::numeric = 5000, '1023: the refusal does not carry the limit: '||v_r::text;
+  v_r := public.merchant_request_payout(5000, m1);
+  assert (v_r->>'ok')::boolean, '1023: 5000 refused: '||v_r::text;
+  v_id := (v_r->>'id')::uuid;
+
+  -- approve it as the owner, then fill the day
+  perform set_config('request.jwt.claim.sub',u_owner::text,true);
+  v_r := public.admin_payout_limits();
+  assert (v_r->>'per_request')::numeric = 5000 and (v_r->>'per_day')::numeric = 10000,
+    '1023: the owner could not read the limits: '||v_r::text;
+  v_r := public.admin_review_payout(v_id,true);
+  assert (v_r->>'ok')::boolean, '1023: the owner could not approve 5000: '||v_r::text;
+
+  perform set_config('request.jwt.claim.sub',u_m::text,true);
+  v_r := public.merchant_request_payout(5000, m1);
+  assert (v_r->>'ok')::boolean, '1023: a second 5000 refused although the day allows 10000: '||v_r::text;
+  v_id := (v_r->>'id')::uuid;
+  perform set_config('request.jwt.claim.sub',u_owner::text,true);
+  v_r := public.admin_review_payout(v_id,true);
+  assert (v_r->>'ok')::boolean, '1023: the owner could not approve the second 5000: '||v_r::text;
+
+  -- 10000 spent, so one more unit is over the day
+  perform set_config('request.jwt.claim.sub',u_m::text,true);
+  v_r := public.merchant_request_payout(1, m1);
+  assert v_r->>'code' = 'OVER_DAILY_LIMIT', '1023: over-day accepted: '||v_r::text;
+  assert (v_r->>'limit')::numeric = 10000, '1023: the daily refusal does not carry the limit: '||v_r::text;
+  assert (v_r->>'remaining')::numeric = 0, '1023: the daily refusal does not carry the remainder: '||v_r::text;
+
+  -- a request that already exists over the cap cannot be approved either
+  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status)
+    values (m2,6000,u_m,'pending') returning id into v_id;
+  perform set_config('request.jwt.claim.sub',u_owner::text,true);
+  v_r := public.admin_review_payout(v_id,true);
+  assert v_r->>'code' = 'OVER_REQUEST_LIMIT', '1023: review approved over the per-request cap: '||v_r::text;
+  select count(*) into v_n from public.merchant_payout_requests where id = v_id and status = 'pending';
+  assert v_n = 1, '1023: a refused approval changed the request';
+end $$;
+rollback;

@@ -24137,6 +24137,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The customers and debts screen is for the shop owner.'**
   String get posCustomerErrorForbidden;
+
+  /// No description provided for @payoutErrorOverRequestLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'A payout request can be at most {amount}.'**
+  String payoutErrorOverRequestLimit(String amount);
+
+  /// No description provided for @payoutErrorOverDailyLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s payouts would pass {limit}. You have {remaining} left today.'**
+  String payoutErrorOverDailyLimit(String limit, String remaining);
+
+  /// No description provided for @adminPayoutCapsLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Limit: {perRequest} per request, {perDay} per Cairo day.'**
+  String adminPayoutCapsLine(String perRequest, String perDay);
 }
 
 class _AppLocalizationsDelegate

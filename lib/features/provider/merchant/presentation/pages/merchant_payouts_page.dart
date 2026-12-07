@@ -5,8 +5,21 @@ import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
+/// 1023: a whole-amount cap rendered the way the rest of the payout copy
+/// renders money, so the merchant reads "5,000 EGP" and not "5000".
+String _payoutCapMoney(AppLocalizations l10n, num? value) => l10n
+    .amountWithCurrency((value ?? 0).toStringAsFixed(0), l10n.currencySymbol);
+
 String payoutErrorText(AppLocalizations l10n, Object e) =>
     switch (payoutErrorKey(e)) {
+      // 1023: the caps, with the number the server refused on.
+      'OVER_REQUEST_LIMIT' => l10n.payoutErrorOverRequestLimit(
+        _payoutCapMoney(l10n, e is PayoutException ? e.limit : null),
+      ),
+      'OVER_DAILY_LIMIT' => l10n.payoutErrorOverDailyLimit(
+        _payoutCapMoney(l10n, e is PayoutException ? e.limit : null),
+        _payoutCapMoney(l10n, e is PayoutException ? e.remaining : null),
+      ),
       'INSUFFICIENT_BALANCE' => l10n.payoutErrorBalance,
       'PENDING_EXISTS' => l10n.payoutErrorPending,
       'AMBIGUOUS_MERCHANT' ||

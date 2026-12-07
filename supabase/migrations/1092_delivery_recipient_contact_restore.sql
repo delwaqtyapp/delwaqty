@@ -15,6 +15,29 @@
 -- installing a pinned one, and each of its four DO blocks proves its own result by re-reading
 -- the definition it just patched.
 --
+-- ONE DIVERGENCE FROM 788, deliberate, and the only one. 788's dispatch patch (788:332 and
+-- :344-350) puts users.contact_phone at the end of the coalesce that fills rides.recipient_phone
+-- for an order with no stored and no profile recipient phone. This file does not. The captain
+-- assigned to the ride reads rides.recipient_phone twice over: directly, through the "rides
+-- participant read" policy (581:36-37, driver_id = the caller's driver row), and through the
+-- deliveries view, whose customer_phone branch hands the assigned driver
+-- COALESCE(r.recipient_phone, u.phone, '') (653:174-183). The ride row is one column read by both
+-- the merchant and the captain, so the number cannot be confined to the merchant on that path,
+-- and a sign-up number the customer never gave for that order would reach a driver who has no
+-- relationship with them. The term is therefore removed, not masked.
+--
+-- What removing it costs, plainly: an order created before 788, with no stored recipient phone
+-- and no profile phone, now dispatches with an empty recipient number and the captain cannot call
+-- the customer. Orders created after 788 are unaffected - their number is stored in
+-- order_recipient_phones at creation (:284-290) and is the first term of the coalesce, so the
+-- gate's own fallback still reaches the ride for a new order. The creation-time fallback at :268
+-- is untouched for the same reason: there the sign-up number becomes the order's own recipient
+-- phone, which is what the customer's order carries to the captain by design.
+--
+-- 788 also runs at its own number on a fresh chain, so block 4 below strips 788's term when it
+-- finds it already applied and refuses to leave it: both apply paths end in the same body, and
+-- the block asserts that end state rather than assuming it.
+
 -- THE ONE DESTRUCTIVE STATEMENT IN THE SET, named rather than buried.
 -- `ALTER TABLE public.orders DROP COLUMN IF EXISTS recipient_phone` at 788:85 removes a column
 -- if it is there. It carries no data this repository knows how to lose. The column came from an
@@ -424,52 +447,91 @@ END
 $apply$;
 
 -- ─── 4. dispatch: the ride carries the order's recipient ─────────────────
+--
+-- Two states arrive here and both must leave the same body: 632's text, on a database where 788
+-- never ran, and 788's own patched text, on a fresh chain where 788 ran at its own number below
+-- this one. The second state is why this block does not simply return when it finds 788's marker:
+-- 788's text carries the account-phone term the header removes, and returning early would leave
+-- the fresh chain and production with different dispatch bodies.
 DO $apply$
 DECLARE
   v_oid oid := to_regprocedure('public._cashier_order_dispatch_core(uuid)');
   v_def text;
   v_new text;
   v_hits int;
+  -- 632's pre-image: the plain select and the two column references.
   v_cust_old text := E'  SELECT full_name, phone INTO v_customer\n';
-  v_cust_new text := E'  -- 788: contact_phone is the sign-up fallback the recipient gate accepts too,\n  -- so a rider approved by the gate always leaves with a number.\n  SELECT full_name, phone, contact_phone INTO v_customer\n';
   v_old text := E'      v_customer.full_name,\n      v_customer.phone,\n';
-  v_rep text;
+  -- 788's own patch, which a fresh chain already carries.
+  v_788_sel text := E'  -- 788: contact_phone is the sign-up fallback the recipient gate accepts too,\n  -- so a rider approved by the gate always leaves with a number.\n  SELECT full_name, phone, contact_phone INTO v_customer\n';
+  v_788_rep text := E'      -- 788: the recipient on the order wins; the profile is the fallback\n'
+                 || E'      -- for orders created before this migration.\n'
+                 || E'      coalesce(nullif(btrim(v_order.recipient_name), \'\'), v_customer.full_name),\n'
+                 || E'      coalesce((select p.phone from public.order_recipient_phones p\n'
+                 || E'                  where p.order_id = v_order.id),\n'
+                 || E'               nullif(btrim(v_customer.phone), \'\'),\n'
+                 || E'               nullif(btrim(v_customer.contact_phone), \'\')),\n';
+  -- what this file installs, on either path
+  v_cust_new text := E'  -- 788: the recipient on the order wins; the profile is the fallback for orders\n  -- created before this migration. The account phone is deliberately absent from both: the\n  -- captain assigned to the ride reads rides.recipient_phone (581:36-37, 653:174-183), so a\n  -- sign-up number the customer never gave for this order must not be written into it.\n  SELECT full_name, phone INTO v_customer\n';
+  v_rep text := E'      -- 788: the recipient on the order wins; the profile is the fallback\n'
+             || E'      -- for orders created before this migration. No account-phone term: see\n'
+             || E'      -- the header of 1092.\n'
+             || E'      coalesce(nullif(btrim(v_order.recipient_name), \'\'), v_customer.full_name),\n'
+             || E'      coalesce((select p.phone from public.order_recipient_phones p\n'
+             || E'                  where p.order_id = v_order.id),\n'
+             || E'               nullif(btrim(v_customer.phone), \'\')),\n';
 BEGIN
   IF v_oid IS NULL THEN
     RAISE EXCEPTION '788 A0: _cashier_order_dispatch_core(uuid) missing';
   END IF;
   v_def := pg_get_functiondef(v_oid);
+
   IF position('788: the recipient on the order wins' in v_def) > 0 THEN
-    RAISE NOTICE '788: dispatch already patched';
-    RETURN;
+    IF position('contact_phone' in v_def) = 0 THEN
+      RAISE NOTICE '788: dispatch already patched and free of the account phone';
+      RETURN;
+    END IF;
+    v_hits := (length(v_def) - length(replace(v_def, v_788_sel, ''))) / length(v_788_sel);
+    IF v_hits <> 1 THEN
+      RAISE EXCEPTION '788 A0: 788''s dispatch patch is present but its customer-select anchor appears % times (expected 1) - body drifted', v_hits;
+    END IF;
+    v_hits := (length(v_def) - length(replace(v_def, v_788_rep, ''))) / length(v_788_rep);
+    IF v_hits <> 1 THEN
+      RAISE EXCEPTION '788 A0: 788''s dispatch patch is present but its recipient block appears % times (expected 1) - body drifted', v_hits;
+    END IF;
+    v_new := replace(v_def, v_788_sel, v_cust_new);
+    v_new := replace(v_new, v_788_rep, v_rep);
+    IF v_new = v_def THEN
+      RAISE EXCEPTION '788: dispatch body was not changed';
+    END IF;
+    EXECUTE v_new;
+  ELSE
+    v_hits := (length(v_def) - length(replace(v_def, v_cust_old, ''))) / length(v_cust_old);
+    IF v_hits <> 1 THEN
+      RAISE EXCEPTION '788 A0: dispatch customer-select anchor appears % times (expected 1) - body drifted', v_hits;
+    END IF;
+    v_hits := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+    IF v_hits <> 1 THEN
+      RAISE EXCEPTION '788 A0: dispatch recipient anchor appears % times (expected 1) - body drifted', v_hits;
+    END IF;
+    v_new := replace(v_def, v_cust_old, v_cust_new);
+    v_new := replace(v_new, v_old, v_rep);
+    IF v_new = v_def THEN
+      RAISE EXCEPTION '788: dispatch body was not changed';
+    END IF;
+    EXECUTE v_new;
   END IF;
-  v_rep := E'      -- 788: the recipient on the order wins; the profile is the fallback\n'
-        || E'      -- for orders created before this migration.\n'
-        || E'      coalesce(nullif(btrim(v_order.recipient_name), \'\'), v_customer.full_name),\n'
-        || E'      coalesce((select p.phone from public.order_recipient_phones p\n'
-        || E'                  where p.order_id = v_order.id),\n'
-        || E'               nullif(btrim(v_customer.phone), \'\'),\n'
-        || E'               nullif(btrim(v_customer.contact_phone), \'\')),\n';
-  v_hits := (length(v_def) - length(replace(v_def, v_cust_old, ''))) / length(v_cust_old);
-  IF v_hits <> 1 THEN
-    RAISE EXCEPTION '788 A0: dispatch customer-select anchor appears % times (expected 1) - body drifted', v_hits;
-  END IF;
-  v_hits := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
-  IF v_hits <> 1 THEN
-    RAISE EXCEPTION '788 A0: dispatch recipient anchor appears % times (expected 1) - body drifted', v_hits;
-  END IF;
-  v_new := replace(v_def, v_cust_old, v_cust_new);
-  v_new := replace(v_new, v_old, v_rep);
-  IF v_new = v_def THEN
-    RAISE EXCEPTION '788: dispatch body was not changed';
-  END IF;
-  EXECUTE v_new;
+
   v_def := pg_get_functiondef(v_oid);
   IF position('788: the recipient on the order wins' in v_def) = 0 THEN
     RAISE EXCEPTION '788: dispatch lost the order recipient';
   END IF;
   IF position('order_id' in v_def) = 0 THEN
     RAISE EXCEPTION '788: dispatch lost its order link';
+  END IF;
+  -- the point of this file: the account phone is not in the ride write on either path
+  IF position('contact_phone' in v_def) > 0 THEN
+    RAISE EXCEPTION '788: dispatch still carries the account phone - the captain would read it';
   END IF;
   -- the wrappers keep their authorization; this file never touched them
   IF position('_cashier_order_dispatch_core' in pg_get_functiondef('public.merchant_dispatch_order_driver(uuid)'::regprocedure)) = 0 THEN

@@ -900,6 +900,13 @@ BEGIN
   END IF;
   EXECUTE replace(v_def, v_anchor, v_insert);
   v_def := pg_get_functiondef(to_regprocedure('public._has_explicit_grant(uuid,text,uuid)'));
+  -- A postcheck that fails open certifies nothing. With v_def NULL both position() calls return
+  -- NULL, NULL = 0 is NULL, the OR is NULL, and this block completes having checked nothing.
+  -- The EXECUTE above aborts first today, so this is a latent shape, not a live fail-open - but
+  -- the next edit that moves the EXECUTE, or that splits the block, makes it live.
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: _has_explicit_grant(uuid,text,uuid) is not on this database, so the postcheck below would certify a patch that was never applied. 803 creates it; apply 803 first.';
+  END IF;
   IF position('/* 876 */' in v_def) = 0 OR position('_admin_denied' in v_def) = 0 THEN
     RAISE EXCEPTION '876 postcheck failed for _has_explicit_grant';
   END IF;

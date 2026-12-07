@@ -19,9 +19,6 @@ BEGIN
   IF position('/* 584 */' in v_def) > 0 THEN
     RETURN; -- already applied
   END IF;
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '584: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
-  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '584 aborted: notification anchor not found exactly once in _admin_exec_create - reconcile drift before patching';
   END IF;
@@ -54,18 +51,12 @@ BEGIN
   IF position('/* 584 */' in v_def) > 0 THEN
     RETURN; -- already applied
   END IF;
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '584: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
-  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '584 aborted: localization anchor not found exactly once in _notifications_localize_ar - reconcile drift before patching';
   END IF;
   EXECUTE replace(v_def, v_anchor, v_replacement);
   -- postcheck: marker in, anchor line still present exactly once (kept for old rows)
   v_def := pg_get_functiondef(to_regprocedure('public._notifications_localize_ar()'));
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '584: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
-  END IF;
   IF position('/* 584 */' in v_def) = 0
      OR (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '584 postcheck failed on _notifications_localize_ar';

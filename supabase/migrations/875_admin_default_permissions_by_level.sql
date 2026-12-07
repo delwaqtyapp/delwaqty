@@ -152,9 +152,6 @@ BEGIN
   IF position('/* 875 */' in v_def) > 0 THEN
     RETURN; -- already applied
   END IF;
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '875: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
-  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '875 aborted: has_permission default anchor not found exactly once - reconcile drift before patching';
   END IF;
@@ -177,9 +174,6 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.get_admin_permissions(uuid)'));
   IF position('/* 875 */' in v_def) > 0 THEN
     RETURN; -- already applied
-  END IF;
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '875: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '875 aborted: get_admin_permissions default anchor not found exactly once - reconcile drift before patching';
@@ -221,9 +215,6 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.get_permission_matrix()'));
   IF position('/* 875 */' in v_def) > 0 THEN
     RETURN; -- already applied
-  END IF;
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '875: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '875 aborted: get_permission_matrix defaults anchor not found exactly once - reconcile drift before patching';

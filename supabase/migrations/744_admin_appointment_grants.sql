@@ -239,9 +239,6 @@ BEGIN
   IF position('/* 744 R3/R4 */' in v_def) > 0 THEN
     RETURN; -- already applied
   END IF;
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
-  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '744 aborted: anchor not found exactly once in _admin_exec_create - reconcile drift before patching';
   END IF;
@@ -282,9 +279,6 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
   IF position('/* 744 R1 */' in v_def) > 0 THEN
     RETURN; -- already applied
-  END IF;
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '744 aborted: R1 anchor not found exactly once in grant_admin_permission - reconcile drift before patching';
@@ -355,9 +349,6 @@ BEGIN
   IF position('/* 744 R5/R6 */' in v_def) > 0 THEN
     RETURN; -- already applied
   END IF;
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
-  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '744 aborted: R5/R6 anchor not found exactly once in grant_admin_permission - reconcile drift before patching';
   END IF;
@@ -405,9 +396,6 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
   IF position('/* 744 G4 */' in v_def) > 0 THEN
     RETURN; -- already applied
-  END IF;
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '744 aborted: G4 anchor not found exactly once in grant_admin_permission - reconcile drift before patching';

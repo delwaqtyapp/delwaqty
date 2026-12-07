@@ -14,6 +14,20 @@
 -- to give. Two names, not one, because a merchant disputing a refused sale needs to know
 -- which way it went: PAYMENT_SUM_SHORT and PAYMENT_SUM_OVER.
 --
+-- WHY THE EQUALITY CAN BE EXACT, AND THE CASE THAT MAKES IT SO. "Both sides round to 2dp"
+-- was an assumption in the first draft, and it was false on the server: the sale loop
+-- accumulated v_unit * v_qty with no rounding and v_total was their unrounded sum. A shop
+-- that sells by weight - a normal shop, not an edge, and the till's quick-line prompt asks
+-- for kilos by name (MainWindow.xaml.cs:393) - rings 0.5 kg at 10.01: 5.005 here, 5.01 at
+-- the till, and the guard answered PAYMENT_SUM_OVER on the till's own figure. No payment
+-- could pass: 5.00 is SHORT, 5.01 is OVER, and 5.005 cannot be sent because the till rounds
+-- every payment to 2dp (SaleBuilder.cs:83). So this file now rounds each line total to 2dp
+-- before accumulating it, and rounds v_total, in the same direction as the till -
+-- round(numeric) is half away from zero, which is MidpointRounding.AwayFromZero. Per line,
+-- not once at the end: two 0.5 kg lines at 10.01 are 10.02 at the till and 10.010 before
+-- rounding here, so a single rounding of the total would still refuse them. The test's
+-- three W cases are that measurement, kept so the rounding cannot be "simplified" away.
+--
 -- The deferred portion is INSIDE the payments array (SaleBuilder.cs:83, auto-balance at
 -- :168-182). So the comparison is sum(payments) against v_total and NEVER
 -- sum(payments) + v_deferred. Writing the second one is the mistake this header exists to
@@ -83,7 +97,7 @@ BEGIN
   -- Already this file's body: a rerun is a no-op, not a drift. Without this the second
   -- apply of 1115 would see its own body and report that some other migration had
   -- re-emitted the function, which is true of the pin and false of the world.
-  IF v_md5 = '688206252019cb1b16b0236d61ea1390' THEN
+  IF v_md5 = 'fa844efa29091252de593b4f3d615d4b' THEN
     RETURN;
   END IF;
   IF v_md5 <> '96bd192dcf027a7e07e33eb1ffd9032c' OR v_len <> 39744 THEN
@@ -134,6 +148,8 @@ DECLARE
   v_server_price numeric;
   v_unit numeric;
   v_line_disc numeric;
+  -- 1120: this line's total after the same 2dp rounding the till applies.
+  v_line_total numeric;
   v_discount numeric;
   v_total numeric;
   v_applied numeric;
@@ -400,6 +416,16 @@ BEGIN
           END IF;
           v_line_disc := LEAST(GREATEST(COALESCE((v_item->>'discount_amount')::numeric, 0), 0),
                                v_unit * v_qty);
+          -- 1120: round THIS line to 2dp before anything is accumulated, because that is
+          -- what the till does (SaleBuilder.cs:23, Math.Round(qty * unit - discount, 2,
+          -- AwayFromZero)) and what the paper shows. Postgres round(numeric) is half away
+          -- from zero, the same direction, so the two agree line for line.
+          -- Per line, not once at the end: two 0.5 kg lines at 10.01 are 5.01 + 5.01 =
+          -- 10.02 at the till and 10.010 here, so a single rounding of the total would
+          -- still refuse the till's own 10.02. Do not move this rounding to v_total, and
+          -- do not change it to round-half-even: either one reopens the refusal this file
+          -- exists to prevent, on a weight sale, which is a normal shop.
+          v_line_total := round(v_unit * v_qty - v_line_disc, 2);
           v_lines := v_lines || jsonb_build_object(
             'product_id', v_prod,
             'drug_catalog_id', NULLIF(v_item->>'drug_catalog_id','')::uuid,
@@ -407,18 +433,21 @@ BEGIN
             'qty', v_qty,
             'unit_price', v_unit,
             'discount', v_line_disc,
-            'line_total', v_unit * v_qty - v_line_disc,
+            'line_total', v_line_total,
             'is_weight_based', COALESCE((v_item->>'is_weight_based')::boolean, false),
             'client_priced', v_cp,
             'repriced', v_line_repriced);
-          v_subtotal := v_subtotal + (v_unit * v_qty - v_line_disc);
+          v_subtotal := v_subtotal + v_line_total;
           v_gross := v_gross + (v_unit * v_qty);
           v_disc_total := v_disc_total + v_line_disc;
           IF v_qty < 0 THEN v_has_return := true; END IF;
         END LOOP;
         v_discount := LEAST(GREATEST(COALESCE((v_op->'payload'->>'discount_amount')::numeric, 0), 0),
                             v_subtotal);
-        v_total := v_subtotal - v_discount;
+        -- 1120: the discount is a 2dp figure and v_subtotal is now a sum of 2dp lines, so
+        -- this subtraction is exact; the rounding is stated anyway, so that v_total is a
+        -- money figure by construction and not by an accident of its inputs.
+        v_total := round(v_subtotal - v_discount, 2);
         -- 1120: sum(payments) must equal v_total exactly, and it is checked HERE, where
         -- v_total becomes final and before the sale row is written, so a refused sale is
         -- never written rather than written and rolled back.
@@ -870,7 +899,7 @@ BEGIN
    WHERE n.nspname = 'public' AND p.proname = 'cashier_sync_push'
      AND pg_get_function_identity_arguments(p.oid) =
          'p_merchant_id uuid, p_ops jsonb, p_device_id uuid, p_device_secret text';
-  IF v_md5 IS NULL OR v_md5 <> '688206252019cb1b16b0236d61ea1390' OR v_len <> 43138 THEN
+  IF v_md5 IS NULL OR v_md5 <> 'fa844efa29091252de593b4f3d615d4b' OR v_len <> 44315 THEN
     RAISE EXCEPTION '1120 post: the installed body is not the one this migration carries (md5 %, length %)', v_md5, v_len;
   END IF;
   -- The guard must sit BEFORE the sale row is written. A body that carries the names but

@@ -47,6 +47,10 @@ const Map<String, List<String>> _permittedFewerDecimals = {
     '_amountController.text == amount.toStringAsFixed(0)',
     '_amountController.text = amount.toStringAsFixed(0)',
   ],
+  // An average star rating, not a figure charged: one decimal, shown next to
+  // the stars and never billed.
+  'lib/features/customer/home_services/data/datasources/supabase_service_review_data_source.dart':
+      ['double.parse((sum / total).toStringAsFixed(1))'],
 };
 
 /// Formats that show a figure with fewer decimals than its currency has, or cut
@@ -54,6 +58,12 @@ const Map<String, List<String>> _permittedFewerDecimals = {
 final RegExp _fewerDecimalsOrTruncated = RegExp(
   r'toStringAsFixed\((?:0|1)\)|\.round\(\)|\.truncate\(\)|~/',
 );
+
+/// Rounding a number by printing it and parsing it back: the same under-round on
+/// an exact half as the forms above, whichever number of decimals it asks for.
+/// A figure that is not money and does this is on the permitted list with its
+/// reason.
+final RegExp _printedAndParsed = RegExp(r'\.parse\([^;]*toStringAsFixed\(');
 
 /// What makes a figure money rather than a count, a rate or a distance.
 final RegExp _currencyInContext = RegExp(
@@ -67,9 +77,10 @@ final RegExp _currencyInContext = RegExp(
 /// the rule, not a proof of it.
 const int _contextLines = 2;
 
-/// The server's `round(x, 2)`, written here from the rule rather than by
-/// calling the code under test: halves away from zero on the exact decimal, and
-/// the exact decimal the app holds is the one its double prints as.
+/// The server's `round(x, 2)`. ORACLE: it never calls the code under test -
+/// it is written from the rule, so a wrong `roundMoney` cannot agree with a
+/// wrong oracle. Halves away from zero on the exact decimal, and the exact
+/// decimal the app holds is the one its double prints as.
 double _serverRound2(num value) {
   final String text = value.toString();
   if (text.contains('e') || text.contains('E')) {
@@ -91,11 +102,13 @@ double _serverRound2(num value) {
 /// currency has, or truncates it, without being on the permitted list, as
 /// `path:line: text`.
 ///
-/// `toStringAsFixed(0)` is refused wherever it appears, because that is the
-/// format every screen used for money before this helper existed. The other
-/// forms are refused where a currency marker sits within [_contextLines] lines,
-/// so a `.round()` working out a page count is left alone while
-/// `'${total.round()} EGP'` is not.
+/// `toStringAsFixed(0)` and a print-then-parse round trip are refused wherever
+/// they appear, because that is the shape every screen used for money before
+/// this helper existed. The other forms are refused where a currency marker
+/// sits within [_contextLines] lines, so a `.round()` working out a page count
+/// is left alone while `'${total.round()} EGP'` is not. Comment lines are
+/// skipped: the guard reads code, and the docstrings that explain the old form
+/// are allowed to name it.
 List<String> moneyFormatOffenders(Map<String, String> sources) {
   final offenders = <String>[];
   sources.forEach((path, source) {
@@ -103,13 +116,18 @@ List<String> moneyFormatOffenders(Map<String, String> sources) {
     final lines = source.split('\n');
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
-      if (!_fewerDecimalsOrTruncated.hasMatch(line)) continue;
+      if (line.trimLeft().startsWith('//')) continue;
+      final printedAndParsed = _printedAndParsed.hasMatch(line);
+      if (!printedAndParsed && !_fewerDecimalsOrTruncated.hasMatch(line)) {
+        continue;
+      }
       final from = i - _contextLines < 0 ? 0 : i - _contextLines;
       final to = i + _contextLines + 1 > lines.length
           ? lines.length
           : i + _contextLines + 1;
       final money =
           line.contains('.toStringAsFixed(0)') ||
+          printedAndParsed ||
           _currencyInContext.hasMatch(lines.sublist(from, to).join('\n'));
       if (!money) continue;
       if (permitted.any(line.contains)) continue;
@@ -282,6 +300,7 @@ void main() {
         r"Text('${total.round()} ${l10n.currencySymbol}')",
         r"Text('${total.truncate()} ${l10n.currencySymbol}')",
         r"Text('${total ~/ 100} ${l10n.currencySymbol}')",
+        r'final f = double.parse(total.toStringAsFixed(2));',
       ]) {
         expect(
           moneyFormatOffenders({'lib/sample.dart': source}),

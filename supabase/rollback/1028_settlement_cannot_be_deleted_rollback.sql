@@ -16,6 +16,7 @@ DO $rollback$
 DECLARE
   v_row      record;
   v_count    integer := 0;
+  v_visible  integer;
   v_restored text := '';
 BEGIN
   IF to_regclass('public.platform_settlements') IS NULL THEN
@@ -23,12 +24,20 @@ BEGIN
     RETURN;
   END IF;
 
+  -- Three different problems, three different messages. A missing table, a snapshot this role cannot
+  -- see, and a snapshot that is present and readable but empty are not the same thing, and a message
+  -- that conflates them sends somebody looking for a dropped table that is sitting right there.
   IF to_regclass('public.migration_grant_snapshots') IS NULL THEN
-    RAISE EXCEPTION '1028 rollback refused, nothing changed: public.migration_grant_snapshots is missing, so the grants this file found were never captured. Restoring them from the baseline would be a guess that can add privilege.';
+    RAISE EXCEPTION '1028 rollback refused, nothing changed: public.migration_grant_snapshots does not exist, so the grants this file found were never captured. Restoring them from the baseline would be a guess that can add privilege.';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots
-                  WHERE migration = '1028' AND object_name = 'public.platform_settlements') THEN
-    RAISE EXCEPTION '1028 rollback refused, nothing changed: the snapshot holds no grant rows for 1028 on public.platform_settlements, so there is nothing to restore.';
+  BEGIN
+    SELECT count(*) INTO v_visible FROM public.migration_grant_snapshots
+     WHERE migration = '1028' AND object_name = 'public.platform_settlements';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RAISE EXCEPTION '1028 rollback refused, nothing changed: this role cannot read public.migration_grant_snapshots (%). The table exists and the snapshot is in it; it is protected by RLS with no policy and holds no grant for this role. Run the rollback as a role that bypasses RLS - postgres, supabase_admin or service_role - and it will find the rows. Do not read this as a missing snapshot.', SQLERRM;
+  END;
+  IF v_visible = 0 THEN
+    RAISE EXCEPTION '1028 rollback refused, nothing changed: public.migration_grant_snapshots is readable from here and holds no grant rows for 1028 on public.platform_settlements, so there is nothing to restore. This is not a permissions problem: the snapshot is empty for this migration.';
   END IF;
 
   DROP TRIGGER IF EXISTS platform_settlements_no_delete ON public.platform_settlements;

@@ -65,6 +65,15 @@
 --   between them rolls the disable back with it. Only the delete trigger is disabled for a delete; the
 --   truncate guard is untouched, and both are enabled at COMMIT.
 --
+-- THE ROLLBACK NEEDS A ROLE THAT BYPASSES RLS, AND SAYS SO
+--   Because the snapshot table has RLS on with no policy, a rollback run by a role that does not
+--   bypass RLS cannot read it and will refuse. That is deliberate and it is not the same problem as a
+--   missing snapshot: the table is there, the rows are there, and the role cannot see them. postgres
+--   (superuser), supabase_admin and service_role bypass RLS and can run it; a plain session role
+--   cannot. The rollback separates the three cases in its messages - table absent, table unreadable
+--   from here, table readable but empty - so a failure never sends an operator looking for a dropped
+--   table that is sitting in front of them.
+--
 -- THE GRANTS ARE SNAPSHOTTED, SO THE ROLLBACK RESTORES WHAT IT FOUND
 --   Before revoking anything this file records the table's current grants in
 --   public.migration_grant_snapshots under migration '1028'. The rollback reads that snapshot and

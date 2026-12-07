@@ -565,3 +565,34 @@ held immediately before its own file, so capturing them needs a target that hold
 1055's rollback that target does not exist today: 1022 and 1023 are not on master, so nothing holds
 the state immediately before 1055. The sequence is #1104 first, then a chain run to the 1023 mark,
 then the bytes. Until then the rollback header's "not to be used" stands, and it should.
+
+## A length pin is a character count on a UTF-8 database
+
+A pin that carries a length is two claims, and only one of them is encoding-independent. `md5(prosrc)`
+hashes bytes, so the same body gives the same hash on every database. `length(prosrc)` counts
+characters on a UTF-8 database and bytes on a SQL_ASCII one, so the same body gives two different
+numbers. A pin written from one and checked on the other is a confident, false sentence about a body
+that is correct.
+
+Measured by the cashier lane on 2026-12-07, and recorded here as they reported it - this guide has
+not opened 1080's file. The lane pinned `length(prosrc) = 39405` for 1080's body. On a SQL_ASCII
+cluster the same body measured 39439: the md5 matched and the length did not. A rollback would have
+told a SQL_ASCII operator "this is not the body 1080 installed" about the body 1080 installed.
+
+The same asymmetry sits in every body that carries a non-ASCII character, and the tree has them.
+`_pos_void_core` as 1054 leaves it is 6,110 characters and 6,133 bytes, because one Arabic label,
+inherited from 985's body at master, is 23 characters and 46 bytes. The pin at 1054 line 98 is the
+character count: correct on every target we run, and a refusal on a SQL_ASCII cluster. The same
+body's md5 is 6292c85d on both.
+
+So the rule has two halves. A new pin that carries a length says, in the sentence that carries the
+number, that it is a character count on UTF-8 - not in a footnote, because the reader who needs it
+is the one looking at the refusal. And a harness that computes or checks one refuses to run on a
+database that is not UTF-8, rather than producing a number that means something else. The test
+cannot be "does the number look right": a byte count looks exactly as authoritative as a character
+count, and the two differ by one per multi-byte character.
+
+For a reviewer it adds nothing new to what the pins already need - reproduce the number from the
+body - and one thing to say when doing it: which convention produced it. Where a body is pure ASCII
+the two agree and the question does not arise. The moment one non-ASCII character enters the body,
+it does.

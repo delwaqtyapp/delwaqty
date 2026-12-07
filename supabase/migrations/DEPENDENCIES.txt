@@ -168,5 +168,7 @@
 1135 requires 1131
 1136 requires 1131 1133
 1137 requires 985 1131
-1138 requires 1137
+# 1138 pins _pos_void_core, which 985 installs; it declares 985 directly rather than relying on
+# 1137's edge, so a reader of 1138 can see why it must run after 985.
+1138 requires 985 1137
 1139 requires 1001 1131

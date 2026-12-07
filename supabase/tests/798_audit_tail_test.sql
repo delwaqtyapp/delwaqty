@@ -101,6 +101,12 @@ BEGIN
     RAISE EXCEPTION '798 FAIL: a driver could still set settlement_suspended_until';
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM LIKE '798 FAIL%' THEN RAISE; END IF;
+    -- The refusal has to be the field guard's own, by its own words. Anything
+    -- else - a missing column, a function that cannot run - is not a refusal, and
+    -- treating it as one is how a broken guard reads as a working one.
+    IF SQLERRM NOT LIKE 'settlement_suspended_until is managed by the settlement sweep%' THEN
+      RAISE EXCEPTION '798 FAIL: the refusal was not the field guard: % (%)', SQLERRM, SQLSTATE;
+    END IF;
   END;
   SELECT settlement_suspended_until INTO v_ts FROM public.drivers WHERE user_id = v_drv;
   ASSERT v_ts IS NULL, '798 FAIL: settlement_suspended_until was written by the driver';
@@ -109,6 +115,9 @@ BEGIN
     RAISE EXCEPTION '798 FAIL: a driver could still set status';
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM LIKE '798 FAIL%' THEN RAISE; END IF;
+    IF SQLERRM NOT LIKE 'driver status is managed by the account lifecycle RPCs%' THEN
+      RAISE EXCEPTION '798 FAIL: the refusal was not the status guard: % (%)', SQLERRM, SQLSTATE;
+    END IF;
   END;
   UPDATE public.drivers SET full_name = full_name WHERE user_id = v_drv;
   GET DIAGNOSTICS v_n = ROW_COUNT;
@@ -125,6 +134,11 @@ BEGIN
     RAISE EXCEPTION '798 FAIL: a customer could read another user''s role';
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM LIKE '798 FAIL%' THEN RAISE; END IF;
+    -- get_user_role denies with ERRCODE 42501 and the message 'Not authorized'.
+    -- Assert both, so a call that failed for another reason is a red here.
+    IF SQLSTATE <> '42501' OR SQLERRM NOT LIKE 'Not authorized%' THEN
+      RAISE EXCEPTION '798 FAIL: the refusal was not get_user_role''s own denial: % (%)', SQLERRM, SQLSTATE;
+    END IF;
   END;
   SELECT public.get_user_role(v_cust) INTO v_role;
   ASSERT v_role IS NOT NULL AND v_role <> 'admin', format('798 FAIL: self role lookup returned %s', v_role);
@@ -147,6 +161,11 @@ BEGIN
     RAISE EXCEPTION '798 FAIL: anon could still call _user_verified_badge';
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM LIKE '798 FAIL%' THEN RAISE; END IF;
+    -- anon holds no EXECUTE on the helper, so the refusal is a privilege denial.
+    -- Any other error means the call did not get as far as the privilege check.
+    IF SQLSTATE <> '42501' THEN
+      RAISE EXCEPTION '798 FAIL: the refusal was not a privilege denial: % (%)', SQLERRM, SQLSTATE;
+    END IF;
   END;
   -- Read the whole row, not a count: count(*) can be answered without
   -- evaluating the projected columns, so it would pass even if the pricing

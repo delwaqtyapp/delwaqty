@@ -53,8 +53,14 @@ BEGIN
  IF n<>1 THEN RAISE EXCEPTION 'customer cannot read';END IF;
  BEGIN PERFORM public.admin_get_delivery_proof(r);RAISE EXCEPTION 'customer admin read';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  PERFORM set_config('request.jwt.claim.sub',du::text,true);
- BEGIN UPDATE public.rides SET proof_method='code' WHERE id=r; GET DIAGNOSTICS n=ROW_COUNT; IF n<>0 THEN RAISE EXCEPTION 'direct proof write';END IF;
- EXCEPTION WHEN OTHERS THEN IF SQLERRM='direct proof write' THEN RAISE;END IF;END;
+ BEGIN UPDATE public.rides SET proof_method='code' WHERE id=r; GET DIAGNOSTICS n=ROW_COUNT; IF n<>0 THEN RAISE EXCEPTION '531 FAIL: a driver wrote proof_method directly (rows %)',n;END IF;
+ EXCEPTION WHEN OTHERS THEN
+   IF SQLERRM LIKE '531 FAIL%' THEN RAISE;END IF;
+   -- The proof-field guard's own sentence is the refusal this asserts. Any other
+   -- error is not a refusal by that guard.
+   IF SQLERRM NOT LIKE 'proof fields are set by the server only%' THEN
+     RAISE EXCEPTION '531 FAIL: the refusal was not the proof-field guard: % (%)',SQLERRM,SQLSTATE;
+   END IF;END;
  -- Evidence cannot be overwritten or deleted by its uploader.
  UPDATE storage.objects SET metadata='{}'::jsonb WHERE bucket_id='delivery-proofs' AND name=p;
  GET DIAGNOSTICS n=ROW_COUNT;IF n<>0 THEN RAISE EXCEPTION 'proof mutable';END IF;

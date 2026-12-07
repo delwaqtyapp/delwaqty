@@ -5205,10 +5205,15 @@ BEGIN
   BEGIN
     v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: with grant');
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%FORBIDDEN%' THEN
-      RAISE EXCEPTION '§4x: a granted admin was refused: %', SQLERRM;
-    END IF;
+    -- Any error here is a failure, whatever it says. A granted admin is supposed
+    -- to reach the body, and the body answers NOT_FOUND for an order that does not
+    -- exist; catching only FORBIDDEN let every other error - including a function
+    -- that could not run at all - read as success.
+    RAISE EXCEPTION '§4x: a granted admin did not reach the body: % (%)', SQLERRM, SQLSTATE;
   END;
+  IF v->>'code' IS DISTINCT FROM 'NOT_FOUND' THEN
+    RAISE EXCEPTION '§4x: a granted admin must reach the body and answer NOT_FOUND for an unknown order, got %', v::text;
+  END IF;
   PERFORM set_config('role','none', true);
 END $do$;
 $s_gate$, '4x: the six money RPCs need FINANCIAL_SETTLEMENT_APPROVE - no grant is FORBIDDEN, the same admin with the grant reaches the body');

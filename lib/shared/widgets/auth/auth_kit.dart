@@ -520,7 +520,6 @@ class AuthGradientButton extends StatelessWidget {
         // scale 2: the glyph landed below the fill. The pill now grows with
         // its label and only the minimum is fixed.
         constraints: const BoxConstraints(minHeight: AuthKit.buttonHeight),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(30),
           gradient: const LinearGradient(
@@ -539,42 +538,49 @@ class AuthGradientButton extends StatelessWidget {
           child: InkWell(
             onTap: onPressed,
             borderRadius: BorderRadius.circular(30),
-            child: Center(
-              child: isLoading
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.4,
-                        color: Colors.white,
-                      ),
-                    )
-                  : FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            label,
-                            style: const TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
+            // The padding sits inside the InkWell, not on the decorated
+            // container: on the container it left an 18pt ring that looks
+            // like part of the pill but does not respond to a tap, which on
+            // the one button a new user has to hit reads as a broken app.
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              child: Center(
+                child: isLoading
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: Colors.white,
+                        ),
+                      )
+                    : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              label,
+                              style: const TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
                             ),
-                          ),
-                          if (icon != null) ...[
-                            const SizedBox(width: 14),
-                            Container(
-                              width: 1,
-                              height: 26,
-                              color: Colors.white.withValues(alpha: 0.4),
-                            ),
-                            const SizedBox(width: 14),
-                            Icon(icon, color: Colors.white, size: 26),
+                            if (icon != null) ...[
+                              const SizedBox(width: 14),
+                              Container(
+                                width: 1,
+                                height: 26,
+                                color: Colors.white.withValues(alpha: 0.4),
+                              ),
+                              const SizedBox(width: 14),
+                              Icon(icon, color: Colors.white, size: 26),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
+              ),
             ),
           ),
         ),

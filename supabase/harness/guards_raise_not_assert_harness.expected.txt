@@ -1,3 +1,4 @@
+case0-url-with-query-refused: OK
 case1-assert-skipped-when-off: OK
 case2-900-refuses-when-off: OK
 case3-903-refuses-when-off: OK

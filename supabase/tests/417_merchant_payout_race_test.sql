@@ -14,6 +14,7 @@ DECLARE
   m3 uuid := gen_random_uuid();
   v_root uuid := '00000000-0000-0000-0000-000000000001';
   v_r jsonb; v_id uuid; v_id2 uuid; v_n integer;
+  v_debits_before integer; v_debit_sum_before numeric;
 BEGIN
   -- fixtures
   INSERT INTO auth.users(id,email) SELECT g, g::text||'@x.i' FROM unnest(ARRAY[u1,u2,u3,u4,adm]) g;
@@ -148,16 +149,27 @@ BEGIN
   v_r := public.merchant_request_payout(10, m3);
   v_id2 := (v_r->>'id')::uuid;
   PERFORM set_config('request.jwt.claim.sub', adm::text, true);
+  -- What m3 owes on the debit side before this call, measured rather than assumed: the 70 the race
+  -- simulation posted and the 80 the approve above posted. The 70 is still a row because 1030 makes
+  -- merchant_ledger append-only, so the fixture corrects it with a 70 credit beside it instead of
+  -- deleting it.
+  SELECT count(*), COALESCE(sum(amount),0) INTO v_debits_before, v_debit_sum_before
+    FROM public.merchant_ledger WHERE merchant_id=m3 AND entry_type='debit';
   v_r := public.admin_review_payout(v_id2, false, '417 reject test');
   ASSERT (v_r->>'ok')::boolean, '417: reject failed';
   ASSERT (SELECT status FROM public.merchant_payout_requests WHERE id=v_id2) = 'rejected'
      AND (SELECT rejection_reason FROM public.merchant_payout_requests WHERE id=v_id2) = '417 reject test',
     '417: rejection not recorded';
--- m3 has exactly one debit: the earlier approved 80. The rejected 10 must
-  -- not add another.
-  ASSERT (SELECT count(*) FROM public.merchant_ledger WHERE merchant_id=m3 AND entry_type='debit') = 1
-     AND (SELECT sum(amount) FROM public.merchant_ledger WHERE merchant_id=m3 AND entry_type='debit') = 80,
-    '417: rejection posted a debit';
+  -- A rejection posts nothing. Both halves below say that, and they say different things on purpose:
+  -- the first compares the ledger against what was measured before the call, so it holds whatever the
+  -- fixture put there; the second pins the fixture itself at two debits totalling 150 (70 + 80), so a
+  -- change that quietly moves the starting point fails by its own message rather than passing the
+  -- first assertion trivially.
+  ASSERT (SELECT count(*) FROM public.merchant_ledger WHERE merchant_id=m3 AND entry_type='debit') = v_debits_before
+     AND (SELECT sum(amount) FROM public.merchant_ledger WHERE merchant_id=m3 AND entry_type='debit') = v_debit_sum_before,
+    '417: rejection changed the debit rows: expected the ' || v_debits_before || ' debit(s) totalling ' || v_debit_sum_before || ' measured before the call';
+  ASSERT v_debits_before = 2 AND v_debit_sum_before = 150,
+    '417: fixture drift: expected 2 debits totalling 150 before the reject, measured ' || v_debits_before || ' totalling ' || v_debit_sum_before;
   PERFORM set_config('role','none',true);
 
   -- catalog: one overload, 3 args, 2 defaulted (old one-arg callers resolve)

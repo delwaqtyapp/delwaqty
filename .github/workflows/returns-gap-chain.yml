@@ -109,11 +109,11 @@ jobs:
         # the hold-out order, not about the migration. 1001 is held for the same reason
         # one step further on: it refuses unless cashier_return_sale is 999's body and
         # cashier_return_undo is 984's, so it cannot run before the chain it replaces.
-        # 1015 is held for the same reason again: it rebuilds _pos_return_commission
+        # 1039 is held for the same reason again: it rebuilds _pos_return_commission
         # from the body 985 installed and re-points the two callers 984 and 999 define,
         # and it refuses by name when that function is absent - which it is in the
         # startup set, because the chain that creates it is held back.
-        # 1015 is the third file to hit this, after 1000 and 1001, so treat it as a rule
+        # 1039 is the third file to hit this, after 1000 and 1001, so treat it as a rule
         # rather than three incidents: a migration that pins or rebuilds a body installed
         # by a held-out file is itself a held-out file, and it belongs in the glob below
         # and in the chain array further down, in the same change that adds it.
@@ -124,7 +124,7 @@ jobs:
           shopt -s nullglob
           mkdir -p .chain-held
           n=0
-          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql supabase/migrations/1015_*.sql; do
+          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql supabase/migrations/1039_*.sql; do
             mv "$f" .chain-held/
             n=$((n+1))
           done
@@ -166,7 +166,7 @@ jobs:
         # with its own message, not be swallowed and reported as a partial apply. 1000
         # comes after 985 because it re-emits 985's function and pins its body; 1001
         # comes after that because it pins 999's cashier_return_sale and 984's
-        # cashier_return_undo and replaces both; 1015 comes last because it replaces
+        # cashier_return_undo and replaces both; 1039 comes last because it replaces
         # cashier_return_sale again, on 1001's body, and pins it before it does.
         run: |
           set -euo pipefail
@@ -176,13 +176,13 @@ jobs:
             mv .chain-held/*.sql supabase/migrations/
             echo "restored the held chain into supabase/migrations"
           fi
-          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql supabase/migrations/1015_*.sql)
+          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql supabase/migrations/1039_*.sql)
           if [ ${#chain[@]} -eq 0 ]; then
-            echo "::notice::the returns chain (984/985/999/1000), 1001 and 1015 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
+            echo "::notice::the returns chain (984/985/999/1000), 1001 and 1039 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
             exit 0
           fi
           if [ ${#chain[@]} -ne 6 ]; then
-            echo "::error::expected exactly 984, 985, 999, 1000, 1001 and 1015; found: ${chain[*]}"
+            echo "::error::expected exactly 984, 985, 999, 1000, 1001 and 1039; found: ${chain[*]}"
             exit 1
           fi
           for f in "${chain[@]}"; do
@@ -229,21 +229,25 @@ jobs:
           # Each expectation is the hash the LAST migration installing that function asserts in its
           # own post-check, so this job cross-checks the migrations instead of rubber-stamping them.
           # Source of each number, read from the file that installs it:
-          #   cashier_return_sale         1015 (re-points it)   bee7d0df / 17884  - 1001 installed b17ac9a0 /
-          #                                                                       17878; 1015 rewrites the
+          #   cashier_return_sale         1039 (re-points it)   bee7d0df / 17884  - 1001 installed b17ac9a0 /
+          #                                                                       17878; 1039 rewrites the
           #                                                                       call to pass the return header
-          #   cashier_return_undo         1015 (re-points it)   fb0164c0 / 8137   - 1001 installed 4d062d63 /
-          #                                                                       8129; 1015 rewrites the call
+          #   cashier_return_undo         1039 (re-points it)   fb0164c0 / 8137   - 1001 installed 4d062d63 /
+          #                                                                       8129; 1039 rewrites the call
           #                                                                       to pass the return it undoes
-          #   _pos_return_commission      1015 (rebuilds it)   bb8f12f2 / 9055   - 985 pinned the four-argument
-          #                                                                       body at b3ca700f / 3499 and 1015
+          #   _pos_return_commission      1039 (rebuilds it)   4574cc7c / 9055   - 985 pinned the four-argument
+          #                                                                       body at b3ca700f / 3499 and 1039
           #                                                                       drops it for a five-argument one.
-          #                                                                       This number moved from
-          #                                                                       a47cb99d / 8580 when the
-          #                                                                       settled branch's basis changed
-          #                                                                       to the commission the row
-          #                                                                       recorded; re-measured, not
-          #                                                                       recomputed.
+          #                                                                       This number has moved twice,
+          #                                                                       both re-measured and never
+          #                                                                       recomputed: a47cb99d / 8580
+          #                                                                       when the settled branch's
+          #                                                                       basis changed to the
+          #                                                                       commission the row recorded,
+          #                                                                       then 4574cc7c / 9055 when
+          #                                                                       the file was renumbered and
+          #                                                                       the body's message label
+          #                                                                       moved with it.
           #                                                                       This number was MEASURED, not
           #                                                                       computed: md5(prosrc) and
           #                                                                       length(prosrc) read out of pg_proc
@@ -257,7 +261,7 @@ jobs:
           #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
           check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'bee7d0df/17884'
           check 'public.cashier_return_undo(uuid,uuid,uuid)' 'fb0164c0/8137'
-          check 'public._pos_return_commission(uuid,numeric,numeric,numeric,uuid)' 'bb8f12f2/9055'
+          check 'public._pos_return_commission(uuid,numeric,numeric,numeric,uuid)' '4574cc7c/9055'
           check 'public._pos_block_void_returned()' '55c3d194/582'
           if [ "$failed" -ne 0 ]; then
             echo "::error::a body above is not the one its last installer pins. The pins are measured in this job, so read the numbers above and update the file that installs it."

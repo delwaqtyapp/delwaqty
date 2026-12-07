@@ -129,7 +129,7 @@
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
 
-# 1015 requires 985, 958 and 1026. 985 is the last definition of _pos_return_commission, whose live
+# 1039 requires 985, 958 and 1026. 985 is the last definition of _pos_return_commission, whose live
 # body this file rebuilds by surgery, and of the credit-sale branches the rebuilt body must keep; 984
 # and 999 are the definitions of the two callers it re-points, both older than 985's body. 958 is the
 # status semantics the credit row relies on: settled counts as fulfilled, computed as pending, total
@@ -141,5 +141,6 @@
 # branch runs, not when the function is created - so the build would go green and the first undo of a
 # netted return would raise undefined_column at 03:00. The preflight above therefore refuses by name
 # when the column is absent, and this line is the ordering that keeps it from ever having to.
-# The number is provisional, allocated by the merger, and renames at merge if something lands first.
-1015 requires 985 958 1026
+# 1039 is reserved by the keeper and becomes allocated when the file is readable on a ref; the
+# ordering above is what makes it legal to apply, not the number itself.
+1039 requires 985 958 1026

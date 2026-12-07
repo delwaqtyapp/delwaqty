@@ -1,6 +1,8 @@
--- 1015_pos_return_commission_credit_when_settled.sql
+-- 1039_pos_return_commission_credit_when_settled.sql
 --
--- 1015 is PROVISIONAL, allocated by the merger: it renames at merge if something lands first. Nothing in this file depends on the number.
+-- 1039 is RESERVED by the keeper, not ALLOCATED: the number is recorded for this file and becomes
+-- ALLOCATED when the file is readable on a ref, not on the strength of the number alone. Nothing in
+-- this file depends on the number.
 --
 -- WHAT WAS WRONG
 --   _pos_return_commission recomputed a sale's platform commission from the sale
@@ -107,16 +109,19 @@
 --   different answers, and only one of them means the sale has already been credited.
 --
 -- THE PIN IS MEASURED, NOT COMPUTED
---   The five-argument body this file installs is bb8f12f2 / 9055, read as md5(prosrc) and
+--   The five-argument body this file installs is 4574cc7c / 9055, read as md5(prosrc) and
 --   length(prosrc) out of pg_proc on PostgreSQL 16.2 after the function was created, not
 --   computed from the text of this file. The four-argument body this file replaces measured
 --   2c300afe / 6525 the same way, which is the number the review's static reconstruction
 --   predicted, so the two methods agree on the body that came before this one.
 --
---   This number moved once, from a47cb99d / 8580, when the settled branch's basis changed
---   from the commission on the sale's original total to the commission the row recorded.
---   That move is the body change, not drift: the header, the workflow's cross-check and the
---   function's prosrc were re-read in the same session as the change.
+--   This number has moved twice, both times because the body moved and never because it drifted.
+--   It was a47cb99d / 8580 while the settled branch's basis was the commission on the sale's
+--   original total; it became bb8f12f2 / 9055 when that basis changed to the commission the row
+--   recorded; it is 4574cc7c / 9055 now that the file is numbered 1039 and the body's own message
+--   label moved with the number, which changes four characters and so the hash but not the length.
+--   Each time the header, the workflow's cross-check and the function's prosrc were read in the
+--   same session as the change.
 --
 -- WHAT THIS FILE DOES
 --   1. adds 'pos_sale_return' and 'pos_sale_return_undo' to
@@ -159,7 +164,7 @@ $r$  IF v_pc.status = 'settled' THEN
     -- name rather than let "the header is missing" collapse into "nothing is on the books",
     -- which would credit the sale a second time for money it has already given back.
     IF NOT EXISTS (SELECT 1 FROM public.pos_returns WHERE id = p_return_id) THEN
-      RAISE EXCEPTION '1015: return header % does not exist, so the credits already on this sale cannot be counted and the delta would be computed as if none existed', p_return_id;
+      RAISE EXCEPTION '1039: return header % does not exist, so the credits already on this sale cannot be counted and the delta would be computed as if none existed', p_return_id;
     END IF;
     DECLARE
       v_remaining numeric;
@@ -242,34 +247,34 @@ $r$  IF v_pc.status = 'settled' THEN
 BEGIN
   -- ── Preflight, before the first write ────────────────────────────────────
   IF to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)') IS NULL THEN
-    RAISE EXCEPTION '1015 aborted: the 4-argument _pos_return_commission is not installed, so this file is being applied to a database it was not written against';
+    RAISE EXCEPTION '1039 aborted: the 4-argument _pos_return_commission is not installed, so this file is being applied to a database it was not written against';
   END IF;
   v_def := pg_get_functiondef('public._pos_return_commission(uuid,numeric,numeric,numeric)'::regprocedure);
   v_hits := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
   IF v_hits <> 1 THEN
-    RAISE EXCEPTION '1015 aborted: the settled-row early return matched % times in the live body, expected exactly 1 - the body has drifted and this file cannot say which line is the money decision', v_hits;
+    RAISE EXCEPTION '1039 aborted: the settled-row early return matched % times in the live body, expected exactly 1 - the body has drifted and this file cannot say which line is the money decision', v_hits;
   END IF;
   v_hits := (length(v_def) - length(replace(v_def, v_sig_old, ''))) / length(v_sig_old);
   IF v_hits <> 1 THEN
-    RAISE EXCEPTION '1015 aborted: the 4-argument signature matched % times in the live definition, expected exactly 1', v_hits;
+    RAISE EXCEPTION '1039 aborted: the 4-argument signature matched % times in the live definition, expected exactly 1', v_hits;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conname = 'platform_commissions_reference_unique'
                     AND conrelid = 'public.platform_commissions'::regclass) THEN
-    RAISE EXCEPTION '1015 aborted: platform_commissions_reference_unique is missing, so the credit insert has no idempotency key';
+    RAISE EXCEPTION '1039 aborted: platform_commissions_reference_unique is missing, so the credit insert has no idempotency key';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_attribute
                   WHERE attrelid = 'public.platform_commissions'::regclass
                     AND attname = 'adjusts_settlement_id'
                     AND attnum > 0 AND NOT attisdropped) THEN
-    RAISE EXCEPTION '1015 aborted: platform_commissions.adjusts_settlement_id is missing, so 1026 has not been applied here and the reversal would have nowhere to record the settlement it adjusts';
+    RAISE EXCEPTION '1039 aborted: platform_commissions.adjusts_settlement_id is missing, so 1026 has not been applied here and the reversal would have nowhere to record the settlement it adjusts';
   END IF;
   IF to_regclass('public.pos_returns') IS NULL THEN
-    RAISE EXCEPTION '1015 aborted: public.pos_returns is absent, so a credit row cannot be linked back to its sale and this file cannot count what a sale has already credited';
+    RAISE EXCEPTION '1039 aborted: public.pos_returns is absent, so a credit row cannot be linked back to its sale and this file cannot count what a sale has already credited';
   END IF;
   IF to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)') IS NULL
      OR to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)') IS NULL THEN
-    RAISE EXCEPTION '1015 aborted: one of the two callers is not installed, so the 5-argument form would have nothing to call it';
+    RAISE EXCEPTION '1039 aborted: one of the two callers is not installed, so the 5-argument form would have nothing to call it';
   END IF;
   -- Dropping the 4-argument overload is only safe if nothing else names it. Any
   -- function that does and is not one of the two callers below would start
@@ -280,7 +285,7 @@ BEGIN
      AND p.proname NOT IN ('_pos_return_commission', 'cashier_return_sale', 'cashier_return_undo')
      AND p.prosrc LIKE '%_pos_return_commission(%';
   IF v_others IS NOT NULL THEN
-    RAISE EXCEPTION '1015 aborted: % also call _pos_return_commission and this file does not re-point them', v_others;
+    RAISE EXCEPTION '1039 aborted: % also call _pos_return_commission and this file does not re-point them', v_others;
   END IF;
 
   -- ── 1. The status list has to admit the credit row ───────────────────────
@@ -301,7 +306,7 @@ BEGIN
   v_new := replace(v_def, v_sig_old, v_sig_new);
   v_new := replace(v_new, v_anchor, v_replacement);
   IF position(v_sig_new IN v_new) = 0 OR position('pos_sale_return' IN v_new) = 0 THEN
-    RAISE EXCEPTION '1015 aborted: the rebuilt definition did not take the new signature and the credit branch';
+    RAISE EXCEPTION '1039 aborted: the rebuilt definition did not take the new signature and the credit branch';
   END IF;
   EXECUTE v_new;
 
@@ -326,44 +331,44 @@ BEGIN
 
   -- ── Postcheck ────────────────────────────────────────────────────────────
   IF to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)') IS NOT NULL THEN
-    RAISE EXCEPTION '1015: the 4-argument _pos_return_commission survived';
+    RAISE EXCEPTION '1039: the 4-argument _pos_return_commission survived';
   END IF;
   IF to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric,uuid)') IS NULL THEN
-    RAISE EXCEPTION '1015: the 5-argument _pos_return_commission was not installed';
+    RAISE EXCEPTION '1039: the 5-argument _pos_return_commission was not installed';
   END IF;
   v_def := pg_get_functiondef('public._pos_return_commission(uuid,numeric,numeric,numeric,uuid)'::regprocedure);
   IF position('pos_sale_return' IN v_def) = 0 OR position('p_return_id IS NULL' IN v_def) = 0 THEN
-    RAISE EXCEPTION '1015: the installed body does not carry the credit branch';
+    RAISE EXCEPTION '1039: the installed body does not carry the credit branch';
   END IF;
   IF position('IF v_pc.status = ''settled'' THEN RETURN ''settled''; END IF;' IN v_def) > 0 THEN
-    RAISE EXCEPTION '1015: the installed body still returns early on a settled row with no credit';
+    RAISE EXCEPTION '1039: the installed body still returns early on a settled row with no credit';
   END IF;
   IF position('pos_sale_return_undo' IN v_def) = 0 THEN
-    RAISE EXCEPTION '1015: the installed body does not carry the reversal branch';
+    RAISE EXCEPTION '1039: the installed body does not carry the reversal branch';
   END IF;
   IF position('delete from public.platform_commissions' IN lower(v_def)) > 0 THEN
-    RAISE EXCEPTION '1015: the installed body still deletes a commission row, so a netted credit can still be erased';
+    RAISE EXCEPTION '1039: the installed body still deletes a commission row, so a netted credit can still be erased';
   END IF;
   IF position('v_delta' IN v_def) = 0 OR position('public.pos_returns' IN v_def) = 0 THEN
-    RAISE EXCEPTION '1015: the installed body does not carry the delta rule that links a credit to its sale, so it cannot know what a sale has already credited';
+    RAISE EXCEPTION '1039: the installed body does not carry the delta rule that links a credit to its sale, so it cannot know what a sale has already credited';
   END IF;
   IF position('return header % does not exist' IN v_def) = 0 THEN
-    RAISE EXCEPTION '1015: the installed body does not refuse a return whose header is missing, so a missing header would read as nothing credited';
+    RAISE EXCEPTION '1039: the installed body does not refuse a return whose header is missing, so a missing header would read as nothing credited';
   END IF;
   IF position('adjusts_settlement_id' IN v_def) = 0 THEN
-    RAISE EXCEPTION '1015: the installed body does not record the settlement an adjustment corrects';
+    RAISE EXCEPTION '1039: the installed body does not record the settlement an adjustment corrects';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conname = 'platform_commissions_reference_type_check'
                     AND conrelid = 'public.platform_commissions'::regclass
                     AND pg_get_constraintdef(oid) LIKE '%pos_sale_return_undo%') THEN
-    RAISE EXCEPTION '1015: the reference_type check does not admit pos_sale_return_undo';
+    RAISE EXCEPTION '1039: the reference_type check does not admit pos_sale_return_undo';
   END IF;
   IF position('v_rnew, v_id)' IN pg_get_functiondef('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '1015: cashier_return_sale does not pass the return header id';
+    RAISE EXCEPTION '1039: cashier_return_sale does not pass the return header id';
   END IF;
   IF position('v_rafter, v_r.id)' IN pg_get_functiondef('public.cashier_return_undo(uuid,uuid,uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '1015: cashier_return_undo does not pass the return it is undoing';
+    RAISE EXCEPTION '1039: cashier_return_undo does not pass the return it is undoing';
   END IF;
 END
 $migration$;

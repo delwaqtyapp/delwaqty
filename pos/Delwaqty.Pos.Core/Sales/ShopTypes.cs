@@ -5,20 +5,25 @@ namespace Delwaqty.Pos.Core.Sales
     /// <summary>
     /// The shop types the till offers when a merchant names his shop.
     ///
-    /// The list lives in Core rather than in the window so a test can read it: a list of
-    /// values that the server will store is not a piece of layout, and the drift this
-    /// file exists to prevent was invisible while it sat inside a XAML code-behind.
+    /// The list is the operative gate and nothing else: `cashier_create_shop` (796) holds
+    /// `c_types` and rewrites any value outside it to 'general' at the end of the function.
+    /// So a type offered here that is not in c_types is not an error the merchant sees - it
+    /// is a shop created as something else, silently. That is why this list is exactly
+    /// c_types and why a test pins it there.
     ///
-    /// Every Value here must be in `merchants_type_check` (000_baseline.sql). The server
-    /// maps anything else to 'general' rather than refusing it, so a value the constraint
-    /// does not allow is not an error the merchant sees - it is a shop silently created as
-    /// something else. Two were wrong when this list moved:
+    /// Three things this file got wrong once already, recorded so they are not repeated:
     ///
-    ///  - 'juice_shop' was offered and is not in the constraint, so a juice shop was
-    ///    created as 'general'. It is removed rather than mapped: a merchant choosing
-    ///    "عصير" and getting a general shop is the lie, not the missing label.
-    ///  - 'pharmacy' is in the constraint and was missing from the till, which is the
-    ///    merchant type the owner asked for on 7 December.
+    ///  - `merchants_type_check` is NOT the source. It has been dropped and re-added three
+    ///    times (435 without pharmacy, 445 with juice_shop, 483 with advertising) and the
+    ///    live definition is 483's. A hand copy of 000_baseline.sql is a copy of a
+    ///    superseded schema, and a test built on it can only pass.
+    ///  - `pharmacy` is not in c_types, so offering صيدلية creates a general shop. The
+    ///    merchant type the owner asked for needs the server first - the constraint and
+    ///    c_types - and the label after it, not before.
+    ///  - `juice_shop` works on master: it is in c_types. It was removed once on the
+    ///    strength of the stale baseline, which would have taken a working type away.
+    ///
+    /// `fruits` is in c_types and was offered by neither the till nor any list here.
     /// </summary>
     public static class ShopTypes
     {
@@ -37,10 +42,11 @@ namespace Delwaqty.Pos.Core.Sales
             new Type { Value = "bakery", Label = "مخبز" },
             new Type { Value = "sweets", Label = "حلواني" },
             new Type { Value = "butcher", Label = "جزارة" },
-            new Type { Value = "vegetables", Label = "خضار وفاكهة" },
+            new Type { Value = "vegetables", Label = "خضار" },
+            new Type { Value = "fruits", Label = "فاكهة" },
             new Type { Value = "dairy", Label = "ألبان" },
             new Type { Value = "spices", Label = "عطارة" },
-            new Type { Value = "pharmacy", Label = "صيدلية" },
+            new Type { Value = "juice_shop", Label = "عصير" },
             new Type { Value = "general", Label = "محل عام" },
             new Type { Value = "other", Label = "حاجة تانية" },
         };

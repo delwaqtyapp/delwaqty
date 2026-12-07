@@ -19,37 +19,42 @@ namespace Delwaqty.Pos.Core.Tests
     /// </summary>
     public class ShopTypesTests
     {
-        private static readonly string[] Allowed =
+        // c_types as 796 defines it, which is the gate cashier_create_shop applies: a
+        // value outside it is rewritten to 'general'. Copied here so a change on either
+        // side goes red. This is deliberately NOT merchants_type_check: that constraint
+        // has been redefined three times (435, 445, 483) and a copy of 000_baseline.sql
+        // is a copy of a superseded schema - the first version of this test was pinned to
+        // it and stayed green through three redefinitions.
+        private static readonly string[] CashierCreateShopTypes =
         {
-            "food", "restaurant", "grocery", "supermarket", "pharmacy", "electronics",
-            "fashion", "flowers", "bakery", "general", "fruits", "meat", "seafood",
-            "sweets", "clothing", "shoes", "mobile", "furniture", "home", "cafe",
-            "petShop", "fitness", "gas", "carwash", "perfumes", "spices", "dairy",
-            "accessories", "butcher", "vegetables", "service", "home_services",
-            "plumbing", "electrical", "cleaning", "handyman", "carpentry",
-            "ac_maintenance", "painting", "pest_control", "appliance_repair", "doctor",
-            "clinic", "other",
+            "grocery", "supermarket", "restaurant", "cafe", "bakery", "sweets",
+            "butcher", "vegetables", "fruits", "dairy", "spices", "juice_shop",
+            "general", "other",
         };
 
         [Fact]
-        public void Every_Offered_Type_Is_One_The_Database_Allows()
+        public void The_Offered_List_Is_Exactly_What_Cashier_Create_Shop_Accepts()
         {
-            var notAllowed = ShopTypes.All
-                .Select(t => t.Value)
-                .Where(v => !Allowed.Contains(v, StringComparer.Ordinal))
-                .ToArray();
-
-            Assert.True(notAllowed.Length == 0,
-                "the till offers types the database does not allow, so a shop is created " +
-                "as 'general' without telling the merchant: " + string.Join(", ", notAllowed));
+            var offered = ShopTypes.All.Select(t => t.Value).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            var accepted = CashierCreateShopTypes.OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            Assert.Equal(accepted, offered);
         }
 
         [Fact]
-        public void Pharmacy_Is_Offered()
+        public void Juice_Shop_Is_Offered_Because_The_Server_Accepts_It()
         {
-            var pharmacy = ShopTypes.All.SingleOrDefault(t => t.Value == "pharmacy");
-            Assert.NotNull(pharmacy);
-            Assert.Equal("صيدلية", pharmacy.Label);
+            // Removed once on the strength of a stale baseline. It is in c_types, so عصير
+            // was creating a juice shop correctly all along.
+            Assert.Contains(ShopTypes.All, t => t.Value == "juice_shop");
+        }
+
+        [Fact]
+        public void Pharmacy_Is_Not_Offered_Until_The_Server_Accepts_It()
+        {
+            // 796's c_types does not contain pharmacy, so offering صيدلية would create a
+            // general shop and never say so. The merchant type is the owner's goal and it
+            // needs the server first: the constraint and c_types, then the label.
+            Assert.DoesNotContain(ShopTypes.All, t => t.Value == "pharmacy");
         }
 
         [Fact]

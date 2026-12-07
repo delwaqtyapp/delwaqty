@@ -67,9 +67,9 @@ BEGIN
   -- rollback that insists 907's text is present fails on exactly the database a
   -- rollback is meant to produce - one where 907 has already been reversed. The
   -- question is not "is 907 there" but "if it was there before, is it still".
-  PERFORM set_config('rb896.894_present',
+  PERFORM set_config('rb896.p894_present',
     CASE WHEN position('handoff_confirmed' in v_co) > 0 THEN 'yes' ELSE 'no' END, true);
-  PERFORM set_config('rb896.907_present',
+  PERFORM set_config('rb896.p907_present',
     CASE WHEN position('rr.driver_id FROM public.driver_insurance_reservations rr' in v_co) > 0
          THEN 'yes' ELSE 'no' END, true);
 END
@@ -158,10 +158,10 @@ BEGIN
     v_bad := array_append(v_bad,
       'the restored delivery-code body hashes to ' || COALESCE(v_md5, 'null') || ', not the pinned 627d4d2a20732ae05ee07b47d4f15d92');
   END IF;
-  IF current_setting('rb896.894_present', true) = 'yes' AND position('handoff_confirmed' in v_co) = 0 THEN
+  IF current_setting('rb896.p894_present', true) = 'yes' AND position('handoff_confirmed' in v_co) = 0 THEN
     v_bad := array_append(v_bad, '894''s handoff settlement is gone from confirm_handoff, which this rollback must not remove');
   END IF;
-  IF current_setting('rb896.907_present', true) = 'yes'
+  IF current_setting('rb896.p907_present', true) = 'yes'
      AND position('rr.driver_id FROM public.driver_insurance_reservations rr' in v_co) = 0 THEN
     v_bad := array_append(v_bad, '907''s insurance release line is gone from confirm_handoff, which this rollback must not remove');
   END IF;

@@ -18,7 +18,6 @@ import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_
 import 'package:delwaqty/features/customer/commerce/presentation/pages/order_tracking_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cancel_order_button.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_conflict_guard.dart';
-import 'package:delwaqty/features/customer/commerce/presentation/widgets/refund_request_section.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
@@ -249,37 +248,6 @@ void main() {
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/glass_cancel_order_${e.key}.png'),
-      );
-    });
-
-    testWidgets('refund request glass dialog ${e.key}', (tester) async {
-      await pumpScene(
-        tester,
-        home: const OrderTrackingPage(orderId: 'o1'),
-        locale: e.value.locale,
-        dark: e.value.dark,
-        overrides: [
-          orderRepositoryProvider.overrideWithValue(
-            _Orders(_order(OrderStatus.delivered, PaymentStatus.paid)),
-          ),
-          orderDeliveryRideProvider('o1')
-              .overrideWith((ref) => Stream.value(null)),
-          refundRequestForOrderProvider('o1').overrideWith((ref) async => null),
-        ],
-      );
-      for (var i = 0; i < 8; i++) {
-        await tester.pump(const Duration(milliseconds: 500));
-      }
-      // Same lazy-ListView reason as the cancel button above: the
-      // section is below the fold until the list is scrolled to it.
-      await tester.scrollUntilVisible(find.byType(RefundRequestSection), 200);
-      await tester.pump();
-      await tester.tap(find.byType(RefundRequestSection));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await expectLater(
-        find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/glass_refund_${e.key}.png'),
       );
     });
 

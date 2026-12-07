@@ -89,11 +89,12 @@ BEGIN
   LOCK TABLE public.orders, public.refund_requests, public.wallet_transactions,
              public.merchant_insurance_ledger IN SHARE ROW EXCLUSIVE MODE;
 
-  -- Delivered orders are in scope. The restored approval writer gates on payment_status, not
-  -- on delivery, so a delivered order that is still paid and has already returned money is
-  -- exactly the population this guard exists to catch; excluding it left the hole open with no
-  -- acknowledgement asked for. Only a cancelled order is skipped: the cancel path cannot run
-  -- on it twice.
+  -- Every paid order with money already returned is in scope, whatever its status. Both restored
+  -- writers gate on payment_status, not on status: admin_review_refund approves a pending
+  -- request on any paid order, and the settle writer pays out on any paid order. So a delivered
+  -- order, and equally a cancelled one whose payment_status is still paid because only part of
+  -- its invoice came back, can both be paid again after this rollback. Filtering on status here
+  -- was the defect: it read a column that does not distinguish the case the guard cares about.
   SELECT count(*) FILTER (WHERE o.payment_status = 'paid' AND x.returned > 0),
          count(*),
          string_agg(format('order %s: total %s, already returned %s, status %s, payment %s',
@@ -114,7 +115,7 @@ BEGIN
                          FROM public.merchant_insurance_ledger l
                         WHERE l.order_id = o.id AND l.kind = 'refund_payout'), 0) AS returned
     ) x
-   WHERE o.status <> 'cancelled';
+   WHERE true;
 
   -- examined is printed whether or not anything matched: a scan that only speaks when it
   -- finds something cannot be told apart from one that never looked.
@@ -563,10 +564,12 @@ BEGIN
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-     -- position(), not ILIKE: in a LIKE pattern an underscore matches any single character, so
-     -- '%refundable_remaining%' also matches the phrase "refundable-remaining" inside a comment
-     -- and this scan would refuse a database whose bodies are clean. Found by tripping over it.
-     AND position('refundable_remaining' in p.prosrc) > 0;
+     -- position() on lower(prosrc), not ILIKE: in a LIKE pattern an underscore matches any single
+     -- character, so '%refundable_remaining%' also matches the phrase "refundable-remaining" inside
+     -- a comment and this scan refused a database whose bodies were clean. And position() alone is
+     -- case-sensitive, so an upper-cased call would have slipped through; the name is normalised
+     -- before it is searched for.
+     AND position('refundable_remaining' in lower(p.prosrc)) > 0;
   IF v_hits IS NOT NULL THEN
     RAISE EXCEPTION '1024 rollback aborted: refundable_remaining is still referenced by %, so dropping it would leave a body that fails at run time. Restore or re-point that body first', v_hits;
   END IF;

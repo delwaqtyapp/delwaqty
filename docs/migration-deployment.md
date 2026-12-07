@@ -446,23 +446,29 @@ A rollback must restore the state immediately before its own file, not the state
 above it. The difference is invisible in a diff that shows a `DROP` and a `CREATE`: both read as
 putting something back.
 
-Measured on 1055's rollback as pushed, `supabase/rollback/1055_payout_debit_on_paid_rollback.sql`
-at `dfb65077`, 546 lines:
+Measured on 1055's rollback, `supabase/rollback/1055_payout_debit_on_paid_rollback.sql` on branch
+`mig/1013-payout-debit`, 577 lines when this was read:
 
-- line 93 drops `admin_mark_payout_paid(uuid, text, text)`, the three-argument form 1055 created,
-  and line 364 re-creates the two-argument form. The function comes back.
-- the body it restores predicates on `_is_country_admin_uid(auth.uid())` at line 376, not on
-  1022's owner-only marker, and no `-- 1022: owner only` marker appears anywhere in the file. The
-  same predicate returns at lines 269, 441 and 513, so four admin doors go back from owner-only to
-  any country admin.
-- `_merchant_payout_cap` is dropped at line 95 and the restored `merchant_request_payout` (417's
-  body, line 109) calls no cap, so 1023's request and daily caps go with it.
+- it drops `admin_mark_payout_paid(uuid, text, text)` at line 123 and re-creates the two-argument
+  form at line 394, so the function comes back;
+- the body it restores predicates on `_is_country_admin_uid(auth.uid())` at line 406, not on 1022's
+  owner-only marker, and no `-- 1022: owner only` marker appears anywhere in the file. The same
+  predicate returns at 299, 471 and 543, so four admin doors go back from owner-only to any country
+  admin;
+- `_merchant_payout_cap` is dropped at line 125 and the restored `merchant_request_payout` (417's
+  body, line 139) calls no cap, so 1023's request and daily caps go with it.
 
 Its own header says it restores 417's, 749's and 610's bodies "exactly as their own migrations
 write them". That is the defect stated as a design: the baseline is each body's original
 migration, not the body in place immediately before 1055. It is the same mistake as 985
 overwriting `_pos_void_core` as though 983 did not exist, with the direction reversed, which is
 why the diff reads as a restoration instead of an overwrite.
+
+The file now says this about itself, and that is the correct end state for it. It opens with
+`DO NOT RUN THIS FILE`, names the three regressions, and refuses unconditionally in a block whose
+message ends "The pre-image captured from a target at the 1023 mark has not been embedded." No
+edit to the file can supply that capture; it has to be taken from a target that holds the state
+immediately before 1055, which is #1104 first, then a chain run to the 1023 mark, then the bytes.
 
 Two consequences follow, and the second is why this survived review.
 
@@ -477,6 +483,29 @@ Two consequences follow, and the second is why this survived review.
 The test for a rollback file is therefore whether every body it installs is the body the chain
 held at its own number minus one. Where no file holds that body, the file cannot restore it, and
 what it does instead is a forward change and should be described as one.
+
+## A completeness check that counts files cannot tell a file that works from one that stops
+
+1055's rollback now refuses unconditionally and says so in capitals, and `tool/check_rollback_coverage.py`
+reports it as covering every object 1055 creates - that second half is the money lane's reading of
+the tool's output, not a run this guide made. Taken together the two are worse than either alone:
+the coverage number reads as "this rollback is complete" while the file's own first line reads "do
+not run this".
+
+The general form: when a check's answer is "all N present", ask what it read to reach that answer.
+A check that counts files can tell you a file exists. It cannot tell you the file works, refuses,
+or restores the wrong baseline, and a count reported next to a name that looks right is the shape
+of a green that means nothing. Reading is more expensive and it is the only version that can fail.
+
+## A claim about a system this lane cannot open
+
+Where a document states a fact about a system nobody in the lane that wrote it can open -
+production's live bodies, another team's harness, a target that does not exist yet - it says so in
+the sentence that states the fact, not in a footnote and not nowhere. Two reasons, and the second
+is the one that bit us. A reader cannot check the claim, so the claim has to carry its own
+provenance. And the author, writing the sentence a second time, will otherwise promote a lane's
+reading into a measurement, which is how a paragraph becomes wider than its evidence while every
+individual word in it stays true.
 
 ## A pin on a body a stub schema cannot build cannot be verified
 

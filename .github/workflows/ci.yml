@@ -123,6 +123,12 @@ jobs:
       - name: Superseded migrations guard
         run: bash tool/superseded_migrations_guard.sh
 
+      - name: Blocked migrations guard
+        # A file under supabase/blocked/ must not also exist in supabase/migrations/,
+        # and no tool that walks the chain may name that directory: either one puts a
+        # deliberately refused file into a deployment. Same shape as the guard above.
+        run: bash tool/check_blocked_migrations_guard.sh
+
       - name: Migration transaction lint
         run: bash tool/migration_txn_lint.sh
 

@@ -18,7 +18,9 @@ What can honestly be counted, and where each number comes from:
 
   * A plpgsql-assert file prints nothing at all when it succeeds: `assert` raises on
     failure and is silent otherwise. There is no run-time count to be had, so the
-    count is the number of assert statements in the file and the line says
+    count is the number of assert statements in the file - counted in code
+    only, with comments and quoted literals removed, and counted wherever the
+    keyword appears rather than only at the start of a line - and the line says
     source=file. It is deliberately not dressed up as an observation. What makes
     those asserts hold is the run being green under ON_ERROR_STOP, not this number.
 
@@ -38,7 +40,7 @@ import sys
 PLAN = re.compile(r"^\s*1\.\.(\d+)\s*$")
 OK = re.compile(r"^\s*ok\s+(\d+)\b")
 NOT_OK = re.compile(r"^\s*not ok\s+(\d+)\b")
-ASSERT = re.compile(r"^\s*assert\b", re.IGNORECASE)
+ASSERT = re.compile(r"\bassert\b", re.IGNORECASE)
 
 
 def read_text(path):
@@ -67,14 +69,77 @@ def tap_counts(output):
     return plan, ok, not_ok
 
 
+def code_only(source):
+    """The file with comments and quoted literals replaced by a space.
+
+    A small state machine, not a regex, because three separate ways of counting
+    this number wrong are all regex-shaped:
+
+      * a `--` inside a quoted string is not a comment, and cutting the line at
+        it loses every assert after the string - and would count an assert
+        inside the string;
+      * a block comment is a comment, and an `assert` inside one is not a
+        statement - counting it inflates the number instead of deflating it;
+      * an assert does not have to begin a line. `r:=f(x); assert r->>'ok'='true';`
+        is a statement, and anchoring at the start of the line reports it as
+        zero.
+
+    Dollar-quoted bodies are deliberately NOT stripped: they are where a plpgsql
+    block's asserts live. Do not "complete" this by stripping them - a body that
+    is not walked produces a clean zero for every plpgsql test in the tree, and a
+    clean zero is the one answer that looks like success.
+    """
+    out = []
+    i = 0
+    n = len(source)
+    while i < n:
+        ch = source[i]
+        if ch == "-" and source.startswith("--", i):
+            j = source.find("\n", i)
+            i = n if j == -1 else j
+            out.append(" ")
+            continue
+        if ch == "/" and source.startswith("/*", i):
+            # PostgreSQL block comments nest.
+            depth = 1
+            i += 2
+            while i < n and depth:
+                if source.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif source.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(" ")
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            while i < n:
+                if source[i] == quote:
+                    if source.startswith(quote * 2, i):
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            out.append(" ")
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def assert_count(source):
-    """How many assert statements the file holds. Comments are not statements."""
-    n = 0
-    for line in source.splitlines():
-        stripped = line.split("--", 1)[0]
-        if ASSERT.match(stripped):
-            n += 1
-    return n
+    """How many assert statements the file holds.
+
+    Counted in code only, so a comment or a quoted literal cannot contribute;
+    and counted wherever the keyword appears, so a statement that follows
+    another statement on the same line is included.
+    """
+    return len(ASSERT.findall(code_only(source)))
 
 
 def classify(test_file, output_file):
@@ -188,6 +253,42 @@ def self_test():
         empty_out = write(tmp, "a.out", "")
         cases.append((format_line("a.sql", classify(assert_src, empty_out)),
                       "COUNT a.sql mode=assert asserts=2 source=file"))
+
+        # an assert that follows another statement on the same line is a
+        # statement: 390_checkout_transitions_test.sql:39-41 is this shape, and
+        # anchoring at the start of the line reported those files as zero
+        inline_src = write(tmp, "i.sql",
+                           "do $$\nbegin\n"
+                           "  r := f(1); assert r = 1, 'one';\n"
+                           "  r := f(2); assert r = 2, 'two';\n"
+                           "end $$;\n")
+        cases.append((format_line("i.sql", classify(inline_src, empty_out)),
+                      "COUNT i.sql mode=assert asserts=2 source=file"))
+
+        # two hyphens inside a string are not a comment: the assert after it
+        # still counts, and the word assert inside the string does not
+        dash_src = write(tmp, "d.sql",
+                         "do $$\nbegin\n"
+                         "  perform note('a -- b'); assert true, 'after a dashy string';\n"
+                         "  perform note('assert 1 = 1');\n"
+                         "end $$;\n")
+        cases.append((format_line("d.sql", classify(dash_src, empty_out)),
+                      "COUNT d.sql mode=assert asserts=1 source=file"))
+
+        # an assert inside a block comment is not a statement, and a nested
+        # block comment does not end early
+        # the commented assert starts its own line, which is the shape the old
+        # line-anchored count reported as a statement
+        block_src = write(tmp, "c.sql",
+                          "do $$\nbegin\n"
+                          "  /*\n"
+                          "  assert false, 'commented out';\n"
+                          "  /* nested */ still out\n"
+                          "  */\n"
+                          "  assert true, 'real';\n"
+                          "end $$;\n")
+        cases.append((format_line("c.sql", classify(block_src, empty_out)),
+                      "COUNT c.sql mode=assert asserts=1 source=file"))
 
         # nothing to count is reported as none, never as zero assertions
         plain_src = write(tmp, "p.sql", "begin;\nselect 1;\nrollback;\n")

@@ -28,6 +28,36 @@ Future<void> _loadFont(String family, List<String> paths) async {
 
 const _message = 'Enter a valid phone number';
 
+/// The icon font lives inside whichever Flutter SDK is running this test, not
+/// at a path on the machine it was written on. A hardcoded /tmp path makes
+/// setUpAll fail before an assertion runs, which is a test that proves the
+/// machine rather than the code. Resolve it from the SDK, and if the SDK does
+/// not hand it over, skip it: the assertion is about the line the message is
+/// painted on, and a missing glyph font cannot change that.
+String? _materialIconsPath() {
+  final root = Platform.environment['FLUTTER_ROOT'];
+  if (root != null && root.isNotEmpty) {
+    final direct = File(
+      '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+    );
+    if (direct.existsSync()) return direct.path;
+  }
+  var dir = File(Platform.resolvedExecutable).parent;
+  for (var i = 0; i < 8; i++) {
+    for (final candidate in [
+      '${dir.path}/artifacts/material_fonts/MaterialIcons-Regular.otf',
+      '${dir.path}/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+      '${dir.path}/bin/cache/artifacts/material_fonts/'
+          'MaterialIcons-Regular.otf',
+    ]) {
+      final file = File(candidate);
+      if (file.existsSync()) return file.path;
+    }
+    dir = dir.parent;
+  }
+  return null;
+}
+
 void main() {
   setUpAll(() async {
     await _loadFont('Cairo', [
@@ -35,9 +65,8 @@ void main() {
       'assets/fonts/Cairo-600.ttf',
       'assets/fonts/Cairo-700.ttf',
     ]);
-    await _loadFont('MaterialIcons', [
-      '/tmp/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-    ]);
+    final icons = _materialIconsPath();
+    if (icons != null) await _loadFont('MaterialIcons', [icons]);
   });
 
   testWidgets('the validation message is painted whole at text scale 2 on '

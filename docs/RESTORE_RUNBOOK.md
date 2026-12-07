@@ -1,0 +1,228 @@
+# Restore run book: production's shape into an empty database
+
+Written 2026-12-07, from a restore that has been run seven times into
+`delwaqty_restore_v21` through `v29` on the staging project. Every number below was
+measured against production `bttnlkmwhorjamzemwda` with the same queries that measured the
+restore, on the same day. Nothing here is estimated.
+
+**The principle this run book is built on, because it is the one that failed us:** a check
+that counts objects cannot see a category that is not an object. Default privileges, view
+reloptions, column grants, function grants, publication membership and sequence values are
+all invisible to an object count. Five of them passed every count in the rehearsal while
+being absent from the artifact.
+
+---
+
+## 1. What the restore is for
+
+Two purposes, and they are different:
+
+* **Proving the backup.** A dump nobody has restored is a hope. This procedure turns the
+  nightly artifact into a database and measures it.
+* **A rehearsal target for a migration pass.** The restore reproduces production's shape,
+  which is the only target where a migration that depends on production's actual catalog
+  can be tested. CI builds from the migration chain and therefore never sees the problem.
+
+## 2. The artifacts
+
+Three files, generated from production's catalog, in this order, no hand preparation:
+
+| order | file | what it is | size | md5 |
+|---|---|---|---|---|
+| 1 | `prod-auth-shape-20261207-v2.sql` | the `auth` schema: 27 tables, 4 functions, 9 types | 56,680 B | `d561c4fb6bec5eb50574df826792d16a` |
+| 2 | `prod-shape-dump-20261207-v10.sql` | the `public` schema: 235 tables, 13 views, 981 functions, grants, default privileges, reloptions, publications, cron jobs | 2,727,388 B | `224b97ae4a9e3b450165c264249b3301` |
+| 3 | `prod-auth-triggers-after-public-v2.sql` | the two triggers on `auth.users` that call `public` functions | 859 B | `9b85cc316131a006667d49a7cdbc0993` |
+
+The order is not a preference. The 14 foreign keys to `auth.users` need the auth schema
+first, and the two triggers need the public functions, so they are a third artifact rather
+than a sentence in this document saying "run the auth script again at the end".
+
+**The third artifact exists because a procedure with a choice in it is a procedure that
+fails when the person running it is tired.** If the run stops after the public dump, users
+can be created and nothing downstream happens - which looks like success.
+
+## 3. The procedure
+
+    createdb restore_YYYYMMDD                      # empty, nothing done to it
+    psql -d restore_YYYYMMDD -f prod-auth-shape-20261207-v2.sql
+    psql -d restore_YYYYMMDD -f prod-shape-dump-20261207-v10.sql
+    psql -d restore_YYYYMMDD -f prod-auth-triggers-after-public-v2.sql
+
+Restore as the role that owns the target database's `public` schema. On a hosted project
+that is `postgres`; the statements that set default privileges for `postgres` require
+membership in it and fail by name otherwise (12 in the auth artifact, 28 in the dump -
+measured, and the only failures of that kind).
+
+Then run the checks in section 5. **A restore that has not been measured is not a
+restore**, and every check below compares the same query on both sides rather than
+comparing a count against an expectation.
+
+## 4. What the restore reproduces, and what it does not
+
+Reproduces, measured into `delwaqty_restore_v29`:
+
+    235 tables          15 views            1,756 functions (0 bodies differing)
+    353 policies (0 definitions differing)   184 of 186 triggers (0 definitions differing)
+    303 foreign keys    27 identity columns 2,367 columns (0 phantom NOT NULL, 0 lost defaults)
+    235 tables with RLS 7 with FORCE RLS    9 view reloptions   19 publication members
+    38 column grants    1,733 function ACLs 11 cron jobs (guarded, see below)
+
+Does not reproduce:
+
+* **Rows.** The shape dump is structure. A data restore is a different artifact.
+* **Auth users, storage objects, vault secrets, cron history.**
+* **Sequence values.** `SEQUENCES` emits start, increment, min, max and cycle; it never
+  emits `last_value` and no `setval` appears in the artifact. **19 of production's 30
+  sequences in `public` have advanced past their start**, so a restore that also loaded
+  rows would collide on the first insert into those 19 tables. Today the dump carries no
+  rows, so the collision is latent rather than immediate - it becomes real the moment a
+  data load is added, which is the next artifact.
+* **Relation ownership.** 278 relations in `public` are owned by `postgres` and 3 by
+  `supabase_admin`. The dump emits no `OWNER TO`, so every object belongs to the restoring
+  role. `pg_has_role` answers differently as a result, and any security check that uses it
+  answers differently too.
+* **The platform's own objects**: 7 event triggers, the `supabase_admin` default-ACL rows,
+  the `realtime` publication, and grants on postgis objects held by `supabase_admin`.
+
+## 5. The checks
+
+Run all of them on both sides. Each one compares a **set**, not a count, wherever a set is
+possible: a count of 38 column grants on both sides is not the same claim as the same 38.
+
+### 5.1 Object fingerprint
+
+Tables (extension-owned excluded), views, functions, policies, triggers, foreign keys,
+identity columns, RLS flags. Compared as sets keyed by identity, and for functions by
+`md5(prosrc)`, for policies by `qual`/`with_check` as text, for triggers by
+`(tgname, tgrelid, tgfoid, tgtype, tgenabled)`.
+
+### 5.2 Column grants - production 38, restore must be 38 identical
+
+    SELECT n.nspname, c.relname, a.attname, r.rolname, x.privilege_type, x.is_grantable
+      FROM pg_attribute a
+      JOIN pg_class c ON c.oid = a.attrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      CROSS JOIN LATERAL aclexplode(a.attacl) x
+      LEFT JOIN pg_roles r ON r.oid = x.grantee
+     WHERE a.attacl IS NOT NULL AND a.attnum > 0 AND NOT a.attisdropped
+     ORDER BY 1, 2, 3, 4, 5;
+
+Production today: **38 entries over 5 tables** - `merchant_staff` 15 columns,
+`cashier_devices` 11, `suggestions` 10, `merchants` 1 (`id`), `products` 1 (`id`), all
+`authenticated` with SELECT only. `authenticated` holds **no table-level SELECT** on
+`cashier_devices` or `merchant_staff`, so these grants are its only read path to either
+table: a restore without them leaves the cashier app unable to read them, and the failure
+is a permission error in the app rather than anything visible in the database.
+
+### 5.3 Function grants - production 1,733 functions with an explicit ACL, restore must match
+
+    SELECT p.oid::regprocedure::text, r.rolname, x.privilege_type, x.is_grantable
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      CROSS JOIN LATERAL aclexplode(p.proacl) x
+      LEFT JOIN pg_roles r ON r.oid = x.grantee
+     WHERE n.nspname = 'public' AND p.proacl IS NOT NULL;
+
+Production today: **1,733 functions, every one with an explicit ACL, and 0 left at the
+default.** The default matters: a newly created function is granted `EXECUTE` to `PUBLIC`,
+so a restore that does not carry the revokes hands `PUBLIC` execute on every function,
+including the `SECURITY DEFINER` ones. **This is the only defect in the list that makes a
+restore less safe than production rather than merely less complete.**
+
+### 5.4 Sequence values - after any data load
+
+    SELECT schemaname, sequencename, last_value, increment_by FROM pg_sequences
+     WHERE schemaname = 'public' ORDER BY 2;
+
+Compare `last_value` per sequence, then prove it rather than reading it: in a throwaway
+database, insert one row into each table whose id comes from a sequence and confirm no
+collision. **19 of 30 sequences are advanced on production**, so 19 collisions are waiting
+for the first data load.
+
+### 5.5 Default privileges - production 30 rows (9 owned by `postgres`, 21 by `supabase_admin`), restore must produce the 9
+
+    SELECT pg_get_userbyid(defaclrole), coalesce(n.nspname,''), defaclobjtype, defaclacl
+      FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace;
+
+The row that matters for the rewrite is one of the 9: owned by `postgres` in `public`,
+`{postgres=arwdDxtm, authenticated=rxtm, service_role=arwdDxtm, backup=r, backup_ro=r}` -
+no `anon` at all. A restore without it gives a table created afterwards the *target's*
+default, which on a fresh Supabase project is `anon` and `authenticated` with full rights:
+the hole migration 667 closed, reopened silently.
+
+### 5.6 View reloptions - production 9, restore must be 9
+
+    SELECT c.relname, c.reloptions FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+     WHERE n.nspname='public' AND c.reloptions IS NOT NULL;
+
+`security_invoker` is the one that decides whether a view reads as its caller or as its
+owner. Show the behaviour, not the setting: grant a non-party SELECT on the view and
+compare the result with the option on and off. With it on, the caller's privileges are
+consulted at the inner object and the query stops there; with it off, the view runs with
+the owner's rights and the caller's privileges are never consulted.
+
+### 5.7 Publication membership - production 19, restore must be 19
+
+    SELECT pubname, schemaname, tablename FROM pg_publication_tables ORDER BY 1,2,3;
+
+Without it, writes land and no client is told, and nothing errors.
+
+### 5.8 Money-table row counts and the registry
+
+The three money tables' row counts, plus `supabase_migrations.schema_migrations`' count and
+max version. **The registry has three columns - `version`, `name`, `statements` - and no
+timestamp and no actor, so it cannot say who applied a migration or when. It never could.**
+A pass that runs through the Management API should write its own actor row, because that is
+more than production has ever recorded.
+
+## 6. Known limits of the artifact, and how each one was found
+
+| limit | consequence | how it was found |
+|---|---|---|
+| default privileges not carried (fixed) | new tables get the target's ACL, not production's | asking production, not reading the artifact |
+| view reloptions not carried (fixed) | `security_invoker` absent, views read as owner | the parent read an absence as a defect and was right |
+| column grants not carried (fixed) | `authenticated` cannot read `cashier_devices`/`merchant_staff` | a count of objects could not see it |
+| publication membership not carried (fixed) | realtime silently dead | enumerating what a write needs to reach a client |
+| cron jobs not carried (fixed) | sanctions never expire, retention never runs | reading `cron.job` |
+| sequence values not carried | collisions on first data load | reading `pg_sequences` |
+| relation ownership not carried | `pg_has_role` answers differently | reading `pg_class.relowner` |
+
+**The "979 of 1,756 functions with explicit ACL" line that circulated on 2026-12-07 was a
+false positive and is not a defect of the artifact.** The number came from comparing
+explicit function ACLs on one side against all functions on the other; function grants were
+out of the dump's scope at the time, which the tool's own comments recorded. That scope is
+now closed - the current artifact carries 2,676 `GRANT EXECUTE` and 983 `REVOKE ... ON
+FUNCTION` statements, against production's 1,733 explicitly-ACL'd functions.
+
+## 7. What a migration pass through this restore does and does not fix
+
+A pass applying the 36 files above version 877 raises the ceiling: production's registry
+would read 877 through 1023 with no gaps above 877.
+
+**It fills nothing below the ceiling.** The applier refuses a version at or below the
+recorded high-water, so every hole below 877 can only arrive as a renumbered successor -
+which is why 910 is a renumbered 752 and 881 carries 837. After a pass, production is the
+repo from 879 upward, not the repo.
+
+**The pass is a single reversible call.** The Management API accepts a multi-statement body
+and honours transactions: `begin; create table ...; rollback; select count(*)` returns 0,
+so the body runs as one session and a failure commits nothing. No file in the 36 contains
+`CREATE INDEX CONCURRENTLY`, `VACUUM`, `CREATE DATABASE` or `ALTER SYSTEM`. One file,
+`966`, contains `SET LOCAL lock_timeout = '10s'`, which requires a transaction block - it
+works inside the wrapped body and fails outside it.
+
+**Proven on staging, not on production.** Nothing in this section has been executed against
+production, and it must not be until the owner has approved a pass.
+
+## 8. What this run book cannot say
+
+* It cannot say when or by whom any of production's 557 migrations were applied: the
+  registry records neither.
+* It cannot prove the default-privilege statements run as the role a real restore uses:
+  the rehearsal restores as a role that is not a member of `postgres`, and the platform
+  refuses to grant it. **The statements are proven to do what they say, not proven to run
+  as that role.** Those are different claims and only the first one is tested.
+* It cannot prove the cron statements land: `pg_cron` needs a database named `postgres`.
+  What is proven is that the block is correct, convergent by job name, and that where
+  `pg_cron` is absent it raises one notice naming all eleven skipped jobs instead of
+  failing or dropping them silently.

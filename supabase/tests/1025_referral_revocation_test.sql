@@ -68,8 +68,11 @@ begin
            (u_out,'REFERRAL_REVOKE',u_out,r_b);
 
   -- The inviter lives in region A; the second inviter has no region at all.
+  -- 'manual' is one of the three sources user_region_preferences_source_check
+  -- accepts; this fixture used 'test', which the check refuses, and the suite
+  -- errored on its own fixture before reaching a single assertion.
   insert into public.user_region_preferences(user_id,region_id,source)
-    values (u_inv,r_a,'test');
+    values (u_inv,r_a,'manual');
 
   -- A real merchant, because orders.merchant_id is a foreign key and the order
   -- needs a subtotal. A random uuid here is what made this suite unprovable.

@@ -42,9 +42,18 @@ DECLARE
   -- not what the tree says it executes. None of the ten decides money, so
   -- nothing is exposed by it - but it is the same class as "merged is not
   -- applied". Order does not matter.
+  -- 1025 adds two consumers, and the judgment the message above asks for:
+  -- listing and revoking a referral code is not a money decision. Revoking stops
+  -- a code from being redeemed; it moves no money and takes back no reward that
+  -- was already paid. So they read the discovery helper like
+  -- admin_list_payout_requests does, and they are pinned here rather than moved
+  -- to the verified helper. The consequence, stated because it is real: an
+  -- inviter who changes their discovery region moves their code with them, and
+  -- an admin in the new region can revoke it.
   v_pinned text[] := ARRAY[
     '_admin_member_scope','_storage_doc_admin_scope','admin_delete_service_review',
-    'admin_list_payout_requests','admin_lookup_wallet_holder','assign_complaint',
+    'admin_list_payout_requests','admin_list_referral_codes','admin_lookup_wallet_holder',
+    'admin_revoke_referral_code','assign_complaint',
     'delete_member_account','escalate_complaint','get_active_campaigns',
     'get_driver_documents','get_escalation_events','get_live_share_session',
     'get_member_profile','get_member_status','get_member_timeline',

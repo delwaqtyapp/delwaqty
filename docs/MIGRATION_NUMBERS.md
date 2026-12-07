@@ -127,6 +127,20 @@ either one quietly.
 A reserved number is held for the work named against it. If the branch is renamed the
 number follows the work, not the name, and the keeper records the new name.
 
+## Renumberings
+
+Every renumbering is recorded here, with the date and who decided it. A number that moves
+and leaves no trace is worse than a number that is late, because the next reader sees a gap
+and fills it. The allocation log above records the number a lane ends up with; this table
+records the move, and it is filled from the lane's statement or the keeper's own decision,
+never from a branch name that looks like it moved.
+
+| Date | From | To | Decided by | Why |
+| --- | --- | --- | --- | --- |
+| 2026-12-07 | 1015 | 1039 | keeper | the file reads `platform_commissions.adjusts_settlement_id`, which 1026 creates, so a number below 1026 is a wrong number rather than a chain problem. #1052 had held 1015 that morning and moved the same morning |
+| 2026-12-07 | 1015 | 1038 | keeper | the production lane cut `1015_rollback_records.sql` without asking, and 1015 was already held. 1015 is free again and still above the landed top, 1014 |
+| 2026-12-07 | 990 | 1021 | keeper | 990 sat below master's high-water once 1001 landed, so it could never have run on a target that has 1001. The branch's file is `1021_pos_void_core_stock_and_deferred.sql`; PR #1056's title still says 990, which is why the move is recorded here and not in the title |
+
 ## A number must be higher than every file it depends on
 
 A file's number is not just a queue position. If the file reads an object another migration

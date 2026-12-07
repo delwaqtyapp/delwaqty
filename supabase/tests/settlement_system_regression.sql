@@ -452,7 +452,13 @@ BEGIN
   IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'second payout failed: %', a; END IF;
   PERFORM set_config('request.jwt.claim.sub', adm::text, true);
   PERFORM set_config('role','authenticated',true);
-  PERFORM public.admin_review_payout(v_payout, true);
+  a := public.admin_review_payout(v_payout, true);
+  IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'second payout approval failed: %', a; END IF;
+  -- 1055 writes the debit at mark-paid, so approving this one leaves the balance at 47 and
+  -- the model switch below is refused UNPAID_BALANCE. The approval alone was enough only
+  -- while approval still moved the money.
+  a := public.admin_mark_payout_paid(v_payout, 'settlement regression', 'TRX-SR-2');
+  IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'second payout mark-paid failed: %', a; END IF;
   PERFORM set_config('role','none',true);
   PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
   PERFORM set_config('role','authenticated',true);

@@ -1,0 +1,192 @@
+-- Rollback for 1055: restore the deliveries view to the 653 shape.
+--
+-- 1055 masked recipient name, dropoff address, exact dropoff coordinates and
+-- notes by identity. This restores 653's status-based mask on those five
+-- columns, which is the pre-1055 body, verbatim. customer_phone is untouched
+-- in both directions: 653 owns it and 1055 does not change it.
+--
+-- This is the weaker copy on purpose: it is what the database held before 1055,
+-- and restoring it puts the five columns back under rides RLS alone. Say so in
+-- the run book when it is used.
+--
+-- Method mirrors 653's: DROP VIEW + CREATE VIEW, trigger and ACL recreated. A0
+-- refuses unless the view is the 1055 shape, so a rollback cannot silently run
+-- twice or run on a database that never took 1055.
+-- No top-level BEGIN/COMMIT here (the applier wraps the batch).
+
+DO $a0$
+DECLARE
+  v_def text := pg_get_viewdef('public.deliveries'::regclass);
+BEGIN
+  ASSERT to_regclass('public.deliveries') IS NOT NULL, 'A0: deliveries view missing';
+  ASSERT position('_offer_area_only' in v_def) > 0,
+    'A0: 577 is not applied (run 577 first)';
+  ASSERT position('_admin_write_scope' in v_def) > 0,
+    'A0: 653 is not applied (run 653 first)';
+  ASSERT position('IS NOT TRUE OR' in v_def) > 0,
+    'A0: 1055 is not applied - nothing to roll back';
+  ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
+           WHERE oid = 'public.deliveries'::regclass) = 'postgres',
+    'A0: deliveries view owner is not postgres';
+  ASSERT NOT EXISTS (
+    SELECT 1 FROM pg_attribute a
+     WHERE a.attrelid = 'public.deliveries'::regclass
+       AND a.attacl IS NOT NULL),
+    'A0: explicit column grants on deliveries - refusing';
+  -- The pre-image ACL, replayed verbatim after the view is recreated.
+  CREATE TEMP TABLE acl_1055_rb AS
+  SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END AS grantee,
+         a.privilege_type
+    FROM pg_class c, aclexplode(c.relacl) a
+   WHERE c.oid = 'public.deliveries'::regclass
+     AND a.grantee <> c.relowner;
+  ASSERT (SELECT count(*) FROM acl_1055_rb) > 0,
+    'A0: deliveries has no grants to replay - refusing to rebuild it blind';
+END $a0$;
+
+DROP VIEW public.deliveries;
+
+CREATE VIEW public.deliveries
+WITH (security_invoker = true) AS
+ SELECT r.id,
+    r.order_id,
+    r.driver_id,
+    COALESCE(ml.name, ''::text) AS merchant_name,
+    COALESCE(NULLIF(r.pickup_address, ''::text), COALESCE(ml.address, ''::text)) AS merchant_address,
+    CASE WHEN r.status = 'searching'::text
+              AND r.rider_id IS DISTINCT FROM auth.uid()
+              AND NOT public.is_merchant_owner(r.merchant_id)
+              AND NOT public.is_active_staff(r.merchant_id)
+         THEN ''::text
+         ELSE COALESCE(r.recipient_name, u.full_name, ''::text)
+        END AS customer_name,
+    CASE WHEN r.status = 'searching'::text
+              AND r.rider_id IS DISTINCT FROM auth.uid()
+              AND NOT public.is_merchant_owner(r.merchant_id)
+              AND NOT public.is_active_staff(r.merchant_id)
+         THEN public._offer_area_only(r.dropoff_address)
+         ELSE COALESCE(r.dropoff_address, ''::text)
+        END AS delivery_address,
+    CASE WHEN r.status = 'searching'::text
+              AND r.rider_id IS DISTINCT FROM auth.uid()
+              AND NOT public.is_merchant_owner(r.merchant_id)
+              AND NOT public.is_active_staff(r.merchant_id)
+         THEN round(r.dropoff_latitude, 2)::numeric(10,8)
+         ELSE r.dropoff_latitude
+        END AS customer_latitude,
+    CASE WHEN r.status = 'searching'::text
+              AND r.rider_id IS DISTINCT FROM auth.uid()
+              AND NOT public.is_merchant_owner(r.merchant_id)
+              AND NOT public.is_active_staff(r.merchant_id)
+         THEN round(r.dropoff_longitude, 2)::numeric(11,8)
+         ELSE r.dropoff_longitude
+        END AS customer_longitude,
+    CASE r.status
+        WHEN 'searching'::text THEN 'pending'::text
+        WHEN 'matched'::text THEN 'accepted'::text
+        WHEN 'arrived'::text THEN 'arrived'::text
+        WHEN 'inTrip'::text THEN 'picked_up'::text
+        WHEN 'completed'::text THEN 'delivered'::text
+        WHEN 'cancelled'::text THEN 'cancelled'::text
+        ELSE r.status
+    END AS status,
+    r.fare AS delivery_fee,
+    CASE WHEN r.status = 'searching'::text
+              AND r.rider_id IS DISTINCT FROM auth.uid()
+              AND NOT public.is_merchant_owner(r.merchant_id)
+              AND NOT public.is_active_staff(r.merchant_id)
+         THEN NULL::text
+         ELSE COALESCE(r.delivery_notes, r.dropoff_notes)
+        END AS notes,
+    r.created_at,
+    r.accepted_at,
+    r.picked_up_at,
+    r.delivered_at,
+    CASE WHEN r.status = 'searching'::text
+              AND r.rider_id IS DISTINCT FROM auth.uid()
+              AND NOT public.is_merchant_owner(r.merchant_id)
+              AND NOT public.is_active_staff(r.merchant_id)
+         THEN ''::text
+         WHEN r.rider_id = auth.uid()
+           OR (r.driver_id IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM public.drivers d
+                  WHERE d.id = r.driver_id AND d.user_id = auth.uid()))
+           OR public.is_merchant_owner(r.merchant_id)
+           OR public.is_active_staff(r.merchant_id)
+           OR public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(r.merchant_id)))
+         THEN COALESCE(r.recipient_phone, u.phone, ''::text)
+         ELSE ''::text
+        END AS customer_phone
+   FROM ((rides r
+     LEFT JOIN _delivery_merchant_labels ml ON ((ml.id = r.merchant_id)))
+     LEFT JOIN users u ON ((u.id = r.rider_id)))
+  WHERE (r.ride_type = 'delivery'::text) OR (r.order_id IS NOT NULL);
+
+COMMENT ON VIEW public.deliveries IS
+  '653: customer_phone is unmasked only for the rider, the assigned driver, the
+  merchant owner / active staff and an admin whose scope covers the merchant
+  region (row-scoped _admin_write_scope); every other caller gets '''' even
+  after acceptance. 577
+  keeps masking recipient name, notes and exact dropoff coordinates while the
+  ride is still offered (searching).';
+
+-- Replay the pre-image ACL exactly, so the rollback does not also change who
+-- may read the view (966 and prod disagree on UPDATE; neither is this file's).
+REVOKE ALL ON public.deliveries FROM PUBLIC, anon, authenticated;
+DO $acl$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN SELECT grantee, privilege_type FROM acl_1055_rb ORDER BY grantee, privilege_type LOOP
+    IF r.grantee = 'PUBLIC' THEN
+      EXECUTE format('GRANT %s ON public.deliveries TO PUBLIC', r.privilege_type);
+    ELSE
+      EXECUTE format('GRANT %s ON public.deliveries TO %I', r.privilege_type, r.grantee);
+    END IF;
+  END LOOP;
+END $acl$;
+
+CREATE TRIGGER deliveries_view_update INSTEAD OF UPDATE ON public.deliveries
+  FOR EACH ROW EXECUTE FUNCTION deliveries_view_update();
+
+DO $do$
+DECLARE
+  v_def text := pg_get_viewdef('public.deliveries'::regclass);
+BEGIN
+  ASSERT position('IS NOT TRUE OR' in v_def) = 0,
+    'rollback 1055: the party mask is still in the viewdef';
+  ASSERT position('_admin_write_scope' in v_def) > 0,
+    'rollback 1055: the 653 phone branch is missing';
+  ASSERT position('_offer_area_only' in v_def) > 0,
+    'rollback 1055: the 577 address mask is missing';
+  ASSERT has_table_privilege('authenticated', 'public.deliveries', 'SELECT'),
+    'rollback 1055: authenticated lost SELECT on deliveries';
+  ASSERT NOT EXISTS (
+    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type
+       FROM pg_class c, aclexplode(c.relacl) a
+      WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)
+    EXCEPT
+    (SELECT grantee, privilege_type FROM acl_1055_rb)),
+    'rollback 1055: the rebuilt view granted something the pre-image did not';
+  ASSERT NOT EXISTS (
+    (SELECT grantee, privilege_type FROM acl_1055_rb)
+    EXCEPT
+    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type
+       FROM pg_class c, aclexplode(c.relacl) a
+      WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)),
+    'rollback 1055: the rebuilt view lost a grant the pre-image had';
+  ASSERT NOT has_table_privilege('anon', 'public.deliveries', 'SELECT'),
+    'rollback 1055: anon can read deliveries';
+  ASSERT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgrelid = 'public.deliveries'::regclass
+                    AND tgname = 'deliveries_view_update'),
+    'rollback 1055: deliveries_view_update trigger not recreated';
+  ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
+           WHERE oid = 'public.deliveries'::regclass) = 'postgres',
+    'rollback 1055: deliveries owner drifted';
+  ASSERT (SELECT reloptions::text FROM pg_class
+           WHERE oid = 'public.deliveries'::regclass) LIKE '%security_invoker%',
+    'rollback 1055: security_invoker lost';
+END $do$;
+
+DROP TABLE IF EXISTS acl_1055_rb;

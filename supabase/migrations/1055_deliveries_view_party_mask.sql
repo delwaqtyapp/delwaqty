@@ -1,0 +1,330 @@
+-- 1055: the deliveries view masks recipient name, dropoff address, exact
+-- dropoff coordinates and notes by IDENTITY, not by ride status.
+--
+-- THIS IS DEFENCE IN DEPTH, NOT AN INCIDENT FIX. Nothing is exposed in
+-- production today, and this migration changes no output for any caller who is
+-- a party to the delivery. It must not be read later as evidence that
+-- something leaked.
+--
+-- What the 577/653 shape does: those five columns mask only while
+-- r.status = 'searching'. For every other status the CASE falls through to the
+-- real value for whoever can read the row. The only thing between a non-party
+-- and that value today is rides RLS: the view is security_invoker (556), and
+-- the rides SELECT policies admit the rider, the assigned driver and admins,
+-- nothing else. Measured on production 2026-12-07 with SET LOCAL ROLE
+-- authenticated: a random authenticated uid reads 0 of the 31 delivery rows, a
+-- country admin reads 31.
+--
+-- A mask that holds only while a policy elsewhere stays narrow is not a mask.
+-- 577's own header says a rides SELECT policy for the merchant owner and staff
+-- is expected; 653's header says the same thing about customer_phone: "the mask
+-- has to hold on its own instead of inheriting whatever a policy happens to
+-- admit". This migration gives the other five columns that property.
+--
+-- Shape: 653's party predicate - the rider, the assigned driver via
+-- drivers.user_id, the merchant owner, active staff, and an admin whose scope
+-- covers the merchant region through
+-- _admin_write_scope(_ops_scope_region(_merchant_region_id(...))) - applied to
+-- each of the five columns, which stay masked unless the caller is a party.
+-- 577's status guard is KEPT verbatim as a second masking term, so a party's
+-- output is exactly what it was: the guard still masks an admin looking at an
+-- offered ('searching') delivery, and still exempts the merchant owner and
+-- staff there, exactly as 577 and 653 argued.
+--
+-- No party's row changes. Where the old guard was FALSE the new condition is
+-- also FALSE (party true, guard false) and the arm is the same expression,
+-- character for character; where the old guard was TRUE the new condition is
+-- still TRUE. The only new masking falls on a caller who is not a party to the
+-- delivery, which is the defect this closes.
+--
+-- The NULL case is why the condition is written
+--   (<party>) IS NOT TRUE OR (<guard>) IS TRUE
+-- and not `NOT (<party>) AND NOT (<guard>)`. is_merchant_owner and
+-- is_active_staff can return NULL when merchant_id is NULL, which makes the
+-- guard NULL; today a NULL guard falls through to the real value for a party,
+-- and it still does here. A non-party is masked on every one of TRUE, FALSE and
+-- NULL, which is the property this migration exists to buy. The obvious
+-- spelling, NOT (<party>) AND NOT (<guard>), fails open on exactly that row:
+-- it would look correct in every test built on a merchant with a real id, and
+-- it would leak the one delivery whose merchant_id is NULL.
+--
+-- customer_phone is NOT touched - 653 already keys it on identity, and its
+-- first arm is a status arm this migration deliberately leaves alone.
+--
+-- The ACL is restored from the pre-image, not re-stated. 653 hardcoded
+-- SELECT + UPDATE for authenticated; 966 revoked UPDATE afterwards, and on
+-- 2026-12-07 production still carries `authenticated=SELECT,UPDATE` - so 966
+-- has not reached prod. Hardcoding either shape would make this file a silent
+-- ACL change on one of the two databases, and would hide the divergence
+-- instead of leaving it visible. So the pre-image grants are captured with
+-- aclexplode, replayed exactly after CREATE, and asserted equal afterwards.
+-- Whether authenticated keeps UPDATE on this view is 966's decision, on
+-- whichever database 966 has run.
+--
+-- Scope: this view only. _offer_area_only and the two-decimal rounding stay
+-- exactly where 577 put them, so the driver offer sheet keeps an area-only
+-- address and an approximate position for a delivery it is being offered.
+--
+-- Method: DROP VIEW + CREATE VIEW (the 556/577/653 pattern - CREATE OR REPLACE
+-- cannot change a CASE expression in place without type drift). The INSTEAD OF
+-- UPDATE trigger and the exact ACL are recreated below; A0 refuses to run
+-- unless the view is the 653 shape.
+-- Rollback: supabase/rollback/1055_deliveries_view_party_mask_rollback.sql
+-- No top-level BEGIN/COMMIT here (the applier wraps the batch).
+
+DO $a0$
+DECLARE
+  v_def text := pg_get_viewdef('public.deliveries'::regclass);
+BEGIN
+  -- The pre-image ACL, replayed verbatim after the view is recreated.
+  CREATE TEMP TABLE acl_1055 AS
+  SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END AS grantee,
+         a.privilege_type
+    FROM pg_class c, aclexplode(c.relacl) a
+   WHERE c.oid = 'public.deliveries'::regclass
+     AND a.grantee <> c.relowner;
+  ASSERT (SELECT count(*) FROM acl_1055) > 0,
+    'A0: deliveries has no grants to replay - refusing to rebuild it blind';
+  ASSERT to_regclass('public.deliveries') IS NOT NULL, 'A0: deliveries view missing';
+  ASSERT position('_delivery_merchant_labels' in v_def) > 0,
+    'A0: deliveries view pre-image is not the 556/577 shape';
+  ASSERT position('_offer_area_only' in v_def) > 0,
+    'A0: 577 is not applied (run 577 first)';
+  ASSERT position('_admin_write_scope' in v_def) > 0,
+    'A0: 653 is not applied (run 653 first)';
+  ASSERT position('IS NOT TRUE OR' in v_def) = 0,
+    '1055: already applied';
+  ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
+           WHERE oid = 'public.deliveries'::regclass) = 'postgres',
+    'A0: deliveries view owner is not postgres';
+  ASSERT NOT EXISTS (
+    SELECT 1 FROM pg_attribute a
+     WHERE a.attrelid = 'public.deliveries'::regclass
+       AND a.attacl IS NOT NULL),
+    'A0: explicit column grants on deliveries - refusing';
+  ASSERT to_regprocedure('public.is_merchant_owner(uuid)') IS NOT NULL
+     AND to_regprocedure('public.is_active_staff(uuid)') IS NOT NULL
+     AND to_regprocedure('public._admin_write_scope(uuid)') IS NOT NULL
+     AND to_regprocedure('public._ops_scope_region(uuid)') IS NOT NULL
+     AND to_regprocedure('public._merchant_region_id(uuid)') IS NOT NULL
+     AND to_regprocedure('public._offer_area_only(text)') IS NOT NULL,
+    'A0: a helper 1055 depends on is missing';
+  ASSERT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgrelid = 'public.deliveries'::regclass
+                    AND tgname = 'deliveries_view_update'),
+    'A0: deliveries_view_update trigger missing';
+END $a0$;
+
+DROP VIEW public.deliveries;
+
+CREATE VIEW public.deliveries
+WITH (security_invoker = true) AS
+ SELECT r.id,
+    r.order_id,
+    r.driver_id,
+    COALESCE(ml.name, ''::text) AS merchant_name,
+    COALESCE(NULLIF(r.pickup_address, ''::text), COALESCE(ml.address, ''::text)) AS merchant_address,
+    -- 1055: party mask, 577's guard kept as the second term.
+    CASE WHEN (r.rider_id = auth.uid()
+                OR (r.driver_id IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM public.drivers d
+                       WHERE d.id = r.driver_id AND d.user_id = auth.uid()))
+                OR public.is_merchant_owner(r.merchant_id)
+                OR public.is_active_staff(r.merchant_id)
+                OR public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(r.merchant_id))))
+              IS NOT TRUE
+           OR (r.status = 'searching'::text
+                AND r.rider_id IS DISTINCT FROM auth.uid()
+                AND NOT public.is_merchant_owner(r.merchant_id)
+                AND NOT public.is_active_staff(r.merchant_id)) IS TRUE
+         THEN ''::text
+         ELSE COALESCE(r.recipient_name, u.full_name, ''::text)
+        END AS customer_name,
+    CASE WHEN (r.rider_id = auth.uid()
+                OR (r.driver_id IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM public.drivers d
+                       WHERE d.id = r.driver_id AND d.user_id = auth.uid()))
+                OR public.is_merchant_owner(r.merchant_id)
+                OR public.is_active_staff(r.merchant_id)
+                OR public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(r.merchant_id))))
+              IS NOT TRUE
+           OR (r.status = 'searching'::text
+                AND r.rider_id IS DISTINCT FROM auth.uid()
+                AND NOT public.is_merchant_owner(r.merchant_id)
+                AND NOT public.is_active_staff(r.merchant_id)) IS TRUE
+         THEN public._offer_area_only(r.dropoff_address)
+         ELSE COALESCE(r.dropoff_address, ''::text)
+        END AS delivery_address,
+    CASE WHEN (r.rider_id = auth.uid()
+                OR (r.driver_id IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM public.drivers d
+                       WHERE d.id = r.driver_id AND d.user_id = auth.uid()))
+                OR public.is_merchant_owner(r.merchant_id)
+                OR public.is_active_staff(r.merchant_id)
+                OR public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(r.merchant_id))))
+              IS NOT TRUE
+           OR (r.status = 'searching'::text
+                AND r.rider_id IS DISTINCT FROM auth.uid()
+                AND NOT public.is_merchant_owner(r.merchant_id)
+                AND NOT public.is_active_staff(r.merchant_id)) IS TRUE
+         THEN round(r.dropoff_latitude, 2)::numeric(10,8)
+         ELSE r.dropoff_latitude
+        END AS customer_latitude,
+    CASE WHEN (r.rider_id = auth.uid()
+                OR (r.driver_id IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM public.drivers d
+                       WHERE d.id = r.driver_id AND d.user_id = auth.uid()))
+                OR public.is_merchant_owner(r.merchant_id)
+                OR public.is_active_staff(r.merchant_id)
+                OR public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(r.merchant_id))))
+              IS NOT TRUE
+           OR (r.status = 'searching'::text
+                AND r.rider_id IS DISTINCT FROM auth.uid()
+                AND NOT public.is_merchant_owner(r.merchant_id)
+                AND NOT public.is_active_staff(r.merchant_id)) IS TRUE
+         THEN round(r.dropoff_longitude, 2)::numeric(11,8)
+         ELSE r.dropoff_longitude
+        END AS customer_longitude,
+    CASE r.status
+        WHEN 'searching'::text THEN 'pending'::text
+        WHEN 'matched'::text THEN 'accepted'::text
+        WHEN 'arrived'::text THEN 'arrived'::text
+        WHEN 'inTrip'::text THEN 'picked_up'::text
+        WHEN 'completed'::text THEN 'delivered'::text
+        WHEN 'cancelled'::text THEN 'cancelled'::text
+        ELSE r.status
+    END AS status,
+    r.fare AS delivery_fee,
+    CASE WHEN (r.rider_id = auth.uid()
+                OR (r.driver_id IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM public.drivers d
+                       WHERE d.id = r.driver_id AND d.user_id = auth.uid()))
+                OR public.is_merchant_owner(r.merchant_id)
+                OR public.is_active_staff(r.merchant_id)
+                OR public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(r.merchant_id))))
+              IS NOT TRUE
+           OR (r.status = 'searching'::text
+                AND r.rider_id IS DISTINCT FROM auth.uid()
+                AND NOT public.is_merchant_owner(r.merchant_id)
+                AND NOT public.is_active_staff(r.merchant_id)) IS TRUE
+         THEN NULL::text
+         ELSE COALESCE(r.delivery_notes, r.dropoff_notes)
+        END AS notes,
+    r.created_at,
+    r.accepted_at,
+    r.picked_up_at,
+    r.delivered_at,
+    -- 653: customer_phone is unmasked by IDENTITY, never by ride status.
+    CASE WHEN r.status = 'searching'::text
+              AND r.rider_id IS DISTINCT FROM auth.uid()
+              AND NOT public.is_merchant_owner(r.merchant_id)
+              AND NOT public.is_active_staff(r.merchant_id)
+         THEN ''::text
+         WHEN r.rider_id = auth.uid()
+           OR (r.driver_id IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM public.drivers d
+                  WHERE d.id = r.driver_id AND d.user_id = auth.uid()))
+           OR public.is_merchant_owner(r.merchant_id)
+           OR public.is_active_staff(r.merchant_id)
+           OR public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(r.merchant_id)))
+         THEN COALESCE(r.recipient_phone, u.phone, ''::text)
+         ELSE ''::text
+        END AS customer_phone
+   FROM ((rides r
+     LEFT JOIN _delivery_merchant_labels ml ON ((ml.id = r.merchant_id)))
+     LEFT JOIN users u ON ((u.id = r.rider_id)))
+  WHERE (r.ride_type = 'delivery'::text) OR (r.order_id IS NOT NULL);
+
+COMMENT ON VIEW public.deliveries IS
+  '1055: recipient name, dropoff address, exact dropoff coordinates and notes
+  are masked unless the caller is a party to the delivery (rider, assigned
+  driver, merchant owner / active staff, admin scoped to the merchant region);
+  577''s searching-window mask is kept as a second term. customer_phone is 653''s
+  identity mask. Defence in depth: this holds even if rides RLS widens.';
+
+-- Replay the pre-image ACL exactly (see the header: 966 and prod disagree).
+REVOKE ALL ON public.deliveries FROM PUBLIC, anon, authenticated;
+DO $acl$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN SELECT grantee, privilege_type FROM acl_1055 ORDER BY grantee, privilege_type LOOP
+    IF r.grantee = 'PUBLIC' THEN
+      EXECUTE format('GRANT %s ON public.deliveries TO PUBLIC', r.privilege_type);
+    ELSE
+      EXECUTE format('GRANT %s ON public.deliveries TO %I', r.privilege_type, r.grantee);
+    END IF;
+  END LOOP;
+END $acl$;
+
+CREATE TRIGGER deliveries_view_update INSTEAD OF UPDATE ON public.deliveries
+  FOR EACH ROW EXECUTE FUNCTION deliveries_view_update();
+
+DO $do$
+DECLARE
+  v_def text := pg_get_viewdef('public.deliveries'::regclass);
+  v_guard text := $g$r.status = 'searching'::text AND r.rider_id IS DISTINCT FROM auth.uid()$g$;
+  n_party int;
+  n_guard int;
+BEGIN
+  -- The party predicate, 653's, in every one of the five columns plus the
+  -- phone's own branch: six occurrences, no more and no fewer.
+  n_party := (length(v_def) - length(replace(v_def, '_merchant_region_id', '')))
+             / length('_merchant_region_id');
+  ASSERT n_party = 6, '1055: expected 6 row-scoped admin branches, found ' || n_party;
+  -- 577's guard, verbatim, five times: the party columns only.
+  n_guard := (length(v_def) - length(replace(v_def, v_guard, ''))) / length(v_guard);
+  ASSERT n_guard = 5, '1055: expected 5 kept status guards, found ' || n_guard;
+  -- The fail-closed condition itself.
+  ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5,
+    '1055: the five party conditions are not written as IS NOT TRUE';
+  ASSERT position('user_id = auth.uid()' in v_def) > 0,
+    '1055: viewdef lost the assigned-driver branch';
+  ASSERT position('_offer_area_only' in v_def) > 0,
+    '1055: viewdef lost the 577 address mask';
+  ASSERT position('round(r.dropoff_latitude, 2)' in v_def) > 0,
+    '1055: viewdef lost the 577 coordinate rounding';
+  -- The real values a party receives, unchanged from 577/653.
+  ASSERT position('COALESCE(r.recipient_name, u.full_name, ''''::text)' in v_def) > 0,
+    '1055: the unmasked customer_name expression changed';
+  ASSERT position('COALESCE(r.dropoff_address, ''''::text)' in v_def) > 0,
+    '1055: the unmasked delivery_address expression changed';
+  ASSERT position('COALESCE(r.delivery_notes, r.dropoff_notes)' in v_def) > 0,
+    '1055: the unmasked notes expression changed';
+  ASSERT position('COALESCE(r.recipient_phone, u.phone, ''''::text)' in v_def) > 0,
+    '1055: the unmasked customer_phone expression changed';
+  -- The ACL must be exactly the pre-image set: nothing added, nothing dropped.
+  ASSERT NOT EXISTS (
+    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type
+       FROM pg_class c, aclexplode(c.relacl) a
+      WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)
+    EXCEPT
+    (SELECT grantee, privilege_type FROM acl_1055)),
+    '1055: the rebuilt view granted something the pre-image did not';
+  ASSERT NOT EXISTS (
+    (SELECT grantee, privilege_type FROM acl_1055)
+    EXCEPT
+    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type
+       FROM pg_class c, aclexplode(c.relacl) a
+      WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)),
+    '1055: the rebuilt view lost a grant the pre-image had';
+  ASSERT NOT has_table_privilege('anon', 'public.deliveries', 'SELECT'),
+    '1055: anon can read deliveries';
+  ASSERT NOT EXISTS (
+    SELECT 1 FROM pg_attribute a
+     WHERE a.attrelid = 'public.deliveries'::regclass
+       AND a.attacl IS NOT NULL),
+    '1055: explicit column grants appeared on deliveries';
+  ASSERT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgrelid = 'public.deliveries'::regclass
+                    AND tgname = 'deliveries_view_update'),
+    '1055: deliveries_view_update trigger not recreated';
+  ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
+           WHERE oid = 'public.deliveries'::regclass) = 'postgres',
+    '1055: deliveries owner drifted';
+  ASSERT (SELECT reloptions::text FROM pg_class
+           WHERE oid = 'public.deliveries'::regclass) LIKE '%security_invoker%',
+    '1055: security_invoker lost - the view would run as its owner';
+END $do$;
+
+DROP TABLE IF EXISTS acl_1055;

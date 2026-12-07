@@ -416,6 +416,38 @@ namespace Delwaqty.Pos.Core.Sync
             }
         }
 
+        /// <summary>
+        /// Put a refused op back in the queue, once the cause has been cleared.
+        ///
+        /// The owner's rule (8 Dec): a sale that has been taken must reach the shop's
+        /// books, so a refusal with no way back is worse than the defect it replaces.
+        /// rejected_at is what keeps an op out of the pending query, and nothing cleared
+        /// it before this - a sale refused for good stayed on the device forever.
+        ///
+        /// The same op_id is kept, which is the part that protects money: the server's
+        /// idempotency answers duplicate rather than booking the sale twice. The row is
+        /// never deleted and the pending query orders by created_offline_at then rowid,
+        /// so the op returns where it was rather than at the tail - a sale that rejoins
+        /// at the tail lands after everything rung up since, and the shift totals go
+        /// wrong in a way nobody traces back to the requeue.
+        ///
+        /// Returns false when there is nothing to put back, which makes a second press a
+        /// no-op instead of a second queue entry.
+        /// </summary>
+        public bool Requeue(string opId)
+        {
+            if (string.IsNullOrWhiteSpace(opId)) return false;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "UPDATE outbox SET rejected_at = NULL, rejected_reason = NULL," +
+                    " rejected_seq = NULL, rejected_kind = NULL" +
+                    " WHERE op_id = $id AND synced = 0 AND rejected_at IS NOT NULL;";
+                cmd.Parameters.AddWithValue("$id", opId);
+                return cmd.ExecuteNonQuery() == 1;
+            }
+        }
+
         public int RejectedCount()
         {
             using (var cmd = Cmd())

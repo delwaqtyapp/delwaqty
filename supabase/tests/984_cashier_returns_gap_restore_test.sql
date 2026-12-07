@@ -98,6 +98,13 @@ BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z984.restore@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status)
     VALUES (mer, 'z984-restore-shop', own, 'food', 'active');
+  -- cashier_return_sale opens with cashier_license_gate, which raises LICENSE_REQUIRED when the
+  -- merchant has no cashier_licenses row at all. The first fixture below never created one, so
+  -- the first call died before reaching the code under test - the "never executed anywhere" gap,
+  -- found on this file's first run. The returnable block above needs no licence because
+  -- cashier_sale_returnable does not call the gate.
+  INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
+    VALUES (mer, 'z984-K1', 'core_monthly', true, 'active', 3);
   INSERT INTO public.pos_shifts(id, merchant_id, opened_by, opening_float, client_op_id)
     VALUES (shf, mer, own, 100, gen_random_uuid());
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity)
@@ -105,8 +112,11 @@ BEGIN
   INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, discount,
                                total_amount, payment_method, status, idempotency_key, shift_id)
     VALUES (s_sale, mer, own,
+            -- is_weight_based: a fractional qty on a line that is NOT weighed is refused as
+            -- INVALID_QTY before any stock is touched, so the half-unit returns below need the
+            -- line to be the kind that can carry a fraction.
             jsonb_build_array(jsonb_build_object('product_id', prd, 'name', 'one unit', 'qty', 1,
-              'unit_price', 10, 'line_total', 10, 'stock_applied', 1)),
+              'unit_price', 10, 'line_total', 10, 'stock_applied', 1, 'is_weight_based', true)),
             10, 0, 10, 'cash', 'completed', 'z984-restore', shf);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', own, 'role', 'authenticated')::text, true);
 

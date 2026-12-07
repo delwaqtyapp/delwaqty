@@ -23,22 +23,38 @@
 -- constraint is already the right one. On a database where 856 did run, every statement here is
 -- a no-op or a replace with identical text.
 --
--- Every body here is 856's text, byte for byte. Nothing in this file is a correction to it.
+-- Apart from the one exception named below (the stock restore inside cashier_return_sale), every
+-- body here is 856's text, byte for byte. Nothing else in this file is a correction to it.
 --
--- WHY THE STOCK RESTORE IS NOT ROUNDED HERE. cashier_return_sale restores stock with
+-- WHY THE STOCK RESTORE IS NOT ROUNDED HERE, AND WHY 0dp ALONE WAS NOT ENOUGH.
+-- cashier_return_sale restores stock with
 --   UPDATE products SET stock_quantity = stock_quantity + (v_row->>'restore')::int
--- and `->>` hands back TEXT. text::int PARSES; it does not round. round(x, 3) returns numeric at
--- scale 3, jsonb preserves the scale, so `->>` reads "3.000" even for a whole-unit restore, and
--- '3.000'::int raises 22P02 invalid input syntax for type integer. Rounding the restore to 3
--- decimals therefore aborts EVERY return that puts goods back - weighed or not - and the
--- merchant cannot complete a refund with the customer at the counter. Executed on PG14, not
--- reasoned about:
+-- and `->>` hands back TEXT. text::int PARSES; it does not round. A restore carrying scale 3
+-- renders "3.000" even when it is a whole number, and '3.000'::int raises 22P02 invalid input
+-- syntax for type integer, so EVERY return that puts goods back - weighed or not - aborts and the
+-- merchant cannot complete a refund with the customer at the counter. Executed on PostgreSQL
+-- 16.2, not reasoned about:
 --   round(3.0,3)::text            -> 3.000
 --   (jsonb_build_object('r',round(3.0,3))->>'r')  -> 3.000
 --   that text ::int               -> ERROR: invalid input syntax for type integer: "3.000"
 --   round(3.0,0)::text ::int      -> 3
--- At 0 decimals the two mirror exactly: the cumulative restore never exceeds what was applied,
--- and equals it when the line comes back whole.
+--
+-- THE SCALE HAS TWO SOURCES AND THE 0dp CUT REMOVED ONLY THE FIRST. The second is the subtraction
+-- that computes the restore itself: v_restored is sum() over pos_return_lines.stock_restored,
+-- which is numeric(12,3), and sum() keeps the scale - a line nothing has been restored on reads
+-- back 0.000. numeric subtraction takes the larger scale, so 3 - 0.000 is 3.000 even though both
+-- terms are whole, and jsonb preserves it. Executed, same session as the lines above:
+--   sum(numeric(12,3)) over {0}   -> 0.000        (numeric, scale 3)
+--   (3 - 0.000)::text             -> 3.000
+--   (jsonb_build_object('r',greatest(3 - 0.000,0))->>'r')::int
+--                                 -> ERROR: invalid input syntax for type integer: "3.000"
+--   trunc(greatest(3 - 0.000,0))  -> 3, and that ::int is 3
+-- So the restore is made integral WHERE IT IS MADE, once, and the plan row carries an integer.
+-- The ::int at the UPDATE is untouched: it is not a place to defend, it is the place the scale
+-- became visible, and a defensive cast there would hide a fractional quantity travelling a path
+-- this migration believes is integer-only.
+-- At 0 decimals the arithmetic mirrors exactly: the cumulative restore never exceeds what was
+-- applied, and equals it when the line comes back whole.
 --
 -- The widening that lets a fraction live is products.stock_quantity numeric(12,3), which is 1009.
 -- When that lands, the rounding and the ::int cast on this line change together, in one commit,
@@ -52,10 +68,12 @@
 --   round(a*(cprev+q)/q, 0) - round(a*cprev/q, 0)
 -- which rounds a fractional return up to a whole unit and subtracts restores it only assumed had
 -- happened. It is now the cumulative target truncated once, minus what pos_return_lines.stock_restored
--- records. Everything else in the body is 856's, unchanged.
+-- records, with the difference truncated once as well so the plan row carries an integer rather
+-- than a numeric at scale 3 (see the header). Everything else in the body is 856's, unchanged,
+-- including the ::int at the UPDATE.
 --
 -- Bodies this file installs, as pinned elsewhere in the tree:
---   cashier_return_sale      d98ce4e93aac6d4f85b07e8c8b063455   12682
+--   cashier_return_sale      149a84a60fda7eba718496be03fc56fa   13148
 --   cashier_sale_returnable  e567bc57829cbaa5e0159171dfc23cd4    2705   (856's text + the ::int cast)
 -- 985's precondition pins cashier_return_sale and its rollback restores it. If either body moves,
 -- both move in the same commit, or 985 refuses on every database.
@@ -443,7 +461,12 @@ BEGIN
       FROM public.pos_return_lines rl
      WHERE rl.sale_id = v_sale.id AND rl.line_index = v_idx;
     v_target := trunc(v_applied * (v_cprev + v_qty) / v_q);
-    v_restore := GREATEST(v_target - v_restored, 0);
+    -- Integral where it is MADE. v_restored is sum() over numeric(12,3), so it carries scale 3
+    -- even when it is zero; numeric subtraction takes the larger scale, so the difference is
+    -- 3.000 for a whole-unit restore, and that is what `->>` would hand the ::int below. The
+    -- trunc is on the difference, not a second rounding: same direction as the target above - a
+    -- fractional remainder understates the shelf rather than overstating it.
+    v_restore := trunc(GREATEST(v_target - v_restored, 0));
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));

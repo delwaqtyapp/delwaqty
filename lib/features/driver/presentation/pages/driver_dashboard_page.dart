@@ -24,6 +24,7 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/customer/driver/presentation/providers/dispatch_providers.dart';
 import 'package:delwaqty/core/auth/platform_capabilities.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _performanceProvider = FutureProvider.family<DriverPerformance, String>((
   ref,
@@ -593,7 +594,7 @@ class DriverWalletCard extends StatelessWidget {
                 child: _MiniStat(
                   label: l10n.todayEarnings,
                   value: l10n.amountWithCurrency(
-                    performance.todayEarnings.toStringAsFixed(0),
+                    formatMoney(performance.todayEarnings),
                     l10n.currencySymbol,
                   ),
                 ),
@@ -603,7 +604,7 @@ class DriverWalletCard extends StatelessWidget {
                 child: _MiniStat(
                   label: l10n.weeklyEarnings,
                   value: l10n.amountWithCurrency(
-                    performance.weekEarnings.toStringAsFixed(0),
+                    formatMoney(performance.weekEarnings),
                     l10n.currencySymbol,
                   ),
                 ),
@@ -613,7 +614,7 @@ class DriverWalletCard extends StatelessWidget {
                 child: _MiniStat(
                   label: l10n.monthlyEarnings,
                   value: l10n.amountWithCurrency(
-                    performance.monthEarnings.toStringAsFixed(0),
+                    formatMoney(performance.monthEarnings),
                     l10n.currencySymbol,
                   ),
                 ),
@@ -630,7 +631,7 @@ class DriverWalletCard extends StatelessWidget {
                     child: _MiniStat(
                       label: l10n.bonusBalance,
                       value: l10n.amountWithCurrency(
-                        performance.bonusBalance.toStringAsFixed(0),
+                        formatMoney(performance.bonusBalance),
                         l10n.currencySymbol,
                       ),
                     ),
@@ -643,7 +644,7 @@ class DriverWalletCard extends StatelessWidget {
                     child: _MiniStat(
                       label: l10n.incentiveBalance,
                       value: l10n.amountWithCurrency(
-                        performance.incentiveBalance.toStringAsFixed(0),
+                        formatMoney(performance.incentiveBalance),
                         l10n.currencySymbol,
                       ),
                     ),

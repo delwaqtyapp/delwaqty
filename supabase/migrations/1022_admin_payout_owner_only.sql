@@ -37,6 +37,27 @@
 --     merchant until then. That is the intended consequence of owner-only, not
 --     an oversight.
 --
+-- DEPLOYING AND REVERTING
+-- The database rule and the panel are two halves of one decision, so they move
+-- together, and a revert is not finished until both have moved.
+--   * Deploy: apply this migration, then ship the panel build that marks the
+--     payout routes ownerOnly and the withdrawal route
+--     FINANCIAL_SETTLEMENT_APPROVE. A database that is owner-only under a panel
+--     that still offers the buttons is a screen full of refusals.
+--   * Revert: run supabase/rollback/1022_admin_payout_owner_only_rollback.sql
+--     FIRST, then ship the prior panel build. Reverting only the SQL leaves the
+--     panel hiding the queue from the admins who can use it again; reverting
+--     only the panel leaves the database refusing them. 971's rollback refuses
+--     to run while this gate is installed, so the order is enforced rather than
+--     remembered.
+--   * A transfer already sent to the bank but not yet recorded when this lands:
+--     nothing is lost. The row is 'approved', and 971 requires its approve-time
+--     debit to exist, so the merchant's balance already reflects the money
+--     leaving and the row does not claim to be paid. The transfer's own record
+--     is the bank statement. What changes is who may record it - the owner, not
+--     the admin who sent it - and the owner can record it before or after a
+--     revert.
+--
 -- Apply order: none. This file reads the live bodies of 610 + 971 and fails
 -- loudly if either is missing.
 -- Rollback: supabase/rollback/1022_admin_payout_owner_only_rollback.sql

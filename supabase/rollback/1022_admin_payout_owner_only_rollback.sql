@@ -33,6 +33,13 @@ BEGIN
     v_def := pg_get_functiondef(v_oid);
 
     IF position('-- 1022: owner only' in v_def) = 0 THEN
+      -- An absent marker only means "never patched" if the gate this file
+      -- would restore is actually there. Anything else is a body it does not
+      -- recognise, and reporting success on that would be a rollback claiming
+      -- a state it never reached.
+      IF position(v_original in v_def) = 0 THEN
+        RAISE EXCEPTION '1022 rollback: % carries neither the 1022 gate nor the 610 gate (md5(prosrc)=%), so this file cannot say what it would restore', v_fn, md5(v_def);
+      END IF;
       RAISE NOTICE '1022 rollback: % was never patched', v_fn;
       CONTINUE;
     END IF;

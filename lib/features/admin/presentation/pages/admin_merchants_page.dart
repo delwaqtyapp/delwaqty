@@ -8,6 +8,8 @@ import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_scope_header.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_license_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_policy_dialog.dart';
@@ -30,6 +32,17 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // 1025 scope work: the server narrows these rows by region without saying
+    // so, so the header and the empty state say which region they came from.
+    final scopeAsync = ref.watch(adminRegionScopeProvider);
+    final scopeRoots = ref.watch(adminScopeRootsProvider);
+    final scopeLabel = adminScopeRegionLabel(
+      l10n,
+      scope: scopeAsync.value,
+      roots: scopeRoots.value,
+      loading: scopeAsync.isLoading,
+      language: Localizations.localeOf(context).languageCode,
+    );
     final search = ref.watch(adminMerchantsSearchProvider);
     final query = AdminMerchantsQuery(
       search: search.trim().isEmpty ? null : search.trim(),
@@ -115,6 +128,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
       ),
       body: Column(
         children: [
+          const AdminScopeHeader(),
           Padding(
             padding: const EdgeInsets.all(16),
             child: TextField(
@@ -149,7 +163,9 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                     art: GenieKind.merchantStore,
                     icon: Icons.store_outlined,
                     title: l10n.noMerchantsAdmin,
-                    message: l10n.noMerchantsAdmin,
+                    message: scopeLabel == l10n.adminScopeUnknown
+                        ? l10n.adminScopeNoMerchantsUnknown
+                        : l10n.adminScopeNoMerchantsIn(scopeLabel),
                   );
                 }
                 return ListView.builder(

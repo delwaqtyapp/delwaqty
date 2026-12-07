@@ -13039,4 +13039,31 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get adminReferralRevokeBodyNone =>
       'لن يتمكن العملاء الجدد من استخدام هذا الكود. لم يستخدم أحد أي توصيل مجاني منه بعد، فلا توجد مكافأة تُسحب. الإلغاء نهائي ولا يمكن التراجع عنه.';
+
+  @override
+  String get errorScopeUnresolved =>
+      'لم تتمكن المنصة من تحديد المنطقة التي تشرف عليها، فرفضت هذه العملية ولم يتغيّر شيء. أبلغ المالك: إعداد المناطق يحتاج إلى تصحيح.';
+
+  @override
+  String adminScopeShowing(String region) {
+    return 'تعرض الآن: $region';
+  }
+
+  @override
+  String get adminScopeAllRegions => 'كل المناطق';
+
+  @override
+  String get adminScopeUnknown => 'المنطقة غير معروفة';
+
+  @override
+  String get adminScopeLoading => 'جارٍ التحقق من منطقتك…';
+
+  @override
+  String adminScopeNoMerchantsIn(String region) {
+    return 'لا يوجد تجار في $region.';
+  }
+
+  @override
+  String get adminScopeNoMerchantsUnknown =>
+      'لا يوجد تجار لعرضهم، ولم يتم تحديد منطقتك.';
 }

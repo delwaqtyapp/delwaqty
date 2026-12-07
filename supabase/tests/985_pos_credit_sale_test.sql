@@ -108,6 +108,16 @@ SELECT m, 'zz-985-license-' || m::text, 'core_lifetime', 'active', NULL
   FROM (SELECT m1 AS m FROM _t985 UNION ALL SELECT m2 FROM _t985) x
 WHERE NOT EXISTS (SELECT 1 FROM public.cashier_licenses l WHERE l.merchant_id = x.m);
 
+-- A till with no shift open cannot process a return: cashier_return_sale refuses NO_OPEN_SHIFT,
+-- which is what a till should do, so the fixture opens one per shop rather than the code being
+-- relaxed. Nothing in this file ever created a shift, because until this chain was collapsed the
+-- file had never executed - 933's CI died at 985's precondition on every run - so scenario S was
+-- asserting a return in a state a real cashier could never be in.
+INSERT INTO public.pos_shifts(merchant_id, opened_by, opening_float, client_op_id)
+SELECT x.m, x.o, 100, gen_random_uuid()
+  FROM (SELECT m1 AS m, o1 AS o FROM _t985 UNION ALL SELECT m2, o2 FROM _t985) x
+WHERE NOT EXISTS (SELECT 1 FROM public.pos_shifts s WHERE s.merchant_id = x.m AND s.closed_at IS NULL);
+
 DO $test$
 DECLARE
   m1 uuid := (SELECT m1 FROM _t985);

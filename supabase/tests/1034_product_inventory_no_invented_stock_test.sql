@@ -3,7 +3,8 @@
 -- 1034 replaces auto_sync_product_inventory() in place: the trigger still fires and still writes a
 -- row, but only from a figure the product actually carries. Every case below fails on the baseline
 -- body it replaces:
---   A. a product with no counted figure gets no inventory row, instead of a row seeded at 50;
+--   A. an explicit NULL figure gets no inventory row, instead of a row seeded at 50 - an omitted
+--      key is the column's own 0, which case B covers;
 --   B. a product at 0 gets a row at 0 that does NOT read as in stock, instead of a row whose badge
 --      was copied from availability;
 --   C. a product at 25 keeps its figure and its badge when the merchant hides it, instead of

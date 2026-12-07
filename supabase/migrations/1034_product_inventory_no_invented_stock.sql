@@ -14,10 +14,16 @@
 -- This replaces the body in place. The trigger keeps its event list and its grants, and the
 -- function keeps its signature and its definer rights; nothing else about them changes here.
 --
--- Absent is not zero, and it is not fifty: a product with no counted figure now gets no inventory
--- row at all. A product that carries a figure - including the column's own DEFAULT 0, which is
--- what a product created without a stock figure stores - gets exactly one row carrying that
--- figure, with the badge derived from the count and never from availability.
+-- An explicit NULL gets no row at all; an omitted key gets the column's own 0. `products.stock_quantity`
+-- is `integer DEFAULT 0` and nullable (000_baseline.sql:131), so an INSERT that leaves the key out
+-- stores 0 and `COALESCE(0, 50)` is 0 - only an importer, a direct statement or a caller not yet
+-- written can deliver the NULL this guard catches. A product that carries a figure, including that
+-- default 0, gets exactly one row carrying it, with the badge derived from the count and never from
+-- availability.
+--
+-- Visible consequence, on purpose: a product created with no figure now has a row at 0 and reads out
+-- of stock while products.is_available is still true. That is truthful and it is a change from the
+-- old badge, which mirrored availability; the merchant will see it on the stock screen.
 --
 -- low_stock_threshold is no longer written here. The value is the schema's own column default, not
 -- the trigger's opinion; the merchant's real choice belongs to the cashier inventory lane and this
@@ -47,7 +53,7 @@ CREATE OR REPLACE FUNCTION public.auto_sync_product_inventory()
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
-  -- Absent is not zero, and it is not fifty.
+  -- An explicit NULL gets no row; an omitted key already carries the column's 0.
   IF NEW.merchant_id IS NULL OR NEW.stock_quantity IS NULL THEN
     RETURN NEW;
   END IF;

@@ -1,4 +1,4 @@
--- 990_pos_void_core_stock_and_deferred_rollback.sql
+-- 1053_pos_void_core_stock_and_deferred_rollback.sql
 -- Restores _pos_void_core to the body 985 installs: md5 5d9080e5148a635e2c859d9ef54b385e / 4959.
 --
 -- It restores 985's body, NOT production's 442 body. That is deliberate: production's body
@@ -12,16 +12,16 @@
 -- No top-level BEGIN/COMMIT: the applier wraps the batch. DDL is top-level.
 
 -- Precondition: 998 is not applied.
-DO $r990a$
+DO $r1053a$
 DECLARE v_src text;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)');
   IF v_src IS NOT NULL AND v_src LIKE '%void restore (legacy)%' THEN
-    RAISE EXCEPTION '990 rollback: 998 is applied above this migration - roll 998 back before 990';
+    RAISE EXCEPTION '1053 rollback: 1054 is applied above this migration - roll 1054 back before 1053';
   END IF;
 END
-$r990a$;
+$r1053a$;
 
 -- 985's body, re-emitted so the rollback restores a body that exists and can be pinned.
 CREATE OR REPLACE FUNCTION public._pos_void_core(p_sale_id uuid, p_reason text, p_actor uuid)
@@ -129,14 +129,14 @@ END;
 $function$;
 
 -- The state this rollback exists to produce, asserted rather than assumed.
-DO $r990b$
+DO $r1053b$
 DECLARE v_src text;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)');
-  ASSERT v_src IS NOT NULL, '990 rollback: _pos_void_core is missing';
+  ASSERT v_src IS NOT NULL, '1053 rollback: _pos_void_core is missing';
   IF md5(v_src) IS DISTINCT FROM '5d9080e5148a635e2c859d9ef54b385e' OR length(v_src) <> 4959 THEN
-    RAISE EXCEPTION '990 rollback: _pos_void_core is not the body 985 installs (live md5 %, length %)', md5(v_src), length(v_src);
+    RAISE EXCEPTION '1053 rollback: _pos_void_core is not the body 985 installs (live md5 %, length %)', md5(v_src), length(v_src);
   END IF;
 END
-$r990b$;
+$r1053b$;

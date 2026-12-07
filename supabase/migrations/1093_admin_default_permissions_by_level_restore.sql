@@ -24,10 +24,12 @@
 -- the inserted block with 651's anchor and re-reads, refusing if the marker or the level helper
 -- is still referenced. It cannot print success over a broken has_permission.
 --
--- PROVENANCE. The text below is byte for byte the text of
--- supabase/migrations/875_admin_default_permissions_by_level.sql, header and all, under this
--- one. 875 remains the original: if the two files ever disagree, this file is the one that is
--- wrong.
+-- PROVENANCE. The text below is 875's text, header and all, under this one, with ONE deliberate
+-- divergence: the install of _default_admin_permissions_for is conditional, because 876 turned
+-- that function into a wrapper around _level_default_permissions and this file must not put the
+-- flat body back over it. The block at "the default set" states the condition and why it exists.
+-- Everything else is 875's text. 875 remains the original: if the two files ever disagree outside
+-- that block, this file is the one that is wrong.
 --
 -- NO REGISTRY ROW FOR 875 IS WRITTEN. A gap is a record problem, not an ordering problem, and an
 -- 875 row would say it ran in order when it did not. The gap stays a gap, recorded in
@@ -38,8 +40,9 @@
 -- closed: it goes in last because 885 is the last of the eight refusals the rehearsal named.
 --
 -- Idempotent, and it says so itself: each patch block returns early when its own marker comment
--- is already in the live definition, and the final block is a postcheck on the matrix. No
--- top-level BEGIN/COMMIT (the applier wraps the file).
+-- is already in the live definition, the default-set block re-reads the body it installed and
+-- refuses if it is not the shape its condition chose, and the final block is a postcheck on the
+-- matrix. No top-level BEGIN/COMMIT (the applier wraps the file).
 
 -- 875: the default permission set follows the admin's level, so a village admin
 -- is what the owner described - orders in his village, and nothing above it.
@@ -146,7 +149,32 @@ REVOKE ALL ON FUNCTION public._admin_level_uid(uuid) FROM PUBLIC, anon, authenti
 GRANT EXECUTE ON FUNCTION public._admin_level_uid(uuid) TO service_role;
 
 -- ------------------------------------------------------- the default set --
-
+--
+-- 1093 REVIEW FIX. This block used to install 875's flat CASE unconditionally, and that
+-- overwrote 876 wherever 876 had run - which is every fresh chain, because 876 sits below 1093.
+-- 876:170-221 moved the codes for a level into _level_default_permissions(text) and turned
+-- _default_admin_permissions_for(uuid) into a wrapper over it, so there is exactly one place a
+-- level's codes live (876:172-175). Re-installing 875's body leaves two, and the next change to a
+-- level would move one of them and not the other: a village admin's set would follow the role
+-- that reads _level_default_permissions and not the default that reads this.
+--
+-- So the shape installed here depends on what the target has, and the condition is stated
+-- instead of assumed:
+--   * _level_default_permissions(text) present - 876 has run: install 876's wrapper verbatim.
+--     It differs from 875's body in one case only: the owner gets ARRAY[] rather than the country
+--     set, because _level_default_permissions has no 'owner' branch. That case decides no
+--     authority - has_permission returns true for the owner before any default is consulted
+--     (876:47-52) - and reporting the owner's defaults as empty is what 876:215-217 says it
+--     should do.
+--   * absent - 876 has not run: install 875's flat CASE, unchanged, or the level sets do not
+--     exist at all.
+-- Both are CREATE OR REPLACE with the same signature and the same attributes, so a re-run on
+-- either target is a no-op. The block then re-reads the installed body and refuses if the shape
+-- it chose is not the shape it got, so neither branch can pass silently over the other.
+DO $m1093_default_for$
+DECLARE
+  v_level boolean := to_regprocedure('public._level_default_permissions(text)') IS NOT NULL;
+  v_flat constant text := $def$
 CREATE OR REPLACE FUNCTION public._default_admin_permissions_for(p_uid uuid)
  RETURNS text[]
  LANGUAGE sql
@@ -179,6 +207,36 @@ AS $f$
     ELSE ARRAY[]::text[]
   END;
 $f$;
+$def$;
+  -- 876:209-219, verbatim.
+  v_wrapper constant text := $def$
+CREATE OR REPLACE FUNCTION public._default_admin_permissions_for(p_uid uuid)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $f$
+  -- 876: the codes for a level live in _level_default_permissions; this asks it
+  -- about the admin's own level. An owner holds no "default": his authority
+  -- comes from _is_owner_uid, which has_permission checks before this. /* 876 */
+  SELECT public._level_default_permissions(public._admin_level_uid(p_uid));
+$f$;
+$def$;
+  v_def text;
+BEGIN
+  EXECUTE CASE WHEN v_level THEN v_wrapper ELSE v_flat END;
+  v_def := pg_get_functiondef(to_regprocedure('public._default_admin_permissions_for(uuid)'));
+  IF v_level AND position('_level_default_permissions' in v_def) = 0 THEN
+    RAISE EXCEPTION '1093: 876 is present but _default_admin_permissions_for is not 876''s wrapper';
+  END IF;
+  IF NOT v_level AND position('_level_default_permissions' in v_def) > 0 THEN
+    RAISE EXCEPTION '1093: 876 is absent but the installed body reads _level_default_permissions';
+  END IF;
+  IF NOT v_level AND position('_admin_level_uid' in v_def) = 0 THEN
+    RAISE EXCEPTION '1093: the flat 875 body was not installed';
+  END IF;
+END
+$m1093_default_for$;
 REVOKE ALL ON FUNCTION public._default_admin_permissions_for(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._default_admin_permissions_for(uuid) TO service_role;
 

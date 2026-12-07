@@ -1,4 +1,4 @@
--- 1021: a sale created by pos_create_sale records the units it actually took off the shelf.
+-- 970: a sale created by pos_create_sale records the units it actually took off the shelf.
 --
 -- THE DEFECT. pos_create_sale prices each line through _price_order_line (945:210-216), and that
 -- helper decrements products.stock_quantity by exactly the line's qty, refusing with
@@ -39,7 +39,7 @@
 -- this body. So this file re-emits it whole, unchanged except the one stamp, and pins the body it
 -- was written against.
 --
--- THE TEST, supabase/tests/1021_pos_create_sale_stamps_stock_applied_test.sql: one tracked line and
+-- THE TEST, supabase/tests/970_pos_create_sale_stamps_stock_applied_test.sql: one tracked line and
 -- one untracked line through pos_create_sale, then voided. It asserts the tracked line carries
 -- stock_applied 2 and the untracked line carries 0, and that the shelf moves 10 -> 8 -> 10 for the
 -- first and stays NULL for the second. On the body 945 installs, the first of those assertions
@@ -54,10 +54,10 @@ BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text)');
   IF v_src IS NULL THEN
-    RAISE EXCEPTION '1021 preflight: pos_create_sale (9-arg) is missing';
+    RAISE EXCEPTION '970 preflight: pos_create_sale (9-arg) is missing';
   END IF;
   IF md5(v_src) <> 'ffef6bf2063d073e09680c9252699930' THEN
-    RAISE EXCEPTION '1021 preflight: pos_create_sale is not 945''s body (md5 %), so this is not the base 1021 was written against', md5(v_src);
+    RAISE EXCEPTION '970 preflight: pos_create_sale is not 945''s body (md5 %), so this is not the base 1021 was written against', md5(v_src);
   END IF;
 END
 $pre$;
@@ -199,7 +199,7 @@ BEGIN
       'unit_price', (v_line->>'unit_price')::numeric,
       'line_total', (v_line->>'total_price')::numeric,
       'modifiers', v_line->'modifiers',
-      -- 1021: the record of what actually came off the shelf FOR THIS LINE.
+      -- 970: the record of what actually came off the shelf FOR THIS LINE.
       -- 234:40-45 decrements by exactly qty and refuses rather than clamping, so for a
       -- tracked product this equals qty. For an untracked one nothing moved, so it is 0 -
       -- the amount the restore sites already assume when the key is absent.
@@ -315,19 +315,19 @@ DECLARE
   v_src text;
 BEGIN
   IF v_oid IS NULL THEN
-    RAISE EXCEPTION '1021 postcheck: pos_create_sale (9-arg) is missing';
+    RAISE EXCEPTION '970 postcheck: pos_create_sale (9-arg) is missing';
   END IF;
   v_src := (SELECT prosrc FROM pg_proc WHERE oid = v_oid);
   IF md5(v_src) <> '94df43098d82bab2342afc9c24efcf9a' THEN
-    RAISE EXCEPTION '1021 postcheck: installed body md5 % is not the reviewed body 94df43098d82bab2342afc9c24efcf9a', md5(v_src);
+    RAISE EXCEPTION '970 postcheck: installed body md5 % is not the reviewed body 94df43098d82bab2342afc9c24efcf9a', md5(v_src);
   END IF;
   IF position('''stock_applied'', CASE WHEN (v_line->>''stock_decremented'')::boolean THEN v_qty ELSE 0 END' in v_src) = 0 THEN
-    RAISE EXCEPTION '1021 postcheck: the stock_applied stamp did not land';
+    RAISE EXCEPTION '970 postcheck: the stock_applied stamp did not land';
   END IF;
   IF NOT has_function_privilege('authenticated', v_oid, 'EXECUTE')
      OR NOT has_function_privilege('service_role', v_oid, 'EXECUTE')
      OR has_function_privilege('anon', v_oid, 'EXECUTE') THEN
-    RAISE EXCEPTION '1021 postcheck: pos_create_sale ACL changed';
+    RAISE EXCEPTION '970 postcheck: pos_create_sale ACL changed';
   END IF;
 END
 $post$;

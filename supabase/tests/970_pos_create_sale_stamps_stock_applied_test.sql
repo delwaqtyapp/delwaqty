@@ -1,6 +1,6 @@
 -- Run after 1021. Fixtures rolled back.
 --
--- 1021: a sale created by pos_create_sale records, on each line, the units that line actually took
+-- 970: a sale created by pos_create_sale records, on each line, the units that line actually took
 -- off the shelf, as stock_applied. Before 1021 the line carried no such key, so every reader of the
 -- field - _pos_void_core (442:405-411), 365, 983, 998, cashier_return_sale (984:455, 856:373) - fell
 -- back to qty, which is an inference rather than a record.
@@ -80,10 +80,10 @@ BEGIN
 
   -- A. the tracked line: the stamp is present at all, then that it equals what moved.
   ASSERT v_s0 IS NOT NULL,
-    '1021 A: the tracked line carries no stock_applied. This is the assertion the 945 body fails: '
+    '970 A: the tracked line carries no stock_applied. This is the assertion the 945 body fails: '
     'the key is absent from the line builder, so every reader is left inferring qty.';
   ASSERT v_s0 = 2,
-    format('1021 A: the tracked line must stamp the 2 units that came off the shelf, got %s', v_s0);
+    format('970 A: the tracked line must stamp the 2 units that came off the shelf, got %s', v_s0);
 
   -- B. the untracked line: qty is 3 and nothing moved, so the stamp has to be 0, not 3.
   ASSERT v_s1 IS NOT NULL AND v_s1 = 0,

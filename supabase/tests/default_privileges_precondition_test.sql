@@ -52,11 +52,19 @@ BEGIN
     '). Every deny assertion in this suite on a table created after the baseline assumes it does not, so those assertions stop meaning what they say.';
 
   -- B. the same fact measured on a table rather than on the ACL: create one the way the
-  --    chain creates them and read anon's privilege off it.
+  --    chain creates them and read anon's privilege off it. TRUNCATE is in this list
+  --    because A reads only the PUBLIC-SCOPED default row: a global (schema-less)
+  --    default ACL is invisible to A's join on pg_namespace, so B is the only block
+  --    that can see one, and a probe that skips a privilege is a gap A cannot cover.
+  --    Measured on staging: with a global default granting anon TRUNCATE, A still reads
+  --    the public-scoped row (anon absent from it) and this probe returns false when
+  --    TRUNCATE is left out, so both blocks pass while every table the chain creates is
+  --    truncatable by anon. With TRUNCATE in the list the same default fails this block.
   CREATE TABLE public.zz_precondition_probe (id int);
   SELECT has_table_privilege('anon', 'public.zz_precondition_probe', 'INSERT')
      OR has_table_privilege('anon', 'public.zz_precondition_probe', 'UPDATE')
      OR has_table_privilege('anon', 'public.zz_precondition_probe', 'DELETE')
+     OR has_table_privilege('anon', 'public.zz_precondition_probe', 'TRUNCATE')
     INTO v_probe;
   DROP TABLE public.zz_precondition_probe;
   ASSERT NOT v_probe,

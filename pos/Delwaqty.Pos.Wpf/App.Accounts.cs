@@ -417,10 +417,19 @@ namespace Delwaqty.Pos.Wpf
             var cache = new Delwaqty.Pos.Core.Staff.StaffRosterCache(scopeDir);
             var manager = Delwaqty.Pos.Core.Staff.StaffSessionFactory.Create(
                 PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, () => cache.Load());
+            // The offline path: the roster this PC already holds, and the sealed verifier.
+            // Without it the sign-in dialog had one answer for a dead network - "find a
+            // connection" - on a machine that could already prove the password.
+            var offlineSignIn = new Delwaqty.Pos.Core.Staff.OfflineStaffSignIn(
+                () => cache.Load(),
+                new Delwaqty.Pos.Core.Staff.OfflineStaffStore(
+                    Delwaqty.Pos.Core.Staff.OfflineStaffStore.PathFor(scopeDir),
+                    LocalProtector.ForPurpose("staff-offline")));
             return new StaffSwitch(manager, cache,
                 () => accounts.RefreshStaffRosterAsync(shop.Id, DeviceNameForThisPc(), null, scopeDir),
                 () => accounts.EnsureDeviceAsync(shop.Id, DeviceNameForThisPc(), null),
-                shop.Id);
+                shop.Id,
+                (username, password) => offlineSignIn.SignIn(username, password, DateTimeOffset.UtcNow));
         }
 
         /// <summary>The same name with a short machine suffix, for a name another till already took.</summary>

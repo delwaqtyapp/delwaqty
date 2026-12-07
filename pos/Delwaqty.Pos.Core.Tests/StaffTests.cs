@@ -151,6 +151,54 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.True((await mgr.SignInAsync("m-1", roster.FindById("s1"), "pw")).Ok);
         }
 
+        /// <summary>
+        /// A person who proved themselves against the sealed verifier with no network is a
+        /// real person at the till. What must NOT change is the meaning of IsStaffSignedIn:
+        /// it still means "a staff member with a server session", so nothing that reads
+        /// Session starts behaving differently.
+        /// </summary>
+        [Fact]
+        public void An_offline_session_names_who_is_at_the_till_without_claiming_a_token()
+        {
+            var roster = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var mgr = new StaffSessionManager(new FakeAuth(), () => roster);
+
+            mgr.BeginOfflineSession(new OfflineStaffSession { Member = roster.FindById("s1"), SignedInAtUtc = DateTimeOffset.UtcNow });
+
+            Assert.True(mgr.IsOfflineStaffSignedIn);
+            Assert.Equal("s1", mgr.ActingStaffId);
+            Assert.Equal("s1", mgr.Current.Id);
+            Assert.Null(mgr.Session);
+            Assert.False(mgr.IsStaffSignedIn);
+        }
+
+        [Fact]
+        public void Signing_out_clears_the_offline_session_too()
+        {
+            var roster = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var mgr = new StaffSessionManager(new FakeAuth(), () => roster);
+            mgr.BeginOfflineSession(new OfflineStaffSession { Member = roster.FindById("s1"), SignedInAtUtc = DateTimeOffset.UtcNow });
+
+            mgr.SignOut();
+
+            Assert.False(mgr.IsOfflineStaffSignedIn);
+            Assert.Null(mgr.Current);
+            Assert.Null(mgr.ActingStaffId);
+        }
+
+        [Fact]
+        public void An_empty_offline_session_is_ignored_rather_than_naming_nobody()
+        {
+            var roster = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var mgr = new StaffSessionManager(new FakeAuth(), () => roster);
+
+            mgr.BeginOfflineSession(null);
+            mgr.BeginOfflineSession(new OfflineStaffSession { Member = null });
+
+            Assert.False(mgr.IsOfflineStaffSignedIn);
+            Assert.Null(mgr.ActingStaffId);
+        }
+
         [Fact]
         public async Task Failed_Login_Keeps_The_Previous_State()
         {

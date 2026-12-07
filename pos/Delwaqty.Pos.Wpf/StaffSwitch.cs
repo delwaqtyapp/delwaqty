@@ -19,12 +19,15 @@ namespace Delwaqty.Pos.Wpf
         private readonly Func<Task<StaffRoster>> _refresh;
         private readonly Func<Task<DeviceRegistrationOutcome>> _ensureDevice;
         private readonly string _merchantId;
+        private readonly Func<string, string, OfflineSignInResult> _offline;
 
         public StaffSwitch(StaffSessionManager manager, StaffRosterCache cache,
                            Func<Task<StaffRoster>> refresh,
                            Func<Task<DeviceRegistrationOutcome>> ensureDevice,
-                           string merchantId)
+                           string merchantId,
+                           Func<string, string, OfflineSignInResult> offline = null)
         {
+            _offline = offline;
             _manager = manager;
             _cache = cache;
             _refresh = refresh;
@@ -35,7 +38,13 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>Who to print on the paper: null means the owner session rang the sale.</summary>
         public StaffMember CurrentStaff
         {
-            get { return _manager != null && _manager.IsStaffSignedIn ? _manager.Current : null; }
+            get
+            {
+                if (_manager == null) return null;
+                // Offline is a real person at the till with no token; the paper still needs
+                // their name on it.
+                return _manager.IsStaffSignedIn || _manager.IsOfflineStaffSignedIn ? _manager.Current : null;
+            }
         }
 
         public StaffSessionManager Manager { get { return _manager; } }
@@ -80,7 +89,7 @@ namespace Delwaqty.Pos.Wpf
                     return;
                 }
 
-                var dlg = new StaffSignInDialog(_manager, roster, _merchantId) { Owner = owner };
+                var dlg = new StaffSignInDialog(_manager, roster, _merchantId, _offline) { Owner = owner };
                 dlg.ShowDialog();
             }
             catch (Exception ex)

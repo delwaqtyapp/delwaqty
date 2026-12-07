@@ -51,9 +51,6 @@ update public.users set role='merchant',user_type='merchant',verification_status
 -- matching _is_country_admin_uid (356). 1007 refuses a second root region, so
 -- the fixture region hangs under the single root instead of being one, and the
 -- assignment that makes the admin a country admin sits on that root.
--- The subquery is repeated here rather than factored into a helper on purpose: a shared
--- helper would have to live in a migration, and a fixture-only function in the schema is
--- worse than one line repeated.
 insert into public.regions(id,code,type,name_ar,name_en,parent_region_id)
 select region_id,'ZZ393','city','منطقة اختبار 393','zz-test-393-region',
        (SELECT id FROM public.regions WHERE parent_region_id IS NULL) from _t393;

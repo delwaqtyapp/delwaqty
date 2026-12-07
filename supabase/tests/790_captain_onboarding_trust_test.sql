@@ -386,9 +386,6 @@ BEGIN
   ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
  UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id=uz;
  UPDATE public.users SET user_type='admin',verification_status='approved',account_status='active',status='active' WHERE id=ua;
- -- The subquery is repeated here rather than factored into a helper on purpose: a shared
- -- helper would have to live in a migration, and a fixture-only function in the schema is
- -- worse than one line repeated.
  INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id) VALUES(reg,'ZZ790R','city','790R','zz790R',
    (SELECT id FROM public.regions WHERE parent_region_id IS NULL)); -- 1007: hangs under the single platform root
  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(ua,uo,true);

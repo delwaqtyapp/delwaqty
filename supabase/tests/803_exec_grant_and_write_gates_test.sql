@@ -6,9 +6,6 @@
 BEGIN;
 
 -- 1007: the platform root is the only root; the fixture regions hang under it.
--- The subquery is repeated here rather than factored into a helper on purpose: a shared
--- helper would have to live in a migration, and a fixture-only function in the schema is
--- worse than one line repeated.
 INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id)
 SELECT '80300000-0000-4000-8000-00000000000a', '803A', 'governorate', '803A', '803 Region A',
        (SELECT id FROM public.regions WHERE parent_region_id IS NULL)

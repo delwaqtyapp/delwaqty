@@ -18,9 +18,6 @@ BEGIN
  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(a,ow,true),(b,ow,true);
  -- 1007: one root region only. The two fixture regions hang under it; the test
  -- needs two distinct regions for two 'self' admins, not two roots.
--- The subquery is repeated here rather than factored into a helper on purpose: a shared
--- helper would have to live in a migration, and a fixture-only function in the schema is
--- worse than one line repeated.
  INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id) VALUES
   (rg,rg::text,'area','Fixture','Fixture',(SELECT id FROM public.regions WHERE parent_region_id IS NULL)),
   (rg2,rg2::text,'area','Other','Other',(SELECT id FROM public.regions WHERE parent_region_id IS NULL));

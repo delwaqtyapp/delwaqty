@@ -50,6 +50,18 @@
 -- existing ACL (postgres, service_role, authenticated) survives CREATE OR REPLACE
 -- and no GRANT statement is needed here.
 --
+-- LANGUAGE DOES CHANGE, from sql to plpgsql, and that is a query-shape change as
+-- well as a behaviour change. A SQL-language function cannot RAISE, so the refusal
+-- forces plpgsql. The consequence: 361's single-SELECT STABLE LANGUAGE sql body is
+-- inlined by the planner into every policy expression that calls it, so the region
+-- lookup folds into the plan of the query that triggers the policy; a plpgsql
+-- function is never inlined and is called once per row. On the twenty RLS policies
+-- that route through this function - the chat set, order_tracking, reservations,
+-- product_inventory, merchant_ledger, merchant_payout_requests,
+-- driver_obligations - that is a different query shape, not only a different
+-- answer, and it is stated here rather than left to be found later from a query
+-- plan. It is not a reason to keep the guess: an inlined guess is still a guess.
+--
 -- Test: supabase/tests/1007_ops_scope_region_single_root_test.sql
 
 -- ---------- preflight: the pre-image is 361's body, or nothing happens ----------

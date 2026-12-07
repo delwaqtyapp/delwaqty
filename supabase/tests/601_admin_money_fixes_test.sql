@@ -55,9 +55,6 @@ BEGIN
   -- 1007: the platform has one root region. Fixture regions hang under it; a
   -- second root would leave every region-less entity ambiguous and 1007 refuses
   -- to guess between roots.
--- The subquery is repeated here rather than factored into a helper on purpose: a shared
--- helper would have to live in a migration, and a fixture-only function in the schema is
--- worse than one line repeated.
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
     (root,'T601-R','governorate','اختبار ٦٠١',plat),
     (child,'T601-C','city','اختبار ٦٠١ ج',root);

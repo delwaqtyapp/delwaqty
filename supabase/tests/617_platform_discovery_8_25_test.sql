@@ -33,9 +33,6 @@ UPDATE public.users SET role = 'admin' WHERE id = (SELECT country_admin_id FROM 
 -- Region admin: active admin + scope 'self' on the platform root, which is the
 -- region _ops_scope_region(NULL) returns. 1007 makes that unambiguous: the
 -- platform has exactly one root, so the subselect below can only return it.
--- The subquery is repeated here rather than factored into a helper on purpose: a shared
--- helper would have to live in a migration, and a fixture-only function in the schema is
--- worse than one line repeated.
 UPDATE public.users SET role = 'admin' WHERE id = (SELECT region_admin_id FROM t617);
 -- 788: a delivery order needs a reachable recipient.
 UPDATE public.users SET full_name='zz617 customer', phone='+201000000617'

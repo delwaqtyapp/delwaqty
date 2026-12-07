@@ -48,9 +48,6 @@ BEGIN
   -- and the village under the governorate, which is the shape the test
   -- describes; g keeps country status by holding his 'descendants' assignment
   -- on the root.
--- The subquery is repeated here rather than factored into a helper on purpose: a shared
--- helper would have to live in a migration, and a fixture-only function in the schema is
--- worse than one line repeated.
   INSERT INTO public.regions(id, code, type, name_ar, parent_region_id) VALUES
     (rg, '876-GOV', 'governorate', 'محافظة ٨٧٦', (SELECT id FROM public.regions WHERE parent_region_id IS NULL)),
     (rv, '876-VIL', 'village', 'قرية ٨٧٦', rg);

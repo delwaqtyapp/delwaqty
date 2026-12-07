@@ -86,9 +86,6 @@ BEGIN
   -- (_ops_scope_region(NULL)). 1007 leaves the platform with exactly one root,
   -- so both fixture regions hang under it and v_root is read at run time rather
   -- than assumed.
--- The subquery is repeated here rather than factored into a helper on purpose: a shared
--- helper would have to live in a migration, and a fixture-only function in the schema is
--- worse than one line repeated.
   INSERT INTO public.regions(id, code, type, name_ar, parent_region_id)
     VALUES (r676_root, 'T676-R', 'governorate', 'اختبار ٦٧٦',
             (SELECT id FROM public.regions WHERE parent_region_id IS NULL));

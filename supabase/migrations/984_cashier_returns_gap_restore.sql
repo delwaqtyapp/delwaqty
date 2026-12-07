@@ -816,9 +816,22 @@ BEGIN
 
   -- First capture only: a rerun whose marker was lost still records what the FIRST run saw, not the
   -- body this file installed. A row already there is left exactly as it is.
+  -- 'unknown' is the third answer, and it exists for the one database this cannot capture: a
+  -- database that an earlier 984 already installed on, by a version of this file that predates both
+  -- the marker and this table. There the live six-argument body IS this file's own, and the body it
+  -- replaced is not recoverable here. Recording the live body as its own predecessor is worse than
+  -- recording nothing: the rollback would then "restore" 984's body, report success, and destroy the
+  -- only evidence of what the shape used to be. 'unknown' makes the rollback refuse and say why,
+  -- which an operator can act on. The row is still written, so the marker is still written and a
+  -- rerun still short-circuits here.
   INSERT INTO public.migration_preimages (migration, object_name, md5, body_length)
   VALUES ('984', 'cashier_daily_close/6',
-          CASE WHEN v_prev6 IS NULL THEN 'absent' ELSE md5(v_prev6) END, length(v_prev6)),
+          CASE WHEN v_prev6 IS NULL THEN 'absent'
+               WHEN md5(v_prev6) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_prev6) = 6462 THEN 'unknown'
+               ELSE md5(v_prev6) END,
+          CASE WHEN v_prev6 IS NULL
+                 OR (md5(v_prev6) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_prev6) = 6462)
+               THEN NULL ELSE length(v_prev6) END),
          ('984', 'cashier_daily_close/5',
           CASE WHEN v_prev5 IS NULL THEN 'absent' ELSE md5(v_prev5) END, length(v_prev5))
   ON CONFLICT (migration, object_name) DO NOTHING;
@@ -946,10 +959,19 @@ $ddl$;
   -- are two different things, and the one the rollback must act on is the stored one.
   SELECT md5, body_length INTO v_md5, v_len FROM public.migration_preimages
    WHERE migration = '984' AND object_name = 'cashier_daily_close/6';
-  v_marker := '984:replaced6=' || coalesce(v_md5 || ':' || v_len, 'absent');
+  -- 'unknown' carries no length, and an 'absent' row has no length either, so a CASE that
+  -- concatenates first and coalesces after is the only shape that keeps the marker non-null:
+  -- 'unknown' || ':' || NULL is NULL, and a null v_marker turns the COMMENT below into "IS NULL",
+  -- which writes no marker at all and makes the rollback refuse a database that is perfectly fine.
+  -- The coalesce is the one this line always had; the CASE adds the third answer to it.
+  v_marker := '984:replaced6=' || CASE WHEN v_md5 IS NULL THEN 'absent'
+                                       WHEN v_md5 = 'unknown' THEN 'unknown'
+                                       ELSE coalesce(v_md5 || ':' || v_len, 'absent') END;
   SELECT md5, body_length INTO v_md5, v_len FROM public.migration_preimages
    WHERE migration = '984' AND object_name = 'cashier_daily_close/5';
-  v_marker := v_marker || ';replaced5=' || coalesce(v_md5 || ':' || v_len, 'absent');
+  v_marker := v_marker || ';replaced5=' || CASE WHEN v_md5 IS NULL THEN 'absent'
+                                                WHEN v_md5 = 'unknown' THEN 'unknown'
+                                                ELSE coalesce(v_md5 || ':' || v_len, 'absent') END;
   EXECUTE format('COMMENT ON FUNCTION public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) IS %L', v_marker);
 END
 $install_close$;

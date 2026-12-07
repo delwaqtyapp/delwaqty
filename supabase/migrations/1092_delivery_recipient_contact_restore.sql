@@ -21,9 +21,10 @@
 -- assigned to the ride reads rides.recipient_phone twice over: directly, through the "rides
 -- participant read" policy (581:36-37, driver_id = the caller's driver row), and through the
 -- deliveries view, whose customer_phone branch hands the assigned driver
--- COALESCE(r.recipient_phone, u.phone, '') (653:174-183). The ride row is one column read by both
--- the merchant and the captain, so the number cannot be confined to the merchant on that path,
--- and a sign-up number the customer never gave for that order would reach a driver who has no
+-- COALESCE(r.recipient_phone, u.phone, '') (653:174-183). That is one column with three readers
+-- (the merchant's order reads, the captain's direct participant read, and the deliveries view), so
+-- confining the number to the merchant on this path is not merely unproven, it is impossible: a
+-- sign-up number the customer never gave for that order would reach a driver who has no
 -- relationship with them. The term is therefore removed, not masked.
 --
 -- What removing it costs, plainly: an order created before 788, with no stored recipient phone

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/config/config_validator.dart';
+import 'package:delwaqty/core/theme/app_theme.dart';
 
 /// Full-screen page shown when the app cannot start because the
 /// configuration injected via `--dart-define-from-file` is invalid.
@@ -42,6 +43,7 @@ class StartupErrorPage extends StatelessWidget {
                       'خطأ في الإعدادات',
                       textAlign: TextAlign.center,
                       style: TextStyle(
+                        fontFamily: AppFontFamily.cairo,
                         color: Colors.white,
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
@@ -51,7 +53,11 @@ class StartupErrorPage extends StatelessWidget {
                     const Text(
                       'Configuration Error',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Color(0x99FFFFFF), fontSize: 14),
+                      style: TextStyle(
+                        fontFamily: AppFontFamily.cairo,
+                        color: Color(0x99FFFFFF),
+                        fontSize: 14,
+                      ),
                     ),
                     const SizedBox(height: 24),
                     for (final error in result.errors) ...[
@@ -94,6 +100,7 @@ class _ErrorTile extends StatelessWidget {
             child: Text(
               message,
               style: const TextStyle(
+                fontFamily: AppFontFamily.cairo,
                 color: Colors.white,
                 fontSize: 13,
                 height: 1.4,
@@ -123,6 +130,7 @@ class _HintBox extends StatelessWidget {
         'flutter run --dart-define-from-file=.env.dev',
         textAlign: TextAlign.center,
         style: TextStyle(
+          fontFamily: AppFontFamily.cairo,
           color: Colors.white,
           fontSize: 13,
           height: 1.5,

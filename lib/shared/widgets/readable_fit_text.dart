@@ -25,9 +25,16 @@ class ReadableFitText extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final effectiveStyle = style ?? DefaultTextStyle.of(context).style;
+        // Measure in the font this widget will paint in. A caller's style
+        // often carries size and weight but no family, and the family then
+        // comes from the inherited default style; measuring the bare style
+        // would measure the platform font instead and take the wrong branch.
+        final inherited = DefaultTextStyle.of(context).style;
+        final measuredStyle = style == null
+            ? inherited
+            : style!.copyWith(fontFamily: style!.fontFamily ?? inherited.fontFamily);
         final painter = TextPainter(
-          text: TextSpan(text: text, style: effectiveStyle),
+          text: TextSpan(text: text, style: measuredStyle),
           maxLines: 1,
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),

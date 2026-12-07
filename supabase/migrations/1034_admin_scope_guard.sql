@@ -1,3 +1,14 @@
+-- ---------- measured pins, 2026-12-07 (local PG 16.2, in the 1034 state) ----------
+-- Every policy below renders to its pin after 1034, and re-applying 1034's five
+-- ALTER POLICY expressions restores exactly these values, so a re-apply cannot drift one:
+--   merchant_ledger.merchant_ledger_read_own                qual       a7864a43c33f163f8b44118e8c1460e7
+--   merchant_payout_requests.merchant_payout_requests_read_own qual    a7864a43c33f163f8b44118e8c1460e7
+--   driver_obligations.driver_obligations_read_own          qual       f1b34983c53d1c2977fff76fabd3ed8d
+--   order_tracking.ot_insert_participants                   with_check a2068368ce58572cf5543c55c457c018
+--   order_tracking.ot_view_participants                     qual       981f4f9985061676f79b0e99350fc248
+-- Perturbed to USING (true) or WITH CHECK (true), all five render
+-- b326b5062b2f0e69046810717534cb09, so no pin above is satisfiable by a loosened policy.
+
 -- 1034_admin_scope_guard.sql
 --
 -- WHY THIS EXISTS. Five policies put an admin arm in _ops_scope_region as the first
@@ -21,6 +32,14 @@
 --   driver reads driver_obligations        => RAISED: ops_scope_region: 2 root regions exist
 --   customer reads order_tracking          => RAISED: ops_scope_region: 2 root regions exist
 --   owner reads merchant_ledger            => RAISED: ops_scope_region: 2 root regions exist
+--
+-- The raise in all four lines is 1007's, not master's. The body on master is 361's:
+-- LANGUAGE sql, 259 characters, which cannot RAISE at all and returns the first root
+-- instead. So the four lines above are a property of a database with 1007 applied, and
+-- without it the defect this file repairs cannot be observed - the region call answers
+-- quietly and the later arm answers with it. The preflight below refuses to run where
+-- 1007's body is not the installed one, rather than repairing a database where the
+-- symptom cannot appear and the control in the test cannot pass.
 --
 -- The fourth is the one that decides the shape of the fix: the owner raises too,
 -- because the wrapper's argument is evaluated before _admin_write_scope can
@@ -51,10 +70,13 @@
 -- this for consistency with 1007, 1013 or 356. A later reader will find it precisely
 -- because it looks like an oversight, and the repair would break five policies.
 --
--- ORDERING. 1034 is above every number on master and above 1007, and it changes no
--- function that 1007 defines, so the two can apply in either order. It does not call
--- _ops_scope_region from a SQL-language function body of its own: the call sits inside
--- a CASE inside this helper, which is the whole point.
+-- ORDERING. 1034 requires 1007 and must apply after it. It changes no function that
+-- 1007 defines, but its test's control asserts on the raise that only 1007's body can
+-- produce, so "either order" is not true and the preflight enforces it by hash. 1007 is
+-- 1007_ops_scope_region_single_root.sql, on sec/1007-ops-scope-single-root, PR #1071.
+-- Consequence, stated plainly because a merge lane that finds this blocked will look for
+-- a way round it: #1089 cannot land before #1071. There is no way round it that is not a
+-- weaker test.
 
 -- ---------- preflight: the five expressions must be the ones this file was cut against ----------
 -- Pinned by md5 of the stored expression, not by substring: a LIKE passes an
@@ -64,15 +86,36 @@ DO $pre1034$
 DECLARE
   r record;
   v_q text; v_w text;
+  v_ops_md5 text; v_ops_len int;
+  -- 1007's body of public._ops_scope_region(uuid): PL/pgSQL, and the only body that can
+  -- raise "N root regions exist". Measured from the file, not from a database.
+  c_1007_md5 constant text := '8cf90cc021370faf0b3b81611d0fcbb6';
+  c_1007_len constant int  := 1125;
 BEGIN
+  -- The dependency, enforced rather than assumed.
+  SELECT md5(p.prosrc), length(p.prosrc) INTO v_ops_md5, v_ops_len
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.oid = to_regprocedure('public._ops_scope_region(uuid)');
+
+  IF v_ops_md5 IS NULL THEN
+    RAISE EXCEPTION '1034 preflight: public._ops_scope_region(uuid) does not exist, so this file is being applied to a database it was not written against'
+      USING ERRCODE='raise_exception';
+  END IF;
+
+  IF v_ops_md5 <> c_1007_md5 OR v_ops_len <> c_1007_len THEN
+    RAISE EXCEPTION '1034 preflight: _ops_scope_region is not 1007''s body (md5 %, % chars; 1007 installs % / %). Without 1007 a region-less entity with more than one root resolves quietly to the first root instead of raising, so this file''s control asserts on an error nothing would raise. Apply 1007_ops_scope_region_single_root.sql first: #1089 cannot land before #1071.',
+      v_ops_md5, v_ops_len, c_1007_md5, c_1007_len
+      USING ERRCODE='raise_exception';
+  END IF;
   FOR r IN
     SELECT * FROM (VALUES
-      ('merchant_ledger','merchant_ledger_read_own','708b5fbb79c05a71196d9d550d367530','d41d8cd98f00b204e9800998ecf8427e'),
-      ('merchant_payout_requests','merchant_payout_requests_read_own','708b5fbb79c05a71196d9d550d367530','d41d8cd98f00b204e9800998ecf8427e'),
-      ('driver_obligations','driver_obligations_read_own','650e70b14b534a1690ccbde46724db19','d41d8cd98f00b204e9800998ecf8427e'),
-      ('order_tracking','ot_insert_participants','d41d8cd98f00b204e9800998ecf8427e','b755f0b60fc34e86e9bd779afc3e9029'),
-      ('order_tracking','ot_view_participants','7a931fefd1008e9d06824d357b75b264','d41d8cd98f00b204e9800998ecf8427e')
-    ) v(tbl, pol, qmd5, wmd5)
+      ('merchant_ledger','merchant_ledger_read_own','708b5fbb79c05a71196d9d550d367530','d41d8cd98f00b204e9800998ecf8427e','a7864a43c33f163f8b44118e8c1460e7','d41d8cd98f00b204e9800998ecf8427e'),
+      ('merchant_payout_requests','merchant_payout_requests_read_own','708b5fbb79c05a71196d9d550d367530','d41d8cd98f00b204e9800998ecf8427e','a7864a43c33f163f8b44118e8c1460e7','d41d8cd98f00b204e9800998ecf8427e'),
+      ('driver_obligations','driver_obligations_read_own','650e70b14b534a1690ccbde46724db19','d41d8cd98f00b204e9800998ecf8427e','f1b34983c53d1c2977fff76fabd3ed8d','d41d8cd98f00b204e9800998ecf8427e'),
+      ('order_tracking','ot_insert_participants','d41d8cd98f00b204e9800998ecf8427e','b755f0b60fc34e86e9bd779afc3e9029','d41d8cd98f00b204e9800998ecf8427e','a2068368ce58572cf5543c55c457c018'),
+      ('order_tracking','ot_view_participants','7a931fefd1008e9d06824d357b75b264','d41d8cd98f00b204e9800998ecf8427e','981f4f9985061676f79b0e99350fc248','d41d8cd98f00b204e9800998ecf8427e')
+    ) v(tbl, pol, qmd5, wmd5, post_qmd5, post_wmd5)
   LOOP
     SELECT COALESCE(pg_get_expr(p.polqual,p.polrelid),''), COALESCE(pg_get_expr(p.polwithcheck,p.polrelid),'')
       INTO v_q, v_w
@@ -90,9 +133,22 @@ BEGIN
         USING ERRCODE='raise_exception';
     END IF;
 
+    -- A policy that already carries the guard is "already applied" only when the rendered
+    -- expression is the one this file installs. Presence of the name is not that: a policy
+    -- can mention _admin_scope_guard and still let someone in, so the pin decides and the
+    -- substring does not. The post-image pins are filled from a rehearsal run of this file;
+    -- while they are unfilled this branch refuses rather than skipping on a name.
     IF v_q LIKE '%_admin_scope_guard(%' OR v_w LIKE '%_admin_scope_guard(%' THEN
-      RAISE NOTICE '1034: %.% already calls _admin_scope_guard - nothing to replace here', r.tbl, r.pol;
-      CONTINUE;
+      IF r.post_qmd5 = '00000000000000000000000000000000' OR r.post_wmd5 = '00000000000000000000000000000000' THEN
+        RAISE EXCEPTION '1034 preflight: policy %.% already mentions _admin_scope_guard, and this file cannot tell whether it is the expression 1034 installs because the post-image pins are unfilled. Fill post_qmd5 and post_wmd5 from a rehearsal run, or put the policy back to the pinned pre-image. A name is not a match.', r.tbl, r.pol
+          USING ERRCODE='raise_exception';
+      END IF;
+      IF md5(v_q) = r.post_qmd5 AND md5(v_w) = r.post_wmd5 THEN
+        RAISE NOTICE '1034: %.% is already the expression this file installs - nothing to replace here', r.tbl, r.pol;
+        CONTINUE;
+      END IF;
+      RAISE EXCEPTION '1034 preflight: policy %.% mentions _admin_scope_guard but is not the expression 1034 installs (qual md5 %, check md5 %; expected % / %). Refusing to treat a name as proof of a match.', r.tbl, r.pol, md5(v_q), md5(v_w), r.post_qmd5, r.post_wmd5
+        USING ERRCODE='raise_exception';
     END IF;
 
     IF md5(v_q) <> r.qmd5 OR md5(v_w) <> r.wmd5 THEN

@@ -16,12 +16,18 @@
 -- handoff has happened it answers ok:false with the code RETURN_AFTER_HANDOFF
 -- and writes nothing.
 --
--- ROWS THAT ALREADY EXIST. This migration changes no refund_requests row. A
--- row created before 1124 stays pending, and the admin queue can still approve
--- it - deliberately, because a support-approved return still has to be settled
--- somewhere and the queue is where it happens. The number of such rows in
--- production is not measured here: this lane cannot read production, and the
--- lane that holds the connection reports the count.
+-- ROWS THAT ALREADY EXIST: NONE. Production's refund_requests is empty - 0
+-- rows, 0 pending - read at 18:07 on 2026-12-07 by the lane that holds the
+-- connection. The table itself exists (to_regclass finds it, with the columns
+-- 457 gives it) and it is the only table in public whose name contains
+-- 'refund', so this is no rows rather than no table. Nothing is stranded by
+-- this migration and the admin queue inherits nothing.
+--
+-- That zero is a fact about today, not a property of the design. A row created
+-- before 1124 would stay pending and the admin queue could still approve it,
+-- deliberately: a support-approved return still has to be settled somewhere,
+-- and the queue is where it happens. The support-side creator is not built, so
+-- nothing can create such a row now.
 --
 -- THE BOUNDARY IS THE QR, NOT THE WORD 'delivered'. The goods change hands when
 -- captain_confirm_delivery_code records orders.delivery_code_used_at (896:123),

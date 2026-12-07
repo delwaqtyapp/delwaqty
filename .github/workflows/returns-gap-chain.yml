@@ -109,14 +109,21 @@ jobs:
         # the hold-out order, not about the migration. 1001 is held for the same reason
         # one step further on: it refuses unless cashier_return_sale is 999's body and
         # cashier_return_undo is 984's, so it cannot run before the chain it replaces.
-        # Anything else that depends on a held file belongs in this glob for the same
-        # reason.
+        # Anything else that depends on a held file is picked up by the derivation for the
+        # same reason, so the list below is computed rather than written here.
         run: |
           set -euo pipefail
           shopt -s nullglob
           mkdir -p .chain-held
           n=0
-          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql; do
+          # Derived, not hand-maintained: the closure of 984/985/999/1000/1001 under the
+          # `requires` edges in DEPENDENCIES.txt. A file that requires a held file cannot be
+          # applied while that file is hidden, so it is held with it. 1057 requires 984 and
+          # was missing from the hardcoded glob; 1020 requires 1000 and refused at startup
+          # with "1020: the ten-argument pos_create_sale is missing".
+          mapfile -t HELD < <(python3 tool/derive_chain_holdout.py --allow-absent-roots | grep -v '^#')
+          for f in "${HELD[@]}"; do
+            [ -e "$f" ] || continue
             mv "$f" .chain-held/
             n=$((n+1))
           done

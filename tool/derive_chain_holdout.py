@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Derive the migrations the returns-gap chain job must hold out of the startup set.
+
+The hold-out set is not a list to maintain by hand. It is the closure of the
+returns-chain roots under the `requires` edges declared in DEPENDENCIES.txt: a file
+that requires a held file cannot be applied while that file is hidden, so it is held
+with it. The hardcoded glob this replaces held 984/985/999/1000/1001 and missed 1057,
+which declares `1057 requires 528 749 984`.
+
+Fails loudly, and refuses to print a set, when:
+  * a declared dependency names a migration with no file in the tree;
+  * the requires graph has a cycle (a defect in the declaration, not something to
+    paper over by dropping an edge);
+  * a root has no file in the tree.
+"""
+import argparse
+import os
+import re
+import sys
+
+ROOTS = ("984", "985", "999", "1000", "1001")
+LINE = re.compile(r"^\s*(\d{3,4})\s+requires\s+(.+?)\s*$")
+
+
+def parse(path):
+    deps = {}
+    with open(path, encoding="utf-8") as fh:
+        for n, line in enumerate(fh, 1):
+            s = line.split("#", 1)[0].strip()
+            if not s:
+                continue
+            m = LINE.match(s)
+            if not m:
+                sys.exit("DEPENDENCIES.txt:%d: not a `N requires ...` line: %r" % (n, line.rstrip()))
+            num, rest = m.group(1), m.group(2)
+            targets = [t for t in re.split(r"[\s,]+", rest) if t]
+            deps.setdefault(num, set()).update(targets)
+    return deps
+
+
+def files_by_number(migrations):
+    out = {}
+    for name in os.listdir(migrations):
+        m = re.match(r"^(\d{3,4})_.*\.sql$", name)
+        if m:
+            out.setdefault(m.group(1), []).append(name)
+    return out
+
+
+def find_cycle(deps):
+    state = {}
+    stack = []
+
+    def walk(node):
+        state[node] = "open"
+        stack.append(node)
+        for nxt in sorted(deps.get(node, ())):
+            if state.get(nxt) == "open":
+                return stack[stack.index(nxt):] + [nxt]
+            if state.get(nxt) is None:
+                got = walk(nxt)
+                if got:
+                    return got
+        stack.pop()
+        state[node] = "done"
+        return None
+
+    for node in sorted(deps):
+        if state.get(node) is None:
+            got = walk(node)
+            if got:
+                return got
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--migrations", default="supabase/migrations")
+    ap.add_argument("--dependencies", default="supabase/migrations/DEPENDENCIES.txt")
+    ap.add_argument("--roots", default=" ".join(ROOTS))
+    ap.add_argument("--allow-absent-roots", action="store_true",
+                    help="on a ref that does not carry the returns chain, print nothing and exit 0")
+    args = ap.parse_args()
+
+    deps = parse(args.dependencies)
+    present = files_by_number(args.migrations)
+    roots = [r for r in re.split(r"[\s,]+", args.roots) if r]
+
+    missing = sorted({t for ts in deps.values() for t in ts if t not in present}, key=int)
+    if missing:
+        sys.exit("refusing: DEPENDENCIES.txt names migrations with no file in %s: %s"
+                 % (args.migrations, ", ".join(missing)))
+
+    absent_roots = [r for r in roots if r not in present]
+    if absent_roots:
+        if args.allow_absent_roots and len(absent_roots) == len(roots):
+            print("# this ref does not carry the returns chain: nothing to hold out")
+            return
+        sys.exit("refusing: hold-out root(s) with no file in the tree: %s" % ", ".join(absent_roots))
+
+    cycle = find_cycle(deps)
+    if cycle:
+        sys.exit("refusing: the requires graph has a cycle: %s" % " -> ".join(cycle))
+
+    held = set(roots)
+    changed = True
+    while changed:
+        changed = False
+        for num, targets in deps.items():
+            if num in held:
+                continue
+            if targets & held:
+                held.add(num)
+                changed = True
+
+    derived = sorted(held, key=int)
+    added = [n for n in derived if n not in roots]
+    print("# derived hold-out set: %d file(s)" % len(derived))
+    for n in derived:
+        print("#   %s %s%s" % (n, present[n][0], "" if n in roots else "   (requires a held file)"))
+    if added:
+        print("# beyond the hardcoded roots: %s" % ", ".join(added))
+    else:
+        print("# beyond the hardcoded roots: none")
+
+    startup = sorted(set(present) - held, key=int)
+    print("# startup set: %d migration(s), highest %s" % (len(startup), startup[-1] if startup else "-"))
+    for n in derived:
+        print(os.path.join(args.migrations, present[n][0]))
+
+
+if __name__ == "__main__":
+    main()

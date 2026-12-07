@@ -203,6 +203,13 @@ installed by EXECUTE or dynamic SQL, an `ALTER FUNCTION`, or a rename.
   file that ever carried the function. 533 and 535 both carry
   `merchant_request_commission_topup`, and 533's body is history rather than truth.
 
+A replacement is not applied on the strength of its own pin alone. Before it rewrites a function
+it checks the body it is about to replace against the body the predecessor recorded, and refuses
+when they differ: a pin on the way out is a claim about the result, and a check on the way in is
+what stops that result being built on a body nobody expected. This is a required step, not
+guidance - 1048 over 749, 1051 over 423 and 1054 over 985 were each a file written against a
+body the chain no longer had.
+
 The pin aborts with a message that names both hashes and tells the operator to patch the
 body that is there rather than overwrite it. A migration that replaces a body with no pin
 does not land. The checker can follow; the rule holds today.

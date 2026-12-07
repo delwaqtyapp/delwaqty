@@ -122,6 +122,15 @@ namespace Delwaqty.Pos.Core.Sync
             // a catalog price the shop owner can correct, so the op has to stay queued and
             // land by itself afterwards. A refusal nobody at the till can clear is a dead
             // end; this one has an owner who is not standing at the counter.
+            //
+            // If someone adds it to the list below, two things break and neither is visible
+            // from here: the sale leaves the queue for good and can never be booked, even
+            // after the catalog price is fixed - so the shop is short one sale with no
+            // record that it ever happened - and the cashier is told to correct a price he
+            // has no screen to correct, so he re-rings the sale and takes the money twice.
+            // A test pins the list (PushRejectionTests), which is the second guard; this
+            // comment is the first, and it exists because "not terminal" reads like an
+            // oversight to anyone tidying this file.
             if (string.Equals(opType, "sale", StringComparison.Ordinal))
             {
                 var code = CodeOf(r);

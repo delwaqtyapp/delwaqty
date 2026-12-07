@@ -239,10 +239,16 @@ BEGIN
   INSERT INTO public.drivers(id, user_id, full_name) VALUES (v_driver, v_cap, 'zz-1024 captain');
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,subtotal,delivery_fee,total_amount)
   VALUES (v_oD, v_cust, v_merchant, v_driver, 'delivering','paid',90,10,100),
-         (v_oE, v_cust, v_merchant, null,     'delivering','paid',90,10,100),
+         (v_oE, v_cust, v_merchant, null,     'delivered', 'paid',90,10,100),
          (v_oF, v_cust, v_merchant, v_driver, 'delivering','paid',90,10,100);
-  INSERT INTO public.rides(id, order_id, status)
-  VALUES (v_ride, v_oD, 'inProgress'), (gen_random_uuid(), v_oF, 'inProgress');
+  -- E is delivered on purpose: request_refund refuses an order that has not been delivered, and
+  -- E's case is the one that exercises that path. D and F stay delivering for the refusal cases.
+  -- The coordinates are required (pickup and dropoff lat/long are NOT NULL) and the status has to
+  -- be one rides_status_check accepts - 'inProgress' is not in that list, 'inTrip' is.
+  INSERT INTO public.rides(id, order_id, status,
+                           pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
+  VALUES (v_ride, v_oD, 'inTrip', 30.04440000, 31.23570000, 30.06260000, 31.24970000),
+         (gen_random_uuid(), v_oF, 'inTrip', 30.04440000, 31.23570000, 30.06260000, 31.24970000);
 
   -- D. settle 50.00, then the captain reports that the customer refused
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);

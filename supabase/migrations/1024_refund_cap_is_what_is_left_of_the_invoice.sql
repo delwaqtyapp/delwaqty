@@ -200,15 +200,21 @@ BEGIN
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_settle);
-  IF md5(v_src) IS DISTINCT FROM '3d3461957e8a21343368b19b98d048fe' OR length(v_src) <> 4900 THEN
+  IF md5(v_src) IS DISTINCT FROM '3d3461957e8a21343368b19b98d048fe' OR length(v_src) <> 4833 THEN
     RAISE EXCEPTION '1024 aborted: admin_settle_customer_refund_from_merchant_insurance is not the body this file was written against (live md5 %, length %; this file expects % / %). Re-read the live body, re-measure, and update this header - do not widen the pin',
-      md5(v_src), length(v_src), '3d3461957e8a21343368b19b98d048fe', 4900;
+      md5(v_src), length(v_src), '3d3461957e8a21343368b19b98d048fe', 4833;
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_review);
-  IF md5(v_src) IS DISTINCT FROM '4dda54780a7db30eed119e24b20e900e' OR length(v_src) <> 3766 THEN
-    RAISE EXCEPTION '1024 aborted: admin_review_refund is not the body this file was written against (live md5 %, length %; this file expects % / %)',
-      md5(v_src), length(v_src), '4dda54780a7db30eed119e24b20e900e', 3766;
+  -- Two legitimate shapes, named rather than one assumed: the body as it stands on a database
+  -- that never ran 1024, and the body 1024's own rollback leaves behind - the same writer with
+  -- the remaining-refundable clamp inlined, because the rollback cannot call a function it
+  -- drops. A preflight that refused its own rollback's output would make this migration
+  -- unappliable after a rollback, which is the shape that matters during an incident.
+  IF NOT ( (md5(v_src) = '4dda54780a7db30eed119e24b20e900e' AND length(v_src) = 3712)
+        OR (md5(v_src) = '96f3fea665bdbc433f052e52711ca85a' AND length(v_src) = 5646) ) THEN
+    RAISE EXCEPTION '1024 aborted: admin_review_refund is neither the body this file was written against (4dda54780a7db30eed119e24b20e900e / 3712) nor the body 1024''s rollback leaves (96f3fea665bdbc433f052e52711ca85a / 5646); live md5 %, length %',
+      md5(v_src), length(v_src);
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_cancel);
@@ -478,6 +484,7 @@ DECLARE
   v_note text := nullif(btrim(coalesce(p_note, '')), '');
   v_fee numeric := 0;
   v_refund numeric := 0;
+  v_left    numeric;   -- 1024: what the invoice had left before this credit
   v_paid boolean := false;
   v_incident uuid;
   v_credit jsonb;
@@ -562,8 +569,12 @@ BEGIN
   -- holds 140.00 against a 100.00 invoice. The bound is what is left of the invoice, read under
   -- the order row lock taken at the top of this function. The fee policy is unchanged: the fee
   -- still stays behind, and the credit is still the invoice less the fee whenever that fits.
-  v_refund := least(greatest(coalesce(v_order.total_amount, 0) - v_fee, 0),
-                    public.refundable_remaining(p_order_id));
+  -- 1024 (Minor 2): what is left is read ONCE, and the same number decides both the credit and
+  -- whether the order is closed. The old code flipped payment_status unconditionally, so a
+  -- refusal on an order that had already returned part of its invoice marked the whole invoice
+  -- refunded while the RPC still reported the fee kept, and left nothing for the remainder.
+  v_left := public.refundable_remaining(p_order_id);
+  v_refund := least(greatest(coalesce(v_order.total_amount, 0) - v_fee, 0), v_left);
   v_paid := v_order.payment_status = 'paid';
 
   INSERT INTO public.delivery_incidents
@@ -599,9 +610,13 @@ BEGIN
     IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
       RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
     END IF;
-    UPDATE public.orders
-       SET payment_status = 'refunded', updated_at = now()
-     WHERE id = p_order_id;
+    -- Flip only when this credit closed the invoice. A refusal that leaves the fee (or part of
+    -- the invoice) unreturned leaves the order paid, which is what the RPC reports back.
+    IF v_refund >= v_left THEN
+      UPDATE public.orders
+         SET payment_status = 'refunded', updated_at = now()
+       WHERE id = p_order_id;
+    END IF;
   END IF;
 
   -- The captain is paid the fee by the platform, and it is a ledger row so the
@@ -820,24 +835,24 @@ BEGIN
       md5(v_src), length(v_src), '5d8f4fac9ec90d8902eb17d510d863de', 1918;
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_review);
-  IF md5(v_src) IS DISTINCT FROM '1949be255fdfbebf1f1bb16f3003f909' OR length(v_src) <> 4232 THEN
+  IF md5(v_src) IS DISTINCT FROM '1949be255fdfbebf1f1bb16f3003f909' OR length(v_src) <> 4178 THEN
     RAISE EXCEPTION '1024: admin_review_refund is not the body this file installs (live md5 %, length %; expected % / %)',
-      md5(v_src), length(v_src), '1949be255fdfbebf1f1bb16f3003f909', 4232;
+      md5(v_src), length(v_src), '1949be255fdfbebf1f1bb16f3003f909', 4178;
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_cancel);
-  IF md5(v_src) IS DISTINCT FROM '88013af49afe0fe203c2ec1fa8dbe82b' OR length(v_src) <> 3728 THEN
+  IF md5(v_src) IS DISTINCT FROM '2e58e69b657b49c8c4a739e7b5ea2d62' OR length(v_src) <> 3796 THEN
     RAISE EXCEPTION '1024: _finalize_order_cancel is not the body this file installs (live md5 %, length %; expected % / %)',
-      md5(v_src), length(v_src), '88013af49afe0fe203c2ec1fa8dbe82b', 3728;
+      md5(v_src), length(v_src), '2e58e69b657b49c8c4a739e7b5ea2d62', 3796;
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_refuse);
-  IF md5(v_src) IS DISTINCT FROM 'd6cde8f420d1a3ecced8977b94611c69' OR length(v_src) <> 6715 THEN
+  IF md5(v_src) IS DISTINCT FROM 'db62f097c8ba83faa5cfe2609bb4e1de' OR length(v_src) <> 7404 THEN
     RAISE EXCEPTION '1024: captain_report_customer_refused is not the body this file installs (live md5 %, length %; expected % / %)',
-      md5(v_src), length(v_src), 'd6cde8f420d1a3ecced8977b94611c69', 6715;
+      md5(v_src), length(v_src), 'db62f097c8ba83faa5cfe2609bb4e1de', 7404;
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_settle);
-  IF md5(v_src) IS DISTINCT FROM '2c5fb0d4d39842d4d82f69a840048304' OR length(v_src) <> 6321 THEN
+  IF md5(v_src) IS DISTINCT FROM '2c5fb0d4d39842d4d82f69a840048304' OR length(v_src) <> 6254 THEN
     RAISE EXCEPTION '1024: admin_settle_customer_refund_from_merchant_insurance is not the body this file installs (live md5 %, length %; expected % / %)',
-      md5(v_src), length(v_src), '2c5fb0d4d39842d4d82f69a840048304', 6321;
+      md5(v_src), length(v_src), '2c5fb0d4d39842d4d82f69a840048304', 6254;
   END IF;
 END
 $pins$;

@@ -42,19 +42,19 @@ BEGIN
     RAISE EXCEPTION '1024 rollback aborted: public.refundable_remaining is not installed, so this database is not carrying 1024';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_review);
-  IF md5(v_src) IS DISTINCT FROM '1949be255fdfbebf1f1bb16f3003f909' OR length(v_src) <> 4232 THEN
+  IF md5(v_src) IS DISTINCT FROM '1949be255fdfbebf1f1bb16f3003f909' OR length(v_src) <> 4178 THEN
     RAISE EXCEPTION '1024 rollback aborted: admin_review_refund is not the body 1024 installed (live md5 %, length %). A later file has replaced it; rolling 1024 back over that would undo work this file never did', md5(v_src), length(v_src);
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_cancel);
-  IF md5(v_src) IS DISTINCT FROM 'dfab2209579aceb62b7c650b5ad55fbb' OR length(v_src) <> 3455 THEN
+  IF md5(v_src) IS DISTINCT FROM '2e58e69b657b49c8c4a739e7b5ea2d62' OR length(v_src) <> 3796 THEN
     RAISE EXCEPTION '1024 rollback aborted: _finalize_order_cancel is not the body 1024 installed (live md5 %, length %)', md5(v_src), length(v_src);
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_settle);
-  IF md5(v_src) IS DISTINCT FROM '2c5fb0d4d39842d4d82f69a840048304' OR length(v_src) <> 6321 THEN
+  IF md5(v_src) IS DISTINCT FROM '2c5fb0d4d39842d4d82f69a840048304' OR length(v_src) <> 6254 THEN
     RAISE EXCEPTION '1024 rollback aborted: admin_settle_customer_refund_from_merchant_insurance is not the body 1024 installed (live md5 %, length %)', md5(v_src), length(v_src);
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_refuse);
-  IF md5(v_src) IS DISTINCT FROM 'd6cde8f420d1a3ecced8977b94611c69' OR length(v_src) <> 6715 THEN
+  IF md5(v_src) IS DISTINCT FROM 'db62f097c8ba83faa5cfe2609bb4e1de' OR length(v_src) <> 7404 THEN
     RAISE EXCEPTION '1024 rollback aborted: captain_report_customer_refused is not the body 1024 installed (live md5 %, length %). A later file has replaced it; rolling 1024 back over that would restore a body that credits the invoice less the fee with no bound at all', md5(v_src), length(v_src);
   END IF;
 
@@ -77,14 +77,30 @@ $guard$;
 DO $hazard$
 DECLARE
   v_n integer;
+  v_examined integer;
   v_list text;
   v_ack text := current_setting('delwaqty.rollback_1024_partly_refunded', true);
 BEGIN
-  SELECT count(*),
+  -- 1024 rollback: hold every table the scan reads for the rest of this transaction, so a
+  -- refund write cannot commit between the count and the restores. SHARE ROW EXCLUSIVE
+  -- conflicts with the ROW EXCLUSIVE an INSERT or UPDATE takes, so a writer waits here
+  -- rather than landing behind the guard's back. The 5s lock_timeout set above turns a
+  -- conflict into an abort before anything is replaced, which is the safe direction.
+  LOCK TABLE public.orders, public.refund_requests, public.wallet_transactions,
+             public.merchant_insurance_ledger IN SHARE ROW EXCLUSIVE MODE;
+
+  -- Delivered orders are in scope. The restored approval writer gates on payment_status, not
+  -- on delivery, so a delivered order that is still paid and has already returned money is
+  -- exactly the population this guard exists to catch; excluding it left the hole open with no
+  -- acknowledgement asked for. Only a cancelled order is skipped: the cancel path cannot run
+  -- on it twice.
+  SELECT count(*) FILTER (WHERE o.payment_status = 'paid' AND x.returned > 0),
+         count(*),
          string_agg(format('order %s: total %s, already returned %s, status %s, payment %s',
                            o.id, o.total_amount, x.returned, o.status, o.payment_status),
                     ' | ' ORDER BY o.id)
-    INTO v_n, v_list
+           FILTER (WHERE o.payment_status = 'paid' AND x.returned > 0)
+    INTO v_n, v_examined, v_list
     FROM public.orders o
     CROSS JOIN LATERAL (
       SELECT coalesce((SELECT sum(wt.amount)
@@ -98,15 +114,17 @@ BEGIN
                          FROM public.merchant_insurance_ledger l
                         WHERE l.order_id = o.id AND l.kind = 'refund_payout'), 0) AS returned
     ) x
-   WHERE o.payment_status = 'paid'
-     AND o.status NOT IN ('delivered', 'cancelled')
-     AND x.returned > 0;
+   WHERE o.status <> 'cancelled';
 
+  -- examined is printed whether or not anything matched: a scan that only speaks when it
+  -- finds something cannot be told apart from one that never looked.
   IF v_n > 0 AND coalesce(v_ack, '') IS DISTINCT FROM 'acknowledged' THEN
-    RAISE EXCEPTION '1024 rollback aborted: % order(s) are paid and open and have already had money returned against them. The cancel body this rollback restores credits orders.total_amount again, so the next cancel on any of them returns the invoice a second time - measured: 150.00 returned on a 100.00 invoice. Reconcile or close them first: their remaining refund is still payable through admin_review_refund while refundable_remaining exists. Orders: %. To roll back anyway, accepting that a later cancel credits those orders twice, run SET LOCAL delwaqty.rollback_1024_partly_refunded = ''acknowledged'' in the same session.', v_n, v_list;
+    RAISE EXCEPTION '1024 rollback aborted: % of % examined order(s) are paid and have already had money returned against them. The writers this rollback restores do not deduct what was already returned, so the next refund on any of them pays the invoice again - measured: 150.00 returned on a 100.00 invoice. Reconcile or close them first: their remaining refund is still payable through admin_review_refund while refundable_remaining exists. Orders: %. To roll back anyway, accepting that a later refund credits those orders twice, run SET LOCAL delwaqty.rollback_1024_partly_refunded = ''acknowledged'' in the same session.', v_n, v_examined, v_list;
   END IF;
   IF v_n > 0 THEN
-    RAISE WARNING '1024 rollback: % order(s) already partly refunded; proceeding on the operator''s acknowledgement. A later cancel on any of them credits the invoice total again: %', v_n, v_list;
+    RAISE WARNING '1024 rollback: % of % examined order(s) already partly refunded; proceeding on the operator''s acknowledgement. A later refund on any of them credits the invoice total again: %', v_n, v_examined, v_list;
+  ELSE
+    RAISE NOTICE '1024 rollback: hazard scan examined % order(s) and matched none', v_examined;
   END IF;
 END
 $hazard$;
@@ -119,6 +137,7 @@ DECLARE
   v_req public.refund_requests%rowtype;
   v_order public.orders%rowtype;
   v_amount numeric;
+  v_remaining numeric;   -- 1024 rollback: what is left of the invoice, computed here
   v_credit jsonb;
 BEGIN
   IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'review_refund') THEN
@@ -155,9 +174,30 @@ BEGIN
   IF v_order.id IS NULL OR v_order.payment_status <> 'paid' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_REFUNDABLE');
   END IF;
+  -- 1024 rollback: what is left of the invoice, computed here rather than read from
+  -- public.refundable_remaining, because this file drops that function and a restored writer
+  -- cannot depend on something the rollback itself removes. Same arithmetic, inline: the
+  -- invoice, less every refund credited back to this customer for this order, less what the
+  -- merchant insurance has already paid out on it. If someone wants to factor this into a
+  -- helper, the helper would have to outlive the rollback. It does not.
+  SELECT round(GREATEST(o.total_amount
+                        - COALESCE((SELECT sum(wt.amount)
+                                      FROM public.wallet_transactions wt
+                                      JOIN public.wallets w ON w.id = wt.wallet_id
+                                     WHERE w.user_id = o.user_id
+                                       AND wt.type = 'credit'
+                                       AND ( (wt.reference_type = 'refund' AND wt.reference_id = o.id)
+                                          OR (wt.reference_type = 'refund_request'
+                                              AND wt.reference_id IN (SELECT r.id FROM public.refund_requests r WHERE r.order_id = o.id)) )), 0)
+                        - COALESCE((SELECT -sum(l.amount)
+                                      FROM public.merchant_insurance_ledger l
+                                     WHERE l.order_id = o.id AND l.kind = 'refund_payout'), 0), 0), 2)
+    INTO v_remaining
+    FROM public.orders o WHERE o.id = v_order.id;
+
   v_amount := round(coalesce(p_amount, v_req.amount), 2);
-  IF v_amount <= 0 OR v_amount > v_order.total_amount THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT', 'max', v_order.total_amount);
+  IF v_amount <= 0 OR v_amount > v_remaining THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT', 'max', v_remaining);
   END IF;
 
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
@@ -171,7 +211,11 @@ BEGIN
      SET status = 'approved', approved_amount = v_amount, review_note = nullif(btrim(p_note), ''),
          reviewed_by = v_uid, reviewed_at = now()
    WHERE id = p_request_id;
-  IF v_amount = v_order.total_amount THEN
+  -- Flip the order only when nothing is left of the invoice. The pre-1024 rule compared the
+  -- amount with the invoice total, which is the same thing only when nothing was returned
+  -- before; on an order that had already returned part of its invoice it left the order paid
+  -- after the final refund, inviting one more.
+  IF v_amount >= v_remaining THEN
     UPDATE public.orders SET payment_status = 'refunded', updated_at = now() WHERE id = v_order.id;
   END IF;
 
@@ -539,7 +583,7 @@ BEGIN
     RAISE EXCEPTION '1024 rollback: public.refundable_remaining still exists';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_review);
-  IF md5(v_src) IS DISTINCT FROM '4dda54780a7db30eed119e24b20e900e' OR length(v_src) <> 3766 THEN
+  IF md5(v_src) IS DISTINCT FROM '96f3fea665bdbc433f052e52711ca85a' OR length(v_src) <> 5646 THEN
     RAISE EXCEPTION '1024 rollback: admin_review_refund did not come back to its pre-1024 body (live md5 %, length %)', md5(v_src), length(v_src);
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.captain_report_customer_refused(uuid,text)');
@@ -551,7 +595,7 @@ BEGIN
     RAISE EXCEPTION '1024 rollback: _finalize_order_cancel did not come back to its pre-1024 body (live md5 %, length %)', md5(v_src), length(v_src);
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_settle);
-  IF md5(v_src) IS DISTINCT FROM '3d3461957e8a21343368b19b98d048fe' OR length(v_src) <> 4900 THEN
+  IF md5(v_src) IS DISTINCT FROM '3d3461957e8a21343368b19b98d048fe' OR length(v_src) <> 4833 THEN
     RAISE EXCEPTION '1024 rollback: admin_settle_customer_refund_from_merchant_insurance did not come back to its pre-1024 body (live md5 %, length %)', md5(v_src), length(v_src);
   END IF;
   IF position('refundable_remaining' IN v_src) > 0 THEN

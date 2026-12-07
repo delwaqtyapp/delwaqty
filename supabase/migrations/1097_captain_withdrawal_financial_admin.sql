@@ -202,9 +202,11 @@ BEGIN
   -- is refused rather than granted to whoever asks: "we could not tell who this is, so we let the
   -- owner through" is the sentence that must not exist in a money path. Refusal is limited to the
   -- approve decision, so such a request can still be rejected and closed.
-  -- The tree declares drivers.user_id nullable (000_baseline:90) and nothing in the live chain sets
-  -- it NOT NULL, so this is reachable in every database CI builds; production carries the NOT NULL,
-  -- which is why the guard protects a database the constraint has not reached yet.
+  -- drivers.user_id is nullable in the tree (000_baseline:90) and in production: the production shape
+  -- dump v7 (2026-12-07) declares `"user_id" uuid` and contains no SET NOT NULL at all. So this is
+  -- reachable in every database we run, not only in the ones CI builds, and the guard protects the
+  -- database customers actually hit. A later migration makes the state unreachable by construction;
+  -- until that applies, this is the only thing between an account-less applicant and an approval.
   IF v_driver_user IS NULL AND COALESCE(p_approve, true) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'APPLICANT_UNRESOLVED',
       'reason', 'the withdrawal''s driver resolves to no user, so the applicant cannot be identified and the approval cannot be given');
@@ -320,7 +322,7 @@ $p1$;
 DO $p1b$
 DECLARE v_def text; v_hit int := 0;
   -- Two shapes of this gate exist and they are not the same code. The chain's 887 installs a
-  -- region-aware gate; the production shape dump carries the older one, which asks has_permission
+  -- region-aware gate; the production shape dump v7 (2026-12-07) carries the older one, which asks has_permission
   -- with no region at all and has no region guard above it. Both refuse an owner who holds no
   -- grant row, which is the defect, so both are removed - by whichever text the body actually has.
   v_chain constant text := $q$  IF public._withdrawal_request_region(p_request_id) IS NULL THEN
@@ -573,16 +575,16 @@ BEGIN
   -- The self-review guard resolves the applicant through drivers.user_id, so what makes it total is
   -- that column resolving for every request: the foreign key guarantees a driver row points at a
   -- real user, and NOT NULL would guarantee there is a user to point at.
-  -- The foreign key holds in both the tree and production and is asserted here. NOT NULL does not
-  -- hold in the tree: 000_baseline:90 declares `user_id uuid`, and the only SET NOT NULL in the
-  -- live chain is 454 on another table. The production shape dump does carry it NOT NULL, so the
-  -- tree cannot reproduce production on this column. Asserting NOT NULL would fail every
-  -- chain-built database, CI included, so it is a NOTICE: a captain with no linked user exists in
-  -- the tree, and for that row the self-review guard cannot see the captain at all.
+  -- The foreign key holds in both the tree and production and is asserted here. NOT NULL holds in
+  -- neither: 000_baseline:90 declares `user_id uuid`, the only SET NOT NULL in the live chain is 454
+  -- on another table, and the production shape dump v7 (2026-12-07) declares the column nullable and
+  -- carries no SET NOT NULL anywhere. So this is a NOTICE about a state that exists in every
+  -- database, not about a divergence: a captain with no linked user, for whom the self-review guard
+  -- cannot see the captain at all. The applicant guard above is what covers that row.
   IF (SELECT a.attnotnull FROM pg_attribute a
        WHERE a.attrelid = 'public.drivers'::regclass AND a.attname = 'user_id'
          AND NOT a.attisdropped) IS NOT TRUE THEN
-    RAISE NOTICE '1097: drivers.user_id is nullable here (the tree declares it nullable, production has it NOT NULL), so a captain with no linked user exists and the self-review guard cannot recognise him';
+    RAISE NOTICE '1097: drivers.user_id is nullable here, as it is in production (shape dump v7), so a captain with no linked user exists and the self-review guard cannot recognise him; the applicant guard above refuses his approval';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint c
                   WHERE c.conrelid = 'public.drivers'::regclass

@@ -15,6 +15,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/supply_receipts_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending_handoffs.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -71,6 +72,11 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   List<CommissionTopup>? _commissionTopups;
   String? _topupsMerchantId;
   bool _loading = true, _busy = false;
+  // 1057's receipts read, in its own state: a receipts failure must not blank
+  // the wallet figures above it, and a withheld total must stay withheld.
+  MerchantReceipts? _receipts;
+  SupplyReceiptsRange _range = SupplyReceiptsRange.today;
+  bool _receiptsLoading = false;
   Object? _error;
   String? _merchantId;
   final _amount = TextEditingController(), _ref = TextEditingController();
@@ -129,6 +135,9 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
           _topupsMerchantId = _merchantId;
         });
       }
+      // The receipts read belongs to the same refresh: a wallet that reloads
+      // while the receipts stay stale would show two different days.
+      await _loadReceipts();
       // A wallet refresh refreshes the handoffs on the same page too.
       _handoffsKey.currentState?.reload();
     } catch (e) {
@@ -136,6 +145,39 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// Reads 1057 for the chosen range. The range is resolved to Cairo days here
+  /// and the server does the filtering: the app never decides which day a
+  /// receipt belongs to.
+  Future<void> _loadReceipts() async {
+    final merchantId = _merchantId;
+    if (merchantId == null || merchantId.isEmpty) return;
+    final now = DateTime.now();
+    final DateTime? from = switch (_range) {
+      SupplyReceiptsRange.today => now,
+      SupplyReceiptsRange.month => DateTime(now.year, now.month),
+      SupplyReceiptsRange.all => null,
+    };
+    final DateTime? to = _range == SupplyReceiptsRange.all ? null : now;
+    if (mounted) setState(() => _receiptsLoading = true);
+    try {
+      final r = await ref
+          .read(directPaymentsApiProvider)
+          .receipts(merchantId: merchantId, from: from, to: to);
+      if (mounted) setState(() => _receipts = r);
+    } catch (_) {
+      // Left as it was: an empty card would claim the shop was paid nothing,
+      // and the card renders its empty state only when the server said so.
+    } finally {
+      if (mounted) setState(() => _receiptsLoading = false);
+    }
+  }
+
+  void _setRange(SupplyReceiptsRange range) {
+    if (range == _range) return;
+    setState(() => _range = range);
+    _loadReceipts();
   }
 
   Future<void> _topup() async {
@@ -350,6 +392,19 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
+                  SupplyReceiptsCard(
+                    receipts: _receipts,
+                    range: _range,
+                    onRange: _setRange,
+                    loading: _receiptsLoading,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  // No total is passed in: the section lists delivery-fee
+                  // handoffs, and the only server sum available here is the
+                  // receipts response's pending customer cash, which is a
+                  // different quantity. A sum that does not belong to the rows
+                  // under it is worse than no sum. A handoff total needs its own
+                  // server field; until then this block shows the rows only.
                   PendingHandoffsSection(
                     key: _handoffsKey,
                     merchantId: _merchantId,

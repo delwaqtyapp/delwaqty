@@ -1,0 +1,483 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+
+/// The range the merchant picked. The server reads the range; the app never
+/// filters a day's receipts itself.
+enum SupplyReceiptsRange { today, month, all }
+
+/// The tile that opens a receipt row: the method's colour and the first letter
+/// of its own label, so a shopkeeper scanning the list sees how the money came
+/// before reading a word. 'unknown' gets a neutral tile and its own letter -
+/// it must not look like cash at a glance any more than it reads like it.
+({Color bg, Color fg, String letter}) supplyReceiptsTile(
+  MerchantReceipt r,
+  AppLocalizations l,
+) {
+  final label = supplyReceiptsMethodLabel(r, l);
+  final letter = label.isEmpty ? '؟' : label.characters.first;
+  return switch (r.method) {
+    'cash' => (
+      bg: const Color(0xFFDCF5E4),
+      fg: const Color(0xFF1B7F45),
+      letter: letter,
+    ),
+    'vodafone_cash' => (
+      bg: const Color(0xFFFDE2E4),
+      fg: const Color(0xFFC8102E),
+      letter: letter,
+    ),
+    'instapay' => (
+      bg: const Color(0xFFEDE4FB),
+      fg: const Color(0xFF6A3FC8),
+      letter: letter,
+    ),
+    _ => (
+      bg: const Color(0xFFEDEDED),
+      fg: const Color(0xFF5F5F5F),
+      letter: letter,
+    ),
+  };
+}
+
+/// A receipt's time as the mockup writes it: 24-hour, no am/pm marker. The
+/// mockup reads 05:40, and a suffix on a 24-hour clock is how eleven at night
+/// gets read as eleven in the morning.
+String supplyReceiptsClock(DateTime at, {DateTime? now}) {
+  final local = at.toLocal();
+  final ref = (now ?? DateTime.now()).toLocal();
+  // No locale argument, on purpose. Inside a MaterialApp Flutter's own
+  // localization delegates initialize intl's date data, so a qualified
+  // DateFormat works there - but this function is also called from plain unit
+  // tests, where that data is not loaded and a locale-qualified DateFormat
+  // throws LocaleDataException. The default locale's HH is 24-hour with no
+  // day-period marker, which is what the mockup writes.
+  final hm = DateFormat('HH:mm').format(local);
+  final sameDay =
+      local.year == ref.year &&
+      local.month == ref.month &&
+      local.day == ref.day;
+  return sameDay ? hm : '${DateFormat('dd/MM').format(local)} $hm';
+}
+
+/// A figure as a shopkeeper reads it: grouped, always two decimals.
+///
+/// Two decimals on every figure on this card, because money on one card must be
+/// written one way. `#,##0.##` painted 12.50 as "12.5" beside a total of
+/// "13,608.75", and twelve pounds fifty is not written 12.5. When the shared
+/// app-wide money formatter lands this becomes a one-line swap to it; until
+/// then this stays deliberately dumb and identical everywhere on the card.
+String supplyReceiptsMoney(num v) => NumberFormat('#,##0.00', 'en').format(v);
+
+/// The method as the receipt proves it. 'unknown' is its own word and never
+/// becomes cash: a counter sale's method is what the cashier chose, not what
+/// cleared, and the till cannot assert a fact about money it never saw.
+String supplyReceiptsMethodLabel(MerchantReceipt r, AppLocalizations l) =>
+    switch (r.method) {
+      'cash' => l.cash,
+      'instapay' => l.instapay,
+      'vodafone_cash' => l.supplyReceiptsMethodVodafoneCash,
+      _ => l.unknown,
+    };
+
+/// The receipts read of 1057: money that actually reached the shop in the
+/// chosen range, every figure the server's.
+///
+/// Three rules are enforced here rather than left to the caller, because a
+/// screen that breaks one of them tells a merchant something untrue about his
+/// own money:
+///  * a null total renders as a dash, never as 0 - the server withholds a total
+///    when the range mixes currencies or holds nothing, and 0 would say "you
+///    were paid nothing";
+///  * a null amount on a row renders as a dash for the same reason;
+///  * 'unknown' method keeps its own label and never borrows the cash one.
+class SupplyReceiptsCard extends StatelessWidget {
+  const SupplyReceiptsCard({
+    super.key,
+    required this.receipts,
+    required this.range,
+    required this.onRange,
+    this.loading = false,
+  });
+
+  final MerchantReceipts? receipts;
+  final SupplyReceiptsRange range;
+  final ValueChanged<SupplyReceiptsRange> onRange;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final r = receipts;
+    final theme = Theme.of(context);
+    final body = theme.textTheme.bodyMedium;
+    final font = body?.fontFamily;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l.supplyReceiptsTotalLabel,
+              textAlign: TextAlign.start,
+              style: theme.textTheme.titleMedium?.copyWith(fontFamily: font),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            // The total is one figure and one currency: at 2x it used to wrap
+            // the currency onto its own line and read as two things. Scale it
+            // down rather than wrap it - clipping would hide the number, and
+            // wrapping splits it.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                _total(l, r),
+                textAlign: TextAlign.start,
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontFamily: font,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              l.supplyReceiptsTotalNote,
+              textAlign: TextAlign.start,
+              style: body?.copyWith(
+                fontFamily: font,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _RangeToggle(range: range, onRange: onRange),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l.supplyReceiptsSection,
+                    textAlign: TextAlign.start,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontFamily: font,
+                    ),
+                  ),
+                ),
+                if (!loading && (r?.count ?? 0) > 0)
+                  Container(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: AppSpacing.xs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(AppSpacing.md),
+                    ),
+                    child: Text(
+                      l.supplyReceiptsCount(r!.count),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontFamily: font,
+                        color: theme.colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (loading)
+              const Padding(
+                padding: EdgeInsetsDirectional.all(AppSpacing.lg),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (r == null || r.isEmpty)
+              _EmptyReceipts(l: l)
+            else
+              ...r.rows.map((row) => _ReceiptRow(receipt: row, l: l)),
+            if (r != null && r.mixedCurrency)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: AppSpacing.sm),
+                child: Text(
+                  l.supplyReceiptsTotalMixed,
+                  textAlign: TextAlign.start,
+                  style: body?.copyWith(
+                    fontFamily: font,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            const SizedBox(height: AppSpacing.sm),
+            if (r?.asOf != null)
+              Text(
+                l.supplyReceiptsLastSync(_stamp(r!.asOf!)),
+                textAlign: TextAlign.start,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontFamily: font,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The server's total, or a dash. Never 0, never a sum of the rows above.
+  ///
+  /// While a new range is being read the figure is a dash even if the previous
+  /// range's total is still in hand: 1,250 under اليوم when the merchant has
+  /// just tapped الشهر is a wrong number, not a slow one.
+  String _total(AppLocalizations l, MerchantReceipts? r) {
+    if (loading || r == null || r.total == null) return '—';
+    return l.amountWithCurrency(
+      supplyReceiptsMoney(r.total!),
+      l.currencySymbol,
+    );
+  }
+
+  String _stamp(DateTime at) => supplyReceiptsClock(at);
+}
+
+class _RangeToggle extends StatelessWidget {
+  const _RangeToggle({required this.range, required this.onRange});
+  final SupplyReceiptsRange range;
+  final ValueChanged<SupplyReceiptsRange> onRange;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final entries = <SupplyReceiptsRange, String>{
+      SupplyReceiptsRange.today: l.supplyReceiptsRangeToday,
+      SupplyReceiptsRange.month: l.supplyReceiptsRangeMonth,
+      SupplyReceiptsRange.all: l.supplyReceiptsRangeAll,
+    };
+    // Wrap, not Row: three chips overflow a 320 dp phone at a large text
+    // scale, and a clipped choice is a range the merchant cannot pick.
+    return Wrap(
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xs,
+      children: [
+        for (final e in entries.entries)
+          ChoiceChip(
+            // The label carries the app font explicitly: a chip that inherits
+            // the framework default renders Arabic as empty boxes.
+            label: Text(
+              e.value,
+              style: TextStyle(
+                fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+              ),
+            ),
+            selected: range == e.key,
+            onSelected: (_) => onRange(e.key),
+          ),
+      ],
+    );
+  }
+}
+
+class _ReceiptRow extends StatelessWidget {
+  const _ReceiptRow({required this.receipt, required this.l});
+  final MerchantReceipt receipt;
+  final AppLocalizations l;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final font = theme.textTheme.bodyMedium?.fontFamily;
+    // "نقدي — كابتن أحمد" and "إنستا باي — كاشير": the method, then whose hands
+    // the money came out of. A counter sale names the role rather than a person,
+    // because the sale row carries no name and inventing one would be a lie.
+    final name = receipt.payerName?.trim();
+    final payer = name != null && name.isNotEmpty
+        ? l.supplyReceiptsCaptainName(name)
+        : receipt.isPos
+        ? l.supplyReceiptsPayerCounter
+        : '';
+    final title = [
+      supplyReceiptsMethodLabel(receipt, l),
+      payer,
+    ].where((s) => s.isNotEmpty).join(' — ');
+
+    // A counter sale is a فاتورة, an order is a طلب. The model refuses to let
+    // the screen print an order number for a sale the platform never ran.
+    final ref = receipt.orderRef?.trim() ?? '';
+    final refLine = ref.isEmpty
+        ? l.supplyReceiptsNoReference
+        : receipt.refIsOrder
+        ? l.supplyReceiptsOrderRef(ref)
+        : l.supplyReceiptsInvoiceRef(ref);
+
+    final meta = [
+      refLine,
+      if (receipt.occurredAt != null) _stamp(receipt.occurredAt!),
+    ].join(' • ');
+
+    final amountText = receipt.amount == null
+        ? '—'
+        : l.amountWithCurrency(
+            supplyReceiptsMoney(receipt.amount!),
+            l.currencySymbol,
+          );
+    final amountStyle = theme.textTheme.titleMedium?.copyWith(
+      fontFamily: font,
+      fontWeight: FontWeight.w600,
+    );
+    // At large text the amount stops competing with the title for the same
+    // line and moves under it. A row that keeps them side by side at 2x on a
+    // 320dp screen leaves the title a handful of points and paints "InstaPay"
+    // as a column of letters; the number is the one thing on the row that has
+    // to stay legible, so the layout gives way, not the figure.
+    final stacked =
+        MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+
+    if (stacked) {
+      return Padding(
+        padding: const EdgeInsetsDirectional.symmetric(vertical: AppSpacing.sm),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _MethodTile(receipt: receipt, l: l),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    textAlign: TextAlign.start,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontFamily: font,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    meta,
+                    textAlign: TextAlign.start,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontFamily: font,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(amountText, style: amountStyle),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(vertical: AppSpacing.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _MethodTile(receipt: receipt, l: l),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  textAlign: TextAlign.start,
+                  style: theme.textTheme.titleSmall?.copyWith(fontFamily: font),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  meta,
+                  textAlign: TextAlign.start,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontFamily: font,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          // Bounded even on the normal path: a five-figure amount must never
+          // take the whole line away from the title beside it.
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerEnd,
+              child: Text(amountText, style: amountStyle),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _stamp(DateTime at) => supplyReceiptsClock(at);
+}
+
+class _EmptyReceipts extends StatelessWidget {
+  const _EmptyReceipts({required this.l});
+  final AppLocalizations l;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final font = theme.textTheme.bodyMedium?.fontFamily;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppSpacing.md),
+      ),
+      child: Column(
+        children: [
+          Text(
+            l.supplyReceiptsEmptyTitle,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleSmall?.copyWith(fontFamily: font),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            l.supplyReceiptsEmptyBody,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontFamily: font,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MethodTile extends StatelessWidget {
+  const _MethodTile({required this.receipt, required this.l});
+  final MerchantReceipt receipt;
+  final AppLocalizations l;
+
+  @override
+  Widget build(BuildContext context) {
+    final tile = supplyReceiptsTile(receipt, l);
+    return Container(
+      width: 34,
+      height: 34,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: tile.bg,
+        borderRadius: BorderRadius.circular(AppSpacing.sm),
+      ),
+      child: Text(
+        tile.letter,
+        style: TextStyle(
+          color: tile.fg,
+          fontWeight: FontWeight.w700,
+          fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+        ),
+      ),
+    );
+  }
+}

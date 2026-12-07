@@ -3,13 +3,14 @@
 -- in the catalogue.
 --
 -- Mutation, in words: grant EXECUTE back to authenticated (or to PUBLIC) and
--- assertions 3 to 6 fail, and the two throws_ok cases stop raising 42501. Drop
+-- assertions 3 to 6 fail, or 7 and 8 for PUBLIC specifically, and the two throws_ok
+-- cases stop raising 42501. Drop
 -- the service_role grant and assertions 7 and 8 fail. So the file cannot pass
 -- with the revoke absent, and it cannot pass with the path closed to the server
 -- as well.
 BEGIN;
 
-SELECT plan(13);
+SELECT plan(15);
 
 -- the objects exist: a rename would make every assertion below pass for the
 -- wrong reason, so the names are asserted before the privileges are
@@ -27,6 +28,23 @@ SELECT ok(NOT has_function_privilege('authenticated', 'public.owner_review_merch
   'authenticated cannot execute owner_review_merchant_cash_payout');
 SELECT ok(NOT has_function_privilege('anon', 'public.owner_review_merchant_cash_payout(uuid,boolean,text)', 'EXECUTE'),
   'anon cannot execute owner_review_merchant_cash_payout');
+
+-- PUBLIC explicitly, and separately from the named roles. has_function_privilege cannot ask
+-- this question - PUBLIC is not a role name it accepts - so the ACL is read directly:
+-- aclexplode reports PUBLIC as grantee 0, and a NULL proacl is the default, EXECUTE to
+-- PUBLIC, which is why NULL fails here rather than passing as "nothing granted".
+SELECT ok((SELECT p.proacl IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a
+                               WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')
+             FROM pg_proc p
+            WHERE p.oid = 'public.merchant_request_cash_payout(numeric,text,uuid)'::regprocedure),
+  'PUBLIC holds no EXECUTE on merchant_request_cash_payout: the grant that covers every unnamed role is revoked');
+SELECT ok((SELECT p.proacl IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a
+                               WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')
+             FROM pg_proc p
+            WHERE p.oid = 'public.owner_review_merchant_cash_payout(uuid,boolean,text)'::regprocedure),
+  'PUBLIC holds no EXECUTE on owner_review_merchant_cash_payout either');
 
 -- the server role keeps the path
 SELECT ok(has_function_privilege('service_role', 'public.merchant_request_cash_payout(numeric,text,uuid)', 'EXECUTE'),

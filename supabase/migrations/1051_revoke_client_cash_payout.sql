@@ -245,13 +245,22 @@ BEGIN
     -- this check on a target whose grants are exactly what this file installs. The
     -- question this postcheck asks is what the grants are.
     SELECT p.proacl INTO v_acl FROM pg_proc p WHERE p.oid = v_t::regprocedure;
+    -- PUBLIC first, and on its own. A revoke from PUBLIC is the grant that covers every role
+    -- nobody enumerated, so it is the one that must not be inferred from the roles this file
+    -- thought to name; and a combined "PUBLIC, anon or authenticated" predicate fails as one
+    -- line that names none of them. aclexplode reports PUBLIC as grantee 0, and a NULL proacl
+    -- is the default ACL - EXECUTE to PUBLIC - so NULL fails here instead of reading as
+    -- "nothing granted".
     IF v_acl IS NULL
        OR EXISTS (SELECT 1 FROM aclexplode(v_acl) a
-                   WHERE a.privilege_type = 'EXECUTE'
-                     AND (a.grantee = 0
-                          OR a.grantee = 'anon'::regrole::oid
-                          OR a.grantee = 'authenticated'::regrole::oid)) THEN
-      RAISE EXCEPTION '1051 postcheck: % still grants EXECUTE directly to PUBLIC, anon or authenticated', v_t;
+                   WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE') THEN
+      RAISE EXCEPTION '1051 postcheck: % still grants EXECUTE to PUBLIC, either directly or through the default ACL that a NULL proacl means', v_t;
+    END IF;
+    IF EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                WHERE a.privilege_type = 'EXECUTE'
+                  AND (a.grantee = 'anon'::regrole::oid
+                       OR a.grantee = 'authenticated'::regrole::oid)) THEN
+      RAISE EXCEPTION '1051 postcheck: % still grants EXECUTE to anon or authenticated', v_t;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM aclexplode(v_acl) a
                     WHERE a.privilege_type = 'EXECUTE'

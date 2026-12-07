@@ -67,6 +67,33 @@ already-booked, nothing is booked twice, stock moves once and money moves once. 
 to assert those counts, not only the response, because a second row is the failure the response
 hides.
 
+### What a replay does not carry back
+
+The idempotency check sits above the line guards (1080), and when it finds the sale it answers
+`ok, duplicate, sale_id` and nothing else. The booking answer carries more than that: `total`,
+`repriced`, `client_priced` and `commission_missing`. The till reads every one of those only
+when it is present, so a replay that replaces a lost booking answer leaves all four unread:
+
+- the server's approved total, so `AdjustedTotals` never fires and the journal keeps the till's
+  figure where the server clamped a discount or repriced a line;
+- the repriced and client-priced counts, so the cashier is not told the server changed a price;
+- `commission_missing`, so a sale the server booked without a commission rule stays invisible.
+
+A replay happens exactly when the first answer was lost, which is exactly when those numbers are
+the only chance the till has to learn them. So the replay is safe for the ledger - nothing is
+booked twice - and it is not yet a reconciliation: the queue clears and the journal does not
+follow the server.
+
+Two shapes fix it, and the choice is not this note's:
+
+- the duplicate answer carries the same four fields as the booking answer, which is a change to
+  1080 and belongs with that file;
+- the till treats a duplicate without a `total` as "booked, figures unknown" and says so on the
+  sale rather than assuming the two agree, which is a local change and leaves the server as it
+  is.
+
+What must not happen is the third thing: reading the duplicate as agreement.
+
 ## 5. What the fixture does not cover, so what this note does not claim
 
 The fixture stands in for `auth.users`, `cashier_licenses`, `_cashier_actor`,

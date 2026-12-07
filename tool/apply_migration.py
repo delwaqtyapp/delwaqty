@@ -1152,12 +1152,26 @@ char bytea real double record void trigger anyelement anyarray regclass
 regprocedure regtype inet citext money serial bigserial
 """.split())
 
+# A qualified name may be bare or quoted. Bare-only patterns silently skipped
+# every quoted definition: the body was never hashed, so a quoted function could
+# be overwritten with nothing compared, and a quoted DROP protected nothing.
+_IDENT = r'(?:"(?:[^"]|"")*"|[A-Za-z_]\w*)'
 _DEF_HEAD = re.compile(
-    r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(",
+    r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(%s)\.(%s)\s*\(" % (_IDENT, _IDENT),
     re.I)
 _DROP_HEAD = re.compile(
-    r"DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(",
+    r"DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(%s)\.(%s)\s*\(" % (_IDENT, _IDENT),
     re.I)
+
+
+def _unquote(name):
+    """A name as the file wrote it, with identifier quoting removed.
+
+    A quoted name keeps its case, because quoting is how Postgres preserves it.
+    """
+    if len(name) >= 2 and name[0] == '"' and name[-1] == '"':
+        return name[1:-1].replace('""', '"')
+    return name
 _AS_TAG = re.compile(r"AS\s+\$([A-Za-z_]\w*)?\$", re.I)
 
 
@@ -1271,7 +1285,7 @@ def function_definitions(text):
     """
     out = []
     for m in _DEF_HEAD.finditer(text):
-        schema, name = m.group(1), m.group(2)
+        schema, name = _unquote(m.group(1)), _unquote(m.group(2))
         line = text.count("\n", 0, m.start()) + 1
         open_at = m.end() - 1
         close_at = _matching_paren(text, open_at)
@@ -1293,8 +1307,7 @@ def function_definitions(text):
     return out
 
 
-_DROP_MEMBER = re.compile(
-    r"([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(", re.I)
+_DROP_MEMBER = re.compile(r"(%s)\.(%s)\s*\(" % (_IDENT, _IDENT), re.I)
 
 
 def replaced_functions(text):
@@ -1317,7 +1330,7 @@ def replaced_functions(text):
                 raise Refused("unbalanced argument list in %s.%s at line %d"
                               % (n.group(1), n.group(2),
                                  text.count("\n", 0, m.start()) + 1))
-            ident = function_identity(n.group(1), n.group(2),
+            ident = function_identity(_unquote(n.group(1)), _unquote(n.group(2)),
                                       text[open_at + 1:close_at])
             if ident not in seen:
                 seen.add(ident)
@@ -2703,6 +2716,18 @@ def self_test():
          replaced_functions(
              "DROP FUNCTION public.a(uuid), public.b(uuid, integer);\n")
          == ["public.a(uuid)", "public.b(uuid,integer)"])
+    case("a quoted definition is indexed like a bare one",
+         [d[0] for d in function_definitions(
+             'CREATE OR REPLACE FUNCTION "public"."Bar"(x integer)\n'
+             'RETURNS integer LANGUAGE sql AS $$\nSELECT 1\n$$;\n')]
+         == ["public.Bar(integer)"])
+    case("a quoted DROP protects the quoted name, and both members of a pair",
+         replaced_functions(
+             'DROP FUNCTION "public"."a"(uuid), "public"."b"(uuid, integer);\n')
+         == ["public.a(uuid)", "public.b(uuid,integer)"])
+    case("a quoted name with a doubled quote inside is unquoted",
+         replaced_functions('DROP FUNCTION public."we""ird"(uuid);\n')
+         == ['public.we"ird(uuid)'])
     case("a function with no body of its own refuses instead of taking the next "
          "statement's",
          refused(lambda: function_definitions(

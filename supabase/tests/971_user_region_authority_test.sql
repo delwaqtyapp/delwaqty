@@ -233,8 +233,6 @@ BEGIN
   END IF;
 
   DELETE FROM public.user_region_preferences WHERE user_id = v_member;
-  DELETE FROM public.users WHERE id = v_member;
-  DELETE FROM auth.users WHERE id = v_member;
   DELETE FROM public.regions WHERE id IN (v_a, v_b);
 END
 $t5$;
@@ -460,11 +458,13 @@ BEGIN
   DELETE FROM public.merchant_ledger WHERE merchant_id IN (v_m, v_m2);
   DELETE FROM public.merchants WHERE id IN (v_m, v_m2);
   DELETE FROM public.user_region_preferences WHERE user_id IN (v_owner, v_sup);
+  -- The users stay. Every approval and removal above wrote an audit_log row
+  -- naming them as the actor, and audit_log is deliberately not deletable, so
+  -- removing the users would fail on audit_log_actor_fkey. These fixtures are
+  -- uuid-keyed and nothing later reads them, so leaving them costs nothing.
   DELETE FROM public.admin_permission_grants WHERE admin_id = v_admin;
   DELETE FROM public.admin_region_assignments WHERE admin_id = v_admin;
   DELETE FROM public.admin_management WHERE admin_id = v_admin;
-  DELETE FROM public.users WHERE id IN (v_owner, v_admin, v_sup);
-  DELETE FROM auth.users WHERE id IN (v_owner, v_admin, v_sup);
   DELETE FROM public.regions WHERE id IN (v_a, v_b);
 END
 $t6$;
@@ -520,8 +520,6 @@ BEGIN
 
   DELETE FROM public.user_region_preferences WHERE user_id IN (v_m1, v_m2);
   DELETE FROM public.admin_management WHERE admin_id = v_admin;
-  DELETE FROM public.users WHERE id IN (v_m1, v_m2, v_admin, v_owner);
-  DELETE FROM auth.users WHERE id IN (v_m1, v_m2, v_admin, v_owner);
   DELETE FROM public.regions WHERE id IN (v_a, v_b);
 END
 $t7$;
@@ -601,8 +599,6 @@ BEGIN
   DELETE FROM public.user_region_preferences WHERE user_id IN (v_a1, v_a2);
   DELETE FROM public.admin_region_assignments WHERE admin_id IN (v_a1, v_a2);
   DELETE FROM public.admin_management WHERE admin_id IN (v_a1, v_a2);
-  DELETE FROM public.users WHERE id IN (v_owner, v_a1, v_a2);
-  DELETE FROM auth.users WHERE id IN (v_owner, v_a1, v_a2);
   DELETE FROM public.regions WHERE id IN (v_g1, v_g2);
 END
 $t8$;
@@ -652,8 +648,6 @@ BEGIN
     RAISE EXCEPTION '971: a refused direct write still changed the row';
   END IF;
   DELETE FROM public.user_region_preferences WHERE user_id = v_member;
-  DELETE FROM public.users WHERE id = v_member;
-  DELETE FROM auth.users WHERE id = v_member;
   DELETE FROM public.regions WHERE id = v_a;
 END
 $t9$;

@@ -5,9 +5,9 @@
 /// all other units convert from it. `products.price` is the price of ONE
 /// base unit.
 ///
-/// This file has NO imports from the app (no Flutter, no Riverpod, no
-/// Supabase) so it can be unit-tested anywhere, including on CI without a
-/// device. UI and server code must call these helpers instead of
+/// This file imports nothing but the pure-Dart money formatter (no Flutter,
+/// no Riverpod, no Supabase) so it can be unit-tested anywhere, including on
+/// CI without a device. UI and server code must call these helpers instead of
 /// re-implementing the math — one implementation, one rounding rule.
 ///
 /// Conventions:
@@ -16,6 +16,8 @@
 /// - [unitPrice] is the price of ONE unit of the given [SellingUnitConfig].
 /// - [quantity] is the count of that unit (e.g. 2 x "نص كيلو").
 library;
+
+import 'package:delwaqty/core/utils/money_format.dart';
 
 /// The kinds of selling unit a product can offer.
 ///
@@ -138,8 +140,13 @@ const List<SellingUnitKind> countStockKinds = <SellingUnitKind>[
   SellingUnitKind.liter,
 ];
 
-/// Round a money value to 2 decimals (EGP), half away from zero.
-double roundEgp(double value) => (value * 100).round() / 100;
+/// Round a money value to 2 decimals (EGP), half away from zero, on the
+/// decimal it prints as. That is the rule the server's `round(numeric, 2)`
+/// applies, so a price computed here and the price the server charges are the
+/// same figure. `(value * 100).round() / 100` is not that rule: it multiplies
+/// the binary double first, so `1.005 * 100` is `100.49999999999999` and 1.005
+/// rounds down to 1.00 where the server rounds it up to 1.01.
+double roundEgp(double value) => roundMoney(value);
 
 /// Round a gram amount to the nearest 10 g (study rule for money -> weight).
 /// Minimum 10 g — a money amount that converts to less than 10 g is still
@@ -305,7 +312,7 @@ String defaultUnitLabelAr(SellingUnitConfig unit) {
       if (g == 750) return 'تلات أرباع كيلو';
       return '$g جرام';
     case SellingUnitKind.money:
-      return 'بـ ${unit.amountEgp?.toStringAsFixed(0) ?? ''} جنيه';
+      return 'بـ ${formatMoney(unit.amountEgp)} جنيه';
     case SellingUnitKind.bundle:
       return 'ربطة';
     case SellingUnitKind.piece:

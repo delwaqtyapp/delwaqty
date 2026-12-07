@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -17,7 +18,7 @@ namespace Delwaqty.Pos.Wpf
             QrImage.Source = qr;
             ShopName.Text = string.IsNullOrWhiteSpace(storeName) ? "" : storeName.Trim();
             ShopName.Visibility = string.IsNullOrWhiteSpace(storeName) ? Visibility.Collapsed : Visibility.Visible;
-            AmountText.Text = amount > 0 ? amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " ج.م" : "";
+            AmountText.Text = amount > 0 ? MoneyText.MoneyWithCurrency(amount) : "";
             AmountText.Visibility = amount > 0 ? Visibility.Visible : Visibility.Collapsed;
             MouseDown += (s, e) => Close();
             _closeTimer = new System.Windows.Threading.DispatcherTimer

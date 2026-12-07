@@ -1253,4 +1253,36 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+
+  test('every account the platform lists is shown, whatever its method', () {
+    const accounts = [
+      PlatformAccount(method: 'instapay', name: '', identifier: 'a@b'),
+      PlatformAccount(method: 'vodafone_cash', name: '', identifier: '0101'),
+      PlatformAccount(method: 'bank_transfer', name: '', identifier: 'EG38'),
+      PlatformAccount(method: 'other', name: 'محفظة الشركة', identifier: '555'),
+      PlatformAccount(method: 'instapay', name: '', identifier: ''),
+    ];
+    final shown = visiblePlatformAccounts(accounts);
+    expect(shown.map((a) => a.method).toList(), [
+      'instapay',
+      'vodafone_cash',
+      'bank_transfer',
+      'other',
+    ]);
+  });
+
+  test('an unknown method is named by the platform, never by a guess', () async {
+    final l = await AppLocalizations.delegate.load(const Locale('ar'));
+    PlatformAccount acc(String method, String name) =>
+        PlatformAccount(method: method, name: name, identifier: 'x');
+    expect(platformAccountLabel(acc('bank_transfer', ''), l), l.bankTransfer);
+    expect(platformAccountLabel(acc('instapay', ''), l), l.walletAccountInstapay);
+    expect(
+      platformAccountLabel(acc('vodafone_cash', ''), l),
+      l.walletAccountVodafone,
+    );
+    expect(platformAccountLabel(acc('other', 'محفظة الشركة'), l), 'محفظة الشركة');
+    expect(platformAccountLabel(acc('other', ''), l), 'other');
+  });
+
 }

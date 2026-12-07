@@ -195,6 +195,16 @@ class PlatformAccount {
   final String method, name, identifier;
 }
 
+/// The accounts the shop may be told to pay into: everything the platform lists
+/// with an identifier, whatever its method.
+///
+/// This used to filter to instapay and vodafone_cash, which is a whitelist that
+/// has to be edited every time the platform adds a method. It hid bank_transfer
+/// from every shop, and `other` is legal in financial_receiving_accounts and was
+/// hidden too. The list is the server's; the app's job is to show it.
+List<PlatformAccount> visiblePlatformAccounts(List<PlatformAccount> accounts) =>
+    accounts.where((a) => a.identifier.isNotEmpty).toList(growable: false);
+
 class PendingHandoff {
   const PendingHandoff({
     required this.orderId,
@@ -393,16 +403,13 @@ class DirectPaymentsApi {
 
   Future<List<PlatformAccount>> platformAccounts() async {
     final row = await _rpc('get_active_receiving_accounts', {});
-    return (row['accounts'] as List)
-        .map(
-          (e) => PlatformAccount.fromJson(Map<String, dynamic>.from(e as Map)),
-        )
-        .where(
-          (a) =>
-              a.identifier.isNotEmpty &&
-              (a.method == 'instapay' || a.method == 'vodafone_cash'),
-        )
-        .toList(growable: false);
+    return visiblePlatformAccounts(
+      (row['accounts'] as List)
+          .map(
+            (e) => PlatformAccount.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList(growable: false),
+    );
   }
 
   Future<MerchantWallet> wallet({String? merchantId}) async =>

@@ -1271,18 +1271,26 @@ void main() {
     ]);
   });
 
-  test('an unknown method is named by the platform, never by a guess', () async {
-    final l = await AppLocalizations.delegate.load(const Locale('ar'));
-    PlatformAccount acc(String method, String name) =>
-        PlatformAccount(method: method, name: name, identifier: 'x');
-    expect(platformAccountLabel(acc('bank_transfer', ''), l), l.bankTransfer);
-    expect(platformAccountLabel(acc('instapay', ''), l), l.walletAccountInstapay);
-    expect(
-      platformAccountLabel(acc('vodafone_cash', ''), l),
-      l.walletAccountVodafone,
-    );
-    expect(platformAccountLabel(acc('other', 'محفظة الشركة'), l), 'محفظة الشركة');
-    expect(platformAccountLabel(acc('other', ''), l), 'other');
-  });
-
+  test(
+    'an unknown method is named by the platform, never by a guess',
+    () async {
+      final l = await AppLocalizations.delegate.load(const Locale('ar'));
+      PlatformAccount acc(String method, String name) =>
+          PlatformAccount(method: method, name: name, identifier: 'x');
+      expect(platformAccountLabel(acc('bank_transfer', ''), l), l.bankTransfer);
+      expect(
+        platformAccountLabel(acc('instapay', ''), l),
+        l.walletAccountInstapay,
+      );
+      expect(
+        platformAccountLabel(acc('vodafone_cash', ''), l),
+        l.walletAccountVodafone,
+      );
+      expect(
+        platformAccountLabel(acc('other', 'محفظة الشركة'), l),
+        'محفظة الشركة',
+      );
+      expect(platformAccountLabel(acc('other', ''), l), 'other');
+    },
+  );
 }

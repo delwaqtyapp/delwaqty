@@ -406,7 +406,8 @@ class DirectPaymentsApi {
     return visiblePlatformAccounts(
       (row['accounts'] as List)
           .map(
-            (e) => PlatformAccount.fromJson(Map<String, dynamic>.from(e as Map)),
+            (e) =>
+                PlatformAccount.fromJson(Map<String, dynamic>.from(e as Map)),
           )
           .toList(growable: false),
     );

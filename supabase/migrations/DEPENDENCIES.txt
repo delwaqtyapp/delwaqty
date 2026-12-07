@@ -109,4 +109,7 @@
 # 410/361/408/610 requirement, which comes through 971. The body tolerates a target without 971
 # by creating the function instead of replacing it, but that is a tolerance, not the dependency:
 # the file it was written against is the one where 971 has run.
+# Allocations above 1001 live in tool/open_allocations.txt - the list of record for who holds
+# which number. This file declares what depends on what.
+
 1019 requires 971

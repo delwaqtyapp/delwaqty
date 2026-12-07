@@ -13,11 +13,8 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/**'
-      # Test files carry migration numbers too, so a test rename can create or
-      # clear a collision. Without these two paths the guard would not run on
-      # the change that moves the list.
-      - 'supabase/tests/**'
-      - 'tool/test_number_collisions.txt'
+      # The guard reads migrations only. Test filenames are descriptive and are
+      # not policed here: see the note in tool/test_number_collisions.txt.
       - 'tool/check_migration_numbers.py'
       - '.github/workflows/migration-number-guard.yml'
 

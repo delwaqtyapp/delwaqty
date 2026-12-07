@@ -43,8 +43,10 @@ CREATE TRIGGER zz969_fail_audit BEFORE INSERT ON public.audit_log
 
 DO $t$
 BEGIN
-  ASSERT NOT has_function_privilege('anon','public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text)','EXECUTE'), 'A: anon cannot execute';
-  ASSERT has_function_privilege('authenticated','public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text)','EXECUTE'), 'A: authenticated can execute';
+  -- 1014: the save now takes p_clear_fields as a 7th argument, so the 6-arg
+  -- signature no longer exists and these two assertions name the live one.
+  ASSERT NOT has_function_privilege('anon','public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])','EXECUTE'), 'A: anon cannot execute';
+  ASSERT has_function_privilege('authenticated','public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])','EXECUTE'), 'A: authenticated can execute';
 END $t$;
 
 SET LOCAL ROLE authenticated;

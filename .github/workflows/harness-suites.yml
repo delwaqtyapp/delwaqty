@@ -188,7 +188,13 @@ jobs:
           # the loser's stock decrement rolled back. Like 877 it extracts the
           # function bodies from the migration files and builds its own stubs, so
           # the 430 hold-back does not matter.
-          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 945_idempotent_sale_harness; do
+          # 907 proves the REASSIGN aftermath, and it is the only evidence that migration has: it
+          # has no pgTAP test, so until this loop ran it its proof was the assertions it makes about
+          # itself. Like 877 and 945 it extracts the bodies from 749, 877, 907 and 909 and builds its
+          # own stubs, so the template's hold-back at 430 does not matter. Its arm 0 is an assertion
+          # that the leak exists on the pre-907 state, so the cases after it cannot pass for a reason
+          # that has nothing to do with the fix.
+          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 945_idempotent_sale_harness 907_insurance_reassign_harness; do
             echo "== harness $suite"
             bash "supabase/harness/${suite}.sh" "$ADMIN_URL"
           done

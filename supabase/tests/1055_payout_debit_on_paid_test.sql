@@ -351,7 +351,8 @@ CREATE TEMP TABLE _t1055d AS
 GRANT SELECT ON _t1055d TO anon, authenticated;
 INSERT INTO auth.users(id, email) SELECT m6u, m6u::text||'@example.invalid' FROM _t1055d;
 INSERT INTO public.users(id, email, full_name, role)
-  SELECT m6u, m6u::text||'@example.invalid', 'Shop Six Owner', 'merchant' FROM _t1055d;
+  SELECT m6u, m6u::text||'@example.invalid', 'Shop Six Owner', 'merchant' FROM _t1055d
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
   SELECT m6, m6u, 'Payout Shop Six', 15, 20, 'active', true FROM _t1055d;
 INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
@@ -546,7 +547,8 @@ CREATE TEMP TABLE _t1055e AS
 GRANT SELECT ON _t1055e TO anon, authenticated;
 INSERT INTO auth.users(id, email) SELECT m7u, m7u::text||'@example.invalid' FROM _t1055e;
 INSERT INTO public.users(id, email, full_name, role)
-  SELECT m7u, m7u::text||'@example.invalid', 'Shop Seven Owner', 'merchant' FROM _t1055e;
+  SELECT m7u, m7u::text||'@example.invalid', 'Shop Seven Owner', 'merchant' FROM _t1055e
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
   SELECT m7, m7u, 'Payout Shop Seven', 15, 20, 'active', true FROM _t1055e;
 INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
@@ -568,7 +570,8 @@ CREATE TEMP TABLE _t1055f AS
 GRANT SELECT ON _t1055f TO anon, authenticated;
 INSERT INTO auth.users(id, email) SELECT m8u, m8u::text||'@example.invalid' FROM _t1055f;
 INSERT INTO public.users(id, email, full_name, role)
-  SELECT m8u, m8u::text||'@example.invalid', 'Shop Eight Owner', 'merchant' FROM _t1055f;
+  SELECT m8u, m8u::text||'@example.invalid', 'Shop Eight Owner', 'merchant' FROM _t1055f
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
   SELECT m8, m8u, 'Payout Shop Eight', 15, 20, 'active', true FROM _t1055f;
 INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
@@ -600,7 +603,8 @@ CREATE TEMP TABLE _t1055g AS
 GRANT SELECT ON _t1055g TO anon, authenticated;
 INSERT INTO auth.users(id, email) SELECT m9u, m9u::text||'@example.invalid' FROM _t1055g;
 INSERT INTO public.users(id, email, full_name, role)
-  SELECT m9u, m9u::text||'@example.invalid', 'Shop Nine Owner', 'merchant' FROM _t1055g;
+  SELECT m9u, m9u::text||'@example.invalid', 'Shop Nine Owner', 'merchant' FROM _t1055g
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
   SELECT m9, m9u, 'Payout Shop Nine', 15, 20, 'active', true FROM _t1055g;
 INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
@@ -658,7 +662,8 @@ CREATE TEMP TABLE _t1055h AS
 GRANT SELECT ON _t1055h TO anon, authenticated;
 INSERT INTO auth.users(id, email) SELECT m10u, m10u::text||'@example.invalid' FROM _t1055h;
 INSERT INTO public.users(id, email, full_name, role)
-  SELECT m10u, m10u::text||'@example.invalid', 'Shop Ten Owner', 'merchant' FROM _t1055h;
+  SELECT m10u, m10u::text||'@example.invalid', 'Shop Ten Owner', 'merchant' FROM _t1055h
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
   SELECT m10, m10u, 'Payout Shop Ten', 15, 20, 'active', true FROM _t1055h;
 INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
@@ -706,7 +711,8 @@ CREATE TEMP TABLE _t1055i AS
 GRANT SELECT ON _t1055i TO anon, authenticated;
 INSERT INTO auth.users(id, email) SELECT m11u, m11u::text||'@example.invalid' FROM _t1055i;
 INSERT INTO public.users(id, email, full_name, role)
-  SELECT m11u, m11u::text||'@example.invalid', 'Shop Eleven Owner', 'merchant' FROM _t1055i;
+  SELECT m11u, m11u::text||'@example.invalid', 'Shop Eleven Owner', 'merchant' FROM _t1055i
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
   SELECT m11, m11u, 'Payout Shop Eleven', 15, 20, 'active', true FROM _t1055i;
 INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
@@ -737,7 +743,8 @@ CREATE TEMP TABLE _t1055j AS
 GRANT SELECT ON _t1055j TO anon, authenticated;
 INSERT INTO auth.users(id, email) SELECT m12u, m12u::text||'@example.invalid' FROM _t1055j;
 INSERT INTO public.users(id, email, full_name, role)
-  SELECT m12u, m12u::text||'@example.invalid', 'Shop Twelve Owner', 'merchant' FROM _t1055j;
+  SELECT m12u, m12u::text||'@example.invalid', 'Shop Twelve Owner', 'merchant' FROM _t1055j
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
   SELECT m12, m12u, 'Payout Shop Twelve', 15, 20, 'active', true FROM _t1055j;
 

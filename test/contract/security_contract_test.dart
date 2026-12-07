@@ -218,11 +218,12 @@ void main() {
         counts[v] = (counts[v] ?? 0) + 1;
       }
 
-      int numberOf(String v) =>
-          int.parse(RegExp(r'^(\d+)').firstMatch(v)!.group(1)!);
-      final duplicates = counts.entries.where(
-        (e) => e.value > 1 && numberOf(e.key) >= 100,
-      ).map((e) => e.key);
+      final duplicates = <String>[];
+      for (final entry in counts.entries) {
+        if (entry.value <= 1) continue;
+        final m = RegExp(r'^(\d+)').firstMatch(entry.key)!;
+        if (int.parse(m.group(1)!) >= 100) duplicates.add(entry.key);
+      }
       expect(duplicates, isEmpty, reason: 'migrations 100+ must be unique');
 
       // If the build ever goes back to the CLI's filename walk, filename order

@@ -144,3 +144,36 @@ definition; a body's own source text is safe only for `pg_get_functiondef`, and 
 direction. An absence check must always be paired with a positive check that the replacement
 actually happened, and both must have been seen to fail - a check nobody has watched refuse is a
 claim, not a check.
+
+## A reported reason is a rendering; the captured output is the evidence
+
+When a job fails it prints one line as "the error", and that line is produced by a grep over the
+log rather than by the failure. The pgTAP step takes the **first** line matching `ERROR:` in the
+captured output and prints it verbatim, truncated at `::`. So it reports the first failure **in
+file order**, which is not the same as the cause: on 1057's first run the annotation read
+`1057_merchant_receipts_test.sql:193: ERROR: not_authorized` while the captured output underneath
+carried `23502: null value in column "merchant_id" of relation "pos_shifts"` - a fixture that died
+at line 147, before any assertion ran, with `not_authorized` being a string that file asserts for
+its own negative cases at 322, 325 and 329. Reading the annotation alone gives a cause that is not
+the cause, and it looks like a finding about the code under test.
+
+The first error in a log is not the error that mattered. The check: when a failure is reported,
+read the captured output the annotation was derived from, and treat any single line printed as
+"the error" as the first thing that went wrong rather than the thing to fix.
+
+## A field that says `unknown` has not said "no problem"
+
+An instrument that cannot distinguish "nothing is wrong" from "I have not looked" reports the same
+value for both, and the value reads as reassurance. Two instances in one afternoon:
+
+- `mergeable_state` came back `unknown` for **262 of 300** open pull requests on a first read -
+  GitHub computes it lazily - and a sweep that trusted the first response would have reported three
+  dirty PRs instead of eighty-six. Asking twice is the whole fix, and the cost of not asking is a
+  finding that says the opposite of the truth.
+- A check run that does not exist yet and one that will never be created both read as absent. A job
+  whose upstream is still `queued` has not failed to report; a check name missing while its upstream
+  is `completed` is the case that needs investigating. One word for both states is how a real
+  silence gets missed.
+
+The check: ask twice, or do not ask. Before treating an absence or an `unknown` as a pass, find the
+value that would distinguish "not yet" from "never", and print that instead.

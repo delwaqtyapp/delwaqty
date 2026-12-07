@@ -5,7 +5,8 @@ Reads docs/factory/QUEUE.md. For every item marked "تم" (done) it verifies:
   1) there is a "الدليل" (evidence) line pointing at real content inside the
      repo (a file path, or path@ref where the path exists ON that ref).
      A bare ref (branch name, commit sha) is NOT evidence.
-  2) the named reviewer is not the producing team (exact token match).
+  2) the named reviewer is not the producing team (name before any
+     parenthesis: 'زيزو (كود)' is the producer 'زيزو').
   3) the team field is not empty (an empty team is a failure, not a skip).
   4) no open item disappeared: every item open in the base version of
      QUEUE.md must still be present (done items in the base may be removed).
@@ -85,6 +86,16 @@ def evidence_is_content(evidence: str, repo_root: str):
     if git_resolves(ev):
         return False, f"'{ev}' is a bare ref, not content (a path on a sha is required)"
     return False, f"path '{ev}' does not exist"
+
+
+def base_name(s: str) -> str:
+    """Name before any parenthesis: 'زيزو (كود)' -> 'زيزو'.
+
+    REGISTRY.md writes reviewers with a role in parentheses
+    (e.g. 'زيزو (كود/أمن)'). An exact match on the full string would miss
+    that the reviewer IS the producer, so compare the name before '('.
+    """
+    return s.split("(")[0].strip()
 
 
 def parse_items(text: str):
@@ -183,9 +194,9 @@ def main() -> int:
         ok, reason = evidence_is_content(evidence, repo_root)
         if not ok:
             failures.append(f"{title}: marked done but evidence fails: {reason}")
-        # 2) reviewer must not be the producing team (exact token match)
-        team_tokens = [t.strip() for t in team.split("+") if t.strip()]
-        reviewer_tokens = [t.strip() for t in reviewer.split("+") if t.strip()]
+        # 2) reviewer must not be the producing team (name before any '(')
+        team_tokens = [base_name(t) for t in team.split("+") if t.strip()]
+        reviewer_tokens = [base_name(t) for t in reviewer.split("+") if t.strip()]
         for name in team_tokens:
             if name in reviewer_tokens:
                 failures.append(

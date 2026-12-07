@@ -11,6 +11,19 @@ on:
       - 'docs/factory/RULES.md'
       - 'docs/factory/DECISIONS.md'
       - '.github/workflows/factory-queue.yml'
+  push:
+    branches:
+      - master
+    paths:
+      - 'docs/factory/QUEUE.md'
+      - 'docs/factory/queue_check.py'
+      - 'docs/factory/REGISTRY.md'
+      - 'docs/factory/AUTHORITY.md'
+      - 'docs/factory/CHECKS.md'
+      - 'docs/factory/RULES.md'
+      - 'docs/factory/DECISIONS.md'
+      - '.github/workflows/factory-queue.yml'
+  workflow_dispatch:
 
 jobs:
   queue-check:
@@ -23,4 +36,4 @@ jobs:
         with:
           python-version: '3.12'
       - name: queue check (done items must carry verifiable evidence and a reviewer who is not the producer)
-        run: python3 docs/factory/queue_check.py --base ${{ github.event.pull_request.base.sha }}
+        run: python3 docs/factory/queue_check.py --base ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}

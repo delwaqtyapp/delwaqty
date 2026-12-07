@@ -21,10 +21,8 @@ on:
       - '.github/workflows/**'
       - 'tool/check_ci_lists.py'
       - 'tool/check_rollback_coverage.py'
-      # Deleting a rollback file is the move this job compares against the base,
-      # and an SQL-only PR that did it never ran the comparison: the coverage
-      # checker still ran, but the base-versus-head check is the one that notices
-      # a migration that was gated and no longer is.
+      # The rollback directory still triggers this job because deleting a
+      # rollback file is how a migration stops being checked.
       - 'supabase/rollback/**'
       - 'supabase/migrations/**'
 
@@ -38,9 +36,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The rollback check compares ENFORCED against the base branch, so the
-          # base ref has to be in the clone. If it is not, the guard fails rather
-          # than skipping the check and reporting ok.
           fetch-depth: 0
           # These steps run tool/check_ci_lists.py from the checked out tree,
           # which on a pull_request is the PR's merge commit: PR-controlled code.
@@ -48,11 +43,7 @@ jobs:
           persist-credentials: false
       - name: Self-test the guard
         run: python3 tool/check_ci_lists.py --self-test
-      - name: Check workflow arrays and the rollback list
-        # Compare against the branch this PR actually targets, not a hard-coded
-        # master: a comparison against the wrong ref answers a question nobody
-        # asked. The branch name arrives through the environment rather than
-        # being interpolated into the command, so it cannot run as code.
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: python3 tool/check_ci_lists.py --base-ref "origin/$BASE_REF"
+      - name: Check workflow arrays
+        # No base ref any more: the rollback-list comparison this step used to
+        # make is gone with the list itself, because check_rollback_coverage.py
+        # now sweeps every migration that ships a rollback. See the header.

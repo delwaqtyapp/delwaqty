@@ -89,8 +89,8 @@ BEGIN
   v_reason := v_r->'results'->0->>'reason';
   ASSERT split_part(v_reason, ':', 1) = 'SHIFT_CLOSED',
     '1115 B: the refusal must be named SHIFT_CLOSED, got ' || COALESCE(v_reason,'null');
-  ASSERT v_reason LIKE '%' || v_s2::text,
-    '1115 B: the refusal must name the closed shift, got ' || v_reason;
+  ASSERT split_part(v_reason, ':', 2) = v_s2::text,
+    '1115 B: the refusal must name the closed shift after the colon, got ' || v_reason;
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
   ASSERT v_n = 1, '1115 B: a refused sale wrote a row; expected 1 sale, found ' || v_n;
 
@@ -141,6 +141,8 @@ BEGIN
     '1115 D: the refusal must be named SHIFT_UNKNOWN, got ' || COALESCE(v_reason,'null');
   ASSERT v_reason NOT LIKE 'SHIFT_CLOSED%',
     '1115 D: "nobody opened a till" must not read as "the till was closed", got ' || v_reason;
+  ASSERT v_reason LIKE '%open a shift%',
+    '1115 D: the refusal must name the action that clears it, got ' || v_reason;
 
   -- E: two shifts open for the same cashier at the same instant.
   UPDATE public.pos_shifts SET closed_at = NULL WHERE id IN (v_s3, v_s4);
@@ -155,9 +157,10 @@ BEGIN
   v_reason := v_r->'results'->0->>'reason';
   ASSERT split_part(v_reason, ':', 1) = 'SHIFT_UNKNOWN',
     '1115 E: an ambiguity must be SHIFT_UNKNOWN, got ' || COALESCE(v_reason,'null');
-  ASSERT (v_r->'results'->0->>'detail') LIKE '%2 shifts%',
-    '1115 E: the ambiguity must name how many shifts answered, got '
-      || COALESCE(v_r->'results'->0->>'detail','null');
+  ASSERT split_part(v_reason, ':', 2) LIKE '2 shifts%',
+    '1115 E: the ambiguity must name how many shifts answered, got ' || v_reason;
+  ASSERT v_reason LIKE '%push the batch again%',
+    '1115 E: the refusal must name the action that clears it, got ' || v_reason;
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
   ASSERT v_n = 3, '1115 E: an ambiguous sale wrote a row; expected 3 sales, found ' || v_n;
 END

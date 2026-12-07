@@ -227,8 +227,18 @@ BEGIN
           'perm_violation', NULLIF(v_perm, '[]'::jsonb));
       WHEN 'shift_open' THEN
         v_shift_id := NULL;
-        INSERT INTO public.pos_shifts (merchant_id, client_op_id, opened_by, opening_float, created_offline_at, perm_violation)
-        VALUES (p_merchant_id, v_op_id, v_uid, COALESCE((v_op->'payload'->>'opening_float')::numeric, 0),
+        INSERT INTO public.pos_shifts (merchant_id, client_op_id, opened_by, opened_at, opening_float, created_offline_at, perm_violation)
+        VALUES (p_merchant_id, v_op_id, v_uid,
+                -- 1115: the shift is dated on the TILL's clock, from the op's own
+                -- created_offline_at, and only an online op with none falls back to now().
+                -- The default was now(), the server's clock at the moment the op arrived,
+                -- which made the sale-resolution window a comparison between two clocks:
+                -- a till running behind, or a shift pushed after the sales it covers, put
+                -- every sale of that flush outside its own shift. opened_at must mean what
+                -- it says - when the till opened the shift - for the window below to be
+                -- a fact rather than an accident of arrival order.
+                COALESCE((v_op->>'created_offline_at')::timestamptz, now()),
+                COALESCE((v_op->'payload'->>'opening_float')::numeric, 0),
                 (v_op->>'created_offline_at')::timestamptz, NULLIF(v_perm, '[]'::jsonb))
         ON CONFLICT (merchant_id, client_op_id) DO UPDATE
           SET opening_float = EXCLUDED.opening_float
@@ -367,7 +377,8 @@ BEGIN
             v_perm := v_perm || to_jsonb('can_discount_pct'::text);
           END IF;
         END IF;
-        -- 1115: the shift is RESOLVED, not trusted.
+        -- 1115: the shift is RESOLVED, not trusted. The refusal shape is 1080's:
+        -- 'REASON:detail' in one string, so the till parses one thing.
         --
         -- The payload's shift_id is a claim by the till. It is used only if it names a
         -- shift of THIS merchant that exists and is still open. A claim naming a closed
@@ -394,7 +405,7 @@ BEGIN
           ELSIF EXISTS (SELECT 1 FROM public.pos_shifts s
                          WHERE s.id = v_sale_shift AND s.closed_at IS NOT NULL) THEN
             v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', false,
-              'reason', 'SHIFT_CLOSED', 'shift_id', v_sale_shift::text);
+              'reason', 'SHIFT_CLOSED:' || v_sale_shift::text);
             CONTINUE;
           END IF;
         END IF;
@@ -406,15 +417,15 @@ BEGIN
              AND s.opened_at <= (v_op->>'created_offline_at')::timestamptz
              AND (s.closed_at IS NULL OR s.closed_at > (v_op->>'created_offline_at')::timestamptz);
           IF v_shift_open_count = 0 THEN
+            -- The sentence names the action, because a refusal nobody at the till can
+            -- clear is a defect however correct the validation is.
             v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', false,
-              'reason', 'SHIFT_UNKNOWN',
-              'detail', 'no shift was open for this cashier at the time of the sale');
+              'reason', 'SHIFT_UNKNOWN:no shift covers this sale - open a shift on this till and push the batch again');
             CONTINUE;
           ELSIF v_shift_open_count > 1 THEN
             v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', false,
-              'reason', 'SHIFT_UNKNOWN',
-              'detail', v_shift_open_count::text
-                        || ' shifts were open for this cashier at the time of the sale');
+              'reason', 'SHIFT_UNKNOWN:' || v_shift_open_count::text
+                        || ' shifts cover this sale for this cashier - close all but the right one and push the batch again');
             CONTINUE;
           END IF;
           SELECT s.id INTO v_sale_shift

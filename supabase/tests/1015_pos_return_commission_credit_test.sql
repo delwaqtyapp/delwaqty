@@ -20,6 +20,9 @@ DECLARE
   v_n integer;
   v_g numeric;
   v_c numeric;
+  v_s text;
+  v_t text;
+  v_settlement uuid;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid');
   INSERT INTO public.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid')
@@ -96,7 +99,14 @@ BEGIN
   -- The settlement run sweeps the computed rows in its window into settled and
   -- stamps the settlement id. Re-point them here the way it would, then read the
   -- collected figure again: it must be the net, not the gross.
-  UPDATE public.platform_commissions SET status='settled', settlement_id=gen_random_uuid()
+  -- A real settlement row: 1026 gives the adjustment link a foreign key, so a random
+  -- uuid here would be a link to nothing.
+  INSERT INTO public.platform_settlements
+    (admin_id, member_id, payout_type, amount, currency, status)
+  VALUES (v_owner, v_owner, 'driver', 3.00, 'EGP', 'approved')
+  RETURNING id INTO v_settlement;
+
+  UPDATE public.platform_commissions SET status='settled', settlement_id=v_settlement
    WHERE reference_type='pos_sale_return'
      AND created_at >= '2001-03-04 00:00+00'::timestamptz
      AND created_at <  '2001-03-05 00:00+00'::timestamptz;
@@ -132,10 +142,26 @@ BEGIN
     END IF;
 
     PERFORM public._pos_return_commission(v_sale_undo, 80, 80, 0, v_ret_undo);
+    -- The credit is still there. Undoing a return reverses it, it does not erase it.
     SELECT count(*) INTO v_n FROM public.platform_commissions
      WHERE reference_type='pos_sale_return' AND reference_id=v_ret_undo;
-    IF v_n <> 0 THEN
-      RAISE EXCEPTION '1015: undoing an unpaid return left % credit row(s), expected none', v_n;
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '1015: undoing a return removed its credit row (% left); a ledger is corrected by appending, not by deleting', v_n;
+    END IF;
+    -- The reversal is its own row, the mirror of the credit, and names no settlement
+    -- because this credit was never netted.
+    SELECT count(*), max(gross_amount), max(commission_amount), max(adjusts_settlement_id::text)
+      INTO v_n, v_g, v_c, v_s
+      FROM public.platform_commissions
+     WHERE reference_type='pos_sale_return_undo' AND reference_id=v_ret_undo;
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '1015: the undo wrote % reversal rows, expected 1', v_n;
+    END IF;
+    IF v_g IS DISTINCT FROM 80 OR v_c IS DISTINCT FROM 8 THEN
+      RAISE EXCEPTION '1015: the reversal is gross % commission %, expected the mirror of the credit, 80 and 8', v_g, v_c;
+    END IF;
+    IF v_s IS NOT NULL THEN
+      RAISE EXCEPTION '1015: the reversal names settlement %, but the credit it reverses was never netted', v_s;
     END IF;
     v_b := public.platform_revenue_breakdown('2001-03-06 00:00+00'::timestamptz,
                                              '2001-03-07 00:00+00'::timestamptz, NULL);
@@ -143,17 +169,46 @@ BEGIN
       RAISE EXCEPTION '1015: total_commission is % after the undo, expected the 8 collected', v_b->>'total_commission';
     END IF;
 
-    -- ── A netted credit cannot be undone by deleting a row ─────────────────
-    -- The full-return credit from the first case is settled by now. Undoing that
-    -- return must refuse by name rather than leave a credit for a cancelled return.
-    BEGIN
-      PERFORM public._pos_return_commission(v_sale_full, 100, 100, 0, v_ret_full);
-      RAISE EXCEPTION '1015: undoing a netted credit was allowed';
-    EXCEPTION WHEN OTHERS THEN
-      IF SQLERRM NOT LIKE 'RETURN_CREDIT_SETTLED%' THEN
-        RAISE;
-      END IF;
-    END;
+    -- ── A netted credit is reversed beside the cycle, not deleted ───────────
+    -- The full-return credit from the first case was netted by the settlement above.
+    -- Undoing that return appends the reversal and names the settlement it corrects;
+    -- the credit row and the paid cycle both stay exactly as they were.
+    PERFORM public._pos_return_commission(v_sale_full, 100, 100, 0, v_ret_full);
+
+    SELECT count(*), max(status), max(settlement_id::text)
+      INTO v_n, v_s, v_t
+      FROM public.platform_commissions
+     WHERE reference_type='pos_sale_return' AND reference_id=v_ret_full;
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '1015: undoing a netted return left % credit rows, expected the original 1', v_n;
+    END IF;
+    IF v_s IS DISTINCT FROM 'settled' OR v_t IS DISTINCT FROM v_settlement::text THEN
+      RAISE EXCEPTION '1015: undoing a netted return changed the credit row (status %, settlement %), expected settled and %', v_s, v_t, v_settlement;
+    END IF;
+
+    SELECT count(*), max(gross_amount), max(adjusts_settlement_id::text)
+      INTO v_n, v_g, v_t
+      FROM public.platform_commissions
+     WHERE reference_type='pos_sale_return_undo' AND reference_id=v_ret_full;
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '1015: undoing a netted return wrote % reversal rows, expected 1', v_n;
+    END IF;
+    IF v_g IS DISTINCT FROM 100 THEN
+      RAISE EXCEPTION '1015: the reversal of a netted credit is gross %, expected 100', v_g;
+    END IF;
+    IF v_t IS DISTINCT FROM v_settlement::text THEN
+      RAISE EXCEPTION '1015: the reversal names settlement %, expected the settlement it corrects, %', v_t, v_settlement;
+    END IF;
+
+    -- The paid cycle still reads as it settled: 15 collected minus 12 credited.
+    v_b := public.platform_revenue_breakdown('2001-03-04 00:00+00'::timestamptz,
+                                             '2001-03-05 00:00+00'::timestamptz, NULL);
+    IF (v_b->>'fulfilled_commission')::numeric IS DISTINCT FROM 3 THEN
+      RAISE EXCEPTION '1015: fulfilled_commission is % after an undo, expected the paid cycle to still read 3', v_b->>'fulfilled_commission';
+    END IF;
+    IF (v_b->>'total_commission')::numeric IS DISTINCT FROM 13 THEN
+      RAISE EXCEPTION '1015: total_commission is % after the reversal, expected 3 collected plus the 10 reversal', v_b->>'total_commission';
+    END IF;
   END;
 
   -- The old overload is gone: nothing can reach the behaviour this replaces.

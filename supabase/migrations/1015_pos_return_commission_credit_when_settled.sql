@@ -44,23 +44,38 @@
 --   the honest reading: it was collected. Showing pending reversals beside the
 --   collected figure is a display question, not a ledger one.
 --
--- UNDOING THE RETURN UNDOES THE CREDIT
+-- UNDOING THE RETURN IS A ROW, NOT A DELETE
 --   cashier_return_undo puts the returned amount back, so the credit the return
---   wrote no longer belongs in the ledger. While the credit row is still computed
---   and un-settled it is deleted - it was never paid and the return row it points
---   at keeps the history. Once a payout has netted it, this file refuses the undo
---   by name (RETURN_CREDIT_SETTLED) instead of leaving the shop with a credit for a
---   return that was cancelled. Refusing is the honest outcome: the money has
---   already moved and the correction is an accounting decision, not a silent edit.
---   KNOWN LIMITATION, accepted knowingly: a merchant who undoes a return after that
---   credit has been netted cannot do it here, and the remedy is the positive offset
---   row described above, written by hand.
+--   wrote no longer belongs in the ledger. It is reversed, never removed: the undo
+--   appends a positive row against the same return header, status 'computed', with
+--   the same rate and currency as the credit it reverses, so the next payout that
+--   settles this member nets the two. A row a payout has already netted is history,
+--   and deleting it would make the books agree with a payout that has already gone
+--   out, which is the more expensive kind of wrong.
+--
+--   The reversal also carries the settlement the credit was netted into, in
+--   platform_commissions.adjusts_settlement_id (1026). That is how an owner looking
+--   at a paid cycle sees what changed after it: the settlement row is never touched,
+--   and the adjustment sits beside it instead of being folded into it. When the
+--   credit was never netted there is no settlement to name and the link is NULL.
+--
+--   This is why the delete-and-refuse pair is gone. A delete was the only thing the
+--   old RETURN_CREDIT_SETTLED refusal existed to protect, and a refusal that exists
+--   to protect a delete has no reason to exist once there is no delete. The undo no
+--   longer touches a row the payout finalizer is reading, so the window the reviewer
+--   found - a delete committing between the finalizer's read and its settlement
+--   update, leaving the payout understated - cannot open at all.
+--
+--   Undoing a return whose credit predates this file writes nothing, because there
+--   is no credit row to reverse. That is the truth about that return: nothing was
+--   credited for it, so nothing comes back.
 --
 -- WHAT THIS FILE DOES
---   1. adds 'pos_sale_return' to platform_commissions_reference_type_check, which
---      without it refuses the credit row outright;
+--   1. adds 'pos_sale_return' and 'pos_sale_return_undo' to
+--      platform_commissions_reference_type_check, which without them refuses the
+--      credit row and the reversal outright;
 --   2. replaces the 4-argument _pos_return_commission with a 5-argument form that
---      takes the return header id and writes (or removes) the credit row;
+--      takes the return header id and writes the credit row, or the reversal of it;
 --   3. re-points both callers - cashier_return_sale passes its return header id,
 --      cashier_return_undo passes the id of the return it is undoing;
 --   4. drops the 4-argument overload so no caller can reach the old behaviour.
@@ -84,23 +99,32 @@ DECLARE
   v_replacement constant text :=
 $r$  IF v_pc.status = 'settled' THEN
     -- The commission on this sale was already collected, so the row is not
-    -- recomputed: it is the evidence of what was collected. The credit for what
-    -- came back is its own negative accrued row against this return, which the
-    -- next payout that settles this member nets. See this migration's header.
+    -- recomputed: it is the evidence of what was collected. What came back is its
+    -- own negative accrued row against this return, and undoing the return is its
+    -- own positive row against the same return. Nothing here deletes a row and
+    -- nothing here rewrites one. A settled ledger is corrected by appending beside
+    -- it, because a row a payout has netted is history, and deleting it makes the
+    -- books agree with a payout that has already gone out.
     IF p_return_id IS NULL THEN RETURN 'settled'; END IF;
     IF p_returned_after <= p_returned_before THEN
-      -- The return is being undone, so the credit it wrote never belonged there.
-      -- Delete it only while it is unpaid; a netted credit is refused by name.
-      DELETE FROM public.platform_commissions
-       WHERE reference_type = 'pos_sale_return'
-         AND reference_id = p_return_id
-         AND status = 'computed'
-         AND settlement_id IS NULL;
-      IF FOUND THEN RETURN 'settled'; END IF;
-      IF EXISTS (SELECT 1 FROM public.platform_commissions
-                  WHERE reference_type = 'pos_sale_return' AND reference_id = p_return_id) THEN
-        RAISE EXCEPTION 'RETURN_CREDIT_SETTLED: the commission credit for return % has already been netted in a payout, so undoing it needs an accounting correction rather than a deleted row', p_return_id;
-      END IF;
+      -- The return is being undone. Append the reversal of the credit, carrying the
+      -- settlement the credit was netted into so an owner sees what changed after a
+      -- paid cycle instead of finding the cycle silently different. The LEFT JOIN is
+      -- deliberate: a credit whose settlement_id no longer names a row leaves the
+      -- link NULL rather than aborting the undo on a data problem that has nothing
+      -- to do with this return.
+      INSERT INTO public.platform_commissions(
+        member_id, reference_type, reference_id, gross_amount, commission_rate,
+        commission_amount, net_amount, currency, status, created_by,
+        adjusts_settlement_id)
+      SELECT c.member_id, 'pos_sale_return_undo', p_return_id,
+             -c.gross_amount, c.commission_rate, -c.commission_amount, -c.net_amount,
+             c.currency, 'computed', auth.uid(), s.id
+        FROM public.platform_commissions c
+        LEFT JOIN public.platform_settlements s ON s.id = c.settlement_id
+       WHERE c.reference_type = 'pos_sale_return'
+         AND c.reference_id = p_return_id
+      ON CONFLICT ON CONSTRAINT platform_commissions_reference_unique DO NOTHING;
       RETURN 'settled';
     END IF;
     v_g := GREATEST(p_returned_after - p_returned_before, 0);
@@ -140,6 +164,12 @@ BEGIN
                     AND conrelid = 'public.platform_commissions'::regclass) THEN
     RAISE EXCEPTION '1015 aborted: platform_commissions_reference_unique is missing, so the credit insert has no idempotency key';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute
+                  WHERE attrelid = 'public.platform_commissions'::regclass
+                    AND attname = 'adjusts_settlement_id'
+                    AND attnum > 0 AND NOT attisdropped) THEN
+    RAISE EXCEPTION '1015 aborted: platform_commissions.adjusts_settlement_id is missing, so 1026 has not been applied here and the reversal would have nowhere to record the settlement it adjusts';
+  END IF;
   IF to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)') IS NULL
      OR to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)') IS NULL THEN
     RAISE EXCEPTION '1015 aborted: one of the two callers is not installed, so the 5-argument form would have nothing to call it';
@@ -160,14 +190,14 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conname = 'platform_commissions_reference_type_check'
                     AND conrelid = 'public.platform_commissions'::regclass
-                    AND pg_get_constraintdef(oid) LIKE '%pos_sale_return%') THEN
+                    AND pg_get_constraintdef(oid) LIKE '%pos_sale_return_undo%') THEN
     ALTER TABLE public.platform_commissions
       DROP CONSTRAINT platform_commissions_reference_type_check;
     ALTER TABLE public.platform_commissions
       ADD CONSTRAINT platform_commissions_reference_type_check
       CHECK (reference_type = ANY (ARRAY['order'::text, 'order_driver'::text, 'ride'::text,
                                          'service_booking'::text, 'pos_sale'::text,
-                                         'pos_sale_return'::text]));
+                                         'pos_sale_return'::text, 'pos_sale_return_undo'::text]));
   END IF;
 
   -- ── 2. The 5-argument function, from the live body ───────────────────────
@@ -211,11 +241,20 @@ BEGIN
   IF position('IF v_pc.status = ''settled'' THEN RETURN ''settled''; END IF;' IN v_def) > 0 THEN
     RAISE EXCEPTION '1015: the installed body still returns early on a settled row with no credit';
   END IF;
+  IF position('pos_sale_return_undo' IN v_def) = 0 THEN
+    RAISE EXCEPTION '1015: the installed body does not carry the reversal branch';
+  END IF;
+  IF position('delete from public.platform_commissions' IN lower(v_def)) > 0 THEN
+    RAISE EXCEPTION '1015: the installed body still deletes a commission row, so a netted credit can still be erased';
+  END IF;
+  IF position('adjusts_settlement_id' IN v_def) = 0 THEN
+    RAISE EXCEPTION '1015: the installed body does not record the settlement an adjustment corrects';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conname = 'platform_commissions_reference_type_check'
                     AND conrelid = 'public.platform_commissions'::regclass
-                    AND pg_get_constraintdef(oid) LIKE '%pos_sale_return%') THEN
-    RAISE EXCEPTION '1015: the reference_type check does not admit pos_sale_return';
+                    AND pg_get_constraintdef(oid) LIKE '%pos_sale_return_undo%') THEN
+    RAISE EXCEPTION '1015: the reference_type check does not admit pos_sale_return_undo';
   END IF;
   IF position('v_rnew, v_id)' IN pg_get_functiondef('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1015: cashier_return_sale does not pass the return header id';

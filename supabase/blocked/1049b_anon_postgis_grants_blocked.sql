@@ -95,6 +95,7 @@ DECLARE
   v_owner   name;
   v_grantor name;
   v_present boolean;
+  v_objname text;
   v_left    int;
 BEGIN
   IF to_regclass('public.ops_acl_guard_prestate') IS NULL THEN
@@ -120,16 +121,13 @@ BEGIN
          AND a.privilege_type = v_priv
        LIMIT 1;
 
-      INSERT INTO public.ops_acl_guard_prestate (migration, object_name, grantee, privilege, present, grantor)
-      VALUES ('1049b', v_obj::text, 'anon', v_priv, v_present, v_grantor)
-      ON CONFLICT (migration, object_name, grantee, privilege)
-      DO UPDATE SET present = CASE WHEN public.ops_acl_guard_prestate.restored_at IS NOT NULL
-                                   THEN EXCLUDED.present
-                                   ELSE public.ops_acl_guard_prestate.present END,
-                    grantor = CASE WHEN public.ops_acl_guard_prestate.restored_at IS NOT NULL
-                                   THEN EXCLUDED.grantor
-                                   ELSE public.ops_acl_guard_prestate.grantor END,
-                    restored_at = NULL;
+      -- the registry stores schema-qualified names: v_obj::text renders unqualified
+      -- whenever public is on search_path - which is always, in the chain - and the
+      -- object_name CHECK requires the qualified form.
+      SELECT format('%I.%I', n.nspname, c.relname) INTO v_objname
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = v_obj;
+
+      PERFORM public._acl_guard_record('1049b', v_objname, v_priv, v_present, v_grantor);
 
       IF NOT v_present THEN
         RAISE NOTICE '1049b: nothing to revoke - anon has no % on %', v_priv, v_obj;

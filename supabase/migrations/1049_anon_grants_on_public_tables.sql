@@ -98,6 +98,37 @@
 -- public._acl_guard_restore('1049'), which restores exactly the privileges
 -- recorded as present, then removes this migration's rows and drops the function.
 
+-- The recording rule lives in one callable place, not inside the apply block.
+-- A test that wants to prove "a duplicate run cannot overwrite the record" has to
+-- run this rule; a copy of the CASE expression pasted into a test proves only that
+-- the copy works.
+CREATE OR REPLACE FUNCTION public._acl_guard_record(
+  p_migration text,
+  p_object    text,
+  p_privilege text,
+  p_present   boolean,
+  p_grantor   name
+) RETURNS void
+LANGUAGE plpgsql
+SET search_path TO 'public', 'pg_temp'
+AS $record$
+BEGIN
+  INSERT INTO public.ops_acl_guard_prestate (migration, object_name, grantee, privilege, present, grantor)
+  VALUES (p_migration, p_object, 'anon', p_privilege, p_present, p_grantor)
+  ON CONFLICT (migration, object_name, grantee, privilege)
+  DO UPDATE SET present = CASE WHEN public.ops_acl_guard_prestate.restored_at IS NOT NULL
+                               THEN EXCLUDED.present
+                               ELSE public.ops_acl_guard_prestate.present END,
+                grantor = CASE WHEN public.ops_acl_guard_prestate.restored_at IS NOT NULL
+                               THEN EXCLUDED.grantor
+                               ELSE public.ops_acl_guard_prestate.grantor END,
+                restored_at = NULL;
+END
+$record$;
+
+REVOKE ALL ON FUNCTION public._acl_guard_record(text, text, text, boolean, name)
+  FROM PUBLIC, anon, authenticated, service_role;
+
 DO $acl1049$
 DECLARE
   v_obj      regclass := 'public.order_items'::regclass;
@@ -193,16 +224,7 @@ BEGIN
   --     new cycle. The privilege may have changed in between, so the new cycle
   --     records what it finds. Keeping the old value here would make the second
   --     rollback restore a state from before the first rollback.
-  INSERT INTO public.ops_acl_guard_prestate (migration, object_name, grantee, privilege, present, grantor)
-  VALUES ('1049', v_objname, 'anon', v_priv, v_present, v_grantor)
-  ON CONFLICT (migration, object_name, grantee, privilege)
-  DO UPDATE SET present = CASE WHEN public.ops_acl_guard_prestate.restored_at IS NOT NULL
-                               THEN EXCLUDED.present
-                               ELSE public.ops_acl_guard_prestate.present END,
-                grantor = CASE WHEN public.ops_acl_guard_prestate.restored_at IS NOT NULL
-                               THEN EXCLUDED.grantor
-                               ELSE public.ops_acl_guard_prestate.grantor END,
-                restored_at = NULL;
+  PERFORM public._acl_guard_record('1049', v_objname, v_priv, v_present, v_grantor);
 
   -- (3) nothing to revoke is a fact to report, not a success to count
   IF NOT v_present THEN

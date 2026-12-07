@@ -108,6 +108,11 @@ BASELINE = {
             'trigger:ia_no_truncate',
             'trigger:ps_insurance_ceiling_owner_only',
         }),
+    '1049_anon_grants_on_public_tables': ('deliberate',
+        'the rollback says in capitals that it does not drop ops_acl_guard_prestate, because the table is shared by every guarded migration and holds recorded pre-states this migration does not own and cannot recreate',
+        {
+            'table:ops_acl_guard_prestate',
+        }),
     '910_704_repair_align_prod': ('deliberate',
         'the rollback says in capitals that it does not drop the two 910 snapshot tables, because they hold the only copy of the pre-repair column values',
         {

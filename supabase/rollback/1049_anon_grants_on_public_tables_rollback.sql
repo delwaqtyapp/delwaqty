@@ -17,7 +17,14 @@
 -- The snapshot is not deleted here: the function marks its rows restored_at, so
 -- the record of the pre-migration state survives the rollback and a later re-apply
 -- reuses it instead of inventing a new one.
+--
+-- THIS ROLLBACK DOES NOT DROP public.ops_acl_guard_prestate, ON PURPOSE. The table
+-- is shared by every guarded migration - it holds each one's recorded pre-state -
+-- so dropping it here would delete records this migration does not own and cannot
+-- recreate. It outlives an uninstall of 1049; the rows this migration wrote are
+-- marked restored, not removed.
 
 SELECT public._acl_guard_restore('1049');
 
 DROP FUNCTION IF EXISTS public._acl_guard_restore(text);
+DROP FUNCTION IF EXISTS public._acl_guard_record(text, text, text, boolean, name);

@@ -85,44 +85,43 @@ BEGIN
   DELETE FROM public.ops_acl_guard_prestate
    WHERE migration = '1049' AND object_name = 'public.orders';
 
-  -- E. a second run must not replace the recorded pre-state
+  -- E. a second run must not replace the recorded pre-state - whatever it is.
+  -- This case asserts the rule, not the database. It reads the value 1049 itself
+  -- recorded, writes the opposite the way a duplicate run would, and requires the
+  -- recorded value to survive. On a database built through 000_baseline the value
+  -- is true (the baseline grants anon SELECT on order_items); where the grant was
+  -- already gone before 1049 ran, it is false. Both are correct states and the
+  -- rule is the same in both, so the fixture no longer assumes either one.
   SELECT present INTO v_present FROM public.ops_acl_guard_prestate
    WHERE migration = '1049' AND object_name = 'public.order_items' AND privilege = 'SELECT';
-  ASSERT v_present IS TRUE,
-    'E: the applied migration must have recorded anon SELECT as present on order_items';
 
-  INSERT INTO public.ops_acl_guard_prestate (migration, object_name, grantee, privilege, present, grantor)
-  VALUES ('1049', 'public.order_items', 'anon', 'SELECT', false, NULL)
-  ON CONFLICT (migration, object_name, grantee, privilege) DO UPDATE SET restored_at = NULL;
+  -- the migration's own rule, called - not a copy of it
+  PERFORM public._acl_guard_record('1049', 'public.order_items', 'SELECT', NOT v_present, NULL);
 
-  SELECT present INTO v_present FROM public.ops_acl_guard_prestate
+  SELECT present INTO v_after FROM public.ops_acl_guard_prestate
    WHERE migration = '1049' AND object_name = 'public.order_items' AND privilege = 'SELECT';
-  ASSERT v_present IS TRUE,
-    'E: a re-run must not overwrite the first snapshot with the absent state it creates';
+  ASSERT v_after = v_present,
+    'E: a re-run must not overwrite the recorded pre-state (' || v_present::text || ' -> ' || v_after::text || ')';
 
   -- F2. the full cycle: apply, roll back, change the privilege, apply again.
   -- The second cycle must record what it finds, not the state from before the
   -- first rollback - otherwise the second rollback restores a stale snapshot.
+  -- The restored row from the first cycle is kept, not deleted: a new cycle runs
+  -- against a registry that says restored, which is the state a re-apply meets.
   PERFORM public._acl_guard_restore('1049');          -- roll back: restored_at set
+  ASSERT EXISTS (SELECT 1 FROM public.ops_acl_guard_prestate
+                  WHERE migration = '1049' AND restored_at IS NOT NULL),
+    'F2: the first cycle must leave a restored row for the second cycle to meet';
   REVOKE SELECT ON public.order_items FROM anon;       -- the privilege changes between cycles
-  DELETE FROM public.ops_acl_guard_prestate WHERE migration = '1049';
-  INSERT INTO public.ops_acl_guard_prestate (migration, object_name, grantee, privilege, present, grantor)
-  VALUES ('1049', 'public.order_items', 'anon', 'SELECT', false, NULL)
-  ON CONFLICT (migration, object_name, grantee, privilege)
-  DO UPDATE SET present = CASE WHEN public.ops_acl_guard_prestate.restored_at IS NOT NULL
-                               THEN EXCLUDED.present
-                               ELSE public.ops_acl_guard_prestate.present END,
-                grantor = CASE WHEN public.ops_acl_guard_prestate.restored_at IS NOT NULL
-                               THEN EXCLUDED.grantor
-                               ELSE public.ops_acl_guard_prestate.grantor END,
-                restored_at = NULL;
+  PERFORM public._acl_guard_record('1049', 'public.order_items', 'SELECT', false, NULL);
   SELECT present INTO v_present FROM public.ops_acl_guard_prestate
    WHERE migration = '1049' AND object_name = 'public.order_items' AND privilege = 'SELECT';
   ASSERT v_present IS FALSE,
     'F2: a cycle after a rollback must record what it finds, not the snapshot from before the rollback';
 
-  -- F. the snapshot survives its own consumption
-  GRANT SELECT ON public.order_items TO anon;
+  -- F. the snapshot survives its own consumption. No fixture grant here: the
+  -- assertion is that the rows survive and are marked, which does not depend on
+  -- whether this cycle restored anything.
   UPDATE public.ops_acl_guard_prestate SET present = true, restored_at = NULL
    WHERE migration = '1049' AND object_name = 'public.order_items';
   PERFORM public._acl_guard_restore('1049');

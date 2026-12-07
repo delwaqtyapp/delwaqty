@@ -1,5 +1,5 @@
--- 998: a voided legacy sale puts the stock back AND says so on the ledger.
--- Numbered 998, not 987: it tests 998_pos_void_restore_ledger.sql, and 987 was a
+-- 1054: a voided legacy sale puts the stock back AND says so on the ledger.
+-- Numbered 1054, not 987: it tests 1054_pos_void_restore_ledger.sql, and 987 was a
 -- borrowed number that belongs to another migration. A test carries the number of
 -- the migration it tests, and a second suite for one migration takes the next free
 -- number instead.

@@ -1,4 +1,4 @@
--- 998_pos_void_restore_ledger.sql
+-- 1054_pos_void_restore_ledger.sql
 -- A voided legacy sale puts the stock back and now says so on the ledger.
 --
 -- The loss. 983 made every stock writer state its kind and whether it owns the ledger row, so
@@ -19,13 +19,24 @@
 -- 'void_restore' movement for each line whose product is this merchant's and tracked, with the
 -- same quantity the UPDATE added. The trigger stays told the caller owns the row.
 --
--- Pre-image pinned: _pos_void_core as 983 leaves it, md5 fc2cf5f5f9a5ab3de1e9e3da5c9d3d32 / 3705. There is no database in the
--- environment this migration was written in, so the pin was derived by applying 983's own two
--- replace anchors to the 442 body and hashing the result; the gate refuses on any drift rather
--- than rewriting a body it was not written against. No top-level BEGIN/COMMIT: the applier
--- wraps the batch. DDL is top-level so the Management API does not split it.
+-- Pre-image pinned: _pos_void_core as 1053 composes it, md5 8372914b34208fbcc32b4b741a5214a7 / 5435.
+-- Post-image asserted: 889b4ee3a13792e75ad802f8697dcdc7 / 6115.
+--
+-- Both numbers were measured at 12:19 EET on 2026-12-07 from the file bytes, with no server, and the
+-- instrument was checked before its output was trusted: the _pos_void_core body literal was taken out
+-- of 985 at master and hashed on its own first, giving 5d9080e5 / 4959, which is the pre-image 1053
+-- declares - so the extractor reproduces the bytes Postgres stores rather than a copy of them. 1053's
+-- two anchor replacements then gave 8372914b / 5435, and this file's single insertion into that body
+-- gave 889b4ee3 / 6115.
+--
+-- An earlier cut pinned 983's output, fc2cf5f5 / 3705, and no database in this chain holds it: 985
+-- recreates _pos_void_core after 983 from production's body and drops the stock kinds, which is the
+-- loss 1053 exists to repair. A pin describes a body, so this one describes the body that is actually
+-- in place when this file runs. The gate refuses on any drift rather than rewriting a body it was not
+-- written against. No top-level BEGIN/COMMIT: the applier wraps the batch. DDL is top-level so the
+-- Management API does not split it.
 
-DO $g998$
+DO $g1054$
 DECLARE
   v_oid oid := to_regprocedure('public._pos_void_core(uuid,text,uuid)');
   v_src text;
@@ -35,16 +46,16 @@ DECLARE
          AND stock_quantity IS NOT NULL;$a$;
   v_new text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '998: _pos_void_core is missing';
+  ASSERT v_oid IS NOT NULL, '1054: _pos_void_core is missing - 985 creates it and 1053 composes it, so both must be applied before this file';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%void restore (legacy)%' THEN
-    RAISE NOTICE '998: _pos_void_core already records the legacy restore, skipped';
+    RAISE NOTICE '1054: _pos_void_core already records the legacy restore, skipped';
   ELSE
-    IF md5(v_src) <> 'fc2cf5f5f9a5ab3de1e9e3da5c9d3d32' OR length(v_src) <> 3705 THEN
-      RAISE EXCEPTION '998: _pos_void_core is not the body 983 leaves (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+    IF md5(v_src) <> '8372914b34208fbcc32b4b741a5214a7' OR length(v_src) <> 5435 THEN
+      RAISE EXCEPTION '1054: _pos_void_core is not the body 1053 composes (live md5 %, length %; expected 8372914b34208fbcc32b4b741a5214a7 / 5435) - 1053 is the file that composes it, so a target that has not applied 1053 reaches this refusal by design, and a branch that does not carry 1053 can never pass it. Re-pin only against a body 1053 actually leaves.', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
-    ASSERT position(v_anchor IN v_def) > 0, '998: the legacy restore anchor is not in the body';
+    ASSERT position(v_anchor IN v_def) > 0, '1054: the legacy restore anchor is not in the body';
     v_new := replace(v_def, v_anchor, v_anchor || $n$
       -- 998: the restore above is this writer's, so this writer records it. 983 told the
       -- trigger the caller owns the ledger row on this arm; before this INSERT nobody did.
@@ -57,21 +68,27 @@ BEGIN
        WHERE p.id = (v_line->>'product_id')::uuid
          AND p.merchant_id = v_sale.merchant_id
          AND p.stock_quantity IS NOT NULL;$n$);
-    ASSERT v_new <> v_def, '998: the rewrite was a no-op';
+    ASSERT v_new <> v_def, '1054: the rewrite was a no-op';
     EXECUTE v_new;
   END IF;
 END
-$g998$;
+$g1054$;
 
 -- The state this migration exists to produce, asserted rather than assumed.
-DO $a998$
+DO $a1054$
 DECLARE v_src text;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = to_regprocedure('public._pos_void_core(uuid,text,uuid)');
   ASSERT v_src LIKE '%void restore (legacy)%',
-    '998: the legacy void arm still restores stock without a ledger row';
+    '1054: the legacy void arm still restores stock without a ledger row';
   ASSERT v_src LIKE '%pos.stock_ledger%',
-    '998: 983 is not applied - this migration must not run before it';
+    '1054: 1053 is not applied - this migration must not run before it';
+  -- One text expression, not a format string with arguments: ASSERT takes a condition and a
+  -- single message expression and substitutes nothing, so a "%, %" message with trailing
+  -- arguments would be parsed as one ROW expression and speak only when it had already failed.
+  ASSERT md5(v_src) = '889b4ee3a13792e75ad802f8697dcdc7' AND length(v_src) = 6115,
+    '1054: _pos_void_core is not the body this file leaves (md5 ' || md5(v_src)
+    || ', length ' || length(v_src) || ')';
 END
-$a998$;
+$a1054$;

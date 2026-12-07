@@ -24,6 +24,13 @@ name: Returns chain against the production gap
 # explicitly. Without this the job would go red within minutes of the chain landing,
 # for the one reason it is not meant to test.
 #
+# WHAT THIS JOB DOES NOT PROVE ABOUT PRODUCTION'S SEQUENCE. 985 pins pos_create_sale to
+# 945's body (ffef6bf2, 9870). Production runs 693's body (b5e4ff8c, 7005), and its max
+# version is 877, so 945 was never applied there. 985 therefore refuses on production,
+# and applying the returns chain to production requires the above-877 migrations in
+# order, with the 55 registry holes placed correctly. The chain is the last step of
+# that, not the first.
+#
 # What that makes the job prove, in both states:
 #   before the chain lands: the gap database builds, and the chain is absent.
 #   after the chain lands:  the gap database builds, the gap is real, and the chain

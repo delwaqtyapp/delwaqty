@@ -80,9 +80,59 @@ $function$;
 
 -- The grants first: they name the permission this file is about to remove from
 -- the vocabulary, so leaving them is the latent reactivation the header
--- describes. Deleting them is the whole of the reversal; the rows carry no
--- history worth keeping that the audit log does not already have.
-DELETE FROM public.admin_permission_grants WHERE permission = 'REFERRAL_REVOKE';
+-- describes.
+--
+-- EXCLUSIVE first, and not for the DELETE's sake. A grant made through the
+-- admin panel while this file runs is inserted by a transaction that started
+-- before the DELETE and commits after it: READ COMMITTED gives the DELETE the
+-- snapshot it started with, so that row is not seen and survives. The runner
+-- applies this file in one transaction, so a lock taken here is held until the
+-- file commits, and the grant waits instead of racing. Plain reads are not
+-- blocked by EXCLUSIVE - has_permission reads this table on every admin
+-- request - only writes.
+--
+-- What the lock cannot catch is a grant statement that was already waiting for
+-- it: it resumes after this file commits and inserts the row again. The re-read
+-- below reports that if it commits in time. If it does not, the row is inert
+-- while REFERRAL_REVOKE is out of the vocabulary, and the next apply of 1025 is
+-- what would make it live - which is why the delete is re-checked rather than
+-- assumed.
+LOCK TABLE public.admin_permission_grants IN EXCLUSIVE MODE;
+
+-- The removal is audited, the way 553 audits the grants its role change
+-- clears. grant_admin_permission wrote a row when each of these was granted;
+-- without a row here the log would end asserting a grant that no longer
+-- exists, which is the one thing an audit trail must not do.
+DO $rb1025_grants$
+DECLARE
+  v_removed jsonb;
+  v_left integer;
+BEGIN
+  WITH removed AS (
+    DELETE FROM public.admin_permission_grants
+     WHERE permission = 'REFERRAL_REVOKE'
+     RETURNING admin_id, region_id, granted_by, granted_at
+  )
+  SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.admin_id), '[]'::jsonb)
+    INTO v_removed
+    FROM removed r;
+
+  IF jsonb_array_length(v_removed) > 0 THEN
+    PERFORM public.write_audit(
+      'REFERRAL_REVOKE_GRANTS_DELETED_1025_ROLLBACK', 'admin_permission_grants',
+      'REFERRAL_REVOKE',
+      jsonb_build_object(
+        'removed', v_removed,
+        'reason', '1025 rollback: REFERRAL_REVOKE leaves the permission vocabulary'));
+  END IF;
+
+  SELECT count(*) INTO v_left
+    FROM public.admin_permission_grants WHERE permission = 'REFERRAL_REVOKE';
+  IF v_left > 0 THEN
+    RAISE EXCEPTION '1025 rollback: % REFERRAL_REVOKE grant(s) survived the delete, so a grant committed after the delete took its snapshot. Nothing here is committed: re-run this file once the panel is not granting.', v_left;
+  END IF;
+END
+$rb1025_grants$;
 
 CREATE OR REPLACE FUNCTION public._valid_permission(p_permission text)
  RETURNS boolean

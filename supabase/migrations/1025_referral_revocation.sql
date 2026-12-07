@@ -282,7 +282,14 @@ BEGIN
   IF p_reason IS NULL OR btrim(p_reason) = '' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOTE_REQUIRED');
   END IF;
-  SELECT * INTO v_row FROM public.referral_codes WHERE code = v_code FOR UPDATE;
+  -- Read WITHOUT the lock, and take the lock only once the caller is
+  -- established as allowed to revoke this code. FOR UPDATE on a row this
+  -- function is about to refuse is a lock the refusal does not need:
+  -- register_referral takes FOR SHARE on the same row, so a caller who will be
+  -- answered REGION_FORBIDDEN would hold redemptions of that code until its
+  -- transaction ended. A refusal must not be able to stop a customer
+  -- registering.
+  SELECT * INTO v_row FROM public.referral_codes WHERE code = v_code;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'CODE_NOT_FOUND');
   END IF;
@@ -303,6 +310,15 @@ BEGIN
     END IF;
   END IF;
 
+  -- Authority established, so the lock is now about the revocation itself:
+  -- serialise against a concurrent one, and re-read under it, because the
+  -- unlocked read above is a different moment. revoked_at may have been set
+  -- since, and the row may be gone; both are answered from this read, not the
+  -- earlier one.
+  SELECT * INTO v_row FROM public.referral_codes WHERE code = v_code FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'CODE_NOT_FOUND');
+  END IF;
   IF v_row.revoked_at IS NOT NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_REVOKED');
   END IF;

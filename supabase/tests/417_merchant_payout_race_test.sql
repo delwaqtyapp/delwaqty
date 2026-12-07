@@ -18,11 +18,19 @@ BEGIN
   -- fixtures
   INSERT INTO auth.users(id,email) SELECT g, g::text||'@x.i' FROM unnest(ARRAY[u1,u2,u3,u4,adm]) g;
   INSERT INTO public.users(id,email,role)
-    SELECT g, g::text||'@x.i', CASE WHEN g=adm THEN 'admin' ELSE 'merchant' END
+    -- 1022: the payout gate is the owner's, and this suite drives payout rows
+    -- through approve/reject to set up the race cases, so the actor is the
+    -- owner. Nothing here asserts a delegation refusal; the one FORBIDDEN case
+    -- below is the unauthenticated caller.
+    SELECT g, g::text||'@x.i', CASE WHEN g=adm THEN 'owner' ELSE 'merchant' END
     FROM unnest(ARRAY[u1,u2,u3,u4,adm]) g
     ON CONFLICT(id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (adm,u4,true);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (adm,v_root,'descendants');
+  -- 1022: the actor is the owner now, so 610's region gate and 971's authority
+  -- helper no longer decide these calls. The fixture below is kept because it
+  -- documents what the money path requires of a delegated admin and because
+  -- the region rows are still read when the owner's approval records authority.
   -- 610 M2: admin_review_payout resolves the merchant's region through
   -- _member_verified_region_id (971), which reads user_region_preferences and
   -- nothing else.

@@ -153,6 +153,20 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     super.dispose();
   }
 
+  /// Vertical space between one field and the next, scaled with the text.
+  ///
+  /// A constant gap does not survive a large text scale: the keeper measured
+  /// 18pt at scale 1 and 12pt at scale 2 while the line height went from 16 to
+  /// 32, so the gap ended up smaller than the leading inside a paragraph and a
+  /// field's helper read as the next field's label. Scaling the number with the
+  /// text keeps it at about one line at every scale.
+  double _blockGap() => MediaQuery.textScalerOf(context).scale(20);
+
+  /// One labelled field. The label stays a floating label: it is the pattern
+  /// every other field in the app uses, and a single screen that looks
+  /// different is a worse defect than a long label. A floating label cannot
+  /// wrap, so a label that does not fit at text scale 2 is too long and the fix
+  /// is shorter words (see minimumOrder in app_ar.arb), not a different layout.
   Widget _field(
     TextEditingController c,
     String label, {
@@ -161,7 +175,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     String? helper,
     TextInputType? keyboard,
   }) => Padding(
-    padding: const EdgeInsets.only(top: 24),
+    padding: EdgeInsets.only(top: _blockGap()),
     child: TextField(
       controller: c,
       keyboardType: keyboard,
@@ -170,7 +184,11 @@ class _PolicyDialogState extends State<_PolicyDialog> {
         suffixText: suffix,
         errorText: error,
         helperText: helper,
-        errorMaxLines: 3,
+        errorMaxLines: 4,
+        // A helper may legitimately run to several lines and the dialog
+        // scrolls, so the three-line cap that cut the shipping sentence is
+        // gone.
+        helperMaxLines: 6,
         contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 22, 16, 14),
       ),
     ),
@@ -222,13 +240,13 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             helper: l10n.merchantDeliveryPolicyReasonOptional,
           ),
           if (_fulfillmentType != null) ...[
-            const SizedBox(height: 24),
+            SizedBox(height: _blockGap()),
             DropdownButtonFormField<String>(
               initialValue: _fulfillmentType,
               decoration: InputDecoration(
                 labelText: l10n.fulfillmentTypeLabel,
                 helperText: l10n.fulfillmentTypeHelper,
-                helperMaxLines: 3,
+                helperMaxLines: 6,
                 contentPadding: const EdgeInsetsDirectional.fromSTEB(
                   16,
                   22,

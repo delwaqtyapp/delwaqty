@@ -16,6 +16,32 @@
 -- exists. This is a rollback, not a fix - it returns the table to a state where
 -- a member can write the fact that decides which admin may approve their money.
 
+-- 1022 (2026-12-07): this file re-emits the payout exits with the
+-- _is_country_admin_uid gate, so running it AFTER 1022 would reopen the hole
+-- 1022 closed - a delegated country admin could approve merchant money again -
+-- and the output would look like a clean run. The guard below refuses in that
+-- case and names the order instead.
+DO $pre_1022$
+DECLARE
+  v_fn text;
+  v_def text;
+BEGIN
+  FOREACH v_fn IN ARRAY ARRAY[
+    'public.admin_review_payout(uuid,boolean,text)',
+    'public.admin_mark_payout_paid(uuid,text)',
+    'public.admin_reverse_payout(uuid,text)',
+    'public.admin_list_payout_requests(text,integer)'
+  ] LOOP
+    IF to_regprocedure(v_fn) IS NULL THEN
+      CONTINUE;
+    END IF;
+    v_def := pg_get_functiondef(to_regprocedure(v_fn));
+    IF position('-- 1022: owner only' in v_def) > 0 THEN
+      RAISE EXCEPTION '971 rollback refused: % carries the 1022 owner-only gate. Run supabase/rollback/1022_admin_payout_owner_only_rollback.sql first, then this file; otherwise this rollback would reopen payout approval to delegated admins.', v_fn;
+    END IF;
+  END LOOP;
+END $pre_1022$;
+
 DO $rollback$
 DECLARE
   v_def0 constant text := $q$

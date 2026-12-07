@@ -8,6 +8,15 @@ name: Rollback sizing pass
 
 on:
   workflow_dispatch:
+    inputs:
+      start:
+        description: 'Lowest migration number to sweep (blank = all)'
+        required: false
+        default: ''
+      end:
+        description: 'Highest migration number to sweep (blank = all)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -26,6 +35,14 @@ jobs:
       - name: Start local database
         run: tool/start_local_db.sh --debug
       - name: Run every rollback and record the refusals
+        # timeout-minutes is the guard, not the plan: a GitHub job is killed at six
+        # hours and a sweep that reaches that wall produces a timeout and nothing
+        # else. The script prints an elapsed/projected line after every file, so the
+        # first ten files say whether the whole range fits.
+        timeout-minutes: 300
+        env:
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
         run: tool/rollback_sizing_pass.sh
       - name: Upload the lists
         if: always()

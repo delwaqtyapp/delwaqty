@@ -1,13 +1,16 @@
 -- Run after 577 + 653 + 1055. Fixtures rolled back.
 --
--- 1055 keys the recipient name, dropoff address, exact dropoff coordinates and
--- notes on IDENTITY instead of on ride status. This test proves both halves:
+-- 1055 keys the dropoff address, the exact dropoff coordinates and the notes on
+-- IDENTITY instead of on ride status. The recipient name is NOT part of that
+-- mask: it keeps 577's rule, where only the searching window blanks it, and 653
+-- pins that. This test proves both halves:
 --   A. the mask holds on its own. With a deliberately permissive rides SELECT
 --      policy in place - the "future policy" that 577 says is expected for the
 --      merchant owner and staff - a caller who is not a party reads a COMPLETED
---      delivery and still gets '', the area-only address, the rounded
---      coordinates and NULL notes. Before 1055 that same caller got the real
---      values, because the CASE only masked while status = 'searching'.
+--      delivery and gets the area-only address, the rounded coordinates and
+--      NULL notes, while keeping the recipient name exactly as 577 left it.
+--      Before 1055 that same caller got the real address, coordinates and
+--      notes, because the CASE only masked while status = 'searching'.
 --   B. no party lost anything. The rider, the assigned driver, the platform
 --      owner and an in-scope country admin read byte-identical real values on
 --      the same completed delivery, and on the searching one the rider keeps
@@ -15,7 +18,7 @@
 --   C. an out-of-scope admin is masked, which is the one behaviour change
 --      outside "non-party": they are an admin with no scope over this delivery,
 --      and 653 already gives them '' for customer_phone.
---   D. the view definition carries the five identity branches, still carries
+--   D. the view definition carries the four identity branches, still carries
 --      577's status guard and phone mask, and the ACL still lets authenticated
 --      SELECT (1055 replays the pre-image ACL, so UPDATE's state is 966's
 --      business and is not asserted here).
@@ -109,7 +112,12 @@ BEGIN
   SELECT customer_name, delivery_address, customer_latitude, customer_longitude, notes
     INTO v_name, v_addr, vlat, vlon, v_notes
     FROM public.deliveries WHERE id = r_done;
-  ASSERT v_name = '', format('1055: non-party got the recipient name (%s)', coalesce(v_name,'<null>'));
+  -- The name is 577's, not this file's. The first cut of this view masked it and
+  -- this assertion expected ''; the view no longer masks it, so a non-party keeps
+  -- it here. The searching window is the one place the name still blanks, and A2
+  -- asserts that on its own.
+  ASSERT v_name = 'Recip',
+    format('1055: non-party lost the recipient name on a completed ride (%s)', coalesce(v_name,'<null>'));
   ASSERT v_addr = 'Maadi, Cairo', format('1055: non-party got the full address (%s)', coalesce(v_addr,'<null>'));
   ASSERT abs(vlat - 30.12) < 0.0001 AND abs(vlon - 31.23) < 0.0001,
     format('1055: non-party got exact coordinates (%s,%s)', vlat, vlon);
@@ -122,6 +130,9 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', oth_u::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',oth_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
+  SELECT customer_name INTO v FROM public.deliveries WHERE id = r_search;
+  ASSERT v = '',
+    format('1055: non-party kept the name inside the searching window (%s)', coalesce(v,'<null>'));
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_search;
   ASSERT v = 'Maadi, Cairo', format('1055: 577 area mask lost (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
@@ -180,8 +191,8 @@ BEGIN
 
   -- D. definition and ACL
   SELECT pg_get_viewdef('public.deliveries'::regclass) INTO v;
-  ASSERT (length(v) - length(replace(v, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5,
-    '1055: the five party conditions are not in the viewdef';
+  ASSERT (length(v) - length(replace(v, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 4,
+    '1055: the four party conditions are not in the viewdef';
   ASSERT position('_admin_write_scope' in v) > 0, '1055: viewdef lost the row-scoped admin branch';
   ASSERT position('_merchant_region_id' in v) > 0, '1055: viewdef lost the region argument';
   ASSERT position('user_id = auth.uid()' in v) > 0, '1055: viewdef lost the assigned-driver branch';

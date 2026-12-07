@@ -13,14 +13,21 @@
 --      with qty -1 and unit_price -100 made line_total +100, the recorded sale total
 --      +100, and commission was charged on it. Two negatives combining into money is
 --      the defect, and it was reachable with no special access.
---   3. The stock loop applied the negative qty as an INCREASE, under a move of kind
+--   3. A client-priced line with NO unit_price at all was accepted and wrote a sale
+--      with total_amount NULL, subtotal NULL and line_total NULL, plus a
+--      platform_commissions row with gross_amount, commission_amount and net_amount
+--      NULL and status 'computed'. The till recorded that it sold something, recorded
+--      no money for it, and the commission row says it was computed. This is the worse
+--      of the three: the negative line at least produced a number.
+--   4. The stock loop applied the negative qty as an INCREASE, under a move of kind
 --      'sale'. So the only reliable effect of a negative line was stock arriving on
 --      the shelf with no return record, under a move that says a sale put it there.
 --
--- Two refusals, both inside the sale op and both before any money is computed:
---   1. qty IS NULL or qty <= 0        -> NON_POSITIVE_QTY:<product id or name>
---   2. client-priced unit_price < 0   -> NEGATIVE_CLIENT_PRICE:<name>
--- The op-level handler turns either one into a result with ok false and the reason,
+-- Three refusals, all inside the sale op and all before any money is computed:
+--   1. qty IS NULL or qty <= 0            -> NON_POSITIVE_QTY:<product id or name>
+--   2. client-priced unit_price absent    -> MISSING_CLIENT_PRICE:<name>
+--   3. client-priced unit_price < 0       -> NEGATIVE_CLIENT_PRICE:<name>
+-- The op-level handler turns any of them into a result with ok false and the reason,
 -- and the whole op rolls back: no sale row, no line, no payment row, no stock move,
 -- no commission. The op stays queued on the till, which is the point - a refused
 -- sale must not look synced.
@@ -28,11 +35,6 @@
 -- The fallback itself STAYS. An offline-only drug has no store product row, so the
 -- client's price is the only price there is; refusing it would break a path that
 -- earns. A positive client price is accepted exactly as before, and a test proves it.
---
--- Not fixed here, measured and left alone: a client-priced line with NO unit_price
--- still writes a sale with total_amount NULL. It did before this migration and it
--- does after. That is a separate defect on the same path, recorded rather than
--- folded in.
 --
 -- Pre-image, pinned: cashier_sync_push 9eefe3f5d4983c5801d31aaa22a4a7f1 / 32534, the body 837 installs. The
 -- gate refuses on any drift. No top-level BEGIN/COMMIT (the applier wraps the batch).
@@ -328,9 +330,17 @@ BEGIN
             -- could price it. Keep the claimed price, flag the line.
             v_unit := (v_item->>'unit_price')::numeric;
             -- 1080: the fallback stays - a catalog-only drug sold offline has no
-            -- server price, and refusing it would break a path that earns. What
-            -- it may not carry is a negative price: paired with a negative qty
-            -- that is the line that turns a sale into a credit.
+            -- server price, and refusing it would break a path that earns. What it
+            -- may not carry is a price of its own making that is absent or
+            -- negative. Absent is the worse of the two: it writes a sale with
+            -- total_amount NULL, so the till records that it sold something and
+            -- records no money for it, and the commission computed from that total
+            -- is NULL as well. Negative, paired with a negative qty, is the line
+            -- that turns a sale into a credit.
+            IF v_unit IS NULL THEN
+              RAISE EXCEPTION 'MISSING_CLIENT_PRICE:%',
+                COALESCE(NULLIF(v_item->>'name',''), '?');
+            END IF;
             IF v_unit < 0 THEN
               RAISE EXCEPTION 'NEGATIVE_CLIENT_PRICE:%',
                 COALESCE(NULLIF(v_item->>'name',''), '?');
@@ -698,7 +708,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  IF md5(v_src) <> 'b46ce8474234464096d2c0fc48702799' OR length(v_src) <> 33986 THEN
+  IF md5(v_src) <> 'c562fc8f0cb34deda52261d05b3e6714' OR length(v_src) <> 34464 THEN
     RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;
@@ -708,6 +718,9 @@ BEGIN
   END IF;
   IF position('NON_POSITIVE_QTY' in v_src) = 0 OR position('NON_POSITIVE_QTY' in v_src) > v_clamp THEN
     RAISE EXCEPTION '1080 post: the qty refusal is missing, or sits after the money maths';
+  END IF;
+  IF position('MISSING_CLIENT_PRICE' in v_src) = 0 OR position('MISSING_CLIENT_PRICE' in v_src) > v_clamp THEN
+    RAISE EXCEPTION '1080 post: the absent-price refusal is missing, or sits after the money maths';
   END IF;
   IF position('NEGATIVE_CLIENT_PRICE' in v_src) = 0 OR position('NEGATIVE_CLIENT_PRICE' in v_src) > v_clamp THEN
     RAISE EXCEPTION '1080 post: the client-price refusal is missing, or sits after the money maths';

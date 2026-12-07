@@ -13,6 +13,10 @@
 --   B. a client-priced line (no product row) with unit_price -100 is refused as
 --      NEGATIVE_CLIENT_PRICE and writes nothing. Before 1080 that line recorded a sale
 --      total of 0 on a sale that never existed as far as the money was concerned;
+--   G. a client-priced line with NO unit_price is refused as MISSING_CLIENT_PRICE. Before
+--      1080 it wrote a sale with total_amount NULL, subtotal NULL and line_total NULL,
+--      plus a commission row with gross, commission and net NULL and status 'computed':
+--      the till recorded that it sold something and recorded no money for it;
 --   C. qty 0 is refused the same way as qty -1: the boundary is <= 0, not < 0;
 --   F. the pair that moved money (qty -1 with unit_price -100 on a client-priced line)
 --      is refused on the qty before the price is looked at, so no sale can exist with
@@ -107,6 +111,26 @@ BEGIN
   ASSERT v_n = 1, '1080 B: a refused sale wrote a row, found ' || v_n;
   SELECT count(*) INTO v_n FROM public.platform_commissions WHERE member_id = v_owner;
   ASSERT v_n = 1, '1080 B: only the one accepted sale may carry commission, found ' || v_n || ' row(s)';
+
+  -- G: a client-priced line with no price at all
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('name','no-price','qty',1)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',0))))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    '1080 G: a client-priced line with no unit_price was accepted: ' || v_r::text;
+  v_reason := v_r->'results'->0->>'reason';
+  ASSERT v_reason LIKE 'MISSING_CLIENT_PRICE:%',
+    '1080 G: the refusal must be named, got ' || COALESCE(v_reason,'null');
+  ASSERT v_reason LIKE '%no-price%', '1080 G: the refusal must name the line, got ' || v_reason;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 1, '1080 G: a refused sale wrote a row, found ' || v_n;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m AND total_amount IS NULL;
+  ASSERT v_n = 0, '1080 G: a sale with no total was recorded';
+  SELECT count(*) INTO v_n FROM public.platform_commissions WHERE member_id = v_owner;
+  ASSERT v_n = 1, '1080 G: a refused sale added a commission row, found ' || v_n;
 
   -- C: qty 0, the boundary
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(

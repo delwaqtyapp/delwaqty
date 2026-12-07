@@ -89,11 +89,18 @@ BEGIN
     RAISE NOTICE '1023: already applied';
     RETURN;
   END IF;
-  IF position('417 v2: idempotent retry' in v_req) = 0 THEN
-    RAISE EXCEPTION '1023 aborted: merchant_request_payout is not the 417 body - re-pin before replacing it';
+  -- The markers below are copied from the bodies they name, not remembered.
+  -- The first version of this guard looked for '417 v2: idempotent retry' and
+  -- '1022 owner-only', and neither string exists in any applied body: the 417
+  -- comment reads '417 v2: bound the optional idempotency key', and 1022
+  -- installs '-- 1022: owner only'. A guard that names a string nobody wrote
+  -- cannot pass, so this migration could not apply at all - the returns-chain
+  -- job said so before the pgTAP test could.
+  IF position('417 v2: bound the optional idempotency key' in v_req) = 0 THEN
+    RAISE EXCEPTION '1023 aborted: merchant_request_payout is not the 417 body - re-pin before replacing it (looked for the 417 v2 idempotency-key bound comment)';
   END IF;
-  IF position('1022 owner-only' in v_rev) = 0 THEN
-    RAISE EXCEPTION '1023 aborted: admin_review_payout does not carry 1022 - apply 1022 first';
+  IF position('-- 1022: owner only' in v_rev) = 0 THEN
+    RAISE EXCEPTION '1023 aborted: admin_review_payout does not carry 1022 - apply 1022 first (looked for its owner-only predicate comment)';
   END IF;
 END
 $g1023$;

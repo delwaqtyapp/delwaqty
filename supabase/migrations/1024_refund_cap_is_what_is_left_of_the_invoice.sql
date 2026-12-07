@@ -206,14 +206,19 @@ BEGIN
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_review);
-  -- Two legitimate shapes, named rather than one assumed: the body as it stands on a database
-  -- that never ran 1024, and the body 1024's own rollback leaves behind - the same writer with
-  -- the remaining-refundable clamp inlined, because the rollback cannot call a function it
-  -- drops. A preflight that refused its own rollback's output would make this migration
-  -- unappliable after a rollback, which is the shape that matters during an incident.
+  -- Two legitimate predecessors, named rather than one assumed: the body as it stands on a
+  -- database that never ran 1024, and the body 1024's own rollback leaves behind - the same
+  -- writer with the remaining-refundable clamp inlined, because the rollback cannot call a
+  -- function it drops. A preflight that refused its own rollback's output would make this
+  -- migration unappliable after a rollback, which is the shape that matters during an incident.
+  --
+  -- This is drift tolerance, not state inference: whether 1024 is applied is decided above by
+  -- the structural check on public.refundable_remaining, which only this file creates. So
+  -- "rolled back cleanly" and "still applied" stay distinguishable, and the second case refuses
+  -- by name instead of colliding later with the objects this file installs.
   IF NOT ( (md5(v_src) = '4dda54780a7db30eed119e24b20e900e' AND length(v_src) = 3712)
-        OR (md5(v_src) = '96f3fea665bdbc433f052e52711ca85a' AND length(v_src) = 5646) ) THEN
-    RAISE EXCEPTION '1024 aborted: admin_review_refund is neither the body this file was written against (4dda54780a7db30eed119e24b20e900e / 3712) nor the body 1024''s rollback leaves (96f3fea665bdbc433f052e52711ca85a / 5646); live md5 %, length %',
+        OR (md5(v_src) = 'ff8e394a2619dc24e1fdff4ea7debf02' AND length(v_src) = 5650) ) THEN
+    RAISE EXCEPTION '1024 aborted: admin_review_refund is neither the body this file was written against (4dda54780a7db30eed119e24b20e900e / 3712) nor the body 1024''s rollback leaves (ff8e394a2619dc24e1fdff4ea7debf02 / 5650); live md5 %, length %',
       md5(v_src), length(v_src);
   END IF;
 

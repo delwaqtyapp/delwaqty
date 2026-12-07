@@ -174,8 +174,8 @@ BEGIN
   IF v_order.id IS NULL OR v_order.payment_status <> 'paid' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_REFUNDABLE');
   END IF;
-  -- 1024 rollback: what is left of the invoice, computed here rather than read from
-  -- public.refundable_remaining, because this file drops that function and a restored writer
+  -- 1024 rollback: what is left of the invoice, computed here rather than read from the
+  -- refundable-remaining helper, because this file drops that function and a restored writer
   -- cannot depend on something the rollback itself removes. Same arithmetic, inline: the
   -- invoice, less every refund credited back to this customer for this order, less what the
   -- merchant insurance has already paid out on it. If someone wants to factor this into a
@@ -563,7 +563,10 @@ BEGIN
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-     AND p.prosrc ILIKE '%refundable_remaining%';
+     -- position(), not ILIKE: in a LIKE pattern an underscore matches any single character, so
+     -- '%refundable_remaining%' also matches the phrase "refundable-remaining" inside a comment
+     -- and this scan would refuse a database whose bodies are clean. Found by tripping over it.
+     AND position('refundable_remaining' in p.prosrc) > 0;
   IF v_hits IS NOT NULL THEN
     RAISE EXCEPTION '1024 rollback aborted: refundable_remaining is still referenced by %, so dropping it would leave a body that fails at run time. Restore or re-point that body first', v_hits;
   END IF;
@@ -583,7 +586,7 @@ BEGIN
     RAISE EXCEPTION '1024 rollback: public.refundable_remaining still exists';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_review);
-  IF md5(v_src) IS DISTINCT FROM '96f3fea665bdbc433f052e52711ca85a' OR length(v_src) <> 5646 THEN
+  IF md5(v_src) IS DISTINCT FROM 'ff8e394a2619dc24e1fdff4ea7debf02' OR length(v_src) <> 5650 THEN
     RAISE EXCEPTION '1024 rollback: admin_review_refund did not come back to its pre-1024 body (live md5 %, length %)', md5(v_src), length(v_src);
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.captain_report_customer_refused(uuid,text)');

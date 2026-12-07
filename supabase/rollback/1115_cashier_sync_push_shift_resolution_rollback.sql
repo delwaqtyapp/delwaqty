@@ -1,7 +1,7 @@
 -- Rollback for 1115: put back the body 881 installs, which is the body 1115 replaced.
 --
--- Pinned both ways: it installs over the body 1115 installed (3eaf83955380e355de48d6c39f8caac6
--- / 38594) and restores the body 1115 replaced (9eefe3f5d4983c5801d31aaa22a4a7f1 / 32534).
+-- Pinned both ways: it installs over the body 1115 installed (96bd192dcf027a7e07e33eb1ffd9032c
+-- / 39744) and restores the body 1115 replaced (9eefe3f5d4983c5801d31aaa22a4a7f1 / 32534).
 -- If either pin fails it refuses: a rollback that overwrites a body it did not install is
 -- not a rollback, and a rollback that "restores" a body that was never there writes a
 -- third thing into the function.
@@ -39,8 +39,8 @@ BEGIN
   IF v_md5 = '9eefe3f5d4983c5801d31aaa22a4a7f1' THEN
     RETURN;
   END IF;
-  IF v_md5 <> '3eaf83955380e355de48d6c39f8caac6' OR v_len <> 38594 THEN
-    RAISE EXCEPTION '1115 rollback: cashier_sync_push is % / %, expected the body 1115 installed (3eaf83955380e355de48d6c39f8caac6 / 38594). This rollback was not written for that body', v_md5, v_len;
+  IF v_md5 <> '96bd192dcf027a7e07e33eb1ffd9032c' OR v_len <> 39744 THEN
+    RAISE EXCEPTION '1115 rollback: cashier_sync_push is % / %, expected the body 1115 installed (96bd192dcf027a7e07e33eb1ffd9032c / 39744). This rollback was not written for that body', v_md5, v_len;
   END IF;
 END
 $guard$;

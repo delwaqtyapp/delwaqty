@@ -73,6 +73,12 @@ BEGIN
     '631A: clients can call the actor helper';
 
   -- ── 631B: owner, no device, client-priced line (old 2-arg call) ────────
+  -- 1115: a sale resolves to a shift. The shift this file opens later is opened by a
+  -- different cashier in a later call, so the owner's sale needs one of its own here;
+  -- nothing in 631B is about shifts.
+  INSERT INTO public.pos_shifts(merchant_id, opened_by, opened_at, opening_float)
+    VALUES (v_m, v_owner, now() - interval '1 hour', 0);
+  -- ── 631B: owner, no device, client-priced line (old 2-arg call) ────────
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_owner,'role','authenticated')::text, true);
   v_owner_saleop := gen_random_uuid();   -- the OP id, which is what the client sends
   v_saleop := jsonb_build_object('type','sale','op_id',v_owner_saleop,'created_offline_at',now(),

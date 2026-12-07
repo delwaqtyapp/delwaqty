@@ -182,7 +182,27 @@ BEGIN
   IF jsonb_typeof(p_ops) <> 'array' THEN RAISE EXCEPTION 'ops must be an array'; END IF;
   SELECT * INTO v_merchant FROM public.merchants WHERE id = p_merchant_id;
 
-  FOR v_op IN SELECT * FROM jsonb_array_elements(p_ops) LOOP
+  -- 1115: every shift_open op in the batch is applied before any op that needs a shift.
+  --
+  -- The outbox is ordered by the till's created_offline_at, and a batch can carry a sale
+  -- ahead of the shift_open it belongs to - a shift_open that was rejected once and
+  -- re-queued behind sales already waiting. Without this, the sale is processed while its
+  -- shift row does not exist yet and is refused for a reason the same batch was about to
+  -- fix.
+  --
+  -- The limit, stated so nobody widens it by accident: this reorders EXACTLY ONE op type
+  -- for EXACTLY ONE dependency. shift_close is not hoisted, because a close that jumps
+  -- ahead of the sales it should follow would move them out of their own shift. Every
+  -- other op keeps its outbox order, and a sale that still lands outside its shift after
+  -- the hoist is a contradiction and is refused as one.
+  --
+  -- A hoisted shift_open that fails keeps its own result in this batch, so the sale it was
+  -- hoisted for is refused beside the cause rather than on its own.
+  FOR v_op IN
+    SELECT t.value
+      FROM jsonb_array_elements(p_ops) WITH ORDINALITY AS t(value, ord)
+     ORDER BY (t.value->>'type' <> 'shift_open'), t.ord
+  LOOP
     v_type := v_op->>'type';
     v_op_id := (v_op->>'op_id')::uuid;
     -- 419 v2: while locked, refuse everything except the recovery ops;

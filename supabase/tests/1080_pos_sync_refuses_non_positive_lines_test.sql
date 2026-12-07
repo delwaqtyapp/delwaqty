@@ -72,7 +72,7 @@ BEGIN
   ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
     '1080 A: a sale with a qty -1 line was accepted: ' || v_r::text;
   v_reason := v_r->'results'->0->>'reason';
-  ASSERT v_reason LIKE 'NON_POSITIVE_QTY:%',
+  ASSERT split_part(v_reason, ':', 1) = 'NON_POSITIVE_QTY',
     '1080 A: the refusal must be named, got ' || COALESCE(v_reason,'null');
   ASSERT v_reason LIKE '%' || v_p::text,
     '1080 A: the refusal must name the product, got ' || v_reason;
@@ -109,7 +109,7 @@ BEGIN
   ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
     '1080 B: a client-priced line at -100 was accepted: ' || v_r::text;
   v_reason := v_r->'results'->0->>'reason';
-  ASSERT v_reason LIKE 'NEGATIVE_CLIENT_PRICE:%',
+  ASSERT split_part(v_reason, ':', 1) = 'NEGATIVE_CLIENT_PRICE',
     '1080 B: the refusal must be named, got ' || COALESCE(v_reason,'null');
   ASSERT v_reason LIKE '%ghost%', '1080 B: the refusal must name the line, got ' || v_reason;
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
@@ -127,7 +127,7 @@ BEGIN
   ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
     '1080 G: a client-priced line with no unit_price was accepted: ' || v_r::text;
   v_reason := v_r->'results'->0->>'reason';
-  ASSERT v_reason LIKE 'MISSING_CLIENT_PRICE:%',
+  ASSERT split_part(v_reason, ':', 1) = 'MISSING_CLIENT_PRICE',
     '1080 G: the refusal must be named, got ' || COALESCE(v_reason,'null');
   ASSERT v_reason LIKE '%no-price%', '1080 G: the refusal must name the line, got ' || v_reason;
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
@@ -146,7 +146,7 @@ BEGIN
       'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',0))))));
   ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
     '1080 C: a qty 0 line was accepted: ' || v_r::text;
-  ASSERT (v_r->'results'->0->>'reason') LIKE 'NON_POSITIVE_QTY:%',
+  ASSERT split_part(v_r->'results'->0->>'reason', ':', 1) = 'NON_POSITIVE_QTY',
     '1080 C: qty 0 must be refused by the same check, got ' || COALESCE(v_r->'results'->0->>'reason','null');
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
   ASSERT v_n = 1, '1080 C: a refused sale wrote a row, found ' || v_n;
@@ -160,7 +160,7 @@ BEGIN
       'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
   ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
     '1080 F: the qty -1 / price -100 pair was accepted: ' || v_r::text;
-  ASSERT (v_r->'results'->0->>'reason') LIKE 'NON_POSITIVE_QTY:%',
+  ASSERT split_part(v_r->'results'->0->>'reason', ':', 1) = 'NON_POSITIVE_QTY',
     '1080 F: the qty is refused first, got ' || COALESCE(v_r->'results'->0->>'reason','null');
   SELECT count(*), COALESCE(sum(total_amount), 0) INTO v_n, v_total
     FROM public.pos_sales WHERE merchant_id = v_m;
@@ -236,7 +236,7 @@ BEGIN
   ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
     '1080 I: a NaN qty was accepted: ' || v_r::text;
   v_reason := v_r->'results'->0->>'reason';
-  ASSERT v_reason LIKE 'NON_FINITE_QTY:%',
+  ASSERT split_part(v_reason, ':', 1) = 'NON_FINITE_QTY',
     '1080 I: a NaN qty must be named NON_FINITE_QTY, got ' || COALESCE(v_reason,'null');
   ASSERT v_reason NOT LIKE '%convert%',
     '1080 I: the refusal is a conversion error, not a guard: ' || v_reason;
@@ -250,7 +250,7 @@ BEGIN
       'shift_id', v_shift,
       'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty','Infinity','unit_price',100)),
       'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
-  ASSERT (v_r->'results'->0->>'reason') LIKE 'NON_FINITE_QTY:%',
+  ASSERT split_part(v_r->'results'->0->>'reason', ':', 1) = 'NON_FINITE_QTY',
     '1080 K: an Infinity qty must be named NON_FINITE_QTY, got ' || COALESCE(v_r->'results'->0->>'reason','null');
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
   ASSERT v_n = 3, '1080 K: a refused Infinity sale wrote a row, found ' || v_n;
@@ -267,7 +267,7 @@ BEGIN
   ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
     '1080 J: a NaN client price was accepted: ' || v_r::text;
   v_reason := v_r->'results'->0->>'reason';
-  ASSERT v_reason LIKE 'NON_FINITE_PRICE:%',
+  ASSERT split_part(v_reason, ':', 1) = 'NON_FINITE_PRICE',
     '1080 J: a NaN price must be named NON_FINITE_PRICE, got ' || COALESCE(v_reason,'null');
   ASSERT v_reason LIKE '%nan-price%', '1080 J: the refusal must name the line, got ' || v_reason;
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;

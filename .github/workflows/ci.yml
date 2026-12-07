@@ -87,7 +87,7 @@ jobs:
           # the test job, unconditionally, with its own self-test). A tool script on
           # neither list is unclassified on purpose: that is how the next generator gets
           # noticed instead of silently skipped.
-          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule|check_anchor_rowcount)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
           unclassified=$(echo "$files" | grep -vE "$known" || true)
           if [ -n "$unclassified" ]; then
             echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
@@ -220,6 +220,26 @@ jobs:
         run: |
           set -euo pipefail
           python3 tool/check_merchant_insert_arity.py
+
+      - name: Anchor rowcount guard
+        # A migration that rewrites a function body with replace() can put a statement between
+        # a guarded write and the check that reads its result. In PL/pgSQL FOUND and
+        # GET DIAGNOSTICS ... ROW_COUNT report the LAST statement, so a PERFORM set_config(...)
+        # slipped in between an UPDATE and its IF NOT FOUND makes the guard read the PERFORM:
+        # the branch is dead, the body compiles, and the diff shows a marker and a guard that
+        # both look present. 1134 did it twice in the same file - once to the zero-rows branch
+        # of cashier_return_sale and once to admin_upsert_product's product_not_found refusal,
+        # which told a merchant their edit saved when it had not.
+        #
+        # The check resolves each anchor against the body it lands in, using the block's own
+        # md5 pin to pick the body when more than one migration installs that function, then
+        # reads the statement after the anchor with comments skipped - a comment sits between
+        # the UPDATE and the GET DIAGNOSTICS in cashier_return_sale, and a first-line check
+        # misses the case entirely. Whole tree, not changed files.
+        run: |
+          set -euo pipefail
+          python3 tool/check_anchor_rowcount.py --self-test
+          python3 tool/check_anchor_rowcount.py
   test:
     name: Test
     runs-on: ubuntu-latest

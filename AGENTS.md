@@ -30,6 +30,7 @@ Every rule below names the check that fails when it is broken. Where no such che
 | R5 | A number in a report comes from a tool, not from arithmetic on two other numbers. | **NOT ENFORCED, and no check will be built for it.** What replaces enforcement is a discipline: a load-bearing number names the command that produced it, or it is reported as unknown. This rule exists because "master is at 1115, production at 1023" was reported as a 92-migration backlog when the count of files above 1023 was three. A checker over PR bodies was considered and rejected on 2026-12-08 for two reasons: a check that fires on counts teaches lanes to write "a handful" instead of a number, and a vague claim cannot be checked at all while a wrong one can; and the error that prompted the rule was spoken aloud, not written in a PR body, so the checker would not have covered its own case. |
 | R6 | Production is migrated only by something this repository contains. | The applier (`tool/apply_migration.py`, `tool/apply_migration_chain.py`) and the `apply_migration.py --self-test` job. **NOT ENFORCED outside the applier:** a hand-run psql in production leaves no trace this repository can check. |
 | R7 | A sale that has been taken must reach the shop's books. | Two tests, not written yet (cashier lane): one enumerates every terminal refusal code and asserts a clearing path reachable from the app, the other asserts the till refuses each bad state at entry. **NOT ENFORCED until they exist.** |
+| R8 | No statement may be inserted between a guarded write and the check that reads its result. | `tool/check_anchor_rowcount.py` replays every migration's `replace()` and anchor-concatenation surgery, resolves each anchor against the body it lands in (the block's own md5 pin picks the body when more than one migration installs that function), and fails when a statement ends up between a write and the `FOUND` or `ROW_COUNT` read that follows it - naming the file, the function, the write and the read. Comments are skipped first, because a comment between the UPDATE and the GET DIAGNOSTICS is what made the first hand pass miss the case. Landed 2026-12-08: 1134 shipped two of these in one file, one of them telling a merchant that an edit to a product that was not theirs had saved. |
 
 ### R7 in full
 
@@ -242,3 +243,39 @@ sprint N: <description>
 | Git remote | `https://github.com/delwaqtyapp/delwaqty` |
 | Session env | `$env:PUB_CACHE = "E:\app\pub-cache"` |
 | Session env | `$env:GRADLE_USER_HOME = "E:\app\.gradle"` |
+
+## Guarded writes and the checks that read them
+
+No statement may be inserted between a guarded write and the check that reads its result.
+In PL/pgSQL `FOUND` is set by the last `PERFORM`, `UPDATE`, `INSERT`, `DELETE` or
+`SELECT INTO`, so a helper call slipped in between the write and its `IF NOT FOUND`
+silently disables the check. The body still compiles, the guard still looks present, and
+every count still matches.
+
+Where a function has to survive later string surgery, it captures the row count into a
+variable at the point of the write and tests the variable:
+
+```sql
+UPDATE public.products SET stock_quantity = stock_quantity - v_qty
+ WHERE id = v_product_id AND stock_quantity >= v_qty;
+GET DIAGNOSTICS v_rows = ROW_COUNT;
+IF v_rows = 0 THEN
+  RAISE EXCEPTION 'INSUFFICIENT_STOCK %', v_product_name;
+END IF;
+```
+
+A variable survives an inserted statement where `FOUND` does not.
+
+Enforced twice. `supabase/tests/1140_pos_stock_refusal_and_availability_test.sql` runs it: a
+sale of 3 against a stock of 2 must raise and must leave the number at 2. That test fails if
+the check is ever clobbered again.
+
+`tool/check_anchor_rowcount.py` enforces it statically, because the test only covers the
+functions it exercises. The check reads every migration that rewrites a body with `replace()`
+or an anchor concatenation, resolves the anchor against the body it lands in (the block's own
+md5 pin picks the body when more than one migration installs that function), and fails when a
+statement ends up between a write and the `FOUND` or `ROW_COUNT` read that follows it,
+naming the file and the function. Comments are skipped before that decision: a comment sits
+between the UPDATE and the GET DIAGNOSTICS in `cashier_return_sale`, and a first-line check
+misses the case. 1134 shipped two of these in one file, one of them telling a merchant that
+an edit to a product that was not theirs had saved.

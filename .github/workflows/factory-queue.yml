@@ -1,0 +1,19 @@
+name: factory queue check
+
+on:
+  pull_request:
+    paths:
+      - 'docs/factory/QUEUE.md'
+      - 'docs/factory/queue_check.py'
+      - '.github/workflows/factory-queue.yml'
+
+jobs:
+  queue-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: queue check (an item leaves only when the check passes)
+        run: python3 docs/factory/queue_check.py

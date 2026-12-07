@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/admin/referrals/data/admin_referral_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -72,9 +73,7 @@ class _AdminReferralCodesPageState
       _errorText = null;
     });
     try {
-      final page = await _api.list(
-        code: _lookup.isEmpty ? null : _lookup,
-      );
+      final page = await _api.list(code: _lookup.isEmpty ? null : _lookup);
       if (!mounted) return;
       setState(() {
         _rows = page.codes;
@@ -123,14 +122,11 @@ class _AdminReferralCodesPageState
     } on AdminReferralRefusal catch (e) {
       if (!mounted) return;
       setState(() => _loadingMore = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_refusalText(l10n, e.code))));
+      context.showAppSnackBar(_refusalText(l10n, e.code), isError: true);
     } catch (_) {
       if (!mounted) return;
       setState(() => _loadingMore = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.adminReferralLoadFailed)));
+      context.showAppSnackBar(l10n.adminReferralLoadFailed, isError: true);
     }
   }
 
@@ -177,8 +173,7 @@ class _AdminReferralCodesPageState
     if (fresh.isRevoked) {
       // Somebody cancelled it between the load and now. Say so instead of
       // opening a confirmation for an action that can no longer happen.
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.adminReferralCancelled)));
+      context.showAppSnackBar(l10n.adminReferralCancelled);
       await _load();
       return;
     }
@@ -195,18 +190,13 @@ class _AdminReferralCodesPageState
       if (!mounted) return;
       // No count here on purpose: the dialog carried the number the admin
       // decided on, and a second figure in the toast could disagree with it.
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.adminReferralRevokedDone(fresh.code))),
-      );
+      context.showAppSnackBar(l10n.adminReferralRevokedDone(fresh.code));
     } on AdminReferralRefusal catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_refusalText(l10n, e.code))));
+      context.showAppSnackBar(_refusalText(l10n, e.code), isError: true);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.adminReferralGenericError)));
+      context.showAppSnackBar(l10n.adminReferralGenericError, isError: true);
     }
     if (mounted) await _load();
   }

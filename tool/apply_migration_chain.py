@@ -35,6 +35,7 @@ the order that ran.
 """
 
 import argparse
+import fcntl
 import os
 import re
 import subprocess
@@ -61,6 +62,21 @@ LEDGER_BOOTSTRAP = (
     "  name text\n"
     ");\n"
 )
+
+
+def make_stdout_blocking():
+    """A step's stdout on a hosted runner is a non-blocking pipe.
+
+    A write that cannot complete raises BlockingIOError, and Python turns that into
+    exit code 120 when it flushes at shutdown: job 146380281915 failed that way after
+    the chain had applied all 427 migrations. Blocking writes wait for the reader
+    instead, which is what a log wants.
+    """
+    try:
+        flags = fcntl.fcntl(sys.stdout.fileno(), fcntl.F_GETFL)
+        fcntl.fcntl(sys.stdout.fileno(), fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
+    except (OSError, ValueError):
+        pass
 
 
 def chain_files(directory):
@@ -146,6 +162,7 @@ def main(argv):
     parser.add_argument("--check", action="store_true",
                         help="build the script and report it, connecting to nothing")
     args = parser.parse_args(argv)
+    make_stdout_blocking()
 
     applied, skipped = chain_files(args.dir)
     print("chain: %d migration(s) in numeric order, %s .. %s"
@@ -177,11 +194,17 @@ def main(argv):
                                      encoding="utf-8") as handle:
         handle.write(script)
         path = handle.name
-    # The order, before it runs: the script is applied top to bottom, and these lines
-    # are what the run is evidence about. The \\warn markers below are the same order
-    # as psql reached it, on stderr, so a failure names the file it died on.
-    for index, migration in enumerate(migrations, 1):
-        print("chain: script order %d/%d %s" % (index, len(migrations), migration.name))
+    # The order, before it runs: the script is applied top to bottom. The head and the
+    # tail are printed rather than all of it - 427 lines of the middle is not evidence
+    # of anything the two ends do not show, and this step's log already carries the
+    # stack's own output. The \\warn markers below are the same order as psql reached
+    # it, on stderr, so a failure names the file it died on.
+    plan = ["%d/%d %s" % (index, len(migrations), migration.name)
+            for index, migration in enumerate(migrations, 1)]
+    for line in plan[:1] + plan[-6:]:
+        print("chain: script order " + line)
+    if len(plan) > 7:
+        print("chain: script order (%d more in the middle)" % (len(plan) - 7))
     try:
         proc = subprocess.run(
             ["psql", transport.url, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-f", path],
@@ -190,7 +213,7 @@ def main(argv):
         os.unlink(path)
 
     printed = [line for line in (proc.stderr or "").splitlines() if line.strip()]
-    for line in printed:
+    for line in printed[-10:]:
         print(line)
     if proc.returncode != 0:
         reached = next((line for line in reversed(printed)

@@ -69,7 +69,7 @@ jobs:
           # to how the database gets built used to set db=false and skip the one job
           # that would have run against the result - the detector disagreeing with
           # itself about what "touches the database" means.
-          db='^(supabase/|\.github/workflows/|tool/start_local_db\.sh$|tool/gen_geo_places_517\.py$|tool/gen_geo_boundaries\.py$|tool/gen_regions_names_515\.py$|tool/gen_regions_names_516\.py$)'
+          db='^(supabase/|\.github/workflows/|tool/start_local_db\.sh$|tool/apply_migration_chain\.py$|tool/gen_geo_places_517\.py$|tool/gen_geo_boundaries\.py$|tool/gen_regions_names_515\.py$|tool/gen_regions_names_516\.py$)'
           if echo "$files" | grep -qE "$db"; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
@@ -440,6 +440,13 @@ jobs:
         # the PR verdict; this copy is what keeps this job from building the
         # database in the first place.
         run: python3 tool/check_migration_filenames.py
+
+      - name: Install the SQL parser
+        # tool/apply_migration_chain.py refuses to run without pglast: the
+        # transaction-control check is a parse of each file, not a scan of its text,
+        # so a missing parser is no check at all. Same pin as the applier self-test.
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
 
       - name: Start local database
         # --debug is not decoration: without it a migration that RAISEs a notice

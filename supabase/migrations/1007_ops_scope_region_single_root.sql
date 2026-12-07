@@ -69,7 +69,7 @@
 -- body that keeps the shape and changes the meaning, and the point of this
 -- preflight is that 1007 never overwrites a definition it was not written against.
 --   c_361  : 361_lab_f06_f07_f08_regional_isolation.sql's approved body, 259 chars
---   c_1007 : this file's own body, 1125 chars - a re-run, which is a no-op
+--   c_1007 : this file's own body, 1142 chars - a re-run, which is a no-op
 -- Both were read back from the database after the round trip, not copied from the
 -- file text, so a whitespace change on either side fails the pin instead of sliding
 -- through it.
@@ -77,7 +77,7 @@ DO $pre1007$
 DECLARE
   v_body text;
   c_361  CONSTANT text := '9ca91e55565b7edc7a0b18ab416238f1';
-  c_1007 CONSTANT text := '8cf90cc021370faf0b3b81611d0fcbb6';
+  c_1007 CONSTANT text := 'a283d18a2f3422ea38a3a788d8dcbe36';
   v_md5  text;
 BEGIN
   SELECT p.prosrc INTO v_body
@@ -131,7 +131,7 @@ BEGIN
 
   IF array_length(v_roots, 1) > 1 THEN
     RAISE EXCEPTION
-      'ops_scope_region: % root regions exist (%), so a region-less entity has no single root to scope against',
+      'SCOPE_UNRESOLVED: ops_scope_region found % root regions (%), so a region-less entity has no single root to scope against',
       array_length(v_roots, 1), v_named
       USING ERRCODE = 'raise_exception',
             HINT = 'Give the extra roots a parent, or have the caller pass an explicit region. Do not reorder by created_at to pick one.';

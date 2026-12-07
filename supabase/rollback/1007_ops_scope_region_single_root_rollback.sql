@@ -24,7 +24,7 @@ DO $pre1007r$
 DECLARE
   v_body text;
   c_361  CONSTANT text := '9ca91e55565b7edc7a0b18ab416238f1';
-  c_1007 CONSTANT text := '8cf90cc021370faf0b3b81611d0fcbb6';
+  c_1007 CONSTANT text := 'a283d18a2f3422ea38a3a788d8dcbe36';
   v_md5  text;
 BEGIN
   SELECT p.prosrc INTO v_body

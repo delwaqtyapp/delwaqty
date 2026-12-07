@@ -198,17 +198,26 @@ jobs:
             exit 0
           fi
           check() {
-            # length(), not octet_length(): every migration in the chain pins characters, and a
-            # cross-check measured in a different unit from the thing it cross-checks is not a
-            # cross-check. This body carries 185 non-ASCII characters (the Arabic note strings), so
-            # octet_length reported 17040 for a body the migrations call 16855 - two correct numbers
-            # that can never agree. md5 is the exact check; the length is the sanity check on top.
-            got=$(psql "$DB" -AtF'|' -c "select substr(md5(prosrc),1,8)||'/'||length(prosrc) from pg_proc where oid = to_regprocedure('$1')")
-            if [ "$got" != "$2" ]; then
-              echo "::error::$1 is $got (md5/characters), expected $2 (md5/characters)"
+            # Every pin in this repo is length(prosrc): characters. A cross-check measured in a
+            # different unit from the thing it cross-checks is not a cross-check, and this body
+            # carries 185 non-ASCII characters (the Arabic note strings), so octet_length reported
+            # 17040 for a body the migrations call 16855 - two correct numbers that can never agree.
+            # So this prints BOTH, labelled, and compares characters: md5 is the exact check,
+            # characters are the pin, bytes are there to say which unit a disagreement is in.
+            # md5(prosrc) is Postgres hashing the body's UTF-8 bytes, which is what the migrations'
+            # own pins hash; a hash taken over a differently encoded copy of the same text is a
+            # different value, so the hash is only comparable when both sides are taken this way.
+            got=$(psql "$DB" -At -c "select substr(md5(prosrc),1,8)||'|'||length(prosrc)||'|'||octet_length(prosrc) from pg_proc where oid = to_regprocedure('$1')")
+            if [ -z "$got" ]; then
+              echo "::error::$1 does not exist on this database, so nothing can be said about its body"
               return 1
             fi
-            echo "$1 = $got"
+            IFS='|' read -r got_md5 got_chars got_bytes <<< "$got"
+            if [ "$got_md5/$got_chars" != "$2" ]; then
+              echo "::error::$1 is $got_md5/$got_chars characters ($got_bytes bytes), expected $2 characters"
+              return 1
+            fi
+            echo "$1 = $got_md5/$got_chars characters ($got_bytes bytes)"
           }
           # Each expectation is the hash the LAST migration installing that function asserts in its
           # own post-check, so this job cross-checks the migrations instead of rubber-stamping them.

@@ -13,10 +13,12 @@
 --   B. a client-priced line (no product row) with unit_price -100 is refused as
 --      NEGATIVE_CLIENT_PRICE and writes nothing. Before 1080 that line recorded a sale
 --      total of 0 on a sale that never existed as far as the money was concerned;
---   G. a client-priced line with NO unit_price is refused as MISSING_CLIENT_PRICE. Before
---      1080 it wrote a sale with total_amount NULL, subtotal NULL and line_total NULL,
---      plus a commission row with gross, commission and net NULL and status 'computed':
---      the till recorded that it sold something and recorded no money for it;
+--   G. a client-priced line with NO unit_price is refused as MISSING_CLIENT_PRICE, naming
+--      the line. Before 1080 the sale died at pos_sales.subtotal's NOT NULL constraint: the
+--      op still failed and still stayed queued, but its reason was the database's own
+--      sentence about a column, which names no line and gives the cashier nothing to act
+--      on. The case is about the shape of the refusal, not about catching a NULL total -
+--      the schema prevents a NULL total, so that was never the harm;
 --   C. qty 0 is refused the same way as qty -1: the boundary is <= 0, not < 0;
 --   F. the pair that moved money (qty -1 with unit_price -100 on a client-priced line)
 --      is refused on the qty before the price is looked at, so no sale can exist with
@@ -148,8 +150,12 @@ BEGIN
   ASSERT v_reason LIKE '%no-price%', '1080 G: the refusal must name the line, got ' || v_reason;
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
   ASSERT v_n = 1, '1080 G: a refused sale wrote a row, found ' || v_n;
-  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m AND total_amount IS NULL;
-  ASSERT v_n = 0, '1080 G: a sale with no total was recorded';
+  -- This replaces a count on total_amount IS NULL, which could never be non-zero because the
+  -- column is NOT NULL: it read as coverage and proved nothing. What the guard actually changes
+  -- is the shape of the failure - without it the op still rolls back, and the till is handed the
+  -- constraint's sentence instead of a reason that names the line.
+  ASSERT position('pos_sales' in v_reason) = 0 AND position('not-null' in lower(v_reason)) = 0,
+    '1080 G: the refusal must be named, not the database constraint - got ' || v_reason;
   SELECT count(*) INTO v_n FROM public.platform_commissions WHERE member_id = v_owner;
   ASSERT v_n = 1, '1080 G: a refused sale added a commission row, found ' || v_n;
 

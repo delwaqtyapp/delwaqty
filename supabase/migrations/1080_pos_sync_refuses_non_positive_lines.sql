@@ -13,12 +13,14 @@
 --      with qty -1 and unit_price -100 made line_total +100, the recorded sale total
 --      +100, and commission was charged on it. Two negatives combining into money is
 --      the defect, and it was reachable with no special access.
---   3. A client-priced line with NO unit_price at all was accepted and wrote a sale
---      with total_amount NULL, subtotal NULL and line_total NULL, plus a
---      platform_commissions row with gross_amount, commission_amount and net_amount
---      NULL and status 'computed'. The till recorded that it sold something, recorded
---      no money for it, and the commission row says it was computed. This is the worse
---      of the three: the negative line at least produced a number.
+--   3. A client-priced line with NO unit_price at all was accepted, and the sale died at
+--      the insert instead of being refused: pos_sales.subtotal and total_amount are NOT
+--      NULL, so the write raised a raw not-null violation on subtotal. The op-level
+--      handler caught it, the op rolled back and stayed queued - the batch was never at
+--      risk - but the reason handed back to the till was the database's own sentence,
+--      naming a column, with no line name and nothing a cashier can act on. The refusal
+--      below replaces it with MISSING_CLIENT_PRICE:<name>. This is the worse of the three
+--      for that reason: the negative line at least produced a number.
 --   4. The stock loop applied the negative qty as an INCREASE, under a move of kind
 --      'sale'. So the only reliable effect of a negative line was stock arriving on
 --      the shelf with no return record, under a move that says a sale put it there.
@@ -388,11 +390,12 @@ BEGIN
             -- 1080: the fallback stays - a catalog-only drug sold offline has no
             -- server price, and refusing it would break a path that earns. What it
             -- may not carry is a price of its own making that is absent or
-            -- negative. Absent is the worse of the two: it writes a sale with
-            -- total_amount NULL, so the till records that it sold something and
-            -- records no money for it, and the commission computed from that total
-            -- is NULL as well. Negative, paired with a negative qty, is the line
-            -- that turns a sale into a credit.
+            -- negative. Absent is the worse of the two: pos_sales.subtotal is NOT
+            -- NULL, so the write raises a not-null violation and the op fails with
+            -- the database's own sentence as its reason - it names a column, not the
+            -- line, and there is nothing in it a cashier can act on. The refusal below
+            -- names the line instead. Negative, paired with a negative qty, is the
+            -- line that turns a sale into a credit.
             IF v_unit IS NULL THEN
               RAISE EXCEPTION 'MISSING_CLIENT_PRICE:%',
                 COALESCE(NULLIF(v_item->>'name',''), '?');
@@ -782,7 +785,9 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  IF md5(v_src) <> '371e7263a6b05f3aeb67f1492dbb1116' OR length(v_src) <> 39405 THEN
+  -- These two pins are the body's, comments included: editing a comment inside $function$ moves
+  -- both, so an edit that looks like prose still has to recompute them.
+  IF md5(v_src) <> '45276ed6249500a026bc233737c33c22' OR length(v_src) <> 39509 THEN
     RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;

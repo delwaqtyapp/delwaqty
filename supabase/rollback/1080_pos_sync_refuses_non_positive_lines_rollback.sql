@@ -1,14 +1,14 @@
 -- Rollback for 1080: NOT USABLE. This file refuses.
 --
 -- 1080's body cannot be rolled back to 837's, because 837's body has no finite-price
--- guard. 1080's own comment (:325-331) says what that body did with a NaN price: it booked
+-- guard. 1080's own comment (:337-342) says what that body did with a NaN price: it booked
 -- a sale whose total is NaN, and NaN propagates through every sum the shop reads
 -- afterwards. A rollback that restores that path is a rollback written as though the file
 -- above it did not exist - the defect the 1055 rollback was rejected for - and shipping it
 -- next to the fix would ship the fix and its undo together.
 --
--- So this file pins the body it would have removed (371e7263a6b05f3aeb67f1492dbb1116 /
--- 39405) and then refuses unconditionally. It installs nothing and restores nothing on
+-- So this file pins the body it would have removed (45276ed6249500a026bc233737c33c22 /
+-- 39509) and then refuses unconditionally. It installs nothing and restores nothing on
 -- purpose: the way back from 1080 is a forward migration above it that restores 837's
 -- behaviour WITH the finite-price guard, not a restore of the unguarded body. There is no
 -- override: an acknowledgement cannot repair a body.
@@ -24,7 +24,7 @@ BEGIN
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1080 rollback: cashier_sync_push(uuid,jsonb,uuid,text) is missing - this rollback is only for a target where 1080 was applied';
   END IF;
-  IF md5(v_src) <> '371e7263a6b05f3aeb67f1492dbb1116' OR length(v_src) <> 39405 THEN
+  IF md5(v_src) <> '45276ed6249500a026bc233737c33c22' OR length(v_src) <> 39509 THEN
     RAISE EXCEPTION '1080 rollback: this is not the body 1080 installed (md5 %, length %) - refusing', md5(v_src), length(v_src);
   END IF;
 

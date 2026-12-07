@@ -78,7 +78,9 @@ Does not reproduce:
   rows, so the collision is latent rather than immediate - it becomes real the moment a
   data load is added, which is the next artifact.
 * **Relation ownership.** 278 relations in `public` are owned by `postgres` and 3 by
-  `supabase_admin`. The dump emits no `OWNER TO`, so every object belongs to the restoring
+  `supabase_admin` (measured 2026-12-07 15:20; an earlier read reported 5, whose query has
+  not been reproduced - a count that includes sequences and views alongside tables would
+  account for it, and that is the one thing to check first when reconciling). The dump emits no `OWNER TO`, so every object belongs to the restoring
   role. `pg_has_role` answers differently as a result, and any security check that uses it
   answers differently too.
 * **The platform's own objects**: 7 event triggers, the `supabase_admin` default-ACL rows,
@@ -88,6 +90,18 @@ Does not reproduce:
 
 Run all of them on both sides. Each one compares a **set**, not a count, wherever a set is
 possible: a count of 38 column grants on both sides is not the same claim as the same 38.
+
+### 5.0 The role the check runs as
+
+    SELECT current_user, session_user, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user);
+
+**Record both names in the output of every check, and fail the run if `rolsuper` is true.**
+On production `postgres` is **not** a superuser (`rolsuper = false`) and `supabase_admin`
+**is**. `pg_has_role(relowner, 'MEMBER')` returns true for every role under a superuser, so
+a rehearsal that connects as `supabase_admin` passes ownership and privilege checks that
+production would fail - a green result from the wrong role is worse than a red one. The
+rehearsal must connect as the role production connects as, and if that is `postgres` then
+the 3 `supabase_admin`-owned relations in `public` are the ones to watch.
 
 ### 5.1 Object fingerprint
 
@@ -107,6 +121,12 @@ identity columns, RLS flags. Compared as sets keyed by identity, and for functio
      WHERE a.attacl IS NOT NULL AND a.attnum > 0 AND NOT a.attisdropped
      ORDER BY 1, 2, 3, 4, 5;
 
+**Provenance:** measured 2026-12-07 15:20. An earlier read that day reported 27 entries,
+missing `suggestions` (10 columns) and `merchants.id` (1); its query has not been
+reproduced, and the two figures differ by exactly those two tables. The 38 stands, and the
+disagreement is recorded here so the next person to re-measure knows it was resolved
+rather than that this document is stale.
+
 Production today: **38 entries over 5 tables** - `merchant_staff` 15 columns,
 `cashier_devices` 11, `suggestions` 10, `merchants` 1 (`id`), `products` 1 (`id`), all
 `authenticated` with SELECT only. `authenticated` holds **no table-level SELECT** on
@@ -123,8 +143,12 @@ is a permission error in the app rather than anything visible in the database.
       LEFT JOIN pg_roles r ON r.oid = x.grantee
      WHERE n.nspname = 'public' AND p.proacl IS NOT NULL;
 
+**Provenance:** measured 2026-12-07 15:20.
+
 Production today: **1,733 functions, every one with an explicit ACL, and 0 left at the
-default.** The default matters: a newly created function is granted `EXECUTE` to `PUBLIC`,
+default.** That is why this check is per-function and not a count: **there is no function
+on production relying on the PUBLIC default, so the restore has one specific ACL to
+reproduce for every single one of them.** The default matters: a newly created function is granted `EXECUTE` to `PUBLIC`,
 so a restore that does not carry the revokes hands `PUBLIC` execute on every function,
 including the `SECURITY DEFINER` ones. **This is the only defect in the list that makes a
 restore less safe than production rather than merely less complete.**
@@ -143,6 +167,11 @@ for the first data load.
 
     SELECT pg_get_userbyid(defaclrole), coalesce(n.nspname,''), defaclobjtype, defaclacl
       FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace;
+
+**Provenance:** measured 2026-12-07 15:20 - 30 rows, 9 owned by `postgres`, 21 by
+`supabase_admin`. An earlier read that day reported 16 rows across `public`, `graphql`,
+`graphql_public` and `supabase_functions`; that set matches a fresh project's defaults more
+than production's catalog, and its query has not been reproduced.
 
 The row that matters for the rewrite is one of the 9: owned by `postgres` in `public`,
 `{postgres=arwdDxtm, authenticated=rxtm, service_role=arwdDxtm, backup=r, backup_ro=r}` -
@@ -191,8 +220,12 @@ more than production has ever recorded.
 false positive and is not a defect of the artifact.** The number came from comparing
 explicit function ACLs on one side against all functions on the other; function grants were
 out of the dump's scope at the time, which the tool's own comments recorded. That scope is
-now closed - the current artifact carries 2,676 `GRANT EXECUTE` and 983 `REVOKE ... ON
-FUNCTION` statements, against production's 1,733 explicitly-ACL'd functions.
+now closed. **The evidence is artifact `prod-shape-dump-20261207-v10.sql`, md5
+`224b97ae4a9e3b450165c264249b3301`, regenerated 2026-12-07 14:42** - it carries 2,676
+`GRANT EXECUTE` and 983 `REVOKE ... ON FUNCTION` statements against production's 1,733
+explicitly-ACL'd functions. The regeneration history, so a citation is traceable: `v7` was
+current until 14:34, `v8` added reloptions and column grants, `v9` added publication
+membership, `v10` added the cron block.
 
 ## 7. What a migration pass through this restore does and does not fix
 

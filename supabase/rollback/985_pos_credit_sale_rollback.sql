@@ -4,12 +4,14 @@ BEGIN
 -- to three states, and the two functions 985 widened go back to their 945 / 442 / 856
 -- bodies verbatim.
 --
--- WHY THE RETURN PATH COMES BACK AS 984's BODY AND NOT 856's: 984 is the migration that
--- puts cashier_return_sale back on a database that never got 856, and it installs 856's
--- text plus the round-to-3 stock restore. So the body this rollback must restore is
--- e77f0ce7 (984's amended body). 1730a88e is 856's own text - what 984 installed before
--- the amendment, and what a pin here would name if nobody had looked. Pinning 1730a88e
--- refuses on every database, because 984 always runs first and what it leaves is e77f0ce7.
+-- WHY THE RETURN PATH COMES BACK AS 984's BODY: 984 is the migration that puts
+-- cashier_return_sale back on a database that never got 856. Its body is 856's text except the
+-- stock restore, which 984 truncates against the cumulative target and reconciles with
+-- pos_return_lines.stock_restored, with the difference made integral where it is computed -
+-- 149a84a6 / 13148. 985 widens that body and this rollback restores it, so this file carries
+-- that body verbatim, not 856's, and the pin below is 149a84a6. A pin that names a body nobody
+-- installs refuses on every database, which is what earlier cuts of this file did when they
+-- pinned 1730a88e, then e77f0ce7, then d98ce4e9.
 --
 -- WHAT IT DOES WITH DEFERRED COMMISSIONS, and why it is not a refusal any more:
 --
@@ -75,7 +77,7 @@ BEGIN
     RAISE EXCEPTION '985 rollback: platform_commission_summary is not the 985 body';
   END IF;
 
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'))) <> 'e5ce7f11834109c1638f8ca59a8ce78a' THEN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'))) <> '87080ca7ffc20bb54184dfdca19ebef5' THEN
     RAISE EXCEPTION '985 rollback: cashier_return_sale is not the 985 body';
   END IF;
 
@@ -642,7 +644,7 @@ DECLARE
   v_num bigint;
   v_el jsonb; v_idx int; v_qty numeric; v_seen int[] := '{}';
   v_item jsonb; v_q numeric; v_n numeric; v_cprev numeric; v_amt numeric;
-  v_applied numeric; v_restore numeric; v_prod uuid;
+  v_applied numeric; v_restore numeric; v_prod uuid; v_target numeric; v_restored numeric;
   v_plan jsonb := '[]'::jsonb; v_row jsonb;
   v_total numeric := 0;
   v_t numeric; v_rprev numeric; v_rnew numeric;
@@ -724,7 +726,34 @@ BEGIN
     v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 3) - round(v_applied * v_cprev / v_q, 3);
+    -- THE CUMULATIVE TARGET, TRUNCATED ONCE, MINUS WHAT WAS ACTUALLY RESTORED.
+    -- trunc, not round: a half unit must put NOTHING back rather than a whole one. round makes the
+    -- shelf OVERSTATE stock - the app offers goods that are not there and a customer at the counter
+    -- is told no - while trunc makes it understate, which costs a sale that could have been made
+    -- and is recoverable. The target is computed from the running total returned, so no sequence
+    -- of partial returns can push the shelf above what the sale took.
+    -- The old form subtracted a restore it only ASSUMED had happened:
+    --   round(a*(cprev+q)/q, 0) - round(a*cprev/q, 0)
+    -- so when a restore was clamped to 0 - the products row did not match, or the line has no
+    -- product_id - it kept subtracting that amount on every later return and the shelf stayed
+    -- short forever. Reading stock_restored back reconciles the arithmetic with the record.
+    -- products.stock_quantity being integer is what forces the choice at all; 1009 makes it
+    -- numeric(12,3) and the rounding question disappears with it.
+    -- The sum is NET ACROSS RETURNS AND UNDOS, and it is net without a second term:
+    -- cashier_return_undo writes a mirror line for the undone return with stock_restored negated
+    -- and qty negated, so an undone return stops counting as restored here by arithmetic rather
+    -- than by a filter. pos_returns_one_undo still refuses a second undo of the same return; this
+    -- read does not touch that guard.
+    SELECT COALESCE(sum(rl.stock_restored), 0) INTO v_restored
+      FROM public.pos_return_lines rl
+     WHERE rl.sale_id = v_sale.id AND rl.line_index = v_idx;
+    v_target := trunc(v_applied * (v_cprev + v_qty) / v_q);
+    -- Integral where it is MADE. v_restored is sum() over numeric(12,3), so it carries scale 3
+    -- even when it is zero; numeric subtraction takes the larger scale, so the difference is
+    -- 3.000 for a whole-unit restore, and that is what `->>` would hand the ::int below. The
+    -- trunc is on the difference, not a second rounding: same direction as the target above - a
+    -- fractional remainder understates the shelf rather than overstating it.
+    v_restore := trunc(GREATEST(v_target - v_restored, 0));
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));
@@ -880,8 +909,8 @@ BEGIN
     RAISE EXCEPTION '985 rollback: the restored commission summary is not 958''s body';
   END IF;
 
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'))) <> 'e77f0ce76939086abb28133bf7c2b3d0' THEN
-    RAISE EXCEPTION '985 rollback: the restored return path is not the body 984 installs (856''s, plus the round-to-3 restore correction)';
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)'))) <> '149a84a60fda7eba718496be03fc56fa' THEN
+    RAISE EXCEPTION '985 rollback: the restored return path is not the body 984 installs (984''s text, integral at the producer, 149a84a6 / 13148)';
   END IF;
 END;
 

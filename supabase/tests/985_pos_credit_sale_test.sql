@@ -553,6 +553,118 @@ END $$;
 END
 $test$;
 
-SELECT 'PASS985: credit sale, replay, foreign customer, dropped nine-arg signature, void reversal, partial return, deferred bucket' result;
+
+
+-- S. A FRACTIONAL RETURN RESTOVES A WHOLE UNIT OR NOTHING, AND THE CHOICE IS TRUNC.
+-- This fails on the two-term round form: half of a one-unit line gives round(0.5) = 1, so the
+-- shelf gains a unit that never left the shop. With trunc(cumulative target) the first half
+-- restores 0 and the second half restores the one unit that was taken.
+-- What it cannot prove: weighed goods. products.stock_quantity is integer, so a fractional
+-- restore is a rounding question here rather than an arithmetic one; 1009 widens the column.
+DO $s985$
+DECLARE
+  m1 uuid := (SELECT m1 FROM _t985);
+  o1 uuid := (SELECT o1 FROM _t985);
+  p2 uuid; v_sale uuid; r jsonb; v_shelf int; v_restored numeric;
+BEGIN
+  INSERT INTO public.products(merchant_id,name,price,stock_quantity)
+    VALUES (m1,'zz-985 half',10,1) RETURNING id INTO p2;
+  PERFORM set_config('request.jwt.claim.sub', o1::text, true);
+  SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',p2,'qty',1)),
+    0, 'cash', NULL, NULL, 'zz-985-key-S', NULL, NULL, NULL) INTO r;
+  ASSERT (r->>'ok')::boolean, '985 S: the setup sale must be accepted, got ' || coalesce(r::text,'null');
+  v_sale := (r->>'sale_id')::uuid;
+  SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = p2;
+  ASSERT v_shelf = 0, '985 S: selling the only unit must leave 0, got ' || coalesce(v_shelf::text,'null');
+  -- pos_create_sale takes INTEGER quantities only (v_qty := (v_item->>'qty')::int) and does not
+  -- stamp is_weight_based, so a sale it creates cannot carry a weighed line. The flag is what
+  -- cashier_return_sale checks before it accepts a fractional qty - without it the return below is
+  -- refused as INVALID_QTY and this block never reaches the arithmetic it is here to test - and a
+  -- real weighed sale carries it from cashier_sync_push. Stamp it on the recorded line.
+  UPDATE public.pos_sales s
+     SET items = (SELECT jsonb_agg(l || jsonb_build_object('is_weight_based', true) ORDER BY t.ord)
+                    FROM jsonb_array_elements(s.items) WITH ORDINALITY AS t(l, ord))
+   WHERE s.id = v_sale;
+
+  SELECT public.cashier_return_sale(m1, v_sale::text,
+    jsonb_build_array(jsonb_build_object('line_index',0,'qty',0.5)), 'zz-985 half A', gen_random_uuid()) INTO r;
+  ASSERT (r->>'ok')::boolean, '985 S: the fractional return must be accepted, got ' || coalesce(r::text,'null');
+  SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = p2;
+  ASSERT v_shelf = 0,
+    '985 S: half of a one-unit line must restore NOTHING; the shelf moved to ' || coalesce(v_shelf::text,'null') || ', which is what round() does';
+
+  SELECT public.cashier_return_sale(m1, v_sale::text,
+    jsonb_build_array(jsonb_build_object('line_index',0,'qty',0.5)), 'zz-985 half B', gen_random_uuid()) INTO r;
+  ASSERT (r->>'ok')::boolean, '985 S: the second fractional return must be accepted, got ' || coalesce(r::text,'null');
+  SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = p2;
+  ASSERT v_shelf = 1, '985 S: the two halves must restore exactly the one unit taken, got shelf ' || coalesce(v_shelf::text,'null');
+  SELECT COALESCE(sum(stock_restored),0) INTO v_restored FROM public.pos_return_lines WHERE sale_id = v_sale;
+  ASSERT v_restored = 1, '985 S: the line records must sum to the unit restored, got ' || coalesce(v_restored::text,'null');
+END $s985$;
+
+-- T. THE RECONCILIATION CASE: a restore that was CLAMPED to zero is not subtracted for ever.
+-- Two partial returns of one line, the first taken while the product row was untracked. The old
+-- form subtracted that first restore anyway on every later return; reading stock_restored back
+-- does not.
+-- The restore is the cumulative target rounded once, minus what the database RECORDED as already
+-- restored for that line (pos_return_lines.stock_restored), rather than the difference of two
+-- independently rounded terms. The two agree while every step actually writes its restore; they
+-- part company when a step is clamped - the product row is untracked (stock_quantity NULL), so the
+-- UPDATE matches nothing, no movement is written and stock_restored records 0 - and the old
+-- arithmetic then subtracts an amount it only assumed had been put back, under-restoring forever
+-- after. This block builds exactly that: return one unit while the row is untracked, re-track it,
+-- return a second unit, and read the shelf.
+-- What it does NOT prove: that a half unit returns a half unit. products.stock_quantity is
+-- integer, so a fractional restore is rounded at the target; that is 1009's job, not this file's.
+DO $s985$
+DECLARE
+  m1 uuid := (SELECT m1 FROM _t985);
+  o1 uuid := (SELECT o1 FROM _t985);
+  p2 uuid; v_sale uuid; r jsonb;
+  v_shelf int; v_restored numeric; v_moves numeric; v_applied numeric;
+BEGIN
+  INSERT INTO public.products(merchant_id,name,price,stock_quantity)
+    VALUES (m1,'zz-985 p2',10,100) RETURNING id INTO p2;
+  PERFORM set_config('request.jwt.claim.sub', o1::text, true);
+
+  SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',p2,'qty',3)),
+    0, 'cash', NULL, NULL, 'zz-985-key-T', NULL, NULL, NULL) INTO r;
+  ASSERT (r->>'ok')::boolean, '985 T: the setup sale must be accepted, got ' || coalesce(r::text,'null');
+  v_sale := (r->>'sale_id')::uuid;
+  SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = p2;
+  ASSERT v_shelf = 97, '985 T: selling 3 of 100 must leave 97, got ' || coalesce(v_shelf::text,'null');
+  SELECT (items->0->>'stock_applied')::numeric INTO v_applied FROM public.pos_sales WHERE id = v_sale;
+  ASSERT v_applied = 3, '985 T: the line must have stamped 3 units applied, got ' || coalesce(v_applied::text,'null');
+
+  -- the row goes untracked: the restore UPDATE matches nothing and writes no movement
+  UPDATE public.products SET stock_quantity = NULL WHERE id = p2;
+  SELECT public.cashier_return_sale(m1, v_sale::text,
+    jsonb_build_array(jsonb_build_object('line_index',0,'qty',1)), 'zz-985 S first', gen_random_uuid()) INTO r;
+  ASSERT (r->>'ok')::boolean, '985 T: the first partial return must be accepted, got ' || coalesce(r::text,'null');
+  SELECT COALESCE(sum(stock_restored),0) INTO v_restored FROM public.pos_return_lines
+   WHERE sale_id = v_sale AND line_index = 0;
+  ASSERT v_restored = 0, '985 T: an untracked row cannot restore stock, so the line must record 0, got ' || coalesce(v_restored::text,'null');
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE sale_id = v_sale AND kind = 'return') = 0,
+    '985 T: no stock movement may be written when the product row was not updated';
+
+  -- tracked again: the second return must make the CUMULATIVE target, not its own delta
+  UPDATE public.products SET stock_quantity = 100 WHERE id = p2;
+  SELECT public.cashier_return_sale(m1, v_sale::text,
+    jsonb_build_array(jsonb_build_object('line_index',0,'qty',1)), 'zz-985 S second', gen_random_uuid()) INTO r;
+  ASSERT (r->>'ok')::boolean, '985 T: the second partial return must be accepted, got ' || coalesce(r::text,'null');
+  SELECT COALESCE(sum(stock_restored),0) INTO v_restored FROM public.pos_return_lines
+   WHERE sale_id = v_sale AND line_index = 0;
+  ASSERT v_restored = 2,
+    '985 T: two units returned of three must have restored 2 in total, not 1 (the first step was clamped); got ' || coalesce(v_restored::text,'null');
+  SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = p2;
+  ASSERT v_shelf = 102, '985 T: the shelf must carry 100 + 2 after both returns, got ' || coalesce(v_shelf::text,'null');
+  SELECT COALESCE(sum(qty),0) INTO v_moves FROM public.pos_stock_moves
+   WHERE sale_id = v_sale AND kind = 'return';
+  ASSERT v_moves = 2, '985 T: the movement ledger must agree with the line records, got ' || coalesce(v_moves::text,'null');
+  ASSERT v_restored <= v_applied,
+    '985 T: restored ' || v_restored || ' must never exceed the ' || v_applied || ' units the sale took';
+END $s985$;
+
+SELECT 'PASS985: credit sale, replay, foreign customer, dropped nine-arg signature, void reversal, partial return, deferred bucket, clamped partial restore' result;
 
 ROLLBACK;

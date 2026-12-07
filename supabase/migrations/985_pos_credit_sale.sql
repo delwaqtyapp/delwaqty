@@ -110,8 +110,9 @@ BEGIN
     RAISE EXCEPTION '985 precondition failed: platform_commission_summary is not 958''s body (md5 %), so this is not the base 985 was written against', md5(v_src);
   END IF;
   -- 984 installs the return path this file re-emits, and the CREATE OR REPLACE below
-  -- rewrites cashier_return_sale whole - so a correction 984 made (the stock restore rounds
-  -- to 3 decimals, not to whole units) is silently reverted here unless it is checked. This
+  -- rewrites cashier_return_sale whole - so the corrections 984 made (the stock restore is
+  -- truncated against the cumulative target and the difference is made integral, not rounded to
+  -- 3 decimals) are silently reverted here unless they are checked. This
   -- pin is the reason the 958 comment above exists: without it 985 does not care what 984
   -- installed, and the migration after this one would undo the fix while its own rollback
   -- put it back.
@@ -120,8 +121,8 @@ BEGIN
   IF v_src IS NULL THEN
     RAISE EXCEPTION '985 precondition failed: cashier_return_sale is missing (856)';
   END IF;
-  IF md5(v_src) <> 'e77f0ce76939086abb28133bf7c2b3d0' THEN
-    RAISE EXCEPTION '985 precondition failed: cashier_return_sale is not the body 984 installs (856''s, plus the round-to-3 restore correction; md5 %), so 984 is missing or has moved', md5(v_src);
+  IF md5(v_src) <> '149a84a60fda7eba718496be03fc56fa' THEN
+    RAISE EXCEPTION '985 precondition failed: cashier_return_sale is not the body 984 installs (trunc cumulative restore, integral at the producer, 149a84a6 / 13148; md5 %), so 984 is missing or has moved', md5(v_src);
   END IF;
   -- Deliberately NOT a precondition: pos_customer_balances (929). 985's functions
   -- never read that view - the sale writes pos_debt_ledger and 929 derives the view
@@ -731,7 +732,7 @@ DECLARE
   v_num bigint;
   v_el jsonb; v_idx int; v_qty numeric; v_seen int[] := '{}';
   v_item jsonb; v_q numeric; v_n numeric; v_cprev numeric; v_amt numeric;
-  v_applied numeric; v_restore numeric; v_prod uuid;
+  v_applied numeric; v_restore numeric; v_prod uuid; v_target numeric; v_restored numeric;
   v_plan jsonb := '[]'::jsonb; v_row jsonb;
   v_total numeric := 0;
   v_t numeric; v_rprev numeric; v_rnew numeric;
@@ -813,7 +814,31 @@ BEGIN
     v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 3) - round(v_applied * v_cprev / v_q, 3);
+    -- THE CUMULATIVE TARGET, TRUNCATED ONCE, MINUS WHAT WAS ACTUALLY RESTORED (#1733).
+    -- trunc, not round: a half unit must put NOTHING back rather than a whole one, because a
+    -- shelf that overstates stock refuses a customer goods the app said were there.
+    -- The old line rounded two terms independently:
+    --   round(a*(cprev+q)/q, 0) - round(a*cprev/q, 0)
+    -- which measures the second step against a rounded ASSUMPTION about the first, not against
+    -- what the database recorded. If an earlier step was clamped to 0 (the product row was not
+    -- updated, so no movement was written) the assumption is wrong and the next step restores the
+    -- difference a second time. Reading the recorded restore back makes the running total the
+    -- subject of the arithmetic instead of a re-derivation of it, so it cannot drift from the
+    -- ledger however many partial returns a line takes.
+    -- 0 DECIMALS, NOT 3, is a separate and independent fix, and it is the ::int cast below that
+    -- decides it: `->>` hands back text and text::int PARSES rather than rounds, so a scale-3
+    -- numeric reads "3.000" and raises 22P02. At 0 decimals the text is "3" and parses.
+    -- AND 0 DECIMALS ON THE TARGET IS NOT ENOUGH BY ITSELF. The restore is a DIFFERENCE, and
+    -- v_restored is sum() over numeric(12,3), so it carries scale 3 even when it is zero. numeric
+    -- subtraction takes the larger scale, 3 - 0.000 is 3.000, and GREATEST against 0 does not
+    -- reset a scale. The difference is truncated where it is made, so the plan row carries an
+    -- integer and the ::int below parses one. A numeric carries its scale through arithmetic:
+    -- "integral" has to be true where the value is BUILT, not where it is cast.
+    SELECT COALESCE(sum(rl.stock_restored), 0) INTO v_restored
+      FROM public.pos_return_lines rl
+     WHERE rl.sale_id = v_sale.id AND rl.line_index = v_idx;
+    v_target := trunc(v_applied * (v_cprev + v_qty) / v_q);
+    v_restore := trunc(GREATEST(v_target - v_restored, 0));
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));

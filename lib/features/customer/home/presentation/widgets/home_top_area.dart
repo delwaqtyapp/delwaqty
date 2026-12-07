@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/core/module/feature_registry.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -160,14 +161,13 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
       // area itself is gone or inactive and only they can fix it; anything else
       // is a failure on our side and gets the generic line.
       final l10n = AppLocalizations.of(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result == HomeAreaConfirmResult.invalidRegion
-                ? l10n.regionUnavailable
-                : l10n.regionSelectionFailed,
-          ),
-        ),
+      // Through the app's tracked snackbar, like every other one: a raw
+      // showSnackBar skips the route guard and there is a test that fails on it.
+      context.showAppSnackBar(
+        result == HomeAreaConfirmResult.invalidRegion
+            ? l10n.regionUnavailable
+            : l10n.regionSelectionFailed,
+        isError: true,
       );
       return;
     }

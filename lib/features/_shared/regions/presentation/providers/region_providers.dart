@@ -67,10 +67,14 @@ final currentUserRegionProvider = FutureProvider<UserRegionPreference?>((
     // 971: an area confirmed on this device is the person's own answer, not an
     // admin verification. Labelling it 'verified' made the client's own model
     // claim a verification that never happened, before any server was involved.
+    // It is 'manual' rather than 'detected' because the member asserted it: the
+    // client's 'detected' means we inferred the area ourselves, and that is the
+    // one source a later inference may overwrite and the one a stored area may
+    // not be read back from.
     return UserRegionPreference(
       userId: 'guest',
       regionId: id,
-      source: RegionPreferenceSource.detected,
+      source: RegionPreferenceSource.manual,
       updatedAt: DateTime.now(),
     );
   }

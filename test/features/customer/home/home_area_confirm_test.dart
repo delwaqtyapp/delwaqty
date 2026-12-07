@@ -178,8 +178,9 @@ void main() {
     final pref = await container.read(currentUserRegionProvider.future);
     expect(pref?.regionId, 'r1');
     // 971: a confirmation on this device is the person's own answer, not an
-    // admin verification. 'verified' is a claim the client cannot make.
-    expect(pref?.source, RegionPreferenceSource.detected);
+    // admin verification. 'verified' is a claim the client cannot make, and
+    // 'detected' would say we inferred an area the member just asserted.
+    expect(pref?.source, RegionPreferenceSource.manual);
   });
 
   testWidgets('signed-in Yes submits detected, never verified', (t) async {

@@ -23,21 +23,27 @@ DECLARE
     'public.admin_create_settlement_code(uuid)'::regprocedure,
     'public.admin_set_grace(uuid,integer,text)'::regprocedure
   ];
-  -- Captured from production on 2026-12-07 before 971 was written, minus the
-  -- six money exits, which move to the authority helper. Order does not matter.
+  -- The set this test pins is the set in the database CI builds from this tree,
+  -- not the set in production. They differ, and the difference is why this list
+  -- is shorter: production still runs pre-803 bodies for ten of these functions,
+  -- and the tree's latest definitions of them (803, 791) do not read the
+  -- discovery helper at all. Pinning production's set made this test fail on a
+  -- tree where the ten do not read it; the honest list is the tree's.
+  --
+  -- That drift is a finding in its own right rather than something this test
+  -- should absorb silently: for those ten functions what production executes is
+  -- not what the tree says it executes. None of the ten decides money, so
+  -- nothing is exposed by it - but it is the same class as "merged is not
+  -- applied". Order does not matter.
   v_pinned text[] := ARRAY[
-    '_admin_member_scope','_member_exec_revoke_sanction','_member_exec_sanction',
-    '_storage_doc_admin_scope','add_admin_note','admin_delete_service_review',
-    'admin_list_payout_requests','admin_lookup_wallet_holder',
-    'admin_update_member_profile','assign_complaint','delete_member_account',
-    'escalate_complaint','get_active_campaigns','get_driver_documents',
-    'get_escalation_events','get_live_share_session','get_member_profile',
-    'get_member_status','get_member_timeline','get_or_create_grace',
+    '_admin_member_scope','_storage_doc_admin_scope','admin_delete_service_review',
+    'admin_list_payout_requests','admin_lookup_wallet_holder','assign_complaint',
+    'delete_member_account','escalate_complaint','get_active_campaigns',
+    'get_driver_documents','get_escalation_events','get_live_share_session',
+    'get_member_profile','get_member_status','get_member_timeline',
     'get_unread_notification_count','issue_sanction','notify_campaign_events',
-    'notify_complaint_notifications','request_member_deletion','restore_user',
-    'review_driver_application','revoke_sanction','run_member_engines',
-    'set_commission_rate','start_live_share','stop_live_share','submit_appeal',
-    'update_member_dob','wallet_adjust'
+    'notify_complaint_notifications','request_member_deletion','revoke_sanction',
+    'run_member_engines','set_commission_rate','submit_appeal','wallet_adjust'
   ];
   v_actual text[];
   v_added text[];

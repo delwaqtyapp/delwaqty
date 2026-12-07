@@ -32,6 +32,11 @@
 #   978   two open PRs, #959 and #997. Same rule.
 #   979   open in #962. Referral waiver captain pay.
 #   980   open in #970. Cashier sync debt instrument.
+#   990   keeper    the pos-void composition, open in #1056 against
+#         feat/pos-stock-batches, not master. Provisional: the whole pos-stock
+#         stack lands after 1001 and renumbers above 1001 when it does, so a
+#         parked branch is not a gap in the applied sequence and the
+#         production-apply gate does not wait for it.
 #   1002  open in #1046. Region-scoped admin on the eight policies that were not
 #         already scoped by 449.
 #   1003  open in #1000. Cash settlement.

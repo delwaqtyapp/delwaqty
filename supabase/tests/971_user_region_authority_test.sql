@@ -579,4 +579,55 @@ BEGIN
 END
 $t8$;
 
+-- 9. The attack itself, not a proxy for it: a member writing their own row and
+--    labelling it verified. Revoking the grants is what closes the door; this
+--    re-enacts the attempt and shows it refused, and then shows the row
+--    unchanged. A permission assertion alone would pass even if the table had
+--    become writable by another route.
+DO $t9$
+DECLARE
+  v_member uuid := gen_random_uuid();
+  v_a uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+  VALUES (v_a, v_a::text, 'area', '971 W', '971 W');
+  INSERT INTO auth.users(id, email)
+  VALUES (v_member, v_member::text || '@971.invalid') ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id, email)
+  VALUES (v_member, v_member::text || '@971.invalid') ON CONFLICT DO NOTHING;
+  INSERT INTO public.user_region_preferences(user_id, region_id, source)
+  VALUES (v_member, v_a, 'detected');
+
+  PERFORM set_config('request.jwt.claim.sub', v_member::text, true);
+  PERFORM set_config('role','authenticated',true);
+  -- (a) relabel the existing row verified.
+  BEGIN
+    UPDATE public.user_region_preferences SET source = 'verified' WHERE user_id = v_member;
+    RAISE EXCEPTION '971: a member relabelled their own row verified directly on the table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  -- (b) insert a verified row outright.
+  BEGIN
+    INSERT INTO public.user_region_preferences(user_id, region_id, source)
+    VALUES (v_member, v_a, 'verified');
+    RAISE EXCEPTION '971: a member inserted a verified row directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  -- (c) delete the row so the next read finds nothing to argue about.
+  BEGIN
+    DELETE FROM public.user_region_preferences WHERE user_id = v_member;
+    RAISE EXCEPTION '971: a member deleted their own row directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM set_config('role','none',true);
+  IF (SELECT source FROM public.user_region_preferences WHERE user_id = v_member) IS DISTINCT FROM 'detected' THEN
+    RAISE EXCEPTION '971: a refused direct write still changed the row';
+  END IF;
+  DELETE FROM public.user_region_preferences WHERE user_id = v_member;
+  DELETE FROM public.users WHERE id = v_member;
+  DELETE FROM auth.users WHERE id = v_member;
+  DELETE FROM public.regions WHERE id = v_a;
+END
+$t9$;
+
 select 'PASS 971: member write path closed, authority and discovery are separate columns, the authority helper answers only its owner, an admin or a backend, the removal path downgrades the authority it wrote, the payout records its approval region, and the discovery-helper consumer set is pinned' as result;

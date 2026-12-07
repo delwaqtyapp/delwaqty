@@ -544,5 +544,29 @@ BEGIN
                     AND column_name = 'approval_source') THEN
     RAISE EXCEPTION '1097 postcheck: withdrawal_requests.approval_source is missing';
   END IF;
+
+  -- The self-review guard resolves the applicant through drivers.user_id, so what makes it total is
+  -- that column resolving for every request: the foreign key guarantees a driver row points at a
+  -- real user, and NOT NULL would guarantee there is a user to point at.
+  -- The foreign key holds in both the tree and production and is asserted here. NOT NULL does not
+  -- hold in the tree: 000_baseline:90 declares `user_id uuid`, and the only SET NOT NULL in the
+  -- live chain is 454 on another table. The production shape dump does carry it NOT NULL, so the
+  -- tree cannot reproduce production on this column. Asserting NOT NULL would fail every
+  -- chain-built database, CI included, so it is a NOTICE: a captain with no linked user exists in
+  -- the tree, and for that row the self-review guard cannot see the captain at all.
+  IF (SELECT a.attnotnull FROM pg_attribute a
+       WHERE a.attrelid = 'public.drivers'::regclass AND a.attname = 'user_id'
+         AND NOT a.attisdropped) IS NOT TRUE THEN
+    RAISE NOTICE '1097: drivers.user_id is nullable here (the tree declares it nullable, production has it NOT NULL), so a captain with no linked user exists and the self-review guard cannot recognise him';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint c
+                  WHERE c.conrelid = 'public.drivers'::regclass
+                    AND c.contype = 'f'
+                    AND c.confrelid = 'public.users'::regclass
+                    AND c.conkey = ARRAY[(SELECT a.attnum FROM pg_attribute a
+                                           WHERE a.attrelid = 'public.drivers'::regclass
+                                             AND a.attname = 'user_id' AND NOT a.attisdropped)]) THEN
+    RAISE EXCEPTION '1097 postcheck: drivers.user_id has no foreign key to users, so a driver row can point at a user that does not exist and the applicant resolves to nobody';
+  END IF;
 END
 $post$;

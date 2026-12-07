@@ -174,8 +174,10 @@ Access Tokens.
 """
 
 import argparse
+import csv
 import hashlib
 import inspect
+import io
 import json
 import os
 import re
@@ -594,15 +596,10 @@ class PsqlTransport:
         return proc.returncode, proc.stdout, proc.stderr
 
     def _rows(self, sql, read_only=False):
-        rc, out, err = self._run(["-t", "-A", "-F", "\x1f", "-c", sql],
-                                 read_only=read_only)
+        rc, out, err = self._run(["-t", "-A", "--csv", "-c", sql], read_only=read_only)
         if rc != 0:
             raise Refused("registry read failed: %s" % (err or out).strip()[:400])
-        result = []
-        for line in out.splitlines():
-            if line.strip():
-                result.append(line.split("\x1f"))
-        return result
+        return [row for row in csv.reader(io.StringIO(out)) if row]
 
     def rows(self, sql):
         return self._rows(sql)

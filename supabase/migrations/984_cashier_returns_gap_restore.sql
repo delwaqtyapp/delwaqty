@@ -779,6 +779,15 @@ CREATE TABLE IF NOT EXISTS public.migration_preimages (
   PRIMARY KEY (migration, object_name)
 );
 
+-- Nothing outside this migration reads this table, and it must stay that way. On Supabase, default
+-- privileges grant anon and authenticated ALL on a new table in public, so a table left at the
+-- default is reachable through PostgREST with the anon key: the contents are hashes and lengths, but
+-- write access to this table is write access to the guard - a row deleted or replaced here changes
+-- what the rollback believes was here, which is the whole thing this file exists to make impossible.
+-- RLS with no policies and no grants, both: either alone would do, and the cost of both is one line.
+ALTER TABLE public.migration_preimages ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.migration_preimages FROM PUBLIC, anon, authenticated;
+
 DO $install_close$
 DECLARE
   v_prev6 text;

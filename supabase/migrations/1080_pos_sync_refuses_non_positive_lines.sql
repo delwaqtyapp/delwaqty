@@ -290,6 +290,25 @@ BEGIN
         v_repriced := 0;
         v_gross := 0;
         v_disc_total := 0;
+        -- 1080 (M1): a replay of a sale the server already booked is answered as
+        -- booked, whatever its payload carries, and BEFORE any line is judged. The
+        -- line guards below refuse a non-positive qty or a bad client price for
+        -- good, and the till reads such a refusal as "correct the line and re-enter
+        -- the invoice" and drops the op from every later flush - so a duplicate that
+        -- reached them would leave this booking here and send the cashier back to
+        -- make a second sale. The pre-scan below writes nothing, so answering here
+        -- skips no state; only a genuinely fresh op reaches the line guards, which
+        -- is what makes a refusal mean the sale is not on the server. The
+        -- ON CONFLICT below stays as the guard for two pushes racing each other.
+        SELECT s.id INTO v_sale_id
+          FROM public.pos_sales s
+         WHERE s.merchant_id = p_merchant_id
+           AND s.idempotency_key = v_op_id::text;
+        IF v_sale_id IS NOT NULL THEN
+          v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', true,
+            'duplicate', true, 'sale_id', v_sale_id);
+          CONTINUE;
+        END IF;
         FOR v_item IN SELECT * FROM jsonb_array_elements(v_op->'payload'->'items') LOOP
           v_prod := NULLIF(v_item->>'product_id','')::uuid;
           v_qty := (v_item->>'qty')::numeric;
@@ -711,7 +730,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  IF md5(v_src) <> '0eb860302a7ce0e7765c03e9642f3f94' OR length(v_src) <> 34165 THEN
+  IF md5(v_src) <> 'eb43767573977816a1d110b600ef0571' OR length(v_src) <> 35368 THEN
     RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;

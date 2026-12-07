@@ -42,6 +42,11 @@ DECLARE
   v_stock int;
   v_total numeric;
   v_cp int;
+  v_op uuid;
+  v_sale uuid;
+  v_sale2 uuid;
+  v_n2 int;
+  v_stock2 int;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (v_owner, 'z1080.owner@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status)
@@ -177,5 +182,46 @@ BEGIN
   ASSERT v_total = 300, '1080 E: the accepted sales must total 300 (100 + 200), got ' || v_total;
   SELECT stock_quantity INTO v_stock FROM public.products WHERE id = v_p;
   ASSERT v_stock = 8, '1080 E: stock must be 8 after selling 2, got ' || v_stock;
+
+  -- H (M1): a replay of a sale the server already booked is answered as booked,
+  -- whatever its payload carries, and books nothing twice. Before the idempotency
+  -- check moved ahead of the line guards this replay was refused as
+  -- NON_POSITIVE_QTY: a terminal refusal the till reads as "re-enter the invoice"
+  -- and drops from every later flush, so the first booking would stay here while
+  -- the cashier made a second sale on the till.
+  v_op := gen_random_uuid();
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',v_op,'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',1,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT (v_r->'results'->0->>'ok')::boolean, '1080 H: the first push must book: ' || v_r::text;
+  v_sale := NULLIF(v_r->'results'->0->>'sale_id','')::uuid;
+  ASSERT v_sale IS NOT NULL, '1080 H: the first push must name its sale: ' || v_r::text;
+  SELECT count(*) INTO v_n FROM public.platform_commissions WHERE member_id = v_owner;
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = v_p;
+
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',v_op,'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',-1,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',-100))))));
+  ASSERT (v_r->'results'->0->>'ok')::boolean,
+    '1080 H: a replay was refused instead of answered as booked: ' || v_r::text;
+  ASSERT (v_r->'results'->0->>'duplicate')::boolean,
+    '1080 H: the replay must answer duplicate: ' || v_r::text;
+  v_sale2 := NULLIF(v_r->'results'->0->>'sale_id','')::uuid;
+  ASSERT v_sale2 = v_sale,
+    '1080 H: the replay must name the sale it already booked, got ' || COALESCE(v_sale2::text,'null');
+  SELECT count(*) INTO v_n2 FROM public.pos_sales WHERE merchant_id = v_m AND id = v_sale;
+  ASSERT v_n2 = 1, '1080 H: the replay booked again, rows for that sale: ' || v_n2;
+  SELECT count(*) INTO v_n2 FROM public.pos_sale_payments WHERE sale_id = v_sale;
+  ASSERT v_n2 = 1, '1080 H: the replay wrote a second payment row, found ' || v_n2;
+  SELECT count(*) INTO v_n2 FROM public.platform_commissions WHERE member_id = v_owner;
+  ASSERT v_n2 = v_n, '1080 H: the replay charged commission again: ' || v_n || ' -> ' || v_n2;
+  SELECT stock_quantity INTO v_stock2 FROM public.products WHERE id = v_p;
+  ASSERT v_stock2 = v_stock, '1080 H: the replay moved stock: ' || v_stock || ' -> ' || v_stock2;
 END $$;
 ROLLBACK;

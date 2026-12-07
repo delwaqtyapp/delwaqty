@@ -6,14 +6,14 @@ name: CI list guard
 # have run four times and nothing would have said a word.
 #
 # This job fails when a bash array in any workflow is assigned twice, or lists
-# the same entry twice, when tool/check_rollback_coverage.py's ENFORCED list
-# repeats a migration, and when a migration enforced on master is enforced by
-# nothing on this branch. It reads whatever arrays the workflows have, so
-# renaming or replacing one does not need this job changed.
+# the same entry twice. It reads whatever arrays the workflows have, so renaming
+# or replacing one does not need this job changed.
 #
-# It does not fail a PR for adding a rollback without adding it to ENFORCED: 167
-# of 169 rollbacks predate that rule and most open PRs add one. The count of
-# unenforced rollbacks is printed on every run instead.
+# It used to compare check_rollback_coverage.py's ENFORCED list against master
+# as well. That list is gone - the coverage checker now sweeps every migration
+# that ships a rollback, so there is nothing hand-kept to drift and nothing for a
+# base-versus-head comparison to compare. The property it protected is now
+# guaranteed by construction.
 
 on:
   pull_request:
@@ -21,10 +21,8 @@ on:
       - '.github/workflows/**'
       - 'tool/check_ci_lists.py'
       - 'tool/check_rollback_coverage.py'
-      # Deleting a rollback file is the move this job compares against the base,
-      # and an SQL-only PR that did it never ran the comparison: the coverage
-      # checker still ran, but the base-versus-head check is the one that notices
-      # a migration that was gated and no longer is.
+      # The rollback directory still triggers this job because deleting a
+      # rollback file is how a migration stops being checked.
       - 'supabase/rollback/**'
       - 'supabase/migrations/**'
 
@@ -38,9 +36,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The rollback check compares ENFORCED against the base branch, so the
-          # base ref has to be in the clone. If it is not, the guard fails rather
-          # than skipping the check and reporting ok.
           fetch-depth: 0
           # These steps run tool/check_ci_lists.py from the checked out tree,
           # which on a pull_request is the PR's merge commit: PR-controlled code.
@@ -48,11 +43,19 @@ jobs:
           persist-credentials: false
       - name: Self-test the guard
         run: python3 tool/check_ci_lists.py --self-test
-      - name: Check workflow arrays and the rollback list
-        # Compare against the branch this PR actually targets, not a hard-coded
-        # master: a comparison against the wrong ref answers a question nobody
-        # asked. The branch name arrives through the environment rather than
-        # being interpolated into the command, so it cannot run as code.
+      - name: Check workflow arrays
+        # No base ref any more: the rollback-list comparison this step used to
+        # make is gone with the list itself, because check_rollback_coverage.py
+        # now sweeps every migration that ships a rollback. See the header.
+        run: python3 tool/check_ci_lists.py
+      - name: Self-test the rollback coverage checker
+        run: python3 tool/check_rollback_coverage.py --self-test
+      - name: A rollback on the base branch is still here, or its migration went with it
+        # The one thing a sweep loses that the old hand-kept list caught by accident:
+        # delete a rollback, keep its migration, and the sweep quietly stops checking
+        # that migration while staying green. The information is in the diff, so this
+        # is a diff check and it cannot go stale. fetch-depth: 0 above is what makes
+        # the base ref readable; an unreadable ref fails rather than skipping.
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: python3 tool/check_ci_lists.py --base-ref "origin/$BASE_REF"
+        run: python3 tool/check_rollback_coverage.py --base-ref "origin/$BASE_REF"

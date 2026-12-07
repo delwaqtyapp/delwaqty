@@ -81,6 +81,13 @@ jobs:
         # step to let the rest of the harness run.
         run: python3 tool/check_migration_filenames.py
 
+      - name: Install the SQL parser
+        # tool/apply_migration_chain.py refuses to run without pglast: the
+        # transaction-control check is a parse of each file, not a scan of its text,
+        # so a missing parser is no check at all. Same pin as the applier self-test.
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+
       - name: Start local Supabase at migration 430
         run: |
           set -euo pipefail

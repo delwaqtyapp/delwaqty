@@ -430,8 +430,18 @@ SELECT is((SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE 
   'reverse: withdrawing an undebited approval writes no ledger row');
 
 -- A row approved before 1055 does carry its approve-time debit: reversing it credits.
-INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status)
-  VALUES ((SELECT m1 FROM _t1055), 40, (SELECT m1u FROM _t1055), 'approved');
+-- The row carries authority_level 'platform' and a reviewed_at because two constraints
+-- installed after the state it imitates require them: 971's approved-region check
+-- (status <> 'approved' OR region_authority_id IS NOT NULL OR authority_level = 'platform')
+-- and 1023's approved_reviewed (status <> 'approved' OR reviewed_at IS NOT NULL). Neither
+-- is about the debit this fixture exists to imitate, and neither is an assertion being
+-- relaxed: a legacy approved row on a database that has run 971 and 1023 does carry both.
+-- reviewed_at is yesterday because that is what "approved before 1055" means, and today's
+-- usage must not gain 40 from a row that was approved before the day it is read on.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status,
+                                            authority_level, reviewed_at)
+  VALUES ((SELECT m1 FROM _t1055), 40, (SELECT m1u FROM _t1055), 'approved',
+          'platform', now() - interval '1 day');
 INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
   SELECT (SELECT m1 FROM _t1055), 'debit', 40, 'EGP',
          'Payout request ' || id::text, (SELECT o FROM _t1055)

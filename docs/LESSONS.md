@@ -180,10 +180,19 @@ value for both, and the value reads as reassurance. Two instances in one afterno
   decide whether the sweep fits in a window, and `0s` says "instant" while the truth was "this was
   never computed".
 
-**The three are one mistake with three faces, and the progression is the point:** `unknown` reads as
-"no problem", a first-error grep reads as "the cause", and a zero reads as "fast". **Each is a
-different kind of wrong and all three are the same defect - a value that means "I did not determine
-this" presented in the shape of a determination.**
+- A dashboard's results grid renders about eleven rows at a time, and a reader who does not scroll
+  reads the first eleven as the whole list. That is how **38** column grants were reported as **27**
+  (the eleven visible were `cashier_devices` alone) and **30** default-ACL rows were reported as
+  **16**. Nothing errored; the page showed part of the answer in the shape of the whole answer.
+
+**The four are one mistake in four costumes:** `unknown` reads as "no problem", a first-error grep
+reads as "the cause", a missing binary's zero reads as "fast", and a grid that renders eleven rows
+reads as "eleven rows". **Each is a different kind of wrong and all four are the same defect - a
+surface that shows part of an answer in the shape of the whole answer.**
+
+**The check for the fourth is the cheapest of the four:** put `count(*)` in the same statement as the
+rows, and treat any result whose row count is close to the number of rows the view renders as
+truncated until the count agrees with it.
 
 **The dangerous version is not the one that reads as uncertain.** `unknown` at least looks like
 something to check. **The one that gets through review is the one that reads as a good result** -

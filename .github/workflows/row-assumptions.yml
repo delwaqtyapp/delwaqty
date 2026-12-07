@@ -1,0 +1,54 @@
+name: Row assumption declarations
+
+# A statement that matches no row reports success, so it is indistinguishable
+# from a fix that ran. That is the defect that cost the most on 2026-12-07, and
+# tool/check_row_assumptions.py is the only mechanism that stops it coming back:
+# a migration that writes rows it did not create must declare the assumption in
+# the comment above the statement - asserts, guarded: <why>, or inert: <why>.
+#
+# 99 writes in 49 files predate the convention. tool/row_assumptions_baseline.txt
+# holds them, so the check accepts exactly that debt and fails on anything new.
+#
+# The baseline is passed on the command line rather than read by default, on
+# purpose: without the flag the run exits 1 naming all 99, which fails loudly and
+# looks like the check working when it is really the check refusing to start. A
+# reader should be able to see the baseline being passed and know the 99 are
+# accepted.
+#
+# This is not a required context, and a path-filtered job that matches nothing
+# reports as skipped, which reads green. That is acceptable here because the scan
+# only means anything when a migration, the baseline or the checker changes - and
+# the checker's own path is in the filter, because a change to the checker is the
+# one change that can break the check without touching a migration.
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'tool/row_assumptions_baseline.txt'
+      - 'tool/check_row_assumptions.py'
+      - '.github/workflows/row-assumptions.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  assumptions:
+    name: Every migration-time write declares its row assumption
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The steps run tool/check_row_assumptions.py from the checked out
+          # tree, which on a pull_request is PR-controlled code. No step here
+          # runs an authenticated git command.
+          persist-credentials: false
+      - name: Self-test the checker
+        # The self-test is what proves the scanner still reads SQL the way it
+        # was measured to: a declaration inside a string must not count, a write
+        # inside a function body is not a migration-time write, and an empty
+        # file list is refused rather than passed. A check that passes on an
+        # empty set is the failure mode this lane exists to prevent.
+        run: python3 tool/check_row_assumptions.py --self-test
+      - name: Every write to a table the file does not create declares its row assumption
+        run: python3 tool/check_row_assumptions.py --baseline tool/row_assumptions_baseline.txt

@@ -1235,6 +1235,75 @@ class _HomeDiscoveryListCard extends StatelessWidget {
     final thumbSize = compact ? 92.0 : 108.0;
     final countFits = !compact;
 
+    // The header and the meta row keep their original shape at every width
+    // where they already fit. Below 360dp the badge cannot sit beside a real
+    // merchant name and the type pill cannot sit beside the rating, so both
+    // rows wrap instead of squeezing the name to two characters.
+    final headerName = Text(
+      isolateLtr(name),
+      style: context.textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final statusBadge = _StatusBadge(open: open, label: openLabel);
+    final typePill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        typeLabel,
+        style: AppTextStyles.labelSmall.copyWith(
+          fontSize: 10,
+          color: color,
+          fontWeight: FontWeight.w700,
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    final ratingPill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.rating.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.star_rounded, size: 14, color: AppColors.rating),
+          const SizedBox(width: 3),
+          Text(
+            rating.toStringAsFixed(1),
+            style: context.textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              fontSize: 11,
+            ),
+          ),
+          if (ratingCount > 0 && countFits) ...[
+            const SizedBox(width: 2),
+            Text(
+              '($ratingCount)',
+              style: context.textTheme.bodySmall?.copyWith(
+                color: context.colorScheme.onSurfaceVariant,
+                fontSize: 10,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    final favorite = favoriteId == null
+        ? null
+        : FavoriteButton(
+            targetId: favoriteId!,
+            type: FavoriteType.merchant,
+            size: 18,
+          );
+
     return PremiumCard(
       onTap: onTap,
       radius: 22,
@@ -1269,116 +1338,59 @@ class _HomeDiscoveryListCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Wrap, not Row: at 320dp and at text scale 2 the badge
-                  // cannot sit beside a real merchant name, and the badge
-                  // label is not allowed to shrink or soften. It drops to
-                  // its own line instead, and the name keeps the width.
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        isolateLtr(name),
-                        style: context.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      _StatusBadge(open: open, label: openLabel),
-                    ],
-                  ),
+                  // Row at every width where it fits: the badge sits beside
+                  // the name. Below 360dp it becomes a Wrap, because the badge
+                  // label may not shrink or soften and the name must keep its
+                  // width; the badge drops to its own line instead.
+                  if (compact)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [headerName, statusBadge],
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(child: headerName),
+                        const SizedBox(width: 8),
+                        statusBadge,
+                      ],
+                    ),
                   const SizedBox(height: 8),
                   // Same rule on the meta row, cheapest sacrifice first: the
                   // review count drops on narrow screens, then the row wraps.
                   // The type pill and the rating number never shrink; inside a
                   // Wrap the pill keeps its intrinsic width, so it can no
                   // longer collapse to an empty chip.
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                typeLabel,
-                                style: AppTextStyles.labelSmall.copyWith(
-                                  fontSize: 10,
-                                  color: color,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.rating.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.star_rounded,
-                                    size: 14,
-                                    color: AppColors.rating,
-                                  ),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    rating.toStringAsFixed(1),
-                                    style: context.textTheme.bodySmall
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 11,
-                                        ),
-                                  ),
-                                  if (ratingCount > 0 && countFits) ...[
-                                    const SizedBox(width: 2),
-                                    Text(
-                                      '($ratingCount)',
-                                      style: context.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: context
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                            fontSize: 10,
-                                          ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ],
+                  if (compact)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [typePill, ratingPill],
+                          ),
                         ),
-                      ),
-                      if (favoriteId != null) ...[
-                        const SizedBox(width: 4),
-                        FavoriteButton(
-                          targetId: favoriteId!,
-                          type: FavoriteType.merchant,
-                          size: 18,
-                        ),
+                        if (favorite != null) ...[
+                          const SizedBox(width: 4),
+                          favorite,
+                        ],
                       ],
-                    ],
-                  ),
+                    )
+                  else
+                    Row(
+                      children: [
+                        typePill,
+                        const SizedBox(width: 8),
+                        ratingPill,
+                        const Spacer(),
+                        if (favorite != null) favorite,
+                      ],
+                    ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 9),
                     Row(

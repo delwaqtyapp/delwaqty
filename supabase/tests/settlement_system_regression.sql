@@ -406,6 +406,13 @@ BEGIN
   a := public.admin_review_payout(v_payout, true);
   PERFORM set_config('role','none',true);
   IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'payout approval failed: %', a; END IF;
+  -- 971: this approval is the platform owner's, and they hold no region, so the
+  -- row must say platform authority rather than carry a region. Asserted here
+  -- because this is the real path a payout takes, not a fixture written to fit
+  -- the constraint.
+  PERFORM 1 FROM public.merchant_payout_requests
+   WHERE id=v_payout AND authority_level='platform' AND region_authority_id IS NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION '971: the platform approval did not record platform authority'; END IF;
   PERFORM 1 FROM public.merchant_ledger
    WHERE merchant_id=m AND entry_type='debit' AND amount=50;
   IF NOT FOUND THEN RAISE EXCEPTION 'payout debit missing'; END IF;

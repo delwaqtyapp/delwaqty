@@ -1619,6 +1619,7 @@
   "regions": "Regions",
   "regionSaved": "Region saved",
   "regionSelectionFailed": "Could not save region",
+  "regionUnavailable": "That area is no longer available. Pick another one.",
   "selectPlace": "Select this place",
   "allOfEgypt": "All Egypt",
   "storefrontLocationRequired": "Set your store location on the map first, then save.",

@@ -1,4 +1,4 @@
--- 461 extra fixtures: applied by harness/461_harness.sh AFTER
+-- 461 extra fixtures: applied by harness/1093_harness.sh AFTER
 -- tests/449_seed.sql, IDENTICALLY to the pre DB (439..451) and the post
 -- DB (439..451+461). Synthetic only. DISPOSABLE-DB-ONLY.
 --

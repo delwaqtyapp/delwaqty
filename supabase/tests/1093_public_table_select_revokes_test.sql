@@ -1,5 +1,5 @@
--- 461 suite: run by harness/461_harness.sh on the disposable
--- 439..451+461 DB AFTER tests/449_seed.sql + tests/461_seed.sql.
+-- 461 suite: run by harness/1093_harness.sh on the disposable
+-- 439..451+461 DB AFTER tests/449_seed.sql + tests/1093_seed.sql.
 -- Personas from zz449 + zz461.
 -- Positive + NEGATIVE coverage of the 461 revoke posture: the keep-list
 -- columns stay readable, every other direct base-table read is denied,

@@ -290,5 +290,28 @@ void main() {
       greaterThan(stepper.bottom),
       reason: 'the amount is still sharing the stepper line',
     );
+
+    // And the extra line did not push the figure against the card's edge: the
+    // card's own padding is what keeps it off the border, and a money figure
+    // sitting on the boundary reads as clipped even when it is not.
+    Rect? card;
+    for (final Element e
+        in find.ancestor(of: amount.first, matching: find.byType(Container))
+            .evaluate()) {
+      final Container c = e.widget as Container;
+      final Decoration? d = c.decoration;
+      if (d is BoxDecoration && d.border != null) {
+        card = tester.getRect(find.byWidget(c));
+        break;
+      }
+    }
+    expect(card, isNotNull, reason: 'the item card was not found');
+    final double below = card!.bottom - tester.getBottomLeft(amount.first).dy;
+    debugPrint('amount sits ${below.toStringAsFixed(1)}dp above the card edge');
+    expect(
+      below,
+      greaterThanOrEqualTo(8),
+      reason: 'the figure is ${below.toStringAsFixed(1)}dp from the card edge',
+    );
   });
 }

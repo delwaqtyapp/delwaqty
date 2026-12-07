@@ -1075,23 +1075,19 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         }
         if (!mounted) return;
       }
-      // The server debits the wallet at create_order (migration 623), so
-      // a balance that dropped after the pre-send check surfaces here as
-      // INSUFFICIENT_WALLET_BALANCE: show the top-up message + action,
-      // never the generic error. The same code is mapped to this message
-      // in app_error_text.dart (checkoutErrorMessage), so any caller
-      // rendering checkoutErrorText gets it too; this branch only adds
-      // the Top Up action, which a string cannot carry.
+      // The server debits a customer wallet at create_order (migration 623),
+      // so a balance that dropped after the pre-send check still surfaces here
+      // as INSUFFICIENT_WALLET_BALANCE. The customer app no longer has a
+      // wallet: checkout is cash on delivery, so there is no balance to top up
+      // and no Top Up action to offer. The code is answered with the same
+      // "wallet payment is not available" message the customer sees for a
+      // wallet payment method that is switched off, and the same mapping is in
+      // app_error_text.dart so every caller of checkoutErrorText agrees.
       if (_createOrderErrorHasCode(e, 'INSUFFICIENT_WALLET_BALANCE')) {
         ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
-            content: Text(l10n.walletPaymentFailed),
+            content: Text(l10n.checkoutWalletNotAvailable),
             backgroundColor: cs.error,
-            action: SnackBarAction(
-              label: l10n.topUp,
-              textColor: AppColors.surfaceLight,
-              onPressed: () => context.push('/wallet/topup'),
-            ),
           ),
         );
         return;

@@ -21,7 +21,7 @@ class NotificationChannel {
   /// Matches the exact path OR any deeper path beneath it.
   ///
   /// The previous implementation required an EXACT segment count, so
-  /// `/orders/123`, `/wallet/topup`, `/admin/members/42` and
+  /// `/orders/123`, `/market/orders/42`, `/admin/members/42` and
   /// '/region-selection' never matched any channel and every such
   /// notification silently fell back to '/notifications'.
   bool matches(String route) {
@@ -83,10 +83,6 @@ class NotificationChannels {
     ),
     NotificationChannel(
       '/rewards',
-      contexts: {AppContext.customer, AppContext.provider},
-    ),
-    NotificationChannel(
-      '/wallet',
       contexts: {AppContext.customer, AppContext.provider},
     ),
     NotificationChannel('/home-services', contexts: {AppContext.customer}),

@@ -41,8 +41,13 @@ void main() {
     });
 
     test('safePayload resolves from the payload and falls back', () {
-      const payload = NotificationPayload(deepLink: '/wallet');
-      expect(NotificationRouteResolver.safePayload(payload), '/wallet');
+      const payload = NotificationPayload(deepLink: '/orders');
+      expect(NotificationRouteResolver.safePayload(payload), '/orders');
+
+      // The customer wallet left the app, so an old notification carrying
+      // its link lands on the list instead of a screen that no longer exists.
+      const stale = NotificationPayload(deepLink: '/wallet');
+      expect(NotificationRouteResolver.safePayload(stale), '/notifications');
 
       const empty = NotificationPayload();
       expect(NotificationRouteResolver.safePayload(empty), '/notifications');

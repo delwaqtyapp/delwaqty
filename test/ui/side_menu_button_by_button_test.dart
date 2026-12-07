@@ -38,7 +38,6 @@ import 'package:delwaqty/shared/widgets/glass_side_menu.dart';
 /// exact landing page and that no exit-app dialog is ever shown.
 const _standaloneTargets = <String, String>{
   'services': '/services',
-  'wallet': '/wallet',
   'notifications': '/notifications',
 };
 

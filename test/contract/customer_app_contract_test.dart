@@ -190,13 +190,6 @@ void main() {
       );
     });
 
-    test('WalletTopUpPage confirms before topping up wallet', () {
-      expectConfirmation(
-        'lib/features/customer/wallet/presentation/pages/wallet_topup_page.dart',
-        '.topUp(',
-      );
-    });
-
     test('ServiceBookingPage confirms before booking a service', () {
       expectConfirmation(
         'lib/features/customer/home_services/presentation/pages/'

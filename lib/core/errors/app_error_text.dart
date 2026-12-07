@@ -264,11 +264,12 @@ String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
     case 'WALLET_PAYMENT_NOT_AVAILABLE':
       return l10n.checkoutWalletNotAvailable;
     case 'INSUFFICIENT_WALLET_BALANCE':
-      // The server debits the wallet at create_order (migration 623), so
-      // a balance that dropped after the pre-send check raises this code:
-      // the top-up message, not the generic error. The checkout catch
-      // adds the Top Up action next to it.
-      return l10n.walletPaymentFailed;
+      // The customer app has no wallet to top up any more: checkout is cash
+      // on delivery. The code still reaches us from the server (create_order
+      // debits a wallet, migration 623), so it is answered with the message
+      // that says wallet payment is not available, never one that sends a
+      // customer looking for a top-up screen that no longer exists.
+      return l10n.checkoutWalletNotAvailable;
     case 'CARD_PAYMENT_NOT_AVAILABLE':
       return l10n.checkoutCardNotAvailable;
     case 'REQUIRED_MODIFIER_MISSING':

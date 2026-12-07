@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
@@ -18,9 +16,10 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 
 /// What the customer is actually offered at checkout, asserted on the
 /// rendered screen — not on the source text. The trial is cash-only: the
-/// wallet tile was removed, and a wallet debit can only be refused by the
-/// server (INSUFFICIENT_WALLET_BALANCE), which the checkout must answer
-/// with a readable top-up message, never a generic error.
+/// wallet tile was removed and the customer app has no wallet at all, so a
+/// wallet debit can only be refused by the server
+/// (INSUFFICIENT_WALLET_BALANCE). The checkout answers it with the same
+/// message a switched-off wallet method gets, and offers no top-up action.
 ///
 /// These tests deliberately do NOT grep checkout_page.dart: a source grep
 /// passes when a tile is built by a helper in another file, fails on a
@@ -191,45 +190,46 @@ void main() {
       },
     );
 
-    testWidgets(
-      'a wallet debit refused by the server is answered with the readable '
-      'top-up message, not a generic error ($locale)',
-      (tester) async {
-        // The wallet tile is gone, so a wallet debit can only reach the
-        // server if the balance dropped after the pre-send check — the
-        // exact case the checkout maps to the top-up message.
-        final orderRepo = _ScriptedOrderRepository([
-          Exception('INSUFFICIENT_WALLET_BALANCE: balance too low'),
-        ]);
-        await pumpCheckout(tester, locale: locale, orderRepo: orderRepo);
-        final l10n = AppLocalizations.of(
-          tester.element(find.byType(CheckoutPage)),
-        );
-        await tester.scrollUntilVisible(
-          find.text(l10n.placeOrder),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.tap(find.text(l10n.placeOrder));
-        await tester.pumpAndSettle();
+    testWidgets('a wallet debit refused by the server is answered with the '
+        'wallet-unavailable message, and offers no top-up ($locale)', (
+      tester,
+    ) async {
+      // The customer has no wallet to top up, so a wallet debit can only
+      // reach the server from an old client — the exact case the checkout
+      // answers with the wallet-unavailable message.
+      final orderRepo = _ScriptedOrderRepository([
+        Exception('INSUFFICIENT_WALLET_BALANCE: balance too low'),
+      ]);
+      await pumpCheckout(tester, locale: locale, orderRepo: orderRepo);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(CheckoutPage)),
+      );
+      await tester.scrollUntilVisible(
+        find.text(l10n.placeOrder),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text(l10n.placeOrder));
+      await tester.pumpAndSettle();
 
-        // The checkout refuses: it stays on the page, shows the message
-        // the customer can read, and offers the Top Up action.
-        expect(orderRepo.calls, 1);
-        expect(find.text(l10n.placeOrder), findsOneWidget);
-        expect(find.text(l10n.walletPaymentFailed), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(SnackBar),
-            matching: find.text(l10n.topUp),
-          ),
-          findsOneWidget,
-        );
+      // The checkout refuses: it stays on the page, shows the message the
+      // customer can read, and offers no action that leads to a wallet
+      // screen the app no longer has.
+      expect(orderRepo.calls, 1);
+      expect(find.text(l10n.placeOrder), findsOneWidget);
+      expect(find.text(l10n.checkoutWalletNotAvailable), findsOneWidget);
+      expect(find.text(l10n.walletPaymentFailed), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(l10n.topUp),
+        ),
+        findsNothing,
+      );
 
-        // Flush the snackbar's tracking timer so the tree disposes cleanly.
-        await tester.pump(const Duration(seconds: 1));
-      },
-    );
+      // Flush the snackbar's tracking timer so the tree disposes cleanly.
+      await tester.pump(const Duration(seconds: 1));
+    });
   }
 
   testWidgets('placing the order sends the cash rail, not the wallet', (
@@ -252,16 +252,5 @@ void main() {
 
     // Flush the snackbar's tracking timer so the tree disposes cleanly.
     await tester.pump(const Duration(seconds: 1));
-  });
-
-  test('wallet top-up does not advertise card or wallet payment', () {
-    final source = File(
-      'lib/features/customer/wallet/presentation/pages/wallet_topup_page.dart',
-    ).readAsStringSync();
-    expect(source, isNot(contains("_selectedMethod = 'card'")));
-    expect(source, isNot(contains("_selectedMethod = 'wallet'")));
-    for (final method in ['cash', 'instapay', 'vodafone_cash']) {
-      expect(source, contains("_selectedMethod = '$method'"));
-    }
   });
 }

@@ -296,7 +296,6 @@ class _DeliveryOrder implements DeliveryOrder {
 @override final  String? recipientName;
 @override final  String? recipientPhone;
 
-
 /// Create a copy of DeliveryOrder
 /// with the given fields replaced by the non-null parameter values.
 @override @JsonKey(includeFromJson: false, includeToJson: false)

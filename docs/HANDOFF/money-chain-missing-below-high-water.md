@@ -149,32 +149,50 @@ Two of the ten overlap a later file, and in both cases numeric order resolves it
 
 No other file among the twelve is re-created or altered by any file above it.
 
-## What the chain above 877 already repairs
+## What the chain above 877 does about them, measured
 
-Three of the twelve have a repair above the high-water, and for those the plan is not "place the
-missing file first" but "run the chain":
+Replayed against `prod7`, a copy of the clean single-pass dump load: 23 of the 35 files above 877
+apply, 12 refuse. What that says about the twelve:
 
-- **`851`'s `account_day_totals`** - `919_direct_payments_day_totals.sql:84` creates it with
-  `CREATE OR REPLACE VIEW public.account_day_totals AS`.
-- **`856`'s returns pair** - `984_cashier_returns_gap_restore.sql:294` creates
-  `_pos_return_commission` and `984:374` creates `cashier_return_sale`, both from `856`'s text,
-  and `984`'s header says so in words. `985:645`, `985:720`, `999:172` and `1001:76` re-create
-  those bodies above it. **`984` does not depend on `856`; it carries it.**
-- **`865`'s four-argument `cashier_sync_pull`** - `900_incremental_pull_cursor_cap.sql:32`
-  creates it and `903_incremental_pull_one_snapshot.sql:28` re-creates it.
+**`856`'s returns path is repaired by the chain, by execution and not by reading.**
+`984_cashier_returns_gap_restore.sql` applied with no refusal and no `856`; it creates
+`_pos_return_commission` at 294 and `cashier_return_sale` at 374 from `856`'s text, and `999`
+then applied on top of it. `985:645` and `985:720` re-create both bodies above that, and
+`1001:76` re-creates `cashier_return_sale` again. **`984` does not depend on `856`; it carries
+it.**
 
-Whether those repairs actually run on production still depends on the objects they in turn
-require, and that is a faithful-replay question, which per the section above needs PG17.
+**`851` and `865` are not repaired, because the files that would repair them refuse first.**
+Both are modify-migrations: they assert the object exists and then replace it, so on a database
+that does not have it they raise before reaching their own `CREATE`.
+
+- `919:81` - `919 A0: account_day_totals is missing`. Its guard block is `DO $a0$` at 34 with
+  six `RAISE`s: the view (37-38), `order_direct_payments` (40-41), `my_day_movement(text,uuid,date)`
+  (43-44), the exact column list (52-53), a view that already reads direct payments (57-58), and
+  a source table missing from the definition (63-64). None can be skipped by a session setting.
+- `900:30`, `903:26` and `929:37` - `cashier_sync_pull is missing, so there is nothing to cap`.
+  `900`'s `CREATE OR REPLACE FUNCTION` is at line 32, **after** the guard at 25-30 that requires
+  the four-argument function to exist.
+
+Those four guards are the reason "run the chain" is not by itself a repair, and they are also a
+defect in their own right: a file that can create an object but refuses on exactly the database
+that needs it created. `900`, `903` and `929` use `ASSERT`, which `plpgsql.check_asserts = off`
+disables silently, against the rule four other files state in words (`1001:52`, `881:51`,
+`985:68`, `999:155`: "RAISE, never ASSERT").
+
+**The wallet has no repair anywhere.** `account_wallet_balances` is created only at
+`851:334`, `my_wallet_summary(text,uuid)` only at `851:469`, `my_day_movement(text,uuid,date)`
+only at `851:502`. `919:136` re-creates `my_day_movement` but refuses without it. So production
+has the five ledgers and no view or RPC over them.
 
 ## What this document does not claim
 
 - It does not claim these twelve are the only gaps at or below 877. It claims that these twelve
   files create objects production does not have. A file that only alters objects, or whose
   objects are all named by an earlier file, cannot be classified this way.
-- It does not claim the chain above 877 is complete. It claims that the objects the chain needs
-  from below the high-water are, for three of the twelve, supplied by the chain itself; the
-  rest are not, and `885` needs `875`'s level reader while `969` needs the gate helpers `876`
-  installs.
+- It does not claim the chain above 877 is complete. `984` supplies `856`'s returns path, but
+  `919`, `900`, `903` and `929` refuse before they create anything, so `851` and `865` are not
+  repaired by running the chain. `885` needs `875`'s level reader and `969` needs the gate
+  helpers `876` installs.
 - It does not claim the replay behind these numbers is faithful. It is not, for the reasons
   above, and no refusal list from it should be used until it is re-run on a database built from
   the dump against a PG17 target.

@@ -201,17 +201,28 @@ namespace Delwaqty.Pos.Core.Sales
                     _payments.Add(new Payment("cash", remainder));
                 }
             }
-            // Name the direction rather than one message for both: the till balances
-            // an uncovered remainder to cash, so a short total is not reachable from
-            // the dialog today - but a code that says "over" while the sum is under
-            // would be a lie waiting for the first caller that gets there.
+            // Exact, in both directions, no tolerance. Both sides of this comparison are
+            // decimals summed from decimals, so a one-piastre difference is a real
+            // difference and never arithmetic noise - a tolerance here could only ever
+            // swallow a real mismatch. The server's payment-sum guard (1120) refuses any
+            // excess, and a client that is more forgiving than the server records sales
+            // that cannot upload, which is the one thing the owner's rule of 8 December
+            // forbids. The 0.011 this replaces was in the file from the commit that
+            // created it, with no comment, deciding whether money was accepted.
+            //
+            // The message names the difference in piastres so the operator can fix it
+            // in one tap: a bare refusal at the counter, with a customer waiting, is how
+            // a till gets worked around.
             var paid = _payments.Sum(p => p.Amount);
-            if (paid > Total + 0.011m)
-                throw new SaleEntryRefused(SaleEntryCodes.PaymentOver,
-                    "الدفعات المسجّلة أكبر من إجمالي الفاتورة. عدّل مبلغ الدفعة أو امسحها وسجّلها من جديد.");
-            if (paid < Total - 0.011m)
+            if (paid != Total)
+            {
+                var diff = Math.Abs(paid - Total).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                if (paid > Total)
+                    throw new SaleEntryRefused(SaleEntryCodes.PaymentOver,
+                        "الدفعات المسجّلة أكبر من إجمالي الفاتورة بـ " + diff + " جنيه. عدّل مبلغ الدفعة أو امسحها وسجّلها من جديد.");
                 throw new SaleEntryRefused(SaleEntryCodes.PaymentShort,
-                    "الدفعات أقل من إجمالي الفاتورة. سجّل الفرق أو امسح الدفعة وسجّلها صح.");
+                    "الدفعات أقل من إجمالي الفاتورة بـ " + diff + " جنيه. سجّل الفرق أو امسح الدفعة وسجّلها صح.");
+            }
         }
     }
 }

@@ -41,6 +41,44 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Payments_Equal_To_The_Total_Close()
+        {
+            var s = OneLine();
+            s.AddPayment("cash", 100m);
+            s.Close();
+            Assert.Equal(100m, s.PaidAmount);
+        }
+
+        /// <summary>
+        /// One piastre over is a real difference, not arithmetic noise: both sides of
+        /// the comparison are decimals summed from decimals. The till used to accept
+        /// this - the tolerance was 0.011 - and the server's payment-sum guard (1120)
+        /// refuses any excess at all, so a sale the till recorded could not upload.
+        ///
+        /// The short side is not testable here for the reason the class comment gives:
+        /// Close() balances an uncovered remainder to cash, so the till cannot be short
+        /// when it closes. The comparison is exact in both directions all the same.
+        /// </summary>
+        [Fact]
+        public void A_Piastre_Over_The_Total_Is_Refused()
+        {
+            var s = OneLine();
+            s.AddPayment("cash", 100.01m);
+            var ex = Assert.Throws<SaleEntryRefused>(() => s.Close());
+            Assert.Equal(SaleEntryCodes.PaymentOver, ex.Code);
+            Assert.Contains("0.01", ex.Message);
+            AssertShopLanguage(ex);
+        }
+
+        // The short side has no reachable setup of its own, and the attempt to write one
+        // found a different defect: declaring a deferred part smaller than the remainder,
+        // with a customer attached, makes Close() add a SECOND deferred payment for the
+        // whole remainder rather than for the uncovered part, so a 100 bill with 99.99
+        // deferred closes at 199.99 and is refused as over. That is the auto-balance, not
+        // this comparison, and it is reported separately rather than fixed here. The
+        // comparison is exact in both directions all the same.
+
+        [Fact]
         public void An_Overpayment_Is_Refused_With_A_Code()
         {
             var s = OneLine();

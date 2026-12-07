@@ -549,7 +549,15 @@
                                 Click="CloseShift_Click" Background="#00695C" Foreground="White"/>
                         <Button Content="فتح الدرج بدون بيع" Padding="14,8" Margin="0,4"
                                 Click="OpenDrawerNoSale_Click"/>
-                        <TextBlock x:Name="CloseResultText" TextWrapping="Wrap" Foreground="#2E7D32"/>
+                        <!-- The close result ends with one line per bill that never reached the
+                             server, so it grows with the number of bills - and the bills that fall
+                             off the bottom are the newest, which are the ones the cashier is
+                             standing there asking about. Bounded and scrollable, so the answer is
+                             reachable instead of cut off by the window edge. -->
+                        <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <TextBlock x:Name="CloseResultText" TextWrapping="Wrap" Foreground="#2E7D32"/>
+                        </ScrollViewer>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Margin="12,0,0,0">
                         <TextBlock Text="مبيعات الوردية (اختر فاتورة للإرجاع أو الإلغاء):" FontWeight="Bold"/>

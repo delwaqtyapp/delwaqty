@@ -28,6 +28,14 @@ supabase/migrations/ is ordering. One rule cannot police both.
 If a test-number check ever comes back, it has to allow many suites per
 migration number and catch only a genuine duplicate. tool/test_number_collisions.txt
 is kept, emptied, with that note in it.
+
+What this DOES report, second rule: a file whose position in the CLI's walk differs
+from its numeric position. `supabase db start` applies migrations by walking the
+directory in filename order, and that walk is text, not arithmetic - so `1000_x.sql`
+sorts between `000_baseline.sql` and `215_y.sql` and runs before every three-digit
+migration. That is not a duplicate and it is not a merge-time number question; it is
+a file that would be applied in the wrong place, and the failure it produces names a
+precondition deep inside whichever migration it should have followed.
 """
 
 import argparse
@@ -78,6 +86,47 @@ def scan(directory):
     return duplicates, skipped
 
 
+WALL = """
+There is no safe number at or above 1000 while CI builds its database with
+`supabase db start`: that command orders migrations by filename, so a four-digit
+number is applied immediately after `000_baseline.sql`. A number below 999 is not a
+workaround either - it would be applied before 984, 985 and 999. The cap lifts when
+the CI database is built by an applier we control instead of the CLI's directory
+walk; until then the highest usable number is 999.
+"""
+
+# What `supabase db start` will actually apply: <digits>_<name>.sql. A letter
+# suffix (424a, 424b) does not match its pattern, so those files are skipped and
+# cannot be mis-ordered - including them here would report a hazard on a tree the
+# CLI handles correctly.
+CLI_APPLIED_RE = re.compile(r"^(\d+)_[^/]*\.sql$")
+
+
+def cli_order_hazards(directory):
+    """Files whose place in the CLI's filename walk differs from their numeric place.
+
+    Returns [(name, name_it_wrongly_precedes)]. Empty means the CLI applies this
+    directory in numeric order, which is the only thing the walk has to get right.
+    """
+    applied = []
+    for path in Path(directory).iterdir():
+        if not path.is_file():
+            continue
+        match = CLI_APPLIED_RE.match(path.name)
+        if not match:
+            continue
+        applied.append((path.name, int(match.group(1))))
+    by_name = [name for name, _ in sorted(applied)]
+    by_number = [name for name, _ in sorted(applied, key=lambda e: (e[1], e[0]))]
+    if by_name == by_number:
+        return []
+    hazards = []
+    for index, name in enumerate(by_name):
+        if by_number[index] != name:
+            hazards.append((name, by_number[index]))
+    return hazards
+
+
 def render(key):
     number, letters = key
     return f"{number}{letters}" if letters else str(number)
@@ -91,8 +140,13 @@ def check(directory, out=sys.stdout):
             % (len(skipped), ", ".join(skipped)),
             file=out,
         )
-    if not duplicates:
-        print("migration number guard: ok, no two migrations share a number", file=out)
+    hazards = cli_order_hazards(directory)
+    if not duplicates and not hazards:
+        print(
+            "migration number guard: ok, no two migrations share a number, and the "
+            "CLI's filename walk applies this directory in numeric order",
+            file=out,
+        )
         return 0
     for key in sorted(duplicates):
         names = duplicates[key]
@@ -101,7 +155,18 @@ def check(directory, out=sys.stdout):
             % (len(names), render(key), ", ".join(names)),
             file=out,
         )
-    print(MERGE_RULE, file=out)
+    if duplicates:
+        print(MERGE_RULE, file=out)
+    for name, should_be in hazards:
+        print(
+            "migration number guard: %s would be applied where %s belongs. "
+            "`supabase db start` walks the directory by filename, so this file sorts "
+            "before every three-digit migration instead of after it."
+            % (name, should_be),
+            file=out,
+        )
+    if hazards:
+        print(WALL, file=out)
     return 1
 
 
@@ -114,6 +179,10 @@ def self_test():
         ("below master's high-water is not a duplicate", ["050_a.sql", "900_b.sql"], 0),
         ("non-sql files are skipped", ["SUPERSEDED.txt", "100_a.sql"], 0),
         ("a suffix after the number does not make it unique", ["100_a.sql", "100_a_v2.sql"], 1),
+        ("three-digit numbers the CLI applies in numeric order", ["215_a.sql", "999_b.sql"], 0),
+        ("a four-digit number sorts before every three-digit one", ["215_a.sql", "999_b.sql", "1000_c.sql"], 1),
+        ("leading zeros sort before the number they mean", ["0863_a.sql", "215_b.sql"], 1),
+        ("a letter-suffixed file the CLI skips is not a hazard", ["424a_x.sql", "425_y.sql"], 0),
     ]
     failures = 0
     for label, names, expected in cases:

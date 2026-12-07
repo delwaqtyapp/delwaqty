@@ -521,6 +521,27 @@ def check_source(migration):
 # ---------------------------------------------------------------------------
 # Transports
 # ---------------------------------------------------------------------------
+def parse_psql_rows(out):
+    """Rows of fields from psql -A -F \x1f -R \x1e output.
+
+    psql ends its output with a newline after the last record, and with the
+    record separator sitting only between records that newline lands inside the
+    last field of the last row. Left in, a recorded md5 read through this
+    parser comes back as '4f51...e5\\n', never equals the file's md5, and
+    settle() then reports "the row and the file disagree: do not re-run" for a
+    run that committed cleanly. Exactly one trailing newline is removed, so a
+    value that genuinely ends with a newline keeps it.
+    """
+    if out.endswith("\n"):
+        out = out[:-1]
+    if not out:
+        return []
+    chunks = out.split("\x1e")
+    if chunks and chunks[-1] == "":
+        chunks.pop()
+    return [record.split("\x1f") for record in chunks]
+
+
 class PsqlTransport:
     """psql, in a subprocess, so the batch is one session and one transaction."""
 
@@ -604,13 +625,7 @@ class PsqlTransport:
                                  read_only=read_only)
         if rc != 0:
             raise Refused("registry read failed: %s" % (err or out).strip()[:400])
-        result = []
-        chunks = out.split("\x1e")
-        if chunks and chunks[-1] in ("", "\n"):
-            chunks.pop()
-        for record in chunks:
-            result.append(record.split("\x1f"))
-        return result
+        return parse_psql_rows(out)
 
     def rows(self, sql):
         return self._rows(sql)
@@ -2308,6 +2323,21 @@ def self_test():
          normalise("a\n") == "a" and normalise("a") == "a" and normalise("a\n\n") == "a\n")
     case("675 checksum matches the recorded md5",
          checksum(normalise("x")) == hashlib.md5(b"x").hexdigest())
+
+    # The transport's own parse, against the exact shape psql emits. A trailing
+    # newline kept on the last field made every successful apply report a
+    # disagreement it had invented.
+    md5 = "4f514ba48075679d477714a0910f62e5"
+    one = parse_psql_rows("942\x1f942_name\x1f%s\n" % md5)
+    case("the last field of the last row carries no trailing newline",
+         one == [["942", "942_name", md5]])
+    two = parse_psql_rows("a\x1fb\n\x1ec\x1fd\n")
+    case("a record separator between rows keeps both rows clean",
+         two == [["a", "b\n"], ["c", "d"]])
+    multi = parse_psql_rows("1\x1fBEGIN;\nSELECT 1;\n\x1e2\x1fx\n")
+    case("a value containing newlines stays one field",
+         multi == [["1", "BEGIN;\nSELECT 1;\n"], ["2", "x"]])
+    case("no rows is no rows", parse_psql_rows("") == [])
 
     # Refusals the scanner must make.
     def refuses(text):

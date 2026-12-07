@@ -208,4 +208,41 @@ void main() {
       );
     });
   });
+  group('adminProductStockUnchanged', () {
+    test('an untouched box counts as unchanged, a retyped value does not', () {
+      expect(
+        adminProductStockUnchanged(
+          stockText: '1000000000',
+          originalStock: 1000000000,
+          isNew: false,
+        ),
+        isTrue,
+      );
+      expect(
+        adminProductStockUnchanged(
+          stockText: '5',
+          originalStock: 5,
+          isNew: false,
+        ),
+        isTrue,
+      );
+      expect(
+        adminProductStockUnchanged(
+          stockText: '6',
+          originalStock: 5,
+          isNew: false,
+        ),
+        isFalse,
+      );
+      // A new product has nothing to be unchanged from.
+      expect(
+        adminProductStockUnchanged(
+          stockText: '',
+          originalStock: null,
+          isNew: true,
+        ),
+        isFalse,
+      );
+    });
+  });
 }

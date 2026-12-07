@@ -87,7 +87,18 @@ class _AdminProductEditorDialogState extends State<AdminProductEditorDialog> {
     // unparseable text into 0 and send that, so a typo wiped the stock instead
     // of being refused. Refuse here, where the admin can see it, and say which
     // rule they broke.
-    final stockProblem = adminProductStockError(_stockController.text);
+    //
+    // Skipped when the box still holds what it was loaded with: nothing about
+    // stock is being sent, so a legacy value the current rule would refuse must
+    // not block a rename. The admin never typed it and is not sending it.
+    final stockProblem =
+        adminProductStockUnchanged(
+          stockText: _stockController.text,
+          originalStock: widget.product?['stock_quantity'],
+          isNew: !_isEditing,
+        )
+        ? null
+        : adminProductStockError(_stockController.text);
     if (stockProblem != null) {
       setState(() {
         _stockError = stockProblem == 'too_large'

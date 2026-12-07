@@ -47,6 +47,20 @@ num _parseStock(String text) {
   return value % 1 == 0 ? value.toInt() : value;
 }
 
+/// True when the box still holds the value it was pre-filled with.
+///
+/// Nothing about stock will be sent in that case, so there is nothing to
+/// validate: an edit form must be able to save a value it loaded itself, even a
+/// legacy one the current rule would refuse if the admin retyped it.
+bool adminProductStockUnchanged({
+  required String stockText,
+  required Object? originalStock,
+  required bool isNew,
+}) {
+  if (isNew) return false;
+  return stockText.trim() == (originalStock?.toString() ?? '');
+}
+
 /// The stock value to send, or null to leave the product's stock alone.
 ///
 /// [stockText] is the raw text field; [originalStock] is the row's current

@@ -30,6 +30,21 @@ const _tracked = <String, dynamic>{
   'stock_quantity': 12,
 };
 
+/// A legacy integer the current rule would refuse if it were typed: ten digits,
+/// which the old integer column could hold. It must not block a rename, because
+/// the admin never touches it and nothing about stock is sent.
+const _legacyHuge = <String, dynamic>{
+  'id': 'p3',
+  'name': 'Rice',
+  'price': 25.0,
+  'compare_at_price': null,
+  'category': 'grocery',
+  'image_url': '',
+  'description': '',
+  'is_available': true,
+  'stock_quantity': 1000000000,
+};
+
 /// Opens the dialog over a host page and returns the payload it pops with.
 Future<Map<String, dynamic>?> _openAndSave(
   WidgetTester tester,
@@ -247,5 +262,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Use up to 3 decimals'), findsNothing);
+  });
+  testWidgets('a legacy stock the rule would refuse does not block a rename', (
+    tester,
+  ) async {
+    final popped = await _openAndSave(tester, _legacyHuge);
+    expect(popped, isNotNull, reason: 'the rename must be able to save');
+    expect(popped!.containsKey('stock_quantity'), isFalse);
   });
 }

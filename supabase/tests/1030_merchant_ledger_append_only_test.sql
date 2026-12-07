@@ -89,6 +89,37 @@ BEGIN
 
   v_raised := false;
   BEGIN
+    UPDATE public.merchant_ledger SET amount = amount + 1 WHERE id = v_linked;
+  EXCEPTION WHEN restrict_violation THEN
+    v_raised := true; v_msg := SQLERRM;
+  END;
+  IF NOT v_raised THEN
+    RAISE EXCEPTION '1030 test: a ledger row recording an order''s money had its amount edited in place';
+  END IF;
+  IF v_msg NOT LIKE '%amount or currency changed%' OR v_msg NOT LIKE '%reversing entry%' THEN
+    RAISE EXCEPTION '1030 test: the update refusal does not say what it refused: %', v_msg;
+  END IF;
+
+  v_raised := false;
+  BEGIN
+    UPDATE public.merchant_ledger SET description = 'edited in place' WHERE id = v_loose;
+  EXCEPTION WHEN restrict_violation THEN
+    v_raised := true; v_msg := SQLERRM;
+  END;
+  IF NOT v_raised THEN
+    RAISE EXCEPTION '1030 test: a standalone ledger row was edited in place';
+  END IF;
+  IF v_msg NOT LIKE '%cannot be updated%' OR v_msg NOT LIKE '%policy and not a constraint%' THEN
+    RAISE EXCEPTION '1030 test: the update refusal does not say the rule is a policy: %', v_msg;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role')
+     AND has_table_privilege('service_role', 'public.merchant_ledger', 'UPDATE') THEN
+    RAISE EXCEPTION '1030 test: service_role still holds UPDATE on merchant_ledger';
+  END IF;
+
+  v_raised := false;
+  BEGIN
     TRUNCATE public.merchant_ledger;
   EXCEPTION WHEN restrict_violation THEN
     v_raised := true; v_msg := SQLERRM;

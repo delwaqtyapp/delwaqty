@@ -128,6 +128,37 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.merchant_ledger_refuse_delete() FROM PUBLIC;
+
+-- UPDATE is the third way to change a row, and until this arm existed the append-only claim covered
+-- the other two. The gap was real even though nothing used it: UPDATE on this table was revoked from
+-- nobody, and it was closed only because no role held the grant and no function in the tree issued the
+-- statement. That is a property of the code at one moment, not a constraint on the table, and the next
+-- session that holds the grant - including a migration pass, which runs as the owner - would have
+-- found an editable ledger. So the table now refuses the operation itself.
+CREATE OR REPLACE FUNCTION public.merchant_ledger_refuse_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_desc text;
+BEGIN
+  v_desc := format('entry %s (merchant %s, %s %s)', OLD.id, OLD.merchant_id, OLD.amount, COALESCE(OLD.currency, 'EGP'));
+
+  IF NEW.amount IS DISTINCT FROM OLD.amount OR NEW.currency IS DISTINCT FROM OLD.currency THEN
+    RAISE EXCEPTION '% cannot have its amount or currency changed: it is the record of what a merchant is owed and has been paid, and editing it in place changes the balance with no trace of the change. Correct it with a reversing entry. If this is a deliberate repair of a database nobody depends on, disable the trigger first: ALTER TABLE public.merchant_ledger DISABLE TRIGGER merchant_ledger_no_update;',
+      v_desc
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+
+  RAISE EXCEPTION '% cannot be updated. Nothing else depends on it: this refusal is a policy and not a constraint. merchant_ledger is a merchant''s balance, and an in-place edit is never the right instrument for correcting a money record, even when it looks cosmetic; the right instrument is a reversing entry. If you have decided this row should never have existed, disable the trigger deliberately first: ALTER TABLE public.merchant_ledger DISABLE TRIGGER merchant_ledger_no_update;',
+    v_desc
+    USING ERRCODE = 'restrict_violation';
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.merchant_ledger_refuse_update() FROM PUBLIC;
 DO $revoke_fn$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
@@ -152,6 +183,12 @@ BEGIN
     CREATE TRIGGER merchant_ledger_no_truncate
       BEFORE TRUNCATE ON public.merchant_ledger
       FOR EACH STATEMENT EXECUTE FUNCTION public.merchant_ledger_refuse_delete();
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'merchant_ledger_no_update'
+                    AND tgrelid = 'public.merchant_ledger'::regclass) THEN
+    CREATE TRIGGER merchant_ledger_no_update
+      BEFORE UPDATE ON public.merchant_ledger
+      FOR EACH ROW EXECUTE FUNCTION public.merchant_ledger_refuse_update();
   END IF;
 END
 $triggers$;
@@ -198,18 +235,20 @@ $snapshot$;
 DO $revoke_table$
 BEGIN
   -- Every role except the owner. service_role included, deliberately: it is the key the server runs
-  -- with, and leaving it DELETE here would mean the append-only claim holds only against callers who
-  -- could not already rewrite the table. The purge reaches this table through its SECURITY DEFINER
+  -- with, and leaving it DELETE or UPDATE here would mean the append-only claim holds only against
+  -- callers who could not already rewrite the table. UPDATE is in this list because an in-place edit of
+  -- amount is the same violation as a delete: it changes what the merchant is owed with no reversing
+  -- entry to show for it. The purge reaches this table through its SECURITY DEFINER
   -- owner, so nothing that legitimately deletes needs the privilege.
-  EXECUTE 'REVOKE DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM PUBLIC';
+  EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM PUBLIC';
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    EXECUTE 'REVOKE DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM anon';
+    EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM anon';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    EXECUTE 'REVOKE DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM authenticated';
+    EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM authenticated';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    EXECUTE 'REVOKE DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM service_role';
+    EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM service_role';
   END IF;
 END
 $revoke_table$;
@@ -442,6 +481,10 @@ BEGIN
                     AND tgrelid = 'public.merchant_ledger'::regclass AND NOT tgisinternal) THEN
     RAISE EXCEPTION '1030: the BEFORE TRUNCATE trigger is missing';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'merchant_ledger_no_update'
+                    AND tgrelid = 'public.merchant_ledger'::regclass AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '1030: the BEFORE UPDATE trigger is missing, so an existing amount can still be edited in place';
+  END IF;
   SELECT tgenabled INTO v_enabled FROM pg_trigger WHERE tgname = 'merchant_ledger_no_delete'
                     AND tgrelid = 'public.merchant_ledger'::regclass;
   IF v_enabled <> 'O' THEN
@@ -454,6 +497,9 @@ BEGIN
     IF has_table_privilege('authenticated', 'public.merchant_ledger', 'TRUNCATE') THEN
       RAISE EXCEPTION '1030: authenticated still holds TRUNCATE on merchant_ledger';
     END IF;
+    IF has_table_privilege('authenticated', 'public.merchant_ledger', 'UPDATE') THEN
+      RAISE EXCEPTION '1030: authenticated still holds UPDATE on merchant_ledger';
+    END IF;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
     IF has_table_privilege('service_role', 'public.merchant_ledger', 'DELETE') THEN
@@ -461,6 +507,9 @@ BEGIN
     END IF;
     IF has_table_privilege('service_role', 'public.merchant_ledger', 'TRUNCATE') THEN
       RAISE EXCEPTION '1030: service_role still holds TRUNCATE on merchant_ledger';
+    END IF;
+    IF has_table_privilege('service_role', 'public.merchant_ledger', 'UPDATE') THEN
+      RAISE EXCEPTION '1030: service_role still holds UPDATE on merchant_ledger, so the key the server runs with can edit an amount in place';
     END IF;
   END IF;
   SELECT md5(prosrc) INTO v_md5

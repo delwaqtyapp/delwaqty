@@ -69,123 +69,85 @@ final merchantStockProvider =
       if (merchantId.isEmpty) return const <MerchantStockItem>[];
       final client = ref.watch(supabaseClientProvider);
 
-      // One round trip: the inventory row is embedded through the
-      // product_inventory -> products foreign key instead of a query per item.
-      var res = await client
+      // The catalog is the list. The inventory row is attached to it by
+      // product_id; it never decides who is in the list. A product nobody has
+      // counted yet is a product the merchant has to be able to see and count,
+      // and the old read made it invisible - or, when his whole list was
+      // empty, wrote a figure for it.
+      //
+      // 449 app switch: the catalog comes from the definer RPC because
+      // base-table SELECT on products is 450 territory. 1000 is PostgREST
+      // max_rows (supabase/config.toml), the same bound the inventory read has
+      // always had, so a catalog above it is truncated here exactly as it was
+      // truncated there.
+      final catalog = await client.rpc(
+        'get_my_products',
+        params: {'p_merchant_id': merchantId},
+      ) as List;
+      if (catalog.isEmpty) return const <MerchantStockItem>[];
+
+      // Read only. There is no seed and no fallback that writes: a fallback
+      // that writes is the wrong instrument, and one that also catches its own
+      // failure is two wrong instruments. The upsert this replaces resolved to
+      // ON CONFLICT (product_id) DO UPDATE, so a stale empty read did not only
+      // create a row at zero - it wrote zero over a count the merchant had made
+      // by hand, and reset reserved_quantity on the same row.
+      final inventoryRows = await client
           .from('product_inventory')
           .select(
             'product_id, stock_quantity, reserved_quantity, low_stock_threshold, '
             'is_in_stock',
           )
-          .eq('merchant_id', merchantId)
-          .order('stock_quantity', ascending: true);
+          .eq('merchant_id', merchantId);
 
-      if ((res as List).isEmpty) {
-        // 449 app switch: seed from the owner's own catalog through the
-        // definer RPC (base-table SELECT is 450 territory; same PostgREST
-        // max_rows page cap as the old base-table read).
-        final productsList = await client.rpc(
-          'get_my_products',
-          params: {'p_merchant_id': merchantId},
-        ) as List;
-        if (productsList.isNotEmpty) {
-          final initialRows = productsList.map((raw) {
-            final p = raw as Map<String, dynamic>;
-            // No figure recorded is not fifty. Zero with is_in_stock false
-            // says "not counted" rather than handing the merchant a number
-            // he can sell against; the fifty came from a column default and
-            // was never his.
-            final stock = (p['stock_quantity'] as num?)?.toInt() ?? 0;
-            final available = (p['is_available'] as bool?) ?? true;
-            return <String, dynamic>{
-              'merchant_id': merchantId,
-              'product_id': p['id'] as String,
-              'stock_quantity': stock,
-              'reserved_quantity': 0,
-              'is_in_stock': available && stock > 0,
-            };
-          }).toList();
-          try {
-            await client
-                .from('product_inventory')
-                .upsert(initialRows, onConflict: 'product_id');
-            res = await client
-                .from('product_inventory')
-                .select(
-                  'product_id, stock_quantity, reserved_quantity, low_stock_threshold, '
-                  'is_in_stock',
-                )
-                .eq('merchant_id', merchantId)
-                .order('stock_quantity', ascending: true);
-          } catch (_) {
-            return productsList.map((raw) {
-              final p = raw as Map<String, dynamic>;
-              // No figure recorded is not fifty; see the seed above.
-              final stock = (p['stock_quantity'] as num?)?.toInt() ?? 0;
-              final available = (p['is_available'] as bool?) ?? true;
-              return MerchantStockItem(
-                productId: p['id'] as String,
-                productName: (p['name'] as String?) ?? '',
-                price: (p['price'] as num?)?.toDouble() ?? 0,
-                isAvailable: available,
-                imageUrl: p['image_url'] as String?,
-                stockQuantity: stock,
-                reservedQuantity: 0,
-                // The threshold is the merchant's, and it lives on the
-                // inventory row this path failed to write; 0 says "not
-                // known" instead of inventing a policy. isLowStock stays
-                // false here and isOutOfStock still tells the truth.
-                lowStockThreshold: 0,
-                isInStock: available && stock > 0,
-              );
-            }).toList();
-          }
-        }
+      final byProduct = <String, Map<String, dynamic>>{};
+      for (final raw in inventoryRows as List) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        byProduct[row['product_id'] as String] = row;
       }
 
-      // 449/451 app switch: join the inventory page against the owner's
-      // own product rows fetched BY ID through the definer RPC, so the join
-      // never assumes one RPC page holds the whole catalog.
-      final inventoryIds = <String>[
-        for (final row in res as List)
-          (row as Map<String, dynamic>)['product_id'] as String,
-      ];
-      final productsById = <String, Map<String, dynamic>>{};
-      // Chunked at the RPC's 1000-id cap.
-      for (var i = 0; i < inventoryIds.length; i += 1000) {
-        final end = i + 1000 > inventoryIds.length
-            ? inventoryIds.length
-            : i + 1000;
-        final rows = await client.rpc(
-          'get_my_products_by_ids',
-          params: {
-            'p_merchant_id': merchantId,
-            'p_product_ids': inventoryIds.sublist(i, end),
-          },
-        ) as List;
-        for (final raw in rows) {
-          final m = Map<String, dynamic>.from(raw as Map);
-          productsById[m['id'] as String] = m;
-        }
-      }
-
-      return (res as List).map((row) {
-        final map = row as Map<String, dynamic>;
-        final p = productsById[map['product_id']] ?? const <String, dynamic>{};
-        final stock = (map['stock_quantity'] as num?)?.toInt() ?? 0;
-        return MerchantStockItem(
-          productId: map['product_id'] as String,
-          productName: (p['name'] as String?) ?? '',
-          price: (p['price'] as num?)?.toDouble() ?? 0,
-          isAvailable: (p['is_available'] as bool?) ?? true,
-          imageUrl: p['image_url'] as String?,
-          stockQuantity: stock,
-          reservedQuantity: (map['reserved_quantity'] as num?)?.toInt() ?? 0,
-          lowStockThreshold:
-              (map['low_stock_threshold'] as num?)?.toInt() ?? 10,
-          isInStock: (map['is_in_stock'] as bool?) ?? (stock > 0),
+      final items = <MerchantStockItem>[];
+      for (final raw in catalog) {
+        final p = Map<String, dynamic>.from(raw as Map);
+        final row = byProduct[p['id'] as String];
+        // The ledger row is the only count. The products column is a mirror,
+        // so a product with no row is "not counted" - zero and out of stock -
+        // rather than the figure the mirror happens to hold.
+        final stock = (row?['stock_quantity'] as num?)?.toInt() ?? 0;
+        final available = (p['is_available'] as bool?) ?? true;
+        items.add(
+          MerchantStockItem(
+            productId: p['id'] as String,
+            productName: (p['name'] as String?) ?? '',
+            price: (p['price'] as num?)?.toDouble() ?? 0,
+            isAvailable: available,
+            imageUrl: p['image_url'] as String?,
+            stockQuantity: stock,
+            reservedQuantity: (row?['reserved_quantity'] as num?)?.toInt() ?? 0,
+            // The column default, which is what the row carries the moment it
+            // is created. isLowStock stays false while isInStock is false, so
+            // an uncounted product is never reported as running low.
+            lowStockThreshold:
+                (row?['low_stock_threshold'] as num?)?.toInt() ?? 10,
+            isInStock:
+                (row?['is_in_stock'] as bool?) ?? (available && stock > 0),
+          ),
         );
-      }).toList();
+      }
+
+      // The server used to order this list by stock_quantity ascending. That
+      // order is part of what the merchant sees, so it moves to the client
+      // deliberately and unchanged; equal counts keep the catalog's own
+      // created_at DESC order instead of being reshuffled by Dart's unstable
+      // sort.
+      final ordered =
+          <(int, MerchantStockItem)>[
+            for (var i = 0; i < items.length; i++) (i, items[i]),
+          ]..sort((a, b) {
+            final byStock = a.$2.stockQuantity.compareTo(b.$2.stockQuantity);
+            return byStock != 0 ? byStock : a.$1.compareTo(b.$1);
+          });
+      return [for (final entry in ordered) entry.$2];
     });
 
 /// Writes the stock level for one product.

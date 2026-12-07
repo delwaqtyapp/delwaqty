@@ -110,7 +110,7 @@ namespace Delwaqty.Pos.Core.Tests
         public async System.Threading.Tasks.Task Debt_Payment_Blocks_On_Failed_Customer_Op()
         {
             var cust = OutboxPayloads.Customer("احمد", "010", null);
-            var pay = OutboxPayloads.DebtPayment(cust.OpId, 30m, null);
+            var pay = OutboxPayloads.DebtPayment(cust.OpId, 30m, null, "cash", null);
             var stub = new StubHandler(); // 404 -> customer op fails
             var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
             using (var store = new OutboxStore(_path))

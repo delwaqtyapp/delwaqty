@@ -681,11 +681,25 @@ namespace Delwaqty.Pos.Wpf
             // (void below) and recoveries (here) are not.
             var c = CustomersGrid.SelectedItem as PullApplier.PosCustomer;
             if (c == null) { StatusText.Text = "اختر عميلاً من القائمة"; return; }
-            var amount = InputDialog.AskAmount(this, "تحصيل دفعة",
-                "المبلغ المحصل من " + c.Name + " (دينه الحالي " + c.Balance.ToString("0.##") + "):", "");
-            if (!amount.HasValue || amount.Value <= 0) return;
-            _localDb.Outbox.Enqueue(OutboxPayloads.DebtPayment(c.Id, amount.Value, null));
-            StatusText.Text = "سُجلت دفعة " + amount.Value.ToString("0.##") + " من " + c.Name;
+            // 980: the amount alone was not enough. A repayment has to say how the money
+            // arrived, or the server records an unlabelled amount the owner can never
+            // match to a transfer. The dialog asks for the method, and for a transfer the
+            // reference, and refuses a bad one BEFORE anything is queued.
+            var dlg = new DebtPaymentDialog(c.Name, c.Balance) { Owner = this };
+            if (dlg.ShowDialog() != true) return;
+            try
+            {
+                _localDb.Outbox.Enqueue(OutboxPayloads.DebtPayment(c.Id, dlg.Amount, null, dlg.Method, dlg.TransferRef));
+            }
+            catch (ArgumentException ex)
+            {
+                // the payload builder applies the same rule the server does; a reference
+                // it refuses must not become a queued op
+                MessageBox.Show(this, ex.Message, "تحصيل دفعة", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            StatusText.Text = "سُجلت دفعة " + dlg.Amount.ToString("0.##") + " من " + c.Name +
+                              " (" + ReceiptBuilder.MethodLabel(dlg.Method) + ")";
             UpdateSyncBadge();
         }
 

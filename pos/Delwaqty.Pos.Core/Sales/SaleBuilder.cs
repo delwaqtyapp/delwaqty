@@ -107,19 +107,21 @@ namespace Delwaqty.Pos.Core.Sales
         /// Attach the transfer reference and/or the customer's picture to the last payment
         /// of that method. Only the two transfer methods carry them (owner decision: a
         /// cash or card payment has no transfer number), and the reference is trimmed and
-        /// length-checked here, so the till never sends the server something it refuses.
+        /// length-checked through TransferRefRule - the same rule the collection dialog and
+        /// the server's _pos_transfer_ref apply - so the till never sends the server
+        /// something it refuses.
         /// </summary>
         public string AttachTransfer(string method, string transferRef, string proofFile)
         {
             var p = _payments.FindLast(x => string.Equals(x.Method, method, StringComparison.Ordinal));
             if (p == null) return "no such payment";
-            var isTransfer = method == "instapay" || method == "vodafone_cash";
-            var r = (transferRef ?? "").Trim();
-            if (r.Length > 0)
-            {
-                if (!isTransfer) return "المرجع متاح لإنستاباي وفودافون كاش فقط";
-                if (r.Length < 6 || r.Length > 64) return "رقم العملية يجب أن يكون من 6 إلى 64 حرفا";
-            }
+            var isTransfer = TransferRefRule.IsTransfer(method);
+            var r = TransferRefRule.Normalize(transferRef);
+            // one rule for the till: the same function the collection dialog and the
+            // server's _pos_transfer_ref apply, so a reference this accepts cannot be one
+            // the server refuses
+            var problem = TransferRefRule.Validate(method, transferRef, false);
+            if (problem != null) return problem;
             if (!string.IsNullOrWhiteSpace(proofFile) && !isTransfer) return "الصورة متاحة لإنستاباي وفودافون كاش فقط";
             if (r.Length > 0) p.TransferRef = r;
             if (!string.IsNullOrWhiteSpace(proofFile)) p.ProofFile = proofFile.Trim();

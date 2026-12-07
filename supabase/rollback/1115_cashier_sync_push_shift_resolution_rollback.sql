@@ -6,9 +6,11 @@
 -- not a rollback, and a rollback that "restores" a body that was never there writes a
 -- third thing into the function.
 --
--- What it does NOT do: it does not remove sales that 1115 refused, because 1115 wrote none,
--- and it does not restore a shift_id on rows written by 1115 - the column still holds the
--- resolved id, which is a fact about where the sale landed, not a claim 1115 invented.
+-- What it does NOT do: it does not remove sales that 1115 refused, because 1115 wrote none;
+-- it does not restore a shift_id on rows written by 1115 - the column still holds the
+-- resolved id, which is a fact about where the sale landed, not a claim 1115 invented; and
+-- it does not drop pos_shifts.pushed_at, because that column records when the server saw
+-- each shift and rows written by 1115 would lose a fact rather than a schema change.
 
 DO $guard$
 DECLARE
@@ -32,6 +34,10 @@ BEGIN
          'p_merchant_id uuid, p_ops jsonb, p_device_id uuid, p_device_secret text';
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '1115 rollback: cashier_sync_push does not exist; there is nothing to roll back';
+  END IF;
+  -- Already restored: a rerun is a no-op rather than a drift report.
+  IF v_md5 = '9eefe3f5d4983c5801d31aaa22a4a7f1' THEN
+    RETURN;
   END IF;
   IF v_md5 <> 'a09e81d396a3aeeffdae375d8362bd8e' OR v_len <> 38315 THEN
     RAISE EXCEPTION '1115 rollback: cashier_sync_push is % / %, expected the body 1115 installed (a09e81d396a3aeeffdae375d8362bd8e / 38315). This rollback was not written for that body', v_md5, v_len;

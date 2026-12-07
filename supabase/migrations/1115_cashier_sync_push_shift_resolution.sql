@@ -74,6 +74,12 @@ BEGIN
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '1115: public.cashier_sync_push(uuid,jsonb,uuid,text) does not exist; there is nothing to install over';
   END IF;
+  -- Already this file's body: a rerun is a no-op, not a drift. Without this the second
+  -- apply of 1115 would see its own body and report that some other migration had
+  -- re-emitted the function, which is true of the pin and false of the world.
+  IF v_md5 = 'a09e81d396a3aeeffdae375d8362bd8e' THEN
+    RETURN;
+  END IF;
   IF v_md5 <> '9eefe3f5d4983c5801d31aaa22a4a7f1' OR v_len <> 32534 THEN
     RAISE EXCEPTION '1115: cashier_sync_push is % / %, expected 9eefe3f5d4983c5801d31aaa22a4a7f1 / 32534. Another migration has re-emitted this body since 1115 was written; re-derive 1115 on the body that is now current instead of applying it blind', v_md5, v_len;
   END IF;

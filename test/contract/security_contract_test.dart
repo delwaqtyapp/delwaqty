@@ -211,40 +211,25 @@ void main() {
       for (final v in versions) {
         final m = RegExp(r'^(\d+)([a-z]?)$').firstMatch(v);
         expect(m, isNotNull, reason: 'migration version $v is malformed');
-        byNumber
-            .putIfAbsent(int.parse(m!.group(1)!), () => <String>[])
-            .add(v);
+        final number = int.parse(m!.group(1)!);
+        byNumber.putIfAbsent(number, () => <String>[]).add(v);
       }
 
-      final duplicates = byNumber.entries
-          .where((e) => e.value.length > 1 && e.key >= 100)
-          .map((e) => e.key)
-          .toList();
-      expect(
-        duplicates,
-        isEmpty,
-        reason: 'migrations 100+ must be uniquely numbered: $duplicates',
-      );
+      final dupes = byNumber.entries.where((e) => e.value.length > 1);
+      final duplicates = dupes.where((e) => e.key >= 100).map((e) => e.key);
+      expect(duplicates, isEmpty, reason: 'migrations 100+ must be unique');
 
       // If the build ever goes back to the CLI's filename walk, filename order
       // is order again and 1000 sorts before 999. This is the gate on that.
       final start = File('tool/start_local_db.sh');
+      expect(start.existsSync(), isTrue, reason: 'the database build script');
+      final chainTool = File('tool/apply_migration_chain.py');
+      expect(chainTool.existsSync(), isTrue, reason: 'the numeric chain tool');
+      final script = start.readAsStringSync();
       expect(
-        start.existsSync(),
+        script.contains('apply_migration_chain.py'),
         isTrue,
-        reason: 'tool/start_local_db.sh is how CI builds the database',
-      );
-      expect(
-        File('tool/apply_migration_chain.py').existsSync(),
-        isTrue,
-        reason: 'the numeric chain tool is the thing that makes order real',
-      );
-      expect(
-        start.readAsStringSync().contains('apply_migration_chain.py'),
-        isTrue,
-        reason:
-            'the database must be built by the numeric chain tool, not by the '
-            "CLI's filename walk",
+        reason: 'the build must use the numeric chain tool, not the CLI walk',
       );
     });
   });

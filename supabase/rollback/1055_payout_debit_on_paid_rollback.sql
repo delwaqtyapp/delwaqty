@@ -44,9 +44,9 @@
 -- Written for a database at 1055. Restores, exactly as their own migrations write
 -- them: 417's merchant_request_payout, 749's merchant_request_cash_payout, 610's
 -- admin_review_payout, admin_mark_payout_paid, admin_reverse_payout and
--- admin_list_payout_requests. Drops the objects 1055 created: the three columns,
--- the two checks, the one-live index, _merchant_payout_cap and the three-argument
--- admin_mark_payout_paid.
+-- admin_list_payout_requests, and 1023's two-arm _payout_daily_used. Drops the objects
+-- 1055 created: the three columns, the three checks, the one-live index,
+-- _merchant_payout_cap and the three-argument admin_mark_payout_paid.
 --
 -- Rolling this back reopens the second door to the same compensations balance and
 -- puts the ledger debit back on the approve click. Both are known defects 1055
@@ -659,6 +659,26 @@ BEGIN
        LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
 END $function$;
 
+-- -----------------------------------------------------------------------------
+-- _payout_daily_used: 1055 replaced 1023's two-arm body with a three-arm one and the
+-- rollback has to put 1023's back. The restored code debits at approval again, so a
+-- three-arm sum would count paid rows by paid_at alongside approved rows by
+-- reviewed_at; each row contributes once, so nothing double-counts, but the cap would
+-- be stricter than the code this file restores - a state no migration ever installs.
+-- 1023's body verbatim, revoked the way 1023 revokes it.
+CREATE OR REPLACE FUNCTION public._payout_daily_used(p_merchant_id uuid, p_exclude uuid DEFAULT NULL)
+ RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
+  SELECT COALESCE(sum(r.amount), 0)
+    FROM public.merchant_payout_requests r
+   WHERE r.merchant_id = p_merchant_id
+     AND (p_exclude IS NULL OR r.id <> p_exclude)
+     AND (
+          (r.status = 'approved' AND r.reviewed_at >= public._payout_day_start())
+       OR (r.status = 'pending'  AND r.created_at  >= public._payout_day_start())
+     )
+$$;
+REVOKE ALL ON FUNCTION public._payout_daily_used(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
 -- -- The pre-image, checked rather than asserted -----------------------------
 -- One row per restored body: signature, md5(prosrc), length(prosrc). Both are
 -- compared. The length is redundant against md5 on purpose: it names a truncated
@@ -677,7 +697,8 @@ BEGIN
     ('admin_review_payout(uuid,boolean,text)', 'e7941202a1d7b325dbc8ed681f4d783d', 6721),
     ('admin_mark_payout_paid(uuid,text)', 'b9bb404227f3c3a2abd701de6aedf778', 3384),
     ('admin_reverse_payout(uuid,text)', '009c77d70c2eb168366855c8f02d7db9', 4076),
-    ('admin_list_payout_requests(text,integer)', '5fc5d69718c1d91767eea91819dbe4dc', 1930)
+    ('admin_list_payout_requests(text,integer)', '5fc5d69718c1d91767eea91819dbe4dc', 1930),
+    ('_payout_daily_used(uuid,uuid)', 'd82dce6f878f8deeeabc915f822cf67f', 351)
   ) AS t(sig, want_md5, want_len) LOOP
     v_oid := ('public.' || v_want.sig)::regprocedure;
     SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc WHERE oid = v_oid;

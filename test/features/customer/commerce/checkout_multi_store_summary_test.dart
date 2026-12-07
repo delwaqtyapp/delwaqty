@@ -162,6 +162,11 @@ class _ScriptedOrderRepository implements OrderRepository {
   /// not on the text of checkout_page.dart: a rail reached through a helper
   /// in another file never shows up here as anything but what was sent.
   final List<String?> sentPaymentMethods = [];
+
+  /// The total each call carried as the number the customer was shown. The
+  /// point of 1012 is that this equals the number on the button, so a test
+  /// asserts on it rather than on the text of checkout_page.dart.
+  final List<double?> sentExpectedTotals = [];
   var calls = 0;
 
   @override
@@ -187,6 +192,7 @@ class _ScriptedOrderRepository implements OrderRepository {
   }) async {
     sentGroupIds.add(checkoutGroupId);
     sentPaymentMethods.add(paymentMethod);
+    sentExpectedTotals.add(expectedTotal);
     final result = results[calls++];
     if (result is Exception) throw result;
     return result as Order;
@@ -289,6 +295,48 @@ void main() {
     expect(find.text('10 EGP'), findsWidgets);
     expect(find.text('110 EGP'), findsWidgets);
     expect(find.text('15 EGP'), findsNothing);
+  });
+
+  testWidgets('one cart: the total sent is the total the button showed, '
+      'platform credit included (1012)', (tester) async {
+    final orderRepo = _ScriptedOrderRepository([
+      placedOrder('o1', 'm1', 'Store One'),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          multiStoreCartEnabledProvider.overrideWith((_) async => true),
+          // The customer is shown 100 + 10 - 15 = 95. The cart's own total is
+          // 110: it knows nothing about the platform credit, so sending it
+          // would charge a number the customer never saw and the server would
+          // refuse the order with TOTAL_MISMATCH.
+          platformCreditProvider.overrideWith((ref, due) async => 15.0),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The button's number, and the number the server must be told, are one.
+    expect(find.text('95 EGP'), findsWidgets);
+
+    await tester.tap(find.text('Place Order'));
+    await tester.pumpAndSettle();
+
+    expect(orderRepo.calls, 1);
+    expect(orderRepo.sentExpectedTotals.single, 95.0);
+
+    // Flush the cart-change debounce timer so the tree disposes cleanly.
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('group persisted, carts cleared, one store added: the +5 '

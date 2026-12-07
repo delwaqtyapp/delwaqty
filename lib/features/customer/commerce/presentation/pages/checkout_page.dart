@@ -318,7 +318,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         : subtotalSum + deliveryFee - discountSum;
     final platformCredit = cartsNow.isEmpty
         ? 0.0
-        : (ref.watch(_platformCreditProvider(dueBeforeCredit)).value ?? 0.0);
+        : (ref.watch(platformCreditProvider(dueBeforeCredit)).value ?? 0.0);
     final creditApplied = dueBeforeCredit <= 0
         ? 0.0
         : platformCredit.clamp(0.0, dueBeforeCredit).toDouble();
@@ -395,14 +395,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           // so credit granted or spent elsewhere never stays stale here.
           return RefreshIndicator(
             onRefresh: () async {
-              ref.invalidate(_platformCreditProvider);
+              ref.invalidate(platformCreditProvider);
               for (final cart in active) {
                 ref.invalidate(_merchantFeeProvider(cart.merchantId));
               }
               // Keep the spinner up until the fresh reads actually come
               // back; a failure surfaces through the provider error state.
               try {
-                await ref.read(_platformCreditProvider(dueBeforeCredit).future);
+                await ref.read(platformCreditProvider(dueBeforeCredit).future);
                 for (final cart in active) {
                   await ref.read(_merchantFeeProvider(cart.merchantId).future);
                 }
@@ -988,10 +988,15 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 checkoutGroupId: groupId,
                 recipientName: _recipientName,
                 recipientPhone: _recipientPhone,
-                // 1012: the number this store's card showed. A grouped checkout's
-                // figure carries the server's +5 surcharge, so that path sends
-                // nothing and keeps the old behaviour until the mirror is exact.
-                expectedTotal: grouped ? null : cart.total,
+                // 1012: the number the customer pressed. It is the checkout's
+                // displayed total, not the cart's own subtotal plus fee: the
+                // button also subtracts the platform credit, which the cart
+                // knows nothing about, and the server compares against its own
+                // post-credit total. Only a single, ungrouped checkout has one
+                // such number. A grouped or multi-store checkout shows an
+                // aggregate that no single store's order can be compared
+                // against, so it sends nothing and keeps the old behaviour.
+                expectedTotal: !grouped && carts.length == 1 ? totalDue : null,
               );
               placedOrderIds.add(order.id);
               if (!groupPersisted && groupId != null) {
@@ -1021,7 +1026,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   backgroundColor: cs.error,
                 ),
               );
-              ref.invalidate(_platformCreditProvider);
+              ref.invalidate(platformCreditProvider);
               return;
             }
           }
@@ -1053,7 +1058,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 
       if (!mounted) return;
       // The gift was spent server-side; drop the cached balance.
-      ref.invalidate(_platformCreditProvider);
+      ref.invalidate(platformCreditProvider);
       if (placedOrderIds.isEmpty) {
         // Every store was already placed by an earlier attempt (each hit
         // MERCHANT_ALREADY_IN_GROUP): nothing new to show, so a neutral
@@ -1140,7 +1145,10 @@ final _savedAddressesProvider = FutureProvider<List<Map<String, dynamic>>>((
 /// keeps no stale balance after leaving checkout, ref.watch(authStateProvider)
 /// re-fetches when the signed-in user changes, and the family key is the
 /// amount due, so the server-side min(balance, due) is what renders.
-final _platformCreditProvider = FutureProvider.autoDispose
+/// Public because the number this returns is the difference between what the
+/// customer sees and what the server is told (1012): a test that cannot state
+/// the credit cannot state the total, and the total is the thing under test.
+final platformCreditProvider = FutureProvider.autoDispose
     .family<double, double>((ref, amountDue) async {
       final auth = ref.watch(authStateProvider);
       if (auth is! AuthAuthenticated) return 0;

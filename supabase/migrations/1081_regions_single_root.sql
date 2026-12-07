@@ -141,7 +141,7 @@ COMMENT ON FUNCTION public.admin_list_payout_requests(text, integer) IS
 COMMENT ON FUNCTION public.admin_review_payout(uuid, boolean, text) IS
 '1081: the owner is the root. There is exactly one root region (regions_single_root), so the `IF NOT public._is_owner_uid(auth.uid()) THEN` skip of the region check below says that the owner is the root rather than that the owner is exempt. REGION_UNKNOWN and REGION_FORBIDDEN inside that skip stay unreachable for as long as one root exists, and they are the refusal that fires if this constraint is ever dropped or deferred. If a second root ever comes, the owner is bound to a region and this skip goes.';
 
-COMMENT ON FUNCTION public.admin_mark_payout_paid(uuid, text, text) IS
+COMMENT ON FUNCTION public.admin_mark_payout_paid(uuid, text) IS
 '1081: the owner is the root. There is exactly one root region (regions_single_root), so the `IF NOT public._is_owner_uid(auth.uid()) THEN` skip of the region check below says that the owner is the root rather than that the owner is exempt: marking paid is the same money as reviewing it, and the region gate below it stays as the refusal that fires if this constraint is ever dropped or deferred. If a second root ever comes, the owner is bound to a region and this skip goes.';
 
 COMMENT ON FUNCTION public.admin_reverse_payout(uuid, text) IS
@@ -153,7 +153,7 @@ DECLARE
   v_roots   integer;
   v_fns     text[] := ARRAY['public.admin_list_payout_requests(text,integer)',
                             'public.admin_review_payout(uuid,boolean,text)',
-                            'public.admin_mark_payout_paid(uuid,text,text)',
+                            'public.admin_mark_payout_paid(uuid,text)',
                             'public.admin_reverse_payout(uuid,text)'];
   v_t       text;
   v_missing text := '';

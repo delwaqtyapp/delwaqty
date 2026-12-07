@@ -76,14 +76,14 @@ SELECT throws_ok('SET CONSTRAINTS regions_single_root IMMEDIATE', '23505', NULL,
 -- 8 and 9
 SELECT is((SELECT count(*) FROM unnest(ARRAY['public.admin_list_payout_requests(text,integer)',
                                              'public.admin_review_payout(uuid,boolean,text)',
-                                             'public.admin_mark_payout_paid(uuid,text,text)',
+                                             'public.admin_mark_payout_paid(uuid,text)',
                                              'public.admin_reverse_payout(uuid,text)']::regprocedure[]) AS f
             WHERE position('the owner is the root' in COALESCE(obj_description(f, 'pg_proc'), '')) > 0), 4::bigint,
   'all four payout doors carry the comment saying the owner is the root');
 
 SELECT is((SELECT count(*) FROM unnest(ARRAY['public.admin_list_payout_requests(text,integer)',
                                              'public.admin_review_payout(uuid,boolean,text)',
-                                             'public.admin_mark_payout_paid(uuid,text,text)',
+                                             'public.admin_mark_payout_paid(uuid,text)',
                                              'public.admin_reverse_payout(uuid,text)']::regprocedure[]) AS f
             WHERE position('1081:' in COALESCE(obj_description(f, 'pg_proc'), '')) > 0), 4::bigint,
   'each comment carries this file''s number, so the reason is findable from the function');

@@ -191,3 +191,24 @@ The check: any `psql` invocation that carries a verdict passes `-v ON_ERROR_STOP
 that runs a directory of `.sql` files passes it per file and fails the step on a non-zero exit. The
 CI harness does this and reports `ERROR <file> (exit 3)`. A hand run that did not is not evidence of
 anything, including its own last line.
+
+## A pinned body moves when a comment inside it moves, and a pin on the wrong body is worse than no pin
+
+`pg_proc.prosrc` is the text between the dollar quotes, comments included. So every edit to a
+pinned function is a body change - a reworded comment, a line of explanation, a reason added for
+the next reader - and the pin has to be recomputed in the same commit that makes it. This fired
+twice in one evening on the same migration: the first push pinned `42488` against an installed
+`43181` and the chain check caught it by name, and the second correction moved the body again to
+`43138`. Both times the file was right and the number was stale.
+
+The mirror case is worse, because it does not fail loudly. `1115` checked
+`v_md5 = 'a09e81d3...'` - its body before the hoist commit - while installing `96bd192d / 39744`.
+A pin on the wrong body does not raise where it is written; it makes the branch dead code, and
+then the check underneath fires on the file's own output. A second apply of 1115 therefore
+reported "another migration has re-emitted this body", which was false about the world and was
+addressed to whoever was retrying a deploy.
+
+The check: compute the pin from the file as committed, last, after every comment edit; and when a
+guard exists to tell a rerun from a drift, prove the branch is reachable rather than reading it.
+A no-op branch nobody has watched take is the same species as a scanner returning zero - the value
+is not missing, it is wrong, and it reads as a fact.

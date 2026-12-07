@@ -106,19 +106,22 @@ jobs:
         # ten-argument pos_create_sale and refuses if that function is not already the
         # body 985 installed. Left in the startup set it would be applied by
         # `supabase db start` while 985 is still hidden, and refuse - a red job about
-        # the hold-out order, not about the migration. Anything else that depends on a
-        # held file belongs in this glob for the same reason.
+        # the hold-out order, not about the migration. 1001 is held for the same reason
+        # one step further on: it refuses unless cashier_return_sale is 999's body and
+        # cashier_return_undo is 984's, so it cannot run before the chain it replaces.
+        # Anything else that depends on a held file belongs in this glob for the same
+        # reason.
         run: |
           set -euo pipefail
           shopt -s nullglob
           mkdir -p .chain-held
           n=0
-          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql; do
+          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql; do
             mv "$f" .chain-held/
             n=$((n+1))
           done
           if [ "$n" -eq 0 ]; then
-            echo "::notice::the returns chain (984/985/999) and 1000 are not on this ref; startup builds the gap with nothing held back"
+            echo "::notice::the returns chain (984/985/999/1000) and 1001 are not on this ref; startup builds the gap with nothing held back"
           else
             echo "held $n chain files out of the startup set: $(ls .chain-held | tr '\n' ' ')"
           fi
@@ -150,10 +153,12 @@ jobs:
           echo "gap confirmed: pos_returns, pos_return_lines and _pos_return_commission are absent"
 
       - name: Apply the returns chain
-        # 984 -> 985 -> 999 -> 1000, in that order, each in its own transaction.
+        # 984 -> 985 -> 999 -> 1000 -> 1001, in that order, each in its own transaction.
         # ON_ERROR_STOP is the point: a precondition that refuses must fail this job
         # with its own message, not be swallowed and reported as a partial apply. 1000
-        # comes after 985 because it re-emits 985's function and pins its body.
+        # comes after 985 because it re-emits 985's function and pins its body; 1001
+        # comes last because it pins 999's cashier_return_sale and 984's
+        # cashier_return_undo and replaces both.
         run: |
           set -euo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
@@ -162,20 +167,20 @@ jobs:
             mv .chain-held/*.sql supabase/migrations/
             echo "restored the held chain into supabase/migrations"
           fi
-          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql)
+          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql)
           if [ ${#chain[@]} -eq 0 ]; then
-            echo "::notice::the returns chain (984/985/999) and 1000 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
+            echo "::notice::the returns chain (984/985/999/1000) and 1001 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
             exit 0
           fi
-          if [ ${#chain[@]} -ne 4 ]; then
-            echo "::error::expected exactly 984, 985, 999 and 1000; found: ${chain[*]}"
+          if [ ${#chain[@]} -ne 5 ]; then
+            echo "::error::expected exactly 984, 985, 999, 1000 and 1001; found: ${chain[*]}"
             exit 1
           fi
           for f in "${chain[@]}"; do
             echo "::group::applying $f"
             # -1 wraps the file in one transaction, so a postcheck that refuses
             # leaves nothing half applied. Safe here because none of 984, 985,
-            # 999 or 1000 carries its own BEGIN/COMMIT; the applier's contract
+            # 999, 1000 or 1001 carries its own BEGIN/COMMIT; the applier's contract
             # for files that do is unchanged.
             psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
             echo "::endgroup::"

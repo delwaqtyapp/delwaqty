@@ -105,3 +105,26 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+
+# ─── Production ordering for the settlement and insurance repair ──────────────────────────────
+#
+# 894, 896 and 907 have no requires line above because at build time they are independent: each
+# one replaces bodies that are already in the tree, and each pins those bodies in its own
+# preflight rather than depending on the others. What they do have is an order in which they must
+# reach production, and that order is a fact about money rather than about the build, so it is
+# written here rather than remembered.
+#
+# 894 and 896 must be on production before the first real cash order. Without them the first cash
+# delivery opens an obligation that nothing on the product path can settle: 894 makes
+# both_confirmed settle the order's open goods obligation through _749_settle_obligation in the
+# same transaction, and 896 settles the delivery-code path through that same primitive with its
+# attempt counter and lock, so whichever confirmation lands first posts once. A database missing
+# either one still takes the order and still hands over the goods; it just never posts the
+# captain's commission.
+#
+# 907 must be on production before the insurance switch is turned on. It is dormant while
+# insurance is off, because with the switch off nothing writes the insurance ledger, so applying
+# it early costs nothing. It closes the reassign aftermath: 894's hook settles the goods
+# obligation and then releases, and the release took the captain from the order rather than from
+# the reservation, so a reassigned order released the second captain's cover for goods the first
+# captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.

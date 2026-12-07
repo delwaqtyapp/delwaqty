@@ -12,6 +12,36 @@ namespace Delwaqty.Pos.Core.Sales
         public decimal UnitPrice;
         public decimal DiscountAmount;
         public bool IsWeightBased;
+        /// <summary>
+        /// What one unit is: kg, g, litre, pack, or null for a piece. The line's money does
+        /// not depend on it - Qty is already a decimal and the total is rounded once - but the
+        /// receipt and the cart have to say "0.75 كجم × 340" instead of "1 × 340", and the
+        /// server's line jsonb carries the same word so nothing has to guess later.
+        /// </summary>
+        public string Unit;
+
+        /// <summary>kg and g are sold by weight; everything else is a count.</summary>
+        public static bool IsWeightUnit(string unit)
+        {
+            var u = (unit ?? "").Trim().ToLowerInvariant();
+            return u == "kg" || u == "g";
+        }
+
+        /// <summary>The Arabic word for the unit, for the cart and the receipt.</summary>
+        public string UnitLabel
+        {
+            get
+            {
+                switch ((Unit ?? "").Trim().ToLowerInvariant())
+                {
+                    case "kg": return "كجم";
+                    case "g": return "جم";
+                    case "litre": return "لتر";
+                    case "pack": return "عبوة";
+                    default: return "";
+                }
+            }
+        }
 
         public decimal Total
         {
@@ -61,12 +91,46 @@ namespace Delwaqty.Pos.Core.Sales
         public IReadOnlyList<SaleLine> Lines { get { return _lines; } }
         public IReadOnlyList<Payment> Payments { get { return _payments; } }
 
+        /// <summary>
+        /// Three decimals on a weighed line - the precision the stock movement and the server
+        /// are stored at. A quantity the ledger cannot represent is a quantity a return cannot
+        /// fully reverse: sell 0.3333 kg and return 0.3333, and if storage keeps three places
+        /// the return leaves a 0.0003 remainder nothing can ever close. So the sale is rounded
+        /// at the line, once, before anything is priced from it - and a weight that rounds to
+        /// nothing is refused rather than sold as zero.
+        /// </summary>
+        public const int WeightQtyDecimals = 3;
+
+        /// <summary>
+        /// The one rule for a weighed quantity, called by the entry points and by AddLine:
+        /// round to the stored precision, and report false when what is left is not a sale.
+        /// Callers refuse the line at the field; AddLine's throw is the backstop for a caller
+        /// that forgot.
+        /// </summary>
+        public static bool TryRoundWeight(decimal qty, out decimal rounded)
+        {
+            rounded = Math.Round(qty, WeightQtyDecimals, MidpointRounding.AwayFromZero);
+            return rounded > 0m;
+        }
+
         public void AddLine(SaleLine line)
         {
             if (line == null) throw new ArgumentNullException("line");
             if (line.Qty <= 0) throw new ArgumentOutOfRangeException("line.Qty");
             if (line.UnitPrice < 0) throw new ArgumentOutOfRangeException("line.UnitPrice");
             if (string.IsNullOrWhiteSpace(line.Name)) throw new ArgumentException("line.Name required");
+            if (line.IsWeightBased)
+            {
+                decimal rounded;
+                // The guard is a backstop, not the place the cashier meets this rule. Every
+                // entry point calls TryRoundWeight BEFORE it builds the line, so a weight too
+                // small to be a sale is refused at the field with a message - never thrown
+                // mid-build, where it would take a half-finished cart away from someone
+                // standing at a till with a customer.
+                if (!TryRoundWeight(line.Qty, out rounded))
+                    throw new ArgumentOutOfRangeException("line.Qty", "a weight that rounds to zero is not a sale");
+                line.Qty = rounded;
+            }
             _lines.Add(line);
         }
 

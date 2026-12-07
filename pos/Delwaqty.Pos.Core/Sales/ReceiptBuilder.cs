@@ -66,8 +66,16 @@ namespace Delwaqty.Pos.Core.Sales
             sb.AppendLine(Line('-'));
             foreach (var l in sale.Lines)
             {
-                sb.AppendLine(TrimTo(l.Name, Width));
-                sb.AppendLine("   " + Pad("", Fmt(l.Qty), Fmt(l.UnitPrice), Fmt(l.Total)));
+                // The unit rides on the NAME line, not in the quantity column. The quantity
+                // slot is six characters and the row is Width wide: "0.75" fits, "0.75 كجم"
+                // does not, and Pad does not clip - the row grows past Width and TrimTo cuts
+                // the end, which is the AMOUNT. A line total of 255 printed as "2" on a
+                // receipt the customer is holding. The name line has room, so the unit goes
+                // there, and the quantity column keeps the number at the precision it was
+                // priced at.
+                var nameText = l.UnitLabel.Length > 0 ? l.Name + " " + l.UnitLabel : l.Name;
+                sb.AppendLine(TrimTo(nameText, Width));
+                sb.AppendLine("   " + Pad("", FmtQty(l.Qty), Fmt(l.UnitPrice), Fmt(l.Total)));
             }
             sb.AppendLine(Line('-'));
             sb.AppendLine(RowTotal("الإجمالي قبل الخصم", sale.Subtotal));
@@ -92,6 +100,15 @@ namespace Delwaqty.Pos.Core.Sales
         private static string Fmt(decimal v)
         {
             return v.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// A quantity, at the three decimals the sale line and pos_stock_moves are stored
+        /// with. Two decimals is right for money and wrong for a weight.
+        /// </summary>
+        private static string FmtQty(decimal v)
+        {
+            return v.ToString("0.###", CultureInfo.InvariantCulture);
         }
 
         private static string RowTotal(string label, decimal amount)

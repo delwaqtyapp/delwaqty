@@ -36,6 +36,9 @@ namespace Delwaqty.Pos.Wpf
             public string DisplayStock { get; set; }
             public string Barcode { get; set; }
             public decimal Price;
+            /// <summary>kg / g / litre / pack, or null for a piece. Decides whether
+            /// adding this product asks for a weight or a count.</summary>
+            public string Unit;
         }
 
         private readonly ActivationService _activation;
@@ -338,6 +341,7 @@ namespace Delwaqty.Pos.Wpf
                     DisplayStock = h.Product.Stock.HasValue ? h.Product.Stock.Value.ToString("0.##") : "-",
                     Barcode = h.Product.Barcode,
                     Price = h.Product.Price,
+                    Unit = h.Product.Unit,
                 });
             }
             return rows;
@@ -367,16 +371,51 @@ namespace Delwaqty.Pos.Wpf
         private void AddRow(SearchRow row)
         {
             if (row == null) return;
+            // Meat and vegetables are sold by the kilo: for a product whose unit is a weight,
+            // adding it asks for the weight instead of counting one. A piece keeps one tap.
+            var qty = 1m;
+            var weight = SaleLine.IsWeightUnit(row.Unit);
+            if (weight)
+            {
+                // The prompt has to name the product's own unit. It said kilograms for every
+                // weight, including a product priced per gram: a cashier following it types
+                // 0.75 for 750 g, and the line becomes 0.75 g at a per-gram price - a
+                // thousandfold undercharge on the one kind of line nobody rechecks.
+                var asked = InputDialog.AskAmount(this, "الوزن", WeightPrompt(row.Unit), "1");
+                if (!asked.HasValue || asked.Value <= 0) return;
+                // The weight is rounded and refused HERE, at the field, before the line
+                // exists. AddLine would throw the same rule, and a throw at that point lands
+                // mid-build with the cart half made - which is a cashier losing a sale in
+                // front of a customer.
+                if (!SaleBuilder.TryRoundWeight(asked.Value, out qty))
+                {
+                    MessageBox.Show(this, "الوزن صغير جدا. اكتب وزنا أكبر من صفر.", "الوزن",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
             var line = new SaleLine
             {
                 ProductId = row.ProductId,
                 Name = row.DisplayName,
-                Qty = 1,
+                Qty = qty,
                 UnitPrice = row.Price,
+                Unit = row.Unit,
+                IsWeightBased = weight || qty != Math.Floor(qty),
             };
             _sale.AddLine(line);
             _cart.Add(line);
             RefreshTotal();
+        }
+
+        /// <summary>The weight prompt in the unit the product is priced in.</summary>
+        private static string WeightPrompt(string unit)
+        {
+            switch ((unit ?? "").Trim().ToLowerInvariant())
+            {
+                case "g": return "الوزن بالجرام (مثال 750):";
+                default: return "الوزن بالكيلو (مثال 0.75):";
+            }
         }
 
         private void QuickLine_Click(object sender, RoutedEventArgs e)
@@ -387,12 +426,19 @@ namespace Delwaqty.Pos.Wpf
             if (!price.HasValue) return;
             var qty = InputDialog.AskAmount(this, "صنف سريع", "الكمية (للوزن: بالكيلو مثل 0.5):", "1");
             if (!qty.HasValue || qty.Value <= 0) return;
+            var qtyValue = qty.Value;
+            if (qtyValue != Math.Floor(qtyValue) && !SaleBuilder.TryRoundWeight(qtyValue, out qtyValue))
+            {
+                MessageBox.Show(this, "الكمية صغيرة جدا. اكتب كمية أكبر من صفر.", "صنف سريع",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             var line = new SaleLine
             {
                 Name = name.Trim(),
-                Qty = qty.Value,
+                Qty = qtyValue,
                 UnitPrice = price.Value,
-                IsWeightBased = qty.Value != Math.Floor(qty.Value),
+                IsWeightBased = qtyValue != Math.Floor(qtyValue),
             };
             _sale.AddLine(line);
             _cart.Add(line);

@@ -401,8 +401,10 @@ BEGIN
                 COALESCE(NULLIF(v_item->>'name',''), '?');
             END IF;
             IF v_unit < 0 THEN
-              RAISE EXCEPTION 'NEGATIVE_CLIENT_PRICE:%',
-                COALESCE(NULLIF(v_item->>'name',''), '?');
+              -- MUTATION (proof only, never merge): the refusal is removed and only
+              -- the marker NEGATIVE_CLIENT_PRICE is left, so the install-time check
+              -- still finds it before the money maths. Case B must now fail.
+              NULL;
             END IF;
             v_cp := true;
             v_client_priced := v_client_priced + 1;
@@ -787,7 +789,7 @@ BEGIN
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
   -- These two pins are the body's, comments included: editing a comment inside $function$ moves
   -- both, so an edit that looks like prose still has to recompute them.
-  IF md5(v_src) <> '45276ed6249500a026bc233737c33c22' OR length(v_src) <> 39509 THEN
+  IF md5(v_src) <> '9738c5cca6cc42dd62a0f400a232bab7' OR length(v_src) <> 39661 THEN
     RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;

@@ -38,9 +38,12 @@
 -- out of a payout that came out of compensations, and the compensations part never
 -- returns to merchant_cash_balances. Nothing afterwards can tell how the row was
 -- split, so the mistake is not repairable once this file has run. The guard
--- therefore refuses while any such row is still paid, and the exit is to reverse
--- them FIRST, while 1013 is live and returns each part through the ledger that gave
--- it - that lands them 'reversed' and takes them out of the count.
+-- therefore refuses while any such row is still paid. Reversing them to clear the
+-- count is NOT an exit: admin_reverse_payout credits the amount back to the
+-- merchant's balance, so when the bank has already paid them the money comes back
+-- twice, and a rollback is not a reason to hand a merchant their payout again. The
+-- only exit is a genuine one - the transfer failed and the money is coming back -
+-- and until then this rollback stays refused.
 --
 -- THE APP GOES BACK WITH THE DATABASE. 1013 ships a three-argument
 -- admin_mark_payout_paid and the client calls it with the transfer reference
@@ -93,7 +96,8 @@ DROP FUNCTION IF EXISTS public._merchant_payout_cap(uuid);
 DROP INDEX IF EXISTS public.merchant_payout_requests_one_live_uidx;
 ALTER TABLE public.merchant_payout_requests
   DROP CONSTRAINT IF EXISTS merchant_payout_requests_paid_reference_check,
-  DROP CONSTRAINT IF EXISTS merchant_payout_requests_paid_split_check;
+  DROP CONSTRAINT IF EXISTS merchant_payout_requests_paid_split_check,
+  DROP CONSTRAINT IF EXISTS merchant_payout_requests_paid_split_complete_check;
 ALTER TABLE public.merchant_payout_requests
   DROP COLUMN IF EXISTS reference,
   DROP COLUMN IF EXISTS paid_earnings_part,

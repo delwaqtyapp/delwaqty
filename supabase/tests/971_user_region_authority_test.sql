@@ -24,7 +24,7 @@ DO $t$
 DECLARE
   v_targets regprocedure[] := ARRAY[
     'public.admin_review_payout(uuid,boolean,text)'::regprocedure,
-    'public.admin_mark_payout_paid(uuid,text)'::regprocedure,
+    'public.admin_mark_payout_paid(uuid,text,text)'::regprocedure,
     'public.admin_reverse_payout(uuid,text)'::regprocedure,
     'public.admin_direct_topup(text,uuid,numeric,text)'::regprocedure,
     'public.admin_create_settlement_code(uuid)'::regprocedure,
@@ -44,7 +44,7 @@ DECLARE
   -- applied". Order does not matter.
   v_pinned text[] := ARRAY[
     '_admin_member_scope','_storage_doc_admin_scope','admin_delete_service_review',
-    'admin_list_payout_requests','admin_lookup_wallet_holder','assign_complaint',
+    'admin_lookup_wallet_holder','assign_complaint',
     'delete_member_account','escalate_complaint','get_active_campaigns',
     'get_driver_documents','get_escalation_events','get_live_share_session',
     'get_member_profile','get_member_status','get_member_timeline',
@@ -101,7 +101,7 @@ BEGIN
     RAISE EXCEPTION '971: admin_review_payout does not record the approval region';
   END IF;
   FOREACH v_fn IN ARRAY ARRAY[
-    'public.admin_mark_payout_paid(uuid,text)'::regprocedure,
+    'public.admin_mark_payout_paid(uuid,text,text)'::regprocedure,
     'public.admin_reverse_payout(uuid,text)'::regprocedure
   ] LOOP
     v_def := pg_get_functiondef(v_fn);
@@ -326,7 +326,7 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req, '971 paid');
+  v_res := public.admin_mark_payout_paid(v_req, '971 paid', 'TRX-971-A');
   PERFORM set_config('role','none',true);
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: mark-paid failed after the member moved their choice: %', v_res;
@@ -398,7 +398,7 @@ BEGIN
   -- A regional admin still cannot finish it: there is no region to be inside.
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req4, '971 platform');
+  v_res := public.admin_mark_payout_paid(v_req4, '971 platform', 'TRX-971-B');
   PERFORM set_config('role','none',true);
   IF v_res->>'code' IS DISTINCT FROM 'REGION_UNKNOWN' THEN
     RAISE EXCEPTION '971: a regional admin paid a platform-authority row: %', v_res;
@@ -406,7 +406,7 @@ BEGIN
   -- The platform owner can.
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req4, '971 platform');
+  v_res := public.admin_mark_payout_paid(v_req4, '971 platform', 'TRX-971-B');
   PERFORM set_config('role','none',true);
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: the platform owner could not pay a platform-authority row: %', v_res;
@@ -444,7 +444,7 @@ BEGIN
      AND description = 'Payout request ' || v_req5::text;
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req5, '971 no debit');
+  v_res := public.admin_mark_payout_paid(v_req5, '971 no debit', 'TRX-971-C');
   PERFORM set_config('role','none',true);
   IF v_res->>'code' IS DISTINCT FROM 'LEDGER_NOT_RECONCILED' THEN
     RAISE EXCEPTION '971: mark-paid accepted a row whose debit is missing: %', v_res;
@@ -652,4 +652,144 @@ BEGIN
 END
 $t9$;
 
-select 'PASS 971: member write path closed, authority and discovery are separate columns, the authority helper answers only its owner, an admin or a backend, the removal path downgrades the authority it wrote, the payout records its approval region, and the discovery-helper consumer set is pinned' as result;
+
+-- ── The payout list reads the AUTHORITY region, not the member's choice ──────
+-- admin_list_payout_requests is the queue the review RPC is driven from, and nothing in this
+-- file read it. Its region filter decides which requests an admin is shown, so it has to read
+-- the same region the review decides with - the authority helper - and not the region the
+-- member can write themselves. The case that tells the two helpers apart: a merchant owner
+-- verified in region B (a second root, outside this admin's scope) whose own choice is the
+-- admin's region A. Discovery answers A, so a discovery filter lists the row; authority answers
+-- B, so an authority filter hides it. Both helpers are asserted on that same owner here, so the
+-- last assertion cannot pass for the wrong reason.
+DO $t10$
+DECLARE
+  v_country constant uuid := '00000000-0000-0000-0000-000000000001';
+  v_a uuid := gen_random_uuid();       -- a second root: outside the admin's scope
+  v_admin uuid := gen_random_uuid();
+  v_sup uuid := gen_random_uuid();
+  v_o_in uuid := gen_random_uuid();
+  v_o_out uuid := gen_random_uuid();
+  v_o_disc uuid := gen_random_uuid();
+  v_m_in uuid := gen_random_uuid();
+  v_m_out uuid := gen_random_uuid();
+  v_m_disc uuid := gen_random_uuid();
+  v_req_in uuid;
+  v_req_out uuid;
+  v_req_disc uuid;
+  v_res jsonb;
+  v_ids uuid[];
+  v_res_text text;
+BEGIN
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+  VALUES (v_a, v_a::text, 'area', '971 list A', '971 list A');
+  INSERT INTO auth.users(id, email) VALUES
+    (v_admin, v_admin::text || '@971.invalid'),
+    (v_sup,   v_sup::text   || '@971.invalid'),
+    (v_o_in,  v_o_in::text  || '@971.invalid'),
+    (v_o_out, v_o_out::text || '@971.invalid'),
+    (v_o_disc, v_o_disc::text || '@971.invalid') ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id, email, role) VALUES
+    (v_admin, v_admin::text || '@971.invalid', 'admin'),
+    (v_sup,   v_sup::text   || '@971.invalid', 'owner'),
+    (v_o_in,  v_o_in::text  || '@971.invalid', 'merchant'),
+    (v_o_out, v_o_out::text || '@971.invalid', 'merchant'),
+    (v_o_disc, v_o_disc::text || '@971.invalid', 'merchant')
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (v_admin, v_sup, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+  VALUES (v_admin, v_country, 'descendants');
+  INSERT INTO public.admin_permission_grants(admin_id, permission)
+  VALUES (v_admin, 'FINANCIAL_SETTLEMENT_APPROVE');
+  -- The verified region is the authority. The third owner is verified in the second root and has
+  -- chosen the admin's region for themselves: the one shape where the two helpers disagree.
+  INSERT INTO public.user_region_preferences(user_id, region_id, source, member_choice_region_id) VALUES
+    (v_o_in,   v_country, 'verified', v_country),
+    (v_o_out,  v_a,       'verified', v_a),
+    (v_o_disc, v_a,       'verified', v_country);
+  INSERT INTO public.merchants(id, owner_user_id, name, type) VALUES
+    (v_m_in,   v_o_in,   '971 list in',   'grocery'),
+    (v_m_out,  v_o_out,  '971 list out',  'grocery'),
+    (v_m_disc, v_o_disc, '971 list disc', 'grocery');
+  INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, description) VALUES
+    (v_m_in,   'credit', 500, '971 list fixture'),
+    (v_m_out,  'credit', 500, '971 list fixture'),
+    (v_m_disc, 'credit', 500, '971 list fixture');
+
+  -- one pending request each, opened by its own owner
+  PERFORM set_config('request.jwt.claim.sub', v_o_in::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_request_payout(10, v_m_in);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971 list: the in-scope payout request failed: %', v_res;
+  END IF;
+  v_req_in := (v_res->>'id')::uuid;
+
+  PERFORM set_config('request.jwt.claim.sub', v_o_out::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_request_payout(10, v_m_out);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971 list: the out-of-scope payout request failed: %', v_res;
+  END IF;
+  v_req_out := (v_res->>'id')::uuid;
+
+  PERFORM set_config('request.jwt.claim.sub', v_o_disc::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_request_payout(10, v_m_disc);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971 list: the discriminating payout request failed: %', v_res;
+  END IF;
+  v_req_disc := (v_res->>'id')::uuid;
+
+  -- the premise: for the third owner the two helpers answer differently
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  IF public._member_verified_region_id(v_o_disc) IS DISTINCT FROM v_a THEN
+    RAISE EXCEPTION '971 list: the authority helper answers % for the third owner, not the verified region %',
+      public._member_verified_region_id(v_o_disc), v_a;
+  END IF;
+  IF public._member_region_id(v_o_disc) IS DISTINCT FROM v_country THEN
+    RAISE EXCEPTION '971 list: the discovery helper answers % for the third owner, not their own choice %',
+      public._member_region_id(v_o_disc), v_country;
+  END IF;
+
+  -- the list itself
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_list_payout_requests('pending', 50);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971 list: the country admin could not read the payout queue: %', v_res;
+  END IF;
+  SELECT array_agg((x->>'id')::uuid) INTO v_ids
+    FROM jsonb_array_elements(coalesce(v_res->'requests','[]'::jsonb)) x;
+  IF v_req_in <> ALL (coalesce(v_ids,'{}')) THEN
+    RAISE EXCEPTION '971 list: the queue does not show a pending payout from inside the admin''s region';
+  END IF;
+  IF v_req_out = ANY (coalesce(v_ids,'{}')) THEN
+    RAISE EXCEPTION '971 list: the queue shows a pending payout from a region outside the admin''s scope';
+  END IF;
+  IF v_req_disc = ANY (coalesce(v_ids,'{}')) THEN
+    RAISE EXCEPTION '971 list: the queue filters on the member''s own choice (discovery) instead of the verified region (authority): the owner verified in % is listed because they chose %', v_a, v_country;
+  END IF;
+
+  -- the source of the filter, not just its effect: a behavioural check on a country admin cannot
+  -- fail for a discovery filter alone on a database where the two agree, so the body is checked too
+  SELECT pg_get_functiondef('public.admin_list_payout_requests(text,integer)'::regprocedure) INTO v_res_text;
+  IF position('_member_verified_region_id(' in v_res_text) = 0 THEN
+    RAISE EXCEPTION '971 list: the queue does not read the authority helper, so its region filter is not the region the review decides with';
+  END IF;
+  IF position('_member_region_id(' in v_res_text) > 0 THEN
+    RAISE EXCEPTION '971 list: the queue still reads the discovery helper, which the member writes';
+  END IF;
+
+  DELETE FROM public.merchant_payout_requests WHERE merchant_id IN (v_m_in, v_m_out, v_m_disc);
+  DELETE FROM public.merchant_ledger WHERE merchant_id IN (v_m_in, v_m_out, v_m_disc);
+  DELETE FROM public.merchants WHERE id IN (v_m_in, v_m_out, v_m_disc);
+  DELETE FROM public.user_region_preferences WHERE user_id IN (v_o_in, v_o_out, v_o_disc);
+  DELETE FROM public.regions WHERE id = v_a;
+END
+$t10$;
+
+select 'PASS 971: member write path closed, authority and discovery are separate columns, the authority helper answers only its owner, an admin or a backend, the removal path downgrades the authority it wrote, the payout records its approval region, the payout queue filters on the verified region and reads the list, and the discovery-helper consumer set is pinned' as result;

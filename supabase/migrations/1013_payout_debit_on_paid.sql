@@ -132,6 +132,51 @@ BEGIN
 END
 $paid_split$;
 
+-- 16: a reference of tabs or newlines is not a reference. The check above used btrim,
+-- which strips spaces only, so such a value passed the table as well as the RPC. The
+-- expression is restated with a regex that requires one non-whitespace character; the
+-- constraint is replaced in place, NOT VALID as before, so existing rows are untouched.
+DO $ref_ws$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.merchant_payout_requests'::regclass
+       AND conname = 'merchant_payout_requests_paid_reference_check'
+       AND pg_get_constraintdef(oid) LIKE '%\S%'
+  ) THEN
+    ALTER TABLE public.merchant_payout_requests
+      DROP CONSTRAINT IF EXISTS merchant_payout_requests_paid_reference_check;
+    ALTER TABLE public.merchant_payout_requests
+      ADD CONSTRAINT merchant_payout_requests_paid_reference_check
+      CHECK (status <> 'paid' OR (reference IS NOT NULL AND reference ~ '\S')) NOT VALID;
+  END IF;
+END
+$ref_ws$;
+
+-- 6: a NEW paid row must carry a complete split. The check above permits a NULL
+-- component because paid rows written before 1013 carry no split at all and must be
+-- left alone; for rows written from here on, a paid row whose split is missing a part
+-- is a row the reversal cannot give back correctly. NOT VALID for the same reason, and
+-- it constrains only status = 'paid', so a reversal (status 'reversed') is unaffected.
+DO $split_complete$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.merchant_payout_requests'::regclass
+       AND conname = 'merchant_payout_requests_paid_split_complete_check'
+  ) THEN
+    ALTER TABLE public.merchant_payout_requests
+      ADD CONSTRAINT merchant_payout_requests_paid_split_complete_check
+      CHECK (status <> 'paid'
+             OR (paid_earnings_part IS NOT NULL
+                 AND paid_cash_part IS NOT NULL
+                 AND paid_earnings_part >= 0
+                 AND paid_cash_part >= 0
+                 AND paid_earnings_part + paid_cash_part = amount)) NOT VALID;
+  END IF;
+END
+$split_complete$;
+
 -- The debit row names the payout it belongs to, so the reversal decides from data
 -- rather than from the wording of a description.
 ALTER TABLE public.merchant_ledger
@@ -295,10 +340,14 @@ BEGIN
       'and paid_cash_part - the only record of how those rows were split - and the '
       'admin_reverse_payout it restores credits the whole amount back to earnings, so '
       'the compensations part would never be returned and earnings would be credited '
-      'with money they never paid. Reverse those rows while 1013 is still live: '
-      'admin_reverse_payout returns each part through the ledger that gave it and '
-      'lands the row ''reversed'', which takes it out of this count. Then re-run this '
-      'rollback.', v_split, v_split_amount);
+      'with money they never paid. Reversing them now would clear this count, and it '
+      'is not the exit: admin_reverse_payout credits the merchant''s balance with the '
+      'amount, so when the bank has already paid them the money comes back twice, and '
+      'a rollback is not a reason to hand a merchant their payout again. Reverse one '
+      'of these only when the transfer genuinely failed and the money is coming back; '
+      'otherwise this rollback stays refused while the split is live money, and that '
+      'refusal is the correct state rather than a step to work around.',
+      v_split, v_split_amount);
   END IF;
 
   IF v_paid > 0 THEN
@@ -371,6 +420,13 @@ BEGIN
   END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
+  END IF;
+  -- 7: paid_earnings_part and paid_cash_part are numeric(12,2). An amount with a third
+  -- decimal cannot be stored as a split, so the split check would fail at payment time -
+  -- after the bank transfer - and roll the debit back. Refuse it at the door instead,
+  -- rather than rounding it silently into a figure the merchant never asked for.
+  IF p_amount <> round(p_amount, 2) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_PRECISION');
   END IF;
   -- 417 v2: bound the optional idempotency key (nonempty after trim,
   -- length-capped) before it is stored or indexed.
@@ -634,8 +690,12 @@ BEGIN
   END IF;
   -- 1013: the paid row must say which transfer moved the money. Without this the
   -- settled state is a claim with nothing behind it.
+  -- 16: btrim strips spaces only, so a reference of tabs or newlines used to pass here
+  -- and pass the table's check too. Whitespace-only is not a reference at either
+  -- boundary; a real reference with surrounding whitespace is still accepted, because
+  -- the trimmed value is what is stored.
   v_ref := btrim(COALESCE(p_reference, ''));
-  IF v_ref = '' THEN
+  IF v_ref = '' OR v_ref !~ '\S' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'REFERENCE_REQUIRED');
   END IF;
 
@@ -684,6 +744,10 @@ BEGIN
     FROM public.merchant_ledger l
    WHERE l.merchant_id = v_req.merchant_id
      AND l.entry_type = 'debit'
+     -- The currency is part of the identity of the debit. Without this, a merchant
+     -- with a 100 EGP payout and a hand-made 100 USD debit took the USD row as this
+     -- payout's debit, left the EGP debit unwritten, and reported paid.
+     AND l.currency = v_req.currency
      AND (l.payout_request_id = v_req.id
           OR (l.payout_request_id IS NULL
               AND l.description = 'Payout request ' || v_req.id::text))
@@ -727,6 +791,18 @@ BEGIN
   -- 1013: the debit lands here, so the cap is re-read here. Between approval and
   -- payment the balance can have moved; paying past the cap would hand out money
   -- the headline promised elsewhere.
+  -- 11: the cap is read UNDER the cash-balance lock. The legacy cash path spends
+  -- compensations while holding that row FOR UPDATE (749's _merchant_cash_credit), so
+  -- reading the cap first and locking later lets a cash payout commit in between: the
+  -- cap then describes a balance that no longer exists, and the split below meets a
+  -- shortfall the cap never saw. The lock comes first, the cap second, and the split's
+  -- own lock later in this function is the same row and costs nothing.
+  INSERT INTO public.merchant_cash_balances (merchant_id) VALUES (v_req.merchant_id)
+    ON CONFLICT (merchant_id) DO NOTHING;
+  SELECT COALESCE(balance, 0) INTO v_cash
+    FROM public.merchant_cash_balances
+   WHERE merchant_id = v_req.merchant_id
+     FOR UPDATE;
   v_cap := public._merchant_payout_cap(v_req.merchant_id);
   IF NOT COALESCE((v_cap ->> 'ok')::boolean, false) THEN
     RETURN jsonb_build_object('ok', false, 'code', v_cap ->> 'code',
@@ -753,8 +829,17 @@ BEGIN
       RETURN jsonb_build_object('ok', false, 'code', 'LEDGER_AMOUNT_MISMATCH',
                                 'debited', v_debit_amount, 'amount', v_req.amount);
     END IF;
+    IF v_debit_amount < v_req.amount THEN
+      -- A legacy debit for LESS than its request: the earnings part on record does not
+      -- cover the payout. Filling the difference from compensations would spend a second
+      -- ledger that nobody decided to spend, and marking the row paid would record a
+      -- transfer the ledger does not match. Refuse by name with both figures and leave
+      -- the request approved, so a person reconciles it.
+      RETURN jsonb_build_object('ok', false, 'code', 'LEDGER_DEBIT_SHORT',
+                                'debited', v_debit_amount, 'amount', v_req.amount);
+    END IF;
     v_from_earnings := v_debit_amount;
-    v_from_cash := v_req.amount - v_from_earnings;
+    v_from_cash := 0;
   ELSE
     -- Earnings first, compensations for the remainder: the money comes out of the
     -- ledger that gave it, and neither ledger is renamed to mean something else.
@@ -892,6 +977,10 @@ BEGIN
     FROM public.merchant_ledger
    WHERE merchant_id = v_req.merchant_id
      AND entry_type = 'debit'
+     -- Same reason as the paid path: a debit in another currency is not this
+     -- payout's debit. Crediting v_req.currency against a USD debit would mint the
+     -- EGP back and leave the USD spent.
+     AND currency = v_req.currency
      AND (payout_request_id = p_request_id
           -- Rows written before 1013 carry no column value, and for those the
           -- description is the only evidence there is. Bounded to them on purpose:
@@ -902,10 +991,25 @@ BEGIN
   IF v_req.status = 'paid' THEN
     IF v_debit_rows = 0 AND COALESCE(v_req.paid_cash_part, 0) = 0 THEN
       -- A paid payout with nothing debited anywhere: that is a bug worth an
-      -- assertion, not a compensating entry.
-      RAISE EXCEPTION '1013: payout request % is paid but no ledger row debited it', p_request_id;
+      -- assertion, not a compensating entry. The message names the currency it looked
+      -- for and the currencies it did find, because a wrong-currency row and a missing
+      -- row are the same silence here and very different repairs.
+      RAISE EXCEPTION '1013: payout request % is paid but no % debit row debited it (debit rows for this request in other currencies: %)',
+        p_request_id, v_req.currency,
+        COALESCE((SELECT string_agg(DISTINCT l.currency, ', ' ORDER BY l.currency)
+                    FROM public.merchant_ledger l
+                   WHERE l.merchant_id = v_req.merchant_id
+                     AND l.entry_type = 'debit'
+                     AND l.currency <> v_req.currency
+                     AND (l.payout_request_id = p_request_id
+                          OR (l.payout_request_id IS NULL
+                              AND l.description = 'Payout request ' || p_request_id::text))), 'none');
     END IF;
     IF v_debit_rows > 0 THEN
+      -- Minted in the request's currency, not in the currency of whatever row the
+      -- lookup found: they are equal by construction, and the request's currency is
+      -- the payout's currency. Making the credit follow the ledger row instead would
+      -- let a bad debit decide what the reversal mints.
       INSERT INTO public.merchant_ledger
         (merchant_id, entry_type, amount, currency, description, created_by, payout_request_id)
       VALUES
@@ -984,10 +1088,24 @@ BEGIN
         FROM public.merchant_payout_requests r
         JOIN public.merchants m ON m.id = r.merchant_id
        WHERE (p_status IS NULL OR p_status = 'all' OR r.status = p_status)
-         -- 610 M2: the list shows only requests the caller can review.
+         -- 610 M2: the list shows only requests the caller can review, and it reads
+         -- the same region the action reads: the verified region for a row nobody has
+         -- paid yet, the region the approval recorded for one that is paid or
+         -- reversed. Built on the member's editable preference it showed an admin rows
+         -- they could not review and hid rows they could.
+         --
+         -- On a single-root platform this cannot hide a row from anyone who can call
+         -- the list: the gate above it is country-admin, and a country admin is in
+         -- scope for every region under their root. It exists so a second root does
+         -- not leak - the owner verified in root B whose own choice is root A is
+         -- listed by discovery and hidden by authority.
          AND (public._is_owner_uid(auth.uid())
-              OR (public._member_region_id(m.owner_user_id) IS NOT NULL
-                  AND public._region_in_scope(auth.uid(), public._member_region_id(m.owner_user_id))))
+              OR (CASE WHEN r.status IN ('paid', 'reversed')
+                       THEN r.region_authority_id IS NOT NULL
+                            AND public._region_in_scope(auth.uid(), r.region_authority_id)
+                       ELSE public._member_verified_region_id(m.owner_user_id) IS NOT NULL
+                            AND public._region_in_scope(auth.uid(), public._member_verified_region_id(m.owner_user_id))
+                  END))
        ORDER BY r.created_at
        LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
 END $$;

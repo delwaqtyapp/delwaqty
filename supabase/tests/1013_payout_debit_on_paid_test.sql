@@ -4,8 +4,12 @@
 -- NOT covered here: the region gate (610's rule, unchanged by 1013 and covered by
 -- 610's own test) and the migration-time refusal when a merchant already holds two
 -- live requests (it only runs while the migration applies).
+-- The plan counts the pgTAP assertions below and only those. pg_temp.must_fail is a
+-- local helper that raises on a wrong or missing error rather than emitting a TAP
+-- line, so a must_fail call is a check that aborts the file and does not add to the
+-- plan; the five of them here are outside the 74 on purpose.
 BEGIN;
-SELECT plan(62);
+SELECT plan(74);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -265,8 +269,9 @@ INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_b
 SELECT matches(public._payout_rollback_refusal(),
   '1 paid request\(s\), 60(\.00)? in total, were paid partly from compensations',
   'split-paid: the rollback names the compensations part it cannot return');
-SELECT like(public._payout_rollback_refusal(), '%reverse those rows while 1013 is still live%',
-  'split-paid: and gives the exit that zeroes the count');
+SELECT like(public._payout_rollback_refusal(),
+  '%a rollback is not a reason to hand a merchant their payout again%',
+  'split-paid: and refuses the reverse-to-clear exit, because it returns money the bank may have paid');
 
 -- ── the settled state cannot be written without its evidence ────────────────
 SELECT pg_temp.must_fail($t$
@@ -428,6 +433,177 @@ SELECT matches(public._payout_rollback_refusal(), '1 paid request\(s\), 100(\.00
   'mixed row: counted as owing an earnings debit, because its earnings part is unrecorded');
 SELECT matches(public._payout_rollback_refusal(), '1 paid request\(s\), 60(\.00)? in total, were paid partly',
   'mixed row: and counted by the split branch for the compensations it cannot return');
+
+-- ── refusals the door and the table must give ───────────────────────────────
+-- 7: an amount with a third decimal cannot be stored as a numeric(12,2) split, so it is
+-- refused at the door rather than failing the split check after the transfer.
+-- 16: a reference of tabs and newlines is not a reference, at the RPC and at the table.
+-- 6: a paid row written now must carry both split components, not one.
+CREATE TEMP TABLE _t1013f AS
+  SELECT gen_random_uuid() AS m8u, gen_random_uuid() AS m8, gen_random_uuid() AS r7;
+GRANT SELECT ON _t1013f TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m8u, m8u::text||'@example.invalid' FROM _t1013f;
+INSERT INTO public.users(id, email, full_name, role)
+  SELECT m8u, m8u::text||'@example.invalid', 'Shop Eight Owner', 'merchant' FROM _t1013f;
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  SELECT m8, m8u, 'Payout Shop Eight', 15, 20, 'active', true FROM _t1013f;
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m8, 'credit', 100, 'EGP', 'order earnings', (SELECT o FROM _t1013) FROM _t1013f;
+INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
+                                            reviewed_by, reviewed_at)
+  SELECT r7, m8, 40, m8u, 'approved', 'platform', (SELECT o FROM _t1013), now() FROM _t1013f;
+
+SELECT pg_temp.as_user((SELECT m8u FROM _t1013f));
+SELECT is(public.merchant_request_payout(10.001, NULL, NULL)->>'code', 'AMOUNT_PRECISION',
+  'door: an amount the split cannot store is refused, not rounded');
+
+SELECT pg_temp.as_user((SELECT o FROM _t1013));
+SELECT is(public.admin_mark_payout_paid((SELECT r7 FROM _t1013f), 'sent', E'\t \n')->>'code',
+  'REFERENCE_REQUIRED',
+  'paid: a reference of tabs and newlines is not a reference');
+SELECT pg_temp.must_fail($t$
+  INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, authority_level,
+                                              reference, paid_earnings_part)
+    SELECT m8, 10, m8u, 'paid', 'platform', 'TRX-8', 10 FROM _t1013f
+$t$, 'paid row with a missing split component');
+
+-- ── a legacy debit for less than its request is refused, not topped up ──────
+-- The alternative is to take the difference from compensations, which spends a second
+-- ledger nobody decided to spend, or to mark the row paid against a ledger that does not
+-- match the transfer. Both are worse than a stop that names the two figures.
+CREATE TEMP TABLE _t1013g AS
+  SELECT gen_random_uuid() AS m9u, gen_random_uuid() AS m9, gen_random_uuid() AS r8;
+GRANT SELECT ON _t1013g TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m9u, m9u::text||'@example.invalid' FROM _t1013g;
+INSERT INTO public.users(id, email, full_name, role)
+  SELECT m9u, m9u::text||'@example.invalid', 'Shop Nine Owner', 'merchant' FROM _t1013g;
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  SELECT m9, m9u, 'Payout Shop Nine', 15, 20, 'active', true FROM _t1013g;
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m9, 'credit', 200, 'EGP', 'order earnings', (SELECT o FROM _t1013) FROM _t1013g;
+-- The legacy debit: 40 for a 100 request, worded the way the old code wrote it.
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m9, 'debit', 40, 'EGP', 'Payout request ' || r8::text, (SELECT o FROM _t1013) FROM _t1013g;
+INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
+                                            reviewed_by, reviewed_at)
+  SELECT r8, m9, 100, m9u, 'approved', 'platform', (SELECT o FROM _t1013), now() FROM _t1013g;
+
+SELECT pg_temp.as_user((SELECT o FROM _t1013));
+SELECT is(public.admin_mark_payout_paid((SELECT r8 FROM _t1013g), 'sent', 'TRX-9')->>'code',
+  'LEDGER_DEBIT_SHORT', 'short legacy debit: refused by name, with both figures');
+SELECT is((SELECT count(*) FROM public.merchant_ledger
+            WHERE merchant_id = (SELECT m9 FROM _t1013g) AND entry_type = 'debit'), 1::bigint,
+  'short legacy debit: and nothing is topped up or written a second time');
+
+-- ── a debit in another currency is not this payout's debit ──────────────────
+-- The ledger's identity for a debit is merchant + entry_type + currency. Matching on
+-- merchant and entry_type alone let a 100 EGP payout adopt a hand-made 100 USD debit
+-- as its own: the EGP debit was never written and the row said paid. Both directions
+-- are asserted - the paid path must write its own debit, and the reversal must not
+-- credit EGP against a USD debit.
+CREATE TEMP TABLE _t1013h AS
+  SELECT gen_random_uuid() AS m10u, gen_random_uuid() AS m10, gen_random_uuid() AS r9,
+         gen_random_uuid() AS r10;
+GRANT SELECT ON _t1013h TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m10u, m10u::text||'@example.invalid' FROM _t1013h;
+INSERT INTO public.users(id, email, full_name, role)
+  SELECT m10u, m10u::text||'@example.invalid', 'Shop Ten Owner', 'merchant' FROM _t1013h;
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  SELECT m10, m10u, 'Payout Shop Ten', 15, 20, 'active', true FROM _t1013h;
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m10, 'credit', 200, 'EGP', 'order earnings', (SELECT o FROM _t1013) FROM _t1013h;
+-- The foreign debit, worded exactly the way the code words a payout debit.
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m10, 'debit', 100, 'USD', 'Payout request ' || r9::text, (SELECT o FROM _t1013) FROM _t1013h;
+INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
+                                            reviewed_by, reviewed_at)
+  SELECT r9, m10, 100, m10u, 'approved', 'platform', (SELECT o FROM _t1013), now() FROM _t1013h;
+
+SELECT pg_temp.as_user((SELECT o FROM _t1013));
+SELECT is(public.admin_mark_payout_paid((SELECT r9 FROM _t1013h), 'sent', 'TRX-10')->>'status',
+  'paid', 'foreign-currency debit: the EGP payout still pays');
+SELECT is((SELECT count(*) FROM public.merchant_ledger
+            WHERE merchant_id = (SELECT m10 FROM _t1013h)
+              AND entry_type = 'debit' AND currency = 'EGP'), 1::bigint,
+  'foreign-currency debit: and the EGP debit is written, not borrowed from the USD row');
+
+-- The reversal side of the same defect: a paid row whose only debit is in another
+-- currency must stop, not credit EGP against a USD debit.
+INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
+                                            reference, paid_earnings_part, reviewed_by, reviewed_at)
+  SELECT r10, m10, 100, m10u, 'paid', 'platform', 'TRX-11', 100, (SELECT o FROM _t1013), now()
+  FROM _t1013h;
+SELECT pg_temp.must_fail(format($t$
+  SELECT public.admin_reverse_payout(%L, 'wrong currency')
+$t$, (SELECT r10 FROM _t1013h)), 'foreign-currency debit: reversal refuses to credit EGP', 'P0001');
+
+-- ── a mixed payout reverses without an earnings debit ──────────────────────
+-- A row paid partly from compensations whose earnings debit is missing is not the
+-- bug the reversal raises on: the raise is for a paid row with no debit AND no cash
+-- part. This row's compensations part came from merchant_cash_ledger, so reversing it
+-- returns that part to the compensations balance and credits earnings with nothing.
+-- Asserted because a review asked for the diagnostic to be narrowed to rows without a
+-- cash part: the narrowing is already there, and this is what says so.
+CREATE TEMP TABLE _t1013i AS
+  SELECT gen_random_uuid() AS m11u, gen_random_uuid() AS m11, gen_random_uuid() AS r11;
+GRANT SELECT ON _t1013i TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m11u, m11u::text||'@example.invalid' FROM _t1013i;
+INSERT INTO public.users(id, email, full_name, role)
+  SELECT m11u, m11u::text||'@example.invalid', 'Shop Eleven Owner', 'merchant' FROM _t1013i;
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  SELECT m11, m11u, 'Payout Shop Eleven', 15, 20, 'active', true FROM _t1013i;
+INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
+                                            reference, paid_earnings_part, paid_cash_part, reviewed_by, reviewed_at)
+  SELECT r11, m11, 100, m11u, 'paid', 'platform', 'TRX-12', 40, 60, (SELECT o FROM _t1013), now()
+  FROM _t1013i;
+
+SELECT pg_temp.as_user((SELECT o FROM _t1013));
+SELECT is(public.admin_reverse_payout((SELECT r11 FROM _t1013i), 'compensations part returns') ->> 'status',
+  'reversed', 'mixed row with no earnings debit: the reversal lets it through');
+SELECT is((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = (SELECT m11 FROM _t1013i)),
+  60::numeric, 'mixed row with no earnings debit: the compensations part comes back to compensations');
+SELECT is((SELECT count(*) FROM public.merchant_ledger
+            WHERE merchant_id = (SELECT m11 FROM _t1013i) AND entry_type = 'credit'), 0::bigint,
+  'mixed row with no earnings debit: and earnings are credited with nothing, because nothing was debited');
+
+-- ── the guard's exemption is an exact match, and its failure direction ───────
+-- The exemption covers only a row paid WHOLLY from compensations: no earnings part and
+-- a cash part equal to the payout. An exemption that requires an exact match is only
+-- as safe as what happens when the match fails, so the failure direction is asserted:
+-- a split that is one piastre short is counted, and a split that does not add up is
+-- refused by the table before the guard ever sees it.
+CREATE TEMP TABLE _t1013j AS
+  SELECT gen_random_uuid() AS m12u, gen_random_uuid() AS m12,
+         public._payout_rollback_refusal() AS v0;
+GRANT SELECT ON _t1013j TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m12u, m12u::text||'@example.invalid' FROM _t1013j;
+INSERT INTO public.users(id, email, full_name, role)
+  SELECT m12u, m12u::text||'@example.invalid', 'Shop Twelve Owner', 'merchant' FROM _t1013j;
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  SELECT m12, m12u, 'Payout Shop Twelve', 15, 20, 'active', true FROM _t1013j;
+
+-- One piastre short of the payout: earnings part NULL (the legacy shape the split
+-- check lets through) and a cash part that is not the whole amount.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference,
+                                            paid_earnings_part, paid_cash_part)
+  SELECT m12, 100, m12u, 'paid', 'TRX-13', NULL, 99.99 FROM _t1013j;
+SELECT is(public._payout_rollback_refusal() <> (SELECT v0 FROM _t1013j), true,
+  'guard amount: a split one piastre short of the payout is counted, not exempted');
+
+-- Exactly the whole amount, no earnings part: the one shape the exemption is for.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference,
+                                            paid_earnings_part, paid_cash_part)
+  SELECT m12, 100, m12u, 'paid', 'TRX-14', NULL, 100 FROM _t1013j;
+SELECT is(public._payout_rollback_refusal() = (SELECT v0 FROM _t1013j), true,
+  'guard amount: a payout paid wholly from compensations is exempt, exactly as it was before');
+
+-- The shape a double credit takes: parts that add up to more than the payout. It cannot
+-- reach the guard, because the split-completeness check refuses the row at the table.
+SELECT pg_temp.must_fail($t$
+  INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference,
+                                              paid_earnings_part, paid_cash_part)
+    SELECT m12, 100, m12u, 'paid', 'TRX-15', 20, 90 FROM _t1013j
+$t$, 'guard amount: a split that exceeds the payout is refused before the guard sees it');
 
 SELECT * FROM finish();
 ROLLBACK;

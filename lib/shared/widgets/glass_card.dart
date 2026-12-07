@@ -47,7 +47,7 @@ class GlassCard extends StatelessWidget {
         colorScheme.outline.withValues(alpha: 0.15);
     // Blur is the fill's business: the login reference has none, so a panel on
     // that fill must not pay for a BackdropFilter it does not use.
-    final double effectiveBlur = blurAmount ?? fill.blur;
+    final double effectiveBlur = blurAmount ?? field.panelBlur;
 
     final Widget panel = Container(
       decoration: BoxDecoration(
@@ -68,7 +68,7 @@ class GlassCard extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
-        child: fill.usesBlur
+        child: effectiveBlur > 0
             ? BackdropFilter(
                 filter: ImageFilter.blur(
                   sigmaX: effectiveBlur,

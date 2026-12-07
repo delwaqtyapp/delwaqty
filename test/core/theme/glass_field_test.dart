@@ -1,12 +1,12 @@
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/core/theme/glass_field.dart';
+import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// The panel fill is one token with two values, and the shell gives up its own
-/// surface so the field shows through the bars.
+/// The panel fill is one shipping value, the light field's numbers are the
+/// measured ones, the shell gives up its surface, and the login keeps its own.
 void main() {
   Future<void> pumpField(WidgetTester tester, GlassFieldData field) async {
     await tester.pumpWidget(
@@ -24,23 +24,38 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('the two fills differ only in alpha and blur', (
+  testWidgets('one fill ships, and it is not the 0.93 reference', (
     WidgetTester tester,
   ) async {
-    const GlassPanelFill reference = GlassPanelFill.reference;
-    const GlassPanelFill blurred = GlassPanelFill.blurred;
-    expect(reference.alpha, 0.93);
-    expect(reference.blur, 0);
-    expect(reference.usesBlur, isFalse);
-    expect(blurred.alpha, 0.4);
-    expect(blurred.blur, 16);
-    expect(blurred.usesBlur, isTrue);
+    expect(GlassPanelFill.reference.alpha, 0.93);
+    expect(GlassPanelFill.blurred.alpha, 0.4);
+    // Nothing ships at the reference value, in either brightness.
+    expect(GlassFieldData.deep.panelFill, GlassPanelFill.blurred);
+    expect(GlassFieldData.softLight.panelFill, GlassPanelFill.blurred);
+  });
 
+  testWidgets('the light field carries the measured values', (
+    WidgetTester tester,
+  ) async {
+    final GlassFieldData light = GlassFieldData.softLight;
+    final LinearGradient scrim = light.scrim! as LinearGradient;
+    expect(scrim.colors, <Color>[
+      const Color(0x33FFFFFF),
+      const Color(0x66FFFFFF),
+      const Color(0x8CFFFFFF),
+    ]);
+    expect(light.panelBorder, const Color(0x992B1558));
+    expect(light.panelBlur, 20);
+    expect(light.panelFill, GlassPanelFill.blurred);
+  });
+
+  testWidgets('swapping the fill moves alpha and nothing else', (
+    WidgetTester tester,
+  ) async {
     final GlassFieldData deep = GlassFieldData.deep;
-    final GlassFieldData swapped = deep.withPanelFill(blurred);
-    expect(swapped.panelFill, blurred);
-    // Nothing else moved: same kind, scrim, base, colours, border.
-    expect(swapped.kind, deep.kind);
+    final GlassFieldData swapped = deep.withPanelFill(GlassPanelFill.reference);
+    expect(swapped.panelFill, GlassPanelFill.reference);
+    expect(swapped.panelBlur, deep.panelBlur);
     expect(swapped.scrim, deep.scrim);
     expect(swapped.baseColor, deep.baseColor);
     expect(swapped.panelFillColor, deep.panelFillColor);
@@ -48,35 +63,19 @@ void main() {
     expect(swapped.contentPrimary, deep.contentPrimary);
   });
 
-  testWidgets('the reference fill paints at 0.93 and installs no blur', (
+  testWidgets('a panel on a field is translucent and blurred', (
     WidgetTester tester,
   ) async {
     await pumpField(tester, GlassFieldData.deep);
-    expect(
-      find.byType(BackdropFilter),
-      findsNothing,
-      reason: 'the login reference has no blur',
-    );
-
-    final Iterable<Container> containers = tester.widgetList<Container>(
-      find.byType(Container),
-    );
-    final Container panel = containers.firstWhere((Container c) {
-      final Decoration? d = c.decoration;
-      return d is BoxDecoration && d.color != null && d.border != null;
-    });
-    final BoxDecoration decoration = panel.decoration! as BoxDecoration;
-    expect(decoration.color!.a, closeTo(0.93, 0.001));
-  });
-
-  testWidgets('the blurred fill puts the blur back and drops the alpha', (
-    WidgetTester tester,
-  ) async {
-    await pumpField(
-      tester,
-      GlassFieldData.deep.withPanelFill(GlassPanelFill.blurred),
-    );
     expect(find.byType(BackdropFilter), findsWidgets);
+    final Container panel = tester
+        .widgetList<Container>(find.byType(Container))
+        .firstWhere((Container c) {
+          final Decoration? d = c.decoration;
+          return d is BoxDecoration && d.color != null && d.border != null;
+        });
+    final BoxDecoration decoration = panel.decoration! as BoxDecoration;
+    expect(decoration.color!.a, closeTo(0.4, 0.001));
   });
 
   testWidgets('the shell bars stop painting their own surface', (
@@ -95,5 +94,47 @@ void main() {
   ) async {
     final ThemeData base = AppTheme.lightTheme();
     expect(GlassFieldData.flatWhite.applyTo(base), same(base));
+  });
+
+  testWidgets('the login keeps its own scrim, not the field\'s', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme(),
+        home: const AuthBackdrop(child: SizedBox()),
+      ),
+    );
+    await tester.pump();
+
+    final Iterable<DecoratedBox> boxes = tester.widgetList<DecoratedBox>(
+      find.byType(DecoratedBox),
+    );
+    final List<LinearGradient> gradients = boxes
+        .map((DecoratedBox b) => b.decoration)
+        .whereType<BoxDecoration>()
+        .map((BoxDecoration d) => d.gradient)
+        .whereType<LinearGradient>()
+        .toList();
+
+    // The login's own light scrim, unchanged by anything in glass_field.dart.
+    final bool hasLoginScrim = gradients.any(
+      (LinearGradient g) =>
+          g.colors.length == 3 &&
+          g.colors[0] == const Color(0x66FFFFFF) &&
+          g.colors[1] == const Color(0xB3FFFFFF) &&
+          g.colors[2] == const Color(0xC7FFFFFF),
+    );
+    expect(
+      hasLoginScrim,
+      isTrue,
+      reason: 'AuthBackdrop must still paint the login scrim, not the field',
+    );
+    // And the field's weakened scrim must not appear on the login.
+    final bool hasFieldScrim = gradients.any(
+      (LinearGradient g) =>
+          g.colors.length == 3 && g.colors[0] == const Color(0x33FFFFFF),
+    );
+    expect(hasFieldScrim, isFalse);
   });
 }

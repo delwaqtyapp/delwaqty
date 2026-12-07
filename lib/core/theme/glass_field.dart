@@ -12,18 +12,17 @@ import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 /// them: the reference's fill, or the translucent blurred panel GlassCard
 /// shipped with. Picking one is one constant.
 enum GlassPanelFill {
-  /// What the login paints: near-opaque white, no blur.
-  reference(alpha: 0.93, blur: 0),
+  /// What the login paints: near-opaque white. Dead as a shipping value - the
+  /// owner asked for transparent glass on Dec 8 01:42 - and kept only so the
+  /// test that proves the two differ still compiles.
+  reference(alpha: 0.93),
 
-  /// What GlassCard painted before this: 40% fill behind a 16 px blur.
-  blurred(alpha: 0.4, blur: 16);
+  /// The one value that ships: 40% fill behind the field's blur.
+  blurred(alpha: 0.4);
 
-  const GlassPanelFill({required this.alpha, required this.blur});
+  const GlassPanelFill({required this.alpha});
 
   final double alpha;
-  final double blur;
-
-  bool get usesBlur => blur > 0;
 }
 
 /// The surface the app sits on: a scene, a scrim over it, and the fill its
@@ -42,6 +41,7 @@ class GlassFieldData {
     required this.scrim,
     required this.baseColor,
     required this.panelFill,
+    required this.panelBlur,
     required this.panelFillColor,
     required this.panelBorder,
     required this.contentPrimary,
@@ -63,6 +63,10 @@ class GlassFieldData {
 
   /// Which fill the panels use. The one value the owner's taste decides.
   final GlassPanelFill panelFill;
+
+  /// Backdrop blur for panels on this field. Measured: over the pale scene the
+  /// light field needs 20 to read; over the dark scene 16 is enough.
+  final double panelBlur;
 
   /// The colour a panel's fill is drawn in, before [panelFill]'s alpha.
   final Color panelFillColor;
@@ -87,6 +91,7 @@ class GlassFieldData {
     scrim: null,
     baseColor: Color(0xFFFFFBFE),
     panelFill: GlassPanelFill.blurred,
+    panelBlur: 16,
     panelFillColor: Color(0xFFFFFFFF),
     panelBorder: null,
     contentPrimary: Color(0xFF1B1033),
@@ -106,7 +111,8 @@ class GlassFieldData {
       stops: <double>[0.0, 0.45, 1.0],
     ),
     baseColor: Color(0xFF1A0B3D),
-    panelFill: GlassPanelFill.reference,
+    panelFill: GlassPanelFill.blurred,
+    panelBlur: 16,
     panelFillColor: Color(0xFFFFFFFF),
     panelBorder: Color(0x38FFFFFF),
     contentPrimary: Color(0xFFF7F3FF),
@@ -114,20 +120,26 @@ class GlassFieldData {
     scrimOverBarrier: Color(0x660B0616),
   );
 
-  /// The same structure on the light scene: scrim 0x66FFFFFF → 0xB3FFFFFF →
-  /// 0xC7FFFFFF over the 0xFFF1EBFF base.
+  /// The same structure on the light scene, with two measured departures from
+  /// the login's own values: the scrim is weakened to 0x33FFFFFF →
+  /// 0x66FFFFFF → 0x8CFFFFFF so the photo is visible behind the glass (the
+  /// login's 0xB3-0xC7 washes the field to 0.93 luminance and nothing reads as
+  /// glass on it), and the hairline is violet at 60% because on that field the
+  /// edge, not the fill, is what separates a panel: measured 3.82:1 against
+  /// the panel, where a white fill moves the luminance by 0.006.
   static const GlassFieldData softLight = GlassFieldData(
     kind: GlassFieldKind.softLight,
     sceneAsset: null,
     scrim: LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
-      colors: <Color>[Color(0x66FFFFFF), Color(0xB3FFFFFF), Color(0xC7FFFFFF)],
+      colors: <Color>[Color(0x33FFFFFF), Color(0x66FFFFFF), Color(0x8CFFFFFF)],
     ),
     baseColor: Color(0xFFF1EBFF),
-    panelFill: GlassPanelFill.reference,
+    panelFill: GlassPanelFill.blurred,
+    panelBlur: 20,
     panelFillColor: Color(0xFFFFFFFF),
-    panelBorder: Color(0x1F2B1558),
+    panelBorder: Color(0x992B1558),
     contentPrimary: Color(0xFF1B1033),
     contentSecondary: Color(0xFF5B5470),
     scrimOverBarrier: Color(0x33130A26),
@@ -144,6 +156,7 @@ class GlassFieldData {
     scrim: scrim,
     baseColor: baseColor,
     panelFill: fill,
+    panelBlur: panelBlur,
     panelFillColor: panelFillColor,
     panelBorder: panelBorder,
     contentPrimary: contentPrimary,

@@ -155,3 +155,10 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+# 1123 requires 1000: it re-emits the ten-argument pos_create_sale that 1000
+# defines, and its preflight pins 1000's body text. A target that never ran 1000
+# has no such function, so the replace would create one instead of reordering an
+# existing body. (Cut as 1020 and renumbered: production's registry high-water is
+# 1023 and the applier refuses at or below it, so 1020 could never be applied there.)
+1123 requires 1000

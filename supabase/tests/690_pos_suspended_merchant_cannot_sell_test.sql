@@ -14,11 +14,14 @@
 --      reverses commission), and the void works again once restored.
 --   G. a 'pending' merchant CAN still sell - approval is enforced by the
 --      work-request path, not by the sale gate;
---   H. the suspension gate fires BEFORE the idempotency check:
---      re-submitting sale A's key while suspended raises
---      MERCHANT_SUSPENDED instead of returning the idempotent success;
---      and re-voiding the already-voided sale while suspended raises
---      too, instead of returning already_voided: true;
+--   H. a replay of an already-recorded sale is answered BEFORE
+--      eligibility is re-checked: re-submitting sale A's key while
+--      suspended returns the recorded sale, not an error (a replay does
+--      not create a sale, so the suspension invariant holds); a NEW key
+--      while suspended still raises MERCHANT_SUSPENDED, which case B
+--      proves. The void path is the opposite: re-voiding the
+--      already-voided sale while suspended raises, because the void gate
+--      sits before the already-voided shortcut;
 --   I. a 'rejected' merchant cannot sell (MERCHANT_SUSPENDED);
 --   J. a 'deactivated' owner cannot sell (MERCHANT_ACCOUNT_SUSPENDED).
 --
@@ -97,21 +100,29 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   ASSERT v_comm = 1, '690 A: the commission row was not written';
 
-  -- ─── H. the gate beats idempotency ───────────────────────────────────
-  -- Re-submitting A's key while suspended must raise, not replay the
-  -- idempotent success: the 690 gate sits before the idempotency lookup.
+  -- ─── H. a replay is answered before eligibility ──────────────────────
+  -- Ruling (2026-12-07): a replay of an already-recorded sale is answered
+  -- before eligibility is re-checked, because the alternative reports a
+  -- successful sale as a failure. The suspension invariant is "a
+  -- suspended merchant cannot create a sale", and a replay does not
+  -- create one.
   PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'suspended' WHERE id = mer;
   PERFORM set_config('role','authenticated',true);
   v_err := NULL;
+  v_res := NULL;
   BEGIN
-    PERFORM public.pos_create_sale(mer,
+    v_res := public.pos_create_sale(mer,
       jsonb_build_array(jsonb_build_object('product_id', prod, 'qty', 2)),
       0, 'cash', NULL, NULL, '690-A');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
-  ASSERT v_err LIKE '%MERCHANT_SUSPENDED%',
-    format('690 H: re-submitting key 690-A while suspended replayed the sale instead of raising (err: %s)', v_err);
+  ASSERT v_err IS NULL,
+    format('690 H: re-submitting key 690-A while suspended raised (%s) instead of replaying the recorded sale', v_err);
+  ASSERT (v_res->>'ok')::boolean IS TRUE,
+    '690 H: the replay of a recorded sale did not return ok';
+  ASSERT (v_res->>'sale_id')::uuid = v_sale,
+    format('690 H: the replay returned sale %s, expected the original %s', v_res->>'sale_id', v_sale);
   PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'active' WHERE id = mer;
   PERFORM set_config('role','authenticated',true);

@@ -35,6 +35,29 @@
 --   coordinates or the notes is neither contactable nor locatable, so the name is
 --   not what this mask exists for.
 --
+--   The restored expression is not re-typed from memory: it is the body this file
+--   replaced, taken character for character from
+--   supabase/rollback/1055_deliveries_view_party_mask_rollback.sql, so the revert
+--   is the previous body rather than a reconstruction of it.
+--
+-- WHAT THE PINS PROVE, AND WHAT THEY CANNOT
+--   The postchecks count the mask's shape (four IS NOT TRUE conditions, five
+--   _merchant_region_id branches) and a count is a weak pin: four occurrences pass
+--   if the mask lands on four columns other than the intended four. So the count is
+--   backed by a per-column pin that walks the deparsed view one column at a time and
+--   requires the party predicate on the address, the two coordinates and the notes
+--   and on nothing else, and requires customer_name's own CASE to carry 577's status
+--   guard and no party predicate. The count stays because it is what catches a FIFTH
+--   column gaining the predicate; the per-column pin is what catches the wrong one.
+--   Both were seen to fire: the count aborts a pre-image (0) and the per-column pin
+--   aborts a view with the mask moved from notes onto customer_name, with the counts
+--   still reading 4 and 5.
+--   What neither can see is the mask's VALUE. That _offer_area_only blanks the
+--   address, that the coordinates round to two decimals and that the notes become
+--   NULL are 577's rules, asserted by 577's own file and pinned behaviourally by 653.
+--   This file asserts the predicate is on the right columns; it does not re-prove what
+--   those columns' masks return.
+--
 -- Shape: 653's party predicate - the rider, the assigned driver via
 -- drivers.user_id, the merchant owner, active staff, and an admin whose scope
 -- covers the merchant region through
@@ -311,6 +334,12 @@ DECLARE
   n_party int;
   n_masked int;
   v_chunk text;
+  v_line text;
+  v_block text;
+  v_name_block text;
+  v_alias text;
+  v_in_block boolean := false;
+  v_party_cols text[] := ARRAY[]::text[];
 BEGIN
   -- The party predicate, 653's, in every one of the four columns plus the
   -- phone's own branch: five occurrences, no more and no fewer. customer_name is
@@ -354,9 +383,45 @@ BEGIN
   -- customer_name is identity-scoped only by 577's searching window, which is a status
   -- test and not a party test, so it no longer contributes a chunk here.
   ASSERT n_masked >= 5, '1055: expected at least 5 identity-scoped CASEs, found ' || n_masked;
-  -- The fail-closed condition itself.
+  -- The fail-closed condition itself. This count is a weak pin on its own: four
+  -- occurrences of 'IS NOT TRUE' pass if the mask lands on four columns other than the
+  -- intended four. It is kept because it is the pin that catches a FIFTH column gaining
+  -- the predicate, and the per-column assertion below is what catches the wrong column.
   ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 4,
     '1055: the four party conditions are not written as IS NOT TRUE';
+  -- Which columns the predicate actually sits on, read one column at a time rather than
+  -- counted. pg_get_viewdef emits each column as a CASE block closed by 'END AS <name>',
+  -- so the predicate belongs to the column whose END AS line closes the block it is in.
+  -- 'IS NOT TRUE' appears nowhere in this view except inside the four party masks, so
+  -- its presence in a column's own block is exactly 'this column is party-masked'.
+  FOREACH v_line IN ARRAY string_to_array(v_def, E'\n') LOOP
+    IF NOT v_in_block AND v_line ~ '\mCASE\M' THEN
+      v_in_block := true;
+      v_block := '';
+    END IF;
+    CONTINUE WHEN NOT v_in_block;
+    v_block := v_block || v_line || E'\n';
+    CONTINUE WHEN v_line !~ 'END AS ';
+    v_alias := substring(v_line from 'END AS ([a-z_]+)');
+    IF position('IS NOT TRUE' in v_block) > 0 THEN
+      v_party_cols := v_party_cols || v_alias;
+    END IF;
+    IF v_alias = 'customer_name' THEN
+      v_name_block := v_block;
+    END IF;
+    v_in_block := false;
+    v_block := '';
+  END LOOP;
+  ASSERT v_party_cols = ARRAY['delivery_address', 'customer_latitude',
+                              'customer_longitude', 'notes'],
+    '1055: the party predicate is not on exactly the address, the two coordinates and '
+    'the notes; it is on ' || coalesce(array_to_string(v_party_cols, ', '), 'nothing');
+  -- And the name keeps 577's rule in its own block: the status guard, no party predicate.
+  ASSERT v_name_block IS NOT NULL
+     AND position('IS NOT TRUE' in v_name_block) = 0
+     AND position('searching' in v_name_block) > 0,
+    '1055: customer_name does not carry 577s status guard and nothing else: '
+    || coalesce(left(v_name_block, 200), 'no CASE found for it');
   ASSERT position('user_id = auth.uid()' in v_def) > 0,
     '1055: viewdef lost the assigned-driver branch';
   ASSERT position('_offer_area_only' in v_def) > 0,

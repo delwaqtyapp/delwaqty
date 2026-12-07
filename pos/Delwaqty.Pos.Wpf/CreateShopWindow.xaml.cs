@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
+using Delwaqty.Pos.Core.Accounts;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -39,36 +41,46 @@ namespace Delwaqty.Pos.Wpf
             // ShowDialog would return, and the completion below would set DialogResult
             // on a closed window, which throws on the UI thread and takes the till down.
             Closing += (s, e) => { if (_busy) e.Cancel = true; };
-            TypeBox.ItemsSource = ShopTypes;
-            TypeBox.SelectedIndex = 0;
+            ShowFrontDoor();
             NameBox.Focus();
         }
 
-        /// <summary>The shop types the cashier is sold for; the server maps anything
-        /// else to 'general'. Value = merchants.type, label = what the shop reads.</summary>
-        public sealed class ShopType
+        /// <summary>
+        /// "حاجة تانية": a door, not a type. Selecting it swaps the list for the full set
+        /// rather than creating a shop called حاجة تانية.
+        /// </summary>
+        private static readonly ShopTypeChoice MoreChoice =
+            new ShopTypeChoice { Value = "", Label = ShopTypes.MoreLabel };
+
+        private bool _expanding;
+
+        /// <summary>
+        /// The four words a man opening a shop in a village recognises, plus حاجة تانية -
+        /// the labels and the stored values are ShopTypes' table, not this screen's, so the
+        /// picker and the test that checks them against the server cannot drift apart.
+        /// </summary>
+        private void ShowFrontDoor()
         {
-            public string Value { get; set; }
-            public string Label { get; set; }
-            public override string ToString() { return Label; }
+            var items = new List<ShopTypeChoice>(ShopTypes.Primary) { MoreChoice };
+            TypeBox.ItemsSource = items;
+            TypeBox.SelectedIndex = 0;
         }
 
-        private static readonly List<ShopType> ShopTypes = new List<ShopType>
+        private void TypeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            new ShopType { Value = "grocery", Label = "بقالة" },
-            new ShopType { Value = "supermarket", Label = "سوبر ماركت" },
-            new ShopType { Value = "restaurant", Label = "مطعم" },
-            new ShopType { Value = "cafe", Label = "كافيه" },
-            new ShopType { Value = "bakery", Label = "مخبز" },
-            new ShopType { Value = "sweets", Label = "حلواني" },
-            new ShopType { Value = "butcher", Label = "جزارة" },
-            new ShopType { Value = "vegetables", Label = "خضار وفاكهة" },
-            new ShopType { Value = "dairy", Label = "ألبان" },
-            new ShopType { Value = "spices", Label = "عطارة" },
-            new ShopType { Value = "juice_shop", Label = "عصير" },
-            new ShopType { Value = "general", Label = "محل عام" },
-            new ShopType { Value = "other", Label = "حاجة تانية" },
-        };
+            if (_expanding) return;
+            var chosen = TypeBox.SelectedItem as ShopTypeChoice;
+            if (chosen == null || !string.IsNullOrEmpty(chosen.Value)) return;
+            // حاجة تانية: the room behind the door. The full list keeps every word the
+            // till offered before, so nobody who is not in the four is left without one.
+            _expanding = true;
+            try
+            {
+                TypeBox.ItemsSource = new List<ShopTypeChoice>(ShopTypes.All);
+                TypeBox.SelectedIndex = 0;
+            }
+            finally { _expanding = false; }
+        }
 
         private async void Create_Click(object sender, RoutedEventArgs e)
         {
@@ -80,7 +92,16 @@ namespace Delwaqty.Pos.Wpf
                 NameBox.Focus();
                 return;
             }
-            var type = TypeBox.SelectedItem as ShopType;
+            var type = TypeBox.SelectedItem as ShopTypeChoice;
+            if (type != null && string.IsNullOrEmpty(type.Value))
+            {
+                // "حاجة تانية" is not a type; open the full list instead of creating.
+                TypeBox.SelectedIndex = -1;
+                TypeBox.ItemsSource = new List<ShopTypeChoice>(ShopTypes.All);
+                TypeBox.SelectedIndex = 0;
+                MessageText.Text = "اختار نوع النشاط من القايمة.";
+                return;
+            }
             _busy = true;
             CreateButton.IsEnabled = false;
             LaterButton.IsEnabled = false;
@@ -89,6 +110,12 @@ namespace Delwaqty.Pos.Wpf
             try
             {
                 var made = await _accounts.CreateShopAsync(name, type == null ? "general" : type.Value);
+                // A pharmacy is stored on the server as a legal type and flagged here: 435
+                // purged 'pharmacy' from merchants.type on the owner's instruction, and the
+                // flag is what a future migration reads to set the type when it comes back.
+                // See ShopFlags for the backfill and the commission note.
+                if (type != null && type.Pharmacy && made != null && !string.IsNullOrEmpty(made.ShopId))
+                    ShopFlags.SavePharmacy(_accounts.DataDir, made.ShopId, true);
                 CreatedShopId = made == null ? null : made.ShopId;
                 error = made == null ? "UNEXPECTED_ANSWER" : made.Error;
             }

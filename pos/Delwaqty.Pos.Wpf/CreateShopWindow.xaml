@@ -48,6 +48,7 @@
                         Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
                     <ComboBox x:Name="TypeBox" Background="Transparent" BorderThickness="0" Padding="12,0"
                               FontSize="16" VerticalContentAlignment="Center"
+                              SelectionChanged="TypeBox_SelectionChanged"
                               Foreground="{DynamicResource TextMain}"/>
                 </Border>
 

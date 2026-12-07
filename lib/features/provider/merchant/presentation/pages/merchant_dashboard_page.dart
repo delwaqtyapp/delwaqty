@@ -25,6 +25,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -544,7 +545,7 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
             _StatCard(
               title: l10n.revenue,
               value:
-                  '${stats.todayRevenue.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                  '${formatMoney(stats.todayRevenue)} ${l10n.currencySymbol}',
               icon: Icons.payments_outlined,
               color: AppColors.successLight,
               onTap: () => context.push('/provider-financial-center'),

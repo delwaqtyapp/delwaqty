@@ -29,6 +29,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class MerchantDetailPage extends ConsumerStatefulWidget {
   const MerchantDetailPage({required this.merchantId, super.key});
@@ -1603,7 +1604,7 @@ class _OfferCard extends StatelessWidget {
                     Row(
                       children: [
                         Text(
-                          '${product.price.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                          '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
                           style: context.textTheme.bodySmall?.copyWith(
                             fontWeight: FontWeight.w700,
                             color: context.colorScheme.primary,
@@ -1612,7 +1613,7 @@ class _OfferCard extends StatelessWidget {
                         if (discount > 0) ...[
                           const SizedBox(width: 4),
                           Text(
-                            product.originalPrice!.toStringAsFixed(0),
+                            formatMoney(product.originalPrice),
                             style: context.textTheme.labelSmall?.copyWith(
                               decoration: TextDecoration.lineThrough,
                               color: context.colorScheme.onSurfaceVariant,
@@ -1943,7 +1944,7 @@ class _StickyCartBar extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    '${(cart?.total ?? otherTotal).toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                    '${formatMoney(cart?.total ?? otherTotal)} ${AppLocalizations.of(context).currencySymbol}',
                     style: context.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: context.colorScheme.primary,

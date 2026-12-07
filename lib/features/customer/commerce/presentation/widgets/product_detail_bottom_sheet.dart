@@ -11,6 +11,7 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class ProductDetailBottomSheet extends ConsumerStatefulWidget {
   const ProductDetailBottomSheet({
@@ -219,7 +220,7 @@ class _ProductDetailBottomSheetState
         Row(
           children: [
             Text(
-              '${_unitPrice.toStringAsFixed(0)} ${l10n.currencySymbol}',
+              '${formatMoney(_unitPrice)} ${l10n.currencySymbol}',
               style: context.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,
                 color: context.colorScheme.primary,
@@ -229,7 +230,7 @@ class _ProductDetailBottomSheetState
                 product.originalPrice! > product.price) ...[
               const SizedBox(width: 8),
               Text(
-                '${product.originalPrice!.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                '${formatMoney(product.originalPrice)} ${l10n.currencySymbol}',
                 style: context.textTheme.bodyMedium?.copyWith(
                   decoration: TextDecoration.lineThrough,
                   color: context.colorScheme.onSurfaceVariant,
@@ -325,7 +326,7 @@ class _ProductDetailBottomSheetState
                       ),
                     ),
                     Text(
-                      '${variant.price.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                      '${formatMoney(variant.price)} ${l10n.currencySymbol}',
                       style: context.textTheme.bodySmall?.copyWith(
                         color: isSelected
                             ? Colors.white.withValues(alpha: 0.8)
@@ -598,7 +599,7 @@ class _ProductDetailBottomSheetState
         icon: const Icon(Icons.shopping_cart_outlined, size: 20),
         label: Text(
           merchantOpen
-              ? '${l10n.addToCart} - ${_totalPrice.toStringAsFixed(0)} ${l10n.currencySymbol}'
+              ? '${l10n.addToCart} - ${formatMoney(_totalPrice)} ${l10n.currencySymbol}'
               : l10n.closed,
         ),
         style: FilledButton.styleFrom(

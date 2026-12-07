@@ -277,17 +277,17 @@ void main() {
     await pumpCheckout(tester, groupId: 'group-1');
 
     // Fee 10 + 5 surcharge; subtotal 100; total 115.
-    expect(find.text('15 EGP'), findsWidgets);
-    expect(find.text('115 EGP'), findsWidgets);
-    expect(find.text('110 EGP'), findsNothing);
+    expect(find.text('15.00 EGP'), findsWidgets);
+    expect(find.text('115.00 EGP'), findsWidgets);
+    expect(find.text('110.00 EGP'), findsNothing);
   });
 
   testWidgets('one cart, no group: no surcharge', (tester) async {
     await pumpCheckout(tester);
 
-    expect(find.text('10 EGP'), findsWidgets);
-    expect(find.text('110 EGP'), findsWidgets);
-    expect(find.text('15 EGP'), findsNothing);
+    expect(find.text('10.00 EGP'), findsWidgets);
+    expect(find.text('110.00 EGP'), findsWidgets);
+    expect(find.text('15.00 EGP'), findsNothing);
   });
 
   testWidgets('group persisted, carts cleared, one store added: the +5 '
@@ -316,8 +316,8 @@ void main() {
 
     // Persisted group: every remaining store pays the +5, so the two
     // 10 EGP fees show as 30 and the total includes both surcharges.
-    expect(find.text('30 EGP'), findsWidgets);
-    expect(find.text('230 EGP'), findsWidgets);
+    expect(find.text('30.00 EGP'), findsWidgets);
+    expect(find.text('230.00 EGP'), findsWidgets);
 
     // Clearing the carts elsewhere drops the persisted group; adding one
     // store back must not resurrect the surcharge (the provider watches
@@ -343,10 +343,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(await cartRepo.getCheckoutGroupId(), isNull);
-    expect(find.text('30 EGP'), findsNothing);
-    expect(find.text('230 EGP'), findsNothing);
-    expect(find.text('10 EGP'), findsWidgets);
-    expect(find.text('110 EGP'), findsWidgets);
+    expect(find.text('30.00 EGP'), findsNothing);
+    expect(find.text('230.00 EGP'), findsNothing);
+    expect(find.text('10.00 EGP'), findsWidgets);
+    expect(find.text('110.00 EGP'), findsWidgets);
 
     // Flush the cart-change debounce timer so the tree disposes cleanly.
     await tester.pump(const Duration(seconds: 1));

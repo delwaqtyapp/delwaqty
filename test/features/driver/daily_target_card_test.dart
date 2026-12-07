@@ -33,9 +33,10 @@ void main() {
     expect(todayEarnings(const [], DateTime(2026, 11, 30)), 0);
   });
 
-  test('formatEgp shows decimals only for fractions', () {
-    expect(formatEgp(120), '120');
+  test('formatEgp always carries the piastres', () {
+    expect(formatEgp(120), '120.00');
     expect(formatEgp(120.5), '120.50');
+    expect(formatEgp(33.4), '33.40');
   });
 
   Widget host(String driverId) => ProviderScope(

@@ -5,9 +5,9 @@
 /// all other units convert from it. `products.price` is the price of ONE
 /// base unit.
 ///
-/// This file has NO imports from the app (no Flutter, no Riverpod, no
-/// Supabase) so it can be unit-tested anywhere, including on CI without a
-/// device. UI and server code must call these helpers instead of
+/// This file imports nothing but the pure-Dart money formatter (no Flutter,
+/// no Riverpod, no Supabase) so it can be unit-tested anywhere, including on
+/// CI without a device. UI and server code must call these helpers instead of
 /// re-implementing the math — one implementation, one rounding rule.
 ///
 /// Conventions:
@@ -16,6 +16,8 @@
 /// - [unitPrice] is the price of ONE unit of the given [SellingUnitConfig].
 /// - [quantity] is the count of that unit (e.g. 2 x "نص كيلو").
 library;
+
+import 'package:delwaqty/core/utils/money_format.dart';
 
 /// The kinds of selling unit a product can offer.
 ///
@@ -305,7 +307,7 @@ String defaultUnitLabelAr(SellingUnitConfig unit) {
       if (g == 750) return 'تلات أرباع كيلو';
       return '$g جرام';
     case SellingUnitKind.money:
-      return 'بـ ${unit.amountEgp?.toStringAsFixed(0) ?? ''} جنيه';
+      return 'بـ ${formatMoney(unit.amountEgp)} جنيه';
     case SellingUnitKind.bundle:
       return 'ربطة';
     case SellingUnitKind.piece:

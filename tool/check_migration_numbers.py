@@ -16,11 +16,18 @@ supabase/migrations under one number. That collision the merge-time rule cannot
 settle on its own - both files survive the merge and the chain applies two
 migrations under one number in filename order.
 
-Test files carry the same numbers, so they collide the same way. tool/
-test_number_collisions.txt records the collisions that already exist, and this
-checks it in BOTH directions: a collision that is not recorded fails, and a
-recorded number that no longer collides also fails, because a list that is only
-ever appended to becomes permission for a collision nobody looks at again.
+What this does NOT check, and why: test filenames. This guard used to police
+them too, against an allowlist of numbers that already collided. That rule cannot
+tell the two cases apart. Two files claiming one migration number is a defect; a
+migration with several suites is design, and supabase/tests/983 has seven by
+intent - one per writer - while eleven other numbers collide the same way. The
+rule fired on the second case and called it the first, on twelve numbers that
+were all legitimate. A filename in supabase/tests/ is descriptive; the number in
+supabase/migrations/ is ordering. One rule cannot police both.
+
+If a test-number check ever comes back, it has to allow many suites per
+migration number and catch only a genuine duplicate. tool/test_number_collisions.txt
+is kept, emptied, with that note in it.
 """
 
 import argparse
@@ -98,76 +105,6 @@ def check(directory, out=sys.stdout):
     return 1
 
 
-def scan_tests(directory):
-    """Return key -> sorted test filenames, for the test files that carry a number."""
-    seen = {}
-    for path in sorted(Path(directory).iterdir()):
-        if not path.is_file() or not path.name.endswith(".sql"):
-            continue
-        key = number_key(path.name)
-        if key is None:
-            continue
-        seen.setdefault(key, []).append(path.name)
-    return seen
-
-
-def read_allowlist(path):
-    """Return the numbers the collision list records, as rendered strings."""
-    numbers = set()
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return numbers
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        numbers.add(line)
-    return numbers
-
-
-def check_tests(directory, allowlist_path, out=sys.stdout):
-    """Check test-file numbers against the collision list, in both directions.
-
-    An unrecorded collision fails. A recorded number that no longer collides also
-    fails, until its line is deleted.
-    """
-    if not Path(directory).is_dir():
-        print(
-            "test number guard: %s is not a directory, so no test file was checked "
-            "and nothing was proved" % directory,
-            file=out,
-        )
-        return 1
-    seen = scan_tests(directory)
-    collisions = {k: v for k, v in seen.items() if len(v) > 1}
-    allowed = read_allowlist(allowlist_path)
-    collided = {render(k) for k in collisions}
-    unlisted = sorted(k for k in collisions if render(k) not in allowed)
-    stale = sorted(a for a in allowed if a not in collided)
-    if not unlisted and not stale:
-        print(
-            "test number guard: ok, %d file(s) with a number checked, %d collision(s) recorded, "
-            "none unrecorded, no recorded number is stale"
-            % (sum(len(v) for v in seen.values()), len(collisions)),
-            file=out,
-        )
-        return 0
-    for key in unlisted:
-        print(
-            "test number guard: %d files claim test number %s: %s"
-            % (len(collisions[key]), render(key), ", ".join(collisions[key])),
-            file=out,
-        )
-    for number in stale:
-        print(
-            "test number guard: %s is recorded in %s but no longer collides; delete its line"
-            % (number, allowlist_path),
-            file=out,
-        )
-    return 1
-
-
 def self_test():
     cases = [
         ("two files, one number", ["100_a.sql", "100_b.sql"], 1),
@@ -188,59 +125,21 @@ def self_test():
             if got != expected:
                 failures += 1
             print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
-    failures += self_test_tests()
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
-    print("self-test: %d migration cases and %d test-number cases ok"
-          % (len(cases), len(TEST_CASES)))
+    print("self-test: %d migration cases ok" % len(cases))
     return 0
-
-
-TEST_CASES = [
-    # label, test filenames, allowlist content, expected exit
-    ("an unrecorded collision fails", ["400_a.sql", "400_b.sql"], "", 1),
-    ("a recorded collision passes", ["400_a.sql", "400_b.sql"], "400\n", 0),
-    ("a recorded number that no longer collides fails", ["400_a.sql"], "400\n", 1),
-    ("distinct test numbers pass with an empty list", ["400_a.sql", "401_b.sql"], "", 0),
-    ("letter suffixes are distinct numbers", ["424a_x.sql", "424b_y.sql"], "", 0),
-    ("the list only shrinks: one recorded number does not excuse a second collision",
-     ["400_a.sql", "400_b.sql", "500_a.sql", "500_b.sql"], "400\n", 1),
-    ("a comment and a blank line in the list are not entries", ["400_a.sql", "400_b.sql"],
-     "# header\n\n400\n", 0),
-]
-
-
-def self_test_tests():
-    failures = 0
-    for label, names, allow, expected in TEST_CASES:
-        with tempfile.TemporaryDirectory() as tmp:
-            tests = Path(tmp) / "tests"
-            tests.mkdir()
-            for name in names:
-                (tests / name).write_text("-- test\n", encoding="utf-8")
-            allowlist = Path(tmp) / "allow.txt"
-            allowlist.write_text(allow, encoding="utf-8")
-            got = check_tests(tests, allowlist, out=open("/dev/null", "w"))
-            status = "ok" if got == expected else "FAIL"
-            if got != expected:
-                failures += 1
-            print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
-    return failures
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", default="supabase/migrations")
-    parser.add_argument("--tests-dir", default="supabase/tests")
-    parser.add_argument("--test-allowlist", default="tool/test_number_collisions.txt")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    migrations = check(args.dir)
-    tests = check_tests(args.tests_dir, args.test_allowlist)
-    return max(migrations, tests)
+    return check(args.dir)
 
 
 if __name__ == "__main__":

@@ -292,3 +292,43 @@ builds, with the newer migration's objects missing behind it.
 Restoring the CLI walk would require either renumbering every four-digit migration or
 replacing the walk, and neither is worth doing while the chain applier is the only path
 that writes a database.
+
+## A re-creator carries the earlier composition forward
+
+Two rules. The first is enforced today by review; the second is the one that costs nothing
+until it is missing.
+
+**The pin.** A migration that replaces a function body ships a pin of `md5(prosrc)` of the
+body installed at its own number, computed from an install rather than from the file text.
+It names the body its own number sees, not the body in the first file that ever carried the
+function. A migration that replaces a body with no pin does not land.
+
+**Carry the composition forward.** A file that re-creates a function an earlier file had
+already composed onto must re-apply that earlier composition, not overwrite it. If it
+overwrites, the earlier effect is discarded at apply time and silently: the earlier migration
+committed, its postcheck asserted the body it installed, and the later file installs a fresh
+body that nothing compares against the earlier one. Every check is green and the fix is gone.
+
+Worked examples, all measured on 2026-12-07.
+
+1053 does it right. 983 injects two `set_config` pairs into `_pos_void_core` by anchor
+replacement. 985 then re-creates the same function from production's body, which discards
+them. 1053 does not rebuild the function from scratch: it pins the body 985 installs
+(5d9080e5 / 4959), re-applies 983's two anchors to that text, and pins its own output
+(8372914b / 5435). Those pins were derived by performing the same string operation the
+migration performs, and the result matches a value measured independently on a rehearsal
+database before the file existed. That agreement is what makes the derivation trustworthy
+rather than a second opinion.
+
+985 and 984 do it wrong. 985 re-creates `_pos_void_core` and `cashier_return_sale` from
+bodies it assumes, and its postcheck asserts the body it just installed, so two green checks
+sit over a lost fix. 984 re-creates `cashier_return_sale` and `cashier_return_undo` the same
+way. Neither carries 983's composition forward, and 983's pins do not catch it, because 983
+runs before them and its pins are satisfied at their own position. That is the shape of the
+failure: every file passes, and the effect is gone.
+
+Before writing a re-creator: name every function the file re-creates. For each, find the
+highest migration below it that touches the same function and read what that file did - a pin,
+an anchor replacement, a signature change. Re-apply what you find, then pin the body installed
+at your own number. A re-creator that cannot say which earlier files touched its functions is
+not ready to land.

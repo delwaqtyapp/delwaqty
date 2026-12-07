@@ -41,7 +41,20 @@ fi
 # the file. Proven the hard way: the same body reads 39405 characters and 39439 bytes.
 enc=$(psql "$CHAIN_URL" -At -c "show server_encoding;" 2>/dev/null)
 if [ "$enc" != "UTF8" ]; then
-  echo "refusing: server_encoding is '${enc:-unknown}', not UTF8. The pins in this file are character counts; on a non-UTF8 database they read as bytes and the refusal message would name the wrong reason." >&2
+  # Said as a fact about the environment, in words, and still a failure. A skip here would
+  # read exactly like a rollback that refused with the wrong sentence, and those are
+  # opposite facts: one means the file is wrong, the other means this test never ran.
+  echo "ENVIRONMENT FAILURE, not a rollback result: the database this test was pointed at" >&2
+  echo "reports server_encoding '${enc:-unknown}', and this test only works against UTF8." >&2
+  echo "" >&2
+  echo "  The pins in 1080's rollback are character counts. length(prosrc) counts BYTES on a" >&2
+  echo "  non-UTF8 database, so the same body reads 39405 characters and 39439 bytes, the pin" >&2
+  echo "  looks wrong, and the file would answer 'this is not the body 1080 installed' on a" >&2
+  echo "  database where 1080 is applied." >&2
+  echo "" >&2
+  echo "  THE ROLLBACK WAS NOT EXERCISED. Nothing about 1080's rollback has been proven or" >&2
+  echo "  disproven by this run. Point ROLLBACK_DB_URL at a UTF8 database (CI's is UTF8) and" >&2
+  echo "  run it again." >&2
   exit 2
 fi
 
@@ -71,7 +84,11 @@ expect "A 1080 applied -> the refusal" \
 # B and C need a database this script owns.
 psql_admin -c "drop database if exists $SCRATCH_DB;" >/dev/null 2>&1
 if ! psql_admin -c "create database $SCRATCH_DB;" >/dev/null 2>&1; then
-  echo "FAIL B/C: could not create the scratch database $SCRATCH_DB"; fail=1
+  echo "ENVIRONMENT FAILURE, not a rollback result: the role in ROLLBACK_DB_URL could not" >&2
+  echo "create the scratch database $SCRATCH_DB (it needs CREATEDB). States B and C did not" >&2
+  echo "run, so only state A has been proven by this run - or not even that, if A also failed" >&2
+  echo "above with an environment message." >&2
+  fail=1
 else
   SB="$(scratch_url)"
   # B. nothing installed at all.

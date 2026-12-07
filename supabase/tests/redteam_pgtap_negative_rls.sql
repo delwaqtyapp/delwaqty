@@ -9,7 +9,7 @@
 
 begin;
 
-select plan(29);
+select plan(30);
 
 -- ------------------------------------------------------------------
 -- 0. Fixtures: two customers
@@ -40,6 +40,37 @@ select ok(
   not has_table_privilege('authenticated', 'public._cashier_keys', 'SELECT')
   and not has_table_privilege('anon', 'public._cashier_keys', 'SELECT'),
   '_cashier_keys has no client SELECT grant'
+);
+
+-- ------------------------------------------------------------------
+-- 1b. The grants half: REFERENCES and TRIGGER must only ever shrink.
+--    Case 1 proves RLS. RLS does not apply to TRUNCATE, and it does not
+--    stop REFERENCES or TRIGGER - so those three privileges are the
+--    surface case 1 cannot see. Measured on the production v7 dump
+--    (248 tables): no anon or authenticated grant anywhere carries
+--    TRUNCATE, so that half is clean; REFERENCES and TRIGGER are
+--    granted to authenticated on 91 tables (72 with the full
+--    DELETE/INSERT/MAINTAIN/REFERENCES/SELECT/TRIGGER/UPDATE set and 19
+--    with MAINTAIN/REFERENCES/SELECT/TRIGGER).
+--
+--    Neither is reachable through PostgREST today - the API exposes
+--    tables and RPCs, not DDL - so this is a privilege surface that
+--    becomes exploitable the day anything gets a raw SQL path. It is a
+--    baseline, not a cleanup: the number may go down and must not go up.
+--
+--    What this case does NOT prove: that the 91 are the SAME 91. A
+--    count lets one table gain the grant as another loses it. Pinning
+--    the names instead needs the dump's list, and the list belongs in
+--    this file the day someone has it.
+-- ------------------------------------------------------------------
+select is(
+  (select count(*)::int from pg_class c
+     join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r'
+      and (has_table_privilege('authenticated', c.oid, 'REFERENCES')
+        or has_table_privilege('authenticated', c.oid, 'TRIGGER'))),
+  91,
+  'REFERENCES/TRIGGER to authenticated: 91 tables at baseline, may only shrink'
 );
 
 -- ------------------------------------------------------------------

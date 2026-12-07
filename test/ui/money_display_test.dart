@@ -1,0 +1,141 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/misc.dart' show Override;
+
+import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
+import 'package:delwaqty/features/customer/commerce/domain/repositories/order_repository.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/pages/orders_page.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/price_tag.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+
+/// What the customer reads on screen, not what the formatter would return:
+/// every assertion here is the rendered string inside a widget.
+void main() {
+  Future<void> pumpPage(
+    WidgetTester tester,
+    Widget home, {
+    List<Override> overrides = const [],
+  }) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: overrides,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: home,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  group('a price on a product card', () {
+    testWidgets('12.50 reads 12.50, not 13', (tester) async {
+      await pumpPage(
+        tester,
+        const Scaffold(body: Center(child: PriceTag(price: 12.5))),
+      );
+      expect(find.text('12.50 ج.م'), findsOneWidget);
+      expect(find.text('13 ج.م'), findsNothing);
+    });
+
+    testWidgets('the struck-through original price keeps its piastres', (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        const Scaffold(
+          body: Center(child: PriceTag(price: 12.5, originalPrice: 15.75)),
+        ),
+      );
+      expect(find.text('12.50 ج.م'), findsOneWidget);
+      expect(find.text('15.75'), findsOneWidget);
+    });
+  });
+
+  group('the order total on the orders list', () {
+    testWidgets('a server total of 240.50 reads 240.50, not 241', (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        const Scaffold(body: OrdersPage()),
+        overrides: [
+          orderRepositoryProvider.overrideWithValue(
+            _FakeOrderRepository(orders: [_order(240.5)]),
+          ),
+        ],
+      );
+      expect(find.text('240.50 ج.م'), findsOneWidget);
+      expect(find.text('241 ج.م'), findsNothing);
+    });
+  });
+}
+
+Order _order(double total) => Order(
+  id: 'o1',
+  merchantId: 'm1',
+  merchantName: 'مطعم الاختبار',
+  items: [
+    OrderItem(
+      productId: 'p1',
+      productName: 'وجبة الاختبار',
+      quantity: 2,
+      unitPrice: total / 2,
+      totalPrice: total,
+    ),
+  ],
+  subtotal: total,
+  deliveryFee: 0,
+  total: total,
+  status: OrderStatus.preparing,
+  createdAt: DateTime(2026, 1, 1),
+);
+
+class _FakeOrderRepository implements OrderRepository {
+  _FakeOrderRepository({this.order, this.orders = const []});
+
+  final Order? order;
+  final List<Order> orders;
+
+  @override
+  Future<Order?> getOrderById(String id) async => order;
+
+  @override
+  Future<List<Order>> getOrders({
+    OrderStatus? status,
+    int limit = 20,
+    int offset = 0,
+  }) async => orders;
+
+  @override
+  Future<Order> createOrder({
+    required String merchantId,
+    required String merchantName,
+    required List<CartItem> items,
+    required double subtotal,
+    required double deliveryFee,
+    required double discount,
+    required double total,
+    String? deliveryAddress,
+    double? deliveryLatitude,
+    double? deliveryLongitude,
+    String? paymentMethod,
+    String? specialInstructions,
+    String? couponCode,
+    String? idempotencyKey,
+    String? checkoutGroupId,
+    String? recipientName,
+    String? recipientPhone,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<Order> cancelOrder({required String orderId, String? reason}) =>
+      throw UnimplementedError();
+}

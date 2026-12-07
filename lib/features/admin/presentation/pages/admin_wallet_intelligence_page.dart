@@ -11,6 +11,7 @@ import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class AdminWalletIntelligencePage extends ConsumerWidget {
   const AdminWalletIntelligencePage({super.key});
@@ -110,14 +111,13 @@ class AdminWalletIntelligencePage extends ConsumerWidget {
         ),
         IntelligenceStat(
           title: l10n.totalLiability,
-          value:
-              '${l10n.currencySymbol} ${data.totalLiability.toStringAsFixed(0)}',
+          value: '${l10n.currencySymbol} ${formatMoney(data.totalLiability)}',
           icon: Icons.account_balance_outlined,
           color: const Color(0xFFFF3B30),
         ),
         IntelligenceStat(
           title: l10n.availableBalance,
-          value: '${l10n.currencySymbol} ${data.avgBalance.toStringAsFixed(0)}',
+          value: '${l10n.currencySymbol} ${formatMoney(data.avgBalance)}',
           icon: Icons.savings_outlined,
           color: const Color(0xFF34C759),
         ),

@@ -211,9 +211,43 @@ text, so **837 never applied on production**. This is the "a name present is not
 present" case with an instance attached, and it is the first gap in this document found by body
 rather than by name.
 
-Two limits on it: it rests on the dump carrying production's real function bodies (it is
-`pg_get_functiondef` output, so it should), and it says nothing about the rest of 837's
-statements - one function is what the comparison covers.
+**837 is bounded, enumerated from the file rather than inferred from the one comparison.** It
+changes exactly two functions and their grants: `cashier_sync_push` at `837:53`, and
+`cashier_daily_close` after a `DROP FUNCTION` at `837:656` and a re-create at `837:658`, with
+`REVOKE`/`GRANT` at 760-763. Nothing else. Production's `cashier_daily_close` is a third body
+again (`cdf65031`, 4,504 bytes) that matches neither 837's nor 856's, which is what a database
+that ran neither file looks like.
+
+One limit on all of it: it rests on the dump carrying production's real function bodies. It is
+`pg_get_functiondef` output, so it should, and the one case that could be checked against a live
+value - 881's own refusal, which printed production's md5 and length - matched the dump's body
+exactly.
+
+## Every body pin above 877, swept
+
+The 837 finding came from one refusal. The same question applies to every file that asserts a
+specific body, so all 74 md5 literals in the 35 files above 877 were compared against the body
+the dump carries for that function:
+
+| verdict | occurrences | distinct bodies |
+| --- | --- | --- |
+| the pinned body is the one production has | 15 | 10 |
+| the pinned body is a tree body production does not have | 57 | 38 |
+| not a function body at all | 2 | 1 |
+
+The 57 splits into two different things, and only one is a gap:
+
+- **15 occurrences (8 distinct) pin a body from a file BELOW 877** - production should already
+  carry it and does not. All of them are in `881` (837's two bodies) and `984` (856's five).
+- **42 occurrences (22 distinct) pin a body from a file AT OR ABOVE 877** - chain-internal
+  preconditions of the "the live body must be X before I replace it" kind, satisfied when the
+  chain runs in order.
+
+`984`'s five are its own postchecks of the text it has just written, so they pass after 984
+runs; that is why the raw count is 57 and the gap list is two functions.
+
+The one literal that matches nothing is in `910_704_repair_align_prod.sql`; it is not a body
+md5 and nothing is claimed about it.
 
 ## What this document does not claim
 

@@ -37,12 +37,20 @@
 --   already drop it, and a guard that hides its own escape hatch only makes the honest path harder
 --   than the dishonest one.
 --
+-- WHO OWNS admin_purge_demo_merchant FROM HERE ON
+--   This file carries the authoritative body of public.admin_purge_demo_merchant. 726's copy is
+--   historical: it is applied, its text is what it was, and it is left exactly as written - but anyone
+--   reading it in six months is reading superseded text, because the function that runs is the one
+--   below. The pin pair names the change: this file refuses to re-emit a body whose md5(prosrc) is not
+--   37d0d6124089e4eb7805340521d4a167, and its postcheck asserts the body it installed is
+--   b6d07089dd0e88ca741d1b9ed0f25cc1. The difference between those two hashes is the DISABLE TRIGGER /
+--   ENABLE TRIGGER pair around the ledger delete, and nothing else.
+--
 -- NOT IN THIS FILE
 --   The 2dp scale of merchant_ledger.amount and merchant_payout_requests.amount. Measured as a defect
 --   on a local harness - merchant_request_payout accepts 10.0055 and stores it at scale 4, while the
---   wallet top-up path in 533:467 rounds before writing - but the existing rows in production have not
---   been counted yet, and a constraint added over unmeasured data is the kind of file that fails
---   halfway through a real database. It waits for the count.
+--   wallet top-up path in 533:467 rounds before writing - and now carried by 1032, which records
+--   production's counts and refuses a fractional row rather than rounding one.
 --
 -- GRANT STATE THIS FILE LEAVES, RECORDED RATHER THAN CLOSED
 --   DELETE and TRUNCATE are revoked from authenticated only. service_role, postgres and supabase_admin

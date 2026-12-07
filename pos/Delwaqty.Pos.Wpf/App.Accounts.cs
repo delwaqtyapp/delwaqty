@@ -271,8 +271,15 @@ namespace Delwaqty.Pos.Wpf
             // "Switch staff" and the customer QR screen both need the account context and
             // the till's device; the till owns them here, not inside the window.
             // No staff switch for a shop the platform has not heard of: there is no roster to
-            // pull and no merchant to register a device against, so the till runs as the
-            // owner until the shop is claimed. Offline staff sign-in is the next item.
+            // pull and no merchant to register a device against.
+            //
+            // KNOWN LIMIT, and it is a deliberate trade rather than an oversight: a local,
+            // unclaimed shop has NO AUTHENTICATION AT THE TILL AT ALL. Anyone who sits at that
+            // PC is the owner. That is the only way a shop with no account and no network can
+            // start selling at all, and it is why the claim exists - the claim is what gives
+            // the shop a platform identity, a device credential and a roster. Do not read
+            // "offline registration" as "the local till is authenticated": it is not, and
+            // nothing on the device can make it so while the roster is a plain local file.
             if (shop != null && !LocalShopStore.IsLocalId(shop.Id))
                 main.AttachStaff(BuildStaffSwitch(accounts, shop, activation.ScopeDirFor(shop.Id)));
             MainWindow = main;

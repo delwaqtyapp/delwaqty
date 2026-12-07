@@ -1,3 +1,12 @@
+/// Large text on the two money summaries.
+///
+/// Before you write a width-dependent test in this app, one trap: a
+/// TextPainter handed a TextStyle with no font family measures the fallback
+/// face, where every character is about one em wide. Arabic words then report
+/// roughly twice their rendered width and every row looks like it needs to
+/// stack. Resolve the style against the ambient default first
+/// (`DefaultTextStyle.of(context).style.merge(style)`), the way
+/// `SummaryRow._widest` does, and the numbers agree with what is on screen.
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';

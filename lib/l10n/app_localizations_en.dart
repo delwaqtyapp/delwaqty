@@ -13100,4 +13100,78 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get posCustomerErrorForbidden =>
       'The customers and debts screen is for the shop owner.';
+
+  @override
+  String get permGroupReferrals => 'Referrals';
+
+  @override
+  String get permReferralRevoke => 'Cancel referral codes';
+
+  @override
+  String get adminReferralsTitle => 'Referral codes';
+
+  @override
+  String get adminReferralsIntro =>
+      'Cancelling a code stops new customers from using it. Free deliveries already used stay used, and no reward is taken back.';
+
+  @override
+  String adminReferralInvites(int invites) {
+    return 'Invited: $invites';
+  }
+
+  @override
+  String adminReferralFreeDeliveries(int used) {
+    return 'Free deliveries used: $used';
+  }
+
+  @override
+  String get adminReferralActive => 'Active';
+
+  @override
+  String get adminReferralCancelled => 'Cancelled';
+
+  @override
+  String adminReferralCancelReason(String reason) {
+    return 'Cancelled because: $reason';
+  }
+
+  @override
+  String get adminReferralRevokeAction => 'Cancel this code';
+
+  @override
+  String adminReferralRevokeTitle(String code) {
+    return 'Cancel code $code?';
+  }
+
+  @override
+  String adminReferralRevokeBody(int count) {
+    return 'New customers will no longer be able to use this code. $count free deliveries have already been used from it, and they stay used: no reward is taken back. A cancellation cannot be undone.';
+  }
+
+  @override
+  String get adminReferralReasonHint =>
+      'Why is this code being cancelled? This is saved in the audit log.';
+
+  @override
+  String adminReferralRevokedDone(String code) {
+    return 'Code $code is cancelled.';
+  }
+
+  @override
+  String get adminReferralEmpty => 'No referral codes yet.';
+
+  @override
+  String get adminReferralForbidden =>
+      'You do not have permission to cancel referral codes.';
+
+  @override
+  String get adminReferralLoadFailed => 'Could not load the referral codes.';
+
+  @override
+  String get adminReferralGenericError =>
+      'Could not cancel the code. Try again.';
+
+  @override
+  String get adminReferralRevokeBodyNone =>
+      'New customers will no longer be able to use this code. Nobody has used a free delivery from it yet, so there is no reward to take back. A cancellation cannot be undone.';
 }

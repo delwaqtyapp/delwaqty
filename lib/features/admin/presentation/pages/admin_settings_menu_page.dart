@@ -15,6 +15,7 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/theme_mode_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:delwaqty/services/ota/ota_update_dialog.dart';
 import 'package:delwaqty/services/ota/ota_update_manager.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -410,6 +411,23 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
           color: AppColors.warningLight,
           title: l10n.adminMembersSection,
           onTap: () => context.go('/admin/members'),
+        ),
+        // 1025: invite codes. Hidden rather than shown-and-refused: both RPCs
+        // check REFERRAL_REVOKE, so an admin without it has nothing to open.
+        Consumer(
+          builder: (context, ref, _) {
+            final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
+            final perms = ref.watch(myAdminPermissionsProvider).asData?.value;
+            final canRevoke =
+                isOwner || (perms?.contains('REFERRAL_REVOKE') ?? false);
+            if (!canRevoke) return const SizedBox.shrink();
+            return _SectionTile(
+              icon: Icons.card_giftcard_rounded,
+              color: AppColors.brandTeal,
+              title: l10n.adminReferralsTitle,
+              onTap: () => context.go('/admin/referral-codes'),
+            );
+          },
         ),
         // Owner-only while the 555 gate is owner-only (#985)
         Consumer(

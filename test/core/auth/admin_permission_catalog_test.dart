@@ -11,6 +11,16 @@ Set<String> _quoted(String block) =>
     RegExp(r"'([A-Z_]+)'").allMatches(block).map((m) => m.group(1)!).toSet();
 
 /// The IN (...) list of the LATEST migration that defines [fn].
+/// "Latest" is the highest migration NUMBER, not the last path in string
+/// order. Paths sort lexicographically, so `477_verified_badge.sql` came after
+/// `1025_referral_revocation.sql` and the pin silently read a list four digits
+/// out of date. Files with no leading number sort first.
+int _migrationNumber(File f) {
+  final name = f.uri.pathSegments.last;
+  final digits = RegExp(r'^(\d+)').firstMatch(name)?.group(1);
+  return digits == null ? -1 : int.parse(digits);
+}
+
 String _latestDefinition(String fn) {
   final files =
       Directory('supabase/migrations')
@@ -18,7 +28,10 @@ String _latestDefinition(String fn) {
           .whereType<File>()
           .where((f) => f.path.endsWith('.sql'))
           .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+        ..sort((a, b) {
+          final byNumber = _migrationNumber(a).compareTo(_migrationNumber(b));
+          return byNumber != 0 ? byNumber : a.path.compareTo(b.path);
+        });
   String? found;
   for (final f in files) {
     final text = f.readAsStringSync();

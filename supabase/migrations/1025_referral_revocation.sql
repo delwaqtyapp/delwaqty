@@ -1,4 +1,4 @@
--- 1024: referral codes can be revoked by an admin, and a referral is for new
+-- 1025: referral codes can be revoked by an admin, and a referral is for new
 -- customers only.
 --
 -- The owner decided on 2026-12-07 that referral code revocation is ADMIN ONLY:
@@ -11,9 +11,10 @@
 -- What this adds:
 --   * referral_codes.revoked_at / revoked_by / revocation_reason. There was no
 --     state to revoke before: the table is (user_id, code, created_at).
---   * REFERRAL_REVOKE in the permission vocabulary. Not in _owner_only_permission
---     on purpose: the owner's line is money leaving the platform, and a
---     revocation moves no money. A supervisor can delegate this one.
+--   * REFERRAL_REVOKE in the permission vocabulary, and on the delegable
+--     allowlist so it is not owner-only: the owner's line is money leaving the
+--     platform, and a revocation moves no money. A supervisor can delegate
+--     this one.
 --   * register_referral refuses a revoked code with CODE_REVOKED, and refuses a
 --     customer who has ever ordered or whose account is older than 7 days with
 --     NOT_A_NEW_CUSTOMER. Both conditions must hold: no orders AND a young
@@ -26,7 +27,7 @@
 -- confirmation says so.
 --
 -- Apply order: none. No dependency on other open PRs.
--- Rollback: supabase/rollback/1024_referral_revocation_rollback.sql
+-- Rollback: supabase/rollback/1025_referral_revocation_rollback.sql
 
 -- ─── the revoked state ────────────────────────────────────────────────────
 ALTER TABLE public.referral_codes
@@ -35,7 +36,7 @@ ALTER TABLE public.referral_codes
   ADD COLUMN IF NOT EXISTS revocation_reason text;
 
 COMMENT ON COLUMN public.referral_codes.revoked_at IS
-  '1024: set when an admin revokes the code. Non-NULL refuses new redemptions; it never touches referral_free_deliveries.';
+  '1025: set when an admin revokes the code. Non-NULL refuses new redemptions; it never touches referral_free_deliveries.';
 
 -- ─── the permission ───────────────────────────────────────────────────────
 -- Re-emitted whole because the vocabulary is an IN list, not a table.
@@ -63,11 +64,38 @@ AS $function$
     'SETTINGS_VIEW', 'SETTINGS_EDIT',
     'AUDIT_LOG_VIEW', 'ANALYTICS_VIEW',
     'VERIFICATION_GRANT',
-    -- 1024: revoking a referral code. Deliberately NOT owner-only: the owner's
+    -- 1025: revoking a referral code. Deliberately NOT owner-only: the owner's
     -- line is money leaving the platform, and a revocation moves no money.
     'REFERRAL_REVOKE'
   );
 $function$;
+
+-- ...and it has to be on the delegable allowlist too. _owner_only_permission
+-- is the INVERSE of this list (603), so a code the vocabulary accepts but this
+-- list omits is owner-only, which is the opposite of the decision. Leaving it
+-- off would also make the code impossible to grant to a supervisor at all.
+CREATE OR REPLACE FUNCTION public._delegable_permission(p_permission text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT p_permission IN (
+    'MEMBER_VIEW', 'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE',
+    'MEMBER_WARN', 'MEMBER_RESTRICT', 'MEMBER_SUSPEND',
+    'EMERGENCY_VIEW',
+    'OFFER_CREATE', 'OFFER_REVIEW',
+    'ORDER_VIEW', 'ORDER_MANAGE', 'ORDER_DISPATCH',
+    'MERCHANT_VIEW', 'MERCHANT_APPROVE', 'MERCHANT_SUSPEND', 'MERCHANT_EDIT',
+    'DRIVER_VIEW', 'DRIVER_APPROVE', 'DRIVER_VERIFY', 'DRIVER_SUSPEND',
+    'ESCALATION_VIEW', 'ESCALATION_RESOLVE',
+    'SETTINGS_VIEW', 'ANALYTICS_VIEW',
+    -- 1025: revocation is delegable, on purpose. See above.
+    'REFERRAL_REVOKE'
+  );
+$function$;
+REVOKE ALL ON FUNCTION public._delegable_permission(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._delegable_permission(text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.register_referral(p_code text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $function$
@@ -75,9 +103,9 @@ DECLARE
   v_uid uuid := auth.uid();
   v_code text := upper(btrim(coalesce(p_code, '')));
   v_inviter uuid;
-  v_revoked timestamptz; -- 1024
-  v_created timestamptz; -- 1024
-  v_orders integer;      -- 1024
+  v_revoked timestamptz; -- 1025
+  v_created timestamptz; -- 1025
+  v_orders integer;      -- 1025
   v_row public.referrals%ROWTYPE;
 BEGIN
   IF v_uid IS NULL THEN
@@ -88,7 +116,7 @@ BEGIN
   IF v_inviter IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'CODE_NOT_FOUND');
   END IF;
-  -- 1024: a revoked code stops new redemptions here and nowhere else. Rewards
+  -- 1025: a revoked code stops new redemptions here and nowhere else. Rewards
   -- already paid stay paid: referral_free_deliveries is not touched by a
   -- revocation, because that money moved on a promise the platform made.
   IF v_revoked IS NOT NULL THEN
@@ -101,7 +129,7 @@ BEGIN
   IF v_row.id IS NOT NULL THEN
     RETURN jsonb_build_object('ok', true, 'already', true, 'inviter_id', v_row.inviter_id);
   END IF;
-  -- 1024: a referral is for a new customer, and the decision is both
+  -- 1025: a referral is for a new customer, and the decision is both
   -- conditions, not either: no orders at all at invited_at, AND an account no
   -- older than 7 days. A customer who signed up last week and has not ordered
   -- passes the order test and fails the age test, which is the intent: a code

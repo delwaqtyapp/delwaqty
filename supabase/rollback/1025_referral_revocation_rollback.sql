@@ -1,4 +1,4 @@
--- Rollback of 1024: drop the admin surface and the revoked state, and put
+-- Rollback of 1025: drop the admin surface and the revoked state, and put
 -- register_referral back to the 941 body.
 --
 -- DROP COLUMN takes the revocation reasons with it. If any code was revoked,
@@ -73,3 +73,27 @@ AS $function$
     'VERIFICATION_GRANT'
   );
 $function$;
+
+-- REFERRAL_REVOKE leaves the delegable allowlist with the vocabulary that
+-- names it, back to the 603 body. _owner_only_permission reads this list
+-- inversely, so it needs no restore of its own.
+CREATE OR REPLACE FUNCTION public._delegable_permission(p_permission text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT p_permission IN (
+    'MEMBER_VIEW', 'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE',
+    'MEMBER_WARN', 'MEMBER_RESTRICT', 'MEMBER_SUSPEND',
+    'EMERGENCY_VIEW',
+    'OFFER_CREATE', 'OFFER_REVIEW',
+    'ORDER_VIEW', 'ORDER_MANAGE', 'ORDER_DISPATCH',
+    'MERCHANT_VIEW', 'MERCHANT_APPROVE', 'MERCHANT_SUSPEND', 'MERCHANT_EDIT',
+    'DRIVER_VIEW', 'DRIVER_APPROVE', 'DRIVER_VERIFY', 'DRIVER_SUSPEND',
+    'ESCALATION_VIEW', 'ESCALATION_RESOLVE',
+    'SETTINGS_VIEW', 'ANALYTICS_VIEW'
+  );
+$function$;
+REVOKE ALL ON FUNCTION public._delegable_permission(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._delegable_permission(text) TO service_role;

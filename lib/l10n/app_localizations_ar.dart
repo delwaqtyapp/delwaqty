@@ -12943,4 +12943,76 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';
+
+  @override
+  String get permGroupReferrals => 'الإحالات';
+
+  @override
+  String get permReferralRevoke => 'إلغاء أكواد الإحالة';
+
+  @override
+  String get adminReferralsTitle => 'أكواد الإحالة';
+
+  @override
+  String get adminReferralsIntro =>
+      'إلغاء الكود يمنع العملاء الجدد من استخدامه. التوصيلات المجانية المستخدمة بالفعل تبقى مستخدمة، ولا تُسحب أي مكافأة.';
+
+  @override
+  String adminReferralInvites(int invites) {
+    return 'عدد المدعوين: $invites';
+  }
+
+  @override
+  String adminReferralFreeDeliveries(int used) {
+    return 'توصيلات مجانية مستخدمة: $used';
+  }
+
+  @override
+  String get adminReferralActive => 'نشط';
+
+  @override
+  String get adminReferralCancelled => 'ملغى';
+
+  @override
+  String adminReferralCancelReason(String reason) {
+    return 'سبب الإلغاء: $reason';
+  }
+
+  @override
+  String get adminReferralRevokeAction => 'إلغاء هذا الكود';
+
+  @override
+  String adminReferralRevokeTitle(String code) {
+    return 'إلغاء الكود $code؟';
+  }
+
+  @override
+  String adminReferralRevokeBody(int count) {
+    return 'لن يتمكن العملاء الجدد من استخدام هذا الكود. عدد التوصيلات المجانية المستخدمة منه بالفعل: $count، وتبقى مستخدمة: لا تُسحب أي مكافأة. الإلغاء نهائي ولا يمكن التراجع عنه.';
+  }
+
+  @override
+  String get adminReferralReasonHint =>
+      'ما سبب إلغاء هذا الكود؟ يُسجَّل السبب في سجل التدقيق.';
+
+  @override
+  String adminReferralRevokedDone(String code) {
+    return 'تم إلغاء الكود $code.';
+  }
+
+  @override
+  String get adminReferralEmpty => 'لا توجد أكواد إحالة بعد.';
+
+  @override
+  String get adminReferralForbidden => 'لا تملك صلاحية إلغاء أكواد الإحالة.';
+
+  @override
+  String get adminReferralLoadFailed => 'تعذّر تحميل أكواد الإحالة.';
+
+  @override
+  String get adminReferralGenericError => 'تعذّر إلغاء الكود. حاول مرة أخرى.';
+
+  @override
+  String get adminReferralRevokeBodyNone =>
+      'لن يتمكن العملاء الجدد من استخدام هذا الكود. لم يستخدم أحد أي توصيل مجاني منه بعد، فلا توجد مكافأة تُسحب. الإلغاء نهائي ولا يمكن التراجع عنه.';
 }

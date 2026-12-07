@@ -16223,7 +16223,7 @@ abstract class AppLocalizations {
   /// Product form: barcodeFieldHint
   ///
   /// In en, this message translates to:
-  /// **'Type or scan the product barcode'**
+  /// **'Product ID'**
   String get barcodeFieldHint;
 
   /// Product form: barcodeUniqueHint
@@ -24137,6 +24137,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The customers and debts screen is for the shop owner.'**
   String get posCustomerErrorForbidden;
+
+  /// No description provided for @permGroupReferrals.
+  ///
+  /// In en, this message translates to:
+  /// **'Referrals'**
+  String get permGroupReferrals;
+
+  /// No description provided for @permReferralRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel referral codes'**
+  String get permReferralRevoke;
+
+  /// No description provided for @adminReferralsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Referral codes'**
+  String get adminReferralsTitle;
+
+  /// No description provided for @adminReferralsIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelling a code stops new customers from using it. Free deliveries already used stay used, and no reward is taken back.'**
+  String get adminReferralsIntro;
+
+  /// No description provided for @adminReferralInvites.
+  ///
+  /// In en, this message translates to:
+  /// **'Invited: {invites}'**
+  String adminReferralInvites(int invites);
+
+  /// No description provided for @adminReferralFreeDeliveries.
+  ///
+  /// In en, this message translates to:
+  /// **'Free deliveries used: {used}'**
+  String adminReferralFreeDeliveries(int used);
+
+  /// No description provided for @adminReferralActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get adminReferralActive;
+
+  /// No description provided for @adminReferralCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get adminReferralCancelled;
+
+  /// No description provided for @adminReferralCancelReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled because: {reason}'**
+  String adminReferralCancelReason(String reason);
+
+  /// No description provided for @adminReferralRevokeAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel this code'**
+  String get adminReferralRevokeAction;
+
+  /// No description provided for @adminReferralRevokeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel code {code}?'**
+  String adminReferralRevokeTitle(String code);
+
+  /// No description provided for @adminReferralRevokeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'New customers will no longer be able to use this code. {count} free deliveries have already been used from it, and they stay used: no reward is taken back. A cancellation cannot be undone.'**
+  String adminReferralRevokeBody(int count);
+
+  /// No description provided for @adminReferralReasonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Why is this code being cancelled? This is saved in the audit log.'**
+  String get adminReferralReasonHint;
+
+  /// No description provided for @adminReferralRevokedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Code {code} is cancelled.'**
+  String adminReferralRevokedDone(String code);
+
+  /// No description provided for @adminReferralEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No referral codes yet.'**
+  String get adminReferralEmpty;
+
+  /// No description provided for @adminReferralForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'You do not have permission to cancel referral codes.'**
+  String get adminReferralForbidden;
+
+  /// No description provided for @adminReferralLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the referral codes.'**
+  String get adminReferralLoadFailed;
+
+  /// No description provided for @adminReferralGenericError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not cancel the code. Try again.'**
+  String get adminReferralGenericError;
+
+  /// No description provided for @adminReferralRevokeBodyNone.
+  ///
+  /// In en, this message translates to:
+  /// **'New customers will no longer be able to use this code. Nobody has used a free delivery from it yet, so there is no reward to take back. A cancellation cannot be undone.'**
+  String get adminReferralRevokeBodyNone;
 }
 
 class _AppLocalizationsDelegate

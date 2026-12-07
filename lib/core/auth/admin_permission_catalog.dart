@@ -16,6 +16,7 @@ enum AdminPermissionGroup {
   merchants,
   drivers,
   offers,
+  referrals,
   finance,
   support,
   admins,
@@ -61,6 +62,9 @@ const Map<AdminPermissionGroup, List<String>> kAdminPermissionGroups = {
     'OFFER_APPROVE',
     'OFFER_PUBLISH',
   ],
+  // 1025: cancelling an invite code. A referral moves no money, so this one is
+  // delegable (the server has it on _delegable_permission, not owner-only).
+  AdminPermissionGroup.referrals: ['REFERRAL_REVOKE'],
   AdminPermissionGroup.finance: [
     'FINANCIAL_VIEW',
     'FINANCIAL_SETTLEMENT_APPROVE',

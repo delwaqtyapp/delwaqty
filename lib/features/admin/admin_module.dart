@@ -48,6 +48,7 @@ import 'package:delwaqty/features/admin/presentation/pages/admin_quick_actions_p
 import 'package:delwaqty/features/admin/presentation/pages/admin_profile_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_hierarchy_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_pending_deletions_page.dart';
+import 'package:delwaqty/features/admin/referrals/presentation/pages/admin_referral_codes_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_topup_requests_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_commission_topups_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_collections_page.dart';
@@ -487,6 +488,16 @@ class AdminModule extends FeatureModule {
           path: 'pending-deletions',
           pageBuilder: (context, state) =>
               _adminPage(const AdminPendingDeletionsPage()),
+        ),
+        // 1025: cancelling an invite code. Gated on REFERRAL_REVOKE, the same
+        // code both RPCs check; the list itself needs it too, so an admin
+        // without it has nothing to see here.
+        GoRoute(
+          path: 'referral-codes',
+          pageBuilder: (context, state) => _adminPage(
+            const AdminReferralCodesPage(),
+            requiredPermission: 'REFERRAL_REVOKE',
+          ),
         ),
       ],
     ),

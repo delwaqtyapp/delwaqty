@@ -71,6 +71,9 @@ jobs:
             echo "Nothing above is a value; these are names and where they belong." >&2
             exit 1
           fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: tool/check_dump_not_empty.py
       - name: Install postgresql-client 17 and age
         run: |
           sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
@@ -99,6 +102,11 @@ jobs:
           PLAIN="${RUNNER_TEMP}/prod_${STAMP}.dump"
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --no-owner \
             --schema=public --schema=supabase_migrations --schema=auth --file="$PLAIN"
+          # A dump that cannot tell you it is empty is a file, not a backup. A role
+          # with table privileges but no BYPASSRLS reads zero rows from every
+          # RLS-protected table - measured on 2026-12-07 - and pg_dump still exits
+          # zero and writes a file. So the artifact is checked, not the exit code.
+          python3 tool/check_dump_not_empty.py --file "$PLAIN" --min-bytes 1048576
           /usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN" | wc -l
           age -r "$AGE_RECIPIENT" -o "prod_${STAMP}.dump.age" "$PLAIN"
           shred -u "$PLAIN" || rm -f "$PLAIN"

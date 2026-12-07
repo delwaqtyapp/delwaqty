@@ -140,6 +140,20 @@ SELECT DISTINCT v.relname AS view_name, rc.relname AS depends_on
    AND v.relkind = 'v' AND rc.relkind = 'v' AND rc.oid <> v.oid
 """
 
+DEFAULT_ACLS = """
+SELECT pg_get_userbyid(d.defaclrole) AS owner,
+       coalesce(n.nspname, '') AS sch,
+       d.defaclobjtype AS objtype,
+       CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee,
+       a.privilege_type AS privilege,
+       a.is_grantable AS grantable
+  FROM pg_default_acl d
+  LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+ CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+ WHERE d.defaclnamespace = (SELECT oid FROM pg_namespace WHERE nspname = %s)
+ ORDER BY 1, 2, 3, 4, 5
+"""
+
 FUNCTIONS = """
 SELECT p.proname, pg_get_functiondef(p.oid)
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -517,6 +531,35 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
                 % (quote_ident(schema), signature))
     add("")
 
+    # Default privileges decide what a table created AFTER the restore is
+    # granted. They live in pg_default_acl, in no object's ACL, so a dump that
+    # carries object grants and not these restores the objects and not the rules
+    # about them - and reports success, because every table is present. On
+    # production the rewrite in migration 667 leaves a new table in public
+    # readable by authenticated and writable by service_role with no anon at
+    # all; a database without it hands the platform default out instead.
+    #
+    # An entry owned by a role the restoring role is not a member of cannot be
+    # set, and fails by name rather than silently: supabase_admin owns 21 of
+    # production's 30.
+    def_acl = {}
+    for owner, sch, objtype, grantee, privilege, grantable in \
+            transport.read_only_rows(DEFAULT_ACLS % quote(schema)):
+        keyword = DEFACL_KEYWORD.get(objtype, "TABLES")
+        def_acl.setdefault((owner, sch, keyword, grantee,
+                            grantable in (True, "t", "true")), []).append(privilege)
+    for owner, sch, keyword in sorted({(k[0], k[1], k[2]) for k in def_acl}):
+        scope = (" IN SCHEMA %s" % quote_ident(sch)) if sch else ""
+        add("ALTER DEFAULT PRIVILEGES FOR ROLE %s%s REVOKE ALL ON %s "
+            "FROM PUBLIC, anon, authenticated, service_role;"
+            % (quote_ident(owner), scope, keyword))
+    for (owner, sch, keyword, grantee, grantable), privileges in sorted(def_acl.items()):
+        scope = (" IN SCHEMA %s" % quote_ident(sch)) if sch else ""
+        add("ALTER DEFAULT PRIVILEGES FOR ROLE %s%s GRANT %s ON %s TO %s%s;"
+            % (quote_ident(owner), scope, ", ".join(sorted(set(privileges))), keyword,
+               quote_ident(grantee), " WITH GRANT OPTION" if grantable else ""))
+    add("")
+
     if not with_rows:
         add("-- rows are not copied in a full schema dump; this is structure only")
         text = "\n".join(lines) + "\n"
@@ -627,6 +670,9 @@ SELECT quote_ident(p.proname) || '(' || pg_get_function_identity_arguments(p.oid
  WHERE n.nspname = %s AND p.proname = ANY(%s) AND p.proacl IS NOT NULL
  ORDER BY 1, 2, 3
 """
+
+DEFACL_KEYWORD = {"r": "TABLES", "S": "SEQUENCES", "f": "FUNCTIONS",
+                 "T": "TYPES", "n": "SCHEMAS"}
 
 RELKIND_KEYWORD = {"r": "TABLE", "p": "TABLE", "v": "TABLE", "m": "TABLE",
                    "S": "SEQUENCE", "f": "FOREIGN TABLE"}

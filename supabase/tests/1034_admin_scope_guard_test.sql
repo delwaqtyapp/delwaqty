@@ -65,6 +65,15 @@ begin
     'A0: this test needs exactly one root region to start from, found ' || v_roots
     || ' - if a second root now exists on this database, that is the condition under test and this file must say so instead of assuming it';
 
+  -- ---------- H. the guard is executable by the roles the policies run as ----------
+  -- Without EXECUTE the five policies do not return false, they raise 42501 on a read
+  -- the role is otherwise allowed, which is a green migration and a broken table. The
+  -- grant is explicit in the migration; this asserts it stayed explicit.
+  assert has_function_privilege('authenticated', 'public._admin_scope_guard(uuid)', 'EXECUTE'),
+    'H: authenticated cannot execute public._admin_scope_guard(uuid), so every read of the five tables it guards raises permission denied instead of returning rows';
+  assert not has_function_privilege('anon', 'public._admin_scope_guard(uuid)', 'EXECUTE'),
+    'H: anon can execute the guard, which this file revoked on purpose - anon holds no privilege on any of the five tables, so the policy never runs for it';
+
   -- ---------- G. the guard's blast radius is exactly the five policies 1034 rewrote ----------
   -- The rollback restores five by name and then drops the function. A sixth policy that
   -- calls the guard turns that DROP into a failure after the five restores have run, so

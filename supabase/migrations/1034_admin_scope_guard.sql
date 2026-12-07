@@ -62,13 +62,24 @@
 -- any policy: the merchant owner, the driver and the participant see exactly what
 -- they saw before, and the test proves that by row count.
 --
--- EXECUTE ON THIS HELPER STAYS PUBLIC-GRANTED, ON PURPOSE. Every other helper in
--- this repo is revoked from PUBLIC, anon and authenticated, and this one is not, and
--- that difference is load-bearing: an RLS policy calls the function as the querying
--- role, so revoking EXECUTE from authenticated would make all five policies error
--- for every real user - the merchant reading his own ledger included. Do not "fix"
--- this for consistency with 1007, 1013 or 356. A later reader will find it precisely
--- because it looks like an oversight, and the repair would break five policies.
+-- EXECUTE ON THIS HELPER IS GRANTED EXPLICITLY, AND THAT IS LOAD-BEARING. An RLS
+-- policy calls the function as the querying role, so a role without EXECUTE does not
+-- get a false - it gets "permission denied for function _admin_scope_guard" on a read
+-- of a table it is otherwise allowed to read. Do not revoke it for consistency with
+-- 1007, 1013 or 356; a later reader will find it precisely because it looks like an
+-- oversight, and the repair would break five policies.
+--
+-- MEASURED, 2026-12-07, staging, one rolled-back transaction: a function created by
+-- postgres in public today gets PUBLIC EXECUTE anyway (has_function_privilege for
+-- authenticated and anon both true), so the five policies work with no grant at all;
+-- and with EXECUTE revoked from PUBLIC, anon and authenticated, a read through such a
+-- policy fails with 42501 permission denied for function. The second half is the point:
+-- the file would otherwise be resting on a built-in default that 667's default-ACL
+-- work exists to change, and the failure would arrive after a green migration as a
+-- broken table. So the grant is written here rather than inherited from the default,
+-- and the two helpers the same policies call carry the same explicit grants -
+-- _merchant_region_id at 356:89 and _owns_merchant_row at 449:270, the latter after an
+-- explicit REVOKE FROM PUBLIC at 449:267. This file was the odd one out.
 --
 -- ORDERING. 1034 requires 1007 and must apply after it. It changes no function that
 -- 1007 defines, but its test's control asserts on the raise that only 1007's body can
@@ -183,6 +194,14 @@ AS $function$
            ELSE false
          END;
 $function$;
+
+-- The five policies call this as the querying role, so authenticated needs EXECUTE or
+-- the read errors instead of returning rows. Granted here, not inherited from the
+-- default ACL: see the header. anon is revoked because it holds no privilege on any of
+-- the five tables, so the policy never runs for it; if that changes, this line has to
+-- change with it.
+REVOKE ALL ON FUNCTION public._admin_scope_guard(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._admin_scope_guard(uuid) TO authenticated, service_role;
 
 -- ---------- the five admin arms ----------
 ALTER POLICY "merchant_ledger_read_own" ON public.merchant_ledger

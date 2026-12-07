@@ -24,18 +24,23 @@ BEGIN
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (adm,u4,true);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (adm,v_root,'descendants');
   -- 610 M2: admin_review_payout resolves the merchant's region through
-  -- _member_region_id, which reads user_region_preferences and nothing else.
+  -- _member_verified_region_id (971), which reads user_region_preferences and
+  -- nothing else.
   -- With no row there for a merchant owner the approve path answers
   -- REGION_UNKNOWN (or REGION_FORBIDDEN) and never reaches the happy path this
   -- file exists to prove, so the fixture gives the three merchant owners a
   -- region inside the country admin's scope.
-  -- 'detected' because user_region_preferences.source is CHECKed to
-  -- detected/manual/verified (baseline:439). No product RPC was found that
-  -- creates this row for a merchant owner, so this fixture writes the row the
-  -- product would normally create. That absence is recorded as a money-list
-  -- finding rather than hidden inside a fixture.
+  -- 'verified' because user_region_preferences.source is CHECKed to
+  -- detected/manual/verified (baseline:439) and 971 moved the money exits to the
+  -- AUTHORITY helper, which counts only a verified row: a 'detected' or 'manual'
+  -- row is the member's own choice. The product path that writes 'verified' is
+  -- admin_assign_region_by_id (baseline:3837); this fixture writes the row
+  -- directly because there is no admin session here to call it with. No
+  -- merchant-side RPC was found that creates this row for a merchant owner, and
+  -- that absence is still a money-list finding rather than something this
+  -- fixture hides.
   INSERT INTO public.user_region_preferences(user_id,region_id,source)
-    SELECT g, v_root, 'detected' FROM unnest(ARRAY[u1,u2,u3]) g;
+    SELECT g, v_root, 'verified' FROM unnest(ARRAY[u1,u2,u3]) g;
   -- 557/651: approving a payout moves merchant money and needs an explicit
   -- grant; the default admin set deliberately excludes it (651:33-44).
   INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (adm,'FINANCIAL_SETTLEMENT_APPROVE');

@@ -1319,11 +1319,18 @@ def check_dependencies(transport, migrations, declared, problems=None, probe=Tru
             for bad, reason in problems.get(migration.version, []):
                 if bad == dependency:
                     why = reason
-            if why:
-                unmet.append((migration, dependency, "declared", why))
-                continue
             state = dependency_state(dependency, recorded_versions, earlier,
                                      objects.get(dependency), present)
+            # The target's state answers first; a problem with the declaration
+            # is refused only where the target does not already satisfy it. A
+            # dependency whose file has left the tree is a normal thing (518 is
+            # gone from the tree and 519 is applied on prod), and refusing on
+            # the file alone refuses a migration the target has already
+            # satisfied - 1034 requires 1007 while 1007 lives on another
+            # branch, on a target that recorded it from there.
+            if why and state not in ("recorded", "in this run"):
+                unmet.append((migration, dependency, "declared", why))
+                continue
             if state in ("recorded", "in this run"):
                 satisfied += 1
             elif dependency in run and declared_cycle(declared, dependency,
@@ -1854,6 +1861,27 @@ def self_test():
          == "missing")
     case("an unrecorded dependency with nothing to probe is missing",
          dependency_state("849", {}, set(), [], {}) == "missing")
+
+    # A declared dependency whose FILE has left the tree, on a target that has
+    # recorded it, is satisfied. The declaration is about what has run, not
+    # about what is in the directory: 518 is gone from the tree and 519 is
+    # applied, and 1034 requires 1007 while 1007 lives on another branch.
+    class _Ledger:
+        def __init__(self, rows):
+            self._rows = rows
+        def read_only_rows(self, sql):
+            return self._rows
+        def rows(self, sql):
+            return self._rows
+    _deps = type("D", (), {"version": "1034", "name": "1034_x.sql"})
+    _prob = {"1034": [("1007", "1007 is not a migration file in this directory")]}
+    case("a declared dependency with no file, recorded on the target, is "
+         "satisfied",
+         check_dependencies(_Ledger([("1007", "n", "")]), [_deps],
+                            {"1034": ["1007"]}, _prob, probe=False) == 0)
+    case("a declared dependency with no file, not recorded, is still refused",
+         check_dependencies(_Ledger([]), [_deps], {"1034": ["1007"]}, _prob,
+                            probe=False) == 1)
 
     # A cycle is satisfied when every member is applied or in the run, and only
     # then: 528:7 says it follows 529, 529:2 says it needs 528.

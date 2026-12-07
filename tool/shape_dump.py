@@ -163,6 +163,24 @@ SELECT c.relkind, c.relname, o AS option
 # attacl is granted separately, and a table-level REVOKE does not touch it. 38
 # columns on production carry one, and the dump carried none of them, so a restore
 # left those columns readable or writable by whoever the table grants allowed.
+# A publication is how a write reaches a client. Supabase's realtime path reads
+# from `supabase_realtime`, and the membership is rows in pg_publication_rel, not
+# part of any table's definition - so a dump without it restores every table and
+# tells nobody anything. Silent: writes land, no client hears about them. 19 tables
+# are members on production. The publication itself belongs to the platform and
+# exists on any hosted project, so the emission creates it only if it is absent and
+# then adds each member that is missing, which converges on either target.
+PUBLICATIONS = """
+SELECT p.pubname, p.pubinsert, p.pubupdate, p.pubdelete, p.pubtruncate,
+       c.relname
+  FROM pg_publication p
+  JOIN pg_publication_rel pr ON pr.prpubid = p.oid
+  JOIN pg_class c ON c.oid = pr.prrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = %s
+ ORDER BY p.pubname, c.relname
+"""
+
 COLUMN_ACLS = """
 SELECT c.relname,
        a.attname,
@@ -520,6 +538,38 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     for name in _ordered:
         add("CREATE VIEW %s.%s AS\n%s;" % (quote_ident(schema), quote_ident(name),
                                            _view_rows[name].strip()))
+        add("")
+
+    # Publications, after every member table exists. One guarded statement per
+    # publication: create it only if the target does not already have it (a hosted
+    # project does), then add the members it is missing, so re-running the artifact
+    # converges instead of failing on an existing membership.
+    _pubs = {}
+    for pubname, ins, upd, dele, trunc, relname in \
+            transport.read_only_rows(PUBLICATIONS % quote(schema)):
+        _pubs.setdefault((pubname, _truth(ins), _truth(upd), _truth(dele),
+                          _truth(trunc)), []).append(relname)
+    for (pubname, ins, upd, dele, trunc), members in sorted(_pubs.items()):
+        publish = ", ".join(name for name, on in
+                            (("insert", ins), ("update", upd), ("delete", dele),
+                             ("truncate", trunc)) if on) or "insert"
+        add("DO $pub$ DECLARE m text; BEGIN")
+        add("  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = %s) THEN"
+            % quote(pubname))
+        add("    CREATE PUBLICATION %s WITH (publish = %s);"
+            % (quote_ident(pubname), quote(publish)))
+        add("  END IF;")
+        add("  FOREACH m IN ARRAY ARRAY[%s]::text[] LOOP"
+            % ", ".join(quote(name) for name in sorted(members)))
+        add("    IF NOT EXISTS (SELECT 1 FROM pg_publication_tables")
+        add("                    WHERE pubname = %s AND schemaname = %s AND tablename = m) THEN"
+            % (quote(pubname), quote(schema)))
+        add("      EXECUTE format('ALTER PUBLICATION %%I ADD TABLE %s.%%I',"
+            % quote_ident(schema))
+        add("                     %s, m);" % quote(pubname))
+        add("    END IF;")
+        add("  END LOOP;")
+        add("END $pub$;")
         add("")
 
     # Reloptions go on after the object they belong to exists, and they are the

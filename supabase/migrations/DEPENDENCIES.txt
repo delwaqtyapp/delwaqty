@@ -73,9 +73,24 @@
 
 # 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
 # _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database
-# where 985 has not run, which is what stops the credit fix being silently reverted. Three digits on
-# purpose: the deploy path compares versions as strings, so a four-digit number would sort ahead of
-# every migration it depends on.
+# where 985 has not run, which is what stops the credit fix being silently reverted. The number is
+# 999 because that was the next free number at merge time, not because four digits are unsafe.
+#
+# This block used to end: "Three digits on purpose: the deploy path compares versions as strings, so a
+# four-digit number would sort ahead of every migration it depends on." That was true when it was
+# written on 2026-12-07 04:01 in 0c2b6268 and stopped being true 86 minutes later in 8bce53a5, "ci:
+# build the CI database in numeric order, not by filename" - the branch commit that master carries
+# through the merge 7e0d113e (#1034), which is the commit to read if you are following it on master.
+#
+# `supabase db start` does walk supabase/migrations in filename order, and 1000_x.sql does sort
+# between 000_baseline.sql and 215_y.sql. That walk never sees a migration file here:
+# tool/start_local_db.sh stages every file out of the directory before the start and applies the chain
+# through tool/apply_migration_chain.py, which orders by number, and tool/check_migration_numbers.py
+# fails if a workflow runs `supabase db start` itself or if the start script stops calling the chain
+# tool. Production is written by tool/apply_migration.py, whose high-water is the digits of `version`
+# cast to bigint (line 211) and which refuses a batch that is not ascending by number (line 915). No
+# path that applies a migration compares versions as strings, so a four-digit number is not a hazard
+# and no file needs renumbering to stay behind 985.
 999 requires 984 985
 
 # 1000 requires 985: it re-emits pos_create_sale on 985's ten-argument body and pins that body in

@@ -228,3 +228,29 @@ chain, it cannot take 442 or 443, and results from it do not represent
 the prod apply path. Rebuild when a faithful staging mirror is needed;
 there is no supported incremental repair for a 434-applied
 environment.
+
+## Migration numbers and the filename walk
+
+Numbers are decimal and compared as numbers everywhere that applies a migration:
+`tool/apply_migration_chain.py` sorts on the integer prefix and refuses a chain that is
+not ascending, and `tool/apply_migration.py` takes its high-water from the digits of
+`version` cast to bigint. There is no ceiling at 999. The next number is the highest on
+master plus one, skipping numbers claimed by open PRs.
+
+The one place a migration number is read as text is the Supabase CLI's own walk:
+`supabase db start` reads `supabase/migrations` in filename order, and in that order
+`1000_x.sql` sits between `000_baseline.sql` and `215_y.sql`. `tool/start_local_db.sh`
+keeps it away from the files - it moves every `*.sql` into a temp directory, starts the
+CLI against an empty directory, puts the files back, and applies them with
+`tool/apply_migration_chain.py`. `tool/check_migration_numbers.py` fails if a workflow
+runs `supabase db start` itself, or if the start script stops invoking the chain tool.
+
+That leaves one way to hit the walk: running `supabase db start` by hand in a checkout.
+The guard reads workflows and the start script, not a terminal. If you need the local
+stack, run `tool/start_local_db.sh`; do not run the CLI directly, because a four-digit
+migration will be applied in the wrong place and the failure is silent - the schema
+builds, with the newer migration's objects missing behind it.
+
+Restoring the CLI walk would require either renumbering every four-digit migration or
+replacing the walk, and neither is worth doing while the chain applier is the only path
+that writes a database.

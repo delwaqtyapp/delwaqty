@@ -1,4 +1,4 @@
--- 1015: where a rollback says so.
+-- 1038: where a rollback says so.
 --
 -- A rollback deliberately keeps its migration's registry row, because the row is
 -- the record that the migration ran here and because deleting it would not make

@@ -210,7 +210,7 @@ def record_problems(name, text):
     Required, and each requirement is here because of a way it can be wrong:
       * an INSERT into the table, or the rollback is invisible;
       * guarded by to_regclass(), or the rollback fails on a database that
-        predates the table, which is every database until 1015 is applied;
+        predates the table, which is every database until 1038 is applied;
       * naming this file's own version, or a copy from another rollback records
         the wrong migration as rolled back.
     """
@@ -390,7 +390,7 @@ def self_test():
          "-- INSERT INTO supabase_migrations.rollback_records VALUES ('892');\n"
          "DROP TABLE u;\n", 1),
         ("the file that drops the record table is its own exception",
-         "1015_x_rollback.sql",
+         "1038_x_rollback.sql",
          "DO $r$ BEGIN DROP TABLE supabase_migrations.rollback_records; END $r$;\n", 0),
     ]
     for label, name, text, expected in record_cases:

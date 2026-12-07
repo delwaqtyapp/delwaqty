@@ -19,7 +19,6 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/cancel_
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_review_section.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/order_live_map_section.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/order_chat_buttons.dart';
-import 'package:delwaqty/features/customer/commerce/presentation/widgets/refund_request_section.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
 import 'package:delwaqty/features/customer/delivery/data/datasources/remote/delivery_trip_tracking_source.dart';
 import 'package:delwaqty/features/customer/ride/domain/entities/ride.dart';
@@ -118,7 +117,6 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                     closed: order.status == OrderStatus.cancelled,
                   ),
                 ),
-                RefundRequestSection(order: order),
                 CancelOrderButton(
                   order: order,
                   onCancelled: () =>

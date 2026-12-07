@@ -1,41 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-const refundReasonCodes = [
-  'missing_item',
-  'wrong_item',
-  'quality',
-  'late',
-  'damaged',
-  'other',
-];
-
-/// A refund_requests row as the customer sees it (RLS: own rows only).
-class RefundRequest {
-  const RefundRequest({
-    required this.id,
-    required this.orderId,
-    required this.status,
-    required this.amount,
-    this.approvedAmount,
-    this.reviewNote,
-  });
-
-  final String id;
-  final String orderId;
-  final String status; // pending | approved | rejected
-  final num amount;
-  final num? approvedAmount;
-  final String? reviewNote;
-
-  factory RefundRequest.fromRow(Map<String, dynamic> row) => RefundRequest(
-    id: row['id'] as String,
-    orderId: row['order_id'] as String,
-    status: row['status'] as String,
-    amount: row['amount'] as num,
-    approvedAmount: row['approved_amount'] as num?,
-    reviewNote: row['review_note'] as String?,
-  );
-}
+import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Raised when an RPC answers `{ok:false, code}`.
 class RefundException implements Exception {
@@ -54,39 +18,29 @@ Map<String, dynamic> unwrapRefundResult(Object? res) {
   return map;
 }
 
+/// The reason codes a refund row can carry, for the admin queue's labels.
+String refundReasonLabel(AppLocalizations l10n, String code) => switch (code) {
+  'missing_item' => l10n.refundReasonMissingItem,
+  'wrong_item' => l10n.refundReasonWrongItem,
+  'quality' => l10n.refundReasonQuality,
+  'late' => l10n.refundReasonLate,
+  'damaged' => l10n.refundReasonDamaged,
+  _ => l10n.refundReasonOther,
+};
+
+/// The admin side of refunds, and nothing else.
+///
+/// 1124 removed the customer half of this file on purpose. As of the owner's
+/// ruling a customer cannot ask for a return once the handoff has happened
+/// (the delivery QR), and support settles those cases between themselves and
+/// the shop. `request_refund` still exists on the server and refuses with
+/// RETURN_AFTER_HANDOFF; there is deliberately no client method that calls it,
+/// because a caller for a function that refuses is worse than no caller.
 class RefundRequestsApi {
   RefundRequestsApi([SupabaseClient? client])
     : _client = client ?? Supabase.instance.client;
 
   final SupabaseClient _client;
-
-  /// Latest request for an order, or null.
-  Future<RefundRequest?> latestForOrder(String orderId) async {
-    final rows = await _client
-        .from('refund_requests')
-        .select('id,order_id,status,amount,approved_amount,review_note')
-        .eq('order_id', orderId)
-        .order('created_at', ascending: false)
-        .limit(1);
-    if (rows.isEmpty) return null;
-    return RefundRequest.fromRow(Map<String, dynamic>.from(rows.first));
-  }
-
-  Future<void> request({
-    required String orderId,
-    required String reasonCode,
-    String? details,
-  }) async {
-    final res = await _client.rpc(
-      'request_refund',
-      params: {
-        'p_order_id': orderId,
-        'p_reason_code': reasonCode,
-        'p_details': details,
-      },
-    );
-    unwrapRefundResult(res);
-  }
 
   /// Admin queue (needs the review_refund financial permission).
   Future<List<Map<String, dynamic>>> adminList({

@@ -155,3 +155,16 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+# ─── 1124: the customer return path closes at the handoff ─────────────────────
+#
+# 1124 replaces public.request_refund, so it requires 457 (which creates it and
+# its refund_requests table) and 749, which adds orders.delivery_code_used_at -
+# the column the new guard keys on. On a target without 749 the function would
+# install happily and fail only when a customer asked for a return, because a
+# plpgsql body is not resolved at CREATE time.
+#
+# 1124 does not touch admin_review_refund or
+# admin_settle_customer_refund_from_merchant_insurance. The support-side return
+# path is a separate change and a separate decision.
+1124 requires 457 749

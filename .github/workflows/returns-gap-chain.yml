@@ -54,9 +54,11 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'supabase/tests/**'
+      - 'tool/apply_migration.py'
       - 'tool/apply_migration_chain.py'
       - 'tool/prod_gap_skip_list.txt'
       - 'tool/start_local_db.sh'
+      - 'supabase/config.toml'
       - '.github/workflows/returns-gap-chain.yml'
   push:
     branches: [master]

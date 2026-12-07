@@ -124,5 +124,67 @@ namespace Delwaqty.Pos.Core.Tests
                 try { Directory.Delete(dir, true); } catch { }
             }
         }
+
+        /// <summary>
+        /// A till that has been running since before this change already has a products
+        /// table without the column, and the constructor adds it. Every other test here
+        /// starts from a fresh file, so this one builds the old shape first - the path was
+        /// written and never exercised, which is the same as not knowing whether it works.
+        /// </summary>
+        [Fact]
+        public void An_Old_Products_Table_Gains_The_Column_On_Open()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "unit-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "products.db");
+            try
+            {
+                // The schema as it shipped: no base_unit_kind.
+                using (var conn = new Microsoft.Data.Sqlite.SqliteConnection(
+                    new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+                {
+                    conn.Open();
+                    using (var cmd = conn.CreateCommand())
+                    {
+                        cmd.CommandText =
+                            "CREATE TABLE products (id TEXT PRIMARY KEY, name TEXT, name_ar TEXT," +
+                            " price REAL NOT NULL DEFAULT 0, stock REAL, barcode TEXT," +
+                            " search_norm TEXT, updated_at TEXT);" +
+                            "INSERT INTO products (id, name, name_ar, price, search_norm)" +
+                            " VALUES ('p-old', 'Old', 'قديم', 7.5, 'قديم');";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+
+                using (var cache = new RetailCatalogCache(path))
+                {
+                    var p = cache.Search("قديم", 10).Select(h => h.Product).First(x => x.Id == "p-old");
+                    // The row that existed before the column reads back as a piece, and the
+                    // price it already had is untouched.
+                    Assert.Equal("piece", p.BaseUnitKind);
+                    Assert.Equal(7.5m, p.Price);
+                }
+
+                // And the column really is in the file now, not defaulted in memory.
+                using (var conn = new Microsoft.Data.Sqlite.SqliteConnection(
+                    new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+                {
+                    conn.Open();
+                    using (var cmd = conn.CreateCommand())
+                    {
+                        cmd.CommandText = "PRAGMA table_info(products);";
+                        var found = false;
+                        using (var r = cmd.ExecuteReader())
+                            while (r.Read())
+                                if (string.Equals(r.GetString(1), "base_unit_kind", StringComparison.OrdinalIgnoreCase)) found = true;
+                        Assert.True(found, "base_unit_kind was not added to an existing products table");
+                    }
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
     }
 }

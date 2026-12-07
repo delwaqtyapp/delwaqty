@@ -37,6 +37,10 @@
 -- nothing in it hands customer money back.
 
 BEGIN;
+-- MUTATION PROBE - scratch branch, never merged. This is the change a future migration would make
+-- to let the till return an online order: give the till sale an order to name. Every assertion in
+-- this file that guards the two lanes apart must go red on it.
+ALTER TABLE public.pos_sales ADD COLUMN order_id uuid REFERENCES public.orders(id);
 SELECT plan(14);
 
 -- The tables this file is about. Asked first and separately, because "no edge between them" is

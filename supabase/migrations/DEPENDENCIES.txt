@@ -111,6 +111,11 @@
 # and anon, so platform_settings stays admin-only. It declares nothing on 623: the switch is about
 # what the client offers, not about what the server can charge, and 623 is exactly why those two
 # questions are different.
+#
+# 1016's close guard reads public.wallets.balance (000_baseline creates the table, 410 guards the
+# writes to it) and declares nothing on either: it patches no object they create and writes no
+# value their checks introduce. It only asks the table one question, whether any customer is
+# holding money, and 410's guard is the reason that question has an honest answer.
 1016 requires 442 673
 
 # ─── Allocations ─────────────────────────────────────────────────────────────────────────────

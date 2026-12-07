@@ -16,6 +16,8 @@ DECLARE
   v_val boolean;
   v_flags jsonb;
   v_json jsonb;
+  v_blocked boolean;
+  v_err text;
 BEGIN
   -- 1. off by default
   SELECT public.wallet_checkout_enabled() INTO v_val;
@@ -65,6 +67,82 @@ BEGIN
   IF jsonb_typeof(v_json) <> 'boolean' THEN
     RAISE EXCEPTION '1016: the surface returned % instead of a boolean', jsonb_typeof(v_json);
   END IF;
+  -- 7. the close direction refuses while a customer holds money, and names the total.
+  --    Fixtures seed balances the way every other wallet test does, under 410's ledger flag;
+  --    the whole file rolls back, so none of this survives the run.
+  PERFORM set_config('delwaqty.ledger_write', 'on', true);
+  INSERT INTO public.wallets (user_id, balance, currency) VALUES
+    (gen_random_uuid(), 250.00, 'SAR'),
+    (gen_random_uuid(),  12.50, 'SAR'),
+    (gen_random_uuid(),  40.00, 'EGP'),
+    (gen_random_uuid(),   0.00, 'SAR'),
+    (gen_random_uuid(),  -5.00, 'SAR');
+  PERFORM set_config('delwaqty.ledger_write', 'off', true);
+
+  UPDATE public.platform_settings
+     SET feature_flags = feature_flags || '{"wallet_checkout": true}'::jsonb
+   WHERE id = 'default';
+
+  v_blocked := false; v_err := NULL;
+  BEGIN
+    UPDATE public.platform_settings
+       SET feature_flags = feature_flags || '{"wallet_checkout": false}'::jsonb
+     WHERE id = 'default';
+  EXCEPTION WHEN OTHERS THEN
+    v_blocked := true; v_err := SQLERRM;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION '1016: the switch was closed while 302.50 sat in customer wallets';
+  END IF;
+  IF position('3 customer wallet' in v_err) = 0 THEN
+    RAISE EXCEPTION '1016: the refusal does not say how many wallets hold money (zero and negative balances are not money): %', v_err;
+  END IF;
+  IF position('262.50 SAR' in v_err) = 0 OR position('40.00 EGP' in v_err) = 0 THEN
+    RAISE EXCEPTION '1016: the refusal does not name the outstanding totals per currency: %', v_err;
+  END IF;
+  SELECT public.wallet_checkout_enabled() INTO v_val;
+  IF v_val IS NOT TRUE THEN
+    RAISE EXCEPTION '1016: the refused close still moved the switch, it reads %', v_val;
+  END IF;
+
+  -- 8. deleting the key is a close too, because a missing key reads false by design
+  v_blocked := false; v_err := NULL;
+  BEGIN
+    UPDATE public.platform_settings
+       SET feature_flags = feature_flags - 'wallet_checkout'
+     WHERE id = 'default';
+  EXCEPTION WHEN OTHERS THEN
+    v_blocked := true; v_err := SQLERRM;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION '1016: the switch was closed by deleting the key while customers held money';
+  END IF;
+  IF position('262.50 SAR' in v_err) = 0 THEN
+    RAISE EXCEPTION '1016: the refused key deletion does not name the outstanding total: %', v_err;
+  END IF;
+
+  -- 9. an unrelated write to the same row passes while the switch is open
+  UPDATE public.platform_settings
+     SET feature_flags = feature_flags || '{"_test_unrelated": true}'::jsonb
+   WHERE id = 'default';
+  SELECT public.wallet_checkout_enabled() INTO v_val;
+  IF v_val IS NOT TRUE THEN
+    RAISE EXCEPTION '1016: writing another flag closed the wallet switch, it reads %', v_val;
+  END IF;
+
+  -- 10. once the balances are settled, the close goes through - and a negative balance is not
+  --     money to settle, so it does not keep the switch open
+  PERFORM set_config('delwaqty.ledger_write', 'on', true);
+  UPDATE public.wallets SET balance = 0 WHERE balance > 0;
+  PERFORM set_config('delwaqty.ledger_write', 'off', true);
+  UPDATE public.platform_settings
+     SET feature_flags = feature_flags || '{"wallet_checkout": false}'::jsonb
+   WHERE id = 'default';
+  SELECT public.wallet_checkout_enabled() INTO v_val;
+  IF v_val IS NOT FALSE THEN
+    RAISE EXCEPTION '1016: the switch reads % after the balances were settled and the close was allowed', v_val;
+  END IF;
+
 END
 $$;
 ROLLBACK;

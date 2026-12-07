@@ -75,6 +75,74 @@ $flag$;
 REVOKE ALL ON FUNCTION public.wallet_checkout_enabled() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.wallet_checkout_enabled() TO authenticated;
 
+-- THE CLOSE GUARD
+--   A one-way door opens in both directions. Turning this switch on lets customers put money in;
+--   turning it off again would leave every balance already sitting in public.wallets unspendable,
+--   and there is no exit for it: nothing in the customer app calls withdrawal_requests - the only
+--   callers are the admin page and the merchant payouts API - and a refund credits the wallet
+--   rather than draining it. Money would have entered by transfer with no way out except spending,
+--   which the close has just closed. So the close direction refuses while any customer holds a
+--   positive balance, and the refusal names the outstanding total, because a refusal that says
+--   what is owed is a lock the owner can open and a refusal that does not is a wall.
+--
+--   It is a trigger on public.platform_settings rather than a function the admin page has to
+--   remember to call, because the key is flipped by hand-written SQL as well as by the admin page.
+--   A guard that only one write path obeys is not a guard.
+--
+--   What counts as a close: the key reading true before the update and not reading true after it.
+--   That covers writing false and deleting the key, since a missing key reads false by design.
+--   Every other update to the row, including one that sets a different column or a different
+--   flag, passes through untouched.
+--
+--   What it does not do: it does not refund, transfer or move a piastre. Settling a balance is the
+--   owner's manual transfer back plus an admin debit on the wallet, exactly what a refund is
+--   today. A customer-initiated withdrawal is a feature of its own and is not built here.
+
+CREATE OR REPLACE FUNCTION public._wallet_checkout_close_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $guard$
+DECLARE
+  v_open_before boolean;
+  v_open_after  boolean;
+  v_wallets     integer;
+  v_totals      text;
+BEGIN
+  v_open_before := COALESCE(OLD.feature_flags->>'wallet_checkout', 'false') = 'true';
+  v_open_after  := COALESCE(NEW.feature_flags->>'wallet_checkout', 'false') = 'true';
+  IF NOT v_open_before OR v_open_after THEN
+    RETURN NEW;
+  END IF;
+
+  WITH b AS (
+    SELECT currency, count(*) AS n, sum(balance) AS total
+      FROM public.wallets
+     WHERE balance > 0
+     GROUP BY currency
+  )
+  SELECT COALESCE(sum(n), 0),
+         string_agg(to_char(total, 'FM999999990.00') || ' ' || currency, ', ' ORDER BY currency)
+    INTO v_wallets, v_totals
+    FROM b;
+
+  IF v_wallets = 0 THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION '1016: wallet_checkout stays on - % customer wallet(s) hold %, and no customer can withdraw it. Settle those balances first (manual transfer back plus an admin debit), then close the switch.', v_wallets, v_totals;
+END
+$guard$;
+
+REVOKE ALL ON FUNCTION public._wallet_checkout_close_guard() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS wallet_checkout_close_guard ON public.platform_settings;
+CREATE TRIGGER wallet_checkout_close_guard
+  BEFORE UPDATE ON public.platform_settings
+  FOR EACH ROW
+  EXECUTE FUNCTION public._wallet_checkout_close_guard();
+
 DO $postcheck$
 DECLARE
   v_val boolean;
@@ -95,6 +163,18 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.platform_settings
                   WHERE id = 'default' AND feature_flags ? 'wallet_checkout') THEN
     RAISE EXCEPTION '1016: the wallet_checkout key is not in the flag row';
+  END IF;
+  IF to_regprocedure('public._wallet_checkout_close_guard()') IS NULL THEN
+    RAISE EXCEPTION '1016: the close guard function was not created';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgname = 'wallet_checkout_close_guard'
+                    AND tgrelid = 'public.platform_settings'::regclass
+                    AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '1016: the close guard trigger is not on platform_settings';
+  END IF;
+  IF has_function_privilege('authenticated', 'public._wallet_checkout_close_guard()', 'EXECUTE') THEN
+    RAISE EXCEPTION '1016: a client can execute the close guard directly';
   END IF;
 END
 $postcheck$;

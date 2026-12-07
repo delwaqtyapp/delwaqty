@@ -894,7 +894,10 @@ def build_batch(migration):
     # seeing the other's row as uncommitted and both committing out of order.
     # Transaction-scoped, so it is released by the COMMIT or the rollback.
     lock = ("SELECT pg_advisory_xact_lock(hashtext('delwaqty.apply_migration'));\n")
-    return ("BEGIN;\n" + lock + guard + "\n" + migration.text.rstrip("\n") + "\n\n"
+    # The acknowledged-overwrite re-check runs inside this transaction, before
+    # the migration text, so a body that changed after the plan refuses here.
+    ack = ack_guard(migration)
+    return ("BEGIN;\n" + lock + guard + "\n" + ack + migration.text.rstrip("\n") + "\n\n"
             + insert + "COMMIT;\n")
 
 
@@ -1095,6 +1098,471 @@ def probe_objects(transport, wanted):
             present[(row[0], row[1], row[2], row[3], row[4] or None)] = (
                 row[5] in ("t", "true", "True"))
     return present
+
+
+# ---------------------------------------------------------------------------
+# Acknowledged overwrites
+#
+# A migration that does CREATE OR REPLACE on a function silently discards
+# whatever body the target holds now. Production runs 85 function bodies that no
+# migration in this repository contains, so for those the discard is invisible:
+# the apply reports success and something that existed only on that database is
+# gone.
+#
+# The check compares each function the file replaces against the newest
+# definition of that function in the tree AMONG THE MIGRATIONS THE TARGET'S OWN
+# LEDGER SAYS IT HAS APPLIED - not the newest in the tree. That distinction is
+# the whole design. The newest-in-tree comparison reports the backlog as drift:
+# production is 84 migrations behind master, 133 of its functions differ from
+# the tree because the migrations that define them have not been applied there,
+# and a preflight that calls that drift is a report nobody reads. Comparing
+# against the applied history asks exactly one question: is this body from
+# anywhere in our history?
+#
+# When it is not, the run refuses, names the body it would discard, and asks for
+# a declaration in the migration file itself:
+#
+#   -- ACKNOWLEDGED-OVERWRITE: public.f(uuid) <md5 of the body it replaces> -- why
+#
+# The same file pinning that makes a run reproducible is what makes this check
+# mean anything: every file is read, checked against origin/master and hashed
+# before a transport exists, so the text the plan compared is the text the
+# transaction runs, and a file that appears or changes mid-run is not in the
+# batch at all.
+#
+# The hash binds the declaration to the body it discards, so it cannot outlive
+# it; the line lives in the file of the migration it belongs to, so it cannot be
+# reused by another migration or left behind in a script; and it lands in review
+# as part of the diff. The same hash is re-checked inside the transaction that
+# runs the migration, so a body that changes between the plan and the apply is a
+# refusal rather than a discard.
+# ---------------------------------------------------------------------------
+ACK_MARK = "-- ACKNOWLEDGED-OVERWRITE:"
+
+_TYPE_WORDS = frozenset("""
+uuid text integer int int4 int8 bigint smallint numeric decimal jsonb json
+boolean bool date timestamp timestamptz time timetz interval varchar character
+char bytea real double record void trigger anyelement anyarray regclass
+regprocedure regtype inet citext money serial bigserial
+""".split())
+
+_DEF_HEAD = re.compile(
+    r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(",
+    re.I)
+_DROP_HEAD = re.compile(
+    r"DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(",
+    re.I)
+_AS_TAG = re.compile(r"AS\s+\$([A-Za-z_]\w*)?\$", re.I)
+
+
+def body_after(text, start):
+    """The body text of a function whose header ends at `start`, or None.
+
+    Read by hand rather than by one regex because the closing dollar tag has to
+    be the opening one, and an empty tag (AS $$) cannot be matched by a
+    backreference.
+    """
+    m = _AS_TAG.search(text, start)
+    if not m:
+        return None
+    tag = "$%s$" % (m.group(1) or "")
+    end = text.find(tag, m.end())
+    if end < 0:
+        return None
+    return text[m.end():end]
+_DECL = re.compile(
+    r"^\s*--\s*ACKNOWLEDGED-OVERWRITE:\s*(.+?)\s+([0-9a-f]{32})\b\s*(?:--\s*(.*))?$",
+    re.I)
+
+
+def _matching_paren(text, open_at):
+    depth = 0
+    for i in range(open_at, len(text)):
+        if text[i] == "(":
+            depth += 1
+        elif text[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
+def _split_top(text):
+    out, depth, cur = [], 0, []
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    tail = "".join(cur)
+    if tail.strip():
+        out.append(tail)
+    return out
+
+
+def function_identity(schema, name, arglist):
+    """'public.f(uuid,integer)' from a DDL argument list.
+
+    Raises Refused when an argument cannot be read: an identity this tool cannot
+    compute is a function it cannot protect, and a preflight that skips what it
+    cannot parse protects nothing.
+    """
+    types = []
+    for part in _split_top(arglist):
+        part = re.split(r"\s+DEFAULT\s+", part, flags=re.I)[0].strip()
+        if not part:
+            continue
+        toks = part.split()
+        mode = toks[0].lower() if toks else ""
+        if mode in ("in", "out", "inout", "variadic"):
+            toks = toks[1:]
+            # OUT and TABLE parameters are not part of a function's identity,
+            # so to_regprocedure would not resolve them; INOUT is.
+            if mode in ("out", "table"):
+                continue
+        if not toks:
+            raise Refused("empty argument in %s.%s(%s)" % (schema, name, arglist))
+        first = toks[0].lower().strip('"')
+        if first in _TYPE_WORDS or first.endswith("[]"):
+            types.append(" ".join(toks))
+        elif len(toks) == 1:
+            raise Refused("argument %r in %s.%s has no type" % (part, schema, name))
+        else:
+            types.append(" ".join(toks[1:]))
+    return "%s.%s(%s)" % (schema, name, ",".join(t.strip() for t in types))
+
+
+def function_definitions(text):
+    """[(identity, md5, length, line)] for every function the text defines.
+
+    DDL that sits inside EXECUTE inside a DO block is found too, because the
+    text is literal in the file either way. `length` counts characters, which is
+    what pg_proc's length(prosrc) counts, so the two numbers are comparable.
+    """
+    out = []
+    for m in _DEF_HEAD.finditer(text):
+        schema, name = m.group(1), m.group(2)
+        line = text.count("\n", 0, m.start()) + 1
+        open_at = m.end() - 1
+        close_at = _matching_paren(text, open_at)
+        if close_at < 0:
+            raise Refused("unbalanced argument list in %s.%s at line %d"
+                          % (schema, name, line))
+        ident = function_identity(schema, name, text[open_at + 1:close_at])
+        raw = body_after(text, close_at)
+        if raw is None:
+            raise Refused("cannot find the body of %s at line %d. The preflight "
+                          "refuses a function it cannot read" % (ident, line))
+        out.append((ident, hashlib.md5(raw.encode("utf-8")).hexdigest(),
+                    len(raw), line))
+    return out
+
+
+def replaced_functions(text):
+    """Identities the text defines or drops, in file order."""
+    seen, out = set(), []
+    for ident, _md5, _length, _line in function_definitions(text):
+        if ident not in seen:
+            seen.add(ident)
+            out.append(ident)
+    for m in _DROP_HEAD.finditer(text):
+        open_at = m.end() - 1
+        close_at = _matching_paren(text, open_at)
+        if close_at < 0:
+            continue
+        ident = function_identity(m.group(1), m.group(2),
+                                  text[open_at + 1:close_at])
+        if ident not in seen:
+            seen.add(ident)
+            out.append(ident)
+    return out
+
+
+def parse_declarations(text):
+    """[(identity, hash, reason, line)] from the file's declaration lines.
+
+    A line that carries the marker and does not parse is a refusal, not a
+    comment: a declaration the tool cannot read is one it would otherwise
+    ignore.
+    """
+    out = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if ACK_MARK not in line:
+            continue
+        m = _DECL.match(line)
+        if not m:
+            raise Refused(
+                "line %d carries %s but does not parse. The form is:\n"
+                "  %s public.f(uuid) <32 hex characters> -- why this body is "
+                "being replaced" % (number, ACK_MARK, ACK_MARK))
+        reason = (m.group(3) or "").strip()
+        if not reason:
+            raise Refused("line %d declares an acknowledged overwrite with no "
+                          "reason. Say why the body is being replaced." % number)
+        out.append((m.group(1).strip(), m.group(2).lower(), reason, number))
+    return out
+
+
+_INDEX = {}
+
+
+def tree_index():
+    """{identity: [(digits, filename, line, md5, length)]} over the migrations
+    directory, in numeric order. One pass per process.
+
+    A file the scanner cannot read is skipped rather than guessed at. That
+    direction is the safe one: a skipped definition makes the expected body look
+    older, so a function is reported as differing when it might not be, and the
+    run refuses rather than overwrites.
+    """
+    if _INDEX:
+        return _INDEX
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        try:
+            _version, name, digits = parse_filename(path)
+            text = path.read_text(encoding="utf-8", errors="replace")
+            defs = function_definitions(text)
+        except (Refused, OSError):
+            continue
+        for ident, digest, length, line in defs:
+            _INDEX.setdefault(ident, []).append((digits, name, line, digest, length))
+    for ident in _INDEX:
+        _INDEX[ident].sort()
+    return _INDEX
+
+
+def expected_definition(ident, digits, applied):
+    """The newest definition of `ident` among the migrations this target has
+    applied, below the migration being applied.
+
+    None means the target's applied history does not define the function at all,
+    so any body it holds now came from outside the tree.
+    """
+    best = None
+    for d, name, line, digest, length in tree_index().get(ident, []):
+        if d >= digits:
+            break
+        if d in applied:
+            best = (digest, length, name, line)
+    return best
+
+
+def preflight_diff(replaced, expected, actual, declarations):
+    """(problems, accepted) for one migration.
+
+    replaced     identities the file defines or drops
+    expected     {ident: (md5, length, file, line) or None}
+    actual       {ident: (md5, length) or None}; None when absent on the target
+    declarations [(ident, hash, reason, line)] parsed from the file
+    """
+    problems, accepted, seen = [], [], set()
+    for ident, digest, reason, line in declarations:
+        if ident in seen:
+            problems.append(("duplicate", ident, digest,
+                             "declared more than once (line %d)" % line))
+            continue
+        seen.add(ident)
+        if ident not in replaced:
+            problems.append(("not_replaced", ident, digest,
+                             "line %d declares a function this migration does "
+                             "not replace or drop" % line))
+            continue
+        if actual.get(ident) is None:
+            problems.append(("absent", ident, digest,
+                             "line %d declares a function that does not exist on "
+                             "the target, so there is nothing to overwrite" % line))
+            continue
+        if actual[ident][0] != digest:
+            problems.append(("hash", ident, digest,
+                             "line %d declares %s but the target's body is %s"
+                             % (line, digest, actual[ident][0])))
+            continue
+        exp = expected.get(ident)
+        if exp is not None and exp[0] == digest:
+            problems.append(("not_differing", ident, digest,
+                             "line %d declares an overwrite, but the target's "
+                             "body already matches %s, the newest definition in "
+                             "its applied history - the declaration is stale"
+                             % (line, exp[2])))
+            continue
+        accepted.append((ident, digest, reason, line))
+    for ident in replaced:
+        current = actual.get(ident)
+        if current is None or ident in seen:
+            continue
+        exp = expected.get(ident)
+        if exp is not None and exp[0] == current[0]:
+            continue
+        problems.append(("undeclared", ident, current[0], ""))
+    return problems, accepted
+
+
+def render_preflight_refusal(migration, problems, expected, actual):
+    """The whole refusal, as the operator reads it: what was about to run, that
+    nothing was written, and the exact lines to add to the file."""
+    out = []
+    out.append("refused: %s would overwrite function bodies that are not in this "
+               "database's applied history." % migration.name)
+    out.append("")
+    out.append("Nothing has been written. This refusal happens before the "
+               "transaction opens, so the database is exactly as it was.")
+    out.append("")
+    out.append("the migration that was about to run:")
+    out.append("  %s  (version %s, %d bytes, md5 %s)"
+               % (migration.name, migration.version,
+                  len(migration.text.encode("utf-8")), migration.md5))
+    out.append("")
+    undeclared = [p for p in problems if p[0] == "undeclared"]
+    if undeclared:
+        out.append("bodies it would replace that this database's applied history "
+                   "does not account for:")
+        out.append("")
+        for _kind, ident, digest, _note in undeclared:
+            cur = actual[ident]
+            exp = expected.get(ident)
+            out.append("  %s" % ident)
+            out.append("    target  %s  (%d characters)" % (cur[0], cur[1]))
+            if exp is None:
+                out.append("    history  no definition in the applied history")
+            else:
+                out.append("    history  %s  (%d characters) from %s:%d"
+                           % (exp[0], exp[1], exp[2], exp[3]))
+        out.append("")
+        out.append("Add one line per function to %s, carrying the hash of the "
+                   "body it replaces and a reason:" % migration.name)
+        out.append("")
+        for _kind, ident, digest, _note in undeclared:
+            out.append("  %s %s %s -- <why this body is being replaced>"
+                       % (ACK_MARK, ident, digest))
+        out.append("")
+        out.append("The hash is the body: if the target's body changes again the "
+                   "line stops matching and the run refuses again.")
+    other = [p for p in problems if p[0] != "undeclared"]
+    if other:
+        if undeclared:
+            out.append("")
+        out.append("declarations in %s that do not hold:" % migration.name)
+        out.append("")
+        for kind, ident, digest, note in other:
+            out.append("  %s  [%s] %s" % (ident, kind, note))
+    return "\n".join(out)
+
+
+def actual_bodies(rows, wanted):
+    """{identity: (md5, length) or None} from the probe rows, plus how many were
+    present.
+
+    Keyed on the identity this tool computed, never on the text Postgres prints
+    for regprocedure: that text is unqualified whenever the schema is on
+    search_path, so a match on it made every function look absent and the whole
+    check pass while comparing nothing. A key that does not appear in the rows
+    is absent on the target, which is the one case where there is nothing to
+    discard.
+    """
+    actual, present = {}, 0
+    for row in rows:
+        if len(row) < 4:
+            continue
+        here = str(row[3]).strip().lower() in ("t", "true", "1")
+        actual[row[0]] = (row[1], int(row[2])) if here else None
+        if here:
+            present += 1
+    for ident in wanted:
+        actual.setdefault(ident, None)
+    return actual, present
+
+
+def preflight(transport, migrations):
+    """Refuse before anything writes when a migration would replace a body that
+    the target's applied history does not account for. Read-only.
+
+    Returns the number of migrations refused.
+    """
+    if not migrations:
+        return 0
+    applied = set()
+    for row in read(transport, "SELECT version FROM %s" % LEDGER, read_only=True):
+        m = re.match(r"^([0-9]+)", row[0] if row else "")
+        if m:
+            applied.add(int(m.group(1)))
+    refused = 0
+    compared = 0
+    for migration in migrations:
+        replaced = replaced_functions(migration.text)
+        declarations = parse_declarations(migration.text)
+        if not replaced and not declarations:
+            print("preflight: %s replaces no function; nothing to compare"
+                  % migration.name)
+            continue
+        wanted = sorted(set(replaced) | {d[0] for d in declarations})
+        literal = ", ".join(sql_literal(i) for i in wanted)
+        # Keyed on the identity this tool computed, not on the text Postgres
+        # prints for regprocedure: that text is unqualified when the schema is
+        # on search_path, so matching on it made every function look absent and
+        # the whole check pass while comparing nothing.
+        rows = read(
+            transport,
+            "SELECT want.ident, coalesce(md5(p.prosrc), ''), "
+            "coalesce(length(p.prosrc), 0), "
+            "CASE WHEN p.oid IS NULL THEN 'f' ELSE 't' END "
+            "FROM (SELECT unnest(ARRAY[%s]) AS ident) want "
+            "LEFT JOIN pg_proc p ON p.oid = to_regprocedure(want.ident)" % literal,
+            read_only=True)
+        actual, present = actual_bodies(rows, wanted)
+        expected = {ident: expected_definition(ident, migration.digits, applied)
+                    for ident in wanted}
+        problems, accepted = preflight_diff(replaced, expected, actual,
+                                            declarations)
+        compared += len(replaced)
+        # Counted and printed, because a check that reports nothing is
+        # indistinguishable from a check that compared nothing.
+        print("preflight: %s replaces %d function(s), %d of them present on the "
+              "target, %d declared, %d accepted, %d differing"
+              % (migration.name, len(replaced), present, len(declarations),
+                 len(accepted), len(problems)))
+        if problems:
+            refused += 1
+            print("")
+            print(render_preflight_refusal(migration, problems, expected, actual),
+                  file=sys.stderr)
+    print("preflight: %d function(s) compared against this database's applied "
+          "history" % compared)
+    if refused:
+        print("\nrefused: %d of %d file(s) would discard a body this database's "
+              "applied history does not account for. Nothing was written."
+              % (refused, len(migrations)), file=sys.stderr)
+    return refused
+
+
+def ack_guard(migration):
+    """The in-transaction re-check of every acknowledged overwrite.
+
+    The plan read each body and the operator declared the hash it read. A body
+    can change between those two runs, and a check that can be raced is a check
+    that will be raced. This runs inside the same transaction as the migration
+    text, before it, so the hash either still matches or nothing is written.
+    """
+    declarations = parse_declarations(migration.text)
+    if not declarations:
+        return ""
+    lines = ["DO $ack_guard$", "DECLARE", "  v_body text;", "BEGIN"]
+    for ident, digest, _reason, _line in declarations:
+        lines.append("  SELECT md5(prosrc) INTO v_body FROM pg_proc "
+                     "WHERE oid = to_regprocedure(%s);" % sql_literal(ident))
+        lines.append(
+            "  IF v_body IS DISTINCT FROM %s THEN\n"
+            "    RAISE EXCEPTION 'refused: the body of %s changed after the "
+            "plan - declared %s, now %%', coalesce(v_body, 'missing');\n"
+            "  END IF;" % (sql_literal(digest), ident.replace("%", "%%"), digest))
+    lines.append("END")
+    lines.append("$ack_guard$;")
+    lines.append("")
+    return "\n".join(lines)
 
 
 def migration_files():
@@ -1904,6 +2372,106 @@ def self_test():
          refuse_shape_dump_onto_source(
              _ShapeTarget(), [_ShapeDump()], "other", "10.0.0.2") is None)
 
+    # -- Acknowledged overwrites ------------------------------------------------
+    # The check stops a CREATE OR REPLACE from discarding a body the target
+    # holds and no applied migration contains. Each case is one way it fails.
+    SAME, OTHER = "1" * 32, "2" * 32
+    fn = "public._ops_scope_region(uuid)"
+    hist = {fn: (SAME, 10, "800_a.sql", 4)}
+
+    class _M:
+        version, name, digits = "1002", "1002_ack.sql", 1002
+        md5 = "3" * 32
+        text = ""
+        recorded_text = ""
+
+    rows = [[fn, OTHER, "12", "t"], ["public.gone()", "", "0", "f"]]
+    bodies, present = actual_bodies(rows, [fn, "public.gone()"])
+    case("a body present on the target is keyed on the identity this tool "
+         "computed, not on Postgres's unqualified regprocedure text",
+         bodies[fn] == (OTHER, 12) and present == 1
+         and bodies["public.gone()"] is None)
+    case("a body that matches its applied history passes with no declaration",
+         preflight_diff([fn], hist, {fn: (SAME, 10)}, []) == ([], []))
+    probs, accepted = preflight_diff([fn], hist, {fn: (OTHER, 12)}, [])
+    case("a differing body with no declaration refuses",
+         [p[0] for p in probs] == ["undeclared"] and not accepted)
+    ref = render_preflight_refusal(_M(), probs, hist, {fn: (OTHER, 12)})
+    case("the refusal says nothing was written, names the function, both hashes, "
+         "and the line to add",
+         "Nothing has been written" in ref and fn in ref and SAME in ref
+         and OTHER in ref and "800_a.sql:4" in ref
+         and ("%s %s %s" % (ACK_MARK, fn, OTHER)) in ref)
+    probs, accepted = preflight_diff([fn], hist, {fn: (OTHER, 12)},
+                                     [(fn, OTHER, "replaced on purpose", 3)])
+    case("a differing body declared with the target's hash is accepted",
+         not probs and [a[0] for a in accepted] == [fn])
+    probs, _ = preflight_diff([fn], hist, {fn: (OTHER, 12)},
+                              [(fn, SAME, "stale", 3)])
+    case("a declaration whose hash is not the target's body refuses",
+         [p[0] for p in probs] == ["hash"])
+    probs, _ = preflight_diff([fn], hist, {fn: (SAME, 10)},
+                              [(fn, SAME, "nothing to do", 3)])
+    case("a declaration for a body that is not differing refuses rather than "
+         "passing silently",
+         [p[0] for p in probs] == ["not_differing"])
+    probs, _ = preflight_diff([fn], hist, {}, [("public.other()", SAME, "r", 3)])
+    case("a declaration for a function the file does not replace refuses",
+         [p[0] for p in probs] == ["not_replaced"])
+    probs, _ = preflight_diff([fn], {fn: None}, {fn: None},
+                              [(fn, SAME, "r", 3)])
+    case("a declaration for a function absent on the target refuses",
+         [p[0] for p in probs] == ["absent"])
+    probs, _ = preflight_diff([fn], hist, {fn: (OTHER, 12)},
+                              [(fn, OTHER, "r", 3), (fn, OTHER, "r", 4)])
+    case("the same function declared twice refuses", "duplicate" in
+         [p[0] for p in probs])
+
+    # The declaration is bound to the body, and re-checked inside the
+    # transaction: a body that changes between the plan and the apply is caught
+    # by the guard in build_batch, not by the plan.
+    _M.text = ("%s %s %s -- replaced on purpose\n"
+               "CREATE OR REPLACE FUNCTION public.f(uuid) RETURNS int LANGUAGE "
+               "sql AS $$ select 1 $$;\n" % (ACK_MARK, fn, OTHER))
+    batch = build_batch(_M())
+    case("the batch carries the declared hash in a re-check inside the "
+         "transaction",
+         "$ack_guard$" in batch and OTHER in batch
+         and "to_regprocedure('public._ops_scope_region(uuid)')" in batch
+         and "IS DISTINCT FROM" in batch)
+    case("the re-check sits after the registry guard and before the migration "
+         "text",
+         batch.index("$migration_guard$") < batch.index("$ack_guard$")
+         < batch.index("CREATE OR REPLACE FUNCTION public.f(uuid)"))
+    _M.text = ("CREATE OR REPLACE FUNCTION public.f(uuid) RETURNS int LANGUAGE "
+               "sql AS $$ select 1 $$;\n")
+    case("a file with no declaration carries no re-check",
+         "$ack_guard$" not in build_batch(_M()))
+
+    case("a declaration that does not parse is refused",
+         refused(lambda: parse_declarations(
+             "%s public.f uuid replaced\n" % ACK_MARK)))
+    case("a declaration with no reason is refused",
+         refused(lambda: parse_declarations(
+             "%s public.f(uuid) %s\n" % (ACK_MARK, SAME))))
+    case("arguments read as an identity: names dropped, defaults dropped, OUT "
+         "dropped",
+         function_identity("public", "f", "p_id uuid, n integer DEFAULT 0, "
+                           "OUT ok boolean") == "public.f(uuid,integer)")
+    case("a definition the scanner cannot read is a refusal, not a skip",
+         refused(lambda: function_definitions(
+             "CREATE OR REPLACE FUNCTION public.f(uuid) RETURNS int LANGUAGE "
+             "sql RETURN 1;\n")))
+    case("an empty dollar tag is read",
+         [d[0] for d in function_definitions(
+             "CREATE OR REPLACE FUNCTION public.f(uuid) RETURNS int LANGUAGE "
+             "sql AS $$ select 1 $$;\n")] == ["public.f(uuid)"])
+    case("a definition inside EXECUTE inside DO is read",
+         [d[0] for d in function_definitions(
+             "DO $do$ BEGIN EXECUTE $ddl$CREATE OR REPLACE FUNCTION "
+             "public.g(text) RETURNS void LANGUAGE sql AS $b$ select $b$;"
+             "$ddl$; END $do$;\n")] == ["public.g(text)"])
+
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
         print("self-test %s: %s" % ("ok" if ok else "FAIL", label))
@@ -1980,6 +2548,13 @@ def main(argv):
         refused = [m for m, reason in decisions if reason]
         for migration, reason in decisions:
             describe(migration, hw, reason)
+
+        # A migration that replaces a function discards whatever body the target
+        # holds. Refuse when that body is not in the target's applied history,
+        # before anything connects to write.
+        blocked = preflight(transport, [m for m, reason in decisions if not reason])
+        if blocked:
+            return 1
 
         # Declared dependencies, checked against this target before anything
         # writes. A file that patches an object another file creates is a refusal

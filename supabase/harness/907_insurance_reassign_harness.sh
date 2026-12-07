@@ -167,6 +167,39 @@ extract_body() { # file fnname out
   ' "$1" > "$3"
   [ -s "$3" ] || fail_case "could not extract $2 from $1"
   grep -q '^\$function\$;' "$3" || fail_case "extracted $2 from $1 has no terminator"
+  [ "$(grep -c '^CREATE OR REPLACE FUNCTION' "$3")" = "1" ] \
+    || fail_case "extracted $2 from $1 holds $(grep -c '^CREATE OR REPLACE FUNCTION' "$3") functions, not one"
+}
+
+# The pre-907 merchant_stop_remittance. 907 patches whatever four-argument body
+# is installed, and this harness cannot build the chain the shipped body calls:
+# _749_settle_obligation -> _749_post_remittance_commissions -> the wallet and
+# rate helpers, plus the driver_obligations settlement columns. So the body 907
+# works on here is this stub, and it is installed twice: with the rest of the
+# stub schema, and again after arm 6b, because 907's rollback restores the body
+# 749 shipped and the re-applied 907 would otherwise patch that one.
+make_remittance_stub() {
+  psql_db >/dev/null <<'SQL' || fail_case "stub merchant_stop_remittance creation failed"
+CREATE OR REPLACE FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $msr$
+DECLARE ob public.driver_obligations%ROWTYPE; v_m uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
+  IF NOT FOUND OR ob.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF ob.kind <> 'goods' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_KIND'); END IF;
+  IF round(p_actual_amount, 2) > ob.amount THEN RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_HIGH'); END IF;
+  RETURN jsonb_build_object('ok', true, 'settled_for', ob.driver_id);
+END $msr$;
+SQL
+  [ "$(psql_db -c "SELECT (to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text)') IS NOT NULL)::text;")" = "true" ] \
+    || fail_case "the stub merchant_stop_remittance is not the four-argument form 907 expects"
+  [ "$(psql_db -c "SELECT (to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)') IS NULL)::text;")" = "true" ] \
+    || fail_case "a five-argument merchant_stop_remittance survived the stub install"
 }
 
 # ── stubs: the pre-907 schema the shipped bodies expect ────────────────────
@@ -194,21 +227,6 @@ CREATE TABLE driver_obligations (
   merchant_id uuid, kind text NOT NULL, status text NOT NULL, amount numeric NOT NULL,
   due_at timestamptz DEFAULT now());
 CREATE UNIQUE INDEX ON driver_obligations (order_id, kind);
-CREATE FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)
- RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
-AS $msr$
-DECLARE ob public.driver_obligations%ROWTYPE; v_m uuid;
-BEGIN
-  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
-  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
-  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
-  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
-  IF NOT FOUND OR ob.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
-  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
-  IF ob.kind <> 'goods' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_KIND'); END IF;
-  IF round(p_actual_amount, 2) > ob.amount THEN RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_HIGH'); END IF;
-  RETURN jsonb_build_object('ok', true, 'settled_for', ob.driver_id);
-END $msr$;
 CREATE TABLE direct_handoffs (
   order_id uuid PRIMARY KEY, merchant_id uuid, driver_id uuid, amount numeric,
   merchant_confirmed_at timestamptz, driver_confirmed_at timestamptz,
@@ -260,6 +278,7 @@ BEGIN
 END;
 $function$;
 SQL
+  make_remittance_stub
 }
 
 install_pre_907() {
@@ -441,6 +460,12 @@ echo "  arm 6a ok: the rollback refuses rather than discarding a second reserve 
 # ── ARM 6b: the rollback round trip on a table it can rebuild ─────────────
 reset_fixture
 psql_db -1 -f "$MIG_ROLLBACK" >/dev/null || fail_case "the 907 rollback failed on the harness schema"
+[ "$(psql_db -c "SELECT (to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text)') IS NOT NULL)::text;")" = "true" ] \
+  || fail_case "arm 6b: the rollback did not restore the four-argument merchant_stop_remittance"
+# 907's rollback restores the body 749 shipped, which calls the commission chain
+# this schema does not build. Put the harness's own pre-907 body back before 907
+# is re-applied, so both applies patch the same body.
+make_remittance_stub
 [ "$(psql_db -c "SELECT (to_regclass('public.driver_insurance_ledger_order_kind_uidx') IS NOT NULL)::text;")" = "true" ] \
   || fail_case "arm 6b: the rollback did not restore the unique index"
 psql_db -c "INSERT INTO driver_insurance_reservations (driver_id, order_id, amount, status) VALUES ('$A','$O1',10,'held');" >/dev/null

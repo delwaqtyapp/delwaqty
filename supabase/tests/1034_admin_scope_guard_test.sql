@@ -65,6 +65,37 @@ begin
     'A0: this test needs exactly one root region to start from, found ' || v_roots
     || ' - if a second root now exists on this database, that is the condition under test and this file must say so instead of assuming it';
 
+  -- ---------- G. the guard's blast radius is exactly the five policies 1034 rewrote ----------
+  -- The rollback restores five by name and then drops the function. A sixth policy that
+  -- calls the guard turns that DROP into a failure after the five restores have run, so
+  -- the count is asserted here rather than discovered by an operator. A later migration
+  -- that adds a sixth arm fails this test, which is the point.
+  select count(*) into v_n
+    from pg_depend d
+    join pg_policy p on p.oid = d.objid
+   where d.classid = 'pg_policy'::regclass
+     and d.refclassid = 'pg_proc'::regclass
+     and d.refobjid = to_regprocedure('public._admin_scope_guard(uuid)');
+  assert v_n = 5,
+    'G: ' || v_n || ' policies depend on public._admin_scope_guard(uuid); 1034 rewrote exactly five, and the rollback restores those five by name before dropping the function';
+
+  select count(*) into v_n from (
+            select c.relname, p.polname
+              from pg_depend d
+              join pg_policy p on p.oid = d.objid
+              join pg_class c on c.oid = p.polrelid
+             where d.classid = 'pg_policy'::regclass
+               and d.refclassid = 'pg_proc'::regclass
+               and d.refobjid = to_regprocedure('public._admin_scope_guard(uuid)')
+               and (c.relname, p.polname) in (
+                 ('merchant_ledger','merchant_ledger_read_own'),
+                 ('merchant_payout_requests','merchant_payout_requests_read_own'),
+                 ('driver_obligations','driver_obligations_read_own'),
+                 ('order_tracking','ot_insert_participants'),
+                 ('order_tracking','ot_view_participants'))) q;
+  assert v_n = 5,
+    'G: the policies that depend on _admin_scope_guard are not the five 1034 rewrote';
+
   insert into auth.users(id, email, raw_user_meta_data) values
     (v_owner,   'zz1034-owner@example.invalid',    '{"full_name":"zz1034 owner","user_type":"owner"}'::jsonb),
     (v_mowner,  'zz1034-merchant@example.invalid', '{"full_name":"zz1034 merchant","user_type":"merchant"}'::jsonb),

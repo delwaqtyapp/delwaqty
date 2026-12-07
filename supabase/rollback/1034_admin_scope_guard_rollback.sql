@@ -18,9 +18,14 @@
 -- which is what makes them the same expression and not a re-derivation from intent;
 -- the round trip is proved by reading those md5s back after this file runs.
 --
--- Re-runnable: ALTER POLICY to the same expression twice is a no-op, and DROP
--- FUNCTION IF EXISTS is one too. If the guard is already gone the restore still runs,
--- so an operator who ran this twice is not left with half a rollback.
+-- NOT RE-RUNNABLE, AND THE REFUSAL IS THE POINT. This file acts only on a database
+-- that is exactly in 1034's state: five policies depending on the guard, each rendering
+-- to the post-image pin. Run a second time after a successful rollback it refuses at the
+-- count gate below (nothing depends on the guard any more) rather than reporting success
+-- for having done nothing; run against a database 1034 never touched it refuses the same
+-- way. A file that reports success without knowing what it changed is the failure this
+-- repository keeps paying for, so this one says so instead. Nothing is altered on any
+-- refusal path.
 --
 -- The ledger is not this file's to touch: if the 1034 row stays in
 -- supabase_migrations.schema_migrations, a pending-only deployment will not re-apply
@@ -47,7 +52,34 @@ DO $pre_rollback$
 DECLARE
   r record;
   v_q text; v_w text;
+  v_guard oid;
+  v_refs int;
 BEGIN
+  -- How many policies actually depend on the guard. The five names below are the ones
+  -- 1034 rewrote; they are not necessarily every policy that calls it, and a later
+  -- migration can add a sixth arm. Without this count the five restores succeed and the
+  -- failure surfaces at DROP FUNCTION - after the restores have run. The applier's single
+  -- transaction would undo that, but the safety would be the applier's rather than this
+  -- file's, and a hand run in a client without an explicit transaction would leave five
+  -- policies reverted and the guard still installed. Read from pg_depend rather than by
+  -- matching text: pg_depend is the same fact that makes DROP FUNCTION fail.
+  v_guard := to_regprocedure('public._admin_scope_guard(uuid)');
+  IF v_guard IS NULL THEN
+    v_refs := 0;
+  ELSE
+    SELECT count(*) INTO v_refs
+      FROM pg_depend d
+      JOIN pg_policy p ON p.oid = d.objid
+     WHERE d.classid = 'pg_policy'::regclass
+       AND d.refclassid = 'pg_proc'::regclass
+       AND d.refobjid = v_guard;
+  END IF;
+
+  IF v_refs <> 5 THEN
+    RAISE EXCEPTION '1034 rollback: % policies depend on public._admin_scope_guard(uuid) and 1034 rewrote five. Restoring the five by name and then dropping the function would either fail at the DROP after the restores had already run, or restore a state 1034 never produced. Nothing has been altered. List the dependents with: SELECT c.relname, p.polname FROM pg_depend d JOIN pg_policy p ON p.oid = d.objid JOIN pg_class c ON c.oid = p.polrelid WHERE d.classid = ''pg_policy''::regclass AND d.refclassid = ''pg_proc''::regclass AND d.refobjid = to_regprocedure(''public._admin_scope_guard(uuid)'');', v_refs
+      USING ERRCODE='raise_exception';
+  END IF;
+
   FOR r IN
     SELECT * FROM (VALUES
       ('merchant_ledger','merchant_ledger_read_own','a7864a43c33f163f8b44118e8c1460e7','d41d8cd98f00b204e9800998ecf8427e'),

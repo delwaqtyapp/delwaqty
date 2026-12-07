@@ -142,6 +142,12 @@ BEGIN
     END IF;
 
     PERFORM public._pos_return_commission(v_sale_undo, 80, 80, 0, v_ret_undo);
+    -- The reversal is appended at now(). The window below honours created_at, so a row left at
+    -- now() is outside it and the assertion would pass by not counting the row it was written to
+    -- count. Move it into the fixture day with the rows it corrects. Widening the window instead
+    -- would pull every other suite's commission rows into range and make the number depend on them.
+    UPDATE public.platform_commissions SET created_at='2001-03-06 12:00:00+00'
+     WHERE reference_type='pos_sale_return_undo' AND reference_id=v_ret_undo;
     -- The credit is still there. Undoing a return reverses it, it does not erase it.
     SELECT count(*) INTO v_n FROM public.platform_commissions
      WHERE reference_type='pos_sale_return' AND reference_id=v_ret_undo;
@@ -174,6 +180,10 @@ BEGIN
     -- Undoing that return appends the reversal and names the settlement it corrects;
     -- the credit row and the paid cycle both stay exactly as they were.
     PERFORM public._pos_return_commission(v_sale_full, 100, 100, 0, v_ret_full);
+    -- Same reason as the undo above: the reversal of a netted credit is appended at now(), and
+    -- the 2001-03-04 window can only see it once it carries the day it corrects.
+    UPDATE public.platform_commissions SET created_at='2001-03-04 12:00:00+00'
+     WHERE reference_type='pos_sale_return_undo' AND reference_id=v_ret_full;
 
     SELECT count(*), max(status), max(settlement_id::text)
       INTO v_n, v_s, v_t

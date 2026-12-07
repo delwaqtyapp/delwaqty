@@ -187,8 +187,8 @@ BEGIN
   INSERT INTO public.regions(id, code, type, name_ar, name_en)
   VALUES (v_a, v_a::text, 'area', '971 A', '971 A'),
          (v_b, v_b::text, 'area', '971 B', '971 B');
-  INSERT INTO auth.users(id, email) VALUES (v_member, v_member::text || '@971.invalid');
-  INSERT INTO public.users(id, email) VALUES (v_member, v_member::text || '@971.invalid');
+  INSERT INTO auth.users(id, email) VALUES (v_member, v_member::text || '@971.invalid') ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id, email) VALUES (v_member, v_member::text || '@971.invalid') ON CONFLICT DO NOTHING;
 
   -- The admin's verification of A. The product path that writes it is
   -- admin_assign_region_by_id (baseline:3837), which needs an owner session this
@@ -270,11 +270,11 @@ BEGIN
   INSERT INTO auth.users(id, email)
   VALUES (v_owner, v_owner::text || '@971.invalid'),
          (v_admin, v_admin::text || '@971.invalid'),
-         (v_sup,   v_sup::text   || '@971.invalid');
+         (v_sup,   v_sup::text   || '@971.invalid') ON CONFLICT DO NOTHING;
   INSERT INTO public.users(id, email, role)
   VALUES (v_owner, v_owner::text || '@971.invalid', 'merchant'),
          (v_admin, v_admin::text || '@971.invalid', 'admin'),
-         (v_sup,   v_sup::text   || '@971.invalid', 'owner');
+         (v_sup,   v_sup::text   || '@971.invalid', 'owner') ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (v_admin, v_sup, true);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (v_admin, v_country, 'descendants');
   INSERT INTO public.admin_permission_grants(admin_id, permission) VALUES (v_admin, 'FINANCIAL_SETTLEMENT_APPROVE');
@@ -461,12 +461,12 @@ BEGIN
          (v_b, v_b::text, 'area', '971 B', '971 B');
   INSERT INTO auth.users(id, email)
   VALUES (v_m1, v_m1::text || '@971.invalid'), (v_m2, v_m2::text || '@971.invalid'),
-         (v_admin, v_admin::text || '@971.invalid'), (v_owner, v_owner::text || '@971.invalid');
+         (v_admin, v_admin::text || '@971.invalid'), (v_owner, v_owner::text || '@971.invalid') ON CONFLICT DO NOTHING;
   INSERT INTO public.users(id, email, role)
   VALUES (v_m1, v_m1::text || '@971.invalid', 'customer'),
          (v_m2, v_m2::text || '@971.invalid', 'customer'),
          (v_admin, v_admin::text || '@971.invalid', 'admin'),
-         (v_owner, v_owner::text || '@971.invalid', 'owner');
+         (v_owner, v_owner::text || '@971.invalid', 'owner') ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (v_admin, v_owner, true);
   -- Both members carry a verified row, so a NULL answer for the other member
   -- cannot be explained by the row being absent.
@@ -519,11 +519,11 @@ BEGIN
          (v_g2, v_g2::text, 'governorate', '971 G2', '971 G2', v_country);
   INSERT INTO auth.users(id, email)
   VALUES (v_owner, v_owner::text || '@971.invalid'),
-         (v_a1, v_a1::text || '@971.invalid'), (v_a2, v_a2::text || '@971.invalid');
+         (v_a1, v_a1::text || '@971.invalid'), (v_a2, v_a2::text || '@971.invalid') ON CONFLICT DO NOTHING;
   INSERT INTO public.users(id, email, role)
   VALUES (v_owner, v_owner::text || '@971.invalid', 'owner'),
          (v_a1, v_a1::text || '@971.invalid', 'admin'),
-         (v_a2, v_a2::text || '@971.invalid', 'admin');
+         (v_a2, v_a2::text || '@971.invalid', 'admin') ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
   VALUES (v_a1, v_owner, true), (v_a2, v_owner, true);
 

@@ -332,3 +332,23 @@ highest migration below it that touches the same function and read what that fil
 an anchor replacement, a signature change. Re-apply what you find, then pin the body installed
 at your own number. A re-creator that cannot say which earlier files touched its functions is
 not ready to land.
+
+## An insertion between a statement and its GET DIAGNOSTICS disarms the capture
+
+`GET DIAGNOSTICS v_rows = ROW_COUNT` reports the row count of the last command that ran in the
+block, not of the statement you meant. Insert anything between the two - a PERFORM, a
+`set_config` pair, a log line - and the capture reports your insertion, which is usually zero or
+one, and the branch it feeds goes dead. Nothing raises. The source still reads correctly. A test
+that checks the branch is present still passes.
+
+Worked example, 2026-12-07. 983 injects a `set_config` reset directly after the products UPDATE
+in `_pos_void_core`, and 1001's bodies have `GET DIAGNOSTICS v_rows = ROW_COUNT` on the very next
+line. Inserted there, the capture would have read the PERFORM instead of the UPDATE, and the
+zero/non-zero branch it feeds would never have fired. The merchant app lane's file puts its reset
+after the capture instead. 983's placement is harmless today only because 1001 later rewrote both
+bodies from its own text, which is the same accident as the re-creator problem above, and it
+stops being harmless the moment someone stops overwriting.
+
+Before inserting anything into an existing body: find every `GET DIAGNOSTICS` in it, and place
+the insertion after the capture rather than after the statement it captures. If the insertion has
+to sit between them, capture the row count into a variable of your own first.

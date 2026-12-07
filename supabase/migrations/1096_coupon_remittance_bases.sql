@@ -408,3 +408,34 @@ BEGIN
   END IF;
 END
 $post$;
+
+-- ─── 9. the base the scan reads is one row per order, and that is a constraint ───────────────
+-- Section 7 reads the merchant's base with SELECT ... INTO from platform_commissions by
+-- (reference_type, reference_id). That is exactly one row only because a unique constraint in the
+-- baseline says so: SELECT INTO takes one row and says nothing when it has several. Nothing here
+-- asserted it, so the base the whole scan rests on could become whichever row the planner
+-- returned, with every check above still green. Asserted by shape and not by name, because a
+-- constraint with the right name and the wrong columns is the same failure as a dropped one.
+-- (SELECT ... INTO STRICT is not the fix: it would also raise on zero rows, and zero rows is the
+-- legitimate "no delivery-time row yet" path at section 7's fallback.)
+DO $one_row$
+DECLARE
+  v_n int; v_found text;
+BEGIN
+  SELECT count(*) INTO v_n
+    FROM pg_constraint c
+   WHERE c.conrelid = 'public.platform_commissions'::regclass
+     AND c.contype = 'u'
+     AND (SELECT array_agg(a.attname::text ORDER BY a.attname)
+            FROM unnest(c.conkey) AS k(attnum)
+            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum)
+         = ARRAY['reference_id', 'reference_type'];
+  IF v_n <> 1 THEN
+    SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), ' | ') INTO v_found
+      FROM pg_constraint
+     WHERE conrelid = 'public.platform_commissions'::regclass AND contype = 'u';
+    RAISE EXCEPTION '1096: % unique constraints on platform_commissions cover exactly (reference_type, reference_id), expected 1 - the scan reads one commission row per order only while that holds. Found: %',
+      v_n, COALESCE(v_found, 'no unique constraint at all');
+  END IF;
+END
+$one_row$;

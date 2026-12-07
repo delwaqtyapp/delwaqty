@@ -13,10 +13,19 @@
 --     migration, or by any path that bypasses the request RPC, is still capped.
 --
 -- The day is Cairo's, not the server's: _payout_day_start() is today's midnight
--- in Africa/Cairo as a timestamptz. The sum counts every request that is not
--- rejected or cancelled, because a pending request that did not count would let
--- two requests each sit under the cap and both be approved, which is the exact
--- thing the cap exists to stop.
+-- in Africa/Cairo as a timestamptz.
+--
+-- THE DAY THE CAP IS MEASURED. The cap is measured on the day the funds are
+-- APPROVED, not the day the request was made. Approval is the day money leaves and
+-- the day an admin's authority is exercised, and a request left pending overnight
+-- must not escape the cap by being approved after midnight. So the day's usage is
+-- every approval that happened today, read by its approval timestamp, plus every
+-- request still pending that was made today. A pending request carried over from an
+-- earlier day is in neither arm: it enters the sum on the day it is approved, in
+-- full, whatever day it was created. The first version of this file summed
+-- created_at only, so a request created yesterday and approved today entered no
+-- comparison at all - the cap could be escaped by waiting until midnight, which is
+-- not a cap.
 --
 -- Requires 1022: the caps are inserted into whatever admin_review_payout body
 -- is installed, and the patch refuses to finish unless that body still carries
@@ -66,16 +75,32 @@ $$;
 REVOKE ALL ON FUNCTION public._payout_day_start() FROM PUBLIC, anon, authenticated;
 
 -- ─── what today has already committed ─────────────────────────────────────
-CREATE OR REPLACE FUNCTION public._payout_daily_used(p_merchant_id uuid)
+-- Measured on the approval day (see the header), in two arms:
+--   * approved rows, by reviewed_at - the approval timestamp, which
+--     admin_review_payout writes in the same UPDATE that flips the status
+--     (610:771-772), so a row that door approved cannot be missing it;
+--   * pending rows, by created_at - a request made today is expected to be decided
+--     today, and two requests made this morning must not each pass a check that
+--     ignores the other.
+-- A pending request from an earlier day is counted by neither arm: it enters the sum
+-- on the day it is approved. p_exclude is the request being approved; the approval
+-- check takes it out of the sum and adds its amount back, so a carried-over request
+-- counts exactly once, on the day it is approved.
+DROP FUNCTION IF EXISTS public._payout_daily_used(uuid);
+
+CREATE OR REPLACE FUNCTION public._payout_daily_used(p_merchant_id uuid, p_exclude uuid DEFAULT NULL)
 RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
   SELECT COALESCE(sum(r.amount), 0)
     FROM public.merchant_payout_requests r
    WHERE r.merchant_id = p_merchant_id
-     AND r.created_at >= public._payout_day_start()
-     AND r.status NOT IN ('rejected', 'cancelled')
+     AND (p_exclude IS NULL OR r.id <> p_exclude)
+     AND (
+          (r.status = 'approved' AND r.reviewed_at >= public._payout_day_start())
+       OR (r.status = 'pending'  AND r.created_at  >= public._payout_day_start())
+     )
 $$;
 
-REVOKE ALL ON FUNCTION public._payout_daily_used(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._payout_daily_used(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
 -- ─── the caps the panel has to show before the owner presses approve ──────
 CREATE OR REPLACE FUNCTION public.admin_payout_limits()
@@ -273,14 +298,16 @@ DECLARE
       RETURN jsonb_build_object('ok', false, 'code', 'OVER_REQUEST_LIMIT',
                                 'limit', public._payout_request_limit());
     END IF;
-    -- _payout_daily_used counts this request already: it is pending, and only
-    -- rejected or cancelled requests are excluded. So the comparison is against
-    -- the day's total as it stands, not the total plus this amount.
-    IF public._payout_daily_used(v_req.merchant_id) > public._payout_daily_limit() THEN
+    -- Measured on the day of approval, not the day of the request. The request
+    -- being approved is taken out of the sum and its amount added back, so a request
+    -- carried over from an earlier day is counted in full today rather than counted
+    -- twice or not at all.
+    IF public._payout_daily_used(v_req.merchant_id, v_req.id) + v_req.amount
+         > public._payout_daily_limit() THEN
       RETURN jsonb_build_object('ok', false, 'code', 'OVER_DAILY_LIMIT',
                                 'limit', public._payout_daily_limit(),
-                                'used', public._payout_daily_used(v_req.merchant_id),
-                                'remaining', 0);
+                                'used', public._payout_daily_used(v_req.merchant_id, v_req.id) + v_req.amount,
+                                'remaining', GREATEST(public._payout_daily_limit() - public._payout_daily_used(v_req.merchant_id, v_req.id), 0));
     END IF;
     -- Re-evaluate available funds at approve time, under the merchant lock.$b$;
 BEGIN

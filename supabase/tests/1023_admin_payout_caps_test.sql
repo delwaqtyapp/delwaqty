@@ -1,10 +1,15 @@
 -- 1023: merchant payout caps, 5000 per request and 10000 per Cairo day.
 --
--- The day boundary assertions are the point of the fixture: a request one minute
--- before Cairo midnight must not count today, and a request one second after it
--- must. A cap that cuts the day at the server's midnight would pass every other
--- assertion here and still let a merchant spend 10000 in the two hours between
--- 22:00 and 00:00 Cairo and another 10000 immediately after.
+-- The day boundary assertions are the point of the fixture: an approval one minute
+-- before Cairo midnight must not count today, and one a second after it must. A cap
+-- that cuts the day at the server's midnight would pass every other assertion here
+-- and still let a merchant spend 10000 in the two hours between 22:00 and 00:00 Cairo
+-- and another 10000 immediately after.
+--
+-- The day is the APPROVAL day, so the approved fixtures carry reviewed_at - the
+-- timestamp admin_review_payout writes - and not only created_at. A request created
+-- yesterday and approved today is the case that proves the rule: it must not consume
+-- the day it was created, and it must count in full on the day it is approved.
 begin;
 do $$
 declare
@@ -50,10 +55,16 @@ begin
   -- one minute before Cairo midnight is yesterday; one second after is today
   -- 971's approved-region check needs an authority on any approved row, so the
   -- fixture says where the authority sat rather than leaving it NULL.
-  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,region_authority_id)
-    values (m2,4000,u_m,'approved', v_start - interval '1 minute', v_region);
-  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,region_authority_id)
-    values (m2,100,u_m,'approved', v_start + interval '1 second', v_region);
+  -- approved before Cairo midnight: created and approved yesterday, so it is not
+  -- today's usage under either arm
+  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,reviewed_at,region_authority_id)
+    values (m2,4000,u_m,'approved', v_start - interval '1 minute', v_start - interval '1 minute', v_region);
+  -- approved a second after it: today's usage
+  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,reviewed_at,region_authority_id)
+    values (m2,100,u_m,'approved', v_start + interval '1 second', v_start + interval '1 second', v_region);
+  -- created yesterday and still pending: not today's usage until it is approved
+  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)
+    values (m2,7000,u_m,'pending', v_start - interval '1 day');
   v_used := public._payout_daily_used(m2);
   assert v_used = 100, '1023: the Cairo day boundary is wrong, used='||v_used::text;
   -- a rejected request does not consume the day
@@ -110,9 +121,34 @@ begin
   assert (v_r->>'limit')::numeric = 10000, '1023: the daily refusal does not carry the limit: '||v_r::text;
   assert (v_r->>'remaining')::numeric = 0, '1023: the daily refusal does not carry the remainder: '||v_r::text;
 
-  -- a request that already exists over the cap cannot be approved either
+  -- A request created yesterday and approved today counts in full today, so with the
+  -- day already at 10000 it cannot be approved - this is the case the created_at-only
+  -- sum let through, because the request entered no comparison on either day.
+  -- The fixture row is written as postgres: INSERT on this table is granted to
+  -- postgres and service_role only (000_baseline.sql:21775-21776), so a fixture
+  -- inserted after this block switched to authenticated is denied before the
+  -- assertion it exists for ever runs. The role goes straight back, because the
+  -- approval below has to run as the caller it is testing.
+  perform set_config('role','postgres',true);
+  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)
+    values (m1,1,u_m,'pending', v_start - interval '1 day') returning id into v_id;
+  perform set_config('role','authenticated',true);
+  perform set_config('request.jwt.claim.sub',u_m::text,true);
+  v_used := public._payout_daily_used(m1);
+  assert v_used = 10000,
+    '1023: a pending request created yesterday consumed today before it was approved, used='||v_used::text;
+  perform set_config('request.jwt.claim.sub',u_owner::text,true);
+  v_r := public.admin_review_payout(v_id,true);
+  assert v_r->>'code' = 'OVER_DAILY_LIMIT',
+    '1023: a request created yesterday was approved on a day already at the limit: '||v_r::text;
+  select count(*) into v_n from public.merchant_payout_requests where id = v_id and status = 'pending';
+  assert v_n = 1, '1023: a refused approval changed the carried-over request';
+
+  -- a request that already exists over the per-request cap cannot be approved either
+  perform set_config('role','postgres',true);
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status)
     values (m2,6000,u_m,'pending') returning id into v_id;
+  perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claim.sub',u_owner::text,true);
   v_r := public.admin_review_payout(v_id,true);
   assert v_r->>'code' = 'OVER_REQUEST_LIMIT', '1023: review approved over the per-request cap: '||v_r::text;

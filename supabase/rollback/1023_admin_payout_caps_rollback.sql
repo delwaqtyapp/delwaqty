@@ -6,6 +6,7 @@
 -- panel showing a limit the server does not enforce.
 
 DROP FUNCTION IF EXISTS public.admin_payout_limits();
+DROP FUNCTION IF EXISTS public._payout_daily_used(uuid, uuid);
 DROP FUNCTION IF EXISTS public._payout_daily_used(uuid);
 DROP FUNCTION IF EXISTS public._payout_day_start();
 DROP FUNCTION IF EXISTS public._payout_daily_limit();
@@ -141,14 +142,16 @@ DECLARE
       RETURN jsonb_build_object('ok', false, 'code', 'OVER_REQUEST_LIMIT',
                                 'limit', public._payout_request_limit());
     END IF;
-    -- _payout_daily_used counts this request already: it is pending, and only
-    -- rejected or cancelled requests are excluded. So the comparison is against
-    -- the day's total as it stands, not the total plus this amount.
-    IF public._payout_daily_used(v_req.merchant_id) > public._payout_daily_limit() THEN
+    -- Measured on the day of approval, not the day of the request. The request
+    -- being approved is taken out of the sum and its amount added back, so a request
+    -- carried over from an earlier day is counted in full today rather than counted
+    -- twice or not at all.
+    IF public._payout_daily_used(v_req.merchant_id, v_req.id) + v_req.amount
+         > public._payout_daily_limit() THEN
       RETURN jsonb_build_object('ok', false, 'code', 'OVER_DAILY_LIMIT',
                                 'limit', public._payout_daily_limit(),
-                                'used', public._payout_daily_used(v_req.merchant_id),
-                                'remaining', 0);
+                                'used', public._payout_daily_used(v_req.merchant_id, v_req.id) + v_req.amount,
+                                'remaining', GREATEST(public._payout_daily_limit() - public._payout_daily_used(v_req.merchant_id, v_req.id), 0));
     END IF;
     -- Re-evaluate available funds at approve time, under the merchant lock.$b$;
 BEGIN

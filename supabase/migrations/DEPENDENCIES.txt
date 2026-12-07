@@ -105,6 +105,10 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+# 1048 caps request_withdrawal's four-argument body. 423 creates that signature and 749
+# patches its balance read in place, so 1048 is written against 749's post-image; without
+# both, the preflight refuses by name rather than capping the wrong body.
+1048 requires 423 749
 
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #

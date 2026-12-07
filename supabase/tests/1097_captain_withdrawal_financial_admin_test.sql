@@ -3,11 +3,19 @@
 -- region, one with no region of his own), the owner, and - appointed partway through, at T4 -
 -- a financial admin whose grant covers the first region and an admin whose grant covers the other.
 --
+-- T14 AND THE REGION CHECK THAT CAN HIDE IT
+--   The unresolved-applicant arm is only reachable where the region resolves, because the region
+--   check runs first: the resolver falls back to the root region, and with no root region at all
+--   the same request is refused as REGION_UNRESOLVED and never reaches the applicant arm. That is
+--   the same answer by a different door, but a probe run on a regionless database sees
+--   REGION_UNRESOLVED and concludes the applicant arm is dead code. It is not: this fixture
+--   creates root regions, which is what makes T14 able to tell the two arms apart.
+--
 -- What this proves, and why each step is here:
---   while no financial admin covers the captain's region the owner approves, and the row says
---   it was an owner approval under the fallback; the moment one covering admin exists the owner
---   is refused, and only a covering financial admin approves; the record tells the two approvals
---   apart. The third captain has no region of his own, and 887's resolver falls back to the root
+--   the owner approves whatever the coverage says, and the row records which case it was - an
+--   owner approval where no admin covers the region, and an owner approval where one does, which
+--   is the disjunction 601 and 805 were reporting from the other side; a covering financial admin
+--   approves too, and the record tells the three routes apart. Nothing bars the owner. The third captain has no region of his own, and 887's resolver falls back to the root
 --   region for that case (361:14-26), so his request stays approvable by someone - asserted,
 --   because the alternative would be a request that sits pending forever.
 BEGIN;
@@ -266,6 +274,8 @@ BEGIN
   -- so this arm builds the state itself. The DROP NOT NULL is a no-op on a database without that
   -- constraint and is what keeps the arm runnable on one that has it; the whole test rolls back, so
   -- the constraint is back the moment the file ends.
+  -- DO NOT DELETE IT AS DEAD CODE. On a database where 1098 has applied it is the only line that
+  -- lets this fixture exist, and without it the guard loses its only test.
   ALTER TABLE public.drivers ALTER COLUMN user_id DROP NOT NULL;
   INSERT INTO public.drivers(id, user_id, full_name)
   VALUES ('10970000-0000-4000-8000-0000000000d5', NULL, '1097 captain five, no account')

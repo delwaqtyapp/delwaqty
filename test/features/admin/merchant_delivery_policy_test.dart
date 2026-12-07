@@ -22,6 +22,41 @@ void main() {
     );
     expect(fulfillmentTypeFromMerchant(const {}), isNull);
   });
+  test('a blanked field that had a value is a clear, not a no-op', () {
+    expect(
+      clearedDeliveryPolicyFields(
+        fee: '',
+        minOrder: '50',
+        minutes: '30',
+        initialFee: '15',
+        initialMinOrder: '50',
+        initialMinutes: '30',
+      ),
+      ['delivery_fee'],
+    );
+    expect(
+      clearedDeliveryPolicyFields(
+        fee: '15',
+        minOrder: '',
+        minutes: '',
+        initialFee: '15',
+        initialMinOrder: '',
+        initialMinutes: '30',
+      ),
+      ['delivery_time_min'],
+    );
+    expect(
+      clearedDeliveryPolicyFields(
+        fee: '15',
+        minOrder: '50',
+        minutes: '30',
+        initialFee: '15',
+        initialMinOrder: '50',
+        initialMinutes: '30',
+      ),
+      isEmpty,
+    );
+  });
   test('out of range, non numeric or empty input is refused', () {
     expect(parseDeliveryPolicy(fee: '501', minOrder: '', minutes: ''), isNull);
     expect(parseDeliveryPolicy(fee: '', minOrder: '-1', minutes: ''), isNull);

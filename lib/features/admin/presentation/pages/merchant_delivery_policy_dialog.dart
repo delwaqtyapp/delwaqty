@@ -13,7 +13,9 @@ const int kMinDeliveryMinutes = 5;
 const int kMaxDeliveryMinutes = 240;
 
 /// Parses the three fields. Returns null when any filled field is out of range
-/// or not a number; blank fields mean "leave unchanged".
+/// or not a number. A blank field carries no value: on its own it means "leave
+/// unchanged", and [clearedDeliveryPolicyFields] is what turns a blank field
+/// that had a value into an explicit clear.
 Map<String, Object>? parseDeliveryPolicy({
   required String fee,
   required String minOrder,
@@ -52,6 +54,30 @@ Map<String, Object>? parseDeliveryPolicy({
 String? fulfillmentTypeFromMerchant(Map<String, dynamic> merchant) {
   final v = merchant['fulfillment_type'];
   return v == 'delivery' || v == 'shipping' ? v as String : null;
+}
+
+/// The fields the admin blanked that had a value when the dialog opened.
+///
+/// A blank field cannot mean "clear" by itself: the RPC reads a NULL parameter
+/// as "leave unchanged" (969), which is why clearing used to be silently
+/// ignored and the screen still said the whole policy was saved. The explicit
+/// list is how the dialog says "remove this", and the server refuses a name it
+/// does not know instead of ignoring it.
+List<String> clearedDeliveryPolicyFields({
+  required String fee,
+  required String minOrder,
+  required String minutes,
+  required String initialFee,
+  required String initialMinOrder,
+  required String initialMinutes,
+}) {
+  bool cleared(String now, String before) =>
+      before.trim().isNotEmpty && now.trim().isEmpty;
+  return [
+    if (cleared(fee, initialFee)) 'delivery_fee',
+    if (cleared(minOrder, initialMinOrder)) 'min_order',
+    if (cleared(minutes, initialMinutes)) 'delivery_time_min',
+  ];
 }
 
 /// Which of the three fields hold a value that the RPC would refuse. Blank is
@@ -244,19 +270,28 @@ class _PolicyDialogState extends State<_PolicyDialog> {
               minOrder: minOrder.text,
               minutes: minutes.text,
             );
+            final cleared = clearedDeliveryPolicyFields(
+              fee: fee.text,
+              minOrder: minOrder.text,
+              minutes: minutes.text,
+              initialFee: _initial(widget.merchant['delivery_fee']),
+              initialMinOrder: _initial(widget.merchant['min_order']),
+              initialMinutes: _initial(widget.merchant['delivery_time_min']),
+            );
             final typeChanged =
                 _fulfillmentType != null &&
                 _fulfillmentType != _fulfillmentTypeInitial;
             if (b.fee ||
                 b.minOrder ||
                 b.minutes ||
-                (p == null && !typeChanged)) {
+                (p == null && cleared.isEmpty && !typeChanged)) {
               setState(() => bad = b);
               return;
             }
             final note = reason.text.trim();
             Navigator.pop(context, <String, Object>{
               ...?p,
+              if (cleared.isNotEmpty) 'p_clear_fields': cleared,
               if (typeChanged) 'p_fulfillment_type': _fulfillmentType!,
               if (note.isNotEmpty) 'p_reason': note,
             });
@@ -288,7 +323,8 @@ Future<void> showMerchantDeliveryPolicyDialog(
     // 969: one RPC applies the type and the numeric fields in a single
     // transaction, so a failure leaves nothing applied and the failure
     // message below is true. (A lone p_reason is not a change; the server
-    // refuses it as 'Nothing to change'.)
+    // refuses it as 'Nothing to change'.) 1014: p_clear_fields carries the
+    // fields the admin blanked, because a NULL parameter means unchanged.
     await client.rpc(
       'admin_save_merchant_delivery_policy',
       params: {'p_merchant_id': merchant['id'], ...params},

@@ -54,6 +54,16 @@
 -- SECURITY DEFINER function owned by supabase_admin in public that executes
 -- dynamic SQL, so nothing can be borrowed.
 --
+-- WHAT IS ALREADY KNOWN, SO NOBODY RE-DERIVES IT
+-- 448:711, 712 and 758 revoke anon on these same three objects and have been
+-- no-ops since they were written, for the same ownership reason. They never
+-- worked; they were not superseded by anything.
+-- No migration in the tree grants or revokes EXECUTE on any of the 574 public
+-- functions owned by supabase_admin, so there is no privilege variant of this
+-- hiding in the function surface. The exposure is these three objects and
+-- nothing else: production has exactly six public objects owned by
+-- supabase_admin, and only these three are named in any GRANT or REVOKE.
+--
 -- WHEN IT UNBLOCKS
 -- Move this file into supabase/migrations under the next free number, keep the
 -- guard, and run it. The guard is the same one 1049 uses: authority check,

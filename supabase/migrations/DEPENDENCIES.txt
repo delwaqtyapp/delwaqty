@@ -105,3 +105,9 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+
+# 1020 requires 1000: it re-emits pos_create_sale on 1000's body and pins that body in its preflight,
+# so a target without 1000 refuses instead of installing a second copy of the function built from text
+# nobody reviewed. The ten-argument signature, the 945 advisory lock and the 690/691 checks it reorders
+# all arrive with 1000, so they are transitive through it and are not declared here.
+1020 requires 1000

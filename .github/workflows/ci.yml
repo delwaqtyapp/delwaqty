@@ -121,6 +121,14 @@ jobs:
         run: flutter pub get
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
+      - name: Generate localizations
+        # The localizations are a separate generator - build_runner does not
+        # touch them - and lib/l10n/app_localizations*.dart is tracked, so a
+        # stale string can only be caught if this runs before the check
+        # below. That is the whole reason this step exists: app_en.arb said
+        # "Product ID" while the committed app_localizations.dart still said
+        # "Type or scan the product barcode".
+        run: flutter gen-l10n
       - name: Generated files are committed
         # Codegen output is committed, so a source edit that never regenerated
         # ships the old string - or the old behaviour - with CI green. The
@@ -412,6 +420,14 @@ jobs:
           key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
+      - name: Generate localizations
+        # The localizations are a separate generator - build_runner does not
+        # touch them - and lib/l10n/app_localizations*.dart is tracked, so a
+        # stale string can only be caught if this runs before the check
+        # below. That is the whole reason this step exists: app_en.arb said
+        # "Product ID" while the committed app_localizations.dart still said
+        # "Type or scan the product barcode".
+        run: flutter gen-l10n
       - name: Generated files are committed
         # Codegen output is committed, so a source edit that never regenerated
         # ships the old string - or the old behaviour - with CI green. The

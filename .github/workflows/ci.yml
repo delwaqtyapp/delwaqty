@@ -463,6 +463,30 @@ jobs:
         # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
         # listening on 54322, and each attempt was colliding with the one before it.
         run: tool/start_local_db.sh --debug
+      - name: The already-applied refusal fires on a second apply
+        # The proof, not a nicety. The chain applies each migration once, so a second
+        # apply of this file never happens in this job - which left 1055's "already
+        # applied" assertion as a check whose firing nobody had seen. It was an
+        # absence check against deparsed text ('IS NOT TRUE OR') and could never
+        # fire; this step is what makes its replacement a fact instead of a claim.
+        # It applies this one file a second time and requires the refusal by name.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          file=supabase/migrations/1055_deliveries_view_party_mask.sql
+          set +e
+          psql "$DB" -v ON_ERROR_STOP=1 -f "$file" > /tmp/second_apply.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/second_apply.log
+          if [ "$rc" -eq 0 ]; then
+            echo "::error file=$file::a second apply succeeded; the already-applied refusal did not fire"
+            exit 1
+          fi
+          if ! grep -q '1055: already applied' /tmp/second_apply.log; then
+            echo "::error file=$file::the second apply failed, but not with '1055: already applied'"
+            exit 1
+          fi
       - name: Install pgTAP and test helpers
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"

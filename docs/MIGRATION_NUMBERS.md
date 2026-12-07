@@ -34,7 +34,7 @@ read.
 
 ## The list
 
-State as of 2026-12-07 12:14 EET, master `15c29dae6`, read from every branch head at blob
+State as of 2026-12-07 12:16 EET, master `15c29dae6`, read from every branch head at blob
 level rather than from branch names.
 
 | Number | File | Held by | State |
@@ -58,7 +58,7 @@ level rather than from branch names.
 | 1018 | - | reserved for `admin_upsert_product` widened to `numeric(12,3)` | RESERVED |
 | 1019 | `1019_user_region_write_path.sql` | `fix/1019-user-region-write-path`, PR #1063 | ALLOCATED, PR closed |
 | 1020 | `1020_pos_replay_before_eligibility.sql` | `pos/1020-replay-before-eligibility` | ALLOCATED, merchant integrity |
-| 1021 | `1021_pos_void_core_stock_and_deferred.sql` | pos-stock lane, #1056 | ALLOCATED |
+| 1021 | - | - | FREE, and it never held a file. One branch name claims it: `cashier/1021-pos-create-sale-stock-applied` carries `970_pos_create_sale_stamps_stock_applied.sql`, whose header says 970. The void core is 990, a different file on a different branch, PR #1056 |
 | 1022 | `1022_admin_payout_owner_only.sql` | `fix/admin-payout-owner-only`, PR #1100, head `06265d32` | ALLOCATED, the admin panel's owner-only payout RPCs |
 | 1023 | `1023_admin_payout_caps.sql` | admin panel lane, PR #1104 | ALLOCATED: caps `merchant_request_payout` and `admin_review_payout` at 5000 per request and 10000 per Cairo day |
 | 1024 | - | money chain lane | RESERVED, the order refund path: `request_refund`, `admin_review_refund`, `_finalize_order_cancel` and the insurance settle all derive what is still refundable independently |
@@ -89,7 +89,9 @@ level rather than from branch names.
 | 1050 | - | - | FREE, withdrawn 12:12 EET: the change it was reserved for replaces a body that 1080 re-emits, so a number below 1080 loses it silently. See the allocation log |
 | 1051 | filename to be recorded when cut | money lane, revoking EXECUTE on the cash-payout pair, PR #1128, branch `fix/1015-revoke-client-cash-payout` | RESERVED 2026-12-07 12:12 EET |
 | 1052 | filename to be recorded when cut | money lane, the top-up rounding close on `merchant_request_commission_topup` | RESERVED 2026-12-07 12:12 EET |
-| 1053-1079 | - | - | FREE |
+| 1053 | `1053_pos_void_core_stock_and_deferred.sql`, renumbered from 990; the file on the branch still carries 990 | pos-stock lane, PR #1056, branch `mig/990-pos-void-core-stock-and-deferred` | ALLOCATED 2026-12-07 12:16 EET: 990 is below master's high-water 1001, so the file is refused on any target that has 1001. Above every number in the tree and every reservation |
+| 1054 | the re-pin that pins 1053's output, renumbered from 998; filename to be recorded when cut | keeper | RESERVED 2026-12-07 12:16 EET: a pin must sit above the body it pins, so it cannot stay at 998 once the void core moves above 1001 |
+| 1055-1079 | - | - | FREE |
 | 1080 | `1080_pos_sync_refuses_non_positive_lines.sql` | `pos/837-non-positive-lines`, PR #1069 | ALLOCATED |
 
 ## Which copy of this list is live
@@ -127,6 +129,9 @@ either one quietly.
 | 2026-12-07 | 1043-1044 | money chain lane, released by the keeper | reserved for merchant withdrawal caps and for referral rules, and never used: the work was cut under lower numbers, `1023_admin_payout_caps.sql` in PR #1104 and `1025_referral_revocation.sql` in PR #1118. This line is "reserved for work that was cut under a lower number", which is not the same entry as a renumbering | - |
 | 2026-12-07 | 1051 | money lane | revoking EXECUTE on `merchant_request_cash_payout` and `owner_review_merchant_cash_payout`, the cash-balance pair 749 created. Not the RPCs 1023 caps, so no `requires` line is owed; 1013 re-grants `authenticated` and sorts below it | `fix/1015-revoke-client-cash-payout`, PR #1128. The branch name keeps 1015 because renaming a pushed branch means deleting it, so a scan of refs will see 1015 in a branch name and find no 1015 file |
 | 2026-12-07 | 1052 | money lane | the top-up rounding close on `merchant_request_commission_topup`: the only migration in the tree that carries that body is 535, so nothing above 1052 re-emits it | to be recorded when cut |
+| 2026-12-07 | 1053 | pos-stock lane, allocated by the keeper | the void core, cut as 990 in PR #1056, below master's high-water 1001 and therefore refused on any target that has 1001. Above every number in the tree; nothing above 1001 re-emits `_pos_void_core`, and the chain that pins it stops at 998 | `mig/990-pos-void-core-stock-and-deferred`, PR #1056, head `50512e0e`. The branch name keeps 990, the second branch today whose name is a stale number |
+| 2026-12-07 | 1054 | keeper | the re-pin on the void core, cut as 998. A pin has to sit above the body it pins | to be recorded when cut |
+| 2026-12-07 | 1021 | pos-stock lane, corrected by the keeper | recorded as the void core's new number on the strength of a branch name, and no 1021 file exists on any ref. The branch `cashier/1021-pos-create-sale-stock-applied` carries `970_pos_create_sale_stamps_stock_applied.sql`, whose header says 970, and the void core is 990, a different file on a different branch. The number is free | - |
 | 2026-12-07 | 1038 | production lane | `supabase_migrations.rollback_records`, written by the rollback file inside its own transaction and read by the applier on every run. Allocated because the lane had cut it at 1015, which was already held | `feat/rollback-records`, PR #1091 |
 
 A reserved number is held for the work named against it. If the branch is renamed the
@@ -149,7 +154,8 @@ so in that phrase rather than calling it a move.
 | --- | --- | --- | --- | --- |
 | 2026-12-07 | 1015 | 1039 | keeper | the file reads `platform_commissions.adjusts_settlement_id`, which 1026 creates, so a number below 1026 is a wrong number rather than a chain problem. #1052 had held 1015 that morning and moved the same morning |
 | 2026-12-07 | 1015 | 1038 | keeper | the production lane cut `1015_rollback_records.sql` without asking, and 1015 was already held. 1015 is free again and still above the landed top, 1014 |
-| 2026-12-07 | 990 | 1021 | keeper | 990 sat below master's high-water once 1001 landed, so it could never have run on a target that has 1001. The branch's file is `1021_pos_void_core_stock_and_deferred.sql`; PR #1056's title still says 990, which is why the move is recorded here and not in the title |
+| 2026-12-07 | 990 | 1053 | keeper | 990 sat below master's high-water once 1001 landed, so it could never have run on a target that has 1001. Nothing above 1001 re-emits `_pos_void_core` - 990's own header says 999, 1000 and 1001 do not pin it and the chain stops at 998 - and 1053 is above every number in the tree, so the requirement holds without naming each file |
+| 2026-12-07 | 998 | 1054 | keeper | 998 pins the body 990 installs, so it has to sort above it. Moving the void core above 1001 without moving the pin would leave the pin below the body it pins |
 
 ## A number must be higher than every file it depends on
 
@@ -256,9 +262,23 @@ working in both directions: it waits for the ref, and it does not wait for anyon
 number did not move with them, which is the point of this section.
 
 One caution about 1038 as it stands: its header comment names its own number. That is
-harmless while nothing hashes the file, and it is exactly the shape that stranded 970's
-pin when 1021 was renamed - a number inside a body that something later hashes. If any pin
-is ever taken over this file's functions, the number has to come out of the body first.
+harmless while nothing hashes the file, and it is the shape that strands a pin: a number
+inside a body that something later hashes. If any pin is ever taken over this file's
+functions, the number has to come out of the body first.
+
+### A branch name is not a number
+
+Renaming a pushed branch means deleting it, so a branch name keeps whatever number it was born
+with, permanently. Two today: `fix/1015-revoke-client-cash-payout` carries migration 1051, and
+`cashier/1021-pos-create-sale-stock-applied` carries
+`970_pos_create_sale_stamps_stock_applied.sql`. Neither number says anything about the file.
+
+A scan of refs will therefore report a number as held that no file holds, and this list was
+wrong once that way: it recorded 990 as renumbered to 1021 on the strength of a branch name, and
+no 1021 file exists on any ref. Branch-to-number mappings belong here as facts, and an
+allocation is never inferred from a ref name. The same mistake has a second shape - a branch
+name that outlives the file it was cut for - and the cure is the same: read the file, not the
+ref.
 
 ## Which file a person opens: the baseline, not the migration
 

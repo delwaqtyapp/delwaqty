@@ -287,6 +287,13 @@ END $m875_matrix$;
 -- See the header. Without this, the verbatim body above would leave
 -- _default_admin_permissions_for hardcoded and an owner holding the country set,
 -- which is the behaviour 876 removed.
+--
+-- The branch below that keeps 875's body when _level_default_permissions is absent
+-- is a safety net, not a supported path: 876 runs before 1040 on every target this
+-- file can reach, and the chain run applies 876 first. It is not exercised by
+-- supabase/tests/1040_admin_default_permissions_by_level_test.sql, which requires
+-- the wrapper - so a target that took the notice branch would fail that test rather
+-- than be covered by it.
 DO $m1040_keep_876_wrapper$
 BEGIN
   IF to_regprocedure('public._level_default_permissions(text)') IS NULL THEN

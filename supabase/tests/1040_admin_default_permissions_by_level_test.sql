@@ -1,18 +1,24 @@
 -- Test for 1040: 875's test, verbatim.
 --
--- UNVERIFIED UNDER ITS NEW NUMBER. This environment cannot run the pgTAP suite,
--- so whether it passes as 1040 is not measured here. If it fails under 1040,
--- the remedy is to leave the test out rather than to adjust it: a test for a
--- file that exists only to fill a hole is a test of the hole, not of the
--- feature. Provenance:
+-- MEASURED IN CI, not here: this environment has the psql client and no server
+-- binary, so the suite cannot run locally. The pgTAP job ran this file at
+-- d147aa1d59dadcd60460ba5c631b493fd7fe1bb5 (job 146683567581, run 47834741610):
+-- `psql <- supabase/tests/1040_admin_default_permissions_by_level_test.sql` among
+-- 304 files, no failing assertion, and no `_level_default_permissions is absent`
+-- notice in the log. If it fails under a later head, the remedy is to leave the
+-- test out rather than to adjust it: a test for a file that exists only to fill a
+-- hole is a test of the hole, not of the feature. Provenance:
 -- supabase/tests/875_admin_default_permissions_by_level_test.sql at origin/master.
 --
--- The one 1040-specific addition is at the end: three assertions on the
--- restored 876 wrapper. 1040's body is 875's verbatim, and 875's version of
--- _default_admin_permissions_for held its own copy of the level table, so
--- applying 1040 after 876 replaced 876's wrapper and gave an owner the country
--- set again. The three assertions measure the owner's empty set, a village
--- admin's set through the same function, and that the function delegates.
+-- The one 1040-specific addition is at the end: three assertions on the restored
+-- 876 wrapper, and they test the branch where 876 IS present. 1040's body is 875's
+-- verbatim, and 875's version of _default_admin_permissions_for held its own copy of
+-- the level table, so applying 1040 after 876 replaced 876's wrapper and gave an
+-- owner the country set again. The three assertions measure the owner's empty set, a
+-- village admin's set through the same function, and that the function delegates.
+-- The other branch - 876 absent, where the migration raises a notice and leaves
+-- 875's body in place - is not tested here and is not reachable in this repo's
+-- chain.
 
 -- Run after migration 875. Every fixture and resulting row is rolled back.
 -- The default permission set follows the admin's level, so a village admin is

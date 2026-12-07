@@ -113,6 +113,10 @@ jobs:
         # from the body 985 installed and re-points the two callers 984 and 999 define,
         # and it refuses by name when that function is absent - which it is in the
         # startup set, because the chain that creates it is held back.
+        # 1015 is the third file to hit this, after 1000 and 1001, so treat it as a rule
+        # rather than three incidents: a migration that pins or rebuilds a body installed
+        # by a held-out file is itself a held-out file, and it belongs in the glob below
+        # and in the chain array further down, in the same change that adds it.
         # Anything else that depends on a held file belongs in this glob for the same
         # reason.
         run: |

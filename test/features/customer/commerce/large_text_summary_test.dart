@@ -41,6 +41,34 @@ class _FixedLocation extends UserLocationNotifier {
   );
 }
 
+/// One line at a seven-digit price: the case where the amount used to be
+/// painted at four tenths of its size to stay on the stepper's line.
+class _BigCart extends CartNotifier {
+  @override
+  Future<List<Cart>> build() async => <Cart>[
+    Cart(
+      id: 'c1',
+      merchantId: 'm1',
+      merchantName: 'مطعم الفراخ المشوية',
+      items: const <CartItem>[
+        CartItem(
+          id: 'i2',
+          productId: 'p2',
+          productName: 'وجبة عائلية',
+          quantity: 12,
+          unitPrice: 102878.5625,
+          totalPrice: 1234542.75,
+        ),
+      ],
+      subtotal: 1234567.75,
+      deliveryFee: 12.5,
+      discount: 5,
+      total: 1234563.25,
+      updatedAt: DateTime(2026, 12, 7),
+    ),
+  ];
+}
+
 class _Cart extends CartNotifier {
   @override
   Future<List<Cart>> build() async => <Cart>[
@@ -102,6 +130,7 @@ void main() {
     Widget page, {
     double width = 320,
     double scale = 2,
+    CartNotifier Function()? cart,
   }) async {
     setGoldenViewport(tester, size: Size(width, 1600));
     await tester.pumpWidget(
@@ -109,7 +138,7 @@ void main() {
         overrides: [
           authStateProvider.overrideWith(_FakeAuth.new),
           userLocationProvider.overrideWith(_FixedLocation.new),
-          cartProvider.overrideWith(_Cart.new),
+          cartProvider.overrideWith(cart ?? _Cart.new),
           multiStoreCartEnabledProvider.overrideWith((_) async => false),
           persistedCheckoutGroupIdProvider.overrideWith((_) async => null),
           cartMerchantMinOrderProvider.overrideWith(
@@ -210,5 +239,56 @@ void main() {
       expectNoMidWordBreak(tester, label);
     }
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  // The stepper's line is the only place a customer reads the line total, and
+  // it is a money figure. Inline it shrinks to fit whatever the stepper leaves;
+  // past the floor it now takes a line of its own instead of being painted at
+  // four tenths of the size the reader asked for.
+  testWidgets('a seven-digit line total keeps its size at 320dp Arabic 2x', (
+    WidgetTester tester,
+  ) async {
+    await pump(tester, const CartPage(), cart: _BigCart.new);
+    expect(tester.takeException(), isNull);
+
+    final Finder amount = find.textContaining('1234542.75');
+    expect(amount, findsWidgets);
+    final RenderParagraph p = tester.renderObject<RenderParagraph>(
+      amount.first,
+    );
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: p.text.toPlainText(), style: p.text.style),
+      maxLines: 1,
+      textDirection: Directionality.of(tester.element(amount.first)),
+      textScaler: const TextScaler.linear(2),
+    )..layout();
+    final double natural = painter.width;
+    // The paragraph keeps its natural size and a FittedBox scales it down to
+    // the box it was given, so the painted width is the FittedBox's, not the
+    // paragraph's - reading the paragraph reports a comfortable 100% while the
+    // figure is painted at four tenths.
+    final Finder fitted = find
+        .ancestor(of: amount.first, matching: find.byType(FittedBox))
+        .first;
+    final double painted = tester.getSize(fitted).width;
+    debugPrint(
+      'line total: painted=${painted.toStringAsFixed(1)} '
+      'natural=${natural.toStringAsFixed(1)} '
+      'fit=${(painted / natural * 100).toStringAsFixed(1)}%',
+    );
+    expect(
+      painted,
+      greaterThanOrEqualTo(natural * 0.8),
+      reason: 'the figure is painted at '
+          '${(painted / natural * 100).toStringAsFixed(1)}% of its size',
+    );
+
+    // And it sits on its own line, below the stepper, rather than beside it.
+    final Rect stepper = tester.getRect(find.byIcon(Icons.add).first);
+    expect(
+      tester.getTopLeft(amount.first).dy,
+      greaterThan(stepper.bottom),
+      reason: 'the amount is still sharing the stepper line',
+    );
   });
 }

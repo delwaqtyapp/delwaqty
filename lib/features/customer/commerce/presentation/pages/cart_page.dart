@@ -602,9 +602,43 @@ class _CartItemCard extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.md),
-            Row(
-              children: [
-                _QuantityButton(
+            LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints c) {
+                final String amountText =
+                    '${formatMoney(lineTotal)} ${l10n.egp}';
+                final TextScaler scaler = MediaQuery.textScalerOf(context);
+                final TextStyle amountStyle = AppTextStyles.price.copyWith(
+                  color: colorScheme.primary,
+                );
+                // The stepper's own width, measured rather than assumed: two
+                // 40dp buttons and two 16dp gaps around the quantity, whose
+                // width depends on the digit count and the text scale.
+                final double stepper =
+                    AppSpacing.d40 * 2 +
+                    AppSpacing.d16 * 2 +
+                    _measureText(
+                      '${item.quantity}',
+                      AppTextStyles.titleMedium,
+                      scaler,
+                    );
+                final double available = c.maxWidth - stepper;
+                final double natural = _measureText(
+                  amountText,
+                  amountStyle,
+                  scaler,
+                );
+                // Below this the figure is no longer the size the reader asked
+                // for: at 320dp Arabic 2x a seven-digit total was 224.4dp
+                // painted into 90.2dp, a 40.2% fit, smaller than the quantity
+                // beside it.
+                final bool stackAmount =
+                    available <= 0 || natural > available * _minAmountFit;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        _QuantityButton(
                   icon: Icons.remove,
                   tooltip: AppLocalizations.of(context).decrease,
                   onPressed: () async {
@@ -640,24 +674,38 @@ class _CartItemCard extends ConsumerWidget {
                         );
                   },
                 ),
-                // The stepper is a fixed width; the line total takes what
-                // is left and shrinks rather than pushing the minus button
-                // off the card (measured 62px over at 320dp English 2x, and
-                // the minus button entirely outside the card at 360dp
-                // Arabic 2x).
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: ReadableFitText(
-                      '${formatMoney(lineTotal)} ${l10n.egp}',
-                      atomic: true,
-                      style: AppTextStyles.price.copyWith(
-                        color: colorScheme.primary,
-                      ),
+                        // Inline, the total takes what the stepper leaves and
+                        // shrinks rather than pushing the minus button off the
+                        // card. It stays inline only while that leaves it
+                        // readable; past the floor it takes a line of its own
+                        // rather than being painted at four tenths of its size.
+                        if (!stackAmount)
+                          Expanded(
+                            child: Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: ReadableFitText(
+                                amountText,
+                                atomic: true,
+                                style: amountStyle,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                  ),
-                ),
-              ],
+                    if (stackAmount) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: ReadableFitText(
+                          amountText,
+                          atomic: true,
+                          style: amountStyle,
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -745,3 +793,23 @@ class _SummaryRow extends StatelessWidget {
     );
   }
 }
+
+/// A text's width at the size it will actually paint, so a layout can decide
+/// before it paints. Resolve the style against the ambient default first: a
+/// painter without a family measures the fallback at roughly one em per
+/// character and doubles every word.
+double _measureText(String text, TextStyle style, TextScaler scaler) {
+  final TextPainter painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+  )..layout();
+  final double w = painter.width;
+  painter.dispose();
+  return w;
+}
+
+/// The smallest share of its natural width a money figure may be painted at
+/// before it takes a line of its own instead.
+const double _minAmountFit = 0.8;

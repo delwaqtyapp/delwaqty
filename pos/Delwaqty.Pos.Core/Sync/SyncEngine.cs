@@ -48,10 +48,20 @@ namespace Delwaqty.Pos.Core.Sync
         private readonly SyncClient _client;
         private readonly string _merchantId;
 
-        public SyncEngine(OutboxStore store, SyncClient client, string merchantId)
+        public SyncEngine(OutboxStore store, SyncClient client, string merchantId,
+                          Sales.LocalSalesLog sales = null)
         {
-            _store = store; _client = client; _merchantId = merchantId;
+            _store = store; _client = client; _merchantId = merchantId; _sales = sales;
         }
+
+        /// <summary>
+        /// The device's own sales journal, when the caller has one. A sale the server
+        /// answers as a duplicate is marked there as booked-with-figures-unconfirmed,
+        /// because the duplicate answer carries only the sale id. Null in callers that
+        /// only exercise the queue; the marker is a statement about a sale, so a caller
+        /// with no journal has nothing to mark.
+        /// </summary>
+        private readonly Sales.LocalSalesLog _sales;
 
         public sealed class OpFailure
         {
@@ -311,6 +321,33 @@ namespace Delwaqty.Pos.Core.Sync
             return result;
         }
 
+        /// <summary>
+        /// A replay is answered with the sale id and nothing else, so the till cannot claim
+        /// the server's figures match its own. This marks the sale "booked, figures not
+        /// confirmed" - and clears it when a later answer does carry the figures, because
+        /// that answer is exactly what the marker was waiting for.
+        /// </summary>
+        private void MarkReplay(string opId, JsonElement r, bool dup, bool ok)
+        {
+            var op = _store.Get(opId);
+            if (op == null) return;
+            if (op.Type == "sale" && dup)
+            {
+                _sales.SetFiguresUnconfirmed(opId, !r.TryGetProperty("total", out var t) || t.ValueKind != JsonValueKind.Number);
+                return;
+            }
+            // A void answered as replayed means the sale was already voided when this push
+            // landed - voided between the guard's read and the wire, or by another device.
+            // The till must not call that settled: the reversal's figures were decided
+            // without it seeing the answer. Same marker, not a second state.
+            if (op.Type == "sale_void" && ok &&
+                r.TryGetProperty("replayed", out var rep) && rep.ValueKind == JsonValueKind.True)
+            {
+                var saleRef = PushRejection.SaleOpIdOf(op.PayloadJson);
+                if (!string.IsNullOrEmpty(saleRef)) _sales.SetFiguresUnconfirmed(saleRef, true);
+            }
+        }
+
         private async Task FlushShiftOpen(OutboxOp op, FlushResult result,
             HashSet<string> failedIds, HashSet<string> unresolvedShifts)
         {
@@ -494,6 +531,7 @@ namespace Delwaqty.Pos.Core.Sync
                         if (ok || dup)
                         {
                             if (opId != null) done.Add(opId);
+                            if (opId != null && _sales != null) MarkReplay(opId, r, dup, ok);
                             // shift_open results carry the server shift id
                             // (migration 340) — feed the explicit shift map.
                             if (opId != null &&

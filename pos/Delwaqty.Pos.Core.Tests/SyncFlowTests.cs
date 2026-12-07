@@ -9,6 +9,15 @@ namespace Delwaqty.Pos.Core.Tests
 {
     public class SyncEngineLocalRpcTests : IDisposable
     {
+        private static SaleBuilder Sale_OneLine(decimal price)
+        {
+            var b = new SaleBuilder { ShiftId = "shift-1" };
+            b.AddLine(new SaleLine { Name = "صنف", Qty = 1, UnitPrice = price });
+            b.AddPayment("cash", price);
+            b.Close();
+            return b;
+        }
+
         // The sale-state read a requeued void makes before it is sent. "Completed, nothing
         // returned" is the ordinary case: the reversal is still the right thing to send.
         private const string VoidReadable = "{\"ok\":true,\"status\":\"completed\",\"returned_total\":0}";
@@ -196,6 +205,66 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Equal(2, stub.Pushes.Count);
                 Assert.Contains("srv-shift-1", stub.Pushes[1].Body);
                 Assert.DoesNotContain("local-shift-1", stub.Pushes[1].Body);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task A_Replayed_Sale_Is_Booked_With_Its_Figures_Unconfirmed()
+        {
+            // A duplicate answer carries the sale id and nothing else. A replay happens
+            // exactly when the first answer was lost, so the till never saw the server's
+            // total, its repricing or its commission flag. The sale is on the server - it is
+            // not a failure - but the till cannot claim the two agree, and it says so on the
+            // sale instead of assuming it.
+            var built = Sale_OneLine(100m);
+            var sale = OutboxPayloads.Sale(built);
+            var dupAnswer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + sale.OpId +
+                            "\",\"ok\":true,\"duplicate\":true,\"sale_id\":\"srv-1\"}]}";
+            var stub = new StubHandler().Ok(dupAnswer);
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var db = new PosLocalDb(_path, importLegacy: false))
+            {
+                db.Sales.Add(new LocalSalesLog.OutboxOpRef(sale.OpId), built, "shift-1");
+                db.Outbox.Enqueue(sale);
+                var engine = new SyncEngine(db.Outbox, client, "m-1", db.Sales);
+
+                var res = await engine.FlushAsync();
+
+                Assert.Equal(1, res.Synced);                       // booked, not failed
+                var row = db.Sales.Get(sale.OpId);
+                Assert.NotNull(row);
+                Assert.True(row.FiguresUnconfirmed);
+                Assert.Equal("completed", row.Status);             // not an error state
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task A_Later_Replay_That_Carries_The_Figures_Clears_The_Marker()
+        {
+            // The marker must not outlive the answer it was waiting for. A server that
+            // learns to carry the figures on a duplicate must be able to replace "unknown"
+            // with the real ones - otherwise the till shows a warning forever.
+            var built = Sale_OneLine(100m);
+            var sale = OutboxPayloads.Sale(built);
+            var withoutFigures = "{\"ok\":true,\"results\":[{\"op_id\":\"" + sale.OpId +
+                                 "\",\"ok\":true,\"duplicate\":true,\"sale_id\":\"srv-1\"}]}";
+            var withFigures = "{\"ok\":true,\"results\":[{\"op_id\":\"" + sale.OpId +
+                              "\",\"ok\":true,\"duplicate\":true,\"sale_id\":\"srv-1\",\"total\":100}]}";
+            var stub = new StubHandler().Ok(withoutFigures).Ok(withFigures);
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var db = new PosLocalDb(_path, importLegacy: false))
+            {
+                db.Sales.Add(new LocalSalesLog.OutboxOpRef(sale.OpId), built, "shift-1");
+                db.Outbox.Enqueue(sale);
+                var engine = new SyncEngine(db.Outbox, client, "m-1", db.Sales);
+                await engine.FlushAsync();
+                Assert.True(db.Sales.Get(sale.OpId).FiguresUnconfirmed);
+
+                // The same op comes back around with the figures this time.
+                db.Outbox.MarkUnsynced(sale.OpId);
+                await engine.FlushAsync();
+
+                Assert.False(db.Sales.Get(sale.OpId).FiguresUnconfirmed);
             }
         }
 

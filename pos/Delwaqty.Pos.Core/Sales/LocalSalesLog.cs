@@ -24,6 +24,16 @@ namespace Delwaqty.Pos.Core.Sales
             public string CustomerId;
             public string CustomerName;
             public string Status;         // completed | voided
+            /// <summary>
+            /// The server booked this sale but this till never saw the figures it decided
+            /// with. A replay (a duplicate answer to a push whose first answer was lost)
+            /// carries only the sale id - not the server's total, not whether it repriced a
+            /// line, not whether it could record the commission - so the till cannot claim
+            /// the two agree. It is NOT a failure: the sale is on the server. It is the
+            /// honest state of what this device knows, and a later replay that does carry
+            /// the figures clears it.
+            /// </summary>
+            public bool FiguresUnconfirmed;
             public DateTimeOffset CreatedAt;
         }
 
@@ -48,10 +58,12 @@ namespace Delwaqty.Pos.Core.Sales
                     " customer_id TEXT," +
                     " customer_name TEXT," +
                     " status TEXT NOT NULL DEFAULT 'completed'," +
-                    " created_at TEXT NOT NULL);" +
+                    " created_at TEXT NOT NULL," +
+                    " figures_unconfirmed INTEGER NOT NULL DEFAULT 0);" +
                     "CREATE INDEX IF NOT EXISTS local_sales_shift ON local_sales(shift_id);";
                 cmd.ExecuteNonQuery();
             }
+            EnsureFiguresColumn();
         }
 
         public void Add(OutboxOpRef op, SaleBuilder sale) { Add(op, sale, sale.ShiftId); }
@@ -103,6 +115,59 @@ namespace Delwaqty.Pos.Core.Sales
             }
         }
 
+        /// <summary>
+        /// Installs the marker column on a database written before it existed. An install
+        /// that already has the table keeps its rows; only the column is added.
+        /// </summary>
+        private void EnsureFiguresColumn()
+        {
+            var have = false;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "PRAGMA table_info(local_sales);";
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read())
+                        if (string.Equals(r.GetString(1), "figures_unconfirmed", StringComparison.Ordinal)) have = true;
+            }
+            if (have) return;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "ALTER TABLE local_sales ADD COLUMN figures_unconfirmed INTEGER NOT NULL DEFAULT 0;";
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        /// <summary>
+        /// Mark, or clear, "the server booked this and this till never saw the figures it
+        /// decided with". Clearing matters as much as setting: a replay that carries the
+        /// figures is the answer this marker was waiting for, so it must not be ignored as
+        /// "already booked".
+        /// </summary>
+        public void SetFiguresUnconfirmed(string opId, bool unconfirmed)
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "UPDATE local_sales SET figures_unconfirmed = $v WHERE op_id = $id;";
+                cmd.Parameters.AddWithValue("$v", unconfirmed ? 1 : 0);
+                cmd.Parameters.AddWithValue("$id", opId);
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        /// <summary>The sale row for one op, or null when this device never logged it.</summary>
+        public Entry Get(string opId)
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT op_id, shift_id, total, payments, customer_id, customer_name, status," +
+                    " created_at, figures_unconfirmed FROM local_sales WHERE op_id = $id;";
+                cmd.Parameters.AddWithValue("$id", opId);
+                using (var r = cmd.ExecuteReader())
+                    return r.Read() ? Read(r) : null;
+            }
+        }
+
         public void MarkVoided(string opId)
         {
             using (var cmd = Cmd())
@@ -149,7 +214,7 @@ namespace Delwaqty.Pos.Core.Sales
             using (var cmd = Cmd())
             {
                 cmd.CommandText =
-                    "SELECT op_id, shift_id, total, payments, customer_id, customer_name, status, created_at" +
+                    "SELECT op_id, shift_id, total, payments, customer_id, customer_name, status, created_at, figures_unconfirmed" +
                     " FROM local_sales WHERE shift_id = $s ORDER BY created_at;";
                 cmd.Parameters.AddWithValue("$s", shiftId ?? "");
                 using (var r = cmd.ExecuteReader()) while (r.Read()) list.Add(Read(r));
@@ -163,7 +228,7 @@ namespace Delwaqty.Pos.Core.Sales
             using (var cmd = Cmd())
             {
                 cmd.CommandText =
-                    "SELECT op_id, shift_id, total, payments, customer_id, customer_name, status, created_at" +
+                    "SELECT op_id, shift_id, total, payments, customer_id, customer_name, status, created_at, figures_unconfirmed" +
                     " FROM local_sales ORDER BY created_at DESC LIMIT $lim;";
                 cmd.Parameters.AddWithValue("$lim", limit);
                 using (var r = cmd.ExecuteReader()) while (r.Read()) list.Add(Read(r));
@@ -256,6 +321,7 @@ namespace Delwaqty.Pos.Core.Sales
                 CustomerName = r.IsDBNull(5) ? null : r.GetString(5),
                 Status = r.GetString(6),
                 CreatedAt = DateTimeOffset.Parse(r.GetString(7)),
+                FiguresUnconfirmed = r.FieldCount > 8 && !r.IsDBNull(8) && r.GetInt32(8) != 0,
             };
         }
 

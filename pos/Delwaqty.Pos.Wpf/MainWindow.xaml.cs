@@ -122,7 +122,7 @@ namespace Delwaqty.Pos.Wpf
             // record is the only copy until the cashier acknowledges it.
             foreach (var e in _localDb.CommissionMissing.All())
                 _commissionMissingSales.Add(new KeyValuePair<string, string>(e.SaleId, e.OpId));
-            _engine = new SyncEngine(_localDb.Outbox, _sync, state.MerchantId);
+            _engine = new SyncEngine(_localDb.Outbox, _sync, state.MerchantId, _localDb.Sales);
             _licenseRefresher = new LicenseRefresher(activation, _sync);
             _mode = LicenseGuard.Evaluate(state, DateTimeOffset.UtcNow);
 

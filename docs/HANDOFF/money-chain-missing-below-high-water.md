@@ -5,9 +5,24 @@ Measured 2026-12-07 against `prod-shape-dump-20261207-v5-5020db01.sql`
 which is production's own catalog as `tool/shape_dump.py` read it.
 
 Production's migration registry high-water is **877**. This document is about the files at or
-below 877 whose objects production does not have. It exists because "apply everything above
-877 in numeric order" is not a plan that can work while those are missing: the chain above 877
-refuses without them, and it refuses by name.
+below 877 whose objects production does not have.
+
+## Why these files are missing, and why the list keeps growing
+
+**`910` was renumbered from `752` because `752` sits below the high-water, and a plain push of
+it would have been skipped silently.** That is the mechanism, and it is worth stating plainly
+before the list, because the list is a symptom and this is the disease.
+
+A migration file that lands on master with a number below the current high-water is never
+applied. No error is raised, no record is written, and nothing in the chain notices: the
+applier takes the next number above the mark and moves on. The gap is invisible from the
+registry, which stays internally consistent the whole time.
+
+So the twelve files below are not one accident. They are what that mechanism produces, one file
+at a time, whenever someone writes a migration whose number is already taken or already passed.
+**It is not historical.** Any file numbered below 877 that lands today is also never applied,
+and the gap grows while this document is being worked on. A note that lists twelve files
+without naming why they are missing invites the reader to treat it as a one-off.
 
 ## The rule that makes the measurement valid
 
@@ -33,6 +48,50 @@ Two further limits, both learned the hard way on the same day:
 
 Only a live `to_regprocedure` and `pg_get_functiondef` on production settle existence and body
 together. Where the live catalog disagrees with the dump, the dump is what loses.
+
+## What the dump is, and what replaying it can prove
+
+**The dump is a declaration list sorted by object type, not an application order.** Tables come
+first, then policies, then extensions, then triggers, then functions. Replaying it in file order
+therefore cannot reproduce production's catalog, and no result from that replay is evidence
+about the catalog.
+
+The ordering shows up as three distinct classes of failure, all with the same cause:
+
+- **Triggers.** All 186 `CREATE TRIGGER` statements sit at lines 5291-5476; the first function
+  body in the file starts at 5785. Every one of them runs before the function it names exists,
+  and each fails with an error that names the *function*, never the word "trigger":
+  `ERROR: function _trg_admin_tables_owner_write() does not exist`. A grep of the load's error
+  log for "trigger" returns nothing, which is why this looked like silent loss for an hour.
+- **Policies.** 131 of 353 land. The ones that do not fail on the same missing functions
+  (`_is_country_admin_uid`, `_admin_member_scope`, `is_merchant_owner`); the 131 that survive
+  are those whose `USING` or `WITH CHECK` needs no function at all.
+- **Tables.** 229 tables and 8 views are present against 235 tables declared. `public.chat_rooms`
+  is declared at line 640 and its `CREATE TABLE` fails at 667 on
+  `function next_chat_reference() does not exist`, a default calling a function defined later
+  in the same file. `public.geo_places` and `public.regions` fail the same way. They are
+  declared and absent, not missing from the dump.
+
+Measured on a single-pass load: **981 of 981 functions, 131 of 353 policies, 0 of 186 triggers.**
+An earlier load that reported 181 triggers was a two-pass load, and the second pass found the
+functions the first had created. The number of passes was the variable; nothing about the load
+flags was.
+
+**The replay this document used is not a faithful load, and one more thing is wrong with it.**
+The database the 35-file replay ran against does not have `public._merchant_region_id(uuid)`,
+which the dump declares at line 11092 and a clean load of the same dump creates. So refusals
+that name an object the dump declares are harness gaps until they are re-run on a database
+built from the dump, and the 15 refusals already reported need re-attributing before any of them
+is used to say which gap is unrepaired.
+
+**A faithful rehearsal needs a PostgreSQL 17 target, and that is a requirement rather than a
+caveat.** 570 of the dump's statements are `GRANT ... MAINTAIN` on the PostGIS catalog
+relations, and a 16.2 harness rejects every one with `unrecognized privilege type "maintain"`.
+Until there is a PG17 target, **the rehearsal cannot be the thing that decides whether the chain
+is safe.**
+
+What the replay *is* good for is what it has already been used for: function and table presence.
+That is the edge of it.
 
 ## The files
 
@@ -90,18 +149,32 @@ Two of the ten overlap a later file, and in both cases numeric order resolves it
 
 No other file among the twelve is re-created or altered by any file above it.
 
+## What the chain above 877 already repairs
+
+Three of the twelve have a repair above the high-water, and for those the plan is not "place the
+missing file first" but "run the chain":
+
+- **`851`'s `account_day_totals`** - `919_direct_payments_day_totals.sql:84` creates it with
+  `CREATE OR REPLACE VIEW public.account_day_totals AS`.
+- **`856`'s returns pair** - `984_cashier_returns_gap_restore.sql:294` creates
+  `_pos_return_commission` and `984:374` creates `cashier_return_sale`, both from `856`'s text,
+  and `984`'s header says so in words. `985:645`, `985:720`, `999:172` and `1001:76` re-create
+  those bodies above it. **`984` does not depend on `856`; it carries it.**
+- **`865`'s four-argument `cashier_sync_pull`** - `900_incremental_pull_cursor_cap.sql:32`
+  creates it and `903_incremental_pull_one_snapshot.sql:28` re-creates it.
+
+Whether those repairs actually run on production still depends on the objects they in turn
+require, and that is a faithful-replay question, which per the section above needs PG17.
+
 ## What this document does not claim
 
-- It does not claim these twelve are the only gaps at or below 877. It claims that these ten files
-  create objects production does not have. A file that only alters objects, or whose objects
-  are all named by an earlier file, cannot be classified this way.
-- It does not claim the chain above 877 is complete. It claims the chain above 877 cannot apply
-  until these land, and it names which refusals come from which missing object:
-  `900` and `903` need `865`'s four-argument pull; `919` needs `851`'s view; `984`, `985`,
-  `999`, `1000` and `1001` need `856`'s returns path; `885` needs `875`'s level reader;
-  `969` needs the gate helpers `876` installs.
-- It is not a rehearsal result. A replay of the 35 files against a database built from this
-  dump produced 15 refusals, and that database is not faithful enough to report from: it
-  declares 981 functions and has 981, but 353 policies declared and 131 present, 186 triggers
-  declared and 0 present, with no error text explaining the triggers. Those numbers are a
-  finding about the load, not about production.
+- It does not claim these twelve are the only gaps at or below 877. It claims that these twelve
+  files create objects production does not have. A file that only alters objects, or whose
+  objects are all named by an earlier file, cannot be classified this way.
+- It does not claim the chain above 877 is complete. It claims that the objects the chain needs
+  from below the high-water are, for three of the twelve, supplied by the chain itself; the
+  rest are not, and `885` needs `875`'s level reader while `969` needs the gate helpers `876`
+  installs.
+- It does not claim the replay behind these numbers is faithful. It is not, for the reasons
+  above, and no refusal list from it should be used until it is re-run on a database built from
+  the dump against a PG17 target.

@@ -155,3 +155,18 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+#
+# 1116 requires 749 and 849: it replaces 749's _749_post_remittance_commissions and
+# restores 849's captain_report_customer_refused, so a target missing either would
+# install a body that calls a function it does not have.
+1116 requires 749 849
+
+# 1117 requires 1116: it pays a customer_delivery_debts row from the wallet, and that
+# table is 1116's. Without the edge the applier has no reason to put 1116 first.
+1117 requires 1116
+
+# 1118 requires 1116, 749 and 595: it replaces 1116's _capture_customer_refusal_debt,
+# 749's _749_post_remittance_commissions, and 595's _record_delivery_earnings, which is
+# the one place the waiver is spent.
+1118 requires 1116 749 595

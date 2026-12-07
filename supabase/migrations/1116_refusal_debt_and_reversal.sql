@@ -1,4 +1,4 @@
--- 912: a refusal the customer simply did not want becomes a debt that blocks
+-- 1116: a refusal the customer simply did not want becomes a debt that blocks
 --      his next order, and a refusal that turns out to be false can finally be
 --      taken back.
 --

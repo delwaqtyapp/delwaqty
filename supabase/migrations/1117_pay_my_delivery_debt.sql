@@ -1,4 +1,4 @@
--- 970: the customer pays his own delivery-fee debt from his wallet.
+-- 1117: the customer pays his own delivery-fee debt from his wallet.
 --
 -- WHY
 --   912 made a refused delivery a debt that blocks the next order. The only way

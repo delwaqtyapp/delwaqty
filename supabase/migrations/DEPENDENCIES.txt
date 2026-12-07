@@ -106,6 +106,14 @@
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
 
+# 1026 adds one column to public.platform_commissions and declares no dependency: 000_baseline
+# creates both that table and public.platform_settlements, and 1026 patches no object any later
+# migration creates and writes no value any CHECK introduces. It does not depend on 1015 either,
+# in either direction: 1015 writes the column and refuses at its own preflight if the column is
+# absent, which is the right place for that refusal because 1015 is the file that needs it. A
+# target that has 1026 without 1015 is a database with an unused column, which is harmless; the
+# reverse is a writer with nowhere to write, which 1015's preflight catches by name.
+
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each

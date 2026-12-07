@@ -441,7 +441,14 @@ class AuthField extends StatelessWidget {
         ),
         decoration: InputDecoration(
           hintText: hint,
-          hintMaxLines: 1,
+          // At text scale 2 on a 320dp phone a one-line hint ellipsises to
+          // "كود الدعوة (ا..." and the customer cannot read what the field is
+          // for - "(optional)" disappears first, which is the part that tells
+          // them they may skip it. The hint wraps to two lines instead. A field
+          // whose hint wraps grows by one hint line to hold it; nothing moves
+          // horizontally, the order is unchanged, and at text scale 1 no hint
+          // wraps so nothing changes there at all.
+          hintMaxLines: 2,
           hintStyle: const TextStyle(
             color: AuthKit.hint,
             fontSize: 14,

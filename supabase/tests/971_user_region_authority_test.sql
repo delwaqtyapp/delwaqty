@@ -255,13 +255,15 @@ DECLARE
   v_m uuid := gen_random_uuid();
   v_m2 uuid := gen_random_uuid();
   v_m3 uuid := gen_random_uuid();
+  v_m4 uuid := gen_random_uuid();
   v_noregion uuid := gen_random_uuid();
+  v_noregion2 uuid := gen_random_uuid();
   v_req4 uuid;
+  v_req5 uuid;
   v_a uuid := gen_random_uuid();
   v_b uuid := gen_random_uuid();
   v_req uuid;
   v_req2 uuid;
-  v_req3 uuid;
   v_res jsonb;
   -- _is_country_admin_uid needs an assignment with scope 'descendants' on a
   -- region with no parent, so the admin in this block holds the country root.
@@ -412,38 +414,44 @@ BEGIN
     RAISE EXCEPTION '971: the platform owner could not pay a platform-authority row: %', v_res;
   END IF;
 
-  -- (d) mark-paid refuses when the approve-time debit is not there. Approve a
-  -- third payout, remove its debit, then try to pay it.
-  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
+  -- (d) mark-paid refuses when the approve-time debit is not there. This needs
+  -- its own merchant: one merchant may hold only one pending payout at a time,
+  -- and the request in (c) is still pending because its approval was refused.
+  INSERT INTO auth.users(id, email)
+  VALUES (v_noregion2, v_noregion2::text || '@971.invalid') ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id, email, role)
+  VALUES (v_noregion2, v_noregion2::text || '@971.invalid', 'merchant') ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  INSERT INTO public.merchants(id, owner_user_id, name, type) VALUES (v_m4, v_noregion2, '971-d', 'grocery');
+  INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, description) VALUES (v_m4, 'credit', 500, '971 fixture');
+  PERFORM set_config('request.jwt.claim.sub', v_noregion2::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.merchant_request_payout(50, v_m2);
+  v_res := public.merchant_request_payout(50, v_m4);
   PERFORM set_config('role','none',true);
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: the third payout request failed: %', v_res;
   END IF;
-  v_req3 := (v_res->>'id')::uuid;
-  -- The owner of v_m2 has no authority region, so this approval is refused for
-  -- the same reason as (c); give the row an authority region directly to reach
-  -- the ledger check, which is what (d) is about.
-  INSERT INTO public.user_region_preferences(user_id, region_id, source) VALUES (v_sup, v_country, 'verified');
+  v_req5 := (v_res->>'id')::uuid;
+  -- Its owner has no authority region either, so give them one directly: this
+  -- block is about the ledger guard, not about where authority comes from.
+  INSERT INTO public.user_region_preferences(user_id, region_id, source) VALUES (v_noregion2, v_country, 'verified');
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_review_payout(v_req3, true);
+  v_res := public.admin_review_payout(v_req5, true);
   PERFORM set_config('role','none',true);
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: the third approval failed: %', v_res;
   END IF;
   DELETE FROM public.merchant_ledger
-   WHERE merchant_id = v_m2 AND entry_type = 'debit'
-     AND description = 'Payout request ' || v_req3::text;
+   WHERE merchant_id = v_m4 AND entry_type = 'debit'
+     AND description = 'Payout request ' || v_req5::text;
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req3, '971 no debit');
+  v_res := public.admin_mark_payout_paid(v_req5, '971 no debit');
   PERFORM set_config('role','none',true);
   IF v_res->>'code' IS DISTINCT FROM 'LEDGER_NOT_RECONCILED' THEN
     RAISE EXCEPTION '971: mark-paid accepted a row whose debit is missing: %', v_res;
   END IF;
-  IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req3) IS DISTINCT FROM 'approved' THEN
+  IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req5) IS DISTINCT FROM 'approved' THEN
     RAISE EXCEPTION '971: the refused mark-paid changed the row';
   END IF;
 

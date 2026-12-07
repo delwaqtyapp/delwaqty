@@ -114,7 +114,7 @@ BEGIN
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by) VALUES
     (a1,r1,'self',o),(a2,r1,'descendants',o),
     (a5,r1,'descendants',o),(a5,r2,'descendants',o),
-    (a9,(SELECT id FROM public.regions WHERE parent_region_id IS NULL),'descendants',o); -- a9 is the country admin: country status is a 'descendants' assignment on the root, which is the platform root now that r1 hangs under it
+    (a9,r1,'descendants',o); -- a9 stays region-scoped: 'descendants' on r1 covers r1 and r1c and nothing else. Assigning him the platform root instead would make him a country admin, and then the M2 negative control stops being negative - he could approve req2 in r2, and the list expectation right below would see merch2's request
   -- a1 holds ORDER_VIEW in r1 (the grant L2 lets it delegate from);
   -- a2 holds VERIFICATION_GRANT in r1 (the M3 fail-closed holder);
   -- a9 holds the payout-approval permission in r1.

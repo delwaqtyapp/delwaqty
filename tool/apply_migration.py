@@ -174,6 +174,7 @@ Access Tokens.
 """
 
 import argparse
+import base64
 import hashlib
 import inspect
 import json
@@ -848,17 +849,57 @@ def rollback_records(transport):
                    % sql_literal(ROLLBACK_RECORDS), read_only=True)
     if not present or str(present[0][0]).strip().lower() not in ("t", "true"):
         return {}
+    # The free text is base64 on the way out. psql's aligned-free output
+    # separates fields inside a row but not rows themselves, so a reason with a
+    # newline in it - which is what an operator pasting an explanation writes -
+    # arrived as two short rows and the row check below refused a legitimate
+    # rollback. Base64 has no newlines, so the row survives any transport.
     rows = read(transport,
-                "SELECT version, rolled_back_at::text, reason, operator FROM %s "
-                "ORDER BY rolled_back_at" % ROLLBACK_RECORDS, read_only=True)
+                "SELECT version, rolled_back_at::text, "
+                "encode(convert_to(reason, 'UTF8'), 'base64'), "
+                "encode(convert_to(operator, 'UTF8'), 'base64') "
+                "FROM %s ORDER BY rolled_back_at" % ROLLBACK_RECORDS,
+                read_only=True)
+    return parse_rollback_rows(rows)
+
+
+def parse_rollback_rows(rows):
+    """{version: (rolled_back_at, reason, operator)} from four-column rows.
+
+    Pure, so the self-test can drive the multiline case without a database.
+    """
     out = {}
     for row in rows:
         if len(row) < 4:
             raise Refused(
                 "the rollback record table replied with %d column(s) for a row, so "
                 "nothing about that rollback can be reported from it" % len(row))
-        out[row[0]] = (row[1], row[2], row[3])
+        try:
+            reason = base64.b64decode(row[2] or "").decode("utf-8")
+            operator = base64.b64decode(row[3] or "").decode("utf-8")
+        except Exception:  # noqa: BLE001 - any decode failure is the same refusal
+            raise Refused(
+                "the rollback record for %r carries text this tool could not decode, "
+                "so its reason cannot be reported" % (row[0],))
+        out[row[0]] = (row[1], reason, operator)
     return out
+
+
+def report_rollback_records(transport):
+    """Lines for the rollback report. Never a refusal.
+
+    A query about history cannot stop a fix that has nothing to do with history.
+    If the records cannot be read, that is printed and the run continues: the
+    absence of the table is the ordinary case on a database that predates it, and
+    a permissions or timeout failure is the same kind of news, not a reason to
+    refuse to apply something unrelated. --verify never reaches this, because it
+    returns before the plan.
+    """
+    try:
+        return render_rollback_records(rollback_records(transport))
+    except Refused as exc:
+        return ["rollback records could not be read: %s. Continuing: nothing this "
+                "run applies depends on it." % exc]
 
 
 def render_rollback_records(records, limit=20):
@@ -871,9 +912,11 @@ def render_rollback_records(records, limit=20):
              "this database, even though its registry row is:" % len(records)]
     for version in sorted(records, key=lambda v: (len(v), v))[:limit]:
         when, reason, operator = records[version]
+        # One line per record, whatever the reason held: the text is preserved in
+        # the table and flattened only for the report.
         lines.append("  %s rolled back %s by %s: %s"
-                     % (version, when, operator or "unknown",
-                        reason or "no reason recorded"))
+                     % (version, when, " ".join((operator or "unknown").split()),
+                        " ".join((reason or "no reason recorded").split())))
     if len(records) > limit:
         lines.append("  ... and %d more" % (len(records) - limit))
     return lines
@@ -1603,6 +1646,13 @@ def attribution():
 # ---------------------------------------------------------------------------
 # Self-test
 # ---------------------------------------------------------------------------
+class _FailingHistory:
+    """A transport whose history read fails, for the non-fatal report case."""
+
+    def read_only_rows(self, sql):
+        raise Refused("the history table is on fire")
+
+
 def self_test():
     cases = []
 
@@ -1834,6 +1884,27 @@ def self_test():
     case("a record with no operator or reason still prints",
          render_rollback_records({"984": ("t", None, "")})[1]
          == "  984 rolled back t by unknown: no reason recorded")
+    # The transport defect: a reason with a newline in it is one row, not two.
+    _b64 = lambda text: base64.b64encode(text.encode("utf-8")).decode("ascii")
+    case("a multiline reason survives the transport as one row",
+         parse_rollback_rows([["892", "2026-12-07 10:00:00+00",
+                               _b64("restored the grants\nbecause the audit asked"),
+                               _b64("postgres")]])
+         == {"892": ("2026-12-07 10:00:00+00",
+                     "restored the grants\nbecause the audit asked", "postgres")})
+    case("a multiline reason prints on one line",
+         render_rollback_records({"892": ("t", "a\nb   c", "o")})[1]
+         == "  892 rolled back t by o: a b c")
+    case("a short row is still a refusal, because it is not a record",
+         refused(lambda: parse_rollback_rows([["892", "t", _b64("r")]])))
+    case("text that is not base64 is a refusal naming the version",
+         refused(lambda: parse_rollback_rows(
+             [["892", "t", "not base64!!", _b64("o")]])))
+    case("a history query that fails is printed, not raised",
+         report_rollback_records(_FailingHistory())[0].startswith(
+             "rollback records could not be read: the history table is on fire"))
+    case("--verify never reads the rollback records, so it cannot be blocked by them",
+         "rollback_records" not in inspect.getsource(verify))
     case("the report caps at the limit and counts the rest",
          len(render_rollback_records({str(i): ("t", "r", "o") for i in range(30)},
                                      limit=5)) == 7)
@@ -2046,7 +2117,7 @@ def main(argv):
         # Printed before the decisions and regardless of which files are being
         # applied, because the registry cannot say a fix is gone and this is the
         # only place that can.
-        for line in render_rollback_records(rollback_records(transport)):
+        for line in report_rollback_records(transport):
             print(line)
         refused = [m for m, reason in decisions if reason]
         for migration, reason in decisions:

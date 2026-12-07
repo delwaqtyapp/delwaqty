@@ -1,6 +1,9 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/glass_field.dart';
 
 /// Premium card surface.
 ///
@@ -36,20 +39,52 @@ class PremiumCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final borderRadius = BorderRadius.circular(radius);
-    final effectiveColor =
-        color ?? (gradient != null ? null : colorScheme.surfaceContainerLowest);
 
-    final Widget surface = Container(
+    // On a glass field this card stops painting a surface of its own and takes
+    // the field's panel fill, blur and hairline, the same values GlassCard
+    // reads. A caller that passes a colour or a gradient keeps it: an explicit
+    // surface is a deliberate exception (the gold totals bar, a status card),
+    // not something a theme swap may quietly repaint. On the flat white field
+    // nothing here runs, so the app as it stands keeps its exact pixels.
+    final GlassFieldData field = GlassFieldData.of(context);
+    final bool glass =
+        field.kind != GlassFieldKind.flatWhite &&
+        color == null &&
+        gradient == null;
+    final Color? effectiveColor = glass
+        ? field.panelFillColor.withValues(alpha: field.panelFill.alpha)
+        : (color ??
+              (gradient != null ? null : colorScheme.surfaceContainerLowest));
+    final Color? effectiveBorder = glass
+        ? (borderColor ?? field.panelBorder)
+        : borderColor;
+
+    final Widget panel = Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: effectiveColor,
         gradient: gradient,
         borderRadius: borderRadius,
-        border: borderColor != null ? Border.all(color: borderColor!) : null,
+        border: effectiveBorder != null
+            ? Border.all(color: effectiveBorder)
+            : null,
         boxShadow: elevated ? shadow : null,
       ),
       child: padding != null ? Padding(padding: padding!, child: child) : child,
     );
+
+    final Widget surface = glass && field.panelBlur > 0
+        ? ClipRRect(
+            borderRadius: borderRadius,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(
+                sigmaX: field.panelBlur,
+                sigmaY: field.panelBlur,
+              ),
+              child: panel,
+            ),
+          )
+        : panel;
 
     if (onTap != null) {
       if (pressAnimation) {

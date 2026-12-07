@@ -46,8 +46,9 @@
 --      recover a figure that was never stored.
 --
 -- Restoring means a corrected opening float is again lost without a word when the server already
--- holds the opening. An older till never sends p_opening_float, so dropping the six-argument
--- close breaks only a till built after 881; roll the till back with it.
+-- holds the opening. A till built before 837 calls the close with five arguments and keeps working
+-- either way; a till built after 837 - or after 856 or 881, which install the same six-argument
+-- body - sends p_opening_float and needs the six-argument close, so roll the till back with it.
 
 DO $rb881$
 DECLARE

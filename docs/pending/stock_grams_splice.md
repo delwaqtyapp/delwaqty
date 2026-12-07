@@ -141,3 +141,11 @@ back to decide what to reverse.
 **The test has to fail against the tree as it stands.** With 1115 and 985 unchanged,
 `stock_grams` never moves while `stock_quantity` takes the piece round trip, so an
 assertion that counts rows passes on the broken code. Every case below names the column.
+
+**The trunc stays, and its comment gets rewritten.** The trunc is not the bug: applying it
+in the piece domain is. In grams `trunc(500)` is `500` and the residue is under a gram, so
+the argument in that file survives and gets stronger - trunc is safe here because the unit
+is small enough that the remainder is negligible, not because understating a shelf is an
+acceptable trade. The comment as written justifies the trunc by a cost argument that only
+held for pieces, and the next person will read it and apply it somewhere it does not hold.
+It changes in the same commit as the unit.

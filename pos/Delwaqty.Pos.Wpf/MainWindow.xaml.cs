@@ -868,7 +868,11 @@ namespace Delwaqty.Pos.Wpf
                 (_localDb.Outbox.RejectedCount() > 0
                     ? "\n" + _localDb.Outbox.RejectedCount() +
                       " عملية لم تُعَد المحاولة — راجع تفاصيل المزامنة."
-                    : "");
+                    : "") +
+                // Two totals that differ and no sentence is how a shopkeeper decides the app is
+                // taking his money: he cannot act on a difference, so he assumes the worst. One
+                // line per bill that never went up, naming the bill and whose job the fix is.
+                Delwaqty.Pos.Core.Sync.CloseCauseLines.Block(_localDb.Outbox.OutstandingWithReason());
             _currentShiftId = null;
             _serverShiftId = null;
             _currentFloat = 0;

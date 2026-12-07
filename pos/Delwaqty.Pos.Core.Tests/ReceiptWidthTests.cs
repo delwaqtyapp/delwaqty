@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
 using Delwaqty.Pos.Core.Sales;
 using Xunit;
 
@@ -40,6 +42,36 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.True(line.Length <= ReceiptBuilder.Width,
                     "a line is " + line.Length + " columns in a " + ReceiptBuilder.Width + "-column receipt: [" + line + "]");
             }
+        }
+
+        /// <summary>
+        /// The other half of the Arabic-digit decision. The parser refuses Arabic-Indic
+        /// digits, which is a refusal a cashier will meet - so the paper must not depend on
+        /// them: on an Arabic Windows the receipt still prints money in Latin digits, which
+        /// is what the owner asked for and what an Egyptian cashier reads without being
+        /// taught a second numeral system at the till.
+        /// </summary>
+        [Fact]
+        public void The_Receipt_Prints_Latin_Digits_Under_An_Arabic_Culture()
+        {
+            var before = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = new CultureInfo("ar-EG");
+                var s = new SaleBuilder();
+                s.AddLine(new SaleLine { Name = "لبن جهينة 1 لتر", Qty = 2, UnitPrice = 12.5m });
+                s.AddPayment("cash", s.Total);
+                s.Close();
+
+                var text = ReceiptBuilder.Build(Ctx(), s);
+                Assert.Contains("12.50", text);
+                Assert.Contains("25", text);
+                foreach (var arabicIndic in new[] { '\u0660','\u0661','\u0662','\u0663','\u0664','\u0665','\u0666','\u0667','\u0668','\u0669' })
+                {
+                    Assert.DoesNotContain(arabicIndic.ToString(), text);
+                }
+            }
+            finally { Thread.CurrentThread.CurrentCulture = before; }
         }
 
         /// <summary>

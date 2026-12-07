@@ -81,9 +81,15 @@ abstract final class AppTheme {
         scrolledUnderElevation: AppElevationValues.none,
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
+        // AppTextStyles carries no family on purpose: the family is decided
+        // here, once, from the app's font setting. This one style was missed,
+        // so every app bar title in the app resolved to the engine default -
+        // the placeholder font in a test, the platform font on a phone - while
+        // every other string on the same screen resolved to Cairo.
         titleTextStyle: AppTextStyles.titleLarge.copyWith(
           color: colorScheme.onSurface,
           fontWeight: FontWeight.w800,
+          fontFamily: resolvedFamily,
         ),
       ),
       scaffoldBackgroundColor: colorScheme.surface,

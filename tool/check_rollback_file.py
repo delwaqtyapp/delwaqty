@@ -39,6 +39,28 @@ named, with its reason, instead of being skipped quietly.
 It also refuses an empty file: a rollback that does nothing reads exactly like a
 rollback that worked.
 
+The other direction is checked too, because the guards above and the coverage
+checker between them could not see it. A migration states in its header which
+rollback undoes it, as `-- ROLLBACK: supabase/rollback/....sql`, and nothing read
+that claim: a header naming a file that does not exist went green, because this
+checker never opens a migration and the coverage checker keys by migration
+number rather than by the path the header claims. So a rename that moved the
+rollback file and left the header behind was invisible until the incident.
+
+What each direction costs is not the same, so they do not all fail the same way.
+A migration naming a rollback that is not there is refused: that file is what
+someone reaches for at 3am, and finding nothing is worse than finding a file
+they have to read. A rollback file whose number names no migration is refused
+too, because it is the residue of a rename or a delete, and either the migration
+now points somewhere else, which is refused above, or the tree cannot answer
+what undoes that number at all; it is zero today, so the rule costs nothing
+until the first one appears, and then it forces a decision rather than leaving
+debris that looks like coverage. A rollback file that a migration with the same
+number simply does not name is a note, not a refusal: 201 migrations are in that
+state today, the header is a convention still spreading, and refusing them would
+refuse the tree for its history rather than for a defect. Its count is printed
+on every run, so it can be seen to fall.
+
 With no argument it checks every file under `supabase/rollback`, which is how CI
 runs it. Until that was added, CI only ever ran `--self-test`: the scanner was
 proven and no file in this repository was ever read by it, so a rollback with a
@@ -49,10 +71,14 @@ import argparse
 import re
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 BEGIN_EXCEPTIONS = {}
 ROLLBACK_DIR = Path(__file__).resolve().parent.parent / "supabase" / "rollback"
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "supabase" / "migrations"
+ROLLBACK_CLAIM = re.compile(r"^--\s*ROLLBACK:\s*(\S+)\s*$", re.M)
+LEADING_NUMBER = re.compile(r"^(\d+)")
 
 ENDING = {"commit", "rollback", "end", "abort"}
 OPENING = {"begin"}
@@ -235,6 +261,149 @@ def check(path, out=sys.stdout):
     return 2 if problems else 0
 
 
+def header_block(text):
+    """The leading comment block, which is where a migration states its rollback.
+
+    Only the block above the first statement counts. A `-- ROLLBACK:` line in a
+    body comment is prose about something else, and reading it as a claim would
+    refuse a file over a sentence.
+    """
+    kept = []
+    for line in text.splitlines():
+        if line.strip().startswith("--") or not line.strip():
+            kept.append(line)
+        else:
+            break
+    return "\n".join(kept)
+
+
+def claimed_rollbacks(migrations_dir):
+    """Map each migration file name to the rollback path its header claims."""
+    claims = {}
+    for path in sorted(Path(migrations_dir).glob("*.sql")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        match = ROLLBACK_CLAIM.search(header_block(text))
+        if match:
+            claims[path.name] = match.group(1)
+    return claims
+
+
+def header_report(migrations_dir=MIGRATIONS_DIR, rollback_dir=ROLLBACK_DIR,
+                  out=sys.stdout):
+    """Follow every claim a header makes about its rollback, and count both ways.
+
+    The module docstring says which direction is refused and which is a note.
+    """
+    migrations = sorted(Path(migrations_dir).glob("*.sql"))
+    rollbacks = sorted(Path(rollback_dir).glob("*.sql"))
+    root = Path(migrations_dir).resolve().parent.parent
+    claims = claimed_rollbacks(migrations_dir)
+    problems = []
+    missing = 0
+    shared = 0
+    unowned = 0
+
+    for name, claim in sorted(claims.items()):
+        if not (root / claim).is_file():
+            missing += 1
+            problems.append(
+                "%s: its header names %s as its rollback, and that file does not "
+                "exist. A rename that moves the rollback file has to move the "
+                "header with it" % (name, claim))
+
+    named = Counter(Path(claim).name for claim in claims.values())
+    for rollback, how_many in sorted(named.items()):
+        if how_many > 1:
+            shared += 1
+            problems.append(
+                "%s is named as the rollback by %d migrations. Undoing one would "
+                "undo the others, so one of them is naming the wrong file"
+                % (rollback, how_many))
+
+    numbers = set()
+    for path in migrations:
+        match = LEADING_NUMBER.match(path.name)
+        if match:
+            numbers.add(match.group(1))
+    for path in rollbacks:
+        match = LEADING_NUMBER.match(path.name)
+        if match and match.group(1) not in numbers:
+            unowned += 1
+            problems.append(
+                "%s: its number names no migration, so nothing in the tree says "
+                "what it undoes. Delete it with the migration it belonged to, or "
+                "move it out of supabase/rollback" % path.name)
+
+    unnamed = sum(1 for path in rollbacks if path.name not in named)
+
+    if migrations and not claims:
+        problems.append(
+            "no migration states which rollback undoes it, so this direction "
+            "proved nothing. If the header is being retired, remove this check in "
+            "a commit that says why")
+
+    for problem in problems:
+        print("::error::%s" % problem, file=out)
+    print("%d migrations scanned, %d state their rollback, %d name a file that is "
+          "missing, %d rollback files, %d name a number with no migration, %d are "
+          "named by no migration (a note, not a failure)"
+          % (len(migrations), len(claims), missing, len(rollbacks), unowned,
+             unnamed), file=out)
+    return problems
+
+
+def header_self_test():
+    baseline = {
+        "1001_base.sql": "-- 1001: base\n-- ROLLBACK: supabase/rollback/"
+                         "1001_base_rollback.sql\nSELECT 1;\n"
+    }
+    baseline_rb = ["1001_base_rollback.sql"]
+    cases = [
+        ("a header that names an existing rollback is fine",
+         baseline, baseline_rb, 0),
+        ("a header naming a rollback that is not there is refused",
+         dict(baseline, **{"1005_x.sql": "-- ROLLBACK: supabase/rollback/"
+                                          "1005_no_reject_rollback.sql\n"}),
+         baseline_rb + ["1005_x_rollback.sql"], 1),
+        ("two migrations naming one rollback are refused",
+         dict(baseline, **{"1005_x.sql": "-- ROLLBACK: supabase/rollback/shared_rollback.sql\n",
+                           "1006_y.sql": "-- ROLLBACK: supabase/rollback/shared_rollback.sql\n"}),
+         baseline_rb + ["shared_rollback.sql"], 1),
+        ("a rollback whose number names no migration is refused",
+         baseline, baseline_rb + ["999_gone_rollback.sql"], 1),
+        ("a rollback a same-numbered migration does not name is a note, not a refusal",
+         dict(baseline, **{"1005_x.sql": "SELECT 1;\n"}),
+         baseline_rb + ["1005_x_rollback.sql"], 0),
+        ("no migration stating a rollback is refused: the check proved nothing",
+         {"1005_x.sql": "SELECT 1;\n"}, [], 1),
+        ("a ROLLBACK line below the first statement is not a claim",
+         dict(baseline, **{"1005_x.sql": "SELECT 1;\n-- ROLLBACK: supabase/rollback/"
+                                          "gone_rollback.sql\n"}),
+         baseline_rb + ["1005_x_rollback.sql"], 0),
+    ]
+    failures = 0
+    for label, migrations, rollbacks, expected in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            mig = Path(tmp) / "supabase" / "migrations"
+            rb = Path(tmp) / "supabase" / "rollback"
+            mig.mkdir(parents=True)
+            rb.mkdir(parents=True)
+            for name, text in migrations.items():
+                (mig / name).write_text(text, encoding="utf-8")
+            for name in rollbacks:
+                (rb / name).write_text("DROP TABLE u;\n", encoding="utf-8")
+            got = len(header_report(mig, rb, out=open("/dev/null", "w")))
+        if got != expected:
+            failures += 1
+        print("header self-test %s: %s (expected %d, got %d)"
+              % ("ok" if got == expected else "FAIL", label, expected, got))
+    if failures:
+        print("header self-test: %d of %d cases wrong" % (failures, len(cases)))
+        return 1
+    print("header self-test: %d cases ok" % len(cases))
+    return 0
+
+
 def self_test():
     cases = [
         ("a plain rollback is fine", "999_x_rollback.sql",
@@ -302,7 +471,9 @@ def main():
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
-        return self_test()
+        failed = self_test()
+        failed += header_self_test()
+        return 1 if failed else 0
     if args.file:
         return check(args.file)
     paths = sorted(ROLLBACK_DIR.glob("*.sql"))
@@ -318,6 +489,8 @@ def main():
               % (failed, len(paths)))
         return 1
     print("%d rollback files checked, none would defeat the runner's transaction" % len(paths))
+    if header_report(out=sys.stdout):
+        return 1
     return 0
 
 

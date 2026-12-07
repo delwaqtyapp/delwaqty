@@ -128,3 +128,18 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# ─── 1022 needs 971, and until now said so nowhere ───────────────────────────────────────────
+#
+# 1022 declares no dependency and needs one. Its postcheck requires region_authority_id and
+# LEDGER_NOT_RECONCILED in all four payout bodies, and neither is there until 971 has run: on a
+# target below 971 the file raises at its postcheck, the DO block rolls back with it, and no
+# registry row is written. That refusal is correct and it is also invisible - the
+# recorded-dependency gate cannot see a requirement expressed as a position() in a postcheck,
+# and a hand-maintained order will not guess it.
+#
+# Measured on production on 2026-12-07: high-water 877, so 971 is not installed there and 1022
+# refuses today. The line below makes the tool refuse it first, by name, instead of the file
+# refusing it later, by message - which is the difference between a plan that knows its order
+# and one that finds out.
+1022 requires 971

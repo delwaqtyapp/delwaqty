@@ -47,6 +47,9 @@ BEGIN
   IF position('/* 649 */' in v_def) > 0 THEN
     RETURN; -- already applied
   END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '649: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '649 aborted: anchor not found exactly once in _admin_exec_create - reconcile drift before patching';
   END IF;

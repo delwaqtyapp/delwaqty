@@ -443,6 +443,9 @@ BEGIN
   IF position('/* 876r */' in v_def) > 0 THEN
     RETURN;
   END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '876 aborted: has_permission level arm not found exactly once - reconcile drift before patching';
   END IF;
@@ -464,6 +467,9 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.get_admin_permissions(uuid)'));
   IF position('/* 876r */' in v_def) > 0 THEN
     RETURN;
+  END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '876 aborted: get_admin_permissions default set not found exactly once - reconcile drift before patching';
@@ -519,6 +525,9 @@ BEGIN
   IF position('/* 876 */' in v_def) > 0 THEN
     RETURN;
   END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '876 aborted: has_permission grant anchor not found exactly once - reconcile drift before patching';
   END IF;
@@ -551,6 +560,9 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.get_admin_permissions(uuid)'));
   IF position('/* 876 */' in v_def) > 0 THEN
     RETURN;
+  END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, a1, ''))) / length(a1) <> 1
      OR (length(v_def) - length(replace(v_def, a2, ''))) / length(a2) <> 1 THEN
@@ -647,14 +659,26 @@ BEGIN
     RAISE NOTICE '876 R1/R6/M1: already applied';
     RETURN;
   END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF (length(v_def) - length(replace(v_def, a_decl, ''))) / length(a_decl) <> 1 THEN
     RAISE EXCEPTION '876 R1: DECLARE anchor not exactly once';
+  END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, a_check, ''))) / length(a_check) <> 1 THEN
     RAISE EXCEPTION '876 M1: actor-holds anchor not exactly once';
   END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF (length(v_def) - length(replace(v_def, a_ins, ''))) / length(a_ins) <> 1 THEN
     RAISE EXCEPTION '876 R1: insert anchor not exactly once';
+  END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, a_re, ''))) / length(a_re) <> 1 THEN
     RAISE EXCEPTION '876 R1: idempotent-return anchor not exactly once';
@@ -737,8 +761,14 @@ BEGIN
     RAISE NOTICE '876 R4 (role change): already applied';
     RETURN;
   END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF (length(v_def) - length(replace(v_def, a_decl, ''))) / length(a_decl) <> 1 THEN
     RAISE EXCEPTION '876 R4: role-change DECLARE anchor not exactly once';
+  END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, a_clean, ''))) / length(a_clean) <> 1 THEN
     RAISE EXCEPTION '876 R4: role-change cleanup anchor not exactly once';
@@ -816,8 +846,14 @@ BEGIN
     RAISE NOTICE '876 R4 (deactivate): already applied';
     RETURN;
   END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF (length(v_def) - length(replace(v_def, a_decl, ''))) / length(a_decl) <> 1 THEN
     RAISE EXCEPTION '876 R4: deactivate DECLARE anchor not exactly once';
+  END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, a_clean, ''))) / length(a_clean) <> 1 THEN
     RAISE EXCEPTION '876 R4: deactivate cleanup anchor not exactly once';
@@ -856,6 +892,9 @@ BEGIN
   IF position('/* 876 */' in v_def) > 0 THEN
     RETURN;
   END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '876 aborted: _has_explicit_grant anchor not found exactly once';
   END IF;
@@ -882,6 +921,9 @@ BEGIN
   IF position('/* 876 */' in v_def) > 0 THEN
     RETURN;
   END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '876 aborted: _exec_requires_grant anchor not found exactly once';
   END IF;
@@ -903,6 +945,9 @@ BEGIN
   IF position('/* 876 */' in v_def) > 0 THEN
     RETURN;
   END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '876 aborted: _can_grant_verified_badge anchor not found exactly once';
   END IF;
@@ -923,6 +968,9 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public._can_review_applications(uuid)'));
   IF position('/* 876 */' in v_def) > 0 THEN
     RETURN;
+  END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '876 aborted: _can_review_applications anchor not found exactly once';
@@ -958,6 +1006,9 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.admin_has_row_permission(text,uuid,uuid)'));
   IF position('/* 876 */' in v_def) > 0 THEN
     RETURN;
+  END IF;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
   END IF;
   IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
     RAISE EXCEPTION '876 aborted: admin_has_row_permission anchor not found exactly once';

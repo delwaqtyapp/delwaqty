@@ -8,9 +8,11 @@
 --      policy depends on is unchanged, and this is the assertion that would fail
 --      if the fix had replaced the mapping instead of guarding it;
 --   C. an explicit region is returned unchanged and does not read the table;
---   D. with a second root present, NULL raises, the raise names how many roots it
---      found, and it names both of them by id - the person mid-deploy has to know
---      which rows to look at, and an unnamed refusal is not usable;
+--   D. with a second root present, NULL raises; the message starts with the code
+--      SCOPE_UNRESOLVED so a client can classify it, names the function so a log
+--      line can be found from it, says how many roots it found, and names both of
+--      them by id - the person mid-deploy has to know which rows to look at, and
+--      an unnamed refusal is not usable;
 --   E. the refusal is about the absence of a single root, not about the function:
 --      with two roots present, an explicit region still passes through, so nothing
 --      that passes a region today breaks on the day someone adds a second root;
@@ -69,7 +71,9 @@ BEGIN
     GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
     ASSERT v_state = 'P0001',
       'D: the refusal must be a plain raise (P0001), got ' || coalesce(v_state, 'NULL');
-    ASSERT v_err LIKE 'ops_scope_region:%',
+    ASSERT v_err LIKE 'SCOPE_UNRESOLVED:%',
+      'D: the refusal must start with the code so a client can classify it, got: ' || v_err;
+    ASSERT v_err LIKE '%ops_scope_region%',
       'D: the refusal must name the function so it can be found from a log line, got: ' || v_err;
     ASSERT v_err LIKE '%2 root regions%',
       'D: the refusal must say how many roots it found, got: ' || v_err;

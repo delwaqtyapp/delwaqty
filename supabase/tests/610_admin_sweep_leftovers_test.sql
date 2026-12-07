@@ -67,7 +67,8 @@ DECLARE
   a1 uuid := gen_random_uuid();   -- regional admin, scope 'self' on r1
   a2 uuid := gen_random_uuid();   -- subordinate in r1 (VERIFICATION_GRANT holder)
   a5 uuid := gen_random_uuid();   -- subordinate in r1 and r2 (M9 demote target)
-  a9 uuid := gen_random_uuid();   -- country admin, 'descendants' on r1
+  a9 uuid := gen_random_uuid();   -- region-scoped admin, 'descendants' on r1
+  ac uuid := gen_random_uuid();   -- country admin, 'descendants' on the platform root
   c1 uuid := gen_random_uuid();   -- customer (wallet credit target)
   c2 uuid := gen_random_uuid();   -- customer (role grant + app switch target)
   m1 uuid := gen_random_uuid();   -- merchant owner, region r1
@@ -91,17 +92,17 @@ BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (o,'owner610@example.invalid'),(a1,'a1-610@example.invalid'),
     (a2,'a2-610@example.invalid'),(a5,'a5-610@example.invalid'),
-    (a9,'a9-610@example.invalid'),(c1,'c1-610@example.invalid'),
+    (a9,'a9-610@example.invalid'),(ac,'ac-610@example.invalid'),(c1,'c1-610@example.invalid'),
     (c2,'c2-610@example.invalid'),(m1,'m1-610@example.invalid'),
     (m2,'m2-610@example.invalid'),(m3,'m3-610@example.invalid');
   INSERT INTO public.users(id,email,role)
     SELECT id, email, 'customer' FROM auth.users
-    WHERE id IN (o,a1,a2,a5,a9,c1,c2,m1,m2,m3)
+    WHERE id IN (o,a1,a2,a5,a9,ac,c1,c2,m1,m2,m3)
     ON CONFLICT (id) DO NOTHING;
   UPDATE public.users SET role = 'owner' WHERE id = o;
-  UPDATE public.users SET role = 'admin' WHERE id IN (a1,a2,a5,a9);
+  UPDATE public.users SET role = 'admin' WHERE id IN (a1,a2,a5,a9,ac);
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES
-    (a1,o,true,o),(a2,a1,true,o),(a5,a1,true,o),(a9,o,true,o);
+    (a1,o,true,o),(a2,a1,true,o),(a5,a1,true,o),(a9,o,true,o),(ac,o,true,o);
   -- 1007: one root region only. r1 and r2 are regions an admin is scoped to,
   -- not the platform root, so they hang under it; r1c stays a child of r1.
 -- The subquery is repeated here rather than factored into a helper on purpose: a shared
@@ -114,13 +115,18 @@ BEGIN
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by) VALUES
     (a1,r1,'self',o),(a2,r1,'descendants',o),
     (a5,r1,'descendants',o),(a5,r2,'descendants',o),
-    (a9,r1,'descendants',o); -- a9 stays region-scoped: 'descendants' on r1 covers r1 and r1c and nothing else. Assigning him the platform root instead would make him a country admin, and then the M2 negative control stops being negative - he could approve req2 in r2, and the list expectation right below would see merch2's request
+    (a9,r1,'descendants',o), -- a9 stays region-scoped: 'descendants' on r1 covers r1 and r1c and nothing else.
+    -- ac is the country admin M2 needs: 'descendants' on the platform root is what _is_country_admin_uid
+    -- looks for. It has to be a second actor, because one assignment cannot be both country-level (the
+    -- country gate) and out of scope for a sibling region (the region gate) once there is a single root.
+    (ac,(SELECT id FROM public.regions WHERE parent_region_id IS NULL),'descendants',o);
   -- a1 holds ORDER_VIEW in r1 (the grant L2 lets it delegate from);
   -- a2 holds VERIFICATION_GRANT in r1 (the M3 fail-closed holder);
   -- a9 holds the payout-approval permission in r1.
   INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by) VALUES
     (a1,'ORDER_VIEW',r1,o),(a2,'VERIFICATION_GRANT',r1,o),
-    (a9,'FINANCIAL_SETTLEMENT_APPROVE',r1,o);
+    (a9,'FINANCIAL_SETTLEMENT_APPROVE',r1,o),
+    (ac,'FINANCIAL_SETTLEMENT_APPROVE',(SELECT id FROM public.regions WHERE parent_region_id IS NULL),o);
   -- merchant regions: m1 -> r1, m2 -> r2, m3 -> none.
   -- 971: the money exits read the AUTHORITY helper, which counts only a
   -- 'verified' row, so the fixture's regions are 'verified' rather than
@@ -248,32 +254,51 @@ BEGIN
   RESET ROLE;
 
   -- ===================== E. M2: payout region scope =====================
-  PERFORM pg_temp.as_user(a9);
+  -- 1007 leaves exactly one root region, so the region gate can no longer be
+  -- reached by a caller who passes the country gate: 'descendants' on the only
+  -- root covers every region, and a caller without it is refused one line earlier
+  -- with FORBIDDEN. What M2 can assert now is the model as it actually is, with
+  -- each refusal named by the fixture state that caused it:
+  --   owner                       passes both gates
+  --   country admin (ac)          passes the country gate; REGION_UNKNOWN still fails closed
+  --   region admin with the grant (a9)  refused by the country gate, which is why he can hold
+  --                               FINANCIAL_SETTLEMENT_APPROVE and still approve nothing
+  PERFORM pg_temp.as_user(o);
   j := public.admin_review_payout(req1, true, NULL);
-  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: in-scope review must succeed, got %', j; END IF;
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: owner review must succeed, got %', j; END IF;
   SELECT count(*) INTO n FROM public.merchant_ledger
     WHERE merchant_id = merch1 AND entry_type = 'debit' AND amount = 10;
   IF n <> 1 THEN RAISE EXCEPTION '610 M2: the approve must debit the merchant ledger'; END IF;
+  -- a country admin passes the country gate and reviews an in-scope payout
+  PERFORM pg_temp.as_user(ac);
   j := public.admin_review_payout(req2, true, NULL);
-  IF j->>'code' <> 'REGION_FORBIDDEN' THEN RAISE EXCEPTION '610 M2: out-of-scope review must be REGION_FORBIDDEN, got %', j; END IF;
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: a country admin must review an in-scope payout, got %', j; END IF;
+  -- an unresolvable region still fails closed for a country admin
   j := public.admin_review_payout(req3, true, NULL);
   IF j->>'code' <> 'REGION_UNKNOWN' THEN RAISE EXCEPTION '610 M2: unresolvable-region review must be REGION_UNKNOWN, got %', j; END IF;
-  -- the owner bypasses the gate.
-  PERFORM pg_temp.as_user(o);
-  j := public.admin_review_payout(req2, true, NULL);
-  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: owner review must succeed, got %', j; END IF;
-  -- the list agrees with the actions: a9 sees only the r1 merchant's request.
+  -- a region-scoped admin holding the grant is refused by the country gate.
+  -- The refusal code is a bare FORBIDDEN, so the fixture state is asserted with it:
+  -- active admin, grant held, in scope for the merchant's region. Without these
+  -- three the assertion would pass for the wrong reason and the permission would
+  -- look like it does something.
   PERFORM pg_temp.as_user(a9);
+  j := public.admin_review_payout(req1, true, NULL);
+  IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '610 M2: a region-scoped admin must be refused by the country gate, got %', j; END IF;
+  IF NOT public._is_active_admin_uid(a9) THEN
+    RAISE EXCEPTION '610 M2: a9 must be an active admin, or the refusal above is about something else';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
+    RAISE EXCEPTION '610 M2: a9 must hold FINANCIAL_SETTLEMENT_APPROVE, or the refusal above is about the grant and not the country gate';
+  END IF;
+  IF NOT public._region_in_scope(a9, r1) THEN
+    RAISE EXCEPTION '610 M2: a9 must be in scope for r1, or the refusal above is region scope and not the country gate';
+  END IF;
+  -- the same refusal on the list, for the same reason
   j := public.admin_list_payout_requests('all', 50);
-  SELECT count(*) INTO n FROM jsonb_array_elements(j->'requests') x
-    WHERE (x->>'merchant_id')::uuid = merch1;
-  IF n <> 1 THEN RAISE EXCEPTION '610 M2: the list must show the r1 request, got %', j; END IF;
-  SELECT count(*) INTO n FROM jsonb_array_elements(j->'requests') x
-    WHERE (x->>'merchant_id')::uuid IN (merch2, merch3);
-  IF n <> 0 THEN RAISE EXCEPTION '610 M2: the list must hide out-of-scope / region-less requests'; END IF;
-  -- mark-paid is gated the same way (req2 is approved, by the owner above).
+  IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '610 M2: a region-scoped admin must be refused the payout list by the country gate, got %', j; END IF;
+  -- mark-paid and reverse carry the same gate (req2 was approved by ac above).
   j := public.admin_mark_payout_paid(req2, NULL);
-  IF j->>'code' <> 'REGION_FORBIDDEN' THEN RAISE EXCEPTION '610 M2: out-of-scope mark-paid must be REGION_FORBIDDEN, got %', j; END IF;
+  IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '610 M2: a region-scoped admin must be refused mark-paid by the country gate, got %', j; END IF;
   PERFORM pg_temp.as_user(o);
   j := public.admin_mark_payout_paid(req2, NULL);
   IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: owner mark-paid must succeed, got %', j; END IF;

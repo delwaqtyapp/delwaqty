@@ -73,18 +73,19 @@ INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (
 -- 557/601: the six money RPCs 749 adds need a country-scope region plus the
 -- financial-settlement approve permission (the owner passes both by himself),
 -- so the admin fixture carries both. §4x proves the grant is load-bearing.
-INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES
-  (rg_cairo, rg_cairo::text, 'governorate','القاهرة','Cairo'),
-  (rg_alex,  rg_alex::text,  'governorate','الإسكندرية','Alexandria'),
-  (rg_v1,    rg_v1::text,    'village','قرية ١','Village 1'),
-  (rg_v2,    rg_v2::text,    'village','قرية ٢','Village 2');
--- The country root, deliberately older than every governorate so that
--- _ops_scope_region (oldest region with parent_region_id IS NULL) resolves an
--- account with no region to THIS row every time. Without it the four
--- governorates are all roots with one identical created_at and the resolver
--- picks among them arbitrarily.
+-- 1007: exactly one root region, and it is the country root. Before 1007 these
+-- four were roots too and _ops_scope_region picked the oldest; 1007 refuses to
+-- pick at all when there is more than one, so they hang under the country root as
+-- siblings of each other - the scope relations between them are unchanged (no
+-- governorate contains a village), and an account with no region still resolves
+-- to the country root.
 INSERT INTO public.regions(id,code,type,name_ar,name_en,created_at)
 VALUES (rg_country,'EG749','country','مصر','Egypt', now() - interval '1 day');
+INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id) VALUES
+  (rg_cairo, rg_cairo::text, 'governorate','القاهرة','Cairo',          rg_country),
+  (rg_alex,  rg_alex::text,  'governorate','الإسكندرية','Alexandria',  rg_country),
+  (rg_v1,    rg_v1::text,    'village','قرية ١','Village 1',           rg_country),
+  (rg_v2,    rg_v2::text,    'village','قرية ٢','Village 2',           rg_country);
 -- The region must exist before anything references it: 648 added
 -- admin_region_assignments_region_id_fkey, so assigning a region first is a
 -- 23503 in SETUP and every test in this file dies with it.

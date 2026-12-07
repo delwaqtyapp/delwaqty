@@ -184,7 +184,7 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
               return ChoiceChip(
                 label: Text(
                   l10n.amountWithCurrency(
-                    amount.toStringAsFixed(0),
+                    formatMoney(amount),
                     l10n.currencySymbol,
                   ),
                 ),

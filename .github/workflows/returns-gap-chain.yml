@@ -109,6 +109,14 @@ jobs:
         # the hold-out order, not about the migration. 1001 is held for the same reason
         # one step further on: it refuses unless cashier_return_sale is 999's body and
         # cashier_return_undo is 984's, so it cannot run before the chain it replaces.
+        # 1039 is held for the same reason again: it rebuilds _pos_return_commission
+        # from the body 985 installed and re-points the two callers 984 and 999 define,
+        # and it refuses by name when that function is absent - which it is in the
+        # startup set, because the chain that creates it is held back.
+        # 1039 is the third file to hit this, after 1000 and 1001, so treat it as a rule
+        # rather than three incidents: a migration that pins or rebuilds a body installed
+        # by a held-out file is itself a held-out file, and it belongs in the glob below
+        # and in the chain array further down, in the same change that adds it.
         # Anything else that depends on a held file belongs in this glob for the same
         # reason.
         run: |
@@ -116,7 +124,7 @@ jobs:
           shopt -s nullglob
           mkdir -p .chain-held
           n=0
-          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql; do
+          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql supabase/migrations/1039_*.sql; do
             mv "$f" .chain-held/
             n=$((n+1))
           done
@@ -157,8 +165,9 @@ jobs:
         # ON_ERROR_STOP is the point: a precondition that refuses must fail this job
         # with its own message, not be swallowed and reported as a partial apply. 1000
         # comes after 985 because it re-emits 985's function and pins its body; 1001
-        # comes last because it pins 999's cashier_return_sale and 984's
-        # cashier_return_undo and replaces both.
+        # comes after that because it pins 999's cashier_return_sale and 984's
+        # cashier_return_undo and replaces both; 1039 comes last because it replaces
+        # cashier_return_sale again, on 1001's body, and pins it before it does.
         run: |
           set -euo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
@@ -167,13 +176,13 @@ jobs:
             mv .chain-held/*.sql supabase/migrations/
             echo "restored the held chain into supabase/migrations"
           fi
-          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql)
+          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql supabase/migrations/1039_*.sql)
           if [ ${#chain[@]} -eq 0 ]; then
-            echo "::notice::the returns chain (984/985/999/1000) and 1001 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
+            echo "::notice::the returns chain (984/985/999/1000), 1001 and 1039 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
             exit 0
           fi
-          if [ ${#chain[@]} -ne 5 ]; then
-            echo "::error::expected exactly 984, 985, 999, 1000 and 1001; found: ${chain[*]}"
+          if [ ${#chain[@]} -ne 6 ]; then
+            echo "::error::expected exactly 984, 985, 999, 1000, 1001 and 1039; found: ${chain[*]}"
             exit 1
           fi
           for f in "${chain[@]}"; do
@@ -197,33 +206,74 @@ jobs:
             echo "::notice::chain not on this ref; pin check skipped"
             exit 0
           fi
+          failed=0
           check() {
             # length(), not octet_length(): every migration in the chain pins characters, and a
             # cross-check measured in a different unit from the thing it cross-checks is not a
             # cross-check. This body carries 185 non-ASCII characters (the Arabic note strings), so
             # octet_length reported 17040 for a body the migrations call 16855 - two correct numbers
             # that can never agree. md5 is the exact check; the length is the sanity check on top.
+            #
+            # Every pin is reported even when an earlier one failed. A chain that pins four bodies
+            # and stops at the first mismatch gives one measurement per run, which turns renumbering
+            # a function that two migrations install into a guessing game across runs. This job is
+            # where those numbers are measured, so it says all of them.
             got=$(psql "$DB" -AtF'|' -c "select substr(md5(prosrc),1,8)||'/'||length(prosrc) from pg_proc where oid = to_regprocedure('$1')")
             if [ "$got" != "$2" ]; then
               echo "::error::$1 is $got (md5/characters), expected $2 (md5/characters)"
-              return 1
+              failed=1
+              return 0
             fi
             echo "$1 = $got"
           }
           # Each expectation is the hash the LAST migration installing that function asserts in its
           # own post-check, so this job cross-checks the migrations instead of rubber-stamping them.
           # Source of each number, read from the file that installs it:
-          #   cashier_return_sale         1001 (post-check)     b17ac9a0 / 17878  - 999 installed d5f5a9ab /
-          #                                                                       16855; 1001 replaces it
-          #   cashier_return_undo         1001 (post-check)     4d062d63 / 8129   - 984 installed 6a571b0f /
-          #                                                                       7533; 985 and 999 do
-          #                                                                       not install it
-          #   _pos_return_commission      985 (postcheck)        b3ca700f / 3499   - not 984's 0a7a2fc5
+          #   cashier_return_sale         1041 (re-scopes it)   c78f1e79 / 18997  - 1001 installed b17ac9a0 /
+          #                                                                       17878; 1039 rewrites the
+          #                                                                       call to pass the return
+          #                                                                       header, and 1041 re-scopes
+          #                                                                       the open-debt sum inside it
+          #                                                                       from the sale to the
+          #                                                                       customer. Both numbers are
+          #                                                                       re-measured here because
+          #                                                                       the LAST installer owns the
+          #                                                                       pin
+          #   cashier_return_undo         1039 (re-points it)   fb0164c0 / 8137   - 1001 installed 4d062d63 /
+          #                                                                       8129; 1039 rewrites the call
+          #                                                                       to pass the return it undoes
+          #   _pos_return_commission      1039 (rebuilds it)   4574cc7c / 9055   - 985 pinned the four-argument
+          #                                                                       body at b3ca700f / 3499 and 1039
+          #                                                                       drops it for a five-argument one.
+          #                                                                       This number has moved twice,
+          #                                                                       both re-measured and never
+          #                                                                       recomputed: a47cb99d / 8580
+          #                                                                       when the settled branch's
+          #                                                                       basis changed to the
+          #                                                                       commission the row recorded,
+          #                                                                       then 4574cc7c / 9055 when
+          #                                                                       the file was renumbered and
+          #                                                                       the body's message label
+          #                                                                       moved with it.
+          #                                                                       This number was MEASURED, not
+          #                                                                       computed: md5(prosrc) and
+          #                                                                       length(prosrc) read out of pg_proc
+          #                                                                       on PostgreSQL 16.2 after the
+          #                                                                       function was created. The body it
+          #                                                                       replaced measured 2c300afe / 6525
+          #                                                                       the same way, which is what the
+          #                                                                       review's static reconstruction
+          #                                                                       predicted, so the two methods agree
+          #                                                                       on the body before this one.
           #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
-          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'b17ac9a0/17878'
-          check 'public.cashier_return_undo(uuid,uuid,uuid)' '4d062d63/8129'
-          check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' 'b3ca700f/3499'
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'c78f1e79/18997'
+          check 'public.cashier_return_undo(uuid,uuid,uuid)' 'fb0164c0/8137'
+          check 'public._pos_return_commission(uuid,numeric,numeric,numeric,uuid)' '4574cc7c/9055'
           check 'public._pos_block_void_returned()' '55c3d194/582'
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::a body above is not the one its last installer pins. The pins are measured in this job, so read the numbers above and update the file that installs it."
+            exit 1
+          fi
 
       - name: Gap seed counts against production
         # NOT A GATE. Production at 2026-12-07 had geo_places 237, geo_aliases 11322,

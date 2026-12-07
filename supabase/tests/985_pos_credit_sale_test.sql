@@ -219,16 +219,18 @@ BEGIN
   ASSERT v_bal = 0, '985 E: the void must reverse the charge, got ' || coalesce(v_bal::text,'null');
 
   -- F. a partial return keeps the commission deferred
+  -- (the fifth argument is the return header id; NULL here because these cases are
+  -- about a credit sale whose commission was never settled, not about the credit row)
   SELECT public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id',pid,'qty',2)),
     0, 'deferred', 'zz-985 owes', NULL, 'zz-985-key-5', NULL, NULL, c1) INTO r;
   v_sale := (r->>'sale_id')::uuid;
   ASSERT (SELECT status FROM public.platform_commissions WHERE reference_type='pos_sale' AND reference_id=v_sale) = 'deferred',
     '985 F: the second credit sale must start deferred';
-  PERFORM public._pos_return_commission(v_sale, 20, 0, 10);
+  PERFORM public._pos_return_commission(v_sale, 20, 0, 10, NULL);
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'deferred',
     '985 F: a partly-returned credit sale must stay deferred, got ' || coalesce(v_status,'none');
-  PERFORM public._pos_return_commission(v_sale, 20, 10, 20);
+  PERFORM public._pos_return_commission(v_sale, 20, 10, 20, NULL);
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'reversed',
     '985 F: a fully-returned credit sale must be reversed, got ' || coalesce(v_status,'none');
@@ -236,7 +238,7 @@ BEGIN
   -- debt was never collected, so restoring 'computed' would make commission payable on
   -- money the shop has not received. This is the path 856's undo takes when it calls
   -- back into this function with the returned total going down.
-  PERFORM public._pos_return_commission(v_sale, 20, 20, 10);
+  PERFORM public._pos_return_commission(v_sale, 20, 20, 10, NULL);
   SELECT status INTO v_status FROM public.platform_commissions WHERE reference_type = 'pos_sale' AND reference_id = v_sale;
   ASSERT v_status = 'deferred',
     '985 F: undoing a full return of a credit sale must restore deferred, got ' || coalesce(v_status,'none');

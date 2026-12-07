@@ -257,7 +257,11 @@ namespace Delwaqty.Pos.Wpf
             // Retry path: items that never reached the server (created locally,
             // or adopted from the local scope while offline) still carry a local
             // id and are published here on every merchant launch.
-            if (shop != null) PublishLocalItems(accounts, shop, activation.ScopeDirFor(shop.Id));
+            // Not for a local shop: publishing an item needs a merchant the server knows, and a
+            // local id can only be refused. Those items go up on the launch after the claim,
+            // which is the same path every other stranded item takes.
+            if (shop != null && !LocalShopStore.IsLocalId(shop.Id))
+                PublishLocalItems(accounts, shop, activation.ScopeDirFor(shop.Id));
 
             var state = BuildAccountState(accounts, shop, activation, shopError);
             activation.AdoptAccountState(state);

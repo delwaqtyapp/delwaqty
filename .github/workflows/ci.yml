@@ -485,6 +485,31 @@ jobs:
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
+      - name: A pre-image pin refuses a body it did not pin
+        # A pin that has only ever run against the body it expects has not been
+        # shown to distinguish anything. This installs a body the migration did
+        # NOT pin (the real function with one comment appended), runs the real
+        # file from supabase/migrations by path, and requires the run to fail,
+        # the failure to name the md5 it found, and the file to still apply on
+        # the body it does pin. It runs the committed file, never a copy of its
+        # guard: a copy drifts, the file cannot.
+        #
+        # The second line is the proof that the harness can go red. It asks the
+        # harness to expect an md5 that is not the installed body's, so a pin
+        # that distinguishes correctly reports failure; `!` turns that into the
+        # success this step needs. Without it, a harness that always printed PASS
+        # would be indistinguishable from one that works.
+        #
+        # It runs before the suite so the suite runs against the bodies the chain
+        # installed: the harness restores the original body in a finally block,
+        # and case 2 above is what proves the restore worked.
+        run: |
+          python3 tool/pin_refusal_harness.py \
+            --migration supabase/migrations/1115_cashier_sync_push_shift_resolution.sql \
+            --function 'public.cashier_sync_push(uuid,jsonb,uuid,text)'
+          ! python3 tool/pin_refusal_harness.py \
+            --migration supabase/migrations/1115_cashier_sync_push_shift_resolution.sql \
+            --function 'public.cashier_sync_push(uuid,jsonb,uuid,text)' --self-test
       - name: Run every SQL test under supabase/tests
         # Every .sql file under supabase/tests runs because it exists. There is no
         # list of tests to keep in step with the tree: adding a test is adding a

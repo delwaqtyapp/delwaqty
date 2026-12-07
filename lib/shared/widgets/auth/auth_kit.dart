@@ -126,10 +126,24 @@ class AuthTone extends InheritedWidget {
   bool updateShouldNotify(AuthTone old) => old.dark != dark;
 }
 
+/// How much of the scene photo the backdrop keeps visible.
+enum AuthScrim {
+  /// The scene behind a wash, as every auth screen had it.
+  full,
+
+  /// Clear behind the middle of the page, washed only where text sits.
+  edges,
+}
+
 class AuthBackdrop extends StatelessWidget {
-  const AuthBackdrop({super.key, required this.child});
+  const AuthBackdrop({
+    super.key,
+    required this.child,
+    this.scrim = AuthScrim.full,
+  });
 
   final Widget child;
+  final AuthScrim scrim;
 
   @override
   Widget build(BuildContext context) {
@@ -180,7 +194,25 @@ class AuthBackdrop extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: dark
+                  colors: scrim == AuthScrim.edges
+                      ? (dark
+                            ? const [
+                                Color(0xCC12062E),
+                                Color(0x3312062E),
+                                Color(0x0012062E),
+                                Color(0x0012062E),
+                                Color(0x9912062E),
+                                Color(0xE612062E),
+                              ]
+                            : const [
+                                Color(0xE6FFFFFF),
+                                Color(0x80FFFFFF),
+                                Color(0x14FFFFFF),
+                                Color(0x00FFFFFF),
+                                Color(0x8CFFFFFF),
+                                Color(0xE6FFFFFF),
+                              ])
+                      : dark
                       ? [
                           const Color(0x1A12062E),
                           Color(
@@ -198,7 +230,9 @@ class AuthBackdrop extends StatelessWidget {
                           Color(0xB3FFFFFF),
                           Color(0xC7FFFFFF),
                         ],
-                  stops: dark ? const [0.0, 0.45, 1.0] : null,
+                  stops: scrim == AuthScrim.edges
+                      ? const [0.0, 0.16, 0.30, 0.62, 0.66, 1.0]
+                      : (dark ? const [0.0, 0.45, 1.0] : null),
                 ),
               ),
             ),
@@ -212,16 +246,25 @@ class AuthBackdrop extends StatelessWidget {
 
 /// Scroll body that keeps the auth column centred, 440 wide at most.
 class AuthColumn extends StatelessWidget {
-  const AuthColumn({super.key, required this.children, this.onBack});
+  const AuthColumn({
+    super.key,
+    required this.children,
+    this.onBack,
+    this.horizontalPadding = 24,
+  });
 
   final List<Widget> children;
   final VoidCallback? onBack;
+
+  /// Screens that put their content inside a glass panel pass a smaller
+  /// margin, so the panel can take that width without narrowing the fields.
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: box.maxHeight),
           child: Align(
@@ -466,7 +509,11 @@ class AuthGradientButton extends StatelessWidget {
     return Opacity(
       opacity: enabled || isLoading ? 1 : 0.55,
       child: Container(
-        height: AuthKit.buttonHeight,
+        // A fixed height cut the Arabic descenders out of the pill at text
+        // scale 2: the glyph landed below the fill. The pill now grows with
+        // its label and only the minimum is fixed.
+        constraints: const BoxConstraints(minHeight: AuthKit.buttonHeight),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(30),
           gradient: const LinearGradient(

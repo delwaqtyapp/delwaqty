@@ -15,6 +15,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/signup_error_text.da
 import 'package:delwaqty/features/customer/commerce/data/referral_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 
 /// Sign-up on the approved design. Every new account is a customer. The
 /// mobile number is a contact field only: it is never verified here and it
@@ -124,7 +125,14 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     });
 
     return AuthBackdrop(
+      // Clear behind the form so the glass has the photo to work on; washed
+      // only at the top behind the logo and title, and at the bottom behind
+      // the sign-in line.
+      scrim: AuthScrim.edges,
       child: AuthColumn(
+        // 12 rather than 24: the glass panel takes that width, so the fields
+        // keep the width they had before the panel existed.
+        horizontalPadding: 12,
         onBack: _back,
         children: [
           const SizedBox(height: 4),
@@ -140,99 +148,112 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           else if (!signupOpen)
             _SignupClosedCard(google: methods.asData?.value.google ?? true)
           else
-            Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AuthField(
-                    controller: _nameController,
-                    hint: l10n.authFullNameHint,
-                    icon: Icons.person_outline_rounded,
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const [AutofillHints.name],
-                    validator: (v) =>
-                        (v ?? '').trim().length < 2 ? l10n.fieldRequired : null,
-                  ),
-                  const SizedBox(height: 12),
-                  AuthField(
-                    controller: _phoneController,
-                    hint: l10n.authMobileHint,
-                    icon: Icons.smartphone_rounded,
-                    keyboardType: TextInputType.phone,
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const [AutofillHints.telephoneNumber],
-                    ltr: true,
-                    validator: (v) =>
-                        isEgyptMobilePhone(v ?? '') ? null : l10n.phoneInvalid,
-                  ),
-                  const SizedBox(height: 12),
-                  AuthField(
-                    controller: _emailController,
-                    hint: l10n.email,
-                    icon: Icons.mail_outline_rounded,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const [AutofillHints.email],
-                    ltr: true,
-                    validator: (v) => AppValidators.email(v) == null
-                        ? null
-                        : l10n.emailInvalid,
-                  ),
-                  const SizedBox(height: 12),
-                  AuthField(
-                    controller: _passwordController,
-                    hint: l10n.password,
-                    icon: Icons.lock_outline_rounded,
-                    obscure: _obscure,
-                    onToggleObscure: () => setState(() => _obscure = !_obscure),
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const [AutofillHints.newPassword],
-                    validator: (v) =>
-                        (v ?? '').length < 8 ? l10n.passwordTooShort : null,
-                  ),
-                  const SizedBox(height: 12),
-                  AuthField(
-                    controller: _confirmController,
-                    hint: l10n.confirmPassword,
-                    icon: Icons.lock_outline_rounded,
-                    obscure: _obscureConfirm,
-                    onToggleObscure: () =>
-                        setState(() => _obscureConfirm = !_obscureConfirm),
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => isLoading ? null : _onRegister(),
-                    validator: (v) => v != _passwordController.text
-                        ? l10n.passwordsDoNotMatch
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  // 727: optional invite code — who invited this user.
-                  AuthField(
-                    controller: _inviteCodeController,
-                    hint: l10n.referralInviteCodeHint,
-                    icon: Icons.group_add_rounded,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => isLoading ? null : _onRegister(),
-                    ltr: true,
-                  ),
-                  const SizedBox(height: 12),
-                  _TermsRow(
-                    accepted: _acceptedTerms,
-                    showError: _termsError,
-                    onChanged: (v) => setState(() {
-                      _acceptedTerms = v;
-                      _termsError = false;
-                    }),
-                    onOpenTerms: () => context.push('/terms'),
-                  ),
-                  const SizedBox(height: 14),
-                  AuthGradientButton(
-                    label: l10n.register,
-                    icon: Icons.person_add_alt_1_rounded,
-                    isLoading: isLoading,
-                    onPressed: isLoading ? null : _onRegister,
-                  ),
-                ],
+            // Glass panel around the form only: the logo, the title and the
+            // sign-in row stay on the backdrop, and nothing inside the form
+            // moves. The card's padding is the one cost, and it comes out of
+            // the fields' width at 320dp unless the page margin pays it.
+            GlassCard(
+              padding: const EdgeInsets.all(16),
+              blurAmount: 28,
+              innerHighlight: true,
+              borderColor: Colors.white.withValues(alpha: 0.62),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AuthField(
+                      controller: _nameController,
+                      hint: l10n.authFullNameHint,
+                      icon: Icons.person_outline_rounded,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.name],
+                      validator: (v) => (v ?? '').trim().length < 2
+                          ? l10n.fieldRequired
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    AuthField(
+                      controller: _phoneController,
+                      hint: l10n.authMobileHint,
+                      icon: Icons.smartphone_rounded,
+                      keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.telephoneNumber],
+                      ltr: true,
+                      validator: (v) => isEgyptMobilePhone(v ?? '')
+                          ? null
+                          : l10n.phoneInvalid,
+                    ),
+                    const SizedBox(height: 12),
+                    AuthField(
+                      controller: _emailController,
+                      hint: l10n.email,
+                      icon: Icons.mail_outline_rounded,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
+                      ltr: true,
+                      validator: (v) => AppValidators.email(v) == null
+                          ? null
+                          : l10n.emailInvalid,
+                    ),
+                    const SizedBox(height: 12),
+                    AuthField(
+                      controller: _passwordController,
+                      hint: l10n.password,
+                      icon: Icons.lock_outline_rounded,
+                      obscure: _obscure,
+                      onToggleObscure: () =>
+                          setState(() => _obscure = !_obscure),
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.newPassword],
+                      validator: (v) =>
+                          (v ?? '').length < 8 ? l10n.passwordTooShort : null,
+                    ),
+                    const SizedBox(height: 12),
+                    AuthField(
+                      controller: _confirmController,
+                      hint: l10n.confirmPassword,
+                      icon: Icons.lock_outline_rounded,
+                      obscure: _obscureConfirm,
+                      onToggleObscure: () =>
+                          setState(() => _obscureConfirm = !_obscureConfirm),
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => isLoading ? null : _onRegister(),
+                      validator: (v) => v != _passwordController.text
+                          ? l10n.passwordsDoNotMatch
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    // 727: optional invite code — who invited this user.
+                    AuthField(
+                      controller: _inviteCodeController,
+                      hint: l10n.referralInviteCodeHint,
+                      icon: Icons.group_add_rounded,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => isLoading ? null : _onRegister(),
+                      ltr: true,
+                    ),
+                    const SizedBox(height: 12),
+                    _TermsRow(
+                      accepted: _acceptedTerms,
+                      showError: _termsError,
+                      onChanged: (v) => setState(() {
+                        _acceptedTerms = v;
+                        _termsError = false;
+                      }),
+                      onOpenTerms: () => context.push('/terms'),
+                    ),
+                    const SizedBox(height: 14),
+                    AuthGradientButton(
+                      label: l10n.register,
+                      icon: Icons.person_add_alt_1_rounded,
+                      isLoading: isLoading,
+                      onPressed: isLoading ? null : _onRegister,
+                    ),
+                  ],
+                ),
               ),
             ),
           const SizedBox(height: 16),

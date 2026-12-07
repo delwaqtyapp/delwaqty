@@ -4,8 +4,8 @@
 >
 > Everything below was captured on **2026-07-16** and describes the database as it
 > stood then - 14 tables, 25+ policies, the indexes listed at the bottom. Production
-> has grown far past it since: **236 tables in `public`** at the last count on
-> 2026-12-07.
+> has grown far past it since - hundreds of tables in `public` now, against the
+> fourteen below.
 >
 > Do not use this file to answer what the database contains today. The current
 > truth lives here instead:

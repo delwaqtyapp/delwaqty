@@ -157,11 +157,13 @@ BEGIN
     '906: the probe table was not dropped';
 
   -- ─── the pins ───────────────────────────────────────────────────────────
+  -- The set lost product_inventory with the table: 989 deletes that pin before it
+  -- drops the copy, because a pin whose table is gone reports drift forever.
   SELECT array_agg(table_name ORDER BY table_name) INTO v_pins FROM public.cashier_policy_pins;
   v_wantp := ARRAY['cashier_audit_log', 'cashier_devices', 'cashier_entitlements',
                    'cashier_licenses', 'merchant_staff', 'pos_customers',
                    'pos_debt_ledger', 'pos_price_history', 'pos_sale_payments',
-                   'pos_sales', 'pos_shifts', 'pos_stock_moves', 'product_inventory',
+                   'pos_sales', 'pos_shifts', 'pos_stock_moves',
                    'products', 'reservations'];
   ASSERT v_pins IS NOT DISTINCT FROM v_wantp,
     '906: the pinned set changed: expected ' || v_wantp::text || ', found ' || coalesce(v_pins::text, '{}');

@@ -124,7 +124,11 @@ jobs:
           # "tidied" by dropping 984: 1057's merchant_receipts() reads public.pos_returns, which
           # 856 creates (hidden by tool/prod_gap_skip_list.txt) and 984 restores (held here), so
           # 1057 is applied at startup into a database without its table and works only because
-          # plpgsql does not resolve bodies at CREATE. Holding it out applies it after 984.
+          # plpgsql does not resolve bodies at CREATE. Holding it out is only half the job: the
+          # apply step below is what puts it back, AFTER the five. Until 2026-12-07 that step
+          # restored the held files and applied only the hardcoded five, so 1057 was restored and
+          # never applied and this job certified four files of five while this comment claimed
+          # otherwise. The apply step now applies the derived remainder and counts it.
           #
           # The status is captured explicitly: process substitution does not propagate the
           # tool's exit status, so `mapfile < <(tool)` would report success when the tool
@@ -204,6 +208,16 @@ jobs:
             echo "::error::expected exactly 984, 985, 999, 1000 and 1001; found: ${chain[*]}"
             exit 1
           fi
+          # The rest of the derived set: files held out because they require a held file. 1057 is
+          # the case that exposed the gap - it was restored above and never applied, so the run
+          # certified four files of five. Applied here in numeric order, after the five, each in
+          # its own transaction, and the count is checked against the derivation rather than
+          # assumed, because a hold-out set whose remainder is silently skipped is decoration.
+          held=$(python3 tool/derive_chain_holdout.py --allow-absent-roots --paths-only)
+          REST=()
+          if [ -n "$held" ]; then
+            mapfile -t REST < <(printf '%s\n' "$held" | grep -vE '/(984|985|999|1000|1001)_[^/]*\.sql$' | awk -F/ '{n=$NF; sub(/_.*/,"",n); print n"\t"$0}' | sort -n | cut -f2-)
+          fi
           for f in "${chain[@]}"; do
             echo "::group::applying $f"
             # -1 wraps the file in one transaction, so a postcheck that refuses
@@ -213,6 +227,23 @@ jobs:
             psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
             echo "::endgroup::"
           done
+          for f in "${REST[@]}"; do
+            [ -n "$f" ] || continue
+            if [ ! -e "$f" ]; then
+              echo "::error::the derivation named $f and it is not in the tree after the restore"
+              exit 1
+            fi
+            echo "::group::applying $f (held out because it requires a held file)"
+            psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
+            echo "::endgroup::"
+          done
+          expected=$(( ${#chain[@]} + ${#REST[@]} ))
+          derived=$(python3 tool/derive_chain_holdout.py --allow-absent-roots --paths-only | grep -c . || true)
+          if [ "$expected" -ne "$derived" ]; then
+            echo "::error::applied $expected file(s) but the derivation named $derived; a held file was skipped"
+            exit 1
+          fi
+          echo "applied $expected file(s): the five roots, then the derived remainder in numeric order"
 
       - name: The chain's own pins, re-checked from outside
         # The migrations assert these themselves; this step asserts them again from

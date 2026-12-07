@@ -90,11 +90,11 @@ The number in `support_phone` was registered on the consumer WhatsApp
 Business app, not the Cloud API. Meta only delivers webhook events for
 numbers onboarded to the Cloud API, so no real message should ever have
 reached this webhook. Consistent with that: an inspection of
-`whatsapp_webhook_messages` on Nov 24, 2026 found only synthetic
-`wamid.HBgMVEVTVC1BQ0NPVU5ULTAwMDE=` test posts and no real inbound delivery. The webhook
-function, secrets, and challenge flow were deployed, but because Meta
-never delivered an event, the end-to-end path has never been observed
-working in production.
+`whatsapp_webhook_messages` on Nov 24, 2026 found only synthetic test
+posts, with their message identifiers redacted here, and no real inbound
+delivery. The webhook function, secrets, and challenge flow were
+deployed, but because Meta never delivered an event, the end-to-end path
+has never been observed working in production.
 
 Removing the `support_phone` fallback (434) is therefore not expected to
 break a working sign-in: the Nov 24 inspection found no real delivery and

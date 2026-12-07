@@ -1090,6 +1090,54 @@ def registry_check(version):
             % (LEDGER, sql_literal(version)))
 
 
+def render_rollback_aftermath(version, row, unreadable=False):
+    """Lines to print after a rollback has run. Empty when there is nothing to say.
+
+    A rollback reverses the schema and leaves the registry row behind, so a row
+    that is still there is the expected state - and the operator has to be told
+    what it means, because the run itself looks clean. A version with no row was
+    never recorded, which is a different situation and says nothing: a rollback
+    of something that was never applied leaves no row to warn about.
+
+    Pure, so the self-test can drive every case without a database.
+    """
+    if unreadable:
+        return ["ACTION REQUIRED: the registry could not be read after this "
+                "rollback ran, so whether version %s still has a row is UNKNOWN. "
+                "Check it by hand before the next deployment: a row left behind "
+                "reads as applied, and a missing one that was there before reads "
+                "as never applied." % version]
+    if row is None:
+        return []
+    name, md5 = row
+    return [
+        "ACTION REQUIRED: version %s is still recorded after its rollback ran."
+        % version,
+        "  row: version %s, name %r, md5(statements[1]) %s"
+        % (version, name, md5 or "(none kept)"),
+        "  A rollback reverses the schema. It does not delete the registry row, and "
+        "until that row is gone a deployment reads this version as applied and will "
+        "not run the migration again.",
+        "  What to look at: whether the rollback restored what the migration created, "
+        "by name in the catalog; whether anything written since the migration depends "
+        "on the schema the rollback just removed; and whether the rollback finished "
+        "clean, because a row with half the objects gone is neither applied nor "
+        "reversed. Then remove the row deliberately, with the statement in "
+        "docs/migration-deployment.md, and say why.",
+    ]
+
+
+def rollback_aftermath(transport, version):
+    """Print the aftermath notice for one version. Never raises for a read failure."""
+    try:
+        found = recorded(transport, [version])
+    except Refused:
+        print("\n".join(render_rollback_aftermath(version, None, unreadable=True)))
+        return
+    for line in render_rollback_aftermath(version, found.get(version)):
+        print(line)
+
+
 def apply_one(transport, migration):
     """Apply one migration and report which of three states the database is in."""
     state, detail = transport.execute_batch(build_batch(migration))
@@ -1803,6 +1851,26 @@ def self_test():
     case("both messages keep the timeout in them",
          "30" in read_msg and "30" in write_msg)
 
+    # A rollback leaves its registry row behind, so a clean run and a finished
+    # rollback look the same. The notice is what tells them apart, and it must
+    # say nothing when there is nothing to say - a notice printed after every
+    # rollback would be asserting "a rollback ran" and telling nobody anything.
+    notice = render_rollback_aftermath("449", ("449_customer_surface_hardening",
+                                               "0f1e2d3c4b5a69788796a5b4c3d2e1f0"))
+    case("a rollback that leaves its row prints the notice",
+         bool(notice) and "ACTION REQUIRED" in notice[0] and "449" in notice[0])
+    case("the notice names the row it found",
+         any("name '449_customer_surface_hardening'" in line for line in notice)
+         and any("0f1e2d3c4b5a69788796a5b4c3d2e1f0" in line for line in notice))
+    case("the notice says what to look at",
+         any("what to look at" in line.lower() for line in notice)
+         and any("catalog" in line for line in notice))
+    case("a version with no registry row prints nothing - never recorded, or deleted by the rollback",
+         render_rollback_aftermath("449", None) == [])
+    case("an unreadable registry says unknown rather than nothing",
+         (lambda lines: bool(lines) and "UNKNOWN" in lines[0])(
+             render_rollback_aftermath("449", None, unreadable=True)))
+
     case("a bare target is refused", refused(lambda: transport_for("postgresql://host")))
     case("no default target", refused(lambda: transport_for("")))
     os.environ["SUPABASE_ACCESS_TOKEN"] = "self-test-token"
@@ -2165,11 +2233,30 @@ def main(argv):
                              "whose object is already there")
     parser.add_argument("--allow-uncommitted", action="store_true",
                         help="apply a file that is not the one on origin/master")
+    parser.add_argument("--rollback-aftermath", metavar="VERSION",
+                        help="after a rollback ran, report whether its registry row is still there")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
 
     if args.self_test:
         return self_test()
+
+    if args.rollback_aftermath:
+        # A rollback leaves its registry row behind, and the run itself looks
+        # clean, so this is the only place that can say so. It reads and prints;
+        # it never writes, and it does not decide whether the rollback was right.
+        if not args.target:
+            print("refused: --rollback-aftermath needs --target. The notice is a "
+                  "read of one database's registry.", file=sys.stderr)
+            return 2
+        try:
+            transport = transport_for(args.target)
+            prove_target(transport)
+        except Refused as exc:
+            print("refused: %s" % exc, file=sys.stderr)
+            return 2
+        rollback_aftermath(transport, args.rollback_aftermath)
+        return 0
 
     if not args.files:
         parser.error("name at least one migration file")

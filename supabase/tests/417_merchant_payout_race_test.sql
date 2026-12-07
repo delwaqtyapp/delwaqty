@@ -163,6 +163,11 @@ BEGIN
   ASSERT (v_r->>'ok')::boolean, '417: funded approve failed';
   PERFORM set_config('request.jwt.claim.sub', u3::text, true);
   v_r := public.merchant_request_payout(10, m3);
+  -- Checked here rather than two assertions later. Without this, a request that is
+  -- refused leaves v_id2 NULL, admin_review_payout(NULL, ...) returns ok=false, and the
+  -- failure surfaces at the reject assertion below - which names the wrong step and
+  -- discards the response that says why. The message carries v_r for that reason.
+  ASSERT (v_r->>'ok')::boolean, '417: the reject fixture could not create its request: ' || v_r::text;
   v_id2 := (v_r->>'id')::uuid;
   PERFORM set_config('request.jwt.claim.sub', adm::text, true);
   v_r := public.admin_review_payout(v_id2, false, '417 reject test');

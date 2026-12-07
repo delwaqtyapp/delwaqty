@@ -459,11 +459,24 @@ namespace Delwaqty.Pos.Core.Sync
         {
             using (var cmd = Cmd())
             {
+                // Rows written before rejected_kind existed carry NULL there. Matching only
+                // 'refused' left them listed as refusals and impossible to resend - a legacy
+                // row the cashier could see and could not act on.
+                //
+                // Which legacy shape may be resent is decided by the op type, not by the
+                // column happening to be null: a SALE or SALE_VOID carries the server's
+                // answer for that op, and that answer is the same on every attempt, so a
+                // resend asks the same question again. A CLOSE answered SHIFT_NOT_OPEN is
+                // not like that - it is also what a close that landed looks like once its
+                // reply is lost - so a legacy close stays excluded. Requeueing it could close
+                // a shift twice, or re-close one already closed.
                 cmd.CommandText =
                     "UPDATE outbox SET rejected_at = NULL" +
                     " WHERE op_id = $id AND synced = 0 AND rejected_at IS NOT NULL" +
-                    " AND rejected_kind = $k;";
+                    " AND (rejected_kind = $k" +
+                    "      OR (rejected_kind IS NULL AND type <> $close));";
                 cmd.Parameters.AddWithValue("$k", PushRejection.KindRefused);
+                cmd.Parameters.AddWithValue("$close", ShiftAdoption.DailyCloseOpType);
                 cmd.Parameters.AddWithValue("$id", opId);
                 return cmd.ExecuteNonQuery() > 0;
             }

@@ -121,6 +121,41 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Legacy_Refusal_Can_Be_Resent_Unless_It_Is_A_Close()
+        {
+            // Rows written before rejected_kind existed carry NULL in it. They are listed as
+            // refusals, so they have to be resendable - except a close, where the server's
+            // SHIFT_NOT_OPEN cannot be told apart from a close that landed.
+            using (var store = new OutboxStore(_path))
+            {
+                var sale = OutboxPayloads.SaleVoid("sale-1", "خطأ في الإدخال");
+                var close = OutboxPayloads.DailyClose("shift-1", 500m);
+                store.Enqueue(sale);
+                store.Enqueue(close);
+                store.MarkRejected(sale.OpId, "SALE_HAS_RETURNS", DateTimeOffset.UtcNow);
+                store.MarkRejected(close.OpId, PushRejection.ShiftNotOpen, DateTimeOffset.UtcNow);
+                using (var raw = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + _path))
+                {
+                    raw.Open();
+                    using (var cmd = raw.CreateCommand())
+                    {
+                        cmd.CommandText = "UPDATE outbox SET rejected_kind = NULL;";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                Assert.Equal(2, store.RejectedCount());
+
+                Assert.True(store.ClearRejection(sale.OpId));
+                Assert.Equal(1, store.PendingCount());          // back in the queue
+                // The close stays refused: the list still holds it and a second press does
+                // nothing, so it cannot be sent by a button that cannot tell what it is.
+                Assert.False(store.ClearRejection(close.OpId));
+                Assert.Equal(1, store.RejectedCount());
+                Assert.Equal(close.OpId, store.Rejected(10).Single().OpId);
+            }
+        }
+
+        [Fact]
         public void A_Refused_Void_Leaves_The_Queue_And_Is_Kept_With_Its_Reason()
         {
             using (var store = new OutboxStore(_path))

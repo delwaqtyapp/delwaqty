@@ -1186,7 +1186,7 @@ With email confirmation already enabled live (`mailer_autoconfirm: false`), a si
 
 ### Consequences
 
-- Migrations 020 + 021 are **applied live**; verified rows: `cyfyfuf@gmail.com` → role/provider, user_type/provider, verification_status/pending; customers stay customer/approved; owner preserved with role='owner'.
+- Migrations 020 + 021 are **applied live**; verified rows: `cyf***@gmail.com` (redacted for security, 2026-12-06) → role/provider, user_type/provider, verification_status/pending; customers stay customer/approved; owner preserved with role='owner'.
 - Registration now completes end-to-end at the DB level: signup → email confirm link opens the app → session → auth gate routes provider/delivery to `/pending-verification`.
 - The rate limit constrains bulk testing; 2 signups/hour. A custom SMTP provider is the eventual production fix.
 - Remaining manual verification: tap a real confirmation link on DNP NX9 and walk register → pending → admin approve → home.

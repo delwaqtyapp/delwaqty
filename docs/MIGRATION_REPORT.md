@@ -1,5 +1,7 @@
 # MIGRATION_REPORT.md — Mock to Real Migration Tracking
 
+> Migration *numbers* are a different record: see `docs/migration-number-ledger.md`.
+
 > **Last updated:** 2026-07-16
 
 ---

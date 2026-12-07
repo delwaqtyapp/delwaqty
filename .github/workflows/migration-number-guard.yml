@@ -20,6 +20,11 @@ on:
 
 permissions:
   contents: read
+  # Read, not write: the second half of the check lists the open pull requests
+  # and the files each one adds. A number free on master is invisible in every
+  # other branch, so the tree check alone cannot see two lanes claiming one
+  # number - only a query over the open PRs can.
+  pull-requests: read
 
 jobs:
   numbers:
@@ -39,3 +44,10 @@ jobs:
         run: python3 tool/check_migration_numbers.py --self-test
       - name: Check supabase/migrations
         run: python3 tool/check_migration_numbers.py
+      - name: Check the numbers the open pull requests claim
+        # The half the tree check cannot do. If the API cannot be read this step
+        # fails rather than passing: a check that cannot tell "nothing to check"
+        # from "the check did not run" has to fail.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tool/check_migration_numbers.py --open-prs "${{ github.repository }}" --self-pr "${{ github.event.pull_request.number }}"

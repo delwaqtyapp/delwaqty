@@ -63,12 +63,14 @@
 |---|---|---|
 | `gemini:antigravity` | `antigravity` | Gemini API key |
 | `Microsoft_OneDrive_Cookies_v2_*` | — | OneDrive browser cookies |
-| `MicrosoftAccount:target=SSO_POP_*` | `eng.elsayed.daldal@gmail.com` | Microsoft SSO |
-| `LegacyGeneric:target=MicrosoftAccount:*` | `eng.elsayed.daldal@gmail.com` | Microsoft account |
+| `MicrosoftAccount:target=SSO_POP_*` | `<owner-microsoft-account>` | Microsoft SSO |
+| `LegacyGeneric:target=MicrosoftAccount:*` | `<owner-microsoft-account>` | Microsoft account |
 | `Olk/PushNotifications*` | — | Outlook push notifications |
 | `install_secret_v1::*` | — | IPTV player trial |
 | `trial_tombstone_v1::*` | — | IPTV player trial |
 | `WindowsLive:target=virtualapp/didlogical` | `02ghzhkdqzzzlkhp` | Windows Live |
+
+The account address for the Microsoft rows is redacted: it is a personal address, not a project one, and this document is public. The row still identifies which store holds the credential.
 
 ---
 

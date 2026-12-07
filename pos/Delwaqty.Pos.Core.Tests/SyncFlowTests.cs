@@ -73,6 +73,53 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task A_Double_Resend_Sends_The_Same_Op_Id_And_Books_Once()
+        {
+            // The whole safety argument in one test: a resend must reach the server under the
+            // SAME op id, because that is the idempotency key. The server's half - that the
+            // second answer is already-booked and writes no second sale, payment, stock move or
+            // commission - is proven in the SQL proof, case H, on counts. This is the till's
+            // half: same id on the wire, and the op leaves the queue once.
+            // A void, not a sale, and only because the sale refusal codes (NON_POSITIVE_QTY and
+            // the rest) live on the 1069 branch, not on this one: on this branch a sale answer is
+            // never terminal, so it would stay queued and never reach a resend. The transport
+            // claim below is the same for any op; the sale's own counts are proven server-side in
+            // the SQL proof, case H. When 1069 lands, switch this op to a sale and the assertions
+            // stay identical.
+            var sale = OutboxPayloads.SaleVoid("sale-1", "سبب");
+            var refusedAnswer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + sale.OpId +
+                                "\",\"ok\":false,\"reason\":\"" + PushRejection.SaleHasReturns + "\"}]}";
+            var bookedAnswer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + sale.OpId +
+                               "\",\"ok\":true,\"duplicate\":true,\"sale_id\":\"srv-sale-1\"}]}";
+            var stub = new StubHandler().Ok(refusedAnswer).Ok(bookedAnswer);
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(sale);
+                var engine = new SyncEngine(store, client, "m-1");
+
+                var first = await engine.FlushAsync();
+                Assert.Equal(1, first.Rejected.Count);
+                Assert.Equal(1, store.RejectedCount());
+
+                var resend = await engine.ResendOneAsync(sale.OpId);
+                Assert.Equal(1, resend.Synced);
+                Assert.Equal(0, store.PendingCount());
+                Assert.Equal(0, store.RejectedCount());
+
+                // Both pushes carried the same op id: the server saw one operation, twice.
+                Assert.Equal(2, stub.Requests.Count);
+                Assert.Contains(sale.OpId, stub.Requests[0].Body);
+                Assert.Contains(sale.OpId, stub.Requests[1].Body);
+
+                // And a second press has nothing to send: the op is synced, not refused again.
+                var again = await engine.ResendOneAsync(sale.OpId);
+                Assert.Equal(PushRejection.NotRetryable, again.Error);
+                Assert.Equal(2, stub.Requests.Count);
+            }
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task A_Resend_Of_An_Unconfirmed_Close_Sends_Nothing()
         {
             var close = OutboxPayloads.DailyClose("shift-1", 500m);

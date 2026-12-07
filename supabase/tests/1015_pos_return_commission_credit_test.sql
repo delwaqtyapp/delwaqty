@@ -11,6 +11,8 @@ BEGIN;
 DO $$
 DECLARE
   v_owner uuid := gen_random_uuid();
+  v_merchant uuid := gen_random_uuid();
+  v_shift uuid := gen_random_uuid();
   v_sale_full uuid := gen_random_uuid();
   v_sale_part uuid := gen_random_uuid();
   v_ret_full uuid := gen_random_uuid();
@@ -25,9 +27,30 @@ DECLARE
   v_settlement uuid;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid');
-  INSERT INTO public.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid')
-    ON CONFLICT(id) DO NOTHING;
+  -- The user comes from auth.users only: that fires handle_new_user, which writes the
+  -- public.users row. Writing it here as well would collide on the primary key, and the app
+  -- never inserts public.users directly, so neither does this fixture.
+  INSERT INTO auth.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid');
+  IF NOT EXISTS (SELECT 1 FROM public.users WHERE id = v_owner) THEN
+    RAISE EXCEPTION '1015 test: handle_new_user did not create the public.users row';
+  END IF;
   UPDATE public.users SET role='owner' WHERE id=v_owner;
+
+  -- The parents. cashier_return_sale writes a pos_returns header at 985:892 before it calls the
+  -- helper, and the helper links a credit back to its sale through that header, so a fixture
+  -- without them would exercise a path production cannot produce - and, worse, the sum over the
+  -- sale's credits would read zero and every delta would be computed as if nothing had been
+  -- credited yet.
+  INSERT INTO public.merchants(id, name, owner_user_id, status)
+  VALUES (v_merchant, '1015 fixture shop', v_owner, 'active');
+  INSERT INTO public.pos_shifts(id, merchant_id) VALUES (v_shift, v_merchant);
+  INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, total_amount)
+  VALUES (v_sale_full, v_merchant, v_owner, '[]'::jsonb, 100, 100),
+         (v_sale_part, v_merchant, v_owner, '[]'::jsonb, 50, 50);
+  INSERT INTO public.pos_returns(id, merchant_id, number, kind, sale_id, shift_id, client_op_id,
+                                 total_refund, refund_cash, refund_debt, refund_other)
+  VALUES (v_ret_full, v_merchant, 1, 'return', v_sale_full, v_shift, gen_random_uuid(), 100, 100, 0, 0),
+         (v_ret_part, v_merchant, 2, 'return', v_sale_part, v_shift, gen_random_uuid(), 20, 20, 0, 0);
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   -- Two sales whose commission was already collected: 100 at 10% and 50 at 10%.
@@ -127,6 +150,11 @@ BEGIN
     v_sale_undo uuid := gen_random_uuid();
     v_ret_undo uuid := gen_random_uuid();
   BEGIN
+    INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, total_amount)
+    VALUES (v_sale_undo, v_merchant, v_owner, '[]'::jsonb, 80, 80);
+    INSERT INTO public.pos_returns(id, merchant_id, number, kind, sale_id, shift_id, client_op_id,
+                                   total_refund, refund_cash, refund_debt, refund_other)
+    VALUES (v_ret_undo, v_merchant, 3, 'return', v_sale_undo, v_shift, gen_random_uuid(), 80, 80, 0, 0);
     INSERT INTO public.platform_commissions
       (member_id,reference_type,reference_id,gross_amount,commission_rate,
        commission_amount,net_amount,currency,status,created_at)
@@ -232,6 +260,11 @@ BEGIN
     v_sale_dang uuid := gen_random_uuid();
     v_ret_dang uuid := gen_random_uuid();
   BEGIN
+    INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, total_amount)
+    VALUES (v_sale_dang, v_merchant, v_owner, '[]'::jsonb, 60, 60);
+    INSERT INTO public.pos_returns(id, merchant_id, number, kind, sale_id, shift_id, client_op_id,
+                                   total_refund, refund_cash, refund_debt, refund_other)
+    VALUES (v_ret_dang, v_merchant, 4, 'return', v_sale_dang, v_shift, gen_random_uuid(), 60, 60, 0, 0);
     INSERT INTO public.platform_commissions
       (member_id,reference_type,reference_id,gross_amount,commission_rate,
        commission_amount,net_amount,currency,status,created_at)
@@ -264,6 +297,12 @@ BEGIN
     v_ret_b uuid := gen_random_uuid();
     v_credit numeric;
   BEGIN
+    INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, total_amount)
+    VALUES (v_sale_small, v_merchant, v_owner, '[]'::jsonb, 0.10, 0.10);
+    INSERT INTO public.pos_returns(id, merchant_id, number, kind, sale_id, shift_id, client_op_id,
+                                   total_refund, refund_cash, refund_debt, refund_other)
+    VALUES (v_ret_a, v_merchant, 5, 'return', v_sale_small, v_shift, gen_random_uuid(), 0.05, 0.05, 0, 0),
+           (v_ret_b, v_merchant, 6, 'return', v_sale_small, v_shift, gen_random_uuid(), 0.03, 0.03, 0, 0);
     INSERT INTO public.platform_commissions
       (member_id,reference_type,reference_id,gross_amount,commission_rate,
        commission_amount,net_amount,currency,status,created_at)
@@ -277,6 +316,72 @@ BEGIN
      WHERE reference_type='pos_sale_return' AND reference_id IN (v_ret_a, v_ret_b);
     IF v_credit IS DISTINCT FROM -0.01 THEN
       RAISE EXCEPTION '1015: two half returns of a 0.10 sale credited % in commission, expected the -0.01 the sale recorded', v_credit;
+    END IF;
+  END;
+
+  -- ── Undoing one of two returns lands on the commission that REMAINS ──────
+  -- The case the delta rule exists for, and the one a mirror cannot pass. 0.10 at 10% records
+  -- 0.01. Return 0.05, then 0.03, then undo the 0.03: what is still returned is 0.05, whose
+  -- commission rounds to the same 0.01 as the whole sale, so nothing should stay credited. The
+  -- assertion is the ROW SET and the sum together, because a sum compared at the end can be
+  -- right for the wrong reason when the wrong implementation writes a row that mirrors a zero.
+  DECLARE
+    v_s4 uuid := gen_random_uuid();
+    v_r1 uuid := gen_random_uuid();
+    v_r2 uuid := gen_random_uuid();
+    v_rows integer;
+    v_sum numeric;
+  BEGIN
+    INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, total_amount)
+    VALUES (v_s4, v_merchant, v_owner, '[]'::jsonb, 0.10, 0.10);
+    INSERT INTO public.pos_returns(id, merchant_id, number, kind, sale_id, shift_id, client_op_id,
+                                   total_refund, refund_cash, refund_debt, refund_other)
+    VALUES (v_r1, v_merchant, 7, 'return', v_s4, v_shift, gen_random_uuid(), 0.05, 0.05, 0, 0),
+           (v_r2, v_merchant, 8, 'return', v_s4, v_shift, gen_random_uuid(), 0.03, 0.03, 0, 0);
+    INSERT INTO public.platform_commissions
+      (member_id,reference_type,reference_id,gross_amount,commission_rate,
+       commission_amount,net_amount,currency,status,created_at)
+    VALUES (v_owner,'pos_sale',v_s4,0.10,10,0.01,0.09,'EGP','settled','2001-03-10 12:00:00+00');
+
+    PERFORM public._pos_return_commission(v_s4, 0.10, 0.00, 0.05, v_r1);
+    PERFORM public._pos_return_commission(v_s4, 0.10, 0.05, 0.08, v_r2);
+    PERFORM public._pos_return_commission(v_s4, 0.10, 0.08, 0.05, v_r2);
+
+    SELECT count(*), COALESCE(sum(c.commission_amount), 0) INTO v_rows, v_sum
+      FROM public.platform_commissions c
+      JOIN public.pos_returns r ON r.id = c.reference_id
+     WHERE r.sale_id = v_s4 AND c.reference_type LIKE 'pos_sale_return%';
+    IF v_sum IS DISTINCT FROM 0.00 THEN
+      RAISE EXCEPTION '1015: after undoing the 0.03 return the sale is credited %, expected 0.00 - the 0.05 still returned carries the same commission the whole sale recorded', v_sum;
+    END IF;
+    IF v_rows <> 2 THEN
+      RAISE EXCEPTION '1015: the sale carries % credit rows, expected 2 (the 0.03 return and its reversal). Three means the undo mirrored a zero row instead of landing on what remains returned', v_rows;
+    END IF;
+  END;
+
+  -- A return whose header is missing is refused by name rather than counted as nothing.
+  DECLARE
+    v_s5 uuid := gen_random_uuid();
+    v_ghost uuid := gen_random_uuid();
+    v_raised boolean := false;
+    v_msg text;
+  BEGIN
+    INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, total_amount)
+    VALUES (v_s5, v_merchant, v_owner, '[]'::jsonb, 30, 30);
+    INSERT INTO public.platform_commissions
+      (member_id,reference_type,reference_id,gross_amount,commission_rate,
+       commission_amount,net_amount,currency,status,created_at)
+    VALUES (v_owner,'pos_sale',v_s5,30,10,3,27,'EGP','settled','2001-03-11 12:00:00+00');
+    BEGIN
+      PERFORM public._pos_return_commission(v_s5, 30, 0, 10, v_ghost);
+    EXCEPTION WHEN OTHERS THEN
+      v_raised := true; v_msg := SQLERRM;
+    END;
+    IF NOT v_raised THEN
+      RAISE EXCEPTION '1015: a return with no pos_returns header was credited, so a missing header reads as nothing credited';
+    END IF;
+    IF v_msg NOT LIKE '%return header%does not exist%' THEN
+      RAISE EXCEPTION '1015: the missing-header refusal does not name the header: %', v_msg;
     END IF;
   END;
 

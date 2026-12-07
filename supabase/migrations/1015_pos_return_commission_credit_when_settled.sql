@@ -83,6 +83,36 @@
 --   the test case that pins the NULL link comes out with it - as its own change, not
 --   in the commit that adds the constraint, so the two stay attributable.
 --
+-- ONE RULE FOR BOTH DIRECTIONS, AND WHY IT REPLACED THE MIRROR
+--   The credit rows a settled sale carries now always sum to minus the commission the sale
+--   recorded on the part that came back:
+--
+--       target = -(f(p_total) - f(remaining)),   remaining = p_total - p_returned_after
+--
+--   and every call appends the difference between that and what is already on the books. A
+--   return and the undo of a return are the same statement, with the direction carried by
+--   p_returned_after. Two defects go with it. The credit is the change in the CUMULATIVE
+--   commission rather than the commission on the increment, so two 0.05 returns of a 0.10
+--   sale cannot credit 0.02 against the 0.01 the sale recorded. And an undo lands on the
+--   commission the returns that REMAIN should carry instead of mirroring a row it may not
+--   have written: a 0.10 sale at 10%, returns of 0.05 and 0.03, then the 0.03 undone, must
+--   end with the 0.05 return's 0.00 credited. Mirroring ends at -0.01 over three rows; the
+--   delta rule ends at 0.00 over two. The test asserts the row count as well as the sum,
+--   because the mirroring body reaches the wrong number by doing something rather than
+--   nothing and a sum alone can be right for the wrong reason.
+--
+--   A credit row is linked to its sale through its pos_returns header, so the sum needs that
+--   header to exist. When it does not, the body refuses by name rather than treating the
+--   uncounted credit as zero: "the header is missing" and "nothing is on the books" are
+--   different answers, and only one of them means the sale has already been credited.
+--
+-- THE PIN IS MEASURED, NOT COMPUTED
+--   The five-argument body this file installs is a47cb99d / 8580, read as md5(prosrc) and
+--   length(prosrc) out of pg_proc on PostgreSQL 16.2 after the function was created, not
+--   computed from the text of this file. The value it replaced measured 2c300afe / 6525 the
+--   same way, which is the number the review's static reconstruction predicted, so the two
+--   methods agree on the body that came before this one.
+--
 -- WHAT THIS FILE DOES
 --   1. adds 'pos_sale_return' and 'pos_sale_return_undo' to
 --      platform_commissions_reference_type_check, which without them refuses the
@@ -119,43 +149,76 @@ $r$  IF v_pc.status = 'settled' THEN
     -- it, because a row a payout has netted is history, and deleting it makes the
     -- books agree with a payout that has already gone out.
     IF p_return_id IS NULL THEN RETURN 'settled'; END IF;
-    IF p_returned_after <= p_returned_before THEN
-      -- The return is being undone. Append the reversal of the credit, carrying the
-      -- settlement the credit was netted into so an owner sees what changed after a
-      -- paid cycle instead of finding the cycle silently different. The LEFT JOIN is
-      -- deliberate: a credit whose settlement_id no longer names a row leaves the
-      -- link NULL rather than aborting the undo on a data problem that has nothing
-      -- to do with this return.
+    -- A credit row is linked to its sale through its pos_returns header, so a return with no
+    -- header cannot be counted, and an uncounted credit is not zero - it is unknown. Refuse by
+    -- name rather than let "the header is missing" collapse into "nothing is on the books",
+    -- which would credit the sale a second time for money it has already given back.
+    IF NOT EXISTS (SELECT 1 FROM public.pos_returns WHERE id = p_return_id) THEN
+      RAISE EXCEPTION '1015: return header % does not exist, so the credits already on this sale cannot be counted and the delta would be computed as if none existed', p_return_id;
+    END IF;
+    DECLARE
+      v_remaining numeric;
+      v_target    numeric;
+      v_credited  numeric;
+      v_delta     numeric;
+      v_adj       uuid;
+    BEGIN
+      -- ONE RULE FOR BOTH DIRECTIONS. The credit rows a settled sale carries always
+      -- sum to minus the commission the sale recorded on the part that came back:
+      --     target = -(f(p_total) - f(remaining)), remaining = p_total - p_returned_after
+      -- and each call appends the difference between that and what is already on the
+      -- books. A return and the undo of a return are therefore the same statement,
+      -- with the direction carried by p_returned_after, and the undo never has to
+      -- mirror a row it may not have written.
+      --
+      -- Both halves of the rule are load-bearing. The difference of the CUMULATIVE
+      -- commission, not the commission on the increment, because rounding each
+      -- increment on its own credits more than the sale ever recorded: two 0.05
+      -- returns of a 0.10 sale at 10% would credit 0.01 each and 0.02 in total
+      -- against the 0.01 the sale recorded. And the basis is the REMAINING sale, not
+      -- the increments, so undoing one of several returns lands on the commission the
+      -- returns that remain should carry instead of reversing whatever that one row
+      -- happened to say - which is how an undo used to leave the credits disagreeing
+      -- with the sale by the rounding difference of every return still active.
+      v_remaining := GREATEST(p_total - p_returned_after, 0);
+      v_target := -(public.calculate_commission(p_total, v_pc.commission_rate)
+                    - public.calculate_commission(v_remaining, v_pc.commission_rate));
+      SELECT COALESCE(sum(c.commission_amount), 0) INTO v_credited
+        FROM public.platform_commissions c
+        JOIN public.pos_returns r ON r.id = c.reference_id
+       WHERE c.reference_type IN ('pos_sale_return', 'pos_sale_return_undo')
+         AND r.sale_id = p_sale_id;
+      v_delta := v_target - v_credited;
+      -- Nothing to say: a retried return, or a rounding step that moves no money. The
+      -- reference key already makes a retry idempotent; this keeps a zero row from
+      -- being written that would look like a correction.
+      IF v_delta = 0 THEN RETURN 'settled'; END IF;
+      -- The settlement the credit was netted into, so an owner sees what changed
+      -- after a paid cycle instead of finding the cycle silently different. The LEFT
+      -- JOIN is deliberate: a credit whose settlement_id no longer names a row leaves
+      -- the link NULL rather than aborting the undo on a data problem that has
+      -- nothing to do with this return.
+      IF p_returned_after < p_returned_before THEN
+        SELECT s.id INTO v_adj
+          FROM public.platform_commissions c
+          LEFT JOIN public.platform_settlements s ON s.id = c.settlement_id
+         WHERE c.reference_type = 'pos_sale_return' AND c.reference_id = p_return_id;
+      END IF;
+      -- The goods side is the signed movement of this call: negative for a return,
+      -- positive for the undo of one, which is the same expression either way.
+      v_g := -(p_returned_after - p_returned_before);
       INSERT INTO public.platform_commissions(
         member_id, reference_type, reference_id, gross_amount, commission_rate,
         commission_amount, net_amount, currency, status, created_by,
         adjusts_settlement_id)
-      SELECT c.member_id, 'pos_sale_return_undo', p_return_id,
-             -c.gross_amount, c.commission_rate, -c.commission_amount, -c.net_amount,
-             c.currency, 'computed', auth.uid(), s.id
-        FROM public.platform_commissions c
-        LEFT JOIN public.platform_settlements s ON s.id = c.settlement_id
-       WHERE c.reference_type = 'pos_sale_return'
-         AND c.reference_id = p_return_id
+      VALUES (v_pc.member_id,
+              CASE WHEN p_returned_after < p_returned_before
+                   THEN 'pos_sale_return_undo' ELSE 'pos_sale_return' END,
+              p_return_id, v_g, v_pc.commission_rate, v_delta, v_g - v_delta,
+              v_pc.currency, 'computed', auth.uid(), v_adj)
       ON CONFLICT ON CONSTRAINT platform_commissions_reference_unique DO NOTHING;
       RETURN 'settled';
-    END IF;
-    v_g := GREATEST(p_returned_after - p_returned_before, 0);
-    -- The credit is the change in the CUMULATIVE commission, not the commission on
-    -- the increment. Rounding each increment on its own credits more than the sale
-    -- ever recorded whenever the two rounded amounts differ: two 0.05 returns of a
-    -- 0.10 sale at 10% would credit 0.01 each and 0.02 in total, against the 0.01
-    -- the sale recorded. The difference of the cumulative commission cannot drift
-    -- that way, because the second figure is computed from the same rounding.
-    v_c := public.calculate_commission(p_returned_after, v_pc.commission_rate)
-         - public.calculate_commission(p_returned_before, v_pc.commission_rate);
-    INSERT INTO public.platform_commissions(
-      member_id, reference_type, reference_id, gross_amount, commission_rate,
-      commission_amount, net_amount, currency, status, created_by)
-    VALUES (v_pc.member_id, 'pos_sale_return', p_return_id, -v_g, v_pc.commission_rate,
-            -v_c, -(v_g - v_c), v_pc.currency, 'computed', auth.uid())
-    ON CONFLICT ON CONSTRAINT platform_commissions_reference_unique DO NOTHING;
-    RETURN 'settled';
+    END;
   END IF;$r$;
   v_sig_old constant text := '_pos_return_commission(p_sale_id uuid, p_total numeric, p_returned_before numeric, p_returned_after numeric)';
   v_sig_new constant text := '_pos_return_commission(p_sale_id uuid, p_total numeric, p_returned_before numeric, p_returned_after numeric, p_return_id uuid)';
@@ -189,6 +252,9 @@ BEGIN
                     AND attname = 'adjusts_settlement_id'
                     AND attnum > 0 AND NOT attisdropped) THEN
     RAISE EXCEPTION '1015 aborted: platform_commissions.adjusts_settlement_id is missing, so 1026 has not been applied here and the reversal would have nowhere to record the settlement it adjusts';
+  END IF;
+  IF to_regclass('public.pos_returns') IS NULL THEN
+    RAISE EXCEPTION '1015 aborted: public.pos_returns is absent, so a credit row cannot be linked back to its sale and this file cannot count what a sale has already credited';
   END IF;
   IF to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)') IS NULL
      OR to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)') IS NULL THEN
@@ -266,6 +332,12 @@ BEGIN
   END IF;
   IF position('delete from public.platform_commissions' IN lower(v_def)) > 0 THEN
     RAISE EXCEPTION '1015: the installed body still deletes a commission row, so a netted credit can still be erased';
+  END IF;
+  IF position('v_delta' IN v_def) = 0 OR position('public.pos_returns' IN v_def) = 0 THEN
+    RAISE EXCEPTION '1015: the installed body does not carry the delta rule that links a credit to its sale, so it cannot know what a sale has already credited';
+  END IF;
+  IF position('return header % does not exist' IN v_def) = 0 THEN
+    RAISE EXCEPTION '1015: the installed body does not refuse a return whose header is missing, so a missing header would read as nothing credited';
   END IF;
   IF position('adjusts_settlement_id' IN v_def) = 0 THEN
     RAISE EXCEPTION '1015: the installed body does not record the settlement an adjustment corrects';

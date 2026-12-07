@@ -164,6 +164,26 @@ void main() {
     expect(find.text('1500'), findsNothing);
   });
 
+  testWidgets('at the measured 131dp the struck price has room and is shown', (
+    WidgetTester tester,
+  ) async {
+    // The boundary pinned at the number it was measured at, rather than bracketed
+    // by two numbers that both pass: with the paid price at "1250.50 ج.م" and the
+    // struck at "1500" the pair needs 131dp of tile, so at exactly 131 it has room
+    // and is shown. With the 130 case above, a threshold that drifted anywhere
+    // between 131 and 149 now fails one of the two.
+    setGoldenViewport(tester, size: const Size(400, 400));
+    await _pumpCard(
+      tester,
+      product: _product(price: 1250.50, originalPrice: 1500),
+      tile: 131,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(_text(tester, '1250.50 ج.م').overflow, isNot(TextOverflow.ellipsis));
+    expect(find.text('1500'), findsOneWidget);
+  });
+
   testWidgets('with real room the struck price is shown', (
     WidgetTester tester,
   ) async {

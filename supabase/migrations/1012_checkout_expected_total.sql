@@ -31,6 +31,16 @@
 --
 --   Nothing else about pricing changes: the server still computes the total, and the client is
 --   still not trusted to set it. This only makes the two numbers have to agree.
+--
+-- WHEN THE DEFAULT GOES
+--   The contract migration drops it when the build carrying the expected total is the only
+--   build installed. Until then the default is what keeps a phone running an older build
+--   able to check out at all, and dropping it early would break every one of them at the
+--   moment it reached the server.
+--   When that migration is written, do not hand-compute the expected total for the tests
+--   that call create_order positionally. Call it with the values each test already uses,
+--   read the total the server computes, and pin that: sixteen measurements, not sixteen
+--   sums. A wrong sum and a broken check fail the same way, which is the trap.
 DO $migration$
 DECLARE
   v_oid oid := 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure;

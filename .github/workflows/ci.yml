@@ -498,6 +498,16 @@ jobs:
         run: |
           set +e
           set -uo pipefail
+          # Assertions must be forced on, not inherited. plpgsql.check_asserts is a
+          # session setting, so an ASSERT in a file that does not set it is a comment
+          # whenever the setting is off - and 210 of the 215 test files that assert
+          # do not set it. 984, 985, 999, 1000 and 1001 set it themselves; every other
+          # file inherits whatever the session happened to have. PGOPTIONS is passed by
+          # libpq to every connection this shell opens, so the setting is on before the
+          # first file runs and cannot be inherited as off from a runner default.
+          # The control in supabase/tests/000_check_asserts_control_test.sql fails if
+          # this line is removed or stops taking effect.
+          export PGOPTIONS="-c plpgsql.check_asserts=on"
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
           EXCLUSION_CEILING=12
           # One entry per line, always <path>|<reason>. The reason is enforced.

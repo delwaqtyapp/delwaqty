@@ -95,16 +95,25 @@ def scan(directory):
 
 
 def classify(creators, pins):
+    """([row], counts). counts records every pin the scan saw and why each was left out, so an
+    empty table and a table emptied by a filter cannot be read as the same result."""
     rows = []
+    counts = collections.Counter()
     for number, name, pinned in pins:
         for function in sorted(pinned):
+            counts["pins seen"] += 1
             found = creators.get(function, set())
-            if not found or number in found:
+            if not found:
+                counts["excluded: no migration here creates it"] += 1
+                continue
+            if number in found:
+                counts["excluded: the pinning file creates it"] += 1
                 continue
             if found == {0}:
                 # created by the baseline and never rewritten: every target has it first
                 rows.append({"number": number, "file": name, "function": function,
                              "creators": [0], "forward": [], "re_emitted": False, "baseline": True})
+                counts["excluded: only the baseline creates it"] += 1
                 continue
             # A creator at or below this file satisfies the pin under numeric order, even if a
             # higher-numbered file re-creates the function later: the body exists when this file
@@ -120,15 +129,21 @@ def classify(creators, pins):
                 "re_emitted": len(found) > 1,
                 "baseline": False,
             })
-    return rows
+    counts["reported"] = len(rows) - counts["excluded: only the baseline creates it"]
+    return rows, counts
 
 
-def report(rows, above=None):
+def report(rows, counts=None, above=None):
     shown = [r for r in rows if above is None or r["number"] > above]
     baseline = [r for r in shown if r.get("baseline")]
     shown = [r for r in shown if not r.get("baseline")]
     print("pins on functions another migration created: %d%s" % (
         len(shown), "" if above is None else " (files above %d)" % above))
+    if counts:
+        for label in ("pins seen", "excluded: the pinning file creates it",
+                      "excluded: no migration here creates it", "excluded: only the baseline creates it"):
+            print("  %-46s %d" % (label, counts.get(label, 0)))
+        print("  %-46s %d" % ("reported (excluding baseline-only)", counts.get("reported", 0)))
     if baseline:
         print("  (plus %d pins on functions only the baseline creates, which are order-safe by "
               "construction and left out of the table)" % len(baseline))
@@ -160,7 +175,7 @@ def self_test():
               "select to_regprocedure('public.early(uuid)');\n")
         write("DEPENDENCIES.txt", "# a comment\n\n200 requires 100\n")
         creators, pins, declared = scan(tmp)
-        rows = classify(creators, pins)
+        rows, counts = classify(creators, pins)
         by_function = {r["function"]: r for r in rows}
         assert set(by_function) == {"early", "late"}, sorted(by_function)
         assert by_function["early"]["forward"] == [], by_function["early"]
@@ -172,13 +187,14 @@ def self_test():
         write("300_d.sql", "CREATE OR REPLACE FUNCTION public.own() RETURNS int LANGUAGE sql AS $$ select 3 $$;\n"
                            "select position('z' in pg_get_functiondef('public.own(integer)'::regprocedure));\n")
         creators, pins, declared = scan(tmp)
-        rows = classify(creators, pins)
+        rows, counts = classify(creators, pins)
         assert all(r["function"] != "own" for r in rows), rows
+        assert counts["excluded: the pinning file creates it"] == 1, counts
 
         # a name created by two files is reported as re-emitted
         write("400_e.sql", "CREATE OR REPLACE FUNCTION public.late() RETURNS int LANGUAGE sql AS $$ select 4 $$;\n")
         creators, pins, declared = scan(tmp)
-        rows = classify(creators, pins)
+        rows, counts = classify(creators, pins)
         late = [r for r in rows if r["function"] == "late"][0]
         assert late["re_emitted"] is True and late["creators"] == [200, 400], late
         assert late["forward"] == [200, 400], late
@@ -186,7 +202,7 @@ def self_test():
         # a lower creator makes a later re-creation order-safe: the body exists when the pin runs
         write("250_f.sql", "select position('q' in pg_get_functiondef('public.late(integer)'::regprocedure));\n")
         creators, pins, declared = scan(tmp)
-        rows = classify(creators, pins)
+        rows, counts = classify(creators, pins)
         early_pin = [r for r in rows if r["number"] == 250][0]
         assert early_pin["forward"] == [], early_pin
         assert early_pin["creators"] == [200, 400], early_pin
@@ -206,7 +222,8 @@ def main(argv):
     if args.self_test:
         return self_test()
     creators, pins, _declared = scan(args.directory)
-    forward = report(classify(creators, pins), args.above)
+    rows, counts = classify(creators, pins)
+    forward = report(rows, counts, args.above)
     if args.fail_on_forward and forward:
         print("\nrefused: %d forward pin(s). A pin on a body a later file creates cannot be satisfied by "
               "numeric order, and it goes stale the moment the later file lands." % forward, file=sys.stderr)
@@ -215,4 +232,8 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BrokenPipeError:
+        # a reader that stops early (head, less) is not a failure of the scan
+        os._exit(0)

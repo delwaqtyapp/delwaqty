@@ -50,8 +50,11 @@ errors are expected.
    `pg_cron`, `pg_stat_statements` and `supabase_vault` are platform-owned.
 2. **Auth schema and its 27 tables**, built from the bundle's auth JSON, before any
    public object. This is what the 48 foreign keys need.
-3. **Shape pass 1**, statements 0 to 9,048 (`tool/restore/rebuild.py`, resumable from
-   `tool/restore/rb_pos.txt`).
+3. **Shape pass 1**, statements 0 to 9,048 (`rebuild.py`, resumable from the position
+   file passed to it). The runner is self-contained: its statement splitter is in the
+   file (dollar-quote, string and comment aware — a line-based split cuts through
+   function bodies), and the position and error files are arguments, not fixed temp
+   paths. It prints and checks its target the same way step 5 does.
 4. **Shape pass 2 from statement 0.** Every statement is harmless on repeat
    ("already exists"), so this is a verification pass: it must report **zero** errors.
    Any error here is a real residual.
@@ -63,9 +66,16 @@ errors are expected.
    > database that leaves production with RLS not forced, foreign keys missing until
    > the re-add succeeds, and two guard triggers off — and if the re-add or the
    > trigger restore errors, it does so silently, exactly like the 242-of-245
-   > failure. Nothing in the code checks which database it is connected to; the only
-   > guard is the DSN at the top of the script and the person reading it. It is a
-   > scratch-database step, full stop.
+   > failure. It is a scratch-database step, full stop.
+   >
+   > The script enforces what a warning cannot: every run prints the target
+   > (`declared_ref`, host, role, database) before it changes anything, and refuses to
+   > start if the declared ref is production, if the project API does not answer for
+   > that ref, or if the database it is connected to does not exist in that project.
+   > The ref is declared rather than read from the server, because Supavisor strips
+   > the tenant from `current_user` and `cluster_name` is `main`; it is bound by the
+   > project-scoped token and by the database lookup. A warning is read once; a
+   > script runs every time.
 
 6. **Counts.** 245 of 245 dump-carried public tables plus `spatial_ref_sys` (246
    rows), 27 of 27 auth tables, per-table row equality (not totals — loading with
@@ -78,6 +88,16 @@ Shape pass at statement 7,200 of 9,048. Measured: 246 of 246 public tables prese
 301 public foreign keys, 184 triggers, 35 policies. The remaining errors are all
 `GRANT EXECUTE` on functions that failed to create in the first attempt, before
 extensions existed; pass 2 in this corrected order removes that class.
+
+## Files this procedure is made of
+- `rebuild.py` — the shape runner (steps 1, 3, 4). Resumable; self-contained.
+- `restore_proof.py` — phase 1 create-and-shape, phase 2 data load, per-table counts.
+- `threestep.py` — the earlier three-step rehearsal harness; kept because the record
+  refers to it, not required by `rebuild.py` any more.
+- The bundle: `shape.sql`, one CSV per public table, one JSON per auth table,
+  `manifest.json` with row counts and sha256 per file.
+- Secrets are not in any of these files; they come from the vault paths recorded in
+  the run reports.
 
 ## What is missing, in one sentence
 The restore has all its parts and no runner: every input exists (bundle, CSVs, auth

@@ -3,11 +3,25 @@ import json, os, subprocess, sys, tarfile
 import psycopg2
 from psycopg2.extras import execute_values
 
-STG = 'adcgqoccrgauqdoplsgg'
+import argparse
+
 PROD = 'bttnlkmwhorjamzemwda'
-DB = sys.argv[1] if len(sys.argv) > 1 else 'delwaqty_bkproof'
-BUNDLE = sys.argv[2]
-WORK = '/tmp/bkproof'
+
+ap = argparse.ArgumentParser()
+ap.add_argument('db', nargs='?', default='delwaqty_bkproof')
+ap.add_argument('bundle')
+ap.add_argument('--expect-ref', required=True,
+                help='the project ref this run is allowed to write to')
+ap.add_argument('--work', default='/tmp/bkproof')
+args = ap.parse_args()
+
+STG = args.expect_ref
+DB = args.db
+BUNDLE = args.bundle
+WORK = args.work
+
+if STG == PROD:
+    sys.exit('refusing: %s is production; this script never writes to production' % PROD)
 tok = open('/home/sandbox/.vault/supabase-token-delwaqty-308009/password').read().strip()
 pw = open('/tmp/.replaypw').read().strip()
 
@@ -19,6 +33,25 @@ def api(sql, proj=STG):
                         'https://api.supabase.com/v1/projects/%s/database/query' % proj],
                        input=json.dumps({'query': sql}), capture_output=True, text=True)
     return r.stdout.strip()[:300]
+
+
+def assert_target(cur, expect_ref, label):
+    """Print the database this run is about to change, and refuse unless it is the one the
+    caller declared. The ref is DECLARED, not read from the server - Supavisor strips the
+    tenant from current_user and cluster_name is "main" - so it is bound two ways: the
+    management token is scoped to one project, and the database we are in must exist in it."""
+    cur.execute('select current_user, current_database(), inet_server_addr()::text')
+    role, dbname, host = cur.fetchone()
+    print('%s declared_ref=%s host=%s role=%s db=%s' % (label, expect_ref, host, role, dbname), flush=True)
+    if expect_ref == PROD:
+        sys.exit('refusing: %s is production; write phases never run there' % PROD)
+    probe = api('select 1 as ok', expect_ref)
+    if '"ok"' not in probe:
+        sys.exit('refusing: the project API did not answer for %s (%s)' % (expect_ref, probe[:80]))
+    seen = api("select count(*) as n from pg_database where datname = '%s'" % dbname, expect_ref)
+    if '"n":1' not in seen.replace(' ', ''):
+        sys.exit('refusing: database %s is not in project %s' % (dbname, expect_ref))
+    print('  bound: API answered for %s, and database %s exists in that project' % (expect_ref, dbname), flush=True)
 
 
 os.makedirs(WORK, exist_ok=True)
@@ -50,6 +83,7 @@ if PHASE == '1':
 c = psycopg2.connect(dsn, connect_timeout=30)
 c.autocommit = True
 cur = c.cursor()
+assert_target(cur, args.expect_ref, 'WRITE TARGET')
 cur.execute("SET statement_timeout='300s'")
 
 # FORCE RLS off so COPY works for the owner
@@ -60,9 +94,15 @@ for t in forced:
 
 # drop FKs on the cyclic set (recomputed from production)
 pp = open('/home/sandbox/.vault/delwaqty-prod-db-backup-ro-supavisor-pooler-695863/password').read().strip()
-prod = psycopg2.connect(host='aws-0-eu-north-1.pooler.supabase.com', port=5432, user='backup_ro.bttnlkmwhorjamzemwda',
+prod = psycopg2.connect(host='aws-0-eu-north-1.pooler.supabase.com', port=5432, user='backup_ro.' + PROD,
                         password=pp, dbname='postgres', sslmode='require', connect_timeout=30)
+prod.set_session(readonly=True, autocommit=True)
 pc = prod.cursor()
+pc.execute('select current_user')
+_pu = pc.fetchone()[0]
+print('READ-ONLY SOURCE ref=%s role=%s (selects only)' % (_pu.split('.')[-1], _pu), flush=True)
+if not _pu.startswith('backup_ro'):
+    sys.exit('refusing: production connection is not the read-only role')
 pc.execute("""select conrelid::regclass::text, confrelid::regclass::text from pg_constraint
  where contype='f' and connamespace='public'::regnamespace""")
 edges = [(a.split('.')[-1].strip('"'), b.split('.')[-1].strip('"')) for a, b in pc.fetchall()]

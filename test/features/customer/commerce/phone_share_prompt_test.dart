@@ -7,7 +7,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/features/_shared/privacy/phone_share_prompt.dart';
 import 'package:delwaqty/features/customer/settings/data/phone_sharing_repository.dart';
+import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+
+import '../../../helpers/golden_harness.dart';
 
 /// Stands in for the server: records what the widget writes.
 class _FakePhoneSharing extends PhoneSharingRepository {
@@ -68,6 +71,13 @@ Widget _app(
 }
 
 void main() {
+  setUpAll(() async {
+    await loadGoldenFonts(
+      cairoWeights: <int>[400, 500, 600, 700],
+      materialIcons: true,
+    );
+  });
+
   testWidgets('offers to share when nothing is shared yet', (tester) async {
     await tester.pumpWidget(_app(_FakePhoneSharing()));
     await tester.pump();
@@ -152,5 +162,52 @@ void main() {
     await tester.pump();
 
     expect(find.text('Share your number with the customer?'), findsOneWidget);
+  });
+
+  testWidgets('both actions stay readable at 360dp Arabic 2x', (tester) async {
+    setGoldenViewport(tester, size: const Size(360, 800));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          phoneSharingRepositoryProvider.overrideWithValue(_FakePhoneSharing()),
+        ],
+        child: MaterialApp(
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
+          home: Builder(
+            builder: (BuildContext ctx) => MediaQuery(
+              data: MediaQuery.of(ctx).copyWith(
+                textScaler: const TextScaler.linear(2),
+              ),
+              child: const Scaffold(
+                body: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: PhoneSharePrompt(orderId: 'order-1'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+
+    final Object? err = tester.takeException();
+    expect(err, isNull, reason: 'the action row overflowed: $err');
+    final AppLocalizations l10n = AppLocalizations.of(
+      tester.element(find.byType(PhoneSharePrompt)),
+    );
+    for (final String label in <String>[
+      l10n.phoneShareNotNow,
+      l10n.phoneShareAction,
+    ]) {
+      final Rect box = tester.getRect(find.text(label));
+      expect(box.left, greaterThanOrEqualTo(0));
+      expect(box.right, lessThanOrEqualTo(360));
+      debugPrint('prompt "$label" rect=$box');
+    }
   });
 }

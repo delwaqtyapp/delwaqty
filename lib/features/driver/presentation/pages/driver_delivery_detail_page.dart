@@ -2,6 +2,7 @@ import 'package:delwaqty/features/_shared/delivery_proof/no_code_delivery_page.d
 import 'package:delwaqty/features/_shared/delivery_proof/delivery_proof_card.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/contact_action_pair.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/shared/widgets/delivery_handoff_button.dart';
 import 'package:delwaqty/shared/widgets/delivery_incident_dialog.dart';
@@ -18,7 +19,6 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:delwaqty/core/errors/app_error_text.dart';
-import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/geo_location.dart';
@@ -523,33 +523,9 @@ class _DriverDeliveryDetailPageState
                   ),
                   if (customerPhone != null && customerPhone.isNotEmpty) ...[
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _callPhone(customerPhone),
-                            icon: const Icon(Icons.call_rounded, size: 18),
-                            label: Text(
-                              l10n.callCustomer,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.successLight,
-                            ),
-                            onPressed: () => _openWhatsApp(customerPhone),
-                            icon: const Icon(Icons.chat_rounded, size: 18),
-                            label: Text(
-                              l10n.whatsappCustomer,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                      ],
+                    ContactActionPair(
+                      onCall: () => _callPhone(customerPhone),
+                      onWhatsApp: () => _openWhatsApp(customerPhone),
                     ),
                   ],
                   const SizedBox(height: 16),

@@ -115,7 +115,16 @@ class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
             ),
           ),
           const SizedBox(height: 4),
-          Row(
+          // Both actions are words. Side by side at 360dp Arabic 2x the pair
+          // needed 56dp more than the card had, and the overflow pushed the
+          // WhatsApp line below off the card entirely. OverflowBar keeps them
+          // on one line wherever they fit and gives each its own line when
+          // they do not, so the row is unchanged at 1x.
+          OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            overflowAlignment: OverflowBarAlignment.end,
+            spacing: 8,
+            overflowSpacing: 4,
             children: [
               TextButton(
                 onPressed: _saving
@@ -123,7 +132,6 @@ class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
                     : () => _answer(OrderShareChoice.decline),
                 child: Text(l10n.phoneShareNotNow),
               ),
-              const Spacer(),
               FilledButton(
                 onPressed: _saving
                     ? null

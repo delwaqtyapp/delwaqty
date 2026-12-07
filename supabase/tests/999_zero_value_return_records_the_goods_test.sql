@@ -1,6 +1,6 @@
 -- Run after 984 and 985. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
 --
--- 1015: a line whose refundable amount rounds to zero still has goods to give back. Proves:
+-- 999: a line whose refundable amount rounds to zero still has goods to give back. Proves:
 --   A. a partial return of a line whose share rounds to zero is refused as ZERO_VALUE_LINE, carrying
 --      the line, its name and its refundable quantity, and writes nothing at all;
 --   B. the whole remaining line is the selection that does pay: 0.01 over three units gives back
@@ -31,10 +31,10 @@ DECLARE
   v_ret int; v_moves int; v_stock int; v_total numeric; v_cash numeric;
   v_id uuid; v_num bigint; v_err text;
 BEGIN
-  INSERT INTO auth.users(id, email) VALUES (own, 'z1015.owner@example.invalid'), (oth, 'z1015.other@example.invalid');
-  INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES (mer, 'z1015-shop', own, 'food', 'active');
+  INSERT INTO auth.users(id, email) VALUES (own, 'z999.owner@example.invalid'), (oth, 'z999.other@example.invalid');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES (mer, 'z999-shop', own, 'food', 'active');
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
-    VALUES (mer, '1015-K1', 'core_monthly', true, 'active', 3);
+    VALUES (mer, '999-K1', 'core_monthly', true, 'active', 3);
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available) VALUES
     (p_penny, mer, 'penny', 0.003333, 100, true),
     (p_free,  mer, 'free',  0,        100, true),
@@ -55,7 +55,7 @@ BEGIN
     VALUES (s_penny, mer, own,
             jsonb_build_array(jsonb_build_object('product_id', p_penny, 'name', 'penny', 'qty', 3,
               'unit_price', 0.003333, 'line_total', 0.01, 'stock_applied', 3)),
-            0.01, 0, 0.01, 'cash', 'completed', 's1015-penny', shf);
+            0.01, 0, 0.01, 'cash', 'completed', 's999-penny', shf);
   -- s_free: a free line (2 units) next to a 5.00 line
   INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
                                payment_method, status, idempotency_key, shift_id)
@@ -65,7 +65,7 @@ BEGIN
                 'line_total', 0, 'stock_applied', 2),
               jsonb_build_object('product_id', p_ten, 'name', 'ten', 'qty', 1, 'unit_price', 5,
                 'line_total', 5, 'stock_applied', 1)),
-            5, 0, 5, 'cash', 'completed', 's1015-free', shf);
+            5, 0, 5, 'cash', 'completed', 's999-free', shf);
   -- s_mixed: a free line (1 unit) next to a 10.00 line
   INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
                                payment_method, status, idempotency_key, shift_id)
@@ -75,10 +75,10 @@ BEGIN
                 'line_total', 0, 'stock_applied', 1),
               jsonb_build_object('product_id', p_ten, 'name', 'ten', 'qty', 1, 'unit_price', 10,
                 'line_total', 10, 'stock_applied', 1)),
-            10, 0, 10, 'cash', 'completed', 's1015-mixed', shf);
+            10, 0, 10, 'cash', 'completed', 's999-mixed', shf);
 
   -- ============ A. the stranded unit is named, and nothing is written ============
-  r := public.cashier_return_sale(mer, 's1015-penny', '[{"line_index":0,"qty":1}]'::jsonb, 'x', gen_random_uuid());
+  r := public.cashier_return_sale(mer, 's999-penny', '[{"line_index":0,"qty":1}]'::jsonb, 'x', gen_random_uuid());
   ASSERT r->>'ok' = 'false', 'A: a unit with no money must be refused, got ' || r::text;
   ASSERT r->>'code' = 'ZERO_VALUE_LINE', 'A: the refusal must be named ZERO_VALUE_LINE, got ' || r::text;
   ASSERT (r->>'line_index')::int = 0, 'A: the refusal must carry the line, got ' || r::text;
@@ -93,7 +93,7 @@ BEGIN
   ASSERT v_stock = 100, 'A: a refusal must not touch the shelf, it is ' || v_stock;
 
   -- ============ B. the whole remaining line pays what is left on it ============
-  r := public.cashier_return_sale(mer, 's1015-penny', '[{"line_index":0,"qty":3}]'::jsonb, 'full', gen_random_uuid());
+  r := public.cashier_return_sale(mer, 's999-penny', '[{"line_index":0,"qty":3}]'::jsonb, 'full', gen_random_uuid());
   ASSERT r->>'ok' = 'true', 'B: the whole line must go through, got ' || r::text;
   ASSERT (r->>'total_refund')::numeric = 0.01, 'B: the whole line must give back 0.01, got ' || r->>'total_refund';
   ASSERT (r->>'refund_cash')::numeric = 0.01, 'B: the 0.01 must leave the drawer, got ' || r->>'refund_cash';
@@ -102,10 +102,10 @@ BEGIN
   ASSERT v_stock = 103, 'B: the three units must be back on the shelf, stock is ' || v_stock;
 
   -- ============ C. a line with no money: refused, then explicit, then recorded ============
-  r := public.cashier_return_sale(mer, 's1015-free', '[{"line_index":0,"qty":2}]'::jsonb, 'x', gen_random_uuid());
+  r := public.cashier_return_sale(mer, 's999-free', '[{"line_index":0,"qty":2}]'::jsonb, 'x', gen_random_uuid());
   ASSERT r->>'code' = 'ZERO_VALUE_LINE', 'C: a free line must be named, got ' || r::text;
   ASSERT (r->>'refundable_qty')::numeric = 2, 'C: the whole 2 units are refundable, got ' || r::text;
-  r := public.cashier_return_sale(mer, 's1015-free', '[{"line_index":0,"qty":2,"zero_value":true}]'::jsonb,
+  r := public.cashier_return_sale(mer, 's999-free', '[{"line_index":0,"qty":2,"zero_value":true}]'::jsonb,
                                   'free goods back', gen_random_uuid());
   ASSERT r->>'ok' = 'true', 'C: an explicit zero-value return must go through, got ' || r::text;
   ASSERT (r->>'total_refund')::numeric = 0, 'C: it must move no money, got ' || r->>'total_refund';
@@ -169,7 +169,7 @@ BEGIN
   ASSERT v_ret = 2, 'G: the replay must write no third row, the sale has ' || v_ret;
 
   -- ============ H. a money line and a zero line in one call ============
-  r := public.cashier_return_sale(mer, 's1015-mixed',
+  r := public.cashier_return_sale(mer, 's999-mixed',
                                   '[{"line_index":0,"qty":1,"zero_value":true},{"line_index":1,"qty":1}]'::jsonb,
                                   'mixed', gen_random_uuid());
   ASSERT r->>'ok' = 'true', 'H: the mixed return must go through, got ' || r::text;

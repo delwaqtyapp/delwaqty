@@ -55,3 +55,8 @@
 
 851 requires 849
 910 requires 471
+
+# 999 (zero-value return) re-emits cashier_return_sale and needs the returns tables 984 creates;
+# its own guard refuses without them. The deploy path compares versions as strings, so this
+# stays three digits - a four-digit number would sort ahead of every migration it depends on.
+999 requires 984

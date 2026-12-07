@@ -117,7 +117,7 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Empty(l.Rows[1].FlagMessages);
         }
 
-        // ---- 1015: a line whose money rounds to zero still has goods to give back ----
+        // ---- 999: a line whose money rounds to zero still has goods to give back ----
 
         [Fact]
         public void Lines_Json_Carries_Zero_Value_Only_On_The_Line_The_Cashier_Confirmed()

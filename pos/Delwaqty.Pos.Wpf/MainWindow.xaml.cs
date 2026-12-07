@@ -972,7 +972,7 @@ namespace Delwaqty.Pos.Wpf
                 var dlg = new ReturnDialog(sale) { Owner = this };
                 if (dlg.ShowDialog() != true) return;
                 var res = await SendReturn(dlg.Picks, dlg.Reason);
-                // 1015: a line whose share of the money rounds to zero comes back named, with its
+                // 999: a line whose share of the money rounds to zero comes back named, with its
                 // refundable quantity. Offer the whole remaining line - the only selection whose
                 // cumulative rounding can still pay out what is left on it - and, if even that has
                 // no money, offer the explicit goods-only return. Nothing is written until the

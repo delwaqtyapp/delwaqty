@@ -23,7 +23,7 @@ namespace Delwaqty.Pos.Core.Returns
         public const string NothingWritten = "لم يُسجَّل شيء، ولم يُدفع للعميل شيء.";
 
         /// <summary>
-        /// 1015: the line's share of the money rounds to zero. The whole remaining line is the only
+        /// 999: the line's share of the money rounds to zero. The whole remaining line is the only
         /// selection whose cumulative rounding can still pay out what is left on it.
         /// </summary>
         public static string FullLineOffer(string name, decimal refundableQty)
@@ -33,7 +33,7 @@ namespace Delwaqty.Pos.Core.Returns
         }
 
         /// <summary>
-        /// 1015: even the whole remaining line has no money on it. The goods can still come back and
+        /// 999: even the whole remaining line has no money on it. The goods can still come back and
         /// the customer is owed nothing, but the cashier has to say so.
         /// </summary>
         public static string ZeroValueOffer(string name, decimal refundableQty)

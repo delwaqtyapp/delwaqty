@@ -90,7 +90,7 @@ namespace Delwaqty.Pos.Core.Returns
         public decimal ReturnedTotal;
         public decimal SaleTotal;
         public bool CommissionFlag;
-        /// <summary>1015: at least one line came back as goods with no money.</summary>
+        /// <summary>999: at least one line came back as goods with no money.</summary>
         public bool ZeroValue;
         public readonly List<ReturnLine> Lines = new List<ReturnLine>();
 

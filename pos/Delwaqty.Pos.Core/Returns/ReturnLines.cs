@@ -5,7 +5,7 @@ using System.Text;
 namespace Delwaqty.Pos.Core.Returns
 {
     /// <summary>
-    /// One line of a return as the till sends it (1015). Qty is the text the cashier typed, or the
+    /// One line of a return as the till sends it (999). Qty is the text the cashier typed, or the
     /// server's refundable quantity when the till offers the whole remaining line. Nothing here
     /// prices anything: the server does.
     /// </summary>
@@ -15,7 +15,7 @@ namespace Delwaqty.Pos.Core.Returns
         public string Name;
         public decimal RefundableQty;
         public string Qty;
-        /// <summary>The cashier confirmed the goods come back with no money (1015).</summary>
+        /// <summary>The cashier confirmed the goods come back with no money (999).</summary>
         public bool ZeroValue;
     }
 

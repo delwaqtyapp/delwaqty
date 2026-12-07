@@ -39,7 +39,7 @@ namespace Delwaqty.Pos.Core.Returns
             sb.AppendLine(Row("إجمالي المرتجع", r.TotalRefund));
             if (r.TotalRefund == 0m)
             {
-                // 1015: goods came back and no money moved. Saying "تم رد المبلغ كالتالي" over an
+                // 999: goods came back and no money moved. Saying "تم رد المبلغ كالتالي" over an
                 // empty list would read as a refund of nothing, which is not what happened.
                 sb.AppendLine("مرتجع أصناف بدون مبلغ: الأصناف رجعت للمخزون ولم يُدفع للعميل أي مبلغ.");
             }

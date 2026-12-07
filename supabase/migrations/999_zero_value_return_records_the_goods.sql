@@ -1,47 +1,94 @@
--- Rollback for 1015: the return function goes back to 984's body and the sign check back to
--- strict.
+-- 999: a line whose refundable amount rounds to zero still has goods to give back.
 --
--- A rollback pins the body the migration installs. The guard holds the 1015 body (md5 58fa0a9a33e321ddd0d036187a6e989d,
--- length 12740) and restores 984's body (md5 1730a88e5df0f21454a623acc9864d73, length 10936) - the same
--- body 985's rollback restores, because it is the same text: 856's, restore rounded to 0.
--- _pos_block_void_returned goes back to 984's (c0790825c19b7008bf3abc6bb9783c20).
+-- The problem 984 cannot fix: cashier_return_sale prices each line from its cumulative share of the
+-- sale's money - round(net * (returned + qty) / qty, 2) minus round(net * returned / qty, 2). For a
+-- line worth 0.01 over three units the last unit's share is 0.01 - 0.01 = 0.00, and for a weighed
+-- line whose line_total is 0.00 every unit's share is 0.00. 984 answers that with 'ZERO_VALUE' and
+-- writes nothing, so the goods can never come back: the quantity stays refundable forever and the
+-- shelf never sees the item again. Where the check sits makes no difference - early or late, that
+-- line has no money to give back and its goods have nowhere to go.
 --
--- It REFUSES while a money-zero return exists. The strict check cannot represent one, and those
--- rows are goods history - the quantity they consumed and the stock they put back. Undo or export
--- them by hand first, then roll back. Normal returns are untouched: 984's own rollback is the one
--- that removes returns entirely, and this one leaves the feature working exactly as 984 left it.
+-- Ruling (the register, 2026-12-07): a distinct outcome with two halves. Bookkeeping correctness,
+-- not policy. This file is that outcome.
+--   1. A named refusal, ZERO_VALUE_LINE, carrying the line, its name, its net and its refundable
+--      quantity, so the till can offer the whole remaining line - the only selection whose
+--      cumulative rounding can still produce the money left on it.
+--   2. An explicit zero-value return: the caller marks the line 'zero_value': true, and the return
+--      consumes the quantity, puts the goods back and writes no money. The flag is honoured only
+--      when the line prices to exactly 0; a line that has money is refused with ZERO_VALUE_NOT_ZERO
+--      rather than paid out as nothing.
 --
--- No top-level BEGIN/COMMIT.
+-- What else moves, and why it has to:
+--   pos_returns' sign check loosens from strict to non-strict - total_refund >= 0 for a 'return' and
+--   <= 0 for a 'return_undo' - because a money-zero return and its undo have to be representable.
+--   The invariant it exists for is unchanged: a return may not be negative and an undo may not be
+--   positive. total_refund = refund_cash + refund_debt + refund_other still holds with all zeros.
+--   _pos_block_void_returned stops reading the money and asks whether a live return exists, because
+--   a void restores stock again and a goods-only return followed by a void would put the goods back
+--   twice. A return that has been undone no longer blocks, which is what the old sum did for money.
 --
-
-DO $guard$
-DECLARE
-  v_src text;
+-- What this does NOT close: products.stock_quantity is still integer, so the restore stays at whole
+-- units - cashier_return_sale rounds both restore terms to 0 and the ledger's qty and the shelf
+-- agree. The weighed case cannot be closed here: the restore travels as jsonb text and is cast with
+-- ::int, which parses rather than rounds, so a restore rounded to three decimals raises 22P02 on
+-- every return that puts stock back - a refusal, not a wrong number. 1009 makes that column
+-- numeric(12,3) and moves the rounding with it. For an integer-quantity line this file is complete.
+--
+-- Idempotent: a guarded constraint swap, two CREATE OR REPLACE, and a check that the table 984
+-- creates exists. No top-level BEGIN/COMMIT.
+--
+DO $needs_984$
 BEGIN
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
-  ASSERT v_src IS NOT NULL AND md5(v_src) = '58fa0a9a33e321ddd0d036187a6e989d' AND length(v_src) = 12740,
-    '1015 rollback: cashier_return_sale is not the 1015 body';
-  ASSERT to_regclass('public.pos_returns') IS NOT NULL, '1015 rollback: pos_returns is missing';
-  ASSERT NOT EXISTS (SELECT 1 FROM public.pos_returns
-                      WHERE total_refund = 0 AND kind IN ('return', 'return_undo')),
-    '1015 rollback: a money-zero return exists; it is goods history and must be handled by hand first';
+  ASSERT to_regclass('public.pos_returns') IS NOT NULL,
+    '999 needs 984: pos_returns does not exist';
 END
-$guard$;
+$needs_984$;
 
--- strict again, matched on the definition for the same reason the migration matches on it
+-- The sign check, loosened only when it is still the strict one. Matching on the definition rather
+-- than the name: 984 creates the table without naming its checks, so the name is whatever Postgres
+-- chose. '>= 0' does not contain '> 0', so the swapped definition no longer matches and this is a
+-- no-op on a second run.
 DO $refund_sign$
 DECLARE
   v_name text;
+  v_def  text;
 BEGIN
-  SELECT conname INTO v_name FROM pg_constraint
+  -- Idempotent: a second run finds the relaxed check already installed and does nothing.
+  IF EXISTS (SELECT 1 FROM pg_constraint
+              WHERE conrelid = 'public.pos_returns'::regclass AND contype = 'c'
+                AND pg_get_constraintdef(oid) LIKE '%total_refund >= (0)::numeric%') THEN
+    RETURN;
+  END IF;
+
+  -- The strict check is found by what it constrains, not by its name and not by its spacing.
+  -- 984 does not name it, so the name is whatever PostgreSQL chose; and PostgreSQL deparses the
+  -- constant as (0)::numeric, so a predicate looking for 'total_refund > 0' matches nothing -
+  -- which is how this swap used to be skipped in silence while the migration reported success.
+  SELECT conname, pg_get_constraintdef(oid) INTO v_name, v_def
+    FROM pg_constraint
    WHERE conrelid = 'public.pos_returns'::regclass AND contype = 'c'
-     AND pg_get_constraintdef(oid) LIKE '%total_refund >= 0%';
-  IF v_name IS NOT NULL THEN
-    EXECUTE format('ALTER TABLE public.pos_returns DROP CONSTRAINT %I', v_name);
-    ALTER TABLE public.pos_returns ADD CONSTRAINT pos_returns_refund_sign
-      CHECK ((kind = 'return' AND total_refund > 0 AND undoes_return_id IS NULL)
-          OR (kind = 'return_undo' AND total_refund < 0 AND undoes_return_id IS NOT NULL));
+     AND pg_get_constraintdef(oid) LIKE '%total_refund%'
+     AND pg_get_constraintdef(oid) LIKE '%undoes_return_id%'
+   LIMIT 1;
+  IF v_name IS NULL THEN
+    RAISE EXCEPTION '999: no pos_returns check constrains total_refund and undoes_return_id together, so the refund sign is not where this file expects it; refusing to guess';
+  END IF;
+  IF v_def NOT LIKE '%total_refund > (0)::numeric%' THEN
+    RAISE EXCEPTION '999: the pos_returns sign check is not the strict one 984 installs (%), so this is not the base 999 was written against', v_def;
+  END IF;
+
+  EXECUTE format('ALTER TABLE public.pos_returns DROP CONSTRAINT %I', v_name);
+  ALTER TABLE public.pos_returns ADD CONSTRAINT pos_returns_refund_sign
+    CHECK ((kind = 'return' AND total_refund >= 0 AND undoes_return_id IS NULL)
+        OR (kind = 'return_undo' AND total_refund <= 0 AND undoes_return_id IS NOT NULL));
+
+  -- The swap has to be proven, not assumed: without it the first zero-value return dies at the
+  -- INSERT and the migration would have reported success having disabled its own feature.
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.pos_returns'::regclass AND contype = 'c'
+                    AND conname = 'pos_returns_refund_sign'
+                    AND pg_get_constraintdef(oid) LIKE '%total_refund >= (0)::numeric%') THEN
+    RAISE EXCEPTION '999: the refund sign check was not relaxed; a zero-value return would fail at the INSERT';
   END IF;
 END
 $refund_sign$;
@@ -50,7 +97,12 @@ CREATE OR REPLACE FUNCTION public._pos_block_void_returned() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
-  IF COALESCE((SELECT sum(r.total_refund) FROM public.pos_returns r WHERE r.sale_id = NEW.id), 0) > 0 THEN
+  -- A return that moves no money still moves goods, and a void restores stock a second time. So the
+  -- test is whether a live return exists, not whether it was worth anything. A return that has been
+  -- undone no longer counts, which is what the old sum-over-total_refund did for money.
+  IF EXISTS (SELECT 1 FROM public.pos_returns r
+              WHERE r.sale_id = NEW.id AND r.kind = 'return'
+                AND NOT EXISTS (SELECT 1 FROM public.pos_returns u WHERE u.undoes_return_id = r.id)) THEN
     RAISE EXCEPTION 'SALE_HAS_RETURNS';
   END IF;
   RETURN NEW;
@@ -81,8 +133,9 @@ DECLARE
   v_cash_pay numeric := 0; v_def_pay numeric := 0; v_has_pay boolean;
   v_cash numeric := 0; v_def numeric := 0; v_other numeric;
   v_open_debt numeric := 0;
-  v_cstat text; v_flag boolean := false; v_comm numeric; v_msg text; v_pc_rate numeric;
+  v_cstat text := 'none'; v_flag boolean := false; v_comm numeric; v_msg text; v_pc_rate numeric;
   v_remaining jsonb;
+  v_zero boolean; v_has_zero boolean := false; v_note text;
 BEGIN
   -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
   -- device-registered sale path are not shipped). This refusal is that gap, not a
@@ -106,7 +159,8 @@ BEGIN
     IF v_ex.kind <> 'return' THEN RETURN jsonb_build_object('ok', false, 'code', 'IDEMPOTENCY_CONFLICT'); END IF;
     RETURN jsonb_build_object('ok', true, 'duplicate', true, 'return_id', v_ex.id, 'number', v_ex.number,
       'sale_id', v_ex.sale_id, 'total_refund', v_ex.total_refund, 'refund_cash', v_ex.refund_cash,
-      'refund_debt', v_ex.refund_debt, 'refund_other', v_ex.refund_other);
+      'refund_debt', v_ex.refund_debt, 'refund_other', v_ex.refund_other,
+      'zero_value', (v_ex.total_refund = 0));
   END IF;
 
   SELECT * INTO v_sale FROM public.pos_sales
@@ -130,7 +184,8 @@ BEGIN
   FOR v_el IN SELECT * FROM jsonb_array_elements(p_lines) LOOP
     IF jsonb_typeof(v_el) <> 'object'
        OR COALESCE(v_el->>'line_index', '') !~ '^[0-9]{1,6}$'
-       OR COALESCE(v_el->>'qty', '') !~ '^[0-9]{1,9}(\.[0-9]{1,3})?$' THEN
+       OR COALESCE(v_el->>'qty', '') !~ '^[0-9]{1,9}(\.[0-9]{1,3})?$'
+       OR COALESCE(v_el->>'zero_value', 'false') !~ '^(true|false)$' THEN
       RETURN jsonb_build_object('ok', false, 'code', 'INVALID_QTY');
     END IF;
     v_idx := (v_el->>'line_index')::int;
@@ -154,14 +209,35 @@ BEGIN
     END IF;
     v_n := public._pos_line_net(v_sale.items, v_t, v_idx);
     v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
+    -- Half 1: a line whose share of the money is zero is named, with its refundable quantity, so the
+    -- till can offer the whole remaining line - the only selection whose cumulative rounding can
+    -- still produce the money left on that line. Nothing is written: this is a refusal.
+    -- Half 2: a caller that marks the line 'zero_value' is asking for the goods back with no money.
+    -- That is honoured only when the line really prices to zero; a line with money on it is refused
+    -- rather than paid out as nothing.
+    v_zero := COALESCE(v_el->>'zero_value', 'false') = 'true';
+    IF v_zero AND v_amt <> 0 THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'ZERO_VALUE_NOT_ZERO', 'line_index', v_idx,
+                                'amount', v_amt, 'refundable_qty', v_q - v_cprev);
+    END IF;
+    IF NOT v_zero AND v_amt = 0 THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'ZERO_VALUE_LINE', 'line_index', v_idx,
+                                'name', v_item->>'name', 'net_total', v_n,
+                                'refundable_qty', v_q - v_cprev);
+    END IF;
+    IF v_zero THEN v_has_zero := true; END IF;
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
     v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
-                                            'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));
+                                            'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0),
+                                            'zero', v_zero);
   END LOOP;
-  IF v_total <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'ZERO_VALUE'); END IF;
+  -- Last line of defence: with the per-line check above, v_total = 0 means every line was marked
+  -- 'zero_value'. If a later edit relaxes that check, this still refuses to write a return with no
+  -- money and no explicit flag.
+  IF v_total <= 0 AND NOT v_has_zero THEN RETURN jsonb_build_object('ok', false, 'code', 'ZERO_VALUE'); END IF;
   v_rnew := v_rprev + v_total;
 
   -- Split the refund by how the sale was paid, cumulatively so visits sum exactly.
@@ -193,6 +269,7 @@ BEGIN
   IF v_other < 0 THEN v_cash := v_cash + v_other; v_other := 0; END IF;
 
   SELECT COALESCE(max(r.number), 0) + 1 INTO v_num FROM public.pos_returns r WHERE r.merchant_id = p_merchant_id;
+  v_note := 'مرتجع رقم ' || v_num || CASE WHEN v_total = 0 THEN ' بدون مبلغ' ELSE '' END;
   INSERT INTO public.pos_returns (id, merchant_id, number, kind, sale_id, shift_id, client_op_id, reason,
                                   total_refund, refund_cash, refund_debt, refund_other, created_by)
   VALUES (v_id, p_merchant_id, v_num, 'return', v_sale.id, v_shift.id, p_client_op_id,
@@ -206,7 +283,7 @@ BEGIN
       IF FOUND THEN
         v_restore := (v_row->>'restore')::numeric;
         INSERT INTO public.pos_stock_moves (merchant_id, product_id, kind, qty, note, created_by, sale_id)
-        VALUES (p_merchant_id, (v_row->>'product_id')::uuid, 'return', v_restore, 'مرتجع رقم ' || v_num, v_uid, v_sale.id);
+        VALUES (p_merchant_id, (v_row->>'product_id')::uuid, 'return', v_restore, v_note, v_uid, v_sale.id);
       END IF;
     END IF;
     INSERT INTO public.pos_return_lines (return_id, sale_id, line_index, name, qty, amount, stock_restored)
@@ -220,7 +297,9 @@ BEGIN
             'reversal', v_def, 'مرتجع رقم ' || v_num, v_uid);
   END IF;
 
-  v_cstat := public._pos_return_commission(v_sale.id, v_t, v_rprev, v_rnew);
+  IF v_total > 0 THEN
+    v_cstat := public._pos_return_commission(v_sale.id, v_t, v_rprev, v_rnew);
+  END IF;
   IF v_cstat = 'settled' THEN
     SELECT commission_rate INTO v_pc_rate FROM public.platform_commissions
      WHERE reference_type = 'pos_sale' AND reference_id = v_sale.id;
@@ -244,28 +323,8 @@ BEGIN
     'reason', NULLIF(btrim(coalesce(p_reason, '')), ''),
     'total_refund', v_total, 'refund_cash', v_cash, 'refund_debt', v_def, 'refund_other', v_other,
     'lines', (SELECT jsonb_agg(jsonb_build_object('line_index', x->'line_index', 'name', x->'name',
-                'qty', x->'qty', 'amount', x->'amount')) FROM jsonb_array_elements(v_plan) x),
-    'remaining', v_remaining, 'commission_flag', v_flag,
+                'qty', x->'qty', 'amount', x->'amount', 'zero_value', x->'zero')) FROM jsonb_array_elements(v_plan) x),
+    'remaining', v_remaining, 'commission_flag', v_flag, 'zero_value', v_has_zero,
     'returned_total', v_rnew, 'sale_total', v_t);
 END;
 $function$;
-
--- Post-check: the bodies and the strict check are the ones 984 left, so 985's rollback still finds
--- the text it pins.
-DO $post$
-DECLARE
-  v_src text;
-BEGIN
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
-  ASSERT md5(v_src) = '1730a88e5df0f21454a623acc9864d73' AND length(v_src) = 10936,
-    '1015 rollback post: cashier_return_sale is not 984''s body';
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = to_regprocedure('public._pos_block_void_returned()');
-  ASSERT md5(v_src) = 'c0790825c19b7008bf3abc6bb9783c20', '1015 rollback post: _pos_block_void_returned is not 984''s';
-  ASSERT EXISTS (SELECT 1 FROM pg_constraint
-                  WHERE conrelid = 'public.pos_returns'::regclass AND contype = 'c'
-                    AND pg_get_constraintdef(oid) LIKE '%total_refund > 0%'),
-    '1015 rollback post: the strict refund sign check is not back';
-END
-$post$;

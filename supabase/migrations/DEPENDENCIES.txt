@@ -72,6 +72,14 @@
 # would be a manifest entry for a file this directory does not contain.
 985 requires 984 945
 
+# 990 requires 985: it composes 983's stock kinds into the body 985 installs, and pins that body
+# (5d9080e5 / 4959) in its preflight before rewriting it, so a target without 985 refuses instead
+# of composing onto a body 985 never installed. It does NOT declare 983: 990 does not read 983's
+# output, it re-applies 983's two set_config pairs itself, which is the whole reason it exists -
+# 985 rebuilt _pos_void_core from the pre-983 body, so on any database in this chain 983's patch
+# is already gone by the time 990 runs. 998 sits above it and pins 990's output.
+990 requires 985
+
 # 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
 # _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database
 # where 985 has not run, which is what stops the credit fix being silently reverted. The number is

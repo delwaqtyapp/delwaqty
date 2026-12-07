@@ -2,6 +2,7 @@ import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/product_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../../helpers/golden_harness.dart';
@@ -71,6 +72,38 @@ Widget _app(Locale locale, {double scale = 1, int columns = 2}) => MaterialApp(
   ),
 );
 
+/// How many lines each money string on screen actually rendered on.
+///
+/// The two defects this file guards were a price that lost its currency and a
+/// price that broke across two lines, and neither reported an overflow: the
+/// first was ellipsised, the second wrapped. So the assertion counts lines
+/// rather than trusting an overflow flag, and it runs over every money string
+/// the grid painted rather than the one the test happens to look at.
+List<int> _moneyLineCounts(WidgetTester tester, String symbol) {
+  final List<int> counts = <int>[];
+  for (final Element element in find.byType(RichText).evaluate()) {
+    final RichText rich = element.widget as RichText;
+    final String text = rich.text.toPlainText();
+    if (!text.contains(symbol)) continue;
+    final RenderParagraph paragraph = element.renderObject! as RenderParagraph;
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: 0, extentOffset: text.length),
+    );
+    counts.add(boxes.map((box) => box.top.roundToDouble()).toSet().length);
+  }
+  return counts;
+}
+
+void _expectMoneyOnOneLine(WidgetTester tester, String symbol) {
+  final List<int> counts = _moneyLineCounts(tester, symbol);
+  expect(counts, isNotEmpty, reason: 'the grid painted no money at all');
+  expect(
+    counts.every((int count) => count == 1),
+    isTrue,
+    reason: 'every money string renders on one line, got $counts',
+  );
+}
+
 void main() {
   setUpAll(() async {
     await loadGoldenFonts();
@@ -90,6 +123,7 @@ void main() {
       // this guards.
       final String symbol = code == 'ar' ? 'ج.م' : 'EGP';
       expect(find.textContaining(symbol), findsWidgets);
+      _expectMoneyOnOneLine(tester, symbol);
 
       await expectLater(
         find.byType(Scaffold),
@@ -107,6 +141,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.textContaining('ج.م'), findsWidgets);
+    _expectMoneyOnOneLine(tester, 'ج.م');
 
     await expectLater(
       find.byType(Scaffold),

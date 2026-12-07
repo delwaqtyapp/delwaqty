@@ -5,8 +5,9 @@
 --   what he is owed and what he has been paid. Nothing in the schema refused a delete on it. This file
 --   makes an accident a decision: a BEFORE DELETE row trigger and a BEFORE TRUNCATE statement trigger
 --   raise by name, DELETE and TRUNCATE are revoked from the authenticated role, and the one place that
---   deletes from the table on purpose - 726's demo-shop purge - now disables the trigger for exactly
---   the one statement it needs and re-enables it immediately after.
+--   deletes from the table on purpose - 726's demo-shop purge - announces itself in a transaction-local
+--   setting that names the merchant, so the guard allows exactly that shop's rows and takes no table
+--   lock to do it.
 --
 -- WHY THIS TABLE AND NOT ANOTHER
 --   The asymmetry was backwards. platform_settlements, a remittance ledger the merchant payout path
@@ -18,15 +19,26 @@
 -- THE ONE DECIDED EXCEPTION
 --   726's admin_purge_demo_merchant removes a demo shop completely on the owner's decision, and it
 --   deletes that shop's ledger rows as part of it. It is the only delete path in the tree. This file
---   re-emits its body with the guard disabled for the single ledger statement and re-enabled directly
---   after, so the window is one statement wide and any failure later in the purge rolls the disable
---   back with the rest of the transaction. The purge's own guards are untouched: owner only, demo
---   flag, exact confirm name, no live orders, no approved payout, no wallet movement.
+--   re-emits its body so the exception is announced in a transaction-local setting that names the
+--   merchant, and the guard allows a delete only for rows of the merchant it names. The purge's own
+--   guards are untouched: owner only, demo flag, exact confirm name, no live orders, no approved
+--   payout, no wallet movement.
+--
+--   WHY A SETTING AND NOT ALTER TABLE ... DISABLE TRIGGER, which is what this file did first.
+--   Disabling a trigger requires ACCESS EXCLUSIVE on merchant_ledger, and an ALTER TABLE lock is held
+--   until the transaction commits - which for this purge is the whole purge, dozens of statements
+--   across a dozen tables. For that entire window no other transaction could read, write or approve a
+--   payout against the ledger, so one demo cleanup would stall every other merchant's money behind a
+--   lock proportional to the table rather than to the rows being deleted. A transaction-local setting
+--   takes no lock, names one merchant, cannot outlive the transaction that set it, and is cleared
+--   immediately after the statement that uses it, so a later delete in the same transaction is
+--   refused as usual. The trigger is never disabled, so there is no window in which it is off.
 --
 --   The proof that the exception still works is 726's own test, case D, which purges a demo shop
 --   holding a ledger row and asserts the row is gone. It runs in the same harness as this file, so if
---   this re-emission ever loses the disable, that test goes red rather than the purge failing in
---   production.
+--   this re-emission ever loses the setting, that test goes red rather than the purge failing in
+--   production. This file's own test proves the other half: the setting is scoped, so naming one
+--   merchant does not let another merchant's rows go.
 --
 -- TWO SITUATIONS, TWO MESSAGES
 --   A ledger row with an order_id records the money for a named order; a row without one is a payout
@@ -43,8 +55,19 @@
 --   reading it in six months is reading superseded text, because the function that runs is the one
 --   below. The pin pair names the change: this file refuses to re-emit a body whose md5(prosrc) is not
 --   37d0d6124089e4eb7805340521d4a167, and its postcheck asserts the body it installed is
---   b6d07089dd0e88ca741d1b9ed0f25cc1. The difference between those two hashes is the DISABLE TRIGGER /
---   ENABLE TRIGGER pair around the ledger delete, and nothing else.
+--   3ca8e20b9e29817d279e4e6ddd2607a3. The difference between those two hashes is the guard's setting
+--   check and the set_config pair around the ledger delete, and nothing else.
+--
+-- WHAT A PIN CANNOT SEE, WHICH IS WHY THIS FILE ALSO CHECKS THE CATALOG
+--   A body hash answers one question: is this the body I reviewed. It cannot answer whether that body
+--   can run in this database, because a reference inside a plpgsql body resolves when the branch
+--   executes, not when the function is created. A column or a function that only one branch touches
+--   can be missing here while the hash matches exactly, and the defect then waits for the second use
+--   of the feature. That is the shape of the 1026/1015 pair in this batch: a rebuilt body that would
+--   build green and raise undefined_column on the first undo of a netted return. So the pins above are
+--   paired with checks that ask the catalog directly - to_regprocedure for the functions this file
+--   calls, pg_attribute for the column the purge writes - and a file that only asks the first question
+--   is blind to the whole class.
 --
 -- NOT IN THIS FILE
 --   The 2dp scale of merchant_ledger.amount and merchant_payout_requests.amount. Measured as a defect
@@ -68,6 +91,17 @@ BEGIN
   IF TG_OP = 'TRUNCATE' THEN
     RAISE EXCEPTION 'merchant_ledger cannot be truncated: it is the record of what every merchant is owed and has been paid, and a truncate would remove all of it at once. If this is a deliberate reset of a database nobody depends on, disable the trigger first: ALTER TABLE public.merchant_ledger DISABLE TRIGGER merchant_ledger_no_truncate;'
       USING ERRCODE = 'restrict_violation';
+  END IF;
+
+  -- The demo purge is the one decided exception, and it announces itself in a transaction-local
+  -- setting that names the merchant it is removing. This is what replaced an ALTER TABLE ... DISABLE
+  -- TRIGGER around the purge's ledger delete: that statement takes ACCESS EXCLUSIVE on this table and
+  -- holds it until the purge's transaction commits, so for the whole purge no other transaction could
+  -- read, write or approve a payout against the ledger. A demo cleanup would stall every other
+  -- merchant's money. The setting takes no lock, names one merchant, cannot outlive the transaction
+  -- that set it, and is cleared immediately after the one statement that uses it.
+  IF current_setting('delwaqty.merchant_ledger_purge', true) = OLD.merchant_id::text THEN
+    RETURN OLD;
   END IF;
 
   v_desc := format('entry %s (merchant %s, %s %s)', OLD.id, OLD.merchant_id, OLD.amount, COALESCE(OLD.currency, 'EGP'));
@@ -112,6 +146,27 @@ BEGIN
   END IF;
 END
 $triggers$;
+
+DO $snapshot$
+BEGIN
+  -- The grants are captured before they are changed, so the rollback restores the state it found
+  -- rather than a state reconstructed from the baseline. Reconstructing can hand authenticated a
+  -- privilege it never had here, and it would do that only on a rollback, which is the moment nobody
+  -- is looking. Same table and same shape as 1028, which is why this file requires it.
+  IF to_regclass('public.migration_grant_snapshots') IS NULL THEN
+    RAISE EXCEPTION '1030 aborted: public.migration_grant_snapshots is absent, so this file cannot record the grants it is about to change. 1028 creates it.';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots
+                  WHERE migration = '1030' AND object_name = 'public.merchant_ledger') THEN
+    INSERT INTO public.migration_grant_snapshots (object_name, migration, grantee, privilege)
+    SELECT 'public.merchant_ledger', '1030',
+           COALESCE((SELECT rolname FROM pg_roles WHERE oid = a.grantee), 'PUBLIC'),
+           a.privilege_type
+      FROM pg_class c, aclexplode(c.relacl) a
+     WHERE c.oid = 'public.merchant_ledger'::regclass;
+  END IF;
+END
+$snapshot$;
 
 DO $revoke_table$
 BEGIN
@@ -261,13 +316,19 @@ BEGIN
   GET DIAGNOSTICS v_n = ROW_COUNT; v_counts := v_counts || jsonb_build_object('rides', v_n);
   -- 1030 makes merchant_ledger append-only. This purge is the one decided exception: it removes a
   -- demo shop completely, on the owner's decision, with the demo flag, the exact name, and the absence
-  -- of live orders, approved payouts and wallet movements all checked above. The guard is disabled
-  -- deliberately for exactly this statement and re-enabled immediately after it, so the window is one
-  -- statement wide and a failure anywhere later in the purge rolls the disable back with the rest.
-  ALTER TABLE public.merchant_ledger DISABLE TRIGGER merchant_ledger_no_delete;
+  -- of live orders, approved payouts and wallet movements all checked above.
+  --
+  -- The exception is announced in a transaction-local setting that names the merchant, not by
+  -- disabling the trigger. ALTER TABLE ... DISABLE TRIGGER takes ACCESS EXCLUSIVE on merchant_ledger
+  -- and holds it until this transaction commits, which is the whole purge: every other merchant's
+  -- payout approval would wait behind a demo cleanup, for a lock proportional to the table rather than
+  -- to the rows being removed. The setting takes no lock, names the one merchant, is local to this
+  -- transaction and is cleared straight after the statement, so any later delete in this transaction
+  -- is refused as usual. The guard allows only rows of the merchant it names.
+  PERFORM set_config('delwaqty.merchant_ledger_purge', p_merchant_id::text, true);
   DELETE FROM public.merchant_ledger WHERE merchant_id = p_merchant_id;
   GET DIAGNOSTICS v_n = ROW_COUNT; v_counts := v_counts || jsonb_build_object('ledger', v_n);
-  ALTER TABLE public.merchant_ledger ENABLE TRIGGER merchant_ledger_no_delete;
+  PERFORM set_config('delwaqty.merchant_ledger_purge', '', true);
   DELETE FROM public.merchant_payout_requests WHERE merchant_id = p_merchant_id;
   GET DIAGNOSTICS v_n = ROW_COUNT; v_counts := v_counts || jsonb_build_object('payout_requests', v_n);
   DELETE FROM public.pos_sales WHERE merchant_id = p_merchant_id;
@@ -358,9 +419,9 @@ BEGIN
   END IF;
   SELECT md5(prosrc) INTO v_md5
     FROM pg_proc WHERE oid = 'public.admin_purge_demo_merchant(uuid, text)'::regprocedure;
-  IF v_md5 <> 'b6d07089dd0e88ca741d1b9ed0f25cc1' THEN
+  IF v_md5 <> '3ca8e20b9e29817d279e4e6ddd2607a3' THEN
     RAISE EXCEPTION '1030: the purge body is %, so the re-emission did not land as written', v_md5;
   END IF;
-  RAISE NOTICE '1030: merchant_ledger refuses delete and truncate; the demo purge disables the delete trigger for its own ledger statement and re-enables it; authenticated holds neither privilege; service_role, postgres and supabase_admin keep both and the trigger covers them';
+  RAISE NOTICE '1030: merchant_ledger refuses delete and truncate; the demo purge announces its merchant in a transaction-local setting and the guard allows only that merchant''s rows, with no table lock; authenticated holds neither privilege; service_role, postgres and supabase_admin keep both and the trigger covers them';
 END
 $postcheck$;

@@ -1,9 +1,10 @@
 -- Rollback of 1030_merchant_ledger_append_only.
 --
--- Drops the triggers, drops the function, gives DELETE and TRUNCATE back to authenticated, and puts
--- 726's purge body back exactly as 726 wrote it, because that body only disables a trigger this
--- rollback is removing. Leaving the disable in a purge whose trigger no longer exists would be
--- harmless at run time and misleading at read time: the next person would look for the trigger.
+-- Drops the triggers, drops the function, restores the grants this migration found - captured when it
+-- ran, not reconstructed from a default - and puts 726's purge body back exactly as 726 wrote it,
+-- because that body carries neither the guard nor the setting this rollback is removing. Leaving
+-- either in a purge whose trigger no longer exists would be harmless at run time and misleading at
+-- read time: the next person would look for a trigger that is gone.
 --
 -- It refuses if the purge body is not the one 1030 installed, because restoring a body nobody has read
 -- over one that exists would discard whatever that body does.
@@ -14,6 +15,8 @@
 DO $rollback$
 DECLARE
   v_purge_md5 text;
+  v_snap integer;
+  v_g record;
 BEGIN
   IF to_regclass('public.merchant_ledger') IS NULL THEN
     RAISE NOTICE '1030 rolled back: merchant_ledger is absent, nothing to do';
@@ -22,8 +25,8 @@ BEGIN
 
   IF to_regprocedure('public.admin_purge_demo_merchant(uuid, text)') IS NOT NULL THEN
     SELECT md5(prosrc) INTO v_purge_md5 FROM pg_proc WHERE oid = 'public.admin_purge_demo_merchant(uuid, text)'::regprocedure;
-    IF v_purge_md5 <> 'b6d07089dd0e88ca741d1b9ed0f25cc1' THEN
-      RAISE EXCEPTION '1030 rollback refused: admin_purge_demo_merchant body is %, not the body 1030 installed (%). Restoring 726''s body over a body nobody has read would discard whatever that body does.', v_purge_md5, 'b6d07089dd0e88ca741d1b9ed0f25cc1';
+    IF v_purge_md5 <> '3ca8e20b9e29817d279e4e6ddd2607a3' THEN
+      RAISE EXCEPTION '1030 rollback refused: admin_purge_demo_merchant body is %, not the body 1030 installed (%). Restoring 726''s body over a body nobody has read would discard whatever that body does.', v_purge_md5, '3ca8e20b9e29817d279e4e6ddd2607a3';
     END IF;
   END IF;
 
@@ -31,8 +34,45 @@ BEGIN
   DROP TRIGGER IF EXISTS merchant_ledger_no_truncate ON public.merchant_ledger;
   DROP FUNCTION IF EXISTS public.merchant_ledger_refuse_delete();
 
+  -- The grants go back to what this migration found, from the snapshot it captured. Granting DELETE
+  -- here would hand authenticated a privilege it may not have had on this database, and a rollback is
+  -- the one moment nobody is looking. Three refusals rather than one, because the operator needs to
+  -- know which situation they are in: the snapshot table is absent (1028 is not applied here), it
+  -- exists but this role cannot see it (RLS with no policy: only a bypassing role can read it), or it
+  -- is readable and holds nothing for this migration.
+  IF to_regclass('public.migration_grant_snapshots') IS NULL THEN
+    RAISE EXCEPTION '1030 rollback refused: public.migration_grant_snapshots does not exist here, so the grants this migration changed cannot be restored to what they were. 1028 creates that table; restoring a default instead could hand authenticated a privilege it never had.';
+  END IF;
+  BEGIN
+    SELECT count(*) INTO v_snap FROM public.migration_grant_snapshots
+     WHERE migration = '1030' AND object_name = 'public.merchant_ledger';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RAISE EXCEPTION '1030 rollback refused: public.migration_grant_snapshots exists but this role cannot read it, because it has RLS enabled and no policy. Run the rollback as a role that bypasses RLS: postgres, supabase_admin or service_role.';
+  END;
+  IF v_snap = 0 THEN
+    RAISE EXCEPTION '1030 rollback refused: the snapshot is readable and holds no rows for 1030 on public.merchant_ledger, so there is nothing to restore. Either the migration never captured them or someone removed them; restoring a default instead could hand authenticated a privilege it never had.';
+  END IF;
+  FOR v_g IN SELECT grantee, privilege FROM public.migration_grant_snapshots
+              WHERE migration = '1030' AND object_name = 'public.merchant_ledger' LOOP
+    IF v_g.grantee = 'PUBLIC' THEN
+      EXECUTE format('GRANT %s ON TABLE public.merchant_ledger TO PUBLIC', v_g.privilege);
+    ELSE
+      EXECUTE format('GRANT %s ON TABLE public.merchant_ledger TO %I', v_g.privilege, v_g.grantee);
+    END IF;
+  END LOOP;
+  -- A restore that only grants is additive: a privilege the migration itself added would survive its
+  -- own rollback. Take back the two this file revokes when the snapshot does not record them.
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    EXECUTE 'GRANT DELETE, TRUNCATE ON TABLE public.merchant_ledger TO authenticated';
+    IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots
+                    WHERE migration = '1030' AND object_name = 'public.merchant_ledger'
+                      AND grantee = 'authenticated' AND privilege = 'DELETE') THEN
+      EXECUTE 'REVOKE DELETE ON TABLE public.merchant_ledger FROM authenticated';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots
+                    WHERE migration = '1030' AND object_name = 'public.merchant_ledger'
+                      AND grantee = 'authenticated' AND privilege = 'TRUNCATE') THEN
+      EXECUTE 'REVOKE TRUNCATE ON TABLE public.merchant_ledger FROM authenticated';
+    END IF;
   END IF;
 
   IF to_regprocedure('public.admin_purge_demo_merchant(uuid, text)') IS NOT NULL THEN

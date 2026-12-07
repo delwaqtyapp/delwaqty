@@ -128,3 +128,10 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# 1030 requires 1028. 1028 creates public.migration_grant_snapshots, and 1030 captures merchant_ledger's
+# grants into it before revoking anything, so its rollback can restore what it found instead of
+# reconstructing a default. A rollback that guesses can hand authenticated a privilege it never had on
+# this database, and it would do it only on a rollback. 1030 refuses by name if the table is absent, so
+# the ordering is enforced by the file rather than by this comment.
+1030 requires 1028

@@ -3,8 +3,9 @@
 -- What it proves: a ledger row that records an order's money cannot be deleted and the refusal names
 -- the order; a standalone ledger row cannot be deleted and the refusal says plainly that nothing
 -- depends on it and that the rule is a policy; neither message makes the other's claim; TRUNCATE is
--- refused; authenticated holds neither privilege; and the trigger is left enabled, which is the state
--- the demo purge must leave behind after it disables it for its own statement.
+-- refused; authenticated holds neither privilege; the trigger is never disabled; and the demo purge's
+-- exception is scoped - naming one merchant in the transaction-local setting does not let another
+-- merchant's ledger rows go, and clearing it puts the guard back.
 --
 -- The purge itself is proven by 726's own test, case D: it purges a demo shop holding a ledger row and
 -- asserts the row is gone. If 1030's re-emission ever loses the DISABLE around that statement, case D
@@ -12,6 +13,7 @@
 BEGIN;
 DO $$
 DECLARE
+  v_user uuid := gen_random_uuid();
   v_merchant uuid := gen_random_uuid();
   v_order uuid := gen_random_uuid();
   v_linked uuid;
@@ -20,6 +22,21 @@ DECLARE
   v_raised boolean;
   v_enabled "char";
 BEGIN
+  -- The parents come first, and in the shape the app produces them. merchant_ledger has foreign keys
+  -- to merchants and orders, so a row naming a merchant that does not exist fails on the key before the
+  -- trigger is ever reached - and a test for a guard that cannot get past its own fixture is testing
+  -- nothing. The user is created in auth.users only: that fires handle_new_user, which writes the
+  -- public.users row, and writing it here as well would collide on the primary key. The app never
+  -- inserts public.users directly, so neither does this fixture.
+  INSERT INTO auth.users(id,email) VALUES (v_user, v_user::text||'@example.invalid');
+  IF NOT EXISTS (SELECT 1 FROM public.users WHERE id = v_user) THEN
+    RAISE EXCEPTION '1030 test: handle_new_user did not create the public.users row, so the fixture is not the shape the app produces';
+  END IF;
+  INSERT INTO public.merchants(id, name, owner_user_id, status, is_demo)
+  VALUES (v_merchant, '1030 test shop', v_user, 'active', true);
+  INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, total_amount)
+  VALUES (v_order, v_user, v_merchant, 'delivered', 12.50, 12.50);
+
   INSERT INTO public.merchant_ledger (merchant_id, order_id, entry_type, amount, currency, description)
   VALUES (v_merchant, v_order, 'credit', 12.50, 'EGP', '1030 test order credit')
   RETURNING id INTO v_linked;
@@ -79,6 +96,39 @@ BEGIN
    WHERE tgname = 'merchant_ledger_no_delete' AND tgrelid = 'public.merchant_ledger'::regclass;
   IF v_enabled IS DISTINCT FROM 'O' THEN
     RAISE EXCEPTION '1030 test: the delete trigger is in state %, so a purge that disables it would leave it off', v_enabled;
+  END IF;
+
+  -- The purge's exception is scoped to the merchant it names. A setting that let any delete through
+  -- once it was set would be a table-wide switch with a merchant name written in front of it.
+  PERFORM set_config('delwaqty.merchant_ledger_purge', gen_random_uuid()::text, true);
+  v_raised := false;
+  BEGIN
+    DELETE FROM public.merchant_ledger WHERE id = v_loose;
+  EXCEPTION WHEN restrict_violation THEN
+    v_raised := true;
+  END;
+  IF NOT v_raised THEN
+    RAISE EXCEPTION '1030 test: the purge setting naming a different merchant let this row be deleted';
+  END IF;
+
+  -- Naming the right merchant lets exactly that merchant's row go, which is the exception the purge
+  -- needs and the only one it gets.
+  PERFORM set_config('delwaqty.merchant_ledger_purge', v_merchant::text, true);
+  DELETE FROM public.merchant_ledger WHERE id = v_loose;
+  IF EXISTS (SELECT 1 FROM public.merchant_ledger WHERE id = v_loose) THEN
+    RAISE EXCEPTION '1030 test: the purge setting naming this merchant did not allow its own ledger row to be deleted';
+  END IF;
+
+  -- Cleared, the guard is back for the rest of the transaction rather than the exception lasting it.
+  PERFORM set_config('delwaqty.merchant_ledger_purge', '', true);
+  v_raised := false;
+  BEGIN
+    DELETE FROM public.merchant_ledger WHERE id = v_linked;
+  EXCEPTION WHEN restrict_violation THEN
+    v_raised := true;
+  END;
+  IF NOT v_raised THEN
+    RAISE EXCEPTION '1030 test: the purge setting outlived its own reset, so a later delete in the same transaction was allowed';
   END IF;
 
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN

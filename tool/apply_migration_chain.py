@@ -32,6 +32,16 @@ production's shape (version text primary key, statements text[], name text). One
 psql process for the whole chain: psql runs each file's transaction as it reaches
 it, and prints one `chain: applying n/total <file>` line first, so the run's log is
 the order that ran.
+
+A run that stops can be resumed by running it again: the ledger is read first and
+the versions it already holds are dropped from the plan, so a re-run starts at the
+first unapplied file instead of dying on the first applied one.
+
+That is true for the files the applier wraps. The 58 files that carry their own
+BEGIN/COMMIT are not atomic with their registry row - the row is written after
+their COMMIT - so a crash between the two leaves their work applied and unrecorded.
+A resume cannot tell that state from "not yet applied": it re-runs the file, and
+the file's own statements decide what happens next.
 """
 
 import argparse
@@ -131,6 +141,30 @@ def record_statement(migration):
                am.sql_literal(migration.name), tag, migration.recorded_text, tag))
 
 
+def already_recorded(transport, migrations):
+    """{version: recorded name} for the files the ledger already holds.
+
+    The pre-pass exists so a re-run never reaches the guard inside a batch with a
+    version an earlier run of this same chain recorded. That guard is the safety
+    net for a writer this process cannot see; it is not the resume mechanism, and
+    using it as one stops the chain at the first file instead of the first
+    unapplied one.
+
+    A ledger that does not exist yet records nothing: that is the fresh database
+    case, where LEDGER_BOOTSTRAP creates the table in the same run.
+    """
+    present = am.read(
+        transport,
+        "SELECT to_regclass(%s) IS NOT NULL" % am.sql_literal(am.LEDGER),
+        read_only=True,
+    )
+    if not present or present[0][0] in ("f", False, "", None):
+        return {}
+    rows = am.recorded(transport, [migration.version for migration in migrations],
+                       read_only=True)
+    return {version: value[0] for version, value in rows.items()}
+
+
 def script_for(migrations):
     """(the one script psql runs, how many files carry their own transaction)."""
     parts = [LEDGER_BOOTSTRAP]
@@ -189,6 +223,20 @@ def main(argv):
 
     transport = am.transport_for(args.target)
     database, _server, _user = am.prove_target(transport)
+
+    recorded = already_recorded(transport, migrations)
+    if recorded:
+        print("chain: %d of %d already recorded in %s"
+              % (len(recorded), len(migrations), am.LEDGER))
+    pending = [migration for migration in migrations
+               if migration.version not in recorded]
+    if not pending:
+        print("chain: nothing to apply to database %s" % database)
+        return 0
+    if recorded:
+        print("chain: resuming at %s" % pending[0].name)
+        migrations = pending
+        script, own = script_for(migrations)
 
     with tempfile.NamedTemporaryFile("w", suffix=".sql", delete=False,
                                      encoding="utf-8") as handle:

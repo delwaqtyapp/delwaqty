@@ -275,7 +275,10 @@ with, permanently. Two today: `fix/1015-revoke-client-cash-payout` carries migra
 
 A scan of refs will therefore report a number as held that no file holds, and this list was
 wrong once that way: it recorded 990 as renumbered to 1021 on the strength of a branch name, and
-no 1021 file exists on any ref. Branch-to-number mappings belong here as facts, and an
+no 1021 file exists on any ref. That false move was written twice, in the renumbering table and
+again in the pin section, and the second copy is why it took a lane reading every ref to kill it:
+a wrong fact recorded twice reads as corroboration, and it is worse than the same fact recorded
+once. Branch-to-number mappings belong here as facts, and an
 allocation is never inferred from a ref name. The same mistake has a second shape - a branch
 name that outlives the file it was cut for - and the cure is the same: read the file, not the
 ref.

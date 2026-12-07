@@ -304,6 +304,62 @@ a pass that died in its first fifth of a second. **That is not a measurement of 
 pass's lock duration and must not be quoted as one.** A full-pass measurement needs a pass
 that can complete.
 
+### 7.2 The separation measurement, written down for the next run
+
+The pass stopped at `885`, and `885` is the only file proven to be blocked by a hole below
+the ceiling. The other 35 have not been run in order past that point, so **"which of the 36
+need a file that is missing below the ceiling" is measured for one file out of 36.**
+
+The measurement, ready to run: **27 of the 36 declare their own preconditions** through
+`to_regprocedure('public.…')` and `to_regclass('public.…')` guards, which means the set
+already states what it needs. For each declared object, ask production whether it exists,
+and if it does not, ask whether any of the 36 creates it. Two outcomes and no third:
+
+* **created by a file later in the set** → an ordering dependency, resolved by running the
+  set in numeric order inside one transaction, which is what the pass does;
+* **created by no file in the set** → a hole below the ceiling, and the pass cannot complete
+  until a renumbered successor supplies it.
+
+Declared preconditions per file, from the files themselves:
+
+| file | functions | relations |
+|---|---|---|
+| `881_carries_837_shift_float_correction.sql` | 3 | 0 |
+| `885_admin_appointment_hierarchy.sql` | 10 | 0 |
+| `887_admin_review_withdrawal_region.sql` | 1 | 0 |
+| `892_service_reviews_public_grants.sql` | 0 | 4 |
+| `898_products_updated_at_trigger.sql` | 0 | 1 |
+| `900_incremental_pull_cursor_cap.sql` | 1 | 0 |
+| `903_incremental_pull_one_snapshot.sql` | 1 | 0 |
+| `906_references_trigger_client_surface.sql` | 0 | 2 |
+| `907_insurance_reassign_ledger_and_release.sql` | 1 | 2 |
+| `908_insurance_consume_charges_holder.sql` | 1 | 0 |
+| `910_704_repair_align_prod.sql` | 0 | 5 |
+| `917_appointment_right_revoke_version.sql` | 4 | 1 |
+| `919_direct_payments_day_totals.sql` | 1 | 2 |
+| `929_pos_customer_balances.sql` | 2 | 2 |
+| `941_invite_code_referral.sql` | 6 | 1 |
+| `942_referral_free_delivery_week_unique.sql` | 0 | 2 |
+| `945_pos_sale_idempotent_race_lock.sql` | 1 | 0 |
+| `966_deliveries_view_update_revoke.sql` | 0 | 1 |
+| `969_admin_save_merchant_delivery_policy.sql` | 4 | 0 |
+| `971_user_region_write_path.sql` | 1 | 0 |
+| `984_cashier_returns_gap_restore.sql` | 10 | 0 |
+| `985_pos_credit_sale.sql` | 10 | 3 |
+| `999_zero_value_return_records_the_goods.sql` | 2 | 1 |
+| `1000_pos_create_sale_stamps_stock_applied.sql` | 2 | 0 |
+| `1001_return_stock_rowcount.sql` | 2 | 0 |
+| `1014_admin_clear_merchant_delivery_policy_fields.sql` | 2 | 0 |
+| `1023_admin_payout_caps.sql` | 1 | 0 |
+
+**Known result, measured:** `885` requires `public._admin_level_uid(uuid)`, no file in the 36
+creates it, and `875_admin_default_permissions_by_level.sql` does - and `875` has no registry
+row on production. That is the first hole-filling successor the pass needs, and its content
+is approved to be 875 verbatim under a free number ≥ 1024.
+
+**Not measured:** the other 26 files' declared objects against production. Until that runs,
+the number of successors the pass needs is unknown and must not be quoted as one.
+
 **One harness defect, recorded because it is the third of its kind tonight.** The first run
 sorted filenames lexicographically, so `1000` executed before `879`, and the pass stopped on
 `1000` for a precondition `985` had not installed yet. **The harness reordered the input and

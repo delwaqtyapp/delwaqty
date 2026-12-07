@@ -39,11 +39,23 @@ final _region = Region(
 );
 
 class _Harness {
-  _Harness({this.auth, this.failSave = false, this.dark = false});
+  _Harness({
+    this.auth,
+    this.failSave = false,
+    this.dark = false,
+    this.failCode,
+  });
   final AuthStateNotifier Function()? auth;
   final bool failSave;
+
+  /// A refusal code the server answers with, e.g. 'REGION_INVALID'.
+  final String? failCode;
   final bool dark;
   int saves = 0;
+
+  /// The source the last save submitted, so a test can assert what the client
+  /// asks the server to record.
+  RegionPreferenceSource? lastSource;
 
   Widget app(String locale, {Key? key}) {
     return ProviderScope(
@@ -56,7 +68,11 @@ class _Harness {
           required RegionPreferenceSource source,
         }) async {
           saves++;
+          lastSource = source;
           await Future<void>.delayed(const Duration(milliseconds: 200));
+          if (failCode != null) {
+            throw RegionException('down', code: failCode);
+          }
           if (failSave) throw const RegionException('down');
         }),
         homeAreaProvider.overrideWith((ref) async {
@@ -161,7 +177,56 @@ void main() {
     await _settle(t);
     final pref = await container.read(currentUserRegionProvider.future);
     expect(pref?.regionId, 'r1');
-    expect(pref?.source, RegionPreferenceSource.verified);
+    // 971: a confirmation on this device is the person's own answer, not an
+    // admin verification. 'verified' is a claim the client cannot make, and
+    // 'detected' would say we inferred an area the member just asserted.
+    expect(pref?.source, RegionPreferenceSource.manual);
+  });
+
+  testWidgets('signed-in Yes submits detected, never verified', (t) async {
+    // 971: the server refuses 'verified' from a member path, so submitting it
+    // made this flow fail every time. The assertion is on what was submitted,
+    // not on what the server answered.
+    final h = _Harness(auth: () => _User('u1'));
+    await t.pumpWidget(h.app('en'));
+    await _settle(t);
+    await t.tap(find.text('Yes'));
+    await _settle(t);
+    expect(h.lastSource, RegionPreferenceSource.detected);
+  });
+
+  testWidgets('a refused area says so and keeps the card', (t) async {
+    final h = _Harness(auth: () => _User('u1'), failCode: 'REGION_INVALID');
+    await t.pumpWidget(h.app('en'));
+    await _settle(t);
+    await t.tap(find.text('Yes'));
+    await _settle(t);
+    expect(h.saves, 1);
+    // The area itself is gone or inactive: only the member can pick another.
+    expect(
+      find.text('That area is no longer available. Pick another one.'),
+      findsOneWidget,
+    );
+    expect(find.text('Are you in Kafr Saad?'), findsOneWidget);
+    expect(find.text('Your area is saved'), findsNothing);
+  });
+
+  testWidgets('a source refusal shows the generic line, not our bug', (
+    t,
+  ) async {
+    // SOURCE_NOT_ALLOWED is a client bug, so the member is not told which
+    // source was refused. It is logged instead, with the code.
+    final h = _Harness(auth: () => _User('u1'), failCode: 'SOURCE_NOT_ALLOWED');
+    await t.pumpWidget(h.app('en'));
+    await _settle(t);
+    await t.tap(find.text('Yes'));
+    await _settle(t);
+    expect(find.text('Could not save region'), findsOneWidget);
+    expect(
+      find.text('That area is no longer available. Pick another one.'),
+      findsNothing,
+    );
+    expect(find.text('Are you in Kafr Saad?'), findsOneWidget);
   });
 
   testWidgets('X dismiss is permanent per user and ignored by another user', (

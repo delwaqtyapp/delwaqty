@@ -17,6 +17,7 @@ import 'package:delwaqty/shared/widgets/responsive_content.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _merchantsFutureProvider = FutureProvider<List<Merchant>>((ref) async {
   final repo = ref.watch(merchantRepositoryProvider);
@@ -882,7 +883,7 @@ class _MostRequestedCard extends StatelessWidget {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              '${merchant.deliveryFee!.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                              '${formatMoney(merchant.deliveryFee)} ${l10n.currencySymbol}',
                               style: theme.textTheme.labelSmall?.copyWith(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w600,

@@ -125,7 +125,7 @@ BEGIN
           END;
           IF v_allowed AND v_w IN ('DELETE','TRUNCATE') AND r.relkind IN ('r','m','p') THEN
             ASSERT false,
-              format('864: % can % on public.% (owner %); the grant is live and destructive', v_priv, v_w, r.relname, r.owner);
+              format('864: %s can %s on public.%s (owner %s); the grant is live and destructive', v_priv, v_w, r.relname, r.owner);
           END IF;
         END LOOP;
       END;

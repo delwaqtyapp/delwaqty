@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Delwaqty.Pos.Core.Returns;
 using Delwaqty.Pos.Core.Sync;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -81,7 +82,7 @@ namespace Delwaqty.Pos.Wpf
 
         private static string Fmt(decimal v)
         {
-            return v.ToString("0.##", CultureInfo.InvariantCulture);
+            return MoneyText.Money(v);
         }
 
         private async System.Threading.Tasks.Task Reload()

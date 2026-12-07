@@ -117,6 +117,10 @@ class RegionPreferencePolicy {
     switch (incoming) {
       case RegionPreferenceSource.detected:
         return existing.source == RegionPreferenceSource.detected;
+      // 'manual' and 'verified' are answers a person or an admin gave, so an
+      // incoming answer replaces a detected one. After 971 no member path sends
+      // 'verified' - the server refuses it - but the value still arrives here as
+      // an EXISTING row an admin wrote, and callers may pass it explicitly.
       case RegionPreferenceSource.manual:
       case RegionPreferenceSource.verified:
         return true;

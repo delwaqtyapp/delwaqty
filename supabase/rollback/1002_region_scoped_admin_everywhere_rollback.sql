@@ -52,6 +52,10 @@ DECLARE
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
-  ASSERT v_drift IS NULL, 'rollback 1002 postcheck: a cashier policy pin drifted: ' || v_drift;
+  -- RAISE, never ASSERT: plpgsql.check_asserts is a session setting the runner can leave off, and
+  -- a postcheck that can be switched off is not a postcheck (985:68-71 says the same of this file).
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION 'rollback 1002 postcheck: a cashier policy pin drifted: %', v_drift;
+  END IF;
 END
 $rpost1002$;

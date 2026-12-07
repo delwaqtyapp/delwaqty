@@ -110,9 +110,11 @@ DECLARE
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
-  ASSERT v_drift IS NULL,
-    '1002: a cashier policy pin had already drifted before this migration (' || v_drift
-    || '); re-pinning it here would make someone else''s change the new baseline';
+  -- RAISE, never ASSERT - plpgsql.check_asserts is a session setting an applier can switch off
+  -- (1001:52, 985:68), and a precheck that can be disabled is not a precheck.
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION '1002: a cashier policy pin had already drifted before this migration (%); re-pinning it here would make someone else''s change the new baseline', v_drift;
+  END IF;
 END
 $pre1002$;
 
@@ -173,6 +175,8 @@ DECLARE
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
-  ASSERT v_drift IS NULL, '1002 postcheck: a cashier policy pin drifted: ' || v_drift;
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION '1002 postcheck: a cashier policy pin drifted: %', v_drift;
+  END IF;
 END
 $post1002$;

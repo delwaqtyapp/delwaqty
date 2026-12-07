@@ -28,8 +28,12 @@
 -- changed: an admin outside the merchant's region reads nothing.
 --
 BEGIN;
+-- Assertions must be forced on, not inherited: with plpgsql.check_asserts off every ASSERT below is
+-- a no-op and this file goes green having checked nothing. 984, 985, 999, 1000 and 1001 set it; this
+-- one relied on the server default, which is the same blind-green pattern from the other side.
+SET LOCAL plpgsql.check_asserts = on;
 
-SELECT plan(1); -- one trailing ok(); every assertion above it is an ASSERT with a message
+SELECT plan(3); -- three trailing ok()s over the policy text; every assertion above them is an ASSERT
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -187,7 +191,30 @@ BEGIN
   END IF;
 END $i$;
 
-SELECT ok(true, '1002: every assertion above held');
+-- ---- the pgTAP result: what the policy text says, not that the file ran ----
+-- ok(true) here would be green with every ASSERT above it skipped and with the hole reopened, so
+-- these three measure the text the migration installs. Each one names a mutation that turns it red:
+-- a bare is_admin() put back, the scoped arm dropped, or is_merchant_owner given its admin branch
+-- back - which is what would make the arm redundant and the other two assertions pass for the
+-- wrong reason.
+SELECT ok(
+  (SELECT count(*) FROM pg_policies
+    WHERE schemaname = 'public'
+      AND policyname IN ('dine_in_tables_read','merchant_staff_events_owner_read','inventory_select_merchant')
+      AND position('is_admin()' in qual) > 0) = 0,
+  '1002: no bare is_admin() survives on the three policies');
+
+SELECT ok(
+  (SELECT count(*) FROM pg_policies
+    WHERE schemaname = 'public'
+      AND policyname IN ('dine_in_tables_read','merchant_staff_events_owner_read')
+      AND position('_admin_write_scope' in qual) > 0) = 2,
+  '1002: the two always-present policies carry the scoped admin arm');
+
+SELECT ok(
+  position('_admin_write_scope' in
+    pg_get_functiondef(to_regprocedure('public.is_merchant_owner(uuid)'))) = 0,
+  '1002: is_merchant_owner is owner-only since 617:418-429, so the admin reach on these policies is their own arm and not an inherited one');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -128,3 +128,11 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# 1047 requires 853 and 449: it drops and recreates the policy 853:460 creates, and its new
+# predicate calls public._owns_merchant_row, which 449:255 creates. A target without 449 would
+# install a policy whose helper does not exist, and every read of the table would fail with
+# "function public._owns_merchant_row(uuid) does not exist" - a worse error than the one this
+# file removes. 556 is not declared: it is the file that removed the column grant, but 1047 does
+# not call anything 556 creates, and a target built without 556 has a working policy already.
+1047 requires 853 449

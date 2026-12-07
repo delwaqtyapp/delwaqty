@@ -915,4 +915,4 @@ BEGIN
 END
 $t10$;
 
-select 'PASS 971: member write path closed, authority and discovery are separate columns, the authority helper answers only its owner, an admin or a backend, the removal path downgrades the authority it wrote, the payout records its approval region, mark-paid writes the debit once when the money moves, refuses one short of its request and refuses one it cannot recognise as this payout's rather than guessing, the reversal nets the payout to zero, the payout queue filters on the verified region and reads the list, and the discovery-helper consumer set is pinned' as result;
+select 'PASS 971: member write path closed, authority and discovery are separate columns, the authority helper answers only its owner, an admin or a backend, the removal path downgrades the authority it wrote, the payout records its approval region, mark-paid writes the debit once when the money moves, refuses one short of its request and refuses one it cannot recognise as this payout''s rather than guessing, the reversal nets the payout to zero, the payout queue filters on the verified region and reads the list, and the discovery-helper consumer set is pinned' as result;

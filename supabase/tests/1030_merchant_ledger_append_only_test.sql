@@ -28,6 +28,7 @@ DECLARE
   v_loose uuid;
   v_msg text;
   v_raised boolean;
+  v_state "char";
   v_enabled "char";
 BEGIN
   -- The parents come first, and in the shape the app produces them. merchant_ledger has foreign keys
@@ -181,6 +182,40 @@ BEGIN
   -- service_role too: if the key the server runs with can delete, the setting in the trigger is a door
   -- for exactly that key, and the append-only claim is only about roles that could not rewrite the
   -- table anyway. The purge deletes through its SECURITY DEFINER owner, not through this grant.
+  -- ENABLE ALWAYS is the only thing that keeps the guard up under session_replication_role = replica,
+  -- and a state assertion alone would not prove it does anything. So: assert the state, then do it.
+  SELECT tgenabled INTO v_state FROM pg_trigger
+    WHERE tgname = 'merchant_ledger_no_delete' AND tgrelid = 'public.merchant_ledger'::regclass;
+  IF v_state IS DISTINCT FROM 'A' THEN
+    RAISE EXCEPTION '1030 test: the delete trigger is %, expected A (ENABLE ALWAYS)', v_state;
+  END IF;
+  SELECT tgenabled INTO v_state FROM pg_trigger
+    WHERE tgname = 'merchant_ledger_no_update' AND tgrelid = 'public.merchant_ledger'::regclass;
+  IF v_state IS DISTINCT FROM 'A' THEN
+    RAISE EXCEPTION '1030 test: the update trigger is %, expected A (ENABLE ALWAYS)', v_state;
+  END IF;
+
+  PERFORM set_config('session_replication_role', 'replica', true);
+  v_raised := false;
+  BEGIN
+    DELETE FROM public.merchant_ledger WHERE id = v_linked;
+  EXCEPTION WHEN restrict_violation THEN
+    v_raised := true; v_msg := SQLERRM;
+  END;
+  IF NOT v_raised THEN
+    RAISE EXCEPTION '1030 test: a ledger row was deleted with session_replication_role = replica, so the trigger is not ENABLE ALWAYS and replica mode bypasses the guard';
+  END IF;
+  v_raised := false;
+  BEGIN
+    UPDATE public.merchant_ledger SET amount = amount + 1 WHERE id = v_linked;
+  EXCEPTION WHEN restrict_violation THEN
+    v_raised := true;
+  END;
+  IF NOT v_raised THEN
+    RAISE EXCEPTION '1030 test: a ledger amount was edited with session_replication_role = replica, so the update guard is bypassed in replica mode';
+  END IF;
+  PERFORM set_config('session_replication_role', 'origin', true);
+
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
     IF has_table_privilege('service_role', 'public.merchant_ledger', 'DELETE') THEN
       RAISE EXCEPTION '1030 test: service_role still holds DELETE, so the trigger''s setting is a door for the server key';

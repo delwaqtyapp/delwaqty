@@ -88,6 +88,17 @@
 --   guards decide when it may run. The owner role is not constrained by a trigger it can drop, and
 --   this header does not pretend otherwise.
 
+--
+--   THE TRIGGERS ARE ENABLE ALWAYS, SO REPLICA MODE DOES NOT BYPASS THEM
+--   A trigger in the default state does not fire when the session sets
+--   session_replication_role = replica, and that bypass leaves no catalog change and no WAL record:
+--   the table would look guarded and accept a delete. All three triggers are therefore ENABLE ALWAYS,
+--   which makes the guard a property of the table rather than of the session's role. The trade-off is
+--   stated because it has a victim: a logical-replication subscriber applying a DELETE or an UPDATE to
+--   this table is refused too, and its apply worker stops on it. That is the intent - a replicated
+--   deletion of a merchant's money record is still a deletion - but a subscriber has to be told before
+--   it is set up, not after it stops.
+
 CREATE OR REPLACE FUNCTION public.merchant_ledger_refuse_delete()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -190,6 +201,12 @@ BEGIN
       BEFORE UPDATE ON public.merchant_ledger
       FOR EACH ROW EXECUTE FUNCTION public.merchant_ledger_refuse_update();
   END IF;
+
+  -- Unconditional, so a re-run also upgrades a trigger an earlier apply left in the default state.
+  -- ENABLE ALWAYS is what keeps these firing under session_replication_role = replica.
+  ALTER TABLE public.merchant_ledger ENABLE ALWAYS TRIGGER merchant_ledger_no_delete;
+  ALTER TABLE public.merchant_ledger ENABLE ALWAYS TRIGGER merchant_ledger_no_truncate;
+  ALTER TABLE public.merchant_ledger ENABLE ALWAYS TRIGGER merchant_ledger_no_update;
 END
 $triggers$;
 
@@ -485,10 +502,22 @@ BEGIN
                     AND tgrelid = 'public.merchant_ledger'::regclass AND NOT tgisinternal) THEN
     RAISE EXCEPTION '1030: the BEFORE UPDATE trigger is missing, so an existing amount can still be edited in place';
   END IF;
+  -- A is ENABLE ALWAYS. O is the default state, and a trigger in O does not fire under
+  -- session_replication_role = replica: asserting O here would certify the bypass as correct.
   SELECT tgenabled INTO v_enabled FROM pg_trigger WHERE tgname = 'merchant_ledger_no_delete'
                     AND tgrelid = 'public.merchant_ledger'::regclass;
-  IF v_enabled <> 'O' THEN
-    RAISE EXCEPTION '1030: the delete trigger is left in state %, expected O (enabled)', v_enabled;
+  IF v_enabled <> 'A' THEN
+    RAISE EXCEPTION '1030: the delete trigger is left in state %, expected A (ENABLE ALWAYS, so replica mode does not bypass it)', v_enabled;
+  END IF;
+  SELECT tgenabled INTO v_enabled FROM pg_trigger WHERE tgname = 'merchant_ledger_no_truncate'
+                    AND tgrelid = 'public.merchant_ledger'::regclass;
+  IF v_enabled <> 'A' THEN
+    RAISE EXCEPTION '1030: the truncate trigger is left in state %, expected A (ENABLE ALWAYS, so replica mode does not bypass it)', v_enabled;
+  END IF;
+  SELECT tgenabled INTO v_enabled FROM pg_trigger WHERE tgname = 'merchant_ledger_no_update'
+                    AND tgrelid = 'public.merchant_ledger'::regclass;
+  IF v_enabled <> 'A' THEN
+    RAISE EXCEPTION '1030: the update trigger is left in state %, expected A (ENABLE ALWAYS, so replica mode does not bypass it)', v_enabled;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
     IF has_table_privilege('authenticated', 'public.merchant_ledger', 'DELETE') THEN

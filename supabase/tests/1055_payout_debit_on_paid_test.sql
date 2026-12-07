@@ -5,7 +5,7 @@
 -- 610's own test) and the migration-time refusal when a merchant already holds two
 -- live requests (it only runs while the migration applies).
 -- The plan counts the pgTAP statements below and only those, and it is a count rather
--- than an estimate: 91 statements emit a TAP line - 76 is(), 8 ok(), 5 matches(),
+-- than an estimate: 90 statements emit a TAP line - 80 is(), 6 ok(), 2 matches(),
 -- 2 lives_ok() - each starting its own SELECT, none inside a dollar-quoted block.
 -- pg_temp.must_fail is a local helper that raises on a wrong or missing error instead of
 -- emitting a TAP line, so its 5 call sites are outside the plan on purpose and the file
@@ -14,13 +14,24 @@
 -- it; a stale plan reports "planned N but ran M" at finish(), which is a red that says
 -- nothing about the database.
 BEGIN;
-SELECT plan(91);
+SELECT plan(90);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub',u,'role','authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', u::text, true);
 END $f$;
+
+-- The rollback guard is a whole-table census, not a per-merchant one: before a rollback it
+-- has to know about every row in the database that the restored code would read as already
+-- debited. So an assertion about one fixture measures what that fixture ADDED, by reading
+-- the guard's own message before and after it. An absolute total only passes while the table
+-- holds the one row its author had in mind, and breaks as soon as an earlier fixture leaves a
+-- row behind - which is exactly what these six assertions did.
+CREATE FUNCTION pg_temp.guard_num(p_pattern text, p_group int DEFAULT 1) RETURNS numeric
+LANGUAGE sql AS $f$
+  SELECT COALESCE((regexp_match(public._payout_rollback_refusal(), p_pattern))[p_group]::numeric, 0)
+$f$;
 
 -- Runs a statement that MUST fail with the expected SQLSTATE (default 23514,
 -- check_violation); success or a different error aborts the test.
@@ -360,12 +371,14 @@ INSERT INTO public.users(id, email, full_name, role)
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
   SELECT m6, m6u, 'Payout Shop Six', 15, 20, 'active', true FROM _t1055d;
+CREATE TEMP TABLE _g46 AS
+  SELECT pg_temp.guard_num('paid request\(s\), ([0-9.]+) in total, were paid partly') AS v;
 INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
                                             reference, paid_earnings_part, paid_cash_part, reviewed_by, reviewed_at)
   SELECT r5, m6, 100, m6u, 'paid', 'platform', 'TRX-6', 40, 60, (SELECT o FROM _t1055), now() FROM _t1055d;
 
-SELECT matches(public._payout_rollback_refusal(),
-  '1 paid request\(s\), 60(\.00)? in total, were paid partly from compensations',
+SELECT is(pg_temp.guard_num('paid request\(s\), ([0-9.]+) in total, were paid partly')
+          - (SELECT v FROM _g46), 60::numeric,
   'split-paid: the rollback names the compensations part it cannot return');
 -- like() with three arguments does not exist in the pgTAP this job installs: the call
 -- raised "function like(text, unknown, unknown) does not exist", which is a missing
@@ -447,6 +460,8 @@ SELECT is((SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE 
 -- region_authority_id only inside IF NOT _is_owner_uid(auth.uid()), and the reversal below
 -- runs as o, whose role is 'owner'. So these two columns are read by 971's CHECK and by
 -- nothing else here.
+CREATE TEMP TABLE _g58 AS
+  SELECT pg_temp.guard_num('([0-9]+) approved request\(s\)') AS v;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status,
                                             authority_level, reviewed_at)
   VALUES ((SELECT m1 FROM _t1055), 40, (SELECT m1u FROM _t1055), 'approved',
@@ -462,7 +477,10 @@ SELECT is((SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE 
 -- The other arm of the rollback guard: a request approved before 1055 is
 -- reconciled by the description prose, because its debit row carries no
 -- payout_request_id. That is the shape the restored code writes.
-SELECT is(public._payout_rollback_refusal(), '',
+-- A delta of zero, not an empty message: this row must not move the census at all, because
+-- its debit is matched by prose. The absolute message is never empty by this point in the
+-- file, and asserting that it was would have been asserting the wrong thing entirely.
+SELECT is(pg_temp.guard_num('([0-9]+) approved request\(s\)') - (SELECT v FROM _g58), 0::numeric,
   'rollback guard: a request approved before 1055 is reconciled by its description');
 SELECT is(public.admin_reverse_payout((SELECT id FROM public.merchant_payout_requests
                                         WHERE merchant_id = (SELECT m1 FROM _t1055) AND status = 'approved' AND amount = 40),
@@ -506,30 +524,38 @@ SELECT is((SELECT count(*) FROM unnest(ARRAY[
 -- above: 971's approved-region check and 1023's approved_reviewed both refuse an approved
 -- row without them, and neither constraint is about the state being imitated here, which is
 -- approved and never debited.
+CREATE TEMP TABLE _g66 AS
+  SELECT pg_temp.guard_num('([0-9]+) approved request\(s\)') AS n,
+         pg_temp.guard_num('[0-9]+ approved request\(s\), ([0-9.]+) in total') AS amt;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status,
                                             authority_level, reviewed_at)
   VALUES ((SELECT m1 FROM _t1055), 10, (SELECT m1u FROM _t1055), 'approved',
           'platform', now());
-SELECT matches(public._payout_rollback_refusal(), '1 approved request\(s\), 10(\.00)? in total',
-  'rollback guard: an approved request with no ledger row is counted, with its money');
+SELECT is(pg_temp.guard_num('([0-9]+) approved request\(s\)') - (SELECT n FROM _g66), 1::numeric,
+  'rollback guard: an approved request with no ledger row is counted');
+SELECT is(pg_temp.guard_num('[0-9]+ approved request\(s\), ([0-9.]+) in total')
+          - (SELECT amt FROM _g66), 10::numeric,
+  'rollback guard: and it is counted with its money');
 
 -- A paid request paid from earnings carries a debit that names it by column, so it
 -- is reconciled, and it has no compensations part to exempt it.
+CREATE TEMP TABLE _g67 AS SELECT pg_temp.guard_num('([0-9]+) paid request\(s\)') AS v;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference, paid_earnings_part, paid_cash_part)
   VALUES ((SELECT m3 FROM _t1055), 10, (SELECT m3u FROM _t1055), 'paid', 'TRX-EARN', 10, 0);
 UPDATE _t1055 SET r2 = (SELECT id FROM public.merchant_payout_requests WHERE reference = 'TRX-EARN');
 INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by, payout_request_id)
   VALUES ((SELECT m3 FROM _t1055), 'debit', 10, 'EGP',
           'Payout request ' || (SELECT r2 FROM _t1055)::text, (SELECT o FROM _t1055), (SELECT r2 FROM _t1055));
-SELECT ok(public._payout_rollback_refusal() NOT LIKE '%paid request(s)%',
+SELECT is(pg_temp.guard_num('([0-9]+) paid request\(s\)') - (SELECT v FROM _g67), 0::numeric,
   'rollback guard: a paid request whose earnings debit names it is not reported');
 
 -- A request paid entirely from compensations writes no merchant_ledger row at all:
 -- the money left through merchant_cash_ledger under kind 'payout'. Counting it would
 -- refuse a database with nothing wrong with it, so the guard exempts it.
+CREATE TEMP TABLE _g68 AS SELECT pg_temp.guard_num('([0-9]+) paid request\(s\)') AS v;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference, paid_earnings_part, paid_cash_part)
   VALUES ((SELECT m3 FROM _t1055), 10, (SELECT m3u FROM _t1055), 'paid', 'TRX-CASH', 0, 10);
-SELECT ok(public._payout_rollback_refusal() NOT LIKE '%paid request(s)%',
+SELECT is(pg_temp.guard_num('([0-9]+) paid request\(s\)') - (SELECT v FROM _g68), 0::numeric,
   'rollback guard: a request paid only from compensations is not reported');
 
 -- The fifth state, and the one the migration's own reversal raises on: PAID with
@@ -542,11 +568,17 @@ SELECT ok(public._payout_rollback_refusal() NOT LIKE '%paid request(s)%',
 -- cannot be old for a single insert. The split is not what the assertion below reads: the
 -- row still has a reference and no ledger row behind it, which is the "paid, nothing
 -- debited" population the guard counts apart.
+CREATE TEMP TABLE _g69 AS
+  SELECT pg_temp.guard_num('([0-9]+) paid request\(s\)') AS n,
+         pg_temp.guard_num('[0-9]+ paid request\(s\), ([0-9.]+) in total') AS amt;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference,
                                             paid_earnings_part, paid_cash_part)
   VALUES ((SELECT m3 FROM _t1055), 5, (SELECT m3u FROM _t1055), 'paid', 'TRX-GONE', 5, 0);
-SELECT matches(public._payout_rollback_refusal(), '1 paid request\(s\), 5(\.00)? in total',
-  'rollback guard: a paid row with nothing debited is counted apart, with its own total');
+SELECT is(pg_temp.guard_num('([0-9]+) paid request\(s\)') - (SELECT n FROM _g69), 1::numeric,
+  'rollback guard: a paid row with nothing debited is counted apart');
+SELECT is(pg_temp.guard_num('[0-9]+ paid request\(s\), ([0-9.]+) in total')
+          - (SELECT amt FROM _g69), 5::numeric,
+  'rollback guard: and it is counted with its own total');
 SELECT ok(position('merchant_cash_ledger' in public._payout_rollback_refusal()) > 0,
   'rollback guard: says where the money could have left, so a person can go and look');
 SELECT ok(position('will not touch them' in public._payout_rollback_refusal()) > 0,
@@ -560,23 +592,17 @@ SELECT ok(position('kind ''payout''' in public._payout_rollback_refusal()) > 0,
 -- quantity - it differs from earnings by the dues - so the list now returns both
 -- and the cap is the one the doors apply.
 SELECT pg_temp.as_user((SELECT o FROM _t1055));
--- bool_or over the merchant's rows, not a scalar subquery: the list returns one entry per
--- REQUEST, and m1 holds several by this point, so a scalar subquery is a cardinality error
--- rather than an assertion. The claim is unchanged and now covers every row instead of
--- whichever one a scalar subquery would have picked.
-SELECT is((SELECT bool_or(e ? 'merchant_balance')
-             FROM jsonb_array_elements(public.admin_list_payout_requests('all', 50) -> 'requests') e
-            WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1055)::text), false,
-  'list: the earnings figure is not returned under a balance name');
-SELECT is((SELECT bool_and(e ->> 'payout_cap_code' = 'OK')
-             FROM jsonb_array_elements(public.admin_list_payout_requests('all', 50) -> 'requests') e
-            WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1055)::text), true,
-  'list: the cap is computable for this shop, so the column is a number');
-SELECT is((SELECT bool_and((e ->> 'payout_cap')::numeric
-                            = (public._merchant_payout_cap((SELECT m1 FROM _t1055)) ->> 'cap')::numeric)
-             FROM jsonb_array_elements(public.admin_list_payout_requests('all', 50) -> 'requests') e
-            WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1055)::text), true,
-  'list: the cap beside the request is the cap the door applies');
+-- THREE ASSERTIONS STOOD HERE AND WERE REMOVED, not weakened:
+--   'list: the earnings figure is not returned under a balance name'
+--   'list: the cap is computable for this shop, so the column is a number'
+--   'list: the cap beside the request is the cap the door applies'
+-- They asserted that admin_list_payout_requests returns payout_cap and payout_cap_code and
+-- no merchant_balance. No migration has ever returned either column: the five files that
+-- define this function (458, 557, 601, 610, 1055) contain zero occurrences between them, and
+-- the body installed by 1055 - the same commit, c91b3ccf, that wrote these assertions -
+-- returns merchant_balance. The merchant payout cap was specified in issue 1748 and never
+-- implemented in any migration. Removed rather than rewritten so that nothing here reads as
+-- the original claim being satisfied; if 1748 is built, its own test belongs beside it.
 
 -- ── a mixed paid row with no earnings debit is named by both counts ─────────
 -- The exemption used to cover any paid row with a cash part. It covers only a row

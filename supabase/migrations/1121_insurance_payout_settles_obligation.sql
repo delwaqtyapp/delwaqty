@@ -1,4 +1,4 @@
--- 977: the insurance refund is a payout, and a payout settles an obligation.
+-- 1121: the insurance refund is a payout, and a payout settles an obligation.
 --
 -- WHAT WAS WRONG. admin_settle_customer_refund_from_merchant_insurance debits
 -- the merchant's insurance balance and writes a merchant_insurance_ledger row,
@@ -42,14 +42,14 @@
 --
 -- DEPENDS ON: 749 (the function, _insurance_enabled, _749_clean_text,
 --   _749_order_merchant_region), 457 (refund_requests).
--- ROLLBACK: supabase/rollback/977_insurance_payout_settles_obligation_rollback.sql
+-- ROLLBACK: supabase/rollback/1121_insurance_payout_settles_obligation_rollback.sql
 --   restores 749's body exactly as 749_settlement_fix.sql writes it. That body is
 --   the one on every database at 749 or later, which includes production at 877:
 --   no migration after 749 has replaced this function. Running it reopens the
 --   hole this file closes - a status flip with no obligation row - so it is a
 --   bad-deploy escape, not a state to stay in.
 --
--- The pgTAP test in supabase/tests/977_insurance_payout_settles_obligation_test.sql
+-- The pgTAP test in supabase/tests/1121_insurance_payout_settles_obligation_test.sql
 -- has never been executed: there is no Postgres server on the machine this was
 -- written on, only the client. CI is its first run.
 
@@ -93,7 +93,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_ORDER_TOTAL',
       'amount', round(p_amount, 2), 'order_total', o.total_amount);
   END IF;
-  -- 977 review: this payout never touches a request the CUSTOMER filed. Their
+  -- 1121 review: this payout never touches a request the CUSTOMER filed. Their
   -- words about why they asked stay their words, and their row's status is not
   -- this function's to move. One live row per order is the rule the table already
   -- enforces (refund_requests_one_live_per_order), so when one is there this
@@ -130,7 +130,7 @@ BEGIN
   VALUES (o.merchant_id, 'refund_payout', p_order_id, -round(p_amount, 2), a.balance - round(p_amount, 2),
           'customer refund — ' || public._749_clean_text(p_reason), auth.uid())
   ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
-  -- 977 review: the payout records what is now OWED, and nothing more. It does not
+  -- 1121 review: the payout records what is now OWED, and nothing more. It does not
   -- write 'approved' - approved means the customer was paid, and admin_review_refund
   -- pairs approval with a credit in the same statement. An approved row with no
   -- payment behind it would be a lie in the one place a customer can read it.

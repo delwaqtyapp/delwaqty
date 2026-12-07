@@ -1,4 +1,4 @@
--- Rollback for 977: restore admin_settle_customer_refund_from_merchant_insurance
+-- Rollback for 1121: restore admin_settle_customer_refund_from_merchant_insurance
 -- to the body 749_settlement_fix.sql writes.
 --
 -- WHICH DATABASE THIS IS WRITTEN FOR. No migration after 749 has replaced this
@@ -7,7 +7,7 @@
 --
 -- WHAT IT REOPENS. The restored body flips orders.payment_status to 'refunded'
 -- with no refund_requests row behind it and no credit to the customer. That is
--- the hole 977 closes. Run this only to escape a bad deploy of 977, and expect a
+-- the hole 1121 closes. Run this only to escape a bad deploy of 1121, and expect a
 -- paid-but-unrecorded refund for every order settled while it is in place.
 --
 -- The function's other guards (region-scoped permission, amount cap at the order

@@ -36,6 +36,9 @@ BEGIN
       CONTINUE;
     END IF;
     v_def := pg_get_functiondef(to_regprocedure(v_fn));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '971 rollback: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
     IF position('-- 1022: owner only' in v_def) > 0 THEN
       RAISE EXCEPTION '971 rollback refused: % carries the 1022 owner-only gate. Run supabase/rollback/1022_admin_payout_owner_only_rollback.sql first, then this file; otherwise this rollback would reopen payout approval to delegated admins.', v_fn;
     END IF;

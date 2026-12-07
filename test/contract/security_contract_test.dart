@@ -232,12 +232,17 @@ void main() {
       expect(start.existsSync(), isTrue, reason: 'the database build script');
       final chainTool = File('tool/apply_migration_chain.py');
       expect(chainTool.existsSync(), isTrue, reason: 'the numeric chain tool');
+      // The filename also appears in this script's comments, so a substring test
+      // would pass on a build that deleted the call and kept the prose. Anchor
+      // to the command line that runs it.
       final script = start.readAsStringSync();
-      expect(
-        script.contains('apply_migration_chain.py'),
-        isTrue,
-        reason: 'the build must use the numeric chain tool, not the CLI walk',
-      );
+      var runsChain = false;
+      for (final line in script.split('\n')) {
+        if (line.trim().startsWith('python3 tool/apply_migration_chain')) {
+          runsChain = true;
+        }
+      }
+      expect(runsChain, isTrue, reason: 'the build must run the chain tool');
     });
   });
 }

@@ -8,6 +8,19 @@
 -- After this runs, a delegated country admin can reach the payout RPCs again.
 -- That is the pre-1022 state, including for any request the owner has left
 -- pending.
+--
+-- Run it through scripts/run_rollback.sh, which applies the file in one
+-- transaction, and not with psql -f. The file does not open its own transaction:
+-- tool/check_rollback_file.py refuses a rollback that does, because a file that
+-- commits its own transaction is not atomic under the runner.
+--
+-- It refuses when a later file has built on this one. 1023 inserts its caps into
+-- admin_review_payout on top of the gate this file would reverse, and reversing it
+-- would put country-admin reach back on a function that still enforces 1023 - a
+-- state 1023's own preflight refuses to build (1023:117 requires this file's
+-- marker). A rollback must restore the state immediately before its own file, and
+-- that state no longer exists once a later file is installed, so the answer is to
+-- refuse and name the order rather than to produce a shape no file describes.
 
 DO $m1022_rollback$
 DECLARE
@@ -31,6 +44,14 @@ BEGIN
       CONTINUE;
     END IF;
     v_def := pg_get_functiondef(v_oid);
+
+    -- 1023 sits on top of this gate. Refuse before anything is reversed: the caps it
+    -- inserts stay in the body while the gate goes back to _is_country_admin_uid, so a
+    -- delegated country admin would reach a payout door again with 1023 still installed.
+    IF position('1023: the caps apply at approval' in v_def) > 0 THEN
+      RAISE EXCEPTION E'1022 rollback: % carries 1023''s caps.\n  Reversing this file''s gate now would restore country-admin reach to a function that still enforces 1023, and 1023''s own preflight (1023:117) refuses to build that state - so the database would carry a shape no migration file describes.\n  Roll back 1023 first, then run this file.',
+        v_fn;
+    END IF;
 
     IF position('-- 1022: owner only' in v_def) = 0 THEN
       -- An absent marker only means "never patched" if the gate this file

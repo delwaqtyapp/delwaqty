@@ -89,4 +89,31 @@ void main() {
       expect(payoutErrorText(en, Exception('x')), en.payoutErrorGeneric);
     });
   });
+
+  group('payoutErrorText 1023 caps', () {
+    test('the request cap message carries the limit the server sent', () {
+      final en = AppLocalizationsEn();
+      final ar = AppLocalizationsAr();
+      final refused = PayoutException('OVER_REQUEST_LIMIT', limit: 5000);
+      final enText = payoutErrorText(en, refused);
+      final arText = payoutErrorText(ar, refused);
+      expect(enText, contains('5000'));
+      expect(arText, contains('5000'));
+      expect(enText, isNot(en.payoutErrorGeneric));
+      expect(arText, isNot(ar.payoutErrorGeneric));
+    });
+
+    test('the daily cap message carries the limit and what is left', () {
+      final en = AppLocalizationsEn();
+      final refused = PayoutException(
+        'OVER_DAILY_LIMIT',
+        limit: 10000,
+        used: 10000,
+        remaining: 0,
+      );
+      final text = payoutErrorText(en, refused);
+      expect(text, contains('10000'));
+      expect(text, isNot(en.payoutErrorGeneric));
+    });
+  });
 }

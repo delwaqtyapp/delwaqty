@@ -69,7 +69,10 @@ name: PR base branch
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    # No `synchronize`: this check's inputs are the PR's base and its body, both
+    # metadata, and a push changes neither. `edited` is what catches a base change
+    # or a body rewrite, so nothing it reads can move without it running.
+    types: [opened, reopened, edited, ready_for_review]
 
 permissions:
   contents: read

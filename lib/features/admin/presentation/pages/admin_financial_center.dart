@@ -219,7 +219,7 @@ class AdminFinancialCenter extends ConsumerWidget {
                     color: AppColors.warningLight,
                     onTap: () => context.push('/admin/refund-requests'),
                   ),
-                  // 1015: merchant payout approval is owner only, so the tile
+                  // 1022: merchant payout approval is owner only, so the tile
                   // is the owner's alone. It used to show for any admin holding
                   // FINANCIAL_SETTLEMENT_APPROVE, which the server no longer
                   // accepts as sufficient.
@@ -230,7 +230,7 @@ class AdminFinancialCenter extends ConsumerWidget {
                       color: AppColors.successLight,
                       onTap: () => context.push('/admin/payout-requests'),
                     ),
-                  // 1015: the captain withdrawal queue needs the same
+                  // 1022: the captain withdrawal queue needs the same
                   // permission its RPCs require (605, 601), so its tile follows
                   // the payout tile's old rule.
                   if ((ref.watch(adminIsOwnerProvider).value ?? false) ||

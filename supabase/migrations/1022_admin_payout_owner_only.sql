@@ -1,4 +1,4 @@
--- 1015: merchant payout approval, mark-paid and reversal are owner only.
+-- 1022: merchant payout approval, mark-paid and reversal are owner only.
 --
 -- The owner decided on 2026-12-07 that merchant cash withdrawal approval is his
 -- alone: not an admin, not staff, not "someone with the right permission".
@@ -29,10 +29,10 @@
 -- silently overwritten. If it aborts, re-pin from the newer body.
 --
 -- Apply order: none. No dependency on other open PRs.
--- Rollback: supabase/rollback/1015_admin_payout_owner_only_rollback.sql
+-- Rollback: supabase/rollback/1022_admin_payout_owner_only_rollback.sql
 --           (restores the 610 bodies with the 557 permission gate).
 
-DO $g1015$
+DO $g1022$
 DECLARE
   v_def text;
   v_checks text[] := ARRAY[
@@ -49,16 +49,16 @@ BEGIN
     v_sig := split_part(v_item, '|', 1);
     v_marker := split_part(v_item, '|', 2);
     v_def := pg_get_functiondef(v_sig::regprocedure);
-    IF position('1015 owner-only' in v_def) > 0 THEN
-      RAISE NOTICE '1015: % already carries the owner-only gate', v_sig;
+    IF position('1022 owner-only' in v_def) > 0 THEN
+      RAISE NOTICE '1022: % already carries the owner-only gate', v_sig;
       CONTINUE;
     END IF;
     IF position(v_marker in v_def) = 0 THEN
-      RAISE EXCEPTION '1015 aborted: % is not the 610 body (marker missing) - re-pin from the live body before replacing it', v_sig;
+      RAISE EXCEPTION '1022 aborted: % is not the 610 body (marker missing) - re-pin from the live body before replacing it', v_sig;
     END IF;
   END LOOP;
 END
-$g1015$;
+$g1022$;
 
 CREATE OR REPLACE FUNCTION public.admin_review_payout(p_request_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
  RETURNS jsonb
@@ -76,7 +76,7 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  -- 1015 owner-only: the owner's decision of 2026-12-07. Approving, marking
+  -- 1022 owner-only: the owner's decision of 2026-12-07. Approving, marking
   -- paid and reversing a merchant payout are owner only. FINANCIAL_SETTLEMENT_
   -- APPROVE stays a real code, but it is no longer sufficient: 554 lets the
   -- owner grant it, so the code alone let a delegated admin move merchant
@@ -177,7 +177,7 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  -- 1015 owner-only: the owner's decision of 2026-12-07. Approving, marking
+  -- 1022 owner-only: the owner's decision of 2026-12-07. Approving, marking
   -- paid and reversing a merchant payout are owner only. FINANCIAL_SETTLEMENT_
   -- APPROVE stays a real code, but it is no longer sufficient: 554 lets the
   -- owner grant it, so the code alone let a delegated admin move merchant
@@ -334,7 +334,7 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  -- 1015 owner-only: the owner's decision of 2026-12-07. Approving, marking
+  -- 1022 owner-only: the owner's decision of 2026-12-07. Approving, marking
   -- paid and reversing a merchant payout are owner only. FINANCIAL_SETTLEMENT_
   -- APPROVE stays a real code, but it is no longer sufficient: 554 lets the
   -- owner grant it, so the code alone let a delegated admin move merchant
@@ -404,7 +404,7 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  -- 1015 owner-only: the owner's decision of 2026-12-07. Approving, marking
+  -- 1022 owner-only: the owner's decision of 2026-12-07. Approving, marking
   -- paid and reversing a merchant payout are owner only. FINANCIAL_SETTLEMENT_
   -- APPROVE stays a real code, but it is no longer sufficient: 554 lets the
   -- owner grant it, so the code alone let a delegated admin move merchant

@@ -466,7 +466,7 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'payout-requests',
-          // 1015: the four payout RPCs are owner only, so the queue is too.
+          // 1022: the four payout RPCs are owner only, so the queue is too.
           // The permission alone is no longer enough to open it: an admin who
           // still holds FINANCIAL_SETTLEMENT_APPROVE would otherwise reach a
           // page whose every row is a FORBIDDEN.
@@ -475,7 +475,7 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'withdrawal-requests',
-          // 1015: the captain withdrawal queue needs the same permission its
+          // 1022: the captain withdrawal queue needs the same permission its
           // RPCs require (605, 601). Without the gate the page opened for an
           // admin who holds no financial permission and showed only the
           // server's FORBIDDEN.

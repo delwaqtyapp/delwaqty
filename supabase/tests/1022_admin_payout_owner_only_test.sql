@@ -1,4 +1,4 @@
--- 1015: merchant payout approval, mark-paid and reversal are owner only.
+-- 1022: merchant payout approval, mark-paid and reversal are owner only.
 --
 -- Behavioural, with the permission actually granted: the owner grants
 -- FINANCIAL_SETTLEMENT_APPROVE to an active country admin in the root region,
@@ -31,11 +31,11 @@ begin
   insert into public.admin_permission_grants(admin_id,permission,granted_by,region_id)
     values (u_adm,'FINANCIAL_SETTLEMENT_APPROVE',u_owner,null);
   insert into public.merchants(id,owner_user_id,name,type) values
-    (m1,u_m,'1015-a','grocery'),
-    (m2,u_owner,'1015-b','grocery');
+    (m1,u_m,'1022-a','grocery'),
+    (m2,u_owner,'1022-b','grocery');
   insert into public.merchant_ledger(merchant_id,entry_type,amount,description) values
-    (m1,'credit',500,'1015 fixture'),
-    (m2,'credit',500,'1015 fixture');
+    (m1,'credit',500,'1022 fixture'),
+    (m2,'credit',500,'1022 fixture');
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by)
     values (m1,100,u_m) returning id into v_req;
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by)
@@ -45,31 +45,31 @@ begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claim.sub',u_adm::text,true);
   assert public.has_permission('FINANCIAL_SETTLEMENT_APPROVE'),
-    '1015 fixture: the admin does not hold FINANCIAL_SETTLEMENT_APPROVE, so the refusals below would prove nothing';
+    '1022 fixture: the admin does not hold FINANCIAL_SETTLEMENT_APPROVE, so the refusals below would prove nothing';
   v_r := public.admin_list_payout_requests('pending');
-  assert v_r->>'code' = 'FORBIDDEN', '1015: admin listed payouts: '||v_r::text;
+  assert v_r->>'code' = 'FORBIDDEN', '1022: admin listed payouts: '||v_r::text;
   v_r := public.admin_review_payout(v_req,true);
-  assert v_r->>'code' = 'FORBIDDEN', '1015: admin approved a payout: '||v_r::text;
+  assert v_r->>'code' = 'FORBIDDEN', '1022: admin approved a payout: '||v_r::text;
   v_r := public.admin_mark_payout_paid(v_req);
-  assert v_r->>'code' = 'FORBIDDEN', '1015: admin marked a payout paid: '||v_r::text;
-  v_r := public.admin_reverse_payout(v_req,'1015');
-  assert v_r->>'code' = 'FORBIDDEN', '1015: admin reversed a payout: '||v_r::text;
+  assert v_r->>'code' = 'FORBIDDEN', '1022: admin marked a payout paid: '||v_r::text;
+  v_r := public.admin_reverse_payout(v_req,'1022');
+  assert v_r->>'code' = 'FORBIDDEN', '1022: admin reversed a payout: '||v_r::text;
   select count(*) into v_n from public.merchant_payout_requests where id = v_req and status = 'pending';
-  assert v_n = 1, '1015: a refused admin changed the request';
+  assert v_n = 1, '1022: a refused admin changed the request';
   select count(*) into v_n from public.merchant_ledger where merchant_id = m1 and entry_type = 'debit';
-  assert v_n = 0, '1015: a refused admin moved the merchant ledger';
+  assert v_n = 0, '1022: a refused admin moved the merchant ledger';
 
   -- The owner gets through the gate, and the guards behind it still fire.
   perform set_config('request.jwt.claim.sub',u_owner::text,true);
   v_r := public.admin_list_payout_requests('pending');
-  assert (v_r->>'ok')::boolean, '1015: the owner could not list payouts: '||v_r::text;
+  assert (v_r->>'ok')::boolean, '1022: the owner could not list payouts: '||v_r::text;
   v_r := public.admin_review_payout(v_req2,true);
-  assert v_r->>'code' = 'SELF_REVIEW_NOT_ALLOWED', '1015: the owner reviewed his own payout: '||v_r::text;
+  assert v_r->>'code' = 'SELF_REVIEW_NOT_ALLOWED', '1022: the owner reviewed his own payout: '||v_r::text;
   v_r := public.admin_review_payout(v_req,true);
-  assert (v_r->>'ok')::boolean, '1015: the owner could not approve: '||v_r::text;
-  v_r := public.admin_mark_payout_paid(v_req,'1015');
-  assert (v_r->>'ok')::boolean, '1015: the owner could not mark paid: '||v_r::text;
-  v_r := public.admin_reverse_payout(v_req,'1015 reversal');
-  assert (v_r->>'ok')::boolean, '1015: the owner could not reverse: '||v_r::text;
+  assert (v_r->>'ok')::boolean, '1022: the owner could not approve: '||v_r::text;
+  v_r := public.admin_mark_payout_paid(v_req,'1022');
+  assert (v_r->>'ok')::boolean, '1022: the owner could not mark paid: '||v_r::text;
+  v_r := public.admin_reverse_payout(v_req,'1022 reversal');
+  assert (v_r->>'ok')::boolean, '1022: the owner could not reverse: '||v_r::text;
 end $$;
 rollback;

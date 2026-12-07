@@ -1,4 +1,4 @@
--- Rollback of 1015: restore the 610 bodies, with the 557 permission gate.
+-- Rollback of 1022: restore the 610 bodies, with the 557 permission gate.
 --
 -- This puts FINANCIAL_SETTLEMENT_APPROVE back as the gate on all four payout
 -- RPCs. Do not run it to "widen" approval: widening is a decision, and this

@@ -67,11 +67,44 @@ $guard$;
 -- The CREATE sits inside EXECUTE so that the condition decides whether it runs at all. Its text
 -- is unchanged by that, and the post-guard below proves it: the body it installs still hashes to
 -- the pin.
-DO $restore5$
+-- What 984 put here, and what it replaced. Read from the function's own comment, written by 984's
+-- install, never from the migration ledger: the carrier path applies these files without writing a
+-- schema_migrations row, so a ledger lookup answers "837 never ran" on a database that already had a
+-- six-argument close. That answer was believed once and the function was dropped.
+--
+-- The marker is '984:replaced6=<md5>:<len>|absent;replaced5=<md5>:<len>|absent'. No marker means
+-- this rollback cannot tell what it is looking at, and it refuses rather than guess.
+-- No ON COMMIT DROP: psql -f commits each statement, and a rollback applied that way (the applier's
+-- own semantics) would lose the table between statements. A session temp table is enough.
+CREATE TEMP TABLE IF NOT EXISTS _rb984_pre (prev6 text, prev5 text);
+TRUNCATE _rb984_pre;
+
+DO $read_marker$
+DECLARE
+  v_marker text;
 BEGIN
-  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '837') THEN
-    RAISE NOTICE '984 rollback: 837 ran in this database, so the five-argument close never existed here and is not re-created - this database ends the rollback with one close';
+  SELECT obj_description(oid, 'pg_proc') INTO v_marker FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
+  IF v_marker IS NULL OR v_marker NOT LIKE '984:replaced6=%' THEN
+    RAISE EXCEPTION '984 rollback refused: the six-argument close carries no marker from 984 (comment: %), so this rollback cannot tell what 984 replaced here and will not drop or overwrite it. If this database predates 984, the rollback does not apply to it; if 984 was applied by a path that stripped comments, restore the close by hand from the body you have.', coalesce(v_marker, '<none>');
+  END IF;
+  INSERT INTO _rb984_pre(prev6, prev5)
+  VALUES (split_part(split_part(v_marker, 'replaced6=', 2), ';', 1),
+          split_part(split_part(v_marker, 'replaced5=', 2), ';', 1));
+END
+$read_marker$;
+
+DO $restore5$
+DECLARE
+  v_prev5 text;
+BEGIN
+  SELECT prev5 INTO v_prev5 FROM _rb984_pre;
+  IF v_prev5 = 'absent' THEN
+    RAISE NOTICE '984 rollback: 984 did not replace a five-argument close here - none existed - so none is re-created; this database ends the rollback with one close';
     RETURN;
+  END IF;
+  IF v_prev5 IS DISTINCT FROM 'cdf650311f7667ab2ec97fbe99ee38cf:4504' THEN
+    RAISE EXCEPTION '984 rollback refused: the five-argument close 984 replaced here was not 631''s body (984 recorded %), and this file only carries 631''s. Restore that body by hand; the rollback will not install a close that was never here.', coalesce(v_prev5, '<none>');
   END IF;
   EXECUTE $ddl$
 CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric,
@@ -178,8 +211,19 @@ $restore5$;
 -- database never had. Where 837 ran, the six-argument close was there before 984 and goes back to
 -- 837's body.
 DO $restore6$
+DECLARE
+  v_prev6 text;
 BEGIN
-  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '837') THEN
+  SELECT prev6 INTO v_prev6 FROM _rb984_pre;
+  IF v_prev6 = 'absent' THEN
+    DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric);
+    RAISE NOTICE '984 rollback: 984 created the six-argument close here - none existed before - so it is dropped; this database returns to 631 single close';
+    RETURN;
+  END IF;
+  IF v_prev6 IS DISTINCT FROM 'b5a02ce2d41829d4254e5bb5ffc9d3ac:5315' THEN
+    RAISE EXCEPTION '984 rollback refused: the six-argument close 984 replaced here was not 837''s body (984 recorded %), and this file only carries 837''s. Dropping it would remove a function the till had before 984, and restoring 837''s body would install one it never had. Restore that body by hand.', coalesce(v_prev6, '<none>');
+  END IF;
+  IF true THEN
     EXECUTE $ddl$
 CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text, p_opening_float numeric DEFAULT NULL::numeric)
  RETURNS jsonb
@@ -283,9 +327,6 @@ BEGIN
 END;
 $function$;
 $ddl$;
-  ELSE
-    DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric);
-    RAISE NOTICE '984 rollback: 837 never ran here, so the six-argument close 984 created is dropped - this database returns to 631 single close';
   END IF;
 END
 $restore6$;
@@ -317,24 +358,43 @@ ALTER TABLE public.pos_stock_moves ADD CONSTRAINT pos_stock_moves_kind_check
 DO $post$
 DECLARE
   v_src text;
+  v_prev6 text;
+  v_prev5 text;
 BEGIN
-  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '837') THEN
-    -- 837 ran here: this database had the six-argument close before 984, gets 837's body back, and
-    -- never had the five-argument one, so it must not gain it.
+  -- Keyed on what 984 recorded it replaced, not on the ledger: the ledger is silent on the carrier
+  -- path, and this branch used to read that silence as "nothing was here".
+  SELECT prev6, prev5 INTO v_prev6, v_prev5 FROM _rb984_pre;
+
+  IF v_prev6 = 'absent' THEN
+    -- 984 created the six-argument close here; it must be gone, and the five-argument one comes back
+    -- only if it was here before 984.
+    ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NULL,
+      '984 rollback post: 984 created the six-argument close here, so it must be gone';
+    IF v_prev5 = 'absent' THEN
+      ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
+        '984 rollback post: no five-argument close existed before 984, so none may exist after it';
+    ELSE
+      SELECT prosrc INTO v_src FROM pg_proc
+       WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
+      ASSERT md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504,
+        '984 rollback post: the five-argument close is not 631 body - the pre-984 shape is not restored';
+    END IF;
+  ELSE
+    -- 984 replaced a six-argument body it recorded as 837's; that body is back, and the
+    -- five-argument one exists only if it was here before 984.
     SELECT prosrc INTO v_src FROM pg_proc
      WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
     ASSERT md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315,
-      '984 rollback post: the six-argument close is not 837 body';
-    ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
-      '984 rollback post: 837 ran here, so the five-argument close must not exist - this database ends with one close';
-  ELSE
-    -- production: 631's five-argument close, and no six-argument one.
-    SELECT prosrc INTO v_src FROM pg_proc
-     WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
-    ASSERT md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504,
-      '984 rollback post: the five-argument close is not 631 body - production is not restored';
-    ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NULL,
-      '984 rollback post: 837 never ran here, so the six-argument close 984 created must be gone';
+      '984 rollback post: the six-argument close is not 837 body - the body 984 replaced is not restored';
+    IF v_prev5 = 'absent' THEN
+      ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
+        '984 rollback post: no five-argument close existed before 984, so none may exist after it';
+    ELSE
+      SELECT prosrc INTO v_src FROM pg_proc
+       WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
+      ASSERT md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504,
+        '984 rollback post: the five-argument close is not 631 body - the pre-984 shape is not restored';
+    END IF;
   END IF;
   ASSERT to_regclass('public.pos_returns') IS NULL, '856 rollback post: pos_returns survived';
   -- The ledger is the apply tool's, not this file's: no rollback in this repo writes

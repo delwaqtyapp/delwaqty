@@ -747,15 +747,37 @@ END;
 $function$;
 
 
--- Exactly one close. The five-argument close is 631's body; production has it, and 837's
--- six-argument one never ran there. Left in place, two closes with different arithmetic would
--- coexist on production and the POS's close-without-float path (five keys) would keep calling
--- the one that subtracts no returns and writes pos_shifts.totals with no returns keys.
--- Where 837 ran, the five-argument function is already absent and this is a no-op, so the
--- idempotency claim is unchanged. No CASCADE: if anything did depend on it, the drop must fail
--- loudly here rather than silently take the dependent with it.
-DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, text);
+-- Exactly one close, and a marker that says what was here before it.
+--
+-- The five-argument close is 631's body; production has it, and 837's six-argument one never ran
+-- there. Left in place, two closes with different arithmetic would coexist on production and the
+-- POS's close-without-float path (five keys) would keep calling the one that subtracts no returns
+-- and writes pos_shifts.totals with no returns keys. No CASCADE: if anything did depend on the
+-- five-argument one, the drop must fail loudly here rather than silently take the dependent with it.
+--
+-- The marker is the point. A rollback cannot decide what to restore from the migration ledger: the
+-- carrier deployment path applies these files without writing a schema_migrations row, so a ledger
+-- lookup says "837 never ran" on a database where a six-argument close with the carrier's own body
+-- was already there. That answer was believed, the rollback dropped the function and asserted the
+-- drop was correct, and a till built after 837 lost it with nothing in the output saying so.
+--
+-- So the install records the pre-image itself, before it overwrites it: the md5 and length of the
+-- six-argument body it replaced, or "absent" when there was none, and the same for the
+-- five-argument one. obj_description() reads it back and no body hash moves, because a comment on
+-- the function is not a comment inside prosrc.
+DO $install_close$
+DECLARE
+  v_prev6 text;
+  v_prev5 text;
+BEGIN
+  SELECT prosrc INTO v_prev6 FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
+  SELECT prosrc INTO v_prev5 FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
 
+  DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, text);
+
+  EXECUTE $ddl$
 CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text, p_opening_float numeric DEFAULT NULL::numeric)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -870,6 +892,14 @@ BEGIN
                             'quarantined_count', v_q, 'quarantined', v_q_list);
 END;
 $function$;
+$ddl$;
+
+  EXECUTE format('COMMENT ON FUNCTION public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) IS %L',
+    '984:replaced6=' || coalesce(md5(v_prev6) || ':' || length(v_prev6), 'absent')
+    || ';replaced5=' || coalesce(md5(v_prev5) || ':' || length(v_prev5), 'absent'));
+END
+$install_close$;
+
 
 
 REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric) FROM PUBLIC, anon;

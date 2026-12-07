@@ -31,6 +31,9 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
   bool _loading = true;
   Object? _error;
   String _status = 'pending';
+  // 1023: the caps the approve confirmation shows, read from the server.
+  num? _perRequest;
+  num? _perDay;
 
   static const _filters = [
     'pending',
@@ -54,9 +57,22 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
     });
     try {
       final rows = await _api.adminList(status: _status);
+      // 1023: the queue still loads if the limits call fails; the confirmation
+      // then shows the amount without the cap rather than an empty page.
+      num? perRequest = _perRequest;
+      num? perDay = _perDay;
+      try {
+        final limits = await _api.adminPayoutLimits();
+        perRequest = limits.perRequest;
+        perDay = limits.perDay;
+      } catch (_) {
+        // keep whatever we had
+      }
       if (mounted) {
         setState(() {
           _rows = rows;
+          _perRequest = perRequest;
+          _perDay = perDay;
           _loading = false;
         });
       }
@@ -89,7 +105,31 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.approve),
-        content: Text('${l10n.adminPayoutApproveBody} $amount'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${l10n.adminPayoutApproveBody} $amount'),
+            if (_perRequest != null && _perDay != null) ...[
+              const SizedBox(height: 12),
+              // 1023: the cap, so the owner reads the limit before pressing
+              // approve instead of learning it from a refusal afterwards.
+              Text(
+                l10n.adminPayoutCapsLine(
+                  l10n.amountWithCurrency(
+                    _perRequest!.toStringAsFixed(0),
+                    l10n.currencySymbol,
+                  ),
+                  l10n.amountWithCurrency(
+                    _perDay!.toStringAsFixed(0),
+                    l10n.currencySymbol,
+                  ),
+                ),
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),

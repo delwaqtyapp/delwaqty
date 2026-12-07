@@ -13110,4 +13110,19 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get posCustomerErrorForbidden =>
       'The customers and debts screen is for the shop owner.';
+
+  @override
+  String payoutErrorOverRequestLimit(String amount) {
+    return 'A payout request can be at most $amount.';
+  }
+
+  @override
+  String payoutErrorOverDailyLimit(String limit, String remaining) {
+    return 'Today\'s payouts would pass $limit. You have $remaining left today.';
+  }
+
+  @override
+  String adminPayoutCapsLine(String perRequest, String perDay) {
+    return 'Limit: $perRequest per request, $perDay per day.';
+  }
 }

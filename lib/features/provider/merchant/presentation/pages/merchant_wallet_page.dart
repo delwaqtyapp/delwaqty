@@ -42,6 +42,21 @@ num? parseWalletAmount(String raw) {
 
 /// The merchant's prepaid commission account: balance, lock state, history
 /// and top-up requests. Money moves only through the server RPCs.
+/// The row title for a receiving account.
+///
+/// A known method gets its own string. Anything else shows the name the platform
+/// gave it, because a default arm that calls an unknown destination "Vodafone
+/// Cash" is a payment instruction that is wrong, which is worse than one that is
+/// merely unfamiliar. Only when the platform gave it no name does the raw method
+/// show, and that is visible enough to be reported.
+String platformAccountLabel(PlatformAccount a, AppLocalizations l) =>
+    switch (a.method) {
+      'instapay' => l.walletAccountInstapay,
+      'vodafone_cash' => l.walletAccountVodafone,
+      'bank_transfer' => l.bankTransfer,
+      _ => a.name.isNotEmpty ? a.name : a.method,
+    };
+
 class MerchantWalletPage extends ConsumerStatefulWidget {
   const MerchantWalletPage({super.key, this.merchantId});
   final String? merchantId;
@@ -354,11 +369,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                         bottom: AppSpacing.md,
                       ),
                       child: ListTile(
-                        title: Text(
-                          a.method == 'instapay'
-                              ? l.walletAccountInstapay
-                              : l.walletAccountVodafone,
-                        ),
+                        title: Text(platformAccountLabel(a, l)),
                         subtitle: Text(
                           isolateLtr(
                             a.identifier.replaceAllMapped(

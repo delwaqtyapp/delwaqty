@@ -41,7 +41,7 @@ BEGIN
       RAISE WARNING '1026 rollback: % commission row(s) name the settlement they adjust, across % settlement(s). Dropping the column destroys those links and nothing else in the database records them, so they are printed here before they go: keep this output if you need them.', v_links, v_settlements;
       FOR v_row IN EXECUTE 'SELECT id, member_id, reference_type, reference_id, adjusts_settlement_id FROM public.platform_commissions WHERE adjusts_settlement_id IS NOT NULL ORDER BY adjusts_settlement_id, id LIMIT 100'
       LOOP
-        RAISE NOTICE '1026 rollback link: commission % (member %, % %) adjusts settlement %',
+        RAISE NOTICE '1026 rollback link (this line is the last copy of this link; the column is dropped after it): commission % (member %, % %) adjusts settlement %',
           v_row.id, v_row.member_id, v_row.reference_type, v_row.reference_id, v_row.adjusts_settlement_id;
       END LOOP;
       IF v_links > 100 THEN

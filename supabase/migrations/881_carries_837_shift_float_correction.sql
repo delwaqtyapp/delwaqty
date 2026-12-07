@@ -1,98 +1,122 @@
 -- 881: carries 837's shift-float correction above the applied high-water mark.
 --
--- Why this file exists. 837 was never applied to production, and the applier will
--- not run a file numbered below the highest version it has already recorded
--- (production's high-water is 877). The content below is 837's, unchanged in
--- substance: the cashier_sync_push shift_open correction and the six-argument
--- cashier_daily_close. It is carried here so the fix reaches production without
--- renumbering 837 and without the applier running backwards.
+-- Why this file exists. 837 was never applied to production, and the applier will not run a
+-- file numbered below the highest version it has already recorded (production's high-water is
+-- 877). The content below is 837's, unchanged in substance: the cashier_sync_push shift_open
+-- correction and the six-argument cashier_daily_close. It is carried here so the fix reaches
+-- production without renumbering 837 and without the applier running backwards.
 --
 -- Provenance. Every function body below is byte-identical to the body in
--- 837_shift_float_correction.sql; the postcheck hashes the bodies, so a drift
--- fails the batch rather than passing quietly. 837 remains the original: if the
--- two files ever disagree on a body, this file is the one that is wrong.
+-- 837_shift_float_correction.sql. 837 remains the original: if the two files ever disagree on a
+-- body, this file is the one that is wrong.
 --
--- The guard is dual-state, and that is why this file looks odd to a reader: a
--- database built by the chain has already run 837, so cashier_sync_push is
--- already 837's body and the five-argument close is already gone, while
--- production has neither. Both states end in the same place and both are
--- asserted; anything else refuses.
+-- THE TWO FUNCTIONS ARE DECIDED SEPARATELY, because the states a database can be in are not one
+-- ladder. This file is applied on production, where 837 never ran, and on databases built by the
+-- chain, where it did, and on a database where 856 has run and 984 has not. Each function is
+-- asked one question, and the answer is install, leave alone, or refuse:
 --
--- Carrier changes, and they are the only changes:
---   1. The five-argument cashier_daily_close is dropped with IF EXISTS and the
---      exact signature, because 984 may already have dropped it.
---   2. Both installs and the grants are conditional. On production (sync_push
---      badfe8fa / 31984, five-argument close cdf65031 / 4504) they install 837's
---      bodies and its grants. On a database where 837 has run (sync_push already
---      9eefe3f5 / 32534, no five-argument close, six-argument already
---      b5a02ce2 / 5315) they raise a NOTICE and write nothing at all: no body is
---      replaced and no grant is re-applied, and the postcheck then proves the
---      end state is already there. If the six-argument close is 856's
---      103f581a / 6462 then 984 has run and this carrier is out of order, so it
---      refuses. Any other body refuses by name.
---   3. This file never re-creates the five-argument function. The rollback does,
---      because a rollback that cannot put back what it replaced is worse than one
---      that can.
+--   cashier_sync_push
+--     badfe8fa8e90dfea559463a0ea6e0e07 / 31984  production: install 837's body
+--     9eefe3f5d4983c5801d31aaa22a4a7f1 / 32534  837 has run here: leave it, say so
+--     anything else                             refuse, naming the live body
 --
--- Pre-images, pinned: cashier_sync_push badfe8fa8e90dfea559463a0ea6e0e07 / 31984; cashier_daily_close
--- (5-arg) cdf650311f7667ab2ec97fbe99ee38cf / 4504. No top-level BEGIN/COMMIT (the applier wraps the
--- batch). Every statement here is top-level, so the Management API does not split it.
+--   cashier_daily_close
+--     five-argument cdf650311f7667ab2ec97fbe99ee38cf / 4504 and no six-argument one
+--                                               production: drop the five, install 837's six
+--     no five-argument one, six-argument b5a02ce2d41829d4254e5bb5ffc9d3ac / 5315
+--                                               837 has run here: leave it, say so
+--     no five-argument one, six-argument 103f581a16fb5ae132d9fa9e38b5abda / 6462
+--                                               856 or 984 installed the returns-aware close.
+--                                               Both bodies hash the same, so the body cannot say
+--                                               which ran, and it does not have to: in both cases
+--                                               that body is newer than 837's and this file must
+--                                               not overwrite it. Leave it, say so.
+--     anything else                             refuse, naming the live body
+--
+-- The mixed case is real and supported: a database where 856 has run and 837 has not has the
+-- returns-aware close but production's sync_push, so this file installs the sync_push correction
+-- and leaves the close alone. That is the one state where a single ladder of states would have
+-- refused a database it could have fixed.
+--
+-- The postcheck asserts the end state for both functions whichever path was taken, so a no-op
+-- still proves the database is where it should be: sync_push at 837's body, no five-argument
+-- close, and the six-argument close at either 837's body or the returns-aware one.
+--
+-- Two things this file does NOT do. It never re-creates the five-argument function; the rollback
+-- does, and it refuses unless this file recorded that it installed here. And it does not fix
+-- 837's own logic (a cached opening float, a retry that omits p_opening_float, the opener
+-- binding): those are behaviour of the body it carries, and changing them here would change the
+-- body under the md5 this file pins. They belong in a migration above this one.
+--
+-- Guards are IF/RAISE, not ASSERT. plpgsql.check_asserts can be off in a session, and then an
+-- ASSERT guard is not a guard at all; this file has to refuse the same way whatever the session
+-- says.
+--
+-- No top-level BEGIN/COMMIT (the applier wraps the batch). Every statement here is top-level, so
+-- the Management API does not split it.
 
 DO $guard881$
 DECLARE
   v_push text;
   v_close5 text;
   v_close6 text;
+  v_push_action text;
+  v_close_action text;
 BEGIN
   SELECT prosrc INTO v_push FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  ASSERT v_push IS NOT NULL, '881 A0: cashier_sync_push is missing';
+  IF v_push IS NULL THEN
+    RAISE EXCEPTION '881 A0: cashier_sync_push is missing';
+  END IF;
 
   SELECT prosrc INTO v_close5 FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
   SELECT prosrc INTO v_close6 FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
 
+  -- cashier_sync_push: install, leave, or refuse.
   IF md5(v_push) = 'badfe8fa8e90dfea559463a0ea6e0e07' AND length(v_push) = 31984 THEN
-    -- production: 837 never ran here
-    IF v_close5 IS NULL THEN
-      IF md5(v_close6) = '103f581a16fb5ae132d9fa9e38b5abda' THEN
-        RAISE EXCEPTION '881 A0: the five-argument cashier_daily_close is absent and the six-argument one holds 856''s body (103f581a16fb5ae132d9fa9e38b5abda / 6462), so 984 has run - this carrier must land below 984';
-      END IF;
-      RAISE EXCEPTION '881 A0: cashier_sync_push is 837''s pre-image but the five-argument cashier_daily_close is already gone (six-argument body md5 %) - the database is in neither state this carrier knows', COALESCE(md5(v_close6), 'none');
-    END IF;
-    IF md5(v_close5) <> 'cdf650311f7667ab2ec97fbe99ee38cf' OR length(v_close5) <> 4504 THEN
-      RAISE EXCEPTION '881 A0: cashier_daily_close is not the body this carrier was written against (live md5 %, length %)', md5(v_close5), length(v_close5);
-    END IF;
-    IF v_close6 IS NOT NULL THEN
-      RAISE EXCEPTION '881 A0: a six-argument cashier_daily_close already exists (body md5 %) beside the five-argument one - the database is in neither state this carrier knows', md5(v_close6);
-    END IF;
-    PERFORM set_config('x881.install', 'yes', true);
+    v_push_action := 'install';
   ELSIF md5(v_push) = '9eefe3f5d4983c5801d31aaa22a4a7f1' AND length(v_push) = 32534 THEN
-    -- 837 has already run here: the content is in place
-    IF v_close5 IS NOT NULL THEN
-      RAISE EXCEPTION '881 A0: cashier_sync_push is already 837''s body but a five-argument cashier_daily_close still exists (body md5 %) - the database is in neither state this carrier knows', md5(v_close5);
-    END IF;
-    IF md5(v_close6) = '103f581a16fb5ae132d9fa9e38b5abda' THEN
-      RAISE EXCEPTION '881 A0: the six-argument cashier_daily_close holds 856''s body (103f581a16fb5ae132d9fa9e38b5abda / 6462), so 984 has run - this carrier must land below 984';
-    END IF;
-    IF v_close6 IS NULL OR md5(v_close6) <> 'b5a02ce2d41829d4254e5bb5ffc9d3ac' OR length(v_close6) <> 5315 THEN
-      RAISE EXCEPTION '881 A0: the six-argument cashier_daily_close is not 837''s body (live md5 %, length %) - the database is in neither state this carrier knows', COALESCE(md5(v_close6), 'none'), COALESCE(length(v_close6), 0);
-    END IF;
-    PERFORM set_config('x881.install', 'noop', true);
-    RAISE NOTICE '881: cashier_sync_push and the six-argument cashier_daily_close are already 837''s bodies (837 has run here); nothing is written';
+    v_push_action := 'leave';
   ELSE
     RAISE EXCEPTION '881 A0: cashier_sync_push is not the body this carrier was written against (live md5 %, length %)', md5(v_push), length(v_push);
   END IF;
+
+  -- cashier_daily_close: install, leave, or refuse.
+  IF v_close5 IS NOT NULL THEN
+    IF md5(v_close5) <> 'cdf650311f7667ab2ec97fbe99ee38cf' OR length(v_close5) <> 4504 THEN
+      RAISE EXCEPTION '881 A0: the five-argument cashier_daily_close is not the body this carrier was written against (live md5 %, length %)', md5(v_close5), length(v_close5);
+    END IF;
+    IF v_close6 IS NOT NULL THEN
+      RAISE EXCEPTION '881 A0: a six-argument cashier_daily_close already exists (body md5 %) beside the five-argument one - neither state this carrier knows', md5(v_close6);
+    END IF;
+    v_close_action := 'install';
+  ELSE
+    IF v_close6 IS NULL THEN
+      RAISE EXCEPTION '881 A0: cashier_daily_close exists in neither the five-argument nor the six-argument form - this database is not in a state this carrier knows';
+    END IF;
+    IF md5(v_close6) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_close6) = 5315 THEN
+      v_close_action := 'leave';
+    ELSIF md5(v_close6) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_close6) = 6462 THEN
+      v_close_action := 'leave';
+    ELSE
+      RAISE EXCEPTION '881 A0: the six-argument cashier_daily_close is not a body this carrier knows (live md5 %, length %) - re-pin or refuse by hand', md5(v_close6), length(v_close6);
+    END IF;
+  END IF;
+
+  PERFORM set_config('x881.push', v_push_action, true);
+  PERFORM set_config('x881.close', v_close_action, true);
+  RAISE NOTICE '881: cashier_sync_push -> %, cashier_daily_close -> %', v_push_action, v_close_action;
 END
 $guard881$;
 
--- The install is conditional, so it is one statement the applier can send whole. In the
--- noop state nothing is written at all: an identical CREATE OR REPLACE would still take a
--- lock and rewrite the row for no reason.
+-- Each install is one statement the applier can send whole, and it is conditional: in the leave
+-- state nothing is written, not even an identical CREATE OR REPLACE, which would still take a
+-- lock and rewrite the row.
 DO $push881$
 BEGIN
-  IF current_setting('x881.install', true) = 'yes' THEN
+  IF current_setting('x881.push', true) = 'install' THEN
     EXECUTE $ddl881$CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops jsonb, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -695,8 +719,11 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'results', v_results, 'commission_missing', v_missing);
 END;
 $function$;$ddl881$;
+    -- The marker is how the rollback tells "881 installed this" from "837 was already here".
+    -- Without it a rollback of a no-op would revert 837's content, which 881 never touched.
+    EXECUTE 'COMMENT ON FUNCTION public.cashier_sync_push(uuid,jsonb,uuid,text) IS ''881: carried from 837''';
   ELSE
-    RAISE NOTICE '881: cashier_sync_push left in place, already 837''s body';
+    RAISE NOTICE '881: cashier_sync_push left in place, it is already 837''s body';
   END IF;
 END
 $push881$;
@@ -705,7 +732,7 @@ DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, te
 
 DO $close881$
 BEGIN
-  IF current_setting('x881.install', true) = 'yes' THEN
+  IF current_setting('x881.close', true) = 'install' THEN
     EXECUTE $ddl881$CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text, p_opening_float numeric DEFAULT NULL::numeric)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -808,14 +835,15 @@ BEGIN
 END;
 $function$;$ddl881$;
   ELSE
-    RAISE NOTICE '881: six-argument cashier_daily_close left in place, already 837''s body';
+    RAISE NOTICE '881: six-argument cashier_daily_close left in place, a newer body owns it';
   END IF;
 END
 $close881$;
 
 DO $acl881$
 BEGIN
-  IF current_setting('x881.install', true) = 'yes' THEN
+  IF current_setting('x881.push', true) = 'install'
+     OR current_setting('x881.close', true) = 'install' THEN
     EXECUTE $ddl881$REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric) TO authenticated;$ddl881$;
   ELSE
@@ -824,21 +852,32 @@ GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, 
 END
 $acl881$;
 
-DO $post$
+DO $post881$
 DECLARE
-  v_src text;
+  v_push text;
+  v_close5 text;
+  v_close6 text;
 BEGIN
-  SELECT prosrc INTO v_src FROM pg_proc
+  SELECT prosrc INTO v_push FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  ASSERT md5(v_src) = '9eefe3f5d4983c5801d31aaa22a4a7f1' AND length(v_src) = 32534, '881 post: sync_push body';
-  SELECT prosrc INTO v_src FROM pg_proc
+  IF md5(v_push) IS DISTINCT FROM '9eefe3f5d4983c5801d31aaa22a4a7f1' OR length(v_push) <> 32534 THEN
+    RAISE EXCEPTION '881 post: cashier_sync_push is not 837''s body (live md5 %, length %)', md5(v_push), length(v_push);
+  END IF;
+  SELECT prosrc INTO v_close5 FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
+  IF v_close5 IS NOT NULL THEN
+    RAISE EXCEPTION '881 post: the five-argument close survived next to the six-argument one';
+  END IF;
+  SELECT prosrc INTO v_close6 FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
-  ASSERT md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315, '881 post: 6-arg daily_close body';
-  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
-    '881 post: the five-argument close survived next to the six-argument one';
-  ASSERT NOT has_function_privilege('anon', 'public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)', 'EXECUTE'),
-    '881 post: anon can close shifts';
-  ASSERT has_function_privilege('authenticated', 'public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)', 'EXECUTE'),
-    '881 post: authenticated cannot close shifts';
+  IF md5(v_close6) NOT IN ('b5a02ce2d41829d4254e5bb5ffc9d3ac', '103f581a16fb5ae132d9fa9e38b5abda') THEN
+    RAISE EXCEPTION '881 post: the six-argument close is neither 837''s body nor the returns-aware one (live md5 %)', COALESCE(md5(v_close6), 'none');
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)', 'EXECUTE') THEN
+    RAISE EXCEPTION '881 post: authenticated cannot close shifts';
+  END IF;
+  IF has_function_privilege('anon', 'public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)', 'EXECUTE') THEN
+    RAISE EXCEPTION '881 post: anon can close shifts';
+  END IF;
 END
-$post$;
+$post881$;

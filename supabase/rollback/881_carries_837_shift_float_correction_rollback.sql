@@ -1,60 +1,101 @@
--- Rollback for 881: cashier_sync_push and cashier_daily_close go back to their
--- pre-837 bodies, which are the bodies 881 replaced.
+-- Rollback for 881: cashier_sync_push and cashier_daily_close go back to their pre-837 bodies,
+-- which are the bodies 881 replaced.
 --
--- A rollback pins the bodies the migration installs. The PR that changes a body
--- re-pins its rollback in the same commit. The guard below holds the 881 bodies
--- (sync_push 9eefe3f5d4983c5801d31aaa22a4a7f1/32534; six-argument close b5a02ce2d41829d4254e5bb5ffc9d3ac/5315).
+-- A rollback pins the bodies the migration installs. The PR that changes a body re-pins its
+-- rollback in the same commit. The guard below holds the 881 bodies (sync_push
+-- 9eefe3f5d4983c5801d31aaa22a4a7f1/32534; six-argument close b5a02ce2d41829d4254e5bb5ffc9d3ac/5315).
 -- A database holding anything else was revised after 881 and needs its own rollback.
 --
--- This rollback DOES re-create the five-argument cashier_daily_close, with its
--- grants. The forward migration may not: it must never sit beside the six-argument
--- one. A rollback that cannot put back the function it replaced leaves the database
--- in a state that never existed, so here the restore wins.
+-- One DO block, not a sequence of top-level statements. The runner applies this file with
+-- ON_ERROR_STOP=1 and --single-transaction, so on that path top-level statements would be atomic
+-- too, but CONTRIBUTING.md asks a rollback not to depend on how it is invoked: applied with psql
+-- directly, top-level statements commit one at a time, and a failure after the drop would leave
+-- the six-argument close gone with nothing put back. Inside one block the restores, the drop and
+-- the postcheck commit together or not at all. The block is not wrapped in BEGIN/COMMIT, which
+-- would end the caller's transaction.
+--
+-- Order: restores first, drops last, as CONTRIBUTING.md requires. The five-argument close is
+-- re-created and the six-argument one is dropped after it, so a failure in the drop leaves the
+-- database holding both, which the postcheck refuses, rather than holding neither.
+--
+-- This rollback DOES re-create the five-argument cashier_daily_close, with its grants. The
+-- forward migration may not: it must never sit beside the six-argument one. A rollback that
+-- cannot put back the function it replaced leaves the database in a state that never existed, so
+-- here the restore wins.
+--
+-- It refuses unless 881 left its marker. 881 writes the comment '881: carried from 837' on
+-- cashier_sync_push when it installs, and writes nothing at all when 837's bodies are already in
+-- place. The bodies are the same either way, so that comment is the only thing that says whether
+-- undoing them is this file's job; without it, a rollback of a no-op would revert content 837
+-- owns.
 --
 -- What this rollback cannot restore, named:
---   1. It refuses on a database where 984 has run. 984 installs 856's
---      six-argument body (103f581a16fb5ae132d9fa9e38b5abda / 6462) and drops the
---      five-argument one; restoring 837's older body over 856's would undo a newer
---      fix. That state belongs to 984's rollback, not this one. The guard below
---      names the case instead of half-applying.
---   2. It cannot undo shift rows already corrected through the new path. It puts
---      the old bodies back; it does not move cash. A close already recorded with a
---      corrected opening stays recorded, and the books will disagree with the
---      drawer until someone reconciles them by hand.
---   3. It cannot restore an opening float the server has already overwritten. The
---      pre-837 code lost late corrections silently; this rollback brings that
---      behaviour back, it does not recover a figure that was never stored.
+--   1. It refuses on a database where 984 or 856 has run and is still in place. Both install the
+--      returns-aware six-argument body (103f581a16fb5ae132d9fa9e38b5abda / 6462); restoring
+--      837's older body over it would undo a newer fix. Run 984's rollback first. That rollback
+--      is what makes the pair unwindable in reverse order: where 837 never ran it restores the
+--      five-argument close and drops the six-argument one, so this file then finds the close
+--      already at its pre-837 body and undoes only the sync_push body. It refuses only if the
+--      close is in some third shape.
+--   2. It cannot undo shift rows already corrected through the new path. It puts the old bodies
+--      back; it does not move cash. A close already recorded with a corrected opening stays
+--      recorded, and the books will disagree with the drawer until someone reconciles them by
+--      hand.
+--   3. It cannot restore an opening float the server has already overwritten. The pre-837 code
+--      lost late corrections silently; this rollback brings that behaviour back, it does not
+--      recover a figure that was never stored.
 --
--- Restoring means a corrected opening float is again lost without a word when the
--- server already holds the opening. An older till never sends p_opening_float, so
--- dropping the six-argument close breaks only a till built after 881; roll the
--- till back with it.
---
--- One file, one call. The restores are top-level CREATE OR REPLACE statements and
--- the guard and postcheck are DO blocks without DDL, inside one transaction.
+-- Restoring means a corrected opening float is again lost without a word when the server already
+-- holds the opening. An older till never sends p_opening_float, so dropping the six-argument
+-- close breaks only a till built after 881; roll the till back with it.
 
-
-DO $guard$
+DO $rb881$
 DECLARE
   v_src text;
+  v_marker text;
+  v_close_action text := 'restore';
 BEGIN
+  -- The applier takes this lock for the length of its transaction. A rollback that reads a body
+  -- and then drops a function by signature has a window in between, and a 984 apply committing
+  -- inside that window would leave the rollback dropping a function 984 had just installed. The
+  -- same lock closes it: a rollback and an apply cannot be in that window at the same time.
+  PERFORM pg_advisory_xact_lock(hashtext('delwaqty.apply_migration'));
+
+  v_marker := obj_description(to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)'), 'pg_proc');
+  IF v_marker IS DISTINCT FROM '881: carried from 837' THEN
+    RAISE EXCEPTION '881 rollback: cashier_sync_push does not carry 881''s marker (comment %), so 881 did not install it on this database. The bodies here belong to 837, and undoing them is 837''s rollback, not this one', COALESCE(v_marker, 'none');
+  END IF;
+
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  ASSERT v_src IS NOT NULL AND md5(v_src) = '9eefe3f5d4983c5801d31aaa22a4a7f1' AND length(v_src) = 32534,
-    '881 rollback: cashier_sync_push is not the 881 body';
+  IF v_src IS NULL OR md5(v_src) <> '9eefe3f5d4983c5801d31aaa22a4a7f1' OR length(v_src) <> 32534 THEN
+    RAISE EXCEPTION '881 rollback: cashier_sync_push is not the 881 body (live md5 %, length %)', COALESCE(md5(v_src), 'none'), COALESCE(length(v_src), 0);
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
-  IF md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' THEN
-    RAISE EXCEPTION '881 rollback: the six-argument close holds 856''s body, so 984 has run - this rollback would restore 837''s older body over it; use 984''s rollback or the pre-migration dump';
+  IF v_src IS NULL THEN
+    -- The six-argument close is gone and the five-argument one is back: 984''s rollback ran first,
+    -- and on a database where 837 never ran it restores the five-argument close and drops the
+    -- six-argument one. That is the pre-837 close, so there is nothing for this file to restore
+    -- there; only the sync_push body is left to undo. Refusing instead would make the batch
+    -- impossible to unwind in reverse order, which is the order a rollback is actually run in.
+    IF to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL THEN
+      RAISE EXCEPTION '881 rollback: cashier_daily_close exists in neither form; the database is not in the 881 state';
+    END IF;
+    v_close_action := 'already';
+  ELSE
+    IF md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' THEN
+      RAISE EXCEPTION '881 rollback: the six-argument close holds the returns-aware body (856 or 984 installed it after 881), so restoring 837''s older body over it would undo a newer fix - run that file''s rollback first';
+    END IF;
+    IF md5(v_src) <> 'b5a02ce2d41829d4254e5bb5ffc9d3ac' OR length(v_src) <> 5315 THEN
+      RAISE EXCEPTION '881 rollback: the six-argument cashier_daily_close is not the 881 body (live md5 %, length %)', md5(v_src), length(v_src);
+    END IF;
+    IF to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NOT NULL THEN
+      RAISE EXCEPTION '881 rollback: both the five-argument and the six-argument close exist; that is not a state this file knows';
+    END IF;
   END IF;
-  ASSERT v_src IS NOT NULL AND md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315,
-    '881 rollback: the six-argument cashier_daily_close is not the 881 body';
-  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
-    '881 rollback: a five-argument cashier_daily_close exists; the database is not in the 881 state';
-END
-$guard$;
 
-CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops jsonb, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)
+  EXECUTE $ddl881$CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops jsonb, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -647,11 +688,13 @@ BEGIN
   END LOOP;
   RETURN jsonb_build_object('ok', true, 'results', v_results, 'commission_missing', v_missing);
 END;
-$function$;
+$function$;$ddl881$;
 
-DROP FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric);
+  EXECUTE $ddl881$REVOKE ALL ON FUNCTION public.cashier_sync_push(uuid, jsonb, uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cashier_sync_push(uuid, jsonb, uuid, text) TO authenticated;$ddl881$;
 
-CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)
+  IF v_close_action = 'restore' THEN
+    EXECUTE $ddl881$CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -739,25 +782,31 @@ BEGIN
                             'sales_total', v_sales, 'sale_count', v_count,
                             'quarantined_count', v_q, 'quarantined', v_q_list);
 END;
-$function$;
+$function$;$ddl881$;
+    EXECUTE $ddl881$REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text) TO authenticated;$ddl881$;
+    -- Restores are done; the drop comes last.
+    EXECUTE 'DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric)';
+  ELSE
+    RAISE NOTICE '881 rollback: the five-argument close is already back (984''s rollback drops the six-argument one where 837 never ran), so only the sync_push body is undone here';
+  END IF;
 
-REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text) TO authenticated;
-REVOKE ALL ON FUNCTION public.cashier_sync_push(uuid, jsonb, uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.cashier_sync_push(uuid, jsonb, uuid, text) TO authenticated;
-
-DO $post$
-DECLARE
-  v_src text;
-BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  ASSERT md5(v_src) = 'badfe8fa8e90dfea559463a0ea6e0e07' AND length(v_src) = 31984, '881 rollback post: sync_push body';
+  IF md5(v_src) IS DISTINCT FROM 'badfe8fa8e90dfea559463a0ea6e0e07' OR length(v_src) <> 31984 THEN
+    RAISE EXCEPTION '881 rollback post: cashier_sync_push is not back at its pre-837 body (live md5 %, length %)', COALESCE(md5(v_src), 'none'), COALESCE(length(v_src), 0);
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
-  ASSERT md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504, '881 rollback post: daily_close body';
-  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NULL,
-    '881 rollback post: the six-argument close survived';
-END
-$post$;
+  IF md5(v_src) IS DISTINCT FROM 'cdf650311f7667ab2ec97fbe99ee38cf' OR length(v_src) <> 4504 THEN
+    RAISE EXCEPTION '881 rollback post: the five-argument close is not back at its pre-837 body (live md5 %, length %)', COALESCE(md5(v_src), 'none'), COALESCE(length(v_src), 0);
+  END IF;
+  IF to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NOT NULL THEN
+    RAISE EXCEPTION '881 rollback post: the six-argument close survived';
+  END IF;
 
+  -- The restore is done, so the marker that let it run comes off: a second rollback must refuse
+  -- rather than restore the pre-837 bodies again over whatever has been applied since.
+  EXECUTE 'COMMENT ON FUNCTION public.cashier_sync_push(uuid,jsonb,uuid,text) IS NULL';
+END
+$rb881$;

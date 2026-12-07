@@ -110,9 +110,9 @@ const _floorCategories = <PlatformCategory>[
   ),
   PlatformCategory(
     id: 'c3',
-    name: 'صيدليات',
-    nameAr: 'صيدليات',
-    nameEn: 'Pharmacies',
+    name: 'مخبوزات',
+    nameAr: 'مخبوزات',
+    nameEn: 'Bakery',
     sortOrder: 3,
   ),
 ];

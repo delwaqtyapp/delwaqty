@@ -150,6 +150,24 @@ BEGIN
     RAISE EXCEPTION '1028 test: the snapshot holds a privilege name that cannot be granted back';
   END IF;
 
+  -- the snapshot is not readable from a session: RLS on with no policy, and no grant to a session role
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.migration_grant_snapshots'::regclass) THEN
+    RAISE EXCEPTION '1028 test: migration_grant_snapshots has RLS off, so its rows are readable by every role with a grant';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'migration_grant_snapshots') THEN
+    RAISE EXCEPTION '1028 test: migration_grant_snapshots carries a policy, so it is meant to be readable by someone';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    IF has_table_privilege('authenticated', 'public.migration_grant_snapshots', 'SELECT') THEN
+      RAISE EXCEPTION '1028 test: authenticated can read the grant snapshot';
+    END IF;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    IF has_table_privilege('anon', 'public.migration_grant_snapshots', 'SELECT') THEN
+      RAISE EXCEPTION '1028 test: anon can read the grant snapshot';
+    END IF;
+  END IF;
+
   RAISE NOTICE '1028 test: passed';
 END
 $$;

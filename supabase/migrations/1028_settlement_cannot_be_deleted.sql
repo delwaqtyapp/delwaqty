@@ -48,6 +48,14 @@
 --   forever or works out a harder way to remove it, and a guard that hides its own escape hatch does
 --   not become stronger, it only makes the honest path harder than the dishonest one.
 --
+-- THE SNAPSHOT TABLE IS NOT READABLE FROM A SESSION
+--   public.migration_grant_snapshots holds the privilege history of a table, so it is created with RLS
+--   enabled and no policy, and its grants revoked from PUBLIC, anon and authenticated in the same
+--   statement that creates it. RLS with no policy denies every role that does not bypass it; the
+--   migration runner and service_role bypass it, which is what the rollback needs. Nothing in the app
+--   reads it and nothing should: a table that starts life readable and is tightened later has a window
+--   where nobody knows it was readable.
+--
 -- THE OVERRIDE IS A TRANSACTION, NOT A STATEMENT
 --   The message hands the operator a complete transaction - BEGIN, disable, act, enable, COMMIT - and
 --   not the bare DISABLE TRIGGER statement it used to print. A bare disable is a guard left down until
@@ -159,6 +167,19 @@ BEGIN
     privilege    text NOT NULL,
     captured_at  timestamptz NOT NULL DEFAULT now()
   );
+  -- The snapshot holds the privilege history of a table, so it is not a table anyone with a session
+  -- should be able to read: the house pattern for an internal table (000_baseline:4921-4924), RLS on
+  -- with no policy at all, which denies every non-bypassing role, and the grants revoked from PUBLIC,
+  -- anon and authenticated. It is created protected in the same statement that creates it, because a
+  -- table that starts life readable and is tightened later has a window nobody knows about.
+  ALTER TABLE public.migration_grant_snapshots ENABLE ROW LEVEL SECURITY;
+  REVOKE ALL ON TABLE public.migration_grant_snapshots FROM PUBLIC;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON TABLE public.migration_grant_snapshots FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL ON TABLE public.migration_grant_snapshots FROM authenticated';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots
                   WHERE migration = '1028' AND object_name = 'public.platform_settlements') THEN
     INSERT INTO public.migration_grant_snapshots (object_name, migration, grantee, privilege)

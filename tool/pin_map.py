@@ -175,14 +175,6 @@ def self_test():
         rows = classify(creators, pins)
         assert all(r["function"] != "own" for r in rows), rows
 
-        # a lower creator makes a later re-creation order-safe: the body exists when the pin runs
-        write("250_f.sql", "select position('q' in pg_get_functiondef('public.late(integer)'::regprocedure));\n")
-        creators, pins, declared = scan(tmp)
-        rows = classify(creators, pins)
-        early_pin = [r for r in rows if r["number"] == 250][0]
-        assert early_pin["forward"] == [], early_pin
-        assert early_pin["creators"] == [200, 400], early_pin
-
         # a name created by two files is reported as re-emitted
         write("400_e.sql", "CREATE OR REPLACE FUNCTION public.late() RETURNS int LANGUAGE sql AS $$ select 4 $$;\n")
         creators, pins, declared = scan(tmp)
@@ -190,6 +182,14 @@ def self_test():
         late = [r for r in rows if r["function"] == "late"][0]
         assert late["re_emitted"] is True and late["creators"] == [200, 400], late
         assert late["forward"] == [200, 400], late
+
+        # a lower creator makes a later re-creation order-safe: the body exists when the pin runs
+        write("250_f.sql", "select position('q' in pg_get_functiondef('public.late(integer)'::regprocedure));\n")
+        creators, pins, declared = scan(tmp)
+        rows = classify(creators, pins)
+        early_pin = [r for r in rows if r["number"] == 250][0]
+        assert early_pin["forward"] == [], early_pin
+        assert early_pin["creators"] == [200, 400], early_pin
     print("self-test ok: pins are mapped to creators, forward pins are separated, self-pins are ignored, "
           "re-emitted names are flagged")
     return 0

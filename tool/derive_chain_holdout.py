@@ -146,7 +146,24 @@ def main():
         print("# beyond the hardcoded roots: none")
 
     startup = sorted(set(present) - held, key=int)
-    print("# startup set: %d migration(s), highest %s" % (len(startup), startup[-1] if startup else "-"))
+    # The startup set is a FILE count, and it is not the same number as the count of
+    # numbered migrations that get applied. Two things separate them, and a bare
+    # "N migrations" hides both: files that are held out, and .sql files whose names
+    # the chain's CLI pattern ^(\d+)_ does not match, which the applier leaves
+    # unapplied and says so ("2 file(s) the CLI pattern does not apply"). Today that
+    # is 424a_hardening_acl_and_helpers.sql and 424b_prod_backports.sql - there is no
+    # 424_*.sql at all. Printing one number under one label is how 431, 433 and 439
+    # came to be quoted at each other, so print the arithmetic.
+    on_disk = sorted(f for f in os.listdir(args.migrations) if f.endswith(".sql"))
+    held_files = [f for n in derived for f in present[n]]
+    unnumbered = [f for f in on_disk if not re.match(r"^\d+_", f)]
+    print("# startup set: %d .sql file(s) on disk - %d held out = %d; of those %d are "
+          "numbered and apply, %d are left unapplied by the CLI pattern; highest %s"
+          % (len(on_disk), len(held_files), len(on_disk) - len(held_files),
+             len(startup), len(unnumbered), startup[-1] if startup else "-"))
+    if unnumbered:
+        print("#   left unapplied, named by the applier in its own output: %s"
+              % ", ".join(unnumbered))
     for n in derived:
         print(os.path.join(args.migrations, present[n][0]))
 

@@ -18,9 +18,24 @@
 -- two requests each sit under the cap and both be approved, which is the exact
 -- thing the cap exists to stop.
 --
--- Stacks on 1022: the admin_review_payout body below is the 1022 body with the
--- caps added, so it carries the owner-only gate. Must not merge before 1022.
+-- Requires 1022: the caps are inserted into whatever admin_review_payout body
+-- is installed, and the patch refuses to finish unless that body still carries
+-- 1022's owner-only gate. Must not merge before 1022.
 --
+-- A RULE FOR THE NEXT PERSON, because this is the third time today
+-- Three migrations in this tree have now lost earlier work by writing a body
+-- they did not own:
+--   * 985 over _pos_void_core,
+--   * 985/999/1001 over the stock-ledger ownership,
+--   * this file over admin_review_payout, which dropped 971's authority columns
+--     and its switch to _member_verified_region_id on a money path.
+-- Every one of them was invisible in the diff and every one was found by a test
+-- built from a real database. So: if you re-emit a body, read it back afterwards
+-- and REFUSE TO FINISH unless the things the earlier migrations put there are
+-- still there. Better, do not re-emit at all - insert at one anchor, count the
+-- anchor, and read back. A re-emit that does not prove what it did not disturb
+-- is the defect, not the fix.
+
 -- Apply order: after 1022.
 -- Rollback: supabase/rollback/1023_admin_payout_caps_rollback.sql
 

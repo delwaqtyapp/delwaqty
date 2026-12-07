@@ -449,6 +449,12 @@ class AuthField extends StatelessWidget {
           // horizontally, the order is unchanged, and at text scale 1 no hint
           // wraps so nothing changes there at all.
           hintMaxLines: 2,
+          // Same one-line limit, same failure, one row lower: a validation
+          // message ellipsised to "Enter a valid phone ..." tells the customer
+          // there is a problem without telling them what it is, on the screen
+          // built to be finishable by someone who has never signed up for
+          // anything. The message wraps to two lines instead.
+          errorMaxLines: 2,
           hintStyle: const TextStyle(
             color: AuthKit.hint,
             fontSize: 14,

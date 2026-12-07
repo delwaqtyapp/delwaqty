@@ -159,6 +159,14 @@ BEGIN
   -- ─── the pins ───────────────────────────────────────────────────────────
   -- The set lost product_inventory with the table: 989 deletes that pin before it
   -- drops the copy, because a pin whose table is gone reports drift forever.
+  --
+  -- The set is asserted whole on purpose - a partial check would not catch a pin
+  -- that vanished - but that makes it break whenever another migration legitimately
+  -- adds or removes a pin, and it breaks on a pin list that is correct. It just did.
+  -- For whoever adds the next pin: an exact-set assertion on a list another
+  -- migration owns is a maintenance trap. The trap is the price of catching a
+  -- missing pin, so the array stays whole and the pin's owner updates this array
+  -- in the same change that moves the pin.
   SELECT array_agg(table_name ORDER BY table_name) INTO v_pins FROM public.cashier_policy_pins;
   v_wantp := ARRAY['cashier_audit_log', 'cashier_devices', 'cashier_entitlements',
                    'cashier_licenses', 'merchant_staff', 'pos_customers',

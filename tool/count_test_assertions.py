@@ -41,6 +41,15 @@ PLAN = re.compile(r"^\s*1\.\.(\d+)\s*$")
 OK = re.compile(r"^\s*ok\s+(\d+)\b")
 NOT_OK = re.compile(r"^\s*not ok\s+(\d+)\b")
 ASSERT = re.compile(r"\bassert\b", re.IGNORECASE)
+# A dollar-quote delimiter: $$ or $tag$, where the tag follows unquoted-identifier
+# rules and cannot contain a dollar sign. `$1` is a positional parameter, not a
+# tag, and a tag cannot start with a digit, so digits are excluded at the front.
+DOLLAR_TAG = re.compile(r"\$(?:[^\W\d]\w*)?\$", re.UNICODE)
+
+
+def _ident_char(ch):
+    """True for a character that can continue an identifier or a parameter name."""
+    return ch == "$" or ch == "_" or ch.isalnum()
 
 
 def read_text(path):
@@ -88,6 +97,52 @@ def code_only(source):
     block's asserts live. Do not "complete" this by stripping them - a body that
     is not walked produces a clean zero for every plpgsql test in the tree, and a
     clean zero is the one answer that looks like success.
+
+    Three more ways this scanner can be wrong, found after the first three were
+    fixed. Each has a self-test case that fails on the version before it.
+
+      * an escape string constant (`E'it\'s'`) is a literal in which a backslash
+        escapes the next character, so the quote after the backslash does not end
+        it. Read as a plain string the literal ends early, and the real closing
+        quote then opens a new one that swallows whatever follows: every assert
+        after that point is missed, and the miss is silent because the file just
+        reports a smaller number. Only E-prefixed literals get backslash
+        handling. Standard strings use doubled quotes, which is what
+        standard_conforming_strings=on means, and no file under supabase/tests
+        sets it otherwise.
+
+      * a `U&'...'` literal needs no backslash handling here: its escape
+        character may be any single character other than a hexadecimal digit,
+        the plus sign, a single or double quote, or whitespace, so a quote inside
+        it can only be a doubled quote and the plain-string rule is the right
+        rule. A backslash-quote inside one is not a valid Unicode escape and the
+        server rejects the file, so no file that can run is mis-read.
+
+      * a dollar-quote DELIMITER is not code, but it arrives with the body
+        because the body is kept. `$assert$` used as a tag made one assert count
+        3. The fix blanks the delimiter and keeps the body, and that needs the
+        shape of `$tag$` recognised rather than regexed around: a lookaround that
+        excluded `assert` next to a `$` would also drop a real assert that
+        follows a token ending in `$`, and would be right only by accident of the
+        punctuation that separates them.
+
+        That leaves a known limit, and it is a limit on purpose: a dollar-quoted
+        literal nested inside a body is walked as code like the rest of the body,
+        so an `assert` written inside such a literal is counted. The other choice
+        cannot be right either. A file that wraps its whole body in
+        `$test$ ... $test$` and opens a `DO $$ ... $$` block inside it is
+        lexically identical to a nested literal, and blanking the differently
+        tagged region as one dropped three real asserts from
+        985_pos_credit_sale_test.sql when it was tried - three asserts that had
+        been counted before the change. Over-counting one assert inside a literal
+        is visible in the number; under-counting a file to zero is the failure
+        this tool exists to prevent. So the ambiguous case is counted, and the
+        self-test locks that answer with the reason.
+
+    Every one of these was found by running this tool against a file whose count
+    was known by hand, which is why the self-test set exists and why it keeps
+    growing: the tool has been wrong five times, and each case in it was written
+    to fail on the version before it. Do not add a case that passes on both.
     """
     out = []
     i = 0
@@ -114,10 +169,28 @@ def code_only(source):
                     i += 1
             out.append(" ")
             continue
+        if ch == "$" and (i == 0 or not _ident_char(source[i - 1])):
+            m = DOLLAR_TAG.match(source, i)
+            if m:
+                out.append(" ")
+                i = m.end()
+                continue
         if ch in ("'", '"'):
             quote = ch
+            # E'...' is the only literal in which a backslash escapes the next
+            # character. The E has to be a token of its own: in `note'x'` the
+            # quote follows an identifier that happens to end in e.
+            escapes = (
+                quote == "'"
+                and i >= 1
+                and source[i - 1] in "Ee"
+                and (i == 1 or not _ident_char(source[i - 2]))
+            )
             i += 1
             while i < n:
+                if escapes and source[i] == "\\":
+                    i += 2
+                    continue
                 if source[i] == quote:
                     if source.startswith(quote * 2, i):
                         i += 2
@@ -289,6 +362,62 @@ def self_test():
                           "end $$;\n")
         cases.append((format_line("c.sql", classify(block_src, empty_out)),
                       "COUNT c.sql mode=assert asserts=1 source=file"))
+
+        # an escape string constant is a literal with backslash escapes: the
+        # quote after the backslash does not end it. Read as a plain string it
+        # ended early, the real closing quote opened a new literal that ran to the
+        # next quote, and the assert below was swallowed - the file then reported
+        # mode=none, which is the answer that looks like success.
+        esc_src = write(tmp, "e.sql",
+                        "do $$\nbegin\n"
+                        "  perform note(E'it\\'s');\n"
+                        "  assert 1 = 1, 'real';\n"
+                        "end $$;\n")
+        cases.append((format_line("e.sql", classify(esc_src, empty_out)),
+                      "COUNT e.sql mode=assert asserts=1 source=file"))
+
+        # a dollar-quote tag is a delimiter, not code: $assert$ as a tag made one
+        # assert count 3, because the word in each delimiter was counted
+        tag_src = write(tmp, "g.sql",
+                        "do $assert$\nbegin\n"
+                        "  assert 1 = 1, 'x';\n"
+                        "end $assert$;\n")
+        cases.append((format_line("g.sql", classify(tag_src, empty_out)),
+                      "COUNT g.sql mode=assert asserts=1 source=file"))
+
+        # and a tag that looks like the keyword does not invent an assert in a
+        # body that holds none: this file must be none, not asserts=2
+        tagonly_src = write(tmp, "gt.sql",
+                            "do $assert$\nbegin\n"
+                            "  perform 1;\n"
+                            "end $assert$;\n")
+        cases.append((format_line("gt.sql", classify(tagonly_src, empty_out)),
+                      "COUNT gt.sql mode=none assertions=0 note=verdict-is-exit-code"))
+
+        # A KNOWN LIMIT, locked here on purpose, not a bug that was fixed: a
+        # dollar-quoted literal nested inside a body is walked as code, so the
+        # assert written inside the literal is counted and this file reads 2. It
+        # is 1 in truth. Blanking the inner region was tried and cost three real
+        # asserts in 985_pos_credit_sale_test.sql, which wraps its whole body in
+        # $test$ and opens DO $$ blocks inside it - lexically the same shape. Do
+        # not "fix" this case without running the whole tree before and after.
+        inner_src = write(tmp, "n.sql",
+                          "do $outer$\nbegin\n"
+                          "  perform $inner$ assert 1 = 1 $inner$;\n"
+                          "  assert 2 = 2, 'real';\n"
+                          "end $outer$;\n")
+        cases.append((format_line("n.sql", classify(inner_src, empty_out)),
+                      "COUNT n.sql mode=assert asserts=2 source=file"))
+
+        # U&'...' ends on a doubled quote like a standard string: its escape
+        # character cannot be a quote, so a backslash inside cannot hide one
+        u_src = write(tmp, "u.sql",
+                      "do $$\nbegin\n"
+                      "  perform note(U&'it''s \\0027 fine');\n"
+                      "  assert 1 = 1, 'real';\n"
+                      "end $$;\n")
+        cases.append((format_line("u.sql", classify(u_src, empty_out)),
+                      "COUNT u.sql mode=assert asserts=1 source=file"))
 
         # nothing to count is reported as none, never as zero assertions
         plain_src = write(tmp, "p.sql", "begin;\nselect 1;\nrollback;\n")

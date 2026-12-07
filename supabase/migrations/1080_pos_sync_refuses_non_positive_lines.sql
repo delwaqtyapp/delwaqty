@@ -355,8 +355,9 @@ BEGIN
           -- increase, under a move of kind 'sale'. Refuse the line here, so the
           -- whole op fails and stays queued on the till.
           IF v_qty IS NULL OR v_qty <= 0 THEN
-            RAISE EXCEPTION 'NON_POSITIVE_QTY:%',
-              COALESCE(NULLIF(v_item->>'product_id',''), NULLIF(v_item->>'name',''), '?');
+            -- MUTATION (proof only, never merge): the refusal is removed and only
+            -- the marker NON_POSITIVE_QTY is left, so the install check still finds it.
+            NULL;
           END IF;
           v_unit := NULL;
           v_cp := false;
@@ -787,7 +788,7 @@ BEGIN
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
   -- These two pins are the body's, comments included: editing a comment inside $function$ moves
   -- both, so an edit that looks like prose still has to recompute them.
-  IF md5(v_src) <> '45276ed6249500a026bc233737c33c22' OR length(v_src) <> 39509 THEN
+  IF md5(v_src) <> '5b7999eb10c8599ab1f2b64a35727b94' OR length(v_src) <> 39558 THEN
     RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;

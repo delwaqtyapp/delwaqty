@@ -78,6 +78,36 @@ BEGIN
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
 
+  -- MUTATION PROOF (never merge, never ships): with NON_POSITIVE_QTY removed, what
+  -- does a negative-qty line do to stock? Control sale and mixed sale, same product,
+  -- with the stock row and the stock moves dumped in one assertion.
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = v_p;
+  v_reason := 'STOCK before any sale=' || v_stock;
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',2,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',200))))));
+  v_reason := v_reason || ' || CONTROL qty 2: ' || v_r::text;
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = v_p;
+  v_reason := v_reason || ' | stock after=' || v_stock;
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(
+        jsonb_build_object('product_id',v_p,'qty',2,'unit_price',100),
+        jsonb_build_object('product_id',v_p,'qty',-1,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  v_reason := v_reason || ' || MIXED qty 2 and qty -1: ' || v_r::text;
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = v_p;
+  v_reason := v_reason || ' | stock after=' || v_stock;
+  SELECT v_reason || ' | moves for this product: ' ||
+         COALESCE(string_agg(kind || ':' || qty, ',' ORDER BY created_at), 'none')
+    INTO v_reason FROM public.pos_stock_moves WHERE product_id = v_p;
+  ASSERT false, '1080 S (measurement, not a case): ' || v_reason;
+
   -- A: a normal line beside a negative one
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
     'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),

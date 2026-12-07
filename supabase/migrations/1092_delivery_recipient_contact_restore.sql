@@ -44,8 +44,47 @@
 -- 788 row would say it ran in order when it did not. The gap stays a gap, recorded in
 -- docs/MIGRATION_NUMBERS.md.
 --
--- ORDER: this is the third file of the restore pass, which runs before the chain resumes. It
--- runs after 1091 and before 1093.
+-- ORDER. Two different orders, and only the second one can strand this file.
+--
+-- Within the restore pass it is the third file: after 1091 and before 1093. That says nothing
+-- about the chain, which is where the trap is.
+--
+-- THE REAL CONSTRAINT, stated as the applier enforces it rather than as a preference: 1092 must
+-- be applied in the same run as 941 and 942, or in a run after them. Never alone. Three facts
+-- make that so.
+--   * tool/apply_migration.py refuses any file at or below the registry high-water. 39-42
+--     describes the refusal and plan() at 932-933 is the refusal itself (`migration.digits <=
+--     hw`). The high-water is the highest version ever recorded, the maximum of the leading
+--     digits (HIGH_WATER_SQL, 210-213), so the moment a 1092 row exists the high-water is 1092
+--     and both 941 and 942 are at or below it. From then on no run applies either of them.
+--   * Nothing in the applier lowers that number again. It has no rollback path and no statement
+--     that deletes a registry row: the only statement that writes to the ledger is the INSERT at
+--     881-890, and the guard the batch runs before the file re-checks the same high-water inside
+--     the transaction (869-871). So a rolled-back 1092 keeps its row, keeps the high-water at
+--     1092, and cannot itself be re-applied - the already-recorded refusal at 927-931.
+--   * 1092 installs the twelve-argument create_order that 941 asserts before it patches
+--     anything: 941:65-74 reads prosrc for exactly that signature and pins it at len 15741, md5
+--     7f210adc14f659b4d2179427c7d0269d, measured on a database built by applying every migration
+--     in order (941:42-57). 941 creates public.referral_free_deliveries (941:103), and 942:30-32
+--     refuses to run until that table exists.
+--
+-- WHICH ORDERING IS AVAILABLE DEPENDS ON ONE FACT: whether 788 ran here, because 941 cannot run
+-- without the twelve-argument function that 788 installs.
+--   * 788 applied - a fresh chain, where 788 runs at its own number below 941. 941 and 942 are
+--     applicable on their own: apply them first and this file afterwards, or put all three in one
+--     run. The applier requires ascending order inside a run (915-916), so it puts 941 and 942
+--     ahead of 1092 anyway, which is the order they need.
+--   * 788 never applied - production, unless its registry says otherwise. 941 cannot run before
+--     this file at all. Its A0 casts
+--     public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text) to
+--     regprocedure at 941:66, and that cast raises 42883 when the function is absent, before
+--     941:68's own message can fire; 942 then has no table to index. So 1092 goes first here, and
+--     the run that carries it cannot also carry 941 and 942. THAT CASE IS NOT SOLVED BY THIS
+--     FILE: once 1092 is recorded, 941 and 942 need carriers of their own above 1092, the same
+--     way 788 and 875 needed this one.
+--
+-- So: safe in a run that also carries 941 and 942 on a database where 788 already ran, and on a
+-- database where 788 never ran it closes the door on both of them. Do not run it alone there.
 --
 -- Idempotent, and it says so itself: each of the four DO blocks returns early when the work it
 -- would do is already visible - the twelve-argument function and no ten-argument one for the

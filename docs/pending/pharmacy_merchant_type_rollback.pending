@@ -8,8 +8,6 @@
 -- The preflight refuses when the state is not what this rollback expects, the same way
 -- the other rollbacks in this tree do.
 
-BEGIN;
-
 DO $$
 DECLARE
   v_def text;
@@ -55,5 +53,3 @@ AS $function$
     'flowers','petShop','furniture','home'
   ]), false);
 $function$;
-
-COMMIT;

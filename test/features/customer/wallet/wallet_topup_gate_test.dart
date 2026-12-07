@@ -11,6 +11,7 @@ import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The wallet may only invite a top-up while the balance can be spent.

@@ -9,6 +9,7 @@ import 'package:delwaqty/features/customer/commerce/domain/repositories/order_re
 import 'package:delwaqty/features/customer/commerce/presentation/pages/checkout_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -142,6 +143,7 @@ void main() {
     WidgetTester tester, {
     String locale = 'en',
     OrderRepository? orderRepo,
+    bool walletSpendEnabled = false,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -152,6 +154,8 @@ void main() {
           if (orderRepo != null)
             orderRepositoryProvider.overrideWithValue(orderRepo),
           multiStoreCartEnabledProvider.overrideWith((_) async => true),
+          if (walletSpendEnabled)
+            walletSpendEnabledProvider.overrideWithValue(true),
           persistedCheckoutGroupIdProvider.overrideWith((_) async => null),
         ],
         child: MaterialApp(
@@ -201,7 +205,15 @@ void main() {
         final orderRepo = _ScriptedOrderRepository([
           Exception('INSUFFICIENT_WALLET_BALANCE: balance too low'),
         ]);
-        await pumpCheckout(tester, locale: locale, orderRepo: orderRepo);
+        // The switch is held open here rather than the assertion made
+        // looser: this case tests the message and the action the customer
+        // is offered, not whether the rollout switch is open today.
+        await pumpCheckout(
+          tester,
+          locale: locale,
+          orderRepo: orderRepo,
+          walletSpendEnabled: true,
+        );
         final l10n = AppLocalizations.of(
           tester.element(find.byType(CheckoutPage)),
         );

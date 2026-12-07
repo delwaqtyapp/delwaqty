@@ -26,6 +26,13 @@ What it reports, per pin:
   re-emitted   more than one migration creates the function, so the pin names a body that
                has been rewritten somewhere; the signature in the pin decides which one
 
+A pin freezes sentinels. A body pin hashes `prosrc`, so any marker string living inside the
+body it hashes is frozen by that pin without the marker being named anywhere a search would
+find it - and a later renumber of the migration that installs the marker then has to move the
+pin and the marker together. Nothing in the tree shows that coupling; the person adding the
+pin is the only one who can be warned in time, which is why it belongs here rather than in a
+document.
+
 A reference is not a defect. 534 names `_legacy_grant_admin_permission`, which only 554
 creates, and it names it inside `IF to_regprocedure(...) IS NOT NULL THEN ... RAISE` - a
 presence check used as an ordering guard, so the reference is the point rather than a

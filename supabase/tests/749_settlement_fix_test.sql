@@ -1701,9 +1701,14 @@ IF (SELECT count(*) FROM public.merchant_insurance_ledger
   WHERE merchant_id=m1 AND order_id=o AND kind='refund_payout') <> 1 THEN
   RAISE EXCEPTION '§4u F2: duplicate refund must write no second refund_payout row';
 END IF;
-IF (SELECT payment_status FROM public.orders WHERE id=o) <> 'refunded'
-   AND (SELECT status FROM public.orders WHERE id=o) <> 'refunded' THEN
-  RAISE EXCEPTION '§4u: refund must mark the order refunded';
+-- 1024 changed this assertion, on purpose. This settle covered 150.00 of a 165.00 invoice, so
+-- 15.00 was still refundable and the order must stay open. Before 1024 the flip was
+-- unconditional: the order read 'refunded' while 15.00 of it had been refunded to nobody, and no
+-- writer would take it afterwards. §4ab's settle-at-the-order-total case is the one that closes,
+-- and it still reads 'refunded' below.
+IF (SELECT payment_status FROM public.orders WHERE id=o) <> 'paid' THEN
+  RAISE EXCEPTION '§4u: a partial refund settle must leave the order open (1024), got payment_status %',
+    (SELECT payment_status FROM public.orders WHERE id=o);
 END IF;
 -- insufficient balance blocks the refund: 300 > 250 available -> rejected, no negative
 -- (fresh order: the F2 guard above already covers the repeat call on `o`)

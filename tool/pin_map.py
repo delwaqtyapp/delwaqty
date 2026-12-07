@@ -140,6 +140,8 @@ def report(rows, counts=None, above=None):
     print("pins on functions another migration created: %d%s" % (
         len(shown), "" if above is None else " (files above %d)" % above))
     if counts:
+        if above is not None:
+            print("  (scan counts are for the whole tree; the table below is filtered)")
         for label in ("pins seen", "excluded: the pinning file creates it",
                       "excluded: no migration here creates it", "excluded: only the baseline creates it"):
             print("  %-46s %d" % (label, counts.get(label, 0)))

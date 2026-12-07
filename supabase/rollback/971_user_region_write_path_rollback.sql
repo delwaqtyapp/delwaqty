@@ -6,15 +6,70 @@
 --      again;
 --   2. the direct write grant on user_region_preferences returns to
 --      authenticated;
---   3. set_my_region and _member_verified_region_id are dropped.
+--   3. set_my_region and _member_verified_region_id are dropped, the discovery
+--      helper goes back to the body captured from production, and the two
+--      columns this migration added are dropped.
 --
 -- Restores first and drops last: the functions come back before the helper they
--- call is removed, so nothing is ever left pointing at a function that no longer
+-- call is removed, and the discovery helper is restored before the column it
+-- reads is dropped, so nothing is ever left pointing at something that no longer
 -- exists. This is a rollback, not a fix - it returns the table to a state where
 -- a member can write the fact that decides which admin may approve their money.
 
 DO $rollback$
 DECLARE
+  v_def0 constant text := $q$
+CREATE OR REPLACE FUNCTION public._member_region_id(p_member_id uuid)
+RETURNS uuid
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT region_id FROM public.user_region_preferences
+  WHERE user_id = p_member_id
+  ORDER BY updated_at DESC
+  LIMIT 1;
+$function$;
+$q$;
+  -- The removal handler 971 replaced, restored to the body 603 defines. The
+  -- downgrade it gained is part of 971, so a rollback that left it in place
+  -- would be a rollback that kept a fix.
+  v_def_rm constant text := $q$
+CREATE OR REPLACE FUNCTION public.admin_remove_region_assignment(p_admin_id uuid, p_region_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_deleted int;
+BEGIN
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
+  END IF;
+  IF p_admin_id = v_actor THEN
+    RAISE EXCEPTION 'Cannot change your own scope' USING ERRCODE = '42501';
+  END IF;
+  IF NOT (public._is_owner_uid(v_actor) OR public.is_supervisor_of(v_actor, p_admin_id)) THEN
+    RAISE EXCEPTION 'Not authorized for this admin' USING ERRCODE = '42501';
+  END IF;
+  IF NOT public._is_owner_uid(v_actor)
+     AND NOT public._region_in_scope(v_actor, p_region_id) THEN
+    RAISE EXCEPTION 'Region outside your scope' USING ERRCODE = '42501';
+  END IF;
+  DELETE FROM public.admin_region_assignments
+   WHERE admin_id = p_admin_id AND region_id = p_region_id;
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  IF v_deleted = 0 THEN
+    RAISE EXCEPTION 'No such assignment' USING ERRCODE = 'P0001';
+  END IF;
+  PERFORM public.write_audit(
+    'ADMIN_REGION_REMOVED', 'admin_region_assignments', p_admin_id::text,
+    jsonb_build_object('actor', v_actor::text, 'region_id', p_region_id));
+END;
+$function$;
+$q$;
   v_def1 constant text := $q$
 CREATE OR REPLACE FUNCTION public.admin_review_payout(p_request_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
  RETURNS jsonb
@@ -452,6 +507,23 @@ BEGIN
   IF to_regprocedure('public._member_verified_region_id(uuid)') IS NULL THEN
     RAISE EXCEPTION '971 rollback aborted: _member_verified_region_id is absent, so 971 is not applied here';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema='public' AND table_name='user_region_preferences'
+                    AND column_name='member_choice_region_id') THEN
+    RAISE EXCEPTION '971 rollback aborted: member_choice_region_id is absent, so 971 is not applied here';
+  END IF;
+
+  EXECUTE v_def0;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.admin_remove_region_assignment(uuid,uuid)'::regprocedure) = '3a97768754e0cb3a89082f89d67b2c51' THEN
+    RAISE EXCEPTION '971 rollback: the removal handler is already the pre-971 body';
+  END IF;
+  EXECUTE v_def_rm;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.admin_remove_region_assignment(uuid,uuid)'::regprocedure) <> '3a97768754e0cb3a89082f89d67b2c51' THEN
+    RAISE EXCEPTION '971 rollback: the restored removal handler is not the body 603 defines';
+  END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public._member_region_id(uuid)'::regprocedure) <> 'c90e20e242e6df18bd5fb661f4e4a237' THEN
+    RAISE EXCEPTION '971 rollback: the restored discovery helper is not the body captured from production';
+  END IF;
 
   EXECUTE v_def1;
   EXECUTE v_def2;
@@ -472,6 +544,14 @@ BEGIN
 
   EXECUTE 'DROP FUNCTION IF EXISTS public._member_verified_region_id(uuid)';
   EXECUTE 'DROP FUNCTION IF EXISTS public.set_my_region(uuid, text)';
+  -- The two columns, after the bodies that named them are back to their
+  -- production text. The check constraint goes with its column.
+  EXECUTE 'ALTER TABLE public.merchant_payout_requests
+             DROP CONSTRAINT IF EXISTS merchant_payout_requests_approved_region_check';
+  EXECUTE 'ALTER TABLE public.merchant_payout_requests
+             DROP COLUMN IF EXISTS region_authority_id';
+  EXECUTE 'ALTER TABLE public.user_region_preferences
+             DROP COLUMN IF EXISTS member_choice_region_id';
   EXECUTE 'GRANT INSERT, UPDATE, DELETE ON public.user_region_preferences TO authenticated';
 
   IF has_function_privilege('authenticated', 'public.set_my_region(uuid,text)', 'EXECUTE') THEN

@@ -1,17 +1,24 @@
 -- 971: the region that decides authority over money cannot be written by the
 -- member it decides about, and the money exits read the authority helper.
 --
--- Four things are proved here, in this order:
+-- Six things are proved here, in this order:
 --   1. authenticated holds no direct write on user_region_preferences;
 --   2. set_my_region refuses 'verified' and refuses an inactive region, and is
 --      the only member-facing write;
---   3. the six money exits call _member_verified_region_id and none of them
---      calls _member_region_id;
+--   3. the money exits read authority, not discovery: review resolves the
+--      authority helper at approval, mark-paid and reversal read what review
+--      recorded, and none of the six reads the discovery helper;
 --   4. the set of functions that read the discovery helper is PINNED. A new
 --      function that starts reading it fails this test, which forces the
 --      question "is this a money decision?" at the moment the function is
 --      added rather than the first time it is abused. A grep would pass for a
 --      function that does not exist yet; a pin does not.
+--   5. two writers, one member: an admin's verification of A and the member's
+--      own write for B end with authority A and discovery B, and the member's
+--      write cannot move the authority columns or claim source = 'verified'.
+--   6. a payout carries the region that decided it, an approval with no
+--      authority is refused rather than recorded as an approved row nobody can
+--      pay, and mark-paid refuses when the approve-time debit is missing.
 
 DO $t$
 DECLARE
@@ -78,14 +85,40 @@ BEGIN
   END IF;
   PERFORM set_config('role','none',true);
 
-  -- 3. The money exits read authority, not discovery.
+  -- 3. Authority, not discovery. Review resolves the authority helper at
+  -- approval; mark-paid and reversal read the region review recorded, so a
+  -- write between approval and payment cannot move who may finish the payment.
   FOREACH v_fn IN ARRAY v_targets LOOP
     v_def := pg_get_functiondef(v_fn);
-    IF position('_member_verified_region_id(' in v_def) = 0 THEN
-      RAISE EXCEPTION '971: % does not call the authority helper', v_fn;
-    END IF;
     IF position('_member_region_id(' in v_def) > 0 THEN
       RAISE EXCEPTION '971: % still calls the discovery helper', v_fn;
+    END IF;
+  END LOOP;
+  IF position('_member_verified_region_id(' in pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '971: admin_review_payout does not resolve the authority helper at approval';
+  END IF;
+  IF position('region_authority_id' in pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '971: admin_review_payout does not record the approval region';
+  END IF;
+  FOREACH v_fn IN ARRAY ARRAY[
+    'public.admin_mark_payout_paid(uuid,text)'::regprocedure,
+    'public.admin_reverse_payout(uuid,text)'::regprocedure
+  ] LOOP
+    v_def := pg_get_functiondef(v_fn);
+    IF position('v_region := v_req.region_authority_id;' in v_def) = 0 THEN
+      RAISE EXCEPTION '971: % does not read the recorded approval region', v_fn;
+    END IF;
+    IF position('LEDGER_NOT_RECONCILED' in v_def) = 0 THEN
+      RAISE EXCEPTION '971: % does not reconcile the approve-time debit', v_fn;
+    END IF;
+  END LOOP;
+  FOREACH v_fn IN ARRAY ARRAY[
+    'public.admin_direct_topup(text,uuid,numeric,text)'::regprocedure,
+    'public.admin_create_settlement_code(uuid)'::regprocedure,
+    'public.admin_set_grace(uuid,integer,text)'::regprocedure
+  ] LOOP
+    IF position('_member_verified_region_id(' in pg_get_functiondef(v_fn)) = 0 THEN
+      RAISE EXCEPTION '971: % does not call the authority helper', v_fn;
     END IF;
   END LOOP;
 
@@ -124,7 +157,387 @@ BEGIN
   IF position('_member_verified_region_id' in pg_get_functiondef('public._member_region_id(uuid)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '971: the discovery helper now calls the authority helper; the two questions must stay separate';
   END IF;
+  IF position('member_choice_region_id' in pg_get_functiondef('public._member_region_id(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '971: the discovery helper does not read the member choice column';
+  END IF;
 END
 $t2$;
 
-select 'PASS 971: member write path closed, authority helper is the only region the money exits read, and the discovery-helper consumer set is pinned' as result;
+-- 5. Two writers, one member. The admin verifies A; the member writes B. This
+-- is the case the review asked for: the write that lands while the other is in
+-- flight must not become the authority. The interleaving is deterministic here
+-- (the verified row exists, then the member writes) because the property under
+-- test is not the order of the writes - it is that neither write can reach the
+-- other's column. A true race needs two sessions; what makes the race harmless
+-- is that the two writes touch different columns, which is what this asserts.
+DO $t5$
+DECLARE
+  v_member uuid := gen_random_uuid();
+  v_a uuid := gen_random_uuid();
+  v_b uuid := gen_random_uuid();
+  v_auth uuid;
+  v_disc uuid;
+  v_res jsonb;
+BEGIN
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+  VALUES (v_a, v_a::text, 'area', '971 A', '971 A'),
+         (v_b, v_b::text, 'area', '971 B', '971 B');
+  INSERT INTO auth.users(id, email) VALUES (v_member, v_member::text || '@971.invalid');
+  INSERT INTO public.users(id, email) VALUES (v_member, v_member::text || '@971.invalid');
+
+  -- The admin's verification of A. The product path that writes it is
+  -- admin_assign_region_by_id (baseline:3837), which needs an owner session this
+  -- test does not have, so the row is written directly here.
+  INSERT INTO public.user_region_preferences(user_id, region_id, source)
+  VALUES (v_member, v_a, 'verified');
+
+  -- The member's own write for B, with that authority already in place.
+  PERFORM set_config('request.jwt.claim.sub', v_member::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.set_my_region(v_b, 'manual');
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the member write for B was refused: %', v_res;
+  END IF;
+
+  v_auth := public._member_verified_region_id(v_member);
+  v_disc := public._member_region_id(v_member);
+  IF v_auth IS DISTINCT FROM v_a THEN
+    RAISE EXCEPTION '971: authority is % and must stay the admin-verified A (%)', v_auth, v_a;
+  END IF;
+  IF v_disc IS DISTINCT FROM v_b THEN
+    RAISE EXCEPTION '971: discovery is % and must be the member choice B (%)', v_disc, v_b;
+  END IF;
+  IF (SELECT region_id FROM public.user_region_preferences WHERE user_id = v_member) IS DISTINCT FROM v_a
+     OR (SELECT source FROM public.user_region_preferences WHERE user_id = v_member) IS DISTINCT FROM 'verified'
+     OR (SELECT member_choice_region_id FROM public.user_region_preferences WHERE user_id = v_member) IS DISTINCT FROM v_b THEN
+    RAISE EXCEPTION '971: the member write moved the authority columns or did not land in the choice column';
+  END IF;
+
+  -- The negative: a member write that claims authority is still refused.
+  PERFORM set_config('request.jwt.claim.sub', v_member::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.set_my_region(v_b, 'verified');
+  PERFORM set_config('role','none',true);
+  IF v_res->>'code' IS DISTINCT FROM 'SOURCE_NOT_ALLOWED' THEN
+    RAISE EXCEPTION '971: a member write with source=verified was not refused: %', v_res;
+  END IF;
+  IF (SELECT source FROM public.user_region_preferences WHERE user_id = v_member) IS DISTINCT FROM 'verified'
+     OR (SELECT region_id FROM public.user_region_preferences WHERE user_id = v_member) IS DISTINCT FROM v_a THEN
+    RAISE EXCEPTION '971: the refused write still changed the row';
+  END IF;
+
+  DELETE FROM public.user_region_preferences WHERE user_id = v_member;
+  DELETE FROM public.users WHERE id = v_member;
+  DELETE FROM auth.users WHERE id = v_member;
+  DELETE FROM public.regions WHERE id IN (v_a, v_b);
+END
+$t5$;
+
+-- 6. The payout carries the region that decided it.
+--    (a) approval records the authority region and the row satisfies the
+--        approved-region invariant;
+--    (b) a member write after approval does not move who may pay it;
+--    (c) an approval with no authority region is refused, so no row can sit at
+--        'approved' with REGION_UNKNOWN - including an owner's approval, which
+--        used to bypass the resolution entirely;
+--    (d) mark-paid refuses when the approve-time debit is missing.
+DO $t6$
+DECLARE
+  v_owner uuid := gen_random_uuid();
+  v_admin uuid := gen_random_uuid();
+  v_sup uuid := gen_random_uuid();
+  v_m uuid := gen_random_uuid();
+  v_m2 uuid := gen_random_uuid();
+  v_a uuid := gen_random_uuid();
+  v_b uuid := gen_random_uuid();
+  v_req uuid;
+  v_req2 uuid;
+  v_req3 uuid;
+  v_res jsonb;
+  -- _is_country_admin_uid needs an assignment with scope 'descendants' on a
+  -- region with no parent, so the admin in this block holds the country root.
+  v_country constant uuid := '00000000-0000-0000-0000-000000000001';
+BEGIN
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+  VALUES (v_a, v_a::text, 'area', '971 A', '971 A'),
+         (v_b, v_b::text, 'area', '971 B', '971 B');
+  INSERT INTO auth.users(id, email)
+  VALUES (v_owner, v_owner::text || '@971.invalid'),
+         (v_admin, v_admin::text || '@971.invalid'),
+         (v_sup,   v_sup::text   || '@971.invalid');
+  INSERT INTO public.users(id, email, role)
+  VALUES (v_owner, v_owner::text || '@971.invalid', 'merchant'),
+         (v_admin, v_admin::text || '@971.invalid', 'admin'),
+         (v_sup,   v_sup::text   || '@971.invalid', 'owner');
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (v_admin, v_sup, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (v_admin, v_country, 'descendants');
+  INSERT INTO public.admin_permission_grants(admin_id, permission) VALUES (v_admin, 'FINANCIAL_SETTLEMENT_APPROVE');
+  -- The merchant owner's authority region, written directly for the same
+  -- reason as above: no owner session to call admin_assign_region_by_id with.
+  INSERT INTO public.user_region_preferences(user_id, region_id, source) VALUES (v_owner, v_country, 'verified');
+  INSERT INTO public.merchants(id, owner_user_id, name, type) VALUES (v_m, v_owner, '971-a', 'grocery');
+  INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, description) VALUES (v_m, 'credit', 500, '971 fixture');
+
+  -- (a) approve: the recorded authority is A.
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_request_payout(100, v_m);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the payout request failed: %', v_res;
+  END IF;
+  v_req := (v_res->>'id')::uuid;
+
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_review_payout(v_req, true);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the approval failed: %', v_res;
+  END IF;
+  IF (SELECT region_authority_id FROM public.merchant_payout_requests WHERE id = v_req) IS DISTINCT FROM v_country THEN
+    RAISE EXCEPTION '971: the approved payout did not record the authority region';
+  END IF;
+
+  -- (b) the member moves their choice to B after approval. The recorded
+  -- authority does not move, and the admin can still pay the row.
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.set_my_region(v_b, 'manual');
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the member write after approval was refused: %', v_res;
+  END IF;
+  IF (SELECT region_authority_id FROM public.merchant_payout_requests WHERE id = v_req) IS DISTINCT FROM v_country THEN
+    RAISE EXCEPTION '971: the member write moved the recorded approval region';
+  END IF;
+  IF public._member_region_id(v_owner) IS DISTINCT FROM v_b THEN
+    RAISE EXCEPTION '971: discovery did not follow the member choice to B';
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_mark_payout_paid(v_req, '971 paid');
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: mark-paid failed after the member moved their choice: %', v_res;
+  END IF;
+  IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req) IS DISTINCT FROM 'paid' THEN
+    RAISE EXCEPTION '971: the row is not paid';
+  END IF;
+
+  -- (c) a merchant owner with no verified region: the approval is refused for
+  -- the country admin, and the row stays pending. An owner approving it is
+  -- refused too - that is the behaviour change, and it is what stops a row
+  -- sitting at 'approved' with no region that nobody can pay.
+  INSERT INTO public.merchants(id, owner_user_id, name, type) VALUES (v_m2, v_sup, '971-b', 'grocery');
+  INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, description) VALUES (v_m2, 'credit', 500, '971 fixture');
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_request_payout(100, v_m2);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the second payout request failed: %', v_res;
+  END IF;
+  v_req2 := (v_res->>'id')::uuid;
+
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_review_payout(v_req2, true);
+  PERFORM set_config('role','none',true);
+  IF v_res->>'code' IS DISTINCT FROM 'REGION_UNKNOWN' THEN
+    RAISE EXCEPTION '971: an approval with no authority region was not refused: %', v_res;
+  END IF;
+  IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req2) IS DISTINCT FROM 'pending' THEN
+    RAISE EXCEPTION '971: the refused approval changed the row';
+  END IF;
+
+  -- (d) mark-paid refuses when the approve-time debit is not there. Approve a
+  -- third payout, remove its debit, then try to pay it.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_request_payout(50, v_m2);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the third payout request failed: %', v_res;
+  END IF;
+  v_req3 := (v_res->>'id')::uuid;
+  -- The owner of v_m2 has no authority region, so this approval is refused for
+  -- the same reason as (c); give the row an authority region directly to reach
+  -- the ledger check, which is what (d) is about.
+  INSERT INTO public.user_region_preferences(user_id, region_id, source) VALUES (v_sup, v_country, 'verified');
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_review_payout(v_req3, true);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the third approval failed: %', v_res;
+  END IF;
+  DELETE FROM public.merchant_ledger
+   WHERE merchant_id = v_m2 AND entry_type = 'debit'
+     AND description = 'Payout request ' || v_req3::text;
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_mark_payout_paid(v_req3, '971 no debit');
+  PERFORM set_config('role','none',true);
+  IF v_res->>'code' IS DISTINCT FROM 'LEDGER_NOT_RECONCILED' THEN
+    RAISE EXCEPTION '971: mark-paid accepted a row whose debit is missing: %', v_res;
+  END IF;
+  IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req3) IS DISTINCT FROM 'approved' THEN
+    RAISE EXCEPTION '971: the refused mark-paid changed the row';
+  END IF;
+
+  -- fixtures out
+  DELETE FROM public.merchant_payout_requests WHERE merchant_id IN (v_m, v_m2);
+  DELETE FROM public.merchant_ledger WHERE merchant_id IN (v_m, v_m2);
+  DELETE FROM public.merchants WHERE id IN (v_m, v_m2);
+  DELETE FROM public.user_region_preferences WHERE user_id IN (v_owner, v_sup);
+  DELETE FROM public.admin_permission_grants WHERE admin_id = v_admin;
+  DELETE FROM public.admin_region_assignments WHERE admin_id = v_admin;
+  DELETE FROM public.admin_management WHERE admin_id = v_admin;
+  DELETE FROM public.users WHERE id IN (v_owner, v_admin, v_sup);
+  DELETE FROM auth.users WHERE id IN (v_owner, v_admin, v_sup);
+  DELETE FROM public.regions WHERE id IN (v_a, v_b);
+END
+$t6$;
+
+
+-- 7. The authority helper answers only the member, an active admin, or a
+-- backend. The case that matters is the middle one: a member asking about
+-- another member who DOES have a verified region. If that returns a value the
+-- function is an oracle about other people, so the assertion is made against a
+-- member with a row, not against one without.
+DO $t7$
+DECLARE
+  v_m1 uuid := gen_random_uuid();
+  v_m2 uuid := gen_random_uuid();
+  v_admin uuid := gen_random_uuid();
+  v_owner uuid := gen_random_uuid();
+  v_a uuid := gen_random_uuid();
+  v_b uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+  VALUES (v_a, v_a::text, 'area', '971 A', '971 A'),
+         (v_b, v_b::text, 'area', '971 B', '971 B');
+  INSERT INTO auth.users(id, email)
+  VALUES (v_m1, v_m1::text || '@971.invalid'), (v_m2, v_m2::text || '@971.invalid'),
+         (v_admin, v_admin::text || '@971.invalid'), (v_owner, v_owner::text || '@971.invalid');
+  INSERT INTO public.users(id, email, role)
+  VALUES (v_m1, v_m1::text || '@971.invalid', 'customer'),
+         (v_m2, v_m2::text || '@971.invalid', 'customer'),
+         (v_admin, v_admin::text || '@971.invalid', 'admin'),
+         (v_owner, v_owner::text || '@971.invalid', 'owner');
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (v_admin, v_owner, true);
+  -- Both members carry a verified row, so a NULL answer for the other member
+  -- cannot be explained by the row being absent.
+  INSERT INTO public.user_region_preferences(user_id, region_id, source)
+  VALUES (v_m1, v_a, 'verified'), (v_m2, v_b, 'verified');
+
+  PERFORM set_config('request.jwt.claim.sub', v_m1::text, true);
+  PERFORM set_config('role','authenticated',true);
+  IF public._member_verified_region_id(v_m1) IS DISTINCT FROM v_a THEN
+    RAISE EXCEPTION '971: a member cannot read their own verified region';
+  END IF;
+  IF public._member_verified_region_id(v_m2) IS NOT NULL THEN
+    RAISE EXCEPTION '971: a member can read another member''s verified region - the helper is an oracle';
+  END IF;
+  PERFORM set_config('role','none',true);
+
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('role','authenticated',true);
+  IF public._member_verified_region_id(v_m2) IS DISTINCT FROM v_b THEN
+    RAISE EXCEPTION '971: an active admin cannot read a member''s verified region';
+  END IF;
+  PERFORM set_config('role','none',true);
+
+  DELETE FROM public.user_region_preferences WHERE user_id IN (v_m1, v_m2);
+  DELETE FROM public.admin_management WHERE admin_id = v_admin;
+  DELETE FROM public.users WHERE id IN (v_m1, v_m2, v_admin, v_owner);
+  DELETE FROM auth.users WHERE id IN (v_m1, v_m2, v_admin, v_owner);
+  DELETE FROM public.regions WHERE id IN (v_a, v_b);
+END
+$t7$;
+
+-- 8. The removal path takes the authority it wrote away with it. This is the
+-- defect that produced the stale production row: the assignment wrote
+-- source='verified' and removing the assignment left it behind, for good.
+-- Both directions are asserted, because a downgrade that fires when it should
+-- not is the same class of bug wearing the other coat.
+DO $t8$
+DECLARE
+  v_owner uuid := gen_random_uuid();
+  v_a1 uuid := gen_random_uuid();
+  v_a2 uuid := gen_random_uuid();
+  v_g1 uuid := gen_random_uuid();
+  v_g2 uuid := gen_random_uuid();
+  v_country constant uuid := '00000000-0000-0000-0000-000000000001';
+  v_src text;
+  v_n int;
+BEGIN
+  INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id)
+  VALUES (v_g1, v_g1::text, 'governorate', '971 G1', '971 G1', v_country),
+         (v_g2, v_g2::text, 'governorate', '971 G2', '971 G2', v_country);
+  INSERT INTO auth.users(id, email)
+  VALUES (v_owner, v_owner::text || '@971.invalid'),
+         (v_a1, v_a1::text || '@971.invalid'), (v_a2, v_a2::text || '@971.invalid');
+  INSERT INTO public.users(id, email, role)
+  VALUES (v_owner, v_owner::text || '@971.invalid', 'owner'),
+         (v_a1, v_a1::text || '@971.invalid', 'admin'),
+         (v_a2, v_a2::text || '@971.invalid', 'admin');
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
+  VALUES (v_a1, v_owner, true), (v_a2, v_owner, true);
+
+  -- admin 1 holds only the governorate, and the assignment wrote a verified row.
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (v_a1, v_g1, 'self');
+  INSERT INTO public.user_region_preferences(user_id, region_id, source) VALUES (v_a1, v_g1, 'verified');
+
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('role','authenticated',true);
+  PERFORM public.admin_remove_region_assignment(v_a1, v_g1);
+  PERFORM set_config('role','none',true);
+
+  SELECT source INTO v_src FROM public.user_region_preferences WHERE user_id = v_a1;
+  IF v_src IS DISTINCT FROM 'detected' THEN
+    RAISE EXCEPTION '971: removing the assignment left source = %, not detected', v_src;
+  END IF;
+  IF public._member_verified_region_id(v_a1) IS NOT NULL THEN
+    RAISE EXCEPTION '971: the revoked admin still has an authority region';
+  END IF;
+  IF public._member_region_id(v_a1) IS DISTINCT FROM v_g1 THEN
+    RAISE EXCEPTION '971: the downgrade lost the area for discovery';
+  END IF;
+  SELECT count(*) INTO v_n FROM public.audit_log
+   WHERE action = 'ADMIN_REGION_REMOVED' AND resource_id = v_a1::text
+     AND "after"->>'preference_downgraded' = '1';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '971: the audit row does not record the downgrade (% rows)', v_n;
+  END IF;
+
+  -- admin 2 holds the country with descendants and a governorate of its own.
+  -- Removing the governorate leaves the region covered, so the verified row
+  -- must survive: the downgrade is not a blanket.
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+  VALUES (v_a2, v_country, 'descendants'), (v_a2, v_g2, 'self');
+  INSERT INTO public.user_region_preferences(user_id, region_id, source) VALUES (v_a2, v_g2, 'verified');
+
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('role','authenticated',true);
+  PERFORM public.admin_remove_region_assignment(v_a2, v_g2);
+  PERFORM set_config('role','none',true);
+
+  SELECT source INTO v_src FROM public.user_region_preferences WHERE user_id = v_a2;
+  IF v_src IS DISTINCT FROM 'verified' THEN
+    RAISE EXCEPTION '971: a still-covered region was downgraded to %', v_src;
+  END IF;
+
+  DELETE FROM public.user_region_preferences WHERE user_id IN (v_a1, v_a2);
+  DELETE FROM public.admin_region_assignments WHERE admin_id IN (v_a1, v_a2);
+  DELETE FROM public.admin_management WHERE admin_id IN (v_a1, v_a2);
+  DELETE FROM public.users WHERE id IN (v_owner, v_a1, v_a2);
+  DELETE FROM auth.users WHERE id IN (v_owner, v_a1, v_a2);
+  DELETE FROM public.regions WHERE id IN (v_g1, v_g2);
+END
+$t8$;
+
+select 'PASS 971: member write path closed, authority and discovery are separate columns, the authority helper answers only its owner, an admin or a backend, the removal path downgrades the authority it wrote, the payout records its approval region, and the discovery-helper consumer set is pinned' as result;

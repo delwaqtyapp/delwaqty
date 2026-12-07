@@ -8,10 +8,19 @@
 -- doors with 971's authority recording and 1022's owner-only gate. They were not
 -- written by editing an older body: they were captured with pg_get_functiondef
 -- from a database built by the chain through the 1023 mark (417, 458, 557, 601,
--- 610 and 749, then 971's and 1022's patches and 1023, applied in numeric order),
--- which is the only place that state exists. 1055 then applied on top of that
--- database without a single error, which is the check that the capture is the
--- state 1055 itself expects to start from.
+-- 610 and 749, then 1022's patch and 1023, applied in numeric order), which is
+-- the only place that state exists. 1055 then applied on top of that database
+-- without a single error, which is the check that the capture is the state 1055
+-- itself expects to start from.
+--
+-- One step of that build was not a whole file running, and it is named here so a
+-- reviewer does not have to discover it. 971 could not be applied whole at that
+-- mark: its preflight checks four targets and not all of them exist there, so it
+-- aborts before its payout edit. Its admin_review_payout patch was therefore
+-- replayed rather than applied whole: 971's own arrays, copied verbatim, run
+-- against the same body in the same order with the same match-exactly-once check.
+-- The restored bodies carry its work - four of them carry 971b markers - so the
+-- replay is what produced them, not an assumption about it.
 --
 -- THE PINS ARE THE POINT. Each body carries md5(prosrc) and length(prosrc) beside
 -- it, and the block after the restores compares both against what the database

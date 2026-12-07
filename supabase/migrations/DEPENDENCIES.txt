@@ -53,6 +53,12 @@
 #         sit above 985 and above the pos-stock 990.
 #   1016 and above: free.
 #
+# A migration's DEPENDENCIES line must name every body its guard pins. A guard
+# that reads a body the declared dependencies do not name is a batch that stops in
+# the middle: 985 pins platform_commission_summary at 958's body and did not
+# declare 958, and the rehearsal stopped there until 958 was inserted. That is the
+# second time in one night, so it is a review question, not a lesson.
+#
 # Merges happen in ascending number order. A migration that merges below a number
 # already on master is stranded: the production applier refuses a file at or below
 # the registry high-water (apply_migration.py plan() marks it refused and writes
@@ -113,9 +119,12 @@
 
 # 985 requires 984 because 984 installs the return path 985 re-emits, and 985's precondition pins
 # 984's body. It requires 945 because it re-emits pos_create_sale and pins 945's body before it
-# writes. It does NOT declare 856: 856 is deliberately never a registry row, and a line naming it
-# would be a manifest entry for a file this directory does not contain.
-985 requires 984 945
+# writes. It requires 958 because its guard also pins platform_commission_summary at 958's body:
+# without 958 declared, a batch built from these lines stops at 985 with "985 precondition failed:
+# platform_commission_summary is not 958's body", which is what the rehearsal hit until 958 was
+# inserted after 945. It does NOT declare 856: 856 is deliberately never a registry row, and a line
+# naming it would be a manifest entry for a file this directory does not contain.
+985 requires 984 945 958
 
 # 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
 # _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database

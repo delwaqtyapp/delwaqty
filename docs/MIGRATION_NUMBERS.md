@@ -226,6 +226,8 @@ The pin aborts with a message that names both hashes and tells the operator to p
 body that is there rather than overwrite it. A migration that replaces a body with no pin
 does not land. The checker can follow; the rule holds today.
 
+A precondition that accepts a set of pre-images is a weaker pin, because it cannot tell a legitimately replayed body from a hand-edited one. 673 accepts three bodies of `create_order` - 12,798 characters for the live body, and 12,797 and 12,796 for a fresh-chain replay, which its own comment attributes to trailing-newline handling - and 858 accepts two for `cashier_sync_pull`, 1,318 and 1,361; in both, an alternative one character short of the live body is accepted for any reason at all, including a comment edited inside the literal that nobody re-measured.
+
 ## Numbers and rollbacks
 
 Three rules, and the third is the one that matters:

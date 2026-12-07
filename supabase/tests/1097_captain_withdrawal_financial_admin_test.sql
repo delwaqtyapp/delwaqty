@@ -261,6 +261,37 @@ BEGIN
   ASSERT v_res->>'code' = 'FORBIDDEN',
     format('1097 FAIL: an admin whose grant covers another region rejected a withdrawal (%s)', v_res::text);
 
+  -- T14 the applicant cannot be resolved: approving is refused by name, and rejecting still works.
+  -- The constraint that makes this state unreachable (drivers.user_id NOT NULL) is a later migration,
+  -- so this arm builds the state itself. The DROP NOT NULL is a no-op on a database without that
+  -- constraint and is what keeps the arm runnable on one that has it; the whole test rolls back, so
+  -- the constraint is back the moment the file ends.
+  ALTER TABLE public.drivers ALTER COLUMN user_id DROP NOT NULL;
+  INSERT INTO public.drivers(id, user_id, full_name)
+  VALUES ('10970000-0000-4000-8000-0000000000d5', NULL, '1097 captain five, no account')
+  ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.withdrawal_requests(id, driver_id, amount, status)
+  VALUES ('10970000-0000-4000-8000-0000000000f7','10970000-0000-4000-8000-0000000000d5',100,'pending')
+  ON CONFLICT (id) DO NOTHING;
+
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_ow,'role','authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_res := public.admin_review_withdrawal('10970000-0000-4000-8000-0000000000f7', true, '1097 T14 unresolved applicant');
+  EXECUTE 'RESET ROLE';
+  ASSERT v_res->>'code' = 'APPLICANT_UNRESOLVED',
+    format('1097 FAIL: an approval went through for a withdrawal whose applicant resolves to no user (%s)', v_res::text);
+  SELECT status INTO v_status FROM public.withdrawal_requests WHERE id = '10970000-0000-4000-8000-0000000000f7';
+  ASSERT v_status = 'pending',
+    format('1097 FAIL: the refused approval moved the request to %s', v_status);
+
+  -- The fail-closed guard must not make the request unclosable: the owner can still reject it.
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_ow,'role','authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_res := public.admin_review_withdrawal('10970000-0000-4000-8000-0000000000f7', false, '1097 T14 reject unresolved applicant');
+  EXECUTE 'RESET ROLE';
+  ASSERT v_res->>'ok' = 'true',
+    format('1097 FAIL: a request whose applicant cannot be resolved could not even be rejected, so nobody could ever clear it (%s)', v_res::text);
+
   -- T13 the denial arm: denying the covering admin empties coverage, so the fallback REOPENS
   -- and the owner approves again. This is the case that cannot run where 876 is absent.
   INSERT INTO public.admin_permission_denials(admin_id, permission, reason, denied_by)

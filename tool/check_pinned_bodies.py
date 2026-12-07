@@ -267,7 +267,15 @@ def self_test():
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(
+        description='Check every body pin in supabase/migrations against the bodies the tree supplies.',
+        epilog='LIMITATION, read before trusting a green: this resolves a pin against the tree, and a '
+               'migration applies against the chain. They are not the same object. Where the two '
+               'disagree the chain is the authority - _pos_void_core is the known case, where the tree '
+               'resolves to a body matching the pin and the chain supplies ff0ca9cb/3229 instead. This '
+               'is a fast approximation of the chain, not a replacement for it. A chain cannot be built '
+               'on this machine at all: 000_baseline.sql dies at line 19 on CREATE EXTENSION postgis, '
+               'which is why the approximation exists.')
     ap.add_argument('--migrations-dir', default='supabase/migrations')
     ap.add_argument('--quiet', action='store_true', help='only print problems')
     ap.add_argument('--self-test', action='store_true', help='prove the checker on fixtures, then exit')

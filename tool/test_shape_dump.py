@@ -58,6 +58,14 @@ class FakeTransport:
                  " SELECT 1 AS one;",
                  ""),
             ]
+        if "attacl" in sql:
+            # Column grants, the class relacl cannot carry. Two on a table and one
+            # on a view, so the test covers both.
+            return [
+                ("rides", "id", "authenticated", "SELECT", False),
+                ("rides", "fare", "authenticated", "SELECT", False),
+                ("deliveries", "fare", "authenticated", "UPDATE", False),
+            ]
         if "pg_attribute" in sql:
             return [("rides", "id", "uuid", True, "", None)]
         if "relrowsecurity" in sql:
@@ -130,15 +138,35 @@ def main():
     if not any("aclexplode" in sql for sql in transport.seen):
         failures.append("the ACL must be read with aclexplode, not assembled by hand")
 
+    # Column grants: a class of grant that relacl does not hold, that no object
+    # count sees, and whose absence restores a database that cannot read the
+    # tables it was granted on.
+    want('GRANT SELECT ("id") ON TABLE "public"."rides" TO "authenticated";',
+         "a column grant on a table must be in the dump")
+    want('GRANT SELECT ("fare") ON TABLE "public"."rides" TO "authenticated";',
+         "every column the role was granted must be named, not just the first")
+    want('GRANT UPDATE ("fare") ON TABLE "public"."deliveries" TO "authenticated";',
+         "a view carries column grants too, and they must survive the dump")
+    want("-- COLUMN ACL public.rides: authenticated=SELECT(fare,id)",
+         "the per-relation column summary must name the columns, not only the role")
+    want("-- SHAPE_DUMP COLUMN ACLS grants=3 relations=2",
+         "the artifact must state how many column grants it carries, so a restore "
+         "can be compared with production instead of with silence")
+    want_not('GRANT SELECT ("id") ON TABLE "public"."rides" TO "PUBLIC";',
+              "a column grant to a named role must not become a grant to PUBLIC")
+    if not any("attacl" in sql for sql in transport.seen):
+        failures.append("column grants must be read from pg_attribute.attacl, "
+                        "which is where they live")
+
     if failures:
         print("FAIL")
         for failure in failures:
             print("  - " + failure)
         return 1
 
-    print("ok: reloptions and ACLs carried for tables and views "
-          "(%d catalog reads; view WITH clause, ALTER TABLE SET, every GRANT and the "
-          "per-relation ACL summary all present)" % len(transport.seen))
+    print("ok: reloptions, relation ACLs and column ACLs carried for tables and views "
+          "(%d catalog reads; view WITH clause, ALTER TABLE SET, every relation GRANT, "
+          "every column GRANT and both ACL summaries all present)" % len(transport.seen))
     return 0
 
 

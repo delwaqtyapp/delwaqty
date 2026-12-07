@@ -161,6 +161,28 @@ SELECT c.relname,
  ORDER BY c.relname, 2, 3
 """
 
+# A grant that names a column lives in pg_attribute.attacl, not in relacl, and
+# the two are not redundant: production holds 27 column grants on two tables
+# where `authenticated` has NO table-level SELECT at all, so the column grants
+# are its only read path to public.cashier_devices and public.merchant_staff.
+# A dump that reads only relacl restores a database where those reads fail, and
+# every object count in the rehearsal still matches, because a column grant is
+# not an object. aclexplode(NULL) returns no rows, so a column with no explicit
+# grant simply does not appear.
+COLUMN_ACLS = """
+SELECT c.relname, a.attname,
+       CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee) END,
+       x.privilege_type,
+       x.is_grantable
+  FROM pg_attribute a
+  JOIN pg_class c ON c.oid = a.attrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN LATERAL aclexplode(a.attacl) x
+ WHERE n.nspname = %s AND c.relname = ANY(%s)
+   AND a.attnum > 0 AND NOT a.attisdropped
+ ORDER BY c.relname, a.attname, 3, 4
+"""
+
 FUNCTIONS = """
 SELECT p.proname, pg_get_functiondef(p.oid)
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -412,6 +434,35 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
                 privilege, quote_ident(schema), quote_ident(relname),
                 "PUBLIC" if grantee == "PUBLIC" else quote_ident(grantee),
                 " WITH GRANT OPTION" if grantable else ""))
+    add("")
+
+    # Column grants, which relacl does not contain and an object count cannot
+    # see. The count line is the artifact's own promise, so a rehearsal can
+    # compare production's 27 against the restore's 27 instead of comparing
+    # nothing and calling it equal.
+    column_acls = list(transport.read_only_rows(
+        COLUMN_ACLS % (quote(schema), sql_array(relations)))) if relations else []
+    column_grants = {}
+    for relname, column, grantee, privilege, grantable in column_acls:
+        column_grants.setdefault(relname, []).append((column, grantee, privilege, grantable))
+    add("-- SHAPE_DUMP COLUMN ACLS grants=%d relations=%d"
+        % (len(column_acls), len(column_grants)))
+    for relname in sorted(column_grants):
+        by_grantee = {}
+        for column, grantee, privilege, grantable in column_grants[relname]:
+            by_grantee.setdefault(grantee, {}).setdefault(
+                privilege + ("*" if grantable else ""), []).append(column)
+        add("-- COLUMN ACL %s.%s: %s" % (
+            schema, relname,
+            "; ".join("%s=%s" % (grantee, ",".join(
+                "%s(%s)" % (privilege, ",".join(sorted(columns)))
+                for privilege, columns in sorted(privileges.items())))
+                for grantee, privileges in sorted(by_grantee.items()))))
+    for relname, column, grantee, privilege, grantable in sorted(column_acls):
+        add("GRANT %s (%s) ON TABLE %s.%s TO %s%s;" % (
+            privilege, quote_ident(column), quote_ident(schema), quote_ident(relname),
+            "PUBLIC" if grantee == "PUBLIC" else quote_ident(grantee),
+            " WITH GRANT OPTION" if grantable else ""))
     add("")
 
     for name, definition in transport.read_only_rows(FUNCTIONS % (quote(schema), sql_array(functions))):

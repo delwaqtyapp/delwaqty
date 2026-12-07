@@ -27,9 +27,15 @@ name: Nightly prod dump (encrypted)
 # jobs, realtime publications and extensions; those are re-created from the
 # migrations or re-uploaded. Ownership is dropped (--no-owner) but privileges
 # are kept (no --no-privileges), so a restore keeps the ACL hardening.
+# PARKED 2026-12-06: the nightly dump has moved to the production migration lane,
+# which already has pg_dump 17 and a verified read-only pooler login in its own
+# sandbox, where the credential is filled at use time and never copied into a
+# repository secret. This workflow is kept for its documentation and can still be
+# run by hand once the owner chooses to configure it; it no longer runs on a
+# schedule, because a scheduled run whose job is skipped by BACKUP_ENABLED=false
+# reports nothing at all, and seven nights of silent skips look exactly like seven
+# nights of successful backups to anyone reading the Actions tab.
 on:
-  schedule:
-    - cron: '17 1 * * *'
   workflow_dispatch:
 
 permissions:

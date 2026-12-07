@@ -1,0 +1,26 @@
+# Verify exceptions, read by tool/apply_migration.py --verify.
+#
+# A registry row records what actually ran on that target. Where a migration was
+# applied there from a file that is not the repo's file, the row and the file
+# disagree forever, and rewriting the row to match would make the registry claim
+# the substitution never happened. So the disagreement is named here instead:
+# this target, this version, why it stands, and what ends it.
+#
+#
+# THIS FILE IS AUTHORITY, NOT CONFIGURATION. A line keyed on (target, version)
+# turns a DIFFERS verdict into EXCUSED, so whoever can edit it can excuse any
+# disagreement on any target. Review it like a migration: a reviewer reads the
+# reason, checks it against the target, and asks what ends it. A line without a
+# stated end is a permanent licence to disagree and should be refused.
+#
+# One line per exception: `<target> <version> <why it stands, and what ends it>`.
+# The target is the one the run was given: project:<ref> for the management API,
+# user@host/database for psql. Keyed by target as well as version, so the same
+# drift on another project is not covered by it.
+#
+# An exception goes stale the moment the row and the file agree again, and
+# --verify --strict refuses a stale one: nothing re-applies a recorded version
+# through this tool, so a match means someone reconciled the row, and the line
+# should go. --verify without --strict reports it and carries on.
+
+project:bttnlkmwhorjamzemwda 704 prod's 704 was applied from a substituted file: seven-column product_selling_units, no policies, no get_my_product_units. The row records what actually ran, and 910 repaired the shape rather than re-running 704. ADR-177, 910. Ends when 704 is legitimately re-applied here and the row matches the repo file.

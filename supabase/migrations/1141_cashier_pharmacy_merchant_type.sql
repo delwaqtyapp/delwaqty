@@ -1,8 +1,6 @@
--- PENDING NUMBER: this body is complete and it is not a migration until the merger
--- assigns a number that is free across all refs. It lives under docs/pending so no
--- applier picks it up. When the number arrives this file becomes
--- supabase/migrations/<number>_cashier_pharmacy_merchant_type.sql and its rollback
--- becomes supabase/rollback/<number>_..._rollback.sql.
+-- 1141: the pharmacy merchant type, server side. Number assigned by the merger, which
+-- swept all refs: 1140 went to the rules series' 0007 (cashier_refusal_clearing) as the
+-- lowest number above every claim, and this is the next one.
 --
 -- Why: the owner asked for pharmacies inside the cashier on 6 December, with medicine
 -- sales on the platform stopped until the company is registered. The till cannot offer

@@ -1,4 +1,4 @@
--- PENDING NUMBER. The rollback for the pharmacy merchant type.
+-- 1141 rollback: the pharmacy merchant type.
 --
 -- It pins the body it installs AND the body it restores: is_cashier_type goes back to
 -- 444's exact array, and the constraint goes back to 483's exact array. Neither is

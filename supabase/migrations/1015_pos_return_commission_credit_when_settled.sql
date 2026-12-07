@@ -141,7 +141,14 @@ $r$  IF v_pc.status = 'settled' THEN
       RETURN 'settled';
     END IF;
     v_g := GREATEST(p_returned_after - p_returned_before, 0);
-    v_c := public.calculate_commission(v_g, v_pc.commission_rate);
+    -- The credit is the change in the CUMULATIVE commission, not the commission on
+    -- the increment. Rounding each increment on its own credits more than the sale
+    -- ever recorded whenever the two rounded amounts differ: two 0.05 returns of a
+    -- 0.10 sale at 10% would credit 0.01 each and 0.02 in total, against the 0.01
+    -- the sale recorded. The difference of the cumulative commission cannot drift
+    -- that way, because the second figure is computed from the same rounding.
+    v_c := public.calculate_commission(p_returned_after, v_pc.commission_rate)
+         - public.calculate_commission(p_returned_before, v_pc.commission_rate);
     INSERT INTO public.platform_commissions(
       member_id, reference_type, reference_id, gross_amount, commission_rate,
       commission_amount, net_amount, currency, status, created_by)

@@ -244,6 +244,32 @@ BEGIN
     END IF;
   END;
 
+  -- ── Two half returns credit the sale's commission once ───────────────────
+  -- 0.10 at 10% records 0.01 of commission. Returning it in two halves must credit
+  -- 0.01 in total, not 0.01 twice: the credit is the change in the cumulative
+  -- commission, so the rounded halves add up to the commission on the whole.
+  DECLARE
+    v_sale_small uuid := gen_random_uuid();
+    v_ret_a uuid := gen_random_uuid();
+    v_ret_b uuid := gen_random_uuid();
+    v_credit numeric;
+  BEGIN
+    INSERT INTO public.platform_commissions
+      (member_id,reference_type,reference_id,gross_amount,commission_rate,
+       commission_amount,net_amount,currency,status,created_at)
+    VALUES (v_owner,'pos_sale',v_sale_small,0.10,10,0.01,0.09,'EGP','settled','2001-03-09 12:00:00+00');
+
+    PERFORM public._pos_return_commission(v_sale_small, 0.10, 0.00, 0.05, v_ret_a);
+    PERFORM public._pos_return_commission(v_sale_small, 0.10, 0.05, 0.10, v_ret_b);
+
+    SELECT COALESCE(sum(commission_amount), 0) INTO v_credit
+      FROM public.platform_commissions
+     WHERE reference_type='pos_sale_return' AND reference_id IN (v_ret_a, v_ret_b);
+    IF v_credit IS DISTINCT FROM -0.01 THEN
+      RAISE EXCEPTION '1015: two half returns of a 0.10 sale credited % in commission, expected the -0.01 the sale recorded', v_credit;
+    END IF;
+  END;
+
   -- The old overload is gone: nothing can reach the behaviour this replaces.
   IF to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)') IS NOT NULL THEN
     RAISE EXCEPTION '1015: the 4-argument _pos_return_commission is still installed';

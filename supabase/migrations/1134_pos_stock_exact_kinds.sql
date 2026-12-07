@@ -144,7 +144,13 @@ BEGIN
   IF v_src LIKE '%pos.stock_kind%' THEN
     RAISE NOTICE '1134: _pos_void_core already states its kind, skipped';
   ELSE
-    IF md5(v_src) <> 'ff0ca9cb7f3fbde427116313569082b5' OR length(v_src) <> 3229 THEN
+    -- 985 installs this body and production holds it. The ff0ca9cb/3229 that stood here
+    -- came from a harness run that applied this series BEFORE 985: the pgTAP harness holds
+    -- nine migrations out of the startup set, 985 among them, and derives the holdout from
+    -- the requires edges in DEPENDENCIES.txt. 1134 declared only "requires 1131 1132", so it
+    -- ran before 985 and saw the body 442 left behind. The order is declared, not accidental:
+    -- see the 1134 edge added to DEPENDENCIES.txt in this commit.
+    IF md5(v_src) <> '5d9080e5148a635e2c859d9ef54b385e' OR length(v_src) <> 4959 THEN
       RAISE EXCEPTION '1134: _pos_void_core is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);

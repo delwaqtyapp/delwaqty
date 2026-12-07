@@ -160,7 +160,11 @@
 # in order. This is the one registry of the old-to-new mapping.
 1132 requires 1131
 1133 requires 1131
-1134 requires 1131 1132
+# 1134 pins _pos_void_core (985 installs it) and cashier_return_sale / cashier_return_undo
+# (1001 installs them), so it must apply after both. Without the edges the pgTAP harness
+# keeps 1134 in the startup set and runs it before 985 and 1001 ever apply, which is how
+# it came to see 442's _pos_void_core body instead of 985's.
+1134 requires 985 1001 1131 1132
 1135 requires 1131
 1136 requires 1131 1133
 1137 requires 985 1131

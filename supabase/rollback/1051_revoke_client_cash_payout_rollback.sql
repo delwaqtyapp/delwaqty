@@ -7,12 +7,18 @@
 -- because that state is safe.
 --
 -- The pre-image lives in a COMMENT ON FUNCTION under the marker '1051 acl pre-image:',
--- written by the first application of 1051 before it changed anything. This file
--- refuses when the marker is absent, refuses when the ACL is not the state 1051 left,
--- and then restores exactly the flags that were recorded - including service_role,
--- which 749 left without EXECUTE and 1051 granted, but which may have held it for a
--- reason of its own. A rollback that revoked service_role unconditionally would be
--- restoring a state it never measured.
+-- written by the first application of 1051 before it changed anything. It records
+-- DIRECT grants, read from pg_proc.proacl, for PUBLIC, anon, authenticated and
+-- service_role - not effective privilege. The difference matters twice over: a role
+-- that inherited EXECUTE through PUBLIC is recorded as not holding it, and is not
+-- granted it here, so the privilege arrives by the route it left by; and a role that
+-- held it directly is granted it directly, which is what a later REVOKE will act on.
+--
+-- This file refuses when the marker is absent, and refuses when the ACL is not the
+-- state 1051 left. It does not derive a target from what it finds: with no recorded
+-- original there is nothing here that can be trusted to restore, and a restore that
+-- lands the right privilege by a different route passes an equality check while
+-- changing what the next revoke does. So a lost pre-image is a stop, not a guess.
 --
 -- Run it only through scripts/run_rollback.sh; this file carries no BEGIN/COMMIT.
 
@@ -26,7 +32,7 @@ BEGIN
   FOREACH v_t IN ARRAY v_targets LOOP
     v_comment := COALESCE(obj_description(v_t::regprocedure, 'pg_proc'), '');
     IF position('1051 acl pre-image: ' in v_comment) = 0 THEN
-      RAISE EXCEPTION '1051 rollback: % carries no pre-image comment. This rollback restores what 1051 measured and will not guess at it; re-apply 1051 to record the pre-image, or restore the grants by hand and say so.', v_t;
+      RAISE EXCEPTION '1051 rollback: % carries no pre-image comment, so this rollback has no recorded original to restore and will not invent one. Do not re-apply 1051 to re-record it: the grants are restricted now, and that would record the restricted state as the original. Restore the grants from a source that can be verified independently (a pg_proc.proacl from before 1051, or the grant 749 installs), state what you restored, and only then treat this pair as rolled back.', v_t;
     END IF;
     IF has_function_privilege('authenticated', v_t::regprocedure, 'EXECUTE')
        OR has_function_privilege('anon', v_t::regprocedure, 'EXECUTE')
@@ -45,7 +51,8 @@ DECLARE
   v_comment text;
   v_flags jsonb;
   v_old text;
-  v_public_now boolean;
+  v_acl aclitem[];
+  v_direct jsonb;
   v_marker text := '1051 acl pre-image: ';
 BEGIN
   FOREACH v_t IN ARRAY v_targets LOOP
@@ -70,27 +77,39 @@ BEGIN
 
     EXECUTE format('COMMENT ON FUNCTION %s IS %L', v_t, NULLIF(v_old, ''));
 
-    -- verified against the flags this rollback just restored, not against what 749
-    -- happens to leave: a database where service_role held EXECUTE before 1051 must
-    -- still hold it after the rollback, and this is the assertion that says so
-    IF has_function_privilege('authenticated', v_t::regprocedure, 'EXECUTE') IS DISTINCT FROM (v_flags ->> 'authenticated')::boolean THEN
-      RAISE EXCEPTION '1051 rollback postcheck: authenticated is not back to the recorded pre-image on %', v_t;
+    -- verified against the grants this rollback just restored, read the same way they
+    -- were recorded: direct grants from the ACL, not effective privilege. A database
+    -- where service_role held EXECUTE before 1051 must still hold it after the
+    -- rollback, and a role that held EXECUTE only through PUBLIC must not come back
+    -- holding it directly.
+    SELECT p.proacl INTO v_acl FROM pg_proc p WHERE p.oid = v_t::regprocedure;
+    v_direct := jsonb_build_object(
+      'public',        EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'),
+      'anon',          EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 'anon'::regrole::oid AND a.privilege_type = 'EXECUTE'),
+      'authenticated', EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 'authenticated'::regrole::oid AND a.privilege_type = 'EXECUTE'),
+      'service_role',  EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 'service_role'::regrole::oid AND a.privilege_type = 'EXECUTE'));
+    IF v_acl IS NULL THEN
+      v_direct := v_direct || jsonb_build_object('public', true);
     END IF;
-    IF has_function_privilege('anon', v_t::regprocedure, 'EXECUTE') IS DISTINCT FROM (v_flags ->> 'anon')::boolean THEN
-      RAISE EXCEPTION '1051 rollback postcheck: anon is not back to the recorded pre-image on %', v_t;
+
+    IF (v_direct ->> 'public')::boolean IS DISTINCT FROM (v_flags ->> 'public')::boolean
+       OR (v_direct ->> 'anon')::boolean IS DISTINCT FROM (v_flags ->> 'anon')::boolean
+       OR (v_direct ->> 'authenticated')::boolean IS DISTINCT FROM (v_flags ->> 'authenticated')::boolean
+       OR (v_direct ->> 'service_role')::boolean IS DISTINCT FROM (v_flags ->> 'service_role')::boolean THEN
+      RAISE EXCEPTION '1051 rollback postcheck: the direct grants on % are % and the recorded pre-image is %', v_t, v_direct::text, v_flags::text;
     END IF;
-    IF has_function_privilege('service_role', v_t::regprocedure, 'EXECUTE') IS DISTINCT FROM (v_flags ->> 'service_role')::boolean THEN
-      RAISE EXCEPTION '1051 rollback postcheck: service_role is not back to the recorded pre-image on %', v_t;
+
+    -- the effective privilege follows from the direct grants; this says the restore
+    -- actually took effect, not that it took the route it was meant to
+    IF has_function_privilege('authenticated', v_t::regprocedure, 'EXECUTE') IS DISTINCT FROM
+         ((v_flags ->> 'authenticated')::boolean OR (v_flags ->> 'public')::boolean) THEN
+      RAISE EXCEPTION '1051 rollback postcheck: authenticated''s effective EXECUTE on % does not follow from the recorded grants', v_t;
     END IF;
-    SELECT COALESCE((SELECT CASE WHEN p.proacl IS NULL THEN true
-                                 ELSE EXISTS (SELECT 1 FROM aclexplode(p.proacl) a
-                                               WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')
-                            END
-                      FROM pg_proc p WHERE p.oid = v_t::regprocedure), false)
-      INTO v_public_now;
-    IF v_public_now IS DISTINCT FROM (v_flags ->> 'public')::boolean THEN
-      RAISE EXCEPTION '1051 rollback postcheck: PUBLIC is not back to the recorded pre-image on %', v_t;
-    END IF;
+
     IF position(v_marker in COALESCE(obj_description(v_t::regprocedure, 'pg_proc'), '')) > 0 THEN
       RAISE EXCEPTION '1051 rollback postcheck: the pre-image comment is still on %', v_t;
     END IF;

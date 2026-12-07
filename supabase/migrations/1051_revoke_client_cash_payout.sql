@@ -70,10 +70,22 @@
 --   existed. So before changing anything, this file records the pre-image ACL of each
 --   function in a COMMENT ON FUNCTION under the marker '1051 acl pre-image:', and the
 --   rollback reads that comment, refuses when it is absent, verifies the ACL is the
---   state this file produced, and restores exactly the flags that were recorded. Any
---   comment the function already carried is kept after the marker and put back
---   untouched. A comment rather than a table because a new table in public needs an
---   RLS and revoke decision that is not this file's to make.
+--   state this file produced, and restores exactly the grants that were recorded. The
+--   record is of DIRECT grants read from pg_proc.proacl, not of effective privilege:
+--   a role that inherited EXECUTE through PUBLIC is recorded as not holding it, so the
+--   rollback does not turn an inherited grant into a direct one. Any comment the
+--   function already carried is kept after the marker and put back untouched. A
+--   comment rather than a table because a new table in public needs an RLS and revoke
+--   decision that is not this file's to make.
+--
+--   What this file will not do is record a pre-image that is already the state it
+--   produces. If the comment is lost while the grants stay restricted, re-applying
+--   would capture the restricted ACL as the original, the rollback would restore it,
+--   and its own postchecks would pass because they verify against what it just
+--   restored. That is a rollback that derives its target from the state it finds, and
+--   the only defence is a recorded original: so the record block refuses by name when
+--   the ACL already looks like this file's output, and names the override for the
+--   operator who genuinely had that state before the revoke.
 --
 -- Apply order: after 749, which creates both functions. Depends on nothing else,
 -- re-emits no body, and changes no signature.
@@ -138,22 +150,30 @@ DECLARE
   v_t      text;
   v_flags  jsonb;
   v_old    text;
+  v_acl    aclitem[];
   v_marker text := '1051 acl pre-image: ';
+  v_force  boolean := COALESCE(current_setting('1051.record_preimage', true), '') = 'force';
 BEGIN
   FOREACH v_t IN ARRAY v_targets LOOP
+    SELECT p.proacl INTO v_acl FROM pg_proc p WHERE p.oid = v_t::regprocedure;
+    -- Direct grants, read from the ACL itself. has_function_privilege would report the
+    -- EFFECTIVE privilege, so a role that inherited EXECUTE through PUBLIC would be
+    -- recorded as holding it directly; the rollback would then grant it directly and
+    -- the privilege would arrive by a different route than it left by. A NULL proacl
+    -- is the default, which is EXECUTE to PUBLIC and to nobody else.
     v_flags := jsonb_build_object(
-      'authenticated', has_function_privilege('authenticated', v_t::regprocedure, 'EXECUTE'),
-      'anon',          has_function_privilege('anon',          v_t::regprocedure, 'EXECUTE'),
-      'service_role',  has_function_privilege('service_role',  v_t::regprocedure, 'EXECUTE'),
-      -- PUBLIC is not a role, so it is read from the ACL itself: a NULL proacl means
-      -- the default, which grants EXECUTE to PUBLIC. Measured, not assumed, because
-      -- 749 revoked it here and the rollback must not put it back if it was not there.
-      'public',        COALESCE((SELECT CASE WHEN p.proacl IS NULL THEN true
-                                              ELSE EXISTS (SELECT 1 FROM aclexplode(p.proacl) a
-                                                            WHERE a.grantee = 0
-                                                              AND a.privilege_type = 'EXECUTE')
-                                         END
-                                   FROM pg_proc p WHERE p.oid = v_t::regprocedure), false));
+      'public',        EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'),
+      'anon',          EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 'anon'::regrole::oid AND a.privilege_type = 'EXECUTE'),
+      'authenticated', EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 'authenticated'::regrole::oid AND a.privilege_type = 'EXECUTE'),
+      'service_role',  EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 'service_role'::regrole::oid AND a.privilege_type = 'EXECUTE'));
+    IF v_acl IS NULL THEN
+      v_flags := v_flags || jsonb_build_object('public', true);
+    END IF;
+
     v_old := COALESCE(obj_description(v_t::regprocedure, 'pg_proc'), '');
     -- A second application must NOT overwrite the pre-image: by then the ACL is the
     -- state this file produced, and recording that as the pre-image would make the
@@ -162,6 +182,19 @@ BEGIN
       RAISE NOTICE '1051: % already carries a pre-image; keeping the one recorded when the revoke first applied', v_t;
       CONTINUE;
     END IF;
+
+    -- And a pre-image that already looks exactly like the state this file leaves is not
+    -- a pre-image: it is this file's own output, seen after its comment was lost. The
+    -- rollback would then restore the restricted state as if it were the original and
+    -- pass its own postchecks, because they verify against what it just restored.
+    IF NOT v_force
+       AND NOT (v_flags ->> 'public')::boolean
+       AND NOT (v_flags ->> 'anon')::boolean
+       AND NOT (v_flags ->> 'authenticated')::boolean
+       AND (v_flags ->> 'service_role')::boolean THEN
+      RAISE EXCEPTION '1051 aborted: % already has the ACL this file produces (no PUBLIC, anon or authenticated EXECUTE; service_role only), so there is no pre-image here to record. The pre-image comment was most likely lost after 1051 applied, and re-recording now would make the rollback restore this restricted state as if it were the original. Restore the grants from a source that can be verified independently (a pg_proc.proacl from before 1051, or the grant 749 installs) and say so - or, if this really was the state before the revoke, set 1051.record_preimage = ''force'' in this transaction.', v_t;
+    END IF;
+
     EXECUTE format('COMMENT ON FUNCTION %s IS %L', v_t, v_marker || v_flags::text || E'\n' || v_old);
   END LOOP;
 END

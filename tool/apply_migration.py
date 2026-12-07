@@ -1719,9 +1719,13 @@ def preflight(transport, migrations):
             continue
         wanted = sorted(set(replaced) | {d[0] for d in declarations})
         actual, present = verified_bodies(transport, wanted)
+        # Present and absent are both planned: a function the target does not have
+        # yet can be created by another writer between this read and the batch, and
+        # the file's CREATE OR REPLACE would then overwrite it with nothing
+        # compared. Absence is a state the guard can hold the target to.
         for ident, body in actual.items():
-            if body is not None:
-                migration.planned_bodies[ident] = (body[0], body[1])
+            migration.planned_bodies[ident] = (
+                None if body is None else (body[0], body[1]))
         expected = {}
         for ident in wanted:
             best = None
@@ -1760,21 +1764,32 @@ def preflight(transport, migrations):
 
 
 def ack_guard(migration):
-    """The in-transaction re-check of every acknowledged overwrite.
+    """The in-transaction re-check of every body the plan verified.
 
-    The plan read each body and the operator declared the hash it read. A body
+    Not only the declared ones: a body that matched its history at plan time can
+    be replaced before the batch runs, and that overwrite would be silent. A body
     can change between those two runs, and a check that can be raced is a check
     that will be raced. This runs inside the same transaction as the migration
-    text, before it, so the hash either still matches or nothing is written.
+    text, before it, so each body either still matches or nothing is written.
+    A function that was absent at plan time must still be absent.
     """
     planned = getattr(migration, "planned_bodies", {}) or {}
     if not planned:
         return ""
     lines = ["DO $body_guard$", "DECLARE", "  v_md5 text;", "  v_len bigint;", "BEGIN"]
-    for ident, (digest, length) in sorted(planned.items()):
+    for ident, spec in sorted(planned.items()):
         lines.append("  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len "
                      "FROM pg_proc WHERE oid = to_regprocedure(%s);"
                      % sql_literal(ident))
+        if spec is None:
+            lines.append(
+                "  IF v_md5 IS NOT NULL THEN\n"
+                "    RAISE EXCEPTION 'refused: %s was absent at the plan and "
+                "exists now, so this file would overwrite a body nothing "
+                "compared';\n"
+                "  END IF;" % ident.replace("%", "%%"))
+            continue
+        digest, length = spec
         lines.append(
             "  IF v_md5 IS DISTINCT FROM %s OR v_len IS DISTINCT FROM %d THEN\n"
             "    RAISE EXCEPTION 'refused: the body of %s changed after the plan - "
@@ -2678,6 +2693,11 @@ def self_test():
          and "to_regprocedure('public._ops_scope_region(uuid)')" in batch)
     case("the re-check sits before the migration text",
          batch.index("$body_guard$") < batch.index("CREATE OR REPLACE"))
+    _M.planned_bodies = {"public._preflight_absent(uuid)": None}
+    batch = build_batch(_M())
+    case("a function absent at the plan must still be absent inside the batch",
+         "$body_guard$" in batch and "was absent at the plan" in batch
+         and "changed after the plan" not in batch)
     _M.planned_bodies = {}
     case("a file with nothing planned carries no re-check",
          "$body_guard$" not in build_batch(_M()))

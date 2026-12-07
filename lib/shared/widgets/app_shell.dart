@@ -8,6 +8,7 @@ import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/core/module/feature_registry.dart';
 import 'package:delwaqty/core/module/shell_customization.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/glass_field.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
@@ -70,6 +71,7 @@ class AppShell extends ConsumerWidget {
       builder: (ctx) {
         final cs = Theme.of(ctx).colorScheme;
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final chrome = glassChromeOf(ctx);
         return Dialog(
           backgroundColor: Colors.transparent,
           elevation: 0,
@@ -77,19 +79,26 @@ class AppShell extends ConsumerWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(AppSpacing.d32),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+              filter: ImageFilter.blur(
+                sigmaX: chrome?.blur ?? 28,
+                sigmaY: chrome?.blur ?? 28,
+              ),
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 280),
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? Colors.black.withValues(alpha: 0.55)
-                      : Colors.white.withValues(alpha: 0.78),
+                  color:
+                      chrome?.fill ??
+                      (isDark
+                          ? Colors.black.withValues(alpha: 0.55)
+                          : Colors.white.withValues(alpha: 0.78)),
                   borderRadius: BorderRadius.circular(AppSpacing.d32),
                   border: Border.all(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.14)
-                        : Colors.black.withValues(alpha: 0.06),
+                    color:
+                        chrome?.border ??
+                        (isDark
+                            ? Colors.white.withValues(alpha: 0.14)
+                            : Colors.black.withValues(alpha: 0.06)),
                   ),
                   boxShadow: [
                     BoxShadow(
@@ -287,12 +296,17 @@ class _TransparentBottomNav extends StatelessWidget {
           // blur stays smooth on low-end phones, and the translucent
           // surface alone keeps the bar readable if a device throttles the
           // filter.
-          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          filter: ImageFilter.blur(
+            sigmaX: glassChromeOf(context)?.blur ?? 8,
+            sigmaY: glassChromeOf(context)?.blur ?? 8,
+          ),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.1)
-                  : Colors.white.withValues(alpha: 0.72),
+              color:
+                  glassChromeOf(context)?.fill ??
+                  (isDark
+                      ? Colors.white.withValues(alpha: 0.1)
+                      : Colors.white.withValues(alpha: 0.72)),
               borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
               border: Border.all(
                 color: isDark
@@ -364,6 +378,7 @@ class GlassMenuPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    final chrome = glassChromeOf(context);
     final user = authState is AuthAuthenticated
         ? (authState as AuthAuthenticated).user
         : null;
@@ -378,14 +393,19 @@ class GlassMenuPanel extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+        filter: ImageFilter.blur(
+          sigmaX: chrome?.blur ?? 40,
+          sigmaY: chrome?.blur ?? 40,
+        ),
         child: Container(
           width: width,
           constraints: BoxConstraints(maxHeight: maxHeight),
           decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.34)
-                : Colors.white.withValues(alpha: 0.58),
+            color:
+                chrome?.fill ??
+                (isDark
+                    ? Colors.white.withValues(alpha: 0.34)
+                    : Colors.white.withValues(alpha: 0.58)),
             borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
             border: Border.all(
               color: isDark

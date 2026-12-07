@@ -254,3 +254,29 @@ class GlassFieldBackground extends StatelessWidget {
     );
   }
 }
+
+/// The fill, blur and hairline a chrome surface takes on a field: a nav bar, a
+/// menu panel, a dialog, a floating control. Null when no field is in force, so
+/// every caller keeps the values it has always painted and the app as it stands
+/// does not move.
+class GlassChrome {
+  const GlassChrome({
+    required this.fill,
+    required this.blur,
+    required this.border,
+  });
+
+  final Color fill;
+  final double blur;
+  final Color border;
+}
+
+GlassChrome? glassChromeOf(BuildContext context) {
+  final GlassFieldData field = GlassFieldData.of(context);
+  if (field.kind == GlassFieldKind.flatWhite) return null;
+  return GlassChrome(
+    fill: field.panelFillColor.withValues(alpha: field.panelFill.alpha),
+    blur: field.panelBlur,
+    border: field.panelBorder ?? const Color(0x24FFFFFF),
+  );
+}

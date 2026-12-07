@@ -16,6 +16,13 @@ and the roles that hold no grant, because a dump that lists only what
 Column grants (pg_attribute.attacl) are emitted as well, and counted in the
 artifact's own `-- SHAPE_DUMP COLUMN ACLS` line, because a grant that names a
 column is not in relacl and is not an object in any count a rehearsal makes.
+Function grants (pg_proc.proacl) are emitted too, and every function gets an
+explicit `REVOKE ALL ... FROM PUBLIC` before its grants, because a function
+created without an ACL is granted EXECUTE to PUBLIC by default: without that
+line a restore hands PUBLIC execute on every function in the schema, the
+SECURITY DEFINER ones included. A function whose ACL is that default is written
+out as an explicit `GRANT EXECUTE ... TO PUBLIC`, so the artifact states the ACL
+instead of relying on a default that a later change could move.
 
 This paragraph used to say "every grant on every table and view", and that was
 false. Production holds 27 column grants - 11 columns of public.cashier_devices,
@@ -29,12 +36,12 @@ checked against. The list below was written by someone who knew four categories
 they had left out, and there were five:
 check this paragraph against the catalog, not against memory.
 
-Coverage stops at relation and column grants on the tables and views named on
-the command line. Not dumped: grants on functions, sequences, types and domains,
-schemas, databases, languages, foreign servers, large objects, tablespaces and
-parameters (pg_parameter_acl); ownership; default privileges (pg_default_acl);
-and nothing outside the schema passed on the command line - auth and storage are
-out of scope. Not dumped either, as object classes: composite types (only enums
+Coverage stops at relation, column and function grants on the tables, views and
+functions named on the command line. Not dumped: grants on sequences, types and
+domains, schemas, databases, languages, foreign servers, large objects,
+tablespaces and parameters (pg_parameter_acl); ownership; default privileges
+(pg_default_acl); and nothing outside the schema passed on the command line -
+auth and storage are out of scope. Not dumped either, as object classes: composite types (only enums
 and domains are), aggregates, window functions and procedures (only plain
 functions), domain constraints, partitioned and foreign tables (only relkind
 'r'), identity columns, column collation and storage, sequence current values
@@ -209,10 +216,32 @@ SELECT c.relname, a.attname,
 """
 
 FUNCTIONS = """
-SELECT p.proname, pg_get_functiondef(p.oid)
+SELECT p.proname, p.oid::regprocedure::text,
+       CASE WHEN p.proacl IS NULL THEN 'default' ELSE 'explicit' END,
+       pg_get_functiondef(p.oid)
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
  WHERE n.nspname = %s AND p.proname = ANY(%s) AND p.prokind = 'f'
- ORDER BY p.proname
+ ORDER BY p.proname, p.oid::regprocedure::text
+"""
+
+# The grants on those functions. pg_get_functiondef carries none of them, and a
+# function created without an explicit ACL is granted EXECUTE to PUBLIC by
+# default - so a dump that emitted only the definitions would hand PUBLIC
+# execute on every function in the schema, including the SECURITY DEFINER ones.
+# That is the wrong direction for a restore to be wrong in: a missing grant
+# makes a screen fail and someone fixes it, a widened one makes everything work
+# while the surface is open. Production holds an explicit ACL on some functions
+# and the default on the rest, and the artifact writes out which is which.
+FUNCTION_ACLS = """
+SELECT p.oid::regprocedure::text,
+       CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee) END,
+       x.privilege_type,
+       x.is_grantable
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  CROSS JOIN LATERAL aclexplode(p.proacl) x
+ WHERE n.nspname = %s AND p.proname = ANY(%s) AND p.prokind = 'f'
+ ORDER BY 1, 2, 3
 """
 
 
@@ -490,8 +519,35 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
             " WITH GRANT OPTION" if grantable else ""))
     add("")
 
-    for name, definition in transport.read_only_rows(FUNCTIONS % (quote(schema), sql_array(functions))):
+    # Every function gets an explicit REVOKE from PUBLIC before any grant,
+    # because the default a bare CREATE leaves behind is PUBLIC execute. A
+    # function whose proacl is NULL is the default case, and it is written out
+    # rather than left implicit: a dump that carried only the explicit ACLs would
+    # reproduce the default silently on the functions nobody had hardened, and
+    # say nothing at all about them.
+    function_acl_rows = list(transport.read_only_rows(
+        FUNCTION_ACLS % (quote(schema), sql_array(functions)))) if functions else []
+    grants_by_signature = {}
+    for signature, grantee, privilege, grantable in function_acl_rows:
+        grants_by_signature.setdefault(signature, []).append((grantee, privilege, grantable))
+    function_rows = list(transport.read_only_rows(
+        FUNCTIONS % (quote(schema), sql_array(functions))))
+    add("-- SHAPE_DUMP FUNCTION ACLS functions=%d explicit=%d default_public=%d granted=%d"
+        % (len(function_rows),
+           sum(1 for row in function_rows if row[2] == "explicit"),
+           sum(1 for row in function_rows if row[2] == "default"),
+           len(function_acl_rows)))
+    for name, signature, acl_state, definition in function_rows:
         add(definition.strip().rstrip(";") + ";")
+        add("REVOKE ALL ON FUNCTION %s FROM PUBLIC;" % signature)
+        if acl_state == "default":
+            add("GRANT EXECUTE ON FUNCTION %s TO PUBLIC;" % signature)
+        else:
+            for grantee, privilege, grantable in sorted(grants_by_signature.get(signature, [])):
+                add("GRANT %s ON FUNCTION %s TO %s%s;" % (
+                    privilege, signature,
+                    "PUBLIC" if grantee == "PUBLIC" else quote_ident(grantee),
+                    " WITH GRANT OPTION" if grantable else ""))
         add("")
 
     if not with_rows:

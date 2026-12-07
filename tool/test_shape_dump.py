@@ -58,6 +58,35 @@ class FakeTransport:
                  " SELECT 1 AS one;",
                  ""),
             ]
+        if "pg_proc" in sql and "aclexplode" in sql:
+            # Function grants. fn_hardened has an explicit ACL (someone revoked the
+            # default and granted two roles); fn_default has none, which is the
+            # default case and the one a grant-only dump would leave silent.
+            return [
+                ("public.fn_hardened(uuid)", "authenticated", "EXECUTE", False),
+                ("public.fn_hardened(uuid)", "service_role", "EXECUTE", False),
+            ]
+        if "pg_get_functiondef" in sql:
+            if "regprocedure" not in sql:
+                # The pre-fix query: two columns. Answering it with the old shape
+                # lets the control fail on the assertions rather than on an
+                # unpacking error, so the control reports why it failed.
+                return [
+                    ("fn_default",
+                     "CREATE OR REPLACE FUNCTION public.fn_default()\n RETURNS integer\n"
+                     " LANGUAGE sql\nAS $function$SELECT 1$function$"),
+                    ("fn_hardened",
+                     "CREATE OR REPLACE FUNCTION public.fn_hardened(p uuid)\n RETURNS integer\n"
+                     " LANGUAGE sql\nAS $function$SELECT 2$function$"),
+                ]
+            return [
+                ("fn_default", "public.fn_default()", "default",
+                 "CREATE OR REPLACE FUNCTION public.fn_default()\n RETURNS integer\n"
+                 " LANGUAGE sql\nAS $function$SELECT 1$function$"),
+                ("fn_hardened", "public.fn_hardened(uuid)", "explicit",
+                 "CREATE OR REPLACE FUNCTION public.fn_hardened(p uuid)\n RETURNS integer\n"
+                 " LANGUAGE sql\nAS $function$SELECT 2$function$"),
+            ]
         if "attacl" in sql:
             # Column grants, the class relacl cannot carry. Two on a table and one
             # on a view, so the test covers both.
@@ -97,7 +126,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         out = str(Path(tmp) / "shape.sql")
         rc = shape_dump.dump(transport, "public", ["rides"], ["deliveries", "v_plain"],
-                             [], out, with_rows=False)
+                             ["fn_default", "fn_hardened"], out, with_rows=False)
         assert rc == 0, "dump returned %r" % (rc,)
         text = Path(out).read_text(encoding="utf-8")
 
@@ -158,6 +187,30 @@ def main():
         failures.append("column grants must be read from pg_attribute.attacl, "
                         "which is where they live")
 
+    # Function grants: the class where being wrong widens the surface instead of
+    # narrowing it. A function created without an ACL is PUBLIC-executable, so
+    # every function needs an explicit REVOKE, and the default case needs the
+    # default written out rather than left to a CREATE the dump controls.
+    want("-- SHAPE_DUMP FUNCTION ACLS functions=2 explicit=1 default_public=1 granted=2",
+         "the artifact must state how many functions it revoked from PUBLIC and how "
+         "many ACL rows it carried")
+    want("REVOKE ALL ON FUNCTION public.fn_default() FROM PUBLIC;",
+         "a function with the default ACL must still be revoked from PUBLIC")
+    want("GRANT EXECUTE ON FUNCTION public.fn_default() TO PUBLIC;",
+         "the default ACL must be written out, not left implicit - otherwise the "
+         "restore is narrower than the target and nothing says so")
+    want("REVOKE ALL ON FUNCTION public.fn_hardened(uuid) FROM PUBLIC;",
+         "a hardened function must be revoked before its grants are replayed")
+    want('GRANT EXECUTE ON FUNCTION public.fn_hardened(uuid) TO "authenticated";',
+         "an explicit function grant must be replayed")
+    want('GRANT EXECUTE ON FUNCTION public.fn_hardened(uuid) TO "service_role";',
+         "every grantee of a function must be replayed, not only the first")
+    want_not("GRANT EXECUTE ON FUNCTION public.fn_hardened(uuid) TO PUBLIC;",
+              "a function whose ACL was revoked from PUBLIC must not be re-granted to it")
+    if not any("aclexplode(p.proacl)" in sql for sql in transport.seen):
+        failures.append("function grants must be read from pg_proc.proacl, "
+                        "which is where they live")
+
     # The docstring is part of the artifact's contract. Its own principle is that
     # silence about a category reads as an empty category, so a class the dump
     # does not carry must be named there, and a class it does carry must be named
@@ -189,9 +242,10 @@ def main():
             print("  - " + failure)
         return 1
 
-    print("ok: reloptions, relation ACLs and column ACLs carried for tables and views "
+    print("ok: reloptions, relation ACLs, column ACLs and function ACLs carried "
           "(%d catalog reads; view WITH clause, ALTER TABLE SET, every relation GRANT, "
-          "every column GRANT and both ACL summaries all present)" % len(transport.seen))
+          "every column GRANT, a REVOKE from PUBLIC on every function, and all three "
+          "promise lines present)" % len(transport.seen))
     return 0
 
 

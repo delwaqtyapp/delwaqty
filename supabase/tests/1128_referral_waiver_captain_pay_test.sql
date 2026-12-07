@@ -1,4 +1,4 @@
--- 1123 (renumbered off 979 at merge time): a waived referral delivery pays the
+-- 1128 (renumbered off 979 at merge time): a waived referral delivery pays the
 -- captain exactly what an unwaived one does
 --
 -- The claim this file proves, on two real checkouts of the same shop:

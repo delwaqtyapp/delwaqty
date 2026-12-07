@@ -1,4 +1,4 @@
--- 1123 rollback rehearsal (this file was 979 before the renumber): the rollback file is
+-- 1128 rollback rehearsal (this file was 979 before the renumber): the rollback file is
 -- run against this database, and each of its
 -- checks is shown to fail once on purpose. A rollback whose postcheck cannot raise reports
 -- success while leaving the old text in place, so "it passed" proves nothing until it has
@@ -19,13 +19,13 @@
 --      message can only come from the comma-form check, so a literal that stopped matching
 --      (the semicolon form it used to carry counts zero) fails this test either way.
 -- Fixtures roll back.
-\set rb1123 `cat supabase/rollback/1123_referral_waiver_captain_pay_rollback.sql`
+\set rb1128 `cat supabase/rollback/1128_referral_waiver_captain_pay_rollback.sql`
 BEGIN;
-CREATE TEMP TABLE rb1123_file AS SELECT :'rb1123'::text AS body;
+CREATE TEMP TABLE rb1128_file AS SELECT :'rb1128'::text AS body;
 
 DO $rehearsal$
 DECLARE
-  v_body text := (SELECT body FROM rb1123_file);
+  v_body text := (SELECT body FROM rb1128_file);
   v_msg text;
   v_ap text;
   v_user uuid := gen_random_uuid();
@@ -106,7 +106,7 @@ ROLLBACK;
 -- A. the green control, in its own transaction on the untouched migrated state: the rollback
 -- file runs as itself, with the runner's ON_ERROR_STOP, and any error here is the verdict.
 BEGIN;
-\i supabase/rollback/1123_referral_waiver_captain_pay_rollback.sql
+\i supabase/rollback/1128_referral_waiver_captain_pay_rollback.sql
 DO $green$
 BEGIN
   ASSERT position('979' in pg_get_functiondef('public.delivery_price_accept(uuid)'::regprocedure)) = 0,

@@ -1,4 +1,4 @@
--- rollback for 1123 (renumbered off 979 at merge time): a waived referral delivery
+-- rollback for 1128 (renumbered off 979 at merge time): a waived referral delivery
 -- pays the captain as if the fee were collected. The body markers stay '979' because
 -- that is the string the migration wrote and this file removes.
 --

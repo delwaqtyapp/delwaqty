@@ -1,4 +1,4 @@
--- 1123 (renumbered off 979 at merge time): a waived referral delivery pays the
+-- 1128 (renumbered off 979 at merge time): a waived referral delivery pays the
 -- captain as if the fee were collected
 --
 -- THE DEFECT. 941 zeroes the delivery fee inside create_order before the total is
@@ -48,11 +48,12 @@
 -- orders.delivery_fee when a captain's quote is accepted, so a later read cannot
 -- reconstruct what was waived at checkout.
 --
--- NUMBER. 1123, not 979. Production is at 1023 and tool/apply_migration.py refuses
--- any file at or below it, so every file in the late-landing queue moves above 1023;
--- the merger parsed this file for created and referenced objects and found it
--- independent of the other five, which is what makes a number of its own correct
--- here rather than an accident of ordering.
+-- NUMBER. 1128, not 979. Production is at 1023 and tool/apply_migration.py refuses
+-- any file at or below it, so every file in the late-landing queue moves above 1023.
+-- It was cut as 1123 and moved again: 1123 belongs to the DB keeper's
+-- pos_replay_before_eligibility, and the keeper's table is the authority on the
+-- number space. A number assigned in conversation is a proposal; the table is the
+-- record.
 --
 -- THE MARKERS IN THE BODY STAY '979' ON PURPOSE. The patch markers ('979: ...'), the
 -- drift guards (position('979' in ...)) and the rollback's matching checks are one
@@ -61,7 +62,7 @@
 -- guard miss an applied database and re-apply every patch on top of itself, and would
 -- leave the rollback unable to find what it is written to remove.
 --
--- ROLLBACK. supabase/rollback/1123_referral_waiver_captain_pay_rollback.sql removes
+-- ROLLBACK. supabase/rollback/1128_referral_waiver_captain_pay_rollback.sql removes
 -- both patches by exact inverse replacement, then drops the table and the column.
 -- Its postcheck proves the pre-state text came back - the 979 markers absent, each
 -- anchor present exactly once again - rather than that some desired end state is

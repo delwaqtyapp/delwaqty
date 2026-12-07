@@ -217,8 +217,22 @@ BEGIN
   IF v_digest_rows <> 1 THEN
     RAISE EXCEPTION '1028 test: % digest row(s) for 1028 on platform_settlements, expected exactly one', v_digest_rows;
   END IF;
-  SELECT md5(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
-                        ORDER BY grantee, privilege, is_grantable))
+  IF (SELECT row_count FROM public.migration_grant_snapshot_digests
+       WHERE migration = '1028' AND object_name = 'public.platform_settlements') <> v_snapshot THEN
+    RAISE EXCEPTION '1028 test: the digest row counts % rows and the snapshot holds %, so the two disagree about what was captured',
+      (SELECT row_count FROM public.migration_grant_snapshot_digests
+        WHERE migration = '1028' AND object_name = 'public.platform_settlements'), v_snapshot;
+  END IF;
+  -- The flag and the rows agree, and a table with grants on it is recorded as having grants: a capture
+  -- that set the flag wrongly would let a rollback skip a restore it owes.
+  IF (SELECT acl_was_null FROM public.migration_grant_snapshot_digests
+       WHERE migration = '1028' AND object_name = 'public.platform_settlements') <> (v_snapshot = 0) THEN
+    RAISE EXCEPTION '1028 test: acl_was_null says % while the snapshot holds % row(s)', 
+      (SELECT acl_was_null FROM public.migration_grant_snapshot_digests
+        WHERE migration = '1028' AND object_name = 'public.platform_settlements'), v_snapshot;
+  END IF;
+  SELECT md5(COALESCE(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
+                                 ORDER BY grantee, privilege, is_grantable), ''))
     INTO v_digest_now
     FROM public.migration_grant_snapshots
    WHERE migration = '1028' AND object_name = 'public.platform_settlements';

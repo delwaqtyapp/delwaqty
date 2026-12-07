@@ -47,6 +47,7 @@ DECLARE
   v_recorded   integer;
   v_digest     text;
   v_digest_now text;
+  v_acl_null   boolean := false;
   v_restored   text := '';
   v_skipped    text := '';
 BEGIN
@@ -68,20 +69,17 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     RAISE EXCEPTION '1028 rollback refused, nothing changed: this role cannot read public.migration_grant_snapshots (%). The table exists and the snapshot is in it; it is protected by RLS with no policy and holds no grant for this role. Run the rollback as a role that bypasses RLS - postgres, supabase_admin or service_role - and it will find the rows. Do not read this as a missing snapshot.', SQLERRM;
   END;
-  IF v_visible = 0 THEN
-    RAISE EXCEPTION '1028 rollback refused, nothing changed: public.migration_grant_snapshots is readable from here and holds no grant rows for 1028 on public.platform_settlements, so there is nothing to restore. This is not a permissions problem: the snapshot is empty for this migration.';
-  END IF;
 
   -- What the rows say now, in the order and shape the capture used.
   SELECT count(*),
-         md5(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
-                        ORDER BY grantee, privilege, is_grantable))
+         md5(COALESCE(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
+                                 ORDER BY grantee, privilege, is_grantable), ''))
     INTO v_rows_now, v_digest_now
     FROM public.migration_grant_snapshots
    WHERE migration = '1028' AND object_name = 'public.platform_settlements';
 
   BEGIN
-    SELECT row_count, digest INTO v_recorded, v_digest
+    SELECT row_count, digest, acl_was_null INTO v_recorded, v_digest, v_acl_null
       FROM public.migration_grant_snapshot_digests
      WHERE migration = '1028' AND object_name = 'public.platform_settlements';
   EXCEPTION WHEN insufficient_privilege THEN
@@ -94,10 +92,27 @@ BEGIN
     RAISE EXCEPTION '1028 rollback refused, nothing changed: the snapshot has changed since it was captured (% row(s) now, % recorded; digest % now, % recorded). Restoring from it would grant whatever the edited rows say rather than what the table held before this file ran. Decide the grants by hand against the live table, and record why.', v_rows_now, v_recorded, v_digest_now, v_digest;
   END IF;
 
+  -- The flag and the rows have to agree. A snapshot that says "no explicit ACL" and holds rows, or one
+  -- that says the table had grants and holds none, is a snapshot somebody has been in, and the digest
+  -- check above only catches edits that change the rows. These two catch the flag being set on its own.
+  IF v_acl_null AND v_rows_now <> 0 THEN
+    RAISE EXCEPTION '1028 rollback refused, nothing changed: the capture recorded that public.platform_settlements had no explicit ACL, and the snapshot holds % row(s) for it. Those cannot both be true, so this is not the snapshot the migration wrote.', v_rows_now;
+  END IF;
+  IF NOT v_acl_null AND v_rows_now = 0 THEN
+    RAISE EXCEPTION '1028 rollback refused, nothing changed: the capture recorded an explicit ACL on public.platform_settlements and the snapshot holds no rows for it, so there is nothing to restore. A table with no grants at all is recorded with the flag set, so this snapshot is missing rows rather than describing a table with none.';
+  END IF;
+
   DROP TRIGGER IF EXISTS platform_settlements_no_delete ON public.platform_settlements;
   DROP TRIGGER IF EXISTS platform_settlements_no_truncate ON public.platform_settlements;
   DROP FUNCTION IF EXISTS public.platform_settlements_refuse_delete();
 
+  IF v_acl_null THEN
+    -- Nothing to give back: the table had no explicit ACL before this file ran, and this file only
+    -- revoked privileges nobody held explicitly, so it still has none. Saying so is the point - an
+    -- operator reading this log needs to know the restore was a no-op because there was nothing, not
+    -- because something was skipped.
+    RAISE NOTICE '1028 rollback: public.platform_settlements had no explicit ACL before this file ran, so there is nothing to restore and nothing is granted back. Its relacl stays as the apply left it, which is the owner''s own default entry that the REVOKE materialised, not an ACL this rollback wrote';
+  ELSE
   FOR v_row IN SELECT grantee, privilege, is_grantable
                  FROM public.migration_grant_snapshots
                 WHERE migration = '1028' AND object_name = 'public.platform_settlements'
@@ -125,14 +140,16 @@ BEGIN
   IF v_count = 0 THEN
     RAISE EXCEPTION '1028 rollback: the triggers and function are dropped but no grant row could be restored (% row(s) in the snapshot, none of them restorable here)', v_visible;
   END IF;
+  END IF;
 
   DELETE FROM public.migration_grant_snapshots
    WHERE migration = '1028' AND object_name = 'public.platform_settlements';
   DELETE FROM public.migration_grant_snapshot_digests
    WHERE migration = '1028' AND object_name = 'public.platform_settlements';
 
-  RAISE NOTICE '1028 rolled back: triggers and function dropped; grants restored from the snapshot: %. The snapshot is consumed, so an apply from here captures the state that exists then.%',
-    v_restored,
+  RAISE NOTICE '1028 rolled back: triggers and function dropped; %. The snapshot is consumed, so an apply from here captures the state that exists then.%',
+    CASE WHEN v_acl_null THEN 'the table had no explicit ACL before this file and has none now'
+         ELSE 'grants restored from the snapshot: ' || v_restored END,
     CASE WHEN v_skipped = '' THEN '' ELSE ' Not restored because the role no longer exists here: ' || v_skipped || '.' END;
 END
 $rollback$;

@@ -100,12 +100,16 @@
 --   on the name at restore is a shape check, and that exists to stop a tampered string reaching EXECUTE,
 --   not to decide which privileges count.
 --
--- A TABLE WITH NO EXPLICIT ACL IS CAPTURED AS ITS DEFAULT ACL
---   aclexplode() over a NULL relacl returns no rows, and an empty snapshot is a rollback that refuses to
---   run. The capture therefore reads COALESCE(relacl, acldefault('r', relowner)), which is what the table
---   actually grants: on a table nobody has granted anything on, that is the owner's own privileges, and
---   restoring them grants nothing the owner did not already have. It does leave an explicit ACL where
---   there was none, which is a catalog shape and not a privilege change.
+-- A TABLE WITH NO EXPLICIT ACL IS RECORDED AS HAVING NONE, NOT AS HAVING THE DEFAULT ONE
+--   aclexplode() over a NULL relacl returns no rows, and an empty snapshot used to be a rollback that
+--   refuses to run - on a table the migration had just guarded. The capture therefore records only the
+--   explicit entries, and the digest row says whether there were any. A rollback that finds the flag set
+--   restores nothing, because there is nothing to give back, and says so rather than inventing a default
+--   ACL to hand over. It does not put relacl back to NULL and does not claim to: any REVOKE materialises
+--   the default ACL on a table that had none, so the apply is what turns NULL into the owner's own
+--   default entry, and no rollback undoes that without writing the catalog directly. That difference is
+--   the apply's, it is the same for every REVOKE in this tree, and it is not a privilege change: the
+--   entry it leaves is the one the owner already had by owning the table.
 --
 -- THE GRANTS ARE SNAPSHOTTED, SO THE ROLLBACK RESTORES WHAT IT FOUND
 --   Before revoking anything this file records the table's current grants in
@@ -222,9 +226,12 @@ BEGIN
     migration    text NOT NULL,
     row_count    integer NOT NULL,
     digest       text NOT NULL,
+    acl_was_null boolean NOT NULL DEFAULT false,
     captured_at  timestamptz NOT NULL DEFAULT now(),
     UNIQUE (migration, object_name)
   );
+  ALTER TABLE public.migration_grant_snapshot_digests
+    ADD COLUMN IF NOT EXISTS acl_was_null boolean NOT NULL DEFAULT false;
 
   -- Both tables hold the privilege history of a table, so neither is readable from a session: the house
   -- pattern for an internal table (000_baseline:4921-4924), RLS on with no policy at all, which denies
@@ -250,22 +257,24 @@ BEGIN
     SELECT 'public.platform_settlements', '1028',
            COALESCE((SELECT rolname FROM pg_roles WHERE oid = a.grantee), 'PUBLIC'),
            a.privilege_type, a.is_grantable
-      FROM pg_class c, aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
+      FROM pg_class c, aclexplode(c.relacl) a
      WHERE c.oid = 'public.platform_settlements'::regclass;
   END IF;
 
   -- The digest covers exactly the rows just captured, in a fixed order, so the rollback can tell a
-  -- captured snapshot from an edited one. HAVING count(*) > 0 keeps an empty capture from writing a
-  -- digest of nothing: with no rows there is nothing to verify and the rollback says so in its own words.
+  -- captured snapshot from an edited one. It is written even when there are no rows, because "this table
+  -- had no explicit ACL" is a fact worth recording and is the difference between a rollback that restores
+  -- nothing and one that refuses to run. md5('') for the empty case, so the comparison at restore is the
+  -- same comparison either way.
   IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshot_digests
                   WHERE migration = '1028' AND object_name = 'public.platform_settlements') THEN
-    INSERT INTO public.migration_grant_snapshot_digests (object_name, migration, row_count, digest)
+    INSERT INTO public.migration_grant_snapshot_digests (object_name, migration, row_count, digest, acl_was_null)
     SELECT 'public.platform_settlements', '1028', count(*),
-           md5(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
-                          ORDER BY grantee, privilege, is_grantable))
+           md5(COALESCE(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
+                                   ORDER BY grantee, privilege, is_grantable), '')),
+           (SELECT c.relacl IS NULL FROM pg_class c WHERE c.oid = 'public.platform_settlements'::regclass)
       FROM public.migration_grant_snapshots
-     WHERE migration = '1028' AND object_name = 'public.platform_settlements'
-    HAVING count(*) > 0;
+     WHERE migration = '1028' AND object_name = 'public.platform_settlements';
   END IF;
 END
 $snapshot$;

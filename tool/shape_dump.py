@@ -181,6 +181,19 @@ SELECT p.pubname, p.pubinsert, p.pubupdate, p.pubdelete, p.pubtruncate,
  ORDER BY p.pubname, c.relname
 """
 
+# Scheduled work is rows in cron.job, not shape: 11 jobs on production, and a restore
+# without them comes back with every table and every function and nothing that runs.
+# The consequences are not cosmetic - member sanctions stop expiring, stuck dispatches
+# are never retried, and retention never runs, so the restored database keeps
+# everything forever. Emitted with the three-argument cron.schedule, which is
+# convergent by job name, and guarded: where pg_cron is absent the block says which
+# jobs were skipped instead of failing or dropping them silently.
+CRON_JOBS = """
+SELECT j.jobname, j.schedule, j.command, j.active
+  FROM cron.job j
+ ORDER BY j.jobid
+"""
+
 COLUMN_ACLS = """
 SELECT c.relname,
        a.attname,
@@ -570,6 +583,24 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
         add("    END IF;")
         add("  END LOOP;")
         add("END $pub$;")
+        add("")
+
+    # Scheduled work last: cron.schedule resolves its command at run time, so the
+    # functions it names only have to exist by then, and the block is guarded so a
+    # target without pg_cron reports the skip rather than failing the restore.
+    _jobs = [row for row in transport.read_only_rows(CRON_JOBS) if _truth(row[3])]
+    if _jobs:
+        add("DO $cron$ DECLARE skipped text[] := ARRAY[%s]::text[]; BEGIN"
+            % ", ".join(quote(str(name)) for name, _, _, _ in _jobs))
+        add("  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN")
+        add("    RAISE NOTICE 'pg_cron is not installed: % scheduled job(s) not restored: %',")
+        add("      array_length(skipped, 1), array_to_string(skipped, ', ');")
+        add("    RETURN;")
+        add("  END IF;")
+        for name, schedule, command, _ in _jobs:
+            add("  PERFORM cron.schedule(%s, %s, %s);"
+                % (quote(str(name)), quote(str(schedule)), quote(str(command))))
+        add("END $cron$;")
         add("")
 
     # Reloptions go on after the object they belong to exists, and they are the

@@ -264,6 +264,8 @@ DO $do$
 DECLARE
   v_def text := pg_get_viewdef('public.deliveries'::regclass);
   v_guard text := $g$r.status = 'searching'::text AND r.rider_id IS DISTINCT FROM auth.uid()$g$;
+  v_norm_guard text;
+  v_norm_def text;
   n_party int;
   n_guard int;
 BEGIN
@@ -272,8 +274,19 @@ BEGIN
   n_party := (length(v_def) - length(replace(v_def, '_merchant_region_id', '')))
              / length('_merchant_region_id');
   ASSERT n_party = 6, '1055: expected 6 row-scoped admin branches, found ' || n_party;
-  -- 577's guard, verbatim, five times: the party columns only.
-  n_guard := (length(v_def) - length(replace(v_def, v_guard, ''))) / length(v_guard);
+  -- 577's guard, five times: the party columns only. Counted on normalised text,
+  -- not on the source string: pg_get_viewdef is a deparser, it never reproduces the
+  -- source's whitespace and it parenthesises each AND operand, so a verbatim count
+  -- of the string above is 0 on every server, production included. Measured, not
+  -- reasoned: pgTAP job 146636933548 printed '1055: expected 5 kept status guards,
+  -- found 0'. Stripping whitespace and parentheses from both sides cannot create a
+  -- false match across a boundary, because the neighbouring tokens join into the
+  -- string and break it - a view that kept the status test and dropped the rider
+  -- test normalises to something this guard string does not occur in.
+  v_norm_guard := regexp_replace(v_guard, '[[:space:]()]', '', 'g');
+  v_norm_def := regexp_replace(v_def, '[[:space:]()]', '', 'g');
+  n_guard := (length(v_norm_def) - length(replace(v_norm_def, v_norm_guard, '')))
+             / length(v_norm_guard);
   ASSERT n_guard = 5, '1055: expected 5 kept status guards, found ' || n_guard;
   -- The fail-closed condition itself.
   ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5,

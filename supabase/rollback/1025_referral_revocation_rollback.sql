@@ -1,6 +1,15 @@
 -- Rollback of 1025: drop the admin surface and the revoked state, and put
 -- register_referral back to the 941 body.
 --
+-- REFERRAL_REVOKE grants are DELETED here, not left behind. Restoring the
+-- vocabulary without them would leave rows naming a permission no function
+-- accepts any more: inert today, and live again the moment 1025 is re-applied,
+-- which would hand back a grant the owner had no way to revoke in between. A
+-- rollback that leaves those rows turns the next apply into a different change
+-- than the one that was tested. The cost is that re-applying does not restore
+-- the grants; the owner re-grants deliberately, which is the right way round for
+-- a permission over referral codes.
+--
 -- DROP COLUMN takes the revocation reasons with it, and the codes it un-revokes
 -- start working again. Warning about that in a comment is not enough: a warning
 -- is read by whoever runs the file, and the consequence is paid by whoever
@@ -68,6 +77,12 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'inviter_id', v_inviter);
 END;
 $function$;
+
+-- The grants first: they name the permission this file is about to remove from
+-- the vocabulary, so leaving them is the latent reactivation the header
+-- describes. Deleting them is the whole of the reversal; the rows carry no
+-- history worth keeping that the audit log does not already have.
+DELETE FROM public.admin_permission_grants WHERE permission = 'REFERRAL_REVOKE';
 
 CREATE OR REPLACE FUNCTION public._valid_permission(p_permission text)
  RETURNS boolean

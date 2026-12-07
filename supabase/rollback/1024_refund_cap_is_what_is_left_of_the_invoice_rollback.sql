@@ -10,6 +10,23 @@
 --
 -- After this runs, supabase/tests/1024_refund_cap_is_what_is_left_of_the_invoice_test.sql is
 -- red again: the 130.00 on a 100.00 invoice is back.
+--
+-- AND SO IS THE REFUSAL WRITER'S HOLE, WHICH IS WHY THIS FILE REFUSES ON SOME DATABASES. The
+-- cancel body restored below credits orders.total_amount whenever the order is paid and open,
+-- without asking what has already been returned. That is the pre-1024 behaviour this file is
+-- for, and on an order that already carries a refund_payout - or a wallet credit for the same
+-- order - it returns the invoice twice. Measured on PostgreSQL 16.2 at 7b2a9be9: settle 50.00 of
+-- a 100.00 invoice, then cancel with the refund on, and the customer holds 150.00 against a
+-- 100.00 invoice.
+--
+-- So the guard below counts those orders before anything is replaced. If any exist it refuses,
+-- prints the query and the orders, and names the reconcile step: finish or close those orders
+-- first (the refund they are owed is still payable through admin_review_refund while
+-- refundable_remaining exists), then roll back. An operator who has to roll back during an
+-- incident anyway can say so in the same session:
+--     SET LOCAL delwaqty.rollback_1024_partly_refunded = 'acknowledged';
+-- and the file proceeds with a WARNING that names the orders. The setting is transaction-local,
+-- so it cannot outlive the session that used it.
 SET lock_timeout = '5s';
 
 DO $guard$
@@ -53,6 +70,46 @@ BEGIN
   END LOOP;
 END
 $guard$;
+
+-- The hazard this rollback would re-open, counted before anything is replaced. The restored
+-- cancel body credits orders.total_amount whenever the order is paid and open, so an order that
+-- has already had money returned against it gets the invoice a second time on its next cancel.
+DO $hazard$
+DECLARE
+  v_n integer;
+  v_list text;
+  v_ack text := current_setting('delwaqty.rollback_1024_partly_refunded', true);
+BEGIN
+  SELECT count(*),
+         string_agg(format('order %s: total %s, already returned %s, status %s, payment %s',
+                           o.id, o.total_amount, x.returned, o.status, o.payment_status),
+                    ' | ' ORDER BY o.id)
+    INTO v_n, v_list
+    FROM public.orders o
+    CROSS JOIN LATERAL (
+      SELECT coalesce((SELECT sum(wt.amount)
+                         FROM public.wallet_transactions wt
+                         JOIN public.wallets w ON w.id = wt.wallet_id
+                        WHERE w.user_id = o.user_id AND wt.type = 'credit'
+                          AND ( (wt.reference_type = 'refund' AND wt.reference_id = o.id)
+                             OR (wt.reference_type = 'refund_request'
+                                 AND wt.reference_id IN (SELECT r.id FROM public.refund_requests r WHERE r.order_id = o.id)) )), 0)
+           + coalesce((SELECT -sum(l.amount)
+                         FROM public.merchant_insurance_ledger l
+                        WHERE l.order_id = o.id AND l.kind = 'refund_payout'), 0) AS returned
+    ) x
+   WHERE o.payment_status = 'paid'
+     AND o.status NOT IN ('delivered', 'cancelled')
+     AND x.returned > 0;
+
+  IF v_n > 0 AND coalesce(v_ack, '') IS DISTINCT FROM 'acknowledged' THEN
+    RAISE EXCEPTION '1024 rollback aborted: % order(s) are paid and open and have already had money returned against them. The cancel body this rollback restores credits orders.total_amount again, so the next cancel on any of them returns the invoice a second time - measured: 150.00 returned on a 100.00 invoice. Reconcile or close them first: their remaining refund is still payable through admin_review_refund while refundable_remaining exists. Orders: %. To roll back anyway, accepting that a later cancel credits those orders twice, run SET LOCAL delwaqty.rollback_1024_partly_refunded = ''acknowledged'' in the same session.', v_n, v_list;
+  END IF;
+  IF v_n > 0 THEN
+    RAISE WARNING '1024 rollback: % order(s) already partly refunded; proceeding on the operator''s acknowledgement. A later cancel on any of them credits the invoice total again: %', v_n, v_list;
+  END IF;
+END
+$hazard$;
 
 CREATE OR REPLACE FUNCTION public.admin_review_refund(
   p_request_id uuid, p_approve boolean, p_note text DEFAULT NULL, p_amount numeric DEFAULT NULL)

@@ -57,6 +57,19 @@
 --     and the four bypasses go. Written here so the next person reads a decision with
 --     its successor named rather than a rule with no reason.
 --
+-- SHAPE CHECK, because adding a column changes what a reader of the table sees. The
+-- ALTER rewrites public.regions and takes an ACCESS EXCLUSIVE lock for the duration;
+-- the table holds the Egyptian region tree, so the rewrite is small, but the column is
+-- visible to anything that reads the table without naming columns. Checked across the
+-- tree before writing: no view is defined over public.regions; no function returns it
+-- (no RETURNS public.regions, no SETOF public.regions, no regions%ROWTYPE); nothing
+-- selects it with `*` in SQL (the only star is count(*)); and every INSERT into it in
+-- the migrations names its columns, so no positional insert changes meaning. The app
+-- does read it with a bare `.select()` - six call sites in
+-- lib/features/_shared/regions/ and one in the admin member screen - which asks
+-- PostgREST for every column; the Region model is a named-field factory that reads the
+-- json by key, so an extra key is ignored rather than shifted into the wrong field.
+--
 -- ORDERING. After 1007, which installs the refusing body of _ops_scope_region, and
 -- after 361. Both are lower-numbered, so filename order applies them first; the
 -- preflight below refuses rather than assuming it.

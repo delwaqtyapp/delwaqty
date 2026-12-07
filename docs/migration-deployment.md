@@ -309,7 +309,9 @@ overwrites, the earlier effect is discarded at apply time and silently: the earl
 committed, its postcheck asserted the body it installed, and the later file installs a fresh
 body that nothing compares against the earlier one. Every check is green and the fix is gone.
 
-Worked examples, all measured on 2026-12-07.
+Worked examples, all measured on 2026-12-07. They name files that are not on master: 983, 984,
+985 and 1053 live on `feat/pos-stock-batches` (head `f36e40cb1` on 2026-12-07), and the numbers
+are cited here because that branch is where the composition problem is visible.
 
 1053 does it right. 983 injects two `set_config` pairs into `_pos_void_core` by anchor
 replacement. 985 then re-creates the same function from production's body, which discards
@@ -327,11 +329,13 @@ way. Neither carries 983's composition forward, and 983's pins do not catch it, 
 runs before them and its pins are satisfied at their own position. That is the shape of the
 failure: every file passes, and the effect is gone.
 
-Before writing a re-creator: name every function the file re-creates. For each, find the
-highest migration below it that touches the same function and read what that file did - a pin,
-an anchor replacement, a signature change. Re-apply what you find, then pin the body installed
-at your own number. A re-creator that cannot say which earlier files touched its functions is
-not ready to land.
+Before writing a re-creator: name every function the file re-creates. For each, find every
+migration between the function's original definition and your own number that touches it, and
+read what each one did - a pin, an anchor replacement, a signature change. Carry them forward in
+order. The highest-numbered one is not the baseline; it is the most recent edit, and starting
+from it drops every edit below it that it did not itself re-apply. Re-apply the composition in
+the order it happened, then pin the body installed at your own number. A re-creator that cannot
+say which earlier files touched its functions is not ready to land.
 
 ## An insertion between a statement and its GET DIAGNOSTICS disarms the capture
 
@@ -341,14 +345,18 @@ block, not of the statement you meant. Insert anything between the two - a PERFO
 one, and the branch it feeds goes dead. Nothing raises. The source still reads correctly. A test
 that checks the branch is present still passes.
 
-Worked example, 2026-12-07. 983 injects a `set_config` reset directly after the products UPDATE
-in `_pos_void_core`, and 1001's bodies have `GET DIAGNOSTICS v_rows = ROW_COUNT` on the very next
-line. Inserted there, the capture would have read the PERFORM instead of the UPDATE, and the
-zero/non-zero branch it feeds would never have fired. The merchant app lane's file puts its reset
-after the capture instead. 983's placement is harmless today only because 1001 later rewrote both
-bodies from its own text, which is the same accident as the re-creator problem above, and it
-stops being harmless the moment someone stops overwriting.
+Worked example, 2026-12-07. The capture lives in `cashier_return_sale` and `cashier_return_undo`:
+`1001_return_stock_rowcount.sql` puts `GET DIAGNOSTICS v_rows = ROW_COUNT` on the line after each
+body's products UPDATE, at :294 and :453. 983 does not touch either of them. It injects its
+`set_config` resets into `_pos_void_core` and `_price_order_line`, and neither of those bodies
+carries a capture, which is the only reason 983 is harmless here. The trap belongs to the next
+file that inserts into one of the two return bodies, or into any body 1001 later re-creates: put
+the reset directly after the products UPDATE and the capture reads the PERFORM instead, the
+zero/non-zero branch it feeds never fires, and nothing raises.
 
 Before inserting anything into an existing body: find every `GET DIAGNOSTICS` in it, and place
 the insertion after the capture rather than after the statement it captures. If the insertion has
-to sit between them, capture the row count into a variable of your own first.
+to sit between them, the capture moves with it: the read has to follow the statement whose rows
+it counts, so it goes below the insertion and the assertion that consumes it goes with it. An
+insertion that leaves the old read where it was has not preserved the capture, it has re-pointed
+it at the insertion.

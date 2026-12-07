@@ -98,3 +98,25 @@ fix on top of a broken head, with every pin agreeing because the repin travelled
 
 The check: before every commit, not just before every push, read `git branch --show-current` and
 `git log --oneline -3`, and confirm the head is the one the work belongs on.
+
+## A sentence that carries a conclusion gets measured, not recalled
+
+Three databases were described as "chain-built" in a report to the lane that owns the handover. They
+were not. This environment has no `postgis`, so the repository's own builder stops on the baseline at
+`CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public`, and those databases had been built from
+the same tree with the postgis statements removed. The description was recalled rather than measured,
+and the sentence it appeared in carried the report's conclusion: whether a new assertion would be
+green in CI.
+
+The same morning, in another lane: a dump was grepped for `security_invoker`, the grep returned
+nothing, and the conclusion drawn was that any signed-in user could read every customer's address.
+The absence was in the instrument, not in the database.
+
+Two lanes, one morning, one mechanism. The sentence that decides something is the sentence written
+fastest, and it is written from memory.
+
+The check: a sentence that carries a conclusion gets measured, not recalled. When a number or a
+provenance is second-hand, name whose it is in the same sentence - "1024's DEPENDENCIES entry says
+140.00" is a claim a reader can check; "140.00" is not. When a description cannot be measured, say
+what it rests on instead: "built from the tree with postgis removed" was available the whole time
+and cost one query.

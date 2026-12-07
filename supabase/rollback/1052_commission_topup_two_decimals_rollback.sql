@@ -1,9 +1,16 @@
--- Rollback of 1052: put 535's five-argument body back, rounding included, and drop
--- the two-decimal CHECK on merchant_commission_topups.amount.
+-- Rollback of 1052: put 535's five-argument body back, rounding included, and take
+-- the column comment off merchant_commission_topups.amount.
 --
 -- What this restores is the silent rounding this migration removed: a top-up of
 -- 10.005 is recorded as 10.01 and the merchant is told 10.01. It exists so the pair
 -- can be rolled back, not because that state is right.
+--
+-- The DROP CONSTRAINT below is a leftover from an earlier revision of 1052, which
+-- added CHECK (amount = round(amount, 2)) on the column. That constraint could not
+-- refuse anything (the column is numeric(12,2), so the type rounds before the
+-- constraint is evaluated) and the shipped file no longer creates it. The DROP
+-- stays so a tree that ran the earlier revision is returned to the same state as one
+-- that never did; on a tree where the current file is all that ran, it is a no-op.
 --
 -- Run it only through scripts/run_rollback.sh; this file carries no BEGIN/COMMIT.
 
@@ -42,6 +49,8 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', v_id);
 END;
 $function$;
+
+COMMENT ON COLUMN public.merchant_commission_topups.amount IS NULL;
 
 ALTER TABLE public.merchant_commission_topups
   DROP CONSTRAINT IF EXISTS merchant_commission_topups_amount_two_decimals;

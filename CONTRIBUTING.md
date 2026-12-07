@@ -135,6 +135,16 @@ follow it), then download from the signed URL with plain `urllib` (no auth).
 - Helper: `~/workspace/gh_download.py <api-path> <out-path>` (uses
   `add_surrogate_to_request` from the custom-connector-setup bin).
 
+### Which line a failing pgTAP file is actually on
+
+Three steps, in this order:
+
+1. Read the line psql reports. It is where the **statement ended**, not where the assertion failed - for a test file, its `END $$;`. Every red from one `DO`-block file names that same line, however many assertions the file has.
+2. Read the `CONTEXT:` line psql prints next: `PL/pgSQL function inline_code_block line N at ASSERT`.
+3. Add N to the line number of the file's `DO $$`. That is the line to open.
+
+`690_..._test.sql:296` with `inline_code_block line 83`, where `DO $$` is at line 31, is line 114. A compile error is the other shape: the block never ran, so there is no `CONTEXT` line to read.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules
@@ -153,7 +163,9 @@ flutter run
 
 ## pgTAP tests
 
-`supabase/tests` is a gate, not a folder of scripts. The `pgTAP RLS negative tests` job runs the files listed in `.github/workflows/ci.yml` with `ON_ERROR_STOP=1` and stops at the first failure. A new test file is registered in that list in the same PR that adds it, in numeric order.
+`supabase/tests` is a gate, not a folder of scripts. The `pgTAP RLS negative tests` job runs **every** `.sql` file under `supabase/tests`, discovered by a glob: adding a test is adding a file, and there is no list to register it in. Each file gets its own `psql` session with `ON_ERROR_STOP=1`.
+
+What does not run is named, never skipped silently. A file that should not run goes in the job's exclusion table as `<path>|<reason>`, against a ceiling of 12, and the reason is required - the ceiling is there so the exclusion list cannot quietly grow into the reason the suite is green, and raising it needs its own PR and an owner's word rather than a line added in passing. A test that fails for a reason nobody has fixed yet goes in the quarantine table with a class, an owner and a reason, against a ceiling of 24. `supabase/tests/quarantine/` and `supabase/tests/vendor/` are pinned by name, because a file in either runs nowhere and would otherwise appear on no list at all.
 
 Fixtures, in the order that has bitten us:
 
@@ -162,7 +174,7 @@ Fixtures, in the order that has bitten us:
 - **An explicit grant is not a default.** `_default_admin_permissions()` includes ADMIN_ASSIGN, ADMIN_REGION_ASSIGN and others, so `has_permission()` answers true for every active admin. Anything that must be the owner's decision tests an `admin_permission_grants` row instead, and a delegating fixture needs the grant itself: ADMIN_CREATE to create an admin (649), ADMIN_REGION_ASSIGN to reconfigure one (767's `_admin_exec_region` branch).
 - **Alias against the variable names in scope.** Inside a `DO` block, a subquery alias that matches a declared variable is ambiguous at compile time: `column reference "c" is ambiguous`, because `c` is also the block's text variable. Name the set-returning function's output something the block does not declare.
 - **A compile error has no RAISE chain.** When the job dies with no message, read the `psql:<file>:<line>` error and the SQL error text: the file never ran, so there is nothing to find in a RAISE. A RAISE chain means the file ran and a case failed, and the chain names the function that raised.
-- **A green that stops early is not a green.** The job aborts at the first failure, so compare the last test file the log names against the last entry in the `-f` list before calling a run green.
+- **A green that stops early is not a green.** The step runs under `set +e` so one failing file cannot hide the rest, and the job fails at the end if any file failed. Read the summary line - files on disk, excluded with a reason, handed to psql - and check the number handed to psql is the number the workflow computed: a file that never reached psql is green by absence, and the `psql <-` lines are the only proof it ran.
 
 ## Rollbacks
 

@@ -64,7 +64,12 @@ $rb970$;
 DROP TRIGGER IF EXISTS trg_orders_refuse_while_indebted ON public.orders;
 DROP TRIGGER IF EXISTS trg_capture_customer_refusal_debt ON public.orders;
 DROP TRIGGER IF EXISTS trg_void_debt_on_direct_confirm ON public.order_direct_payments;
+-- the same function, armed on the INSERT path as well; without this the
+-- function below is still referenced and the drop fails
+DROP TRIGGER IF EXISTS trg_void_debt_on_direct_confirm_insert ON public.order_direct_payments;
 DROP FUNCTION IF EXISTS public._void_debt_on_direct_confirm();
+DROP FUNCTION IF EXISTS public._refusal_fee_at_door(uuid, uuid);
+DROP FUNCTION IF EXISTS public.admin_release_held_refusal_fee(uuid);
 
 DROP FUNCTION IF EXISTS public.get_my_order_block();
 DROP FUNCTION IF EXISTS public.admin_settle_customer_debt(uuid, text, text, uuid);

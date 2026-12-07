@@ -126,11 +126,6 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION public._financial_admins_covering(uuid) FROM PUBLIC, anon, authenticated;
 
--- The column name says "approval", and it carries four values because a rejection is a decision
--- too. Without this the name is a trap: the next report will filter on 'financial_admin' and
--- silently drop every rejection.
-COMMENT ON COLUMN public.withdrawal_requests.approval_source IS
-  'The authority that decided a withdrawal, for both outcomes. Approvals: financial_admin (the region''s covering financial admin) or owner_no_financial_admin (the owner, while no admin covered the region). Rejections: financial_admin_rejection or owner_rejection - a rejection names the REJECTER''s authority, not the region''s coverage, because the owner may always reject while a covering admin exists.';
 
 -- ─── 2. the one function the door and the report both read ──────────────────────────────
 CREATE OR REPLACE FUNCTION public._captain_withdrawal_approval_state(p_request_id uuid)
@@ -180,6 +175,11 @@ REVOKE ALL ON FUNCTION public._may_approve_captain_withdrawal(uuid,uuid) FROM PU
 
 -- ─── 4. the record says which approver it was ───────────────────────────────────────────
 ALTER TABLE public.withdrawal_requests ADD COLUMN IF NOT EXISTS approval_source text;
+-- The column name says "approval", and it carries four values because a rejection is a decision
+-- too. Without this the name is a trap: the next report will filter on 'financial_admin' and
+-- silently drop every rejection.
+COMMENT ON COLUMN public.withdrawal_requests.approval_source IS
+  'The authority that decided a withdrawal, for both outcomes. Approvals: financial_admin (the region''s covering financial admin) or owner_no_financial_admin (the owner, while no admin covered the region). Rejections: financial_admin_rejection or owner_rejection - a rejection names the REJECTER''s authority, not the region''s coverage, because the owner may always reject while a covering admin exists.';
 -- The column records the route a decision was taken on, for approvals and for rejections.
 -- An approval names who was entitled to approve it; a rejection names who rejected it, because
 -- the owner may always reject while an approval needs coverage. One column with four values

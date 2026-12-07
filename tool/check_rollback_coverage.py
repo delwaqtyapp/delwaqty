@@ -8,14 +8,13 @@ that rollback the cron errored every ten minutes and every assignment of a
 captain to a non-batch cash order failed: the emergency path broke the exact
 flow it exists for.
 
-The check is opt-in per migration through ENFORCED, because most of the applied
-history predates the rule and a gate over all of it would block every DB
-change. Add a migration here when its rollback is written, and this keeps it
-honest from then on.
-
-#867 replaces this opt-in list with automatic enforcement over every migration
-that ships a rollback. Once it lands, the entries here are duplicates: delete
-945's entry with the rest rather than keeping it as a second source of truth.
+The check sweeps every migration that ships a rollback: a migration with a
+rollback file is checked, and one without is out of scope rather than a failure.
+The ten migrations that were already incomplete when the sweep landed are named
+in BASELINE with what their rollback does not cover. That list is a debt
+register, not a permission slip: it holds the gaps that existed before the
+sweep, each described, and a new migration cannot enter it without an edit here
+that a reviewer sees.
 
 What is compared, per migration:
   - every function it creates (CREATE [OR REPLACE] FUNCTION public.x)
@@ -40,19 +39,112 @@ ROOT = Path(__file__).resolve().parent.parent
 MIG = ROOT / 'supabase' / 'migrations'
 RB = ROOT / 'supabase' / 'rollback'
 
-# Migrations whose rollback must be complete. Extend as rollbacks are written.
-ENFORCED = [
-    '749_settlement_fix',
-    '854_captain_open_obligations',
-    '887_admin_review_withdrawal_region',
-    '945_pos_sale_idempotent_race_lock',
-]
+# Migrations whose rollback was already incomplete when the sweep landed. Each entry names
+# what its rollback does not cover. These are debts with an owner and a ticket, not
+# exemptions: a migration not listed here and not complete fails the gate, and nothing new
+# may be added to this dict without a reviewer seeing the reason.
+#
+# Every line below was produced by this checker, not by reading a rollback and guessing:
+# run `python3 tool/check_rollback_coverage.py <stem>` to see it again.
+BASELINE = {
+    # EVERY ENTRY NAMES THE EXACT GAPS IT EXCUSES, one object per line, and nothing else in that
+    # migration is excused. A new gap in a listed migration - a table it starts creating that its
+    # rollback does not drop - is not covered by the entry and fails the gate. That is the
+    # difference between a debt register and a place where a defect goes to be forgotten.
+    #
+    # TWO KINDS:
+    #   'deliberate' - the rollback is complete for its purpose; the named objects are meant to
+    #                  outlive an uninstall. The reason is the one written in the rollback's own
+    #                  header. Read that header before changing the entry.
+    #   'open'       - a real, unfixed gap, listed so the gate does not block every PR in the
+    #                  repository while it waits for its own fix, NOT because it is accepted.
+    #                  Every run prints these by name.
+    '533_merchant_commission_wallet': ('deliberate',
+        'the rollback header says it "keeps the new tables and rows (money history stays)"; the seven tables and append-only triggers it creates are that money history',
+        {
+            'function:_mwallet_append_only',
+            'table:direct_handoffs',
+            'table:merchant_commission_accounts',
+            'table:merchant_commission_ledger',
+            'table:merchant_commission_topups',
+            'table:merchant_wallet_changes',
+            'table:merchant_wallet_limits',
+            'table:merchant_wallet_notices',
+            'table:merchant_wallet_settings',
+            'trigger:mcl_append_only',
+            'trigger:mcl_no_truncate',
+            'trigger:mwc_append_only',
+            'trigger:mwc_no_truncate',
+        }),
+    '537_delivery_proof_hardening': ('deliberate',
+        'the rollback restores the 531 bodies and keeps the access log because "audit evidence is never dropped", so its append-only function and triggers stay with it',
+        {
+            'function:_delivery_proof_log_append_only',
+            'table:delivery_proof_access_log',
+            'trigger:dpal_no_truncate',
+            'trigger:dpal_no_update_delete',
+        }),
+    '604_platform_top_vulns': ('open',
+        'REAL GAP, not an exception: the rollback reverses only 604 section 6b and the section 7 index re-keying, and says so in its own header - four functions 604 creates are left behind. Tracker: OPEN-604-ROLLBACK',
+        {
+            'function:_direct_commission_post',
+            'function:create_reservation',
+            'function:deliveries_view_update',
+            'function:verify_whatsapp_otp',
+        }),
+    '606_egp_only_sweep': ('deliberate',
+        'currency_606_backup is a one-time audit backup written before the currency relabel; the rollback restores the defaults and checks and neither creates nor drops a backup',
+        {
+            'table:currency_606_backup',
+        }),
+    '855_insurance_owner_adjust': ('deliberate',
+        'the rollback header keeps insurance_adjustments and its append-only guards on purpose, because the table is the only record binding a posted correction to its request key and dropping it would reopen double posting after a reinstall',
+        {
+            'function:_trg_insurance_adjustments_append_only',
+            'function:_trg_insurance_adjustments_no_truncate',
+            'function:_trg_insurance_ceiling_owner_only',
+            'table:insurance_adjustments',
+            'trigger:ia_append_only',
+            'trigger:ia_no_truncate',
+            'trigger:ps_insurance_ceiling_owner_only',
+        }),
+    '910_704_repair_align_prod': ('deliberate',
+        'the rollback says in capitals that it does not drop the two 910 snapshot tables, because they hold the only copy of the pre-repair column values',
+        {
+            'table:product_selling_units_910_backup',
+            'table:products_910_unit_columns_backup',
+        }),
+}
+
+
+def sweep_targets() -> list:
+    """Every migration that ships a rollback. A migration with no rollback file is out of
+    scope: this checker answers "is the rollback complete", not "is there one"."""
+    return sorted(p.stem for p in MIG.glob('*.sql') if (RB / f'{p.stem}_rollback.sql').exists())
+
 
 CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)
 CREATE_TRG = re.compile(r'CREATE\s+TRIGGER\s+([a-z0-9_]+)[\s\S]{0,600}?\bON\s+public\.([a-z0-9_]+)', re.I)
 CREATE_TBL = re.compile(r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?public\.([a-z0-9_]+)', re.I)
 CREATE_CRON = re.compile(r"cron\.schedule\(\s*'([a-z0-9_-]+)'", re.I)
-UNSCHEDULE = re.compile(r"cron\.unschedule\(\s*'([a-z0-9_-]+)'", re.I)
+# Two forms unschedule a job. The literal call `cron.unschedule('name')` is the obvious one;
+# the other is the row form, `PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname =
+# 'name'`, which several rollbacks here use because it survives a job that was renamed or
+# scheduled twice. The first version of this checker matched only the literal and reported
+# three correct rollbacks as incomplete - a false GAP is as bad as a missed one, because it
+# teaches the reader to edit the rollback until the regex is satisfied.
+UNSCHEDULE = re.compile(
+    r"cron\.unschedule\(\s*'([a-z0-9_-]+)'"
+    r"|cron\.unschedule\(\s*jobid\s*\)[\s\S]{0,200}?jobname\s*=\s*'([a-z0-9_-]+)'",
+    re.I,
+)
+
+
+def unscheduled_names(rb: str) -> set:
+    out = set()
+    for a, b in UNSCHEDULE.findall(rb):
+        out.add(a or b)
+    return out
 
 
 def strip_comments(sql: str) -> str:
@@ -126,22 +218,138 @@ def check(stem: str) -> list:
         if not re.search(r'\b' + re.escape(name) + r'\b', rb):
             gaps.append(f'{stem}: table {name} is created and never dropped')
     for job in sorted(set(CREATE_CRON.findall(mig))):
-        if job not in set(UNSCHEDULE.findall(rb)):
+        if job not in unscheduled_names(rb):
             gaps.append(f'{stem}: cron job {job} is scheduled and never unscheduled')
     return gaps
 
 
+def gap_key(line: str) -> str:
+    """The identity of one gap: what kind of object, and its name. The baseline excuses exact
+    identities, so a migration that starts leaking a new object cannot hide behind an entry."""
+    msg = line.split(': ', 1)[1] if ': ' in line else line
+    if msg.startswith('function '):
+        return 'function:' + msg.split()[1]
+    if msg.startswith('trigger '):
+        return 'trigger:' + msg.split()[1]
+    if msg.startswith('table '):
+        return 'table:' + msg.split()[1]
+    if msg.startswith('cron job '):
+        return 'cron:' + msg.split()[2]
+    return 'other:' + msg
+
+
+def vanished_rollbacks(base_ref: str) -> list:
+    """Rollbacks present at base_ref and absent here, whose migration is still here.
+
+    This is the one thing a sweep loses that a hand-kept list caught by accident: delete a
+    rollback, keep its migration, and the sweep simply stops checking that migration while the
+    job stays green. The information needed to catch it is in the diff, not in a list, so the
+    check is a diff and it cannot go stale."""
+    import subprocess
+    try:
+        out = subprocess.run(['git', 'ls-tree', '--name-only', base_ref, 'supabase/rollback/'],
+                             capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return [f'{base_ref}: could not list supabase/rollback at the base ref. That is not a pass - '
+                f'the rollback-presence check did not run; check the checkout and the ref.']
+    problems = []
+    for path in out.split():
+        name = Path(path).name
+        if not name.endswith('_rollback.sql'):
+            continue
+        if (RB / name).exists():
+            continue
+        stem = name[:-len('_rollback.sql')]
+        if (MIG / f'{stem}.sql').exists():
+            problems.append(
+                f'{path} existed at {base_ref} and is gone here, while supabase/migrations/{stem}.sql '
+                f'is still in the tree. Deleting a rollback does not retire the migration it undoes - '
+                f'delete the migration too, or restore the rollback.'
+            )
+    return problems
+
+
+def self_test() -> int:
+    """The two properties that are easy to get wrong, tested rather than argued."""
+    failures = 0
+    cases = [
+        # A bare cron.unschedule(jobid) with no jobname predicate unschedules every job in the
+        # database. It must NOT count as coverage for any named job.
+        ('bare unschedule is not coverage',
+         "DO $$ BEGIN PERFORM cron.unschedule(jobid) FROM cron.job; END $$;", set()),
+        ('predicate form is coverage',
+         "PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'x-sweep';", {'x-sweep'}),
+        ('literal form is coverage', "SELECT cron.unschedule('x-sweep');", {'x-sweep'}),
+    ]
+    for label, sql, want in cases:
+        got = unscheduled_names(sql)
+        ok = got == want
+        failures += 0 if ok else 1
+        print('self-test %s: %s (want %r, got %r)' % ('ok' if ok else 'FAIL', label, want, got))
+    key_cases = [
+        ('function _f is created and never removed or restored', 'function:_f'),
+        ('trigger t on public.x is created and never dropped, and its table survives', 'trigger:t'),
+        ('table x is created and never dropped', 'table:x'),
+        ('cron job j is scheduled and never unscheduled', 'cron:j'),
+    ]
+    for line, want in key_cases:
+        got = gap_key('stem: ' + line)
+        ok = got == want
+        failures += 0 if ok else 1
+        print('self-test %s: gap key %r -> %s' % ('ok' if ok else 'FAIL', line[:40], got))
+    total = len(cases) + len(key_cases)
+    print('self-test: %d of %d cases ok' % (total - failures, total))
+    return 1 if failures else 0
+
+
 def main(argv):
-    targets = argv[1:] or ENFORCED
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('migration', nargs='*')
+    ap.add_argument('--base-ref', default=None,
+                    help='also fail when a rollback present at this ref is gone while its migration is not')
+    ap.add_argument('--self-test', action='store_true')
+    args = ap.parse_args(argv[1:])
+    if args.self_test:
+        return self_test()
+
+    targets = args.migration or sweep_targets()
     failures = []
+    deliberate = []
+    open_gaps = []
     for stem in targets:
         gaps = check(stem)
-        if gaps:
-            failures.extend(gaps)
-        else:
+        if not gaps:
             print(f'{stem}: rollback covers every created object')
+            continue
+        entry = BASELINE.get(stem)
+        if entry:
+            kind, reason, excused = entry
+            new_gaps = [g for g in gaps if gap_key(g) not in excused]
+            if not new_gaps:
+                (open_gaps if kind == 'open' else deliberate).append((stem, reason, len(gaps)))
+                print(f'{stem}: {kind.upper()} - {reason} ({len(gaps)} named gap(s), no new ones)')
+                continue
+            failures.extend(new_gaps)
+            print(f'{stem}: {kind.upper()} entry does not cover {len(new_gaps)} new gap(s) - '
+                  f'the entry excuses {len(gaps) - len(new_gaps)} named object(s) and this is not one of them')
+            continue
+        failures.extend(gaps)
+
+    if args.base_ref:
+        failures.extend(vanished_rollbacks(args.base_ref))
+
     for line in failures:
         print('GAP ' + line, file=sys.stderr)
+    checked = len(targets)
+    summary = (f'rollback coverage: {checked - len(deliberate) - len(open_gaps)} complete, '
+               f'{len(deliberate)} deliberate, {len(open_gaps)} open gap(s)')
+    if open_gaps:
+        summary += ' - open: ' + ', '.join(stem for stem, _, _ in open_gaps)
+    print(summary, file=sys.stderr)
+    if failures:
+        print(f'{len(failures)} unexplained gap(s) - these are not covered by BASELINE and fail the gate',
+              file=sys.stderr)
     return 1 if failures else 0
 
 

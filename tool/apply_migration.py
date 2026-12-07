@@ -1516,6 +1516,13 @@ def verify(transport, migrations, probe=True, strict=False):
               "object the file creates exists. Do not apply these blind - read the "
               "file and the object before deciding."
               % counts[V_PRESENT_UNRECORDED])
+        print("  One entry here is expected and permanent, and is not drift: a restore "
+              "migration installs a skipped migration's objects on purpose and writes no "
+              "registry row for it, because a row would claim it ran in order when it did "
+              "not. 984 does exactly that for 856, which never ran on production, so 856 "
+              "sits in this bucket by design from the day 984 lands, and its first "
+              "appearance is the restore working rather than a new disagreement. Read the "
+              "restore file's registry note before treating a name here as drift.")
     if failures:
         print("")
         print("%d file(s) %s. Nothing was written."

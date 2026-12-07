@@ -2070,7 +2070,7 @@ BEGIN
 -- ══════════ §4s — trip-start penalty: delivery confirmed with NO trip-start scan
 --   deducts 10 EGP from the captain wallet only (ledger kind
 --   'trip_start_no_scan_penalty'). The merchant is NOT charged: owner decision
---   2026-12-05 14:43:56 (wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMxMEU0QjIwQTczOTlBNjlBNEFBMzEzNTc4RjQzMUQA), the merchant is not punished for the captain
+--   2026-12-05 14:43:56 (message id redacted), the merchant is not punished for the captain
 --   forgetting to scan.
 --   WITH a scan deducts nothing ══════════
 -- (a) no scan: fresh batch + ride/order, confirm the code, no trip token used.

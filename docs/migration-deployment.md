@@ -121,6 +121,15 @@ cannot be undone. Take a dump first (`.github/workflows/nightly-pg-dump.yml` is
 written and disabled until its secrets exist) and restore it into a scratch
 database before applying anything.
 
+Two gaps in the dump tool itself, recorded here so nobody plans a recovery on the assumption that a
+restore from it is complete. `tool/shape_dump.py` emits no `GRANT` or `REVOKE` statements at all, so
+a database built from its output has the objects and none of the table privileges for
+`authenticated` or `anon`. And its auth schema is a six-column stub against production's
+thirty-five, with no auth triggers, so `handle_new_user` never fires and a signup produces no
+`public.users` row. Objects and function bodies come back; permissions and auth do not. That is
+enough to rehearse a migration against production's shapes and not enough to recover from a loss,
+and the tool has to close both before this section can stop saying there is no restore point.
+
 ## Applying
 
 1. Apply pending files from `supabase/migrations/` in version order,
@@ -219,3 +228,29 @@ chain, it cannot take 442 or 443, and results from it do not represent
 the prod apply path. Rebuild when a faithful staging mirror is needed;
 there is no supported incremental repair for a 434-applied
 environment.
+
+## Migration numbers and the filename walk
+
+Numbers are decimal and compared as numbers everywhere that applies a migration:
+`tool/apply_migration_chain.py` sorts on the integer prefix and refuses a chain that is
+not ascending, and `tool/apply_migration.py` takes its high-water from the digits of
+`version` cast to bigint. There is no ceiling at 999. The next number is the highest on
+master plus one, skipping numbers claimed by open PRs.
+
+The one place a migration number is read as text is the Supabase CLI's own walk:
+`supabase db start` reads `supabase/migrations` in filename order, and in that order
+`1000_x.sql` sits between `000_baseline.sql` and `215_y.sql`. `tool/start_local_db.sh`
+keeps it away from the files - it moves every `*.sql` into a temp directory, starts the
+CLI against an empty directory, puts the files back, and applies them with
+`tool/apply_migration_chain.py`. `tool/check_migration_numbers.py` fails if a workflow
+runs `supabase db start` itself, or if the start script stops invoking the chain tool.
+
+That leaves one way to hit the walk: running `supabase db start` by hand in a checkout.
+The guard reads workflows and the start script, not a terminal. If you need the local
+stack, run `tool/start_local_db.sh`; do not run the CLI directly, because a four-digit
+migration will be applied in the wrong place and the failure is silent - the schema
+builds, with the newer migration's objects missing behind it.
+
+Restoring the CLI walk would require either renumbering every four-digit migration or
+replacing the walk, and neither is worth doing while the chain applier is the only path
+that writes a database.

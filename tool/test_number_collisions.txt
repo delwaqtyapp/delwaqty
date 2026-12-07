@@ -1,29 +1,14 @@
-# Test file numbers that already collide on master, recorded so the guard can
-# tell a new collision from the ones we inherited.
+# RETIRED 2026-12-07. This file is empty on purpose and is kept as the record.
 #
-# This list only shrinks. A new collision fails the guard. A number listed here
-# that no longer collides also fails it, until the line is deleted - otherwise
-# the list quietly turns into permission for a collision nobody looks at again.
+# It used to list the test-file numbers that already collided, so the guard could
+# tell a new collision from an inherited one. The rule was wrong in a way an
+# allowlist cannot fix: it could not distinguish "two files claim this migration
+# number" from "this migration has several suites", and the second is design.
+# supabase/tests/983 has seven, one per stock writer, and eleven other numbers
+# collided the same way - twelve numbers, every one of them legitimate, and the
+# guard red on all of them.
 #
-# Fixing one is a rename of the file that was added later, and the migration
-# number it should carry is the one in the migration it tests.
-#
-# A rename is not finished when the file moves. Every reference keyed on the old
-# filename has to move with it - the CI exclusion lists, the quarantine entries,
-# and any other file-keyed path in this repository - or the reference points at a
-# path that no longer exists and the thing it was excluding or recording silently
-# stops applying.
-#
-# If two test files cover the same migration, the later one does NOT take the
-# migration's number: that number is already in use. It takes the next free test
-# number and says in its header which migration it covers, so the number stays
-# unique and the coverage stays obvious.
-392
-395
-400
-428
-449
-590
-749
-896
-910
+# The test-number half of tool/check_migration_numbers.py is deleted. If a check
+# on test filenames ever comes back it must allow many suites per migration
+# number and catch only a genuine duplicate; until then there is nothing to
+# record here.

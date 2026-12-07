@@ -129,6 +129,18 @@
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
 
+# ─── 1023 needs four numbers below it, and it names all four ─────────────────────────────────
+#
+# 417: 1023 re-emits merchant_request_payout on 417's idempotency-key body and pins that body
+# in its preflight, so a target without 417 refuses rather than rebuilding an older door.
+# 610: 1023 patches admin_review_payout's approve branch, and 610 is the door that writes
+# reviewed_at in the same UPDATE that flips the status - the stamp the daily cap now reads.
+# 971: the approve branch must keep recording the approval authority (region_authority_id,
+# authority_level, _member_verified_region_id). 1023's preflight refuses without them, because
+# 971's approved-region check refuses every approval that arrives without them.
+# 1022: the owner-only gate in the same body, which 1023's preflight requires by marker so it
+# cannot insert caps into a door a delegated country admin can still reach.
+1023 requires 417 610 971 1022
 # 1030 requires 1028. 1028 creates public.migration_grant_snapshots, and 1030 captures merchant_ledger's
 # grants into it before revoking anything, so its rollback can restore what it found instead of
 # reconstructing a default. A rollback that guesses can hand authenticated a privilege it never had on

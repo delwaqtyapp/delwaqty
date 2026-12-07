@@ -3077,7 +3077,7 @@
   "@barcodeFieldLabel": {
     "description": "Product form: barcodeFieldLabel"
   },
-  "barcodeFieldHint": "Type or scan the product barcode",
+  "barcodeFieldHint": "Product ID",
   "@barcodeFieldHint": {
     "description": "Product form: barcodeFieldHint"
   },
@@ -5510,5 +5510,11 @@
   "posCustomerErrorGeneric": "Could not load the customers. Try again.",
   "posCustomerErrorSave": "Could not save the customer. Try again.",
   "posCustomerErrorNoShop": "No shop is linked to your account.",
-  "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner."
+  "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner.",
+  "payoutErrorOverRequestLimit": "A payout request can be at most {amount}.",
+  "@payoutErrorOverRequestLimit": {"placeholders": {"amount": {"type": "String"}}},
+  "payoutErrorOverDailyLimit": "Today's payouts would pass {limit}. You have {remaining} left today.",
+  "@payoutErrorOverDailyLimit": {"placeholders": {"limit": {"type": "String"}, "remaining": {"type": "String"}}},
+  "adminPayoutCapsLine": "Limit: {perRequest} per request, {perDay} per day.",
+  "@adminPayoutCapsLine": {"placeholders": {"perRequest": {"type": "String"}, "perDay": {"type": "String"}}}
 }

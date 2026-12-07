@@ -1,9 +1,13 @@
 -- 1141 rollback: the pharmacy merchant type.
 --
 -- It pins the body it installs AND the body it restores: is_cashier_type goes back to
--- 444's exact array, and the constraint goes back to 483's exact array. Neither is
--- "drop and leave it": a rollback that removes pharmacy by not mentioning it would also
--- remove advertising and juice_shop, which 445 and 483 added.
+-- 483's exact body - the array 444 introduced, last redefined by 483, which is the
+-- version that kept advertising - and the constraint goes back to 483's exact list.
+-- Neither is "drop and leave it": a rollback that removes pharmacy by not mentioning it
+-- would also remove advertising and juice_shop, which 445 and 483 added.
+--
+-- The body below is 483's, not 444's, and this header says so on purpose: naming 444 here
+-- is the sentence that produced the 444 copy mistake once already.
 --
 -- The preflight refuses when the state is not what this rollback expects, the same way
 -- the other rollbacks in this tree do.

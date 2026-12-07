@@ -169,6 +169,10 @@ class WalletPage extends ConsumerWidget {
               // same breakpoint the one-column grids use.
               child: largeText
                   ? Column(
+                      // Stretched, not centred: a Column sizes each child to
+                      // its own width, so the shorter label made a stub tile
+                      // 154px wide floating under a full-width one.
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _quickActionTopUp(context, l10n),
                         const SizedBox(height: AppSpacing.d12),

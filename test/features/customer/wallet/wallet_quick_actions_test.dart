@@ -36,8 +36,13 @@ void main() {
     await Supabase.initialize(url: 'http://127.0.0.1:1', anonKey: 'anon');
   });
 
-  Future<void> pump(WidgetTester tester, {double scale = 2}) async {
-    setGoldenViewport(tester, size: const Size(320, 1400));
+  Future<void> pump(
+    WidgetTester tester, {
+    double scale = 2,
+    double width = 320,
+    String lang = 'ar',
+  }) async {
+    setGoldenViewport(tester, size: Size(width, 1400));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -56,7 +61,7 @@ void main() {
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
-          locale: const Locale('ar'),
+          locale: Locale(lang),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
@@ -92,6 +97,37 @@ void main() {
     );
   }
 
+
+  /// Both stacked tiles are the same width and share both edges. A Column sizes
+  /// each child to itself, so without a stretch the shorter label makes a
+  /// narrower tile that floats centred under its neighbour.
+  void expectTilesShareOneWidth(WidgetTester tester, AppLocalizations l10n) {
+    Rect tile(String label) => tester.getRect(
+      find
+          .ancestor(
+            of: find.text(label).first,
+            matching: find.byType(GestureDetector),
+          )
+          .first,
+    );
+    final Rect a = tile(l10n.topUp);
+    final Rect b = tile(l10n.transactions);
+    debugPrint(
+      'tiles: ${l10n.topUp} ${a.width.toStringAsFixed(1)}dp '
+      'x${a.left.toStringAsFixed(1)}-${a.right.toStringAsFixed(1)} | '
+      '${l10n.transactions} ${b.width.toStringAsFixed(1)}dp '
+      'x${b.left.toStringAsFixed(1)}-${b.right.toStringAsFixed(1)}',
+    );
+    expect(
+      b.width,
+      closeTo(a.width, 0.5),
+      reason: 'the stacked tiles are different widths: '
+          '${b.width.toStringAsFixed(1)}dp against ${a.width.toStringAsFixed(1)}dp',
+    );
+    expect(b.left, closeTo(a.left, 0.5), reason: 'the tiles do not share a left edge');
+    expect(b.right, closeTo(a.right, 0.5), reason: 'the tiles do not share a right edge');
+  }
+
   testWidgets('wallet quick actions at 320dp Arabic 2x: labels are not '
       'squeezed and the tiles do not overflow', (WidgetTester tester) async {
     await pump(tester);
@@ -108,11 +144,30 @@ void main() {
 
     // And the two actions sit one above the other, each full width, rather
     // than side by side in half the screen.
-    final Rect topUp = tester.getRect(find.text('شحن الرصيد').first);
-    final Rect tx = tester.getRect(find.text('المعاملات').first);
-    expect(topUp.center.dx, closeTo(tx.center.dx, 1.0));
+    final AppLocalizations l10n = AppLocalizations.of(
+      tester.element(find.byType(WalletPage)),
+    );
+    final Rect topUp = tester.getRect(find.text(l10n.topUp).first);
+    final Rect tx = tester.getRect(find.text(l10n.transactions).first);
     expect(tx.top, greaterThan(topUp.bottom));
 
+    expectTilesShareOneWidth(tester, l10n);
+
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  // The parent cell: 360dp English at 2x. The label test above passed while
+  // the second tile was a 154px stub centred under a 258px one, because a
+  // centred stub keeps its centre aligned with its neighbour's. Width is what
+  // the eye reads as "one column", so width is what this asserts.
+  testWidgets('wallet quick actions at 360dp English 2x: the stacked tiles '
+      'share one width', (WidgetTester tester) async {
+    await pump(tester, width: 360, lang: 'en');
+    expect(tester.takeException(), isNull);
+    expectTilesShareOneWidth(
+      tester,
+      AppLocalizations.of(tester.element(find.byType(WalletPage))),
+    );
     await tester.pump(const Duration(seconds: 1));
   });
 }

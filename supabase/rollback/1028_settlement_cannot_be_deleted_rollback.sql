@@ -1,35 +1,67 @@
 -- Rollback of 1028_settlement_cannot_be_deleted.
 --
--- Drops the triggers and the function, and gives back the DELETE and TRUNCATE grants the table actually
--- held before this file ran. Those were captured by 1028 in public.migration_grant_snapshots, and this
--- rollback restores exactly those rows. It refuses rather than guessing if the snapshot is missing:
--- reconstructing the grant state from the baseline can hand a principal a privilege it never had in
--- this database, and a rollback that adds privilege is a security regression that appears only when
--- somebody rolls back, which is exactly when nobody is looking.
+-- Drops the triggers and the function, gives back the DELETE and TRUNCATE grants the table actually held
+-- before this file ran, and then consumes the snapshot it restored from.
 --
--- Order matters: the triggers come off before the function, or the function would be dropped while a
--- trigger still points at it. PostgreSQL would refuse that drop, so the order is also what makes the
--- rollback able to run at all. The snapshot is checked first, so a refusal leaves the database exactly
--- as it was.
+-- THE SNAPSHOT IS VERIFIED BEFORE ANYTHING IS TOUCHED
+--   The rows were captured by 1028 in public.migration_grant_snapshots, with a digest of exactly those
+--   rows in public.migration_grant_snapshot_digests. This rollback recomputes the digest and refuses on a
+--   mismatch. The snapshot is the source a restore replays from, so a row edited after capture chooses
+--   what a later restore grants, and "restore whatever is in the table" is not the same claim as
+--   "restore what was captured". A snapshot this migration did not write is not evidence of anything.
+--
+-- IT REFUSES RATHER THAN GUESSING, AND SAYS WHICH PROBLEM IT HIT
+--   Reconstructing the grant state from the baseline can hand a principal a privilege it never had in
+--   this database, and it would do that only when somebody is rolling back, which is exactly when nobody
+--   is looking. A missing table, a snapshot this role cannot read, an empty snapshot, a snapshot with no
+--   digest and a snapshot whose digest no longer matches are five different problems, and a message that
+--   conflates them sends somebody looking for a dropped table that is sitting in front of them.
+--
+-- THE SNAPSHOT IS CONSUMED, NOT LEFT BEHIND
+--   The rows are deleted after the restore, so a later apply captures the state that exists then instead
+--   of replaying a picture this rollback has already used. That is the other half of capture-if-absent:
+--   together they mean an apply never overwrites a true before-picture, and a rollback never hands back a
+--   privilege that was revoked after the capture.
+--
+-- ORDER
+--   Verify, then drop the triggers before the function - or PostgreSQL refuses the drop because a trigger
+--   still points at it - then restore, then consume. All of it in one transaction, so a refusal at any
+--   point leaves the database exactly as it was.
+--
+-- GRANT OPTION IS RESTORED WITH THE PRIVILEGE
+--   A privilege captured with GRANT OPTION is granted back with it. A restore that drops the option is a
+--   narrowing dressed as a restore, and it would look like success in the log.
+--
+-- THERE IS NO LIST OF RESTORABLE PRIVILEGES HERE
+--   The restore grants back whatever the capture recorded. A fixed list in this file beside a capture
+--   that records more is two lists that drift, and the drift shows up as a rollback refusing on a
+--   snapshot it wrote itself. The shape check on the name is there to keep a tampered string away from
+--   EXECUTE, not to decide which privileges count.
 
 DO $rollback$
 DECLARE
-  v_row      record;
-  v_count    integer := 0;
-  v_visible  integer;
-  v_restored text := '';
+  v_row        record;
+  v_count      integer := 0;
+  v_visible    integer;
+  v_rows_now   integer;
+  v_recorded   integer;
+  v_digest     text;
+  v_digest_now text;
+  v_restored   text := '';
+  v_skipped    text := '';
 BEGIN
   IF to_regclass('public.platform_settlements') IS NULL THEN
     RAISE NOTICE '1028 rolled back: platform_settlements is absent, nothing to do';
     RETURN;
   END IF;
 
-  -- Three different problems, three different messages. A missing table, a snapshot this role cannot
-  -- see, and a snapshot that is present and readable but empty are not the same thing, and a message
-  -- that conflates them sends somebody looking for a dropped table that is sitting right there.
   IF to_regclass('public.migration_grant_snapshots') IS NULL THEN
     RAISE EXCEPTION '1028 rollback refused, nothing changed: public.migration_grant_snapshots does not exist, so the grants this file found were never captured. Restoring them from the baseline would be a guess that can add privilege.';
   END IF;
+  IF to_regclass('public.migration_grant_snapshot_digests') IS NULL THEN
+    RAISE EXCEPTION '1028 rollback refused, nothing changed: public.migration_grant_snapshot_digests does not exist, so the snapshot cannot be checked against what was captured. A snapshot nobody can check is not evidence of what the table held, and restoring from it would grant whatever the rows say now.';
+  END IF;
+
   BEGIN
     SELECT count(*) INTO v_visible FROM public.migration_grant_snapshots
      WHERE migration = '1028' AND object_name = 'public.platform_settlements';
@@ -40,32 +72,67 @@ BEGIN
     RAISE EXCEPTION '1028 rollback refused, nothing changed: public.migration_grant_snapshots is readable from here and holds no grant rows for 1028 on public.platform_settlements, so there is nothing to restore. This is not a permissions problem: the snapshot is empty for this migration.';
   END IF;
 
+  -- What the rows say now, in the order and shape the capture used.
+  SELECT count(*),
+         md5(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
+                        ORDER BY grantee, privilege, is_grantable))
+    INTO v_rows_now, v_digest_now
+    FROM public.migration_grant_snapshots
+   WHERE migration = '1028' AND object_name = 'public.platform_settlements';
+
+  BEGIN
+    SELECT row_count, digest INTO v_recorded, v_digest
+      FROM public.migration_grant_snapshot_digests
+     WHERE migration = '1028' AND object_name = 'public.platform_settlements';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RAISE EXCEPTION '1028 rollback refused, nothing changed: this role cannot read public.migration_grant_snapshot_digests (%), so the snapshot cannot be checked against the digest the capture wrote. Run the rollback as a role that bypasses RLS - postgres, supabase_admin or service_role.', SQLERRM;
+  END;
+  IF v_digest IS NULL THEN
+    RAISE EXCEPTION '1028 rollback refused, nothing changed: no digest was recorded for 1028 on public.platform_settlements, so the snapshot cannot be shown to be the one the migration wrote. This is a snapshot from before the digest existed, or one whose digest row was removed; either way there is nothing here that says the rows are the captured ones.';
+  END IF;
+  IF v_rows_now <> v_recorded OR v_digest_now IS DISTINCT FROM v_digest THEN
+    RAISE EXCEPTION '1028 rollback refused, nothing changed: the snapshot has changed since it was captured (% row(s) now, % recorded; digest % now, % recorded). Restoring from it would grant whatever the edited rows say rather than what the table held before this file ran. Decide the grants by hand against the live table, and record why.', v_rows_now, v_recorded, v_digest_now, v_digest;
+  END IF;
+
   DROP TRIGGER IF EXISTS platform_settlements_no_delete ON public.platform_settlements;
   DROP TRIGGER IF EXISTS platform_settlements_no_truncate ON public.platform_settlements;
   DROP FUNCTION IF EXISTS public.platform_settlements_refuse_delete();
 
-  FOR v_row IN SELECT grantee, privilege
+  FOR v_row IN SELECT grantee, privilege, is_grantable
                  FROM public.migration_grant_snapshots
                 WHERE migration = '1028' AND object_name = 'public.platform_settlements'
                 ORDER BY privilege, grantee LOOP
-    CONTINUE WHEN v_row.privilege NOT IN ('SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER');
+    IF v_row.privilege !~ '^[A-Z][A-Z ]*$' THEN
+      RAISE EXCEPTION '1028 rollback refused: the snapshot holds a privilege name that is not a privilege keyword (%), so the row did not come from aclexplode() and nothing was restored.', v_row.privilege;
+    END IF;
     IF v_row.grantee = 'PUBLIC' THEN
-      EXECUTE format('GRANT %s ON TABLE public.platform_settlements TO PUBLIC', v_row.privilege);
+      EXECUTE format('GRANT %s ON TABLE public.platform_settlements TO PUBLIC%s',
+                     v_row.privilege, CASE WHEN v_row.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
     ELSE
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_row.grantee) THEN
-        RAISE NOTICE '1028 rollback: role % no longer exists here, so its % is not restored', v_row.grantee, v_row.privilege;
+        v_skipped := v_skipped || CASE WHEN v_skipped = '' THEN '' ELSE ', ' END || v_row.grantee || ':' || v_row.privilege;
         CONTINUE;
       END IF;
-      EXECUTE format('GRANT %s ON TABLE public.platform_settlements TO %I', v_row.privilege, v_row.grantee);
+      EXECUTE format('GRANT %s ON TABLE public.platform_settlements TO %I%s',
+                     v_row.privilege, v_row.grantee,
+                     CASE WHEN v_row.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
     END IF;
     v_count := v_count + 1;
-    v_restored := v_restored || CASE WHEN v_restored = '' THEN '' ELSE ', ' END || v_row.grantee || ':' || v_row.privilege;
+    v_restored := v_restored || CASE WHEN v_restored = '' THEN '' ELSE ', ' END || v_row.grantee || ':' || v_row.privilege
+                  || CASE WHEN v_row.is_grantable THEN ' (with grant option)' ELSE '' END;
   END LOOP;
 
   IF v_count = 0 THEN
-    RAISE EXCEPTION '1028 rollback: the triggers and function are dropped but no grant row could be restored';
+    RAISE EXCEPTION '1028 rollback: the triggers and function are dropped but no grant row could be restored (% row(s) in the snapshot, none of them restorable here)', v_visible;
   END IF;
 
-  RAISE NOTICE '1028 rolled back: triggers and function dropped; grants restored to what the table held before this file, from the snapshot: %', v_restored;
+  DELETE FROM public.migration_grant_snapshots
+   WHERE migration = '1028' AND object_name = 'public.platform_settlements';
+  DELETE FROM public.migration_grant_snapshot_digests
+   WHERE migration = '1028' AND object_name = 'public.platform_settlements';
+
+  RAISE NOTICE '1028 rolled back: triggers and function dropped; grants restored from the snapshot: %. The snapshot is consumed, so an apply from here captures the state that exists then.%',
+    v_restored,
+    CASE WHEN v_skipped = '' THEN '' ELSE ' Not restored because the role no longer exists here: ' || v_skipped || '.' END;
 END
 $rollback$;

@@ -74,6 +74,39 @@
 --   from here, table readable but empty - so a failure never sends an operator looking for a dropped
 --   table that is sitting in front of them.
 --
+-- THE SNAPSHOT IS CONSUMED, SO A LATER APPLY CAPTURES THE STATE THAT EXISTS THEN
+--   Capture happens only when no snapshot exists for this migration, and the rollback deletes the
+--   snapshot after it has restored from it. That pair is what makes a second apply honest in both
+--   directions. An apply on top of an applied 1028 leaves the true before-picture alone instead of
+--   overwriting it with the post-migration state. An apply after a rollback captures fresh, because the
+--   picture it would otherwise replay is the one the rollback has already used. Without the delete, a
+--   rollback run after a re-apply would hand back privileges the owner revoked in between, and undoing a
+--   revocation is the one thing a privilege restore must never do quietly.
+--
+-- THE SNAPSHOT IS HASHED AT CAPTURE AND VERIFIED AT RESTORE
+--   The snapshot table is the source a rollback replays from, so anything that can write it chooses what
+--   a later restore grants. The capture records a digest of exactly the rows it wrote - grantee,
+--   privilege, and whether the privilege carried GRANT OPTION, in a fixed order - in
+--   public.migration_grant_snapshot_digests, and the rollback recomputes it before it touches anything
+--   and refuses on a mismatch. That turns "restore whatever is in the table" into "restore what was
+--   captured". GRANT OPTION is part of both: a restore that drops the option is not a restore, it is a
+--   narrowing, and it would look like success.
+--
+-- THERE IS NO LIST OF RESTORABLE PRIVILEGES, ON PURPOSE
+--   The capture takes whatever aclexplode() returns and the restore grants back exactly that. A fixed
+--   list in one file next to a filter in another is two lists that drift: PostgreSQL 17 added MAINTAIN,
+--   and a capture that records it beside a restore that skips it leaves the snapshot holding a privilege
+--   it cannot give back, which is a rollback that refuses on a snapshot it wrote itself. The only check
+--   on the name at restore is a shape check, and that exists to stop a tampered string reaching EXECUTE,
+--   not to decide which privileges count.
+--
+-- A TABLE WITH NO EXPLICIT ACL IS CAPTURED AS ITS DEFAULT ACL
+--   aclexplode() over a NULL relacl returns no rows, and an empty snapshot is a rollback that refuses to
+--   run. The capture therefore reads COALESCE(relacl, acldefault('r', relowner)), which is what the table
+--   actually grants: on a table nobody has granted anything on, that is the owner's own privileges, and
+--   restoring them grants nothing the owner did not already have. It does leave an explicit ACL where
+--   there was none, which is a catalog shape and not a privilege change.
+--
 -- THE GRANTS ARE SNAPSHOTTED, SO THE ROLLBACK RESTORES WHAT IT FOUND
 --   Before revoking anything this file records the table's current grants in
 --   public.migration_grant_snapshots under migration '1028'. The rollback reads that snapshot and
@@ -174,29 +207,65 @@ BEGIN
     migration    text NOT NULL,
     grantee      text NOT NULL,
     privilege    text NOT NULL,
+    is_grantable boolean NOT NULL DEFAULT false,
     captured_at  timestamptz NOT NULL DEFAULT now()
   );
-  -- The snapshot holds the privilege history of a table, so it is not a table anyone with a session
-  -- should be able to read: the house pattern for an internal table (000_baseline:4921-4924), RLS on
-  -- with no policy at all, which denies every non-bypassing role, and the grants revoked from PUBLIC,
-  -- anon and authenticated. It is created protected in the same statement that creates it, because a
-  -- table that starts life readable and is tightened later has a window nobody knows about.
+  -- The column is added rather than assumed: an earlier shape of this table exists wherever an earlier
+  -- version of this file ran, and a snapshot that does not say whether a privilege carried GRANT OPTION
+  -- cannot restore it.
+  ALTER TABLE public.migration_grant_snapshots
+    ADD COLUMN IF NOT EXISTS is_grantable boolean NOT NULL DEFAULT false;
+
+  CREATE TABLE IF NOT EXISTS public.migration_grant_snapshot_digests (
+    id           bigserial PRIMARY KEY,
+    object_name  text NOT NULL,
+    migration    text NOT NULL,
+    row_count    integer NOT NULL,
+    digest       text NOT NULL,
+    captured_at  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (migration, object_name)
+  );
+
+  -- Both tables hold the privilege history of a table, so neither is readable from a session: the house
+  -- pattern for an internal table (000_baseline:4921-4924), RLS on with no policy at all, which denies
+  -- every non-bypassing role, and the grants revoked from PUBLIC, anon and authenticated. They are
+  -- created protected in the statement that creates them, because a table that starts life readable and
+  -- is tightened later has a window nobody knows about.
   ALTER TABLE public.migration_grant_snapshots ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE public.migration_grant_snapshot_digests ENABLE ROW LEVEL SECURITY;
   REVOKE ALL ON TABLE public.migration_grant_snapshots FROM PUBLIC;
+  REVOKE ALL ON TABLE public.migration_grant_snapshot_digests FROM PUBLIC;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     EXECUTE 'REVOKE ALL ON TABLE public.migration_grant_snapshots FROM anon';
+    EXECUTE 'REVOKE ALL ON TABLE public.migration_grant_snapshot_digests FROM anon';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
     EXECUTE 'REVOKE ALL ON TABLE public.migration_grant_snapshots FROM authenticated';
+    EXECUTE 'REVOKE ALL ON TABLE public.migration_grant_snapshot_digests FROM authenticated';
   END IF;
+
   IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots
                   WHERE migration = '1028' AND object_name = 'public.platform_settlements') THEN
-    INSERT INTO public.migration_grant_snapshots (object_name, migration, grantee, privilege)
+    INSERT INTO public.migration_grant_snapshots (object_name, migration, grantee, privilege, is_grantable)
     SELECT 'public.platform_settlements', '1028',
            COALESCE((SELECT rolname FROM pg_roles WHERE oid = a.grantee), 'PUBLIC'),
-           a.privilege_type
-      FROM pg_class c, aclexplode(c.relacl) a
+           a.privilege_type, a.is_grantable
+      FROM pg_class c, aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
      WHERE c.oid = 'public.platform_settlements'::regclass;
+  END IF;
+
+  -- The digest covers exactly the rows just captured, in a fixed order, so the rollback can tell a
+  -- captured snapshot from an edited one. HAVING count(*) > 0 keeps an empty capture from writing a
+  -- digest of nothing: with no rows there is nothing to verify and the rollback says so in its own words.
+  IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshot_digests
+                  WHERE migration = '1028' AND object_name = 'public.platform_settlements') THEN
+    INSERT INTO public.migration_grant_snapshot_digests (object_name, migration, row_count, digest)
+    SELECT 'public.platform_settlements', '1028', count(*),
+           md5(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
+                          ORDER BY grantee, privilege, is_grantable))
+      FROM public.migration_grant_snapshots
+     WHERE migration = '1028' AND object_name = 'public.platform_settlements'
+    HAVING count(*) > 0;
   END IF;
 END
 $snapshot$;

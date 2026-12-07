@@ -20,6 +20,11 @@ DECLARE
   v_raised boolean;
   v_state "char";
   v_snapshot integer;
+  v_row record;
+  v_probed integer := 0;
+  v_digest_rows integer;
+  v_digest text;
+  v_digest_now text;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (v_admin,  v_admin::text||'@example.invalid'),
@@ -149,11 +154,8 @@ BEGIN
   IF v_snapshot = 0 THEN
     RAISE EXCEPTION '1028 test: no grant snapshot was captured, so the rollback would have to guess what to restore';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.migration_grant_snapshots
-              WHERE migration = '1028' AND object_name = 'public.platform_settlements'
-                AND privilege NOT IN ('SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER')) THEN
-    RAISE EXCEPTION '1028 test: the snapshot holds a privilege name that cannot be granted back';
-  END IF;
+  -- Whether every captured privilege can be granted back is case 6, and it is proved by granting rather
+  -- than by comparing the rows against a list written here. A list is the thing that drifts.
 
   -- the snapshot is not readable from a session: RLS on with no policy, and no grant to a session role
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.migration_grant_snapshots'::regclass) THEN
@@ -170,6 +172,67 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     IF has_table_privilege('anon', 'public.migration_grant_snapshots', 'SELECT') THEN
       RAISE EXCEPTION '1028 test: anon can read the grant snapshot';
+    END IF;
+  END IF;
+
+  -- case 6: every privilege in the snapshot can be granted back, which is what keeps the capture set and
+  -- the restore path from drifting apart. This does not compare against a list written in this file: on a
+  -- server whose aclexplode() starts returning a privilege that did not exist when this was written, the
+  -- capture records it and this case grants it, and a restore path that skipped it would fail here by
+  -- name instead of narrowing a grant and reporting success. The whole probe runs in a subtransaction and
+  -- unwinds, so it leaves no grant behind.
+  BEGIN
+    FOR v_row IN SELECT DISTINCT grantee, privilege
+                   FROM public.migration_grant_snapshots
+                  WHERE migration = '1028' AND object_name = 'public.platform_settlements' LOOP
+      IF v_row.grantee = 'PUBLIC' THEN
+        EXECUTE format('GRANT %s ON TABLE public.platform_settlements TO PUBLIC', v_row.privilege);
+        v_probed := v_probed + 1;
+      ELSIF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_row.grantee) THEN
+        EXECUTE format('GRANT %s ON TABLE public.platform_settlements TO %I', v_row.privilege, v_row.grantee);
+        v_probed := v_probed + 1;
+      END IF;
+    END LOOP;
+    RAISE EXCEPTION '1028 test: unwinding the grant probe subtransaction';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE '%unwinding the grant probe subtransaction%' THEN RAISE; END IF;
+  END;
+  IF v_probed = 0 THEN
+    RAISE EXCEPTION '1028 test: the grant probe granted nothing, so it proved nothing about the snapshot';
+  END IF;
+
+  -- case 7: the snapshot carries the digest the rollback verifies, it matches the rows, and GRANT OPTION
+  -- is captured rather than defaulted blind. Without the digest a rollback cannot tell a snapshot this
+  -- migration wrote from one somebody edited, and the edited one chooses what a restore grants.
+  IF to_regclass('public.migration_grant_snapshot_digests') IS NULL THEN
+    RAISE EXCEPTION '1028 test: no digest table, so a rollback cannot tell a captured snapshot from an edited one';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'migration_grant_snapshots'
+                    AND column_name = 'is_grantable') THEN
+    RAISE EXCEPTION '1028 test: the snapshot does not record is_grantable, so a restore would silently drop GRANT OPTION';
+  END IF;
+  SELECT count(*) INTO v_digest_rows FROM public.migration_grant_snapshot_digests
+   WHERE migration = '1028' AND object_name = 'public.platform_settlements';
+  IF v_digest_rows <> 1 THEN
+    RAISE EXCEPTION '1028 test: % digest row(s) for 1028 on platform_settlements, expected exactly one', v_digest_rows;
+  END IF;
+  SELECT md5(string_agg(grantee || ':' || privilege || ':' || is_grantable::text, ','
+                        ORDER BY grantee, privilege, is_grantable))
+    INTO v_digest_now
+    FROM public.migration_grant_snapshots
+   WHERE migration = '1028' AND object_name = 'public.platform_settlements';
+  SELECT digest INTO v_digest FROM public.migration_grant_snapshot_digests
+   WHERE migration = '1028' AND object_name = 'public.platform_settlements';
+  IF v_digest IS DISTINCT FROM v_digest_now THEN
+    RAISE EXCEPTION '1028 test: the recorded digest (%) does not match the rows in the snapshot (%), so the rollback would refuse its own snapshot', v_digest, v_digest_now;
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.migration_grant_snapshot_digests'::regclass) THEN
+    RAISE EXCEPTION '1028 test: migration_grant_snapshot_digests has RLS off, so its rows are readable by every role with a grant';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    IF has_table_privilege('authenticated', 'public.migration_grant_snapshot_digests', 'SELECT') THEN
+      RAISE EXCEPTION '1028 test: authenticated can read the grant snapshot digest';
     END IF;
   END IF;
 

@@ -9,7 +9,7 @@
 -- line, so a must_fail call is a check that aborts the file and does not add to the
 -- plan; the 5 of them here are outside the 75 on purpose.
 BEGIN;
-SELECT plan(81);
+SELECT plan(82);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -538,6 +538,33 @@ SELECT is(public.admin_mark_payout_paid((SELECT r8 FROM _t1055g), 'sent', 'TRX-9
 SELECT is((SELECT count(*) FROM public.merchant_ledger
             WHERE merchant_id = (SELECT m9 FROM _t1055g) AND entry_type = 'debit'), 1::bigint,
   'short legacy debit: and nothing is topped up or written a second time');
+
+-- 1052's shape: the assertion above is the behaviour, this is the other half. The
+-- code the behaviour reads has to be in the body that answers, and the path 1055
+-- deleted has to be gone - otherwise a later file can re-emit this body with the
+-- old guard restored and the case at 537 would still pass on the new code path.
+-- The absence half searches for the quoted literal, not the bare word, because this
+-- body forwards v_cap ->> 'code' from _merchant_payout_cap: a bare-word absence
+-- would pin today's upstream rather than this file's decision, and would fire the
+-- first time that function legitimately grew a code. Today it returns only
+-- FIGURES_UNAVAILABLE, DUES_UNKNOWN and OK.
+-- Presence is a bare substring and absence is a quoted literal on purpose: absence
+-- must only fire on a literal this body writes, while presence looks for the code the
+-- function emits however it is written. Harmonising the two forms breaks the one that
+-- matters - a bare-substring absence check would fire on a code that arrives through
+-- the forwarded path without this body ever naming it.
+-- Both halves read the definition with its comments stripped. A comment that
+-- mentions a code would satisfy a naive presence check against a body that never
+-- returns it - 971's file is the live example, where the only surviving mentions of
+-- LEDGER_NOT_RECONCILED are comments - and a comment saying the old path was
+-- removed would fail a naive absence check on a correct file. One expression, both
+-- directions.
+SELECT ok(position('LEDGER_DEBIT_SHORT' in x.def) > 0
+      AND position('''LEDGER_NOT_RECONCILED''' in x.def) = 0,
+  'the installed body carries LEDGER_DEBIT_SHORT and no longer names LEDGER_NOT_RECONCILED')
+  FROM (SELECT regexp_replace(
+                 pg_get_functiondef('public.admin_mark_payout_paid(uuid,text,text)'::regprocedure),
+                 '--[^\n]*', '', 'g') AS def) x;
 
 -- ── a debit in another currency is not this payout's debit ──────────────────
 -- The ledger's identity for a debit is merchant + entry_type + currency. Matching on

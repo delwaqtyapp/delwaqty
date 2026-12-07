@@ -34,6 +34,7 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/home_top_area.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/quick_rating_gate.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _homeServiceCategoriesProvider = FutureProvider<List<ServiceCategory>>((
   ref,
@@ -735,7 +736,7 @@ class _DiscoveryContent extends ConsumerWidget {
         subtitle: _joinSubtitle(
           distance,
           merchant.deliveryAvailable && (merchant.deliveryFee ?? 0) > 0
-              ? '${(merchant.deliveryFee ?? 0).toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}'
+              ? '${formatMoney(merchant.deliveryFee ?? 0)} ${AppLocalizations.of(context).currencySymbol}'
               : merchant.deliveryAvailable
               ? AppLocalizations.of(context).freeDelivery
               : merchant.estimatedDeliveryMinutes != null
@@ -788,7 +789,7 @@ class _DiscoveryContent extends ConsumerWidget {
         subtitle: _joinSubtitle(
           distance,
           provider.hourlyRate != null
-              ? '${provider.hourlyRate!.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}${AppLocalizations.of(context).perHour}'
+              ? '${formatMoney(provider.hourlyRate)} ${AppLocalizations.of(context).currencySymbol}${AppLocalizations.of(context).perHour}'
               : null,
         ),
         onTap: () => context.push(

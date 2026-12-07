@@ -18,6 +18,7 @@ import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/rating_stars.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final myServiceBookingsProvider = FutureProvider<List<ServiceBooking>>((
   ref,
@@ -268,7 +269,7 @@ class _BookingCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               price != null
-                  ? '${price.toStringAsFixed(0)} ${l10n.currencySymbol}'
+                  ? '${formatMoney(price)} ${l10n.currencySymbol}'
                   : l10n.bookingQuotePending,
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.bold,

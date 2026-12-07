@@ -38,16 +38,26 @@ BEGIN
      AND p.proname IN ('<the names this file restores>')
      AND NOT EXISTS (
        SELECT 1 FROM unnest(p.proconfig) c
-        WHERE c LIKE 'search_path=%public%pg_temp%');
+        WHERE c LIKE 'search_path=%'
+          AND c ~ '^search_path=.*public.*pg_temp$');
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '<number> rollback: search_path hardening missing on %', v_bad;
   END IF;
 END $post$;
 ```
 
-Prove it fires before calling the file done: stub the functions without
-`pg_temp`, run the file, watch it abort, then put the config back and watch it
-pass. A guard nobody has seen refuse is a comment.
+The pattern has to end at `pg_temp`. A config reading `public, pg_temp, other`
+contains both names in that order and still lets the later schema shadow a public
+object, so a check that only looks for the two names accepts the state this rule
+exists to prevent.
+
+Prove it fires before calling the file done, and prove it against the state it is
+meant to catch. Stub the functions without `pg_temp`, then run **the postcheck block
+on its own** against that state - not the whole file. A whole-file run restores the
+config with its own `ALTER` before the postcheck reaches it, so it passes whether
+the check works or not, and a negative test that cannot fail is worse than none.
+Watch the block abort, then put the config back and watch it pass. A guard nobody
+has seen refuse is a comment.
 
 ## 2. The test is the config, not the numbers
 
@@ -67,13 +77,23 @@ name and number alone flags correct files and finds wrong ones by luck.
 
 ## 3. The sweep snapshot, 2026-12-07
 
-Seven functions in six files restored a body whose own SET clause read
+Eight functions in six files restored a body whose own SET clause read
 `search_path TO 'public'`, which resets proconfig and undoes 550 or 840:
 `520 admin_delete_chat`, `523` and `526 create_order`,
-`529 _settlement_escalation_sweep`, `547 platform_complaint_summary`, and in
-`601` the three functions `_finalize_order_cancel`, `_wallet_credit` and
-`wallet_refund`. All seven were fixed on 2026-12-07 by adding the config back and
-a postcheck; those six files are the worked example.
+`529 _settlement_escalation_sweep`, in `547` both `platform_complaint_summary` and
+`platform_operational_alerts` (549 hardened the second, which is why a sweep that
+counted one function per file missed it), and in `601` the three functions
+`_finalize_order_cancel`, `_wallet_credit` and `wallet_refund`.
+
+The first sweep on 2026-12-07 counted seven and missed `547`'s second function; the
+count here is eight because that function was found afterwards, not because the
+tree changed.
+
+**The fix for all eight is one change, in review as #1158.** Until it lands, those
+six files still restore with `search_path TO 'public'`, and this rule is the one to
+apply to them. `601` is the worked example and it is the file a reader is most
+likely to open first, so do not take its current text as the shape to copy: at the
+time of writing it carries no restoring `ALTER` and no postcheck.
 
 Eleven restores looked wrong and were fine: `613` (two functions), `617` (four),
 `621`, `632`, `830`, `958` and `985`.
@@ -92,10 +112,10 @@ If a file here, or the migration ledger, is generated, check it against the live
 system on at least one property that a count would not catch. On 2026-12-07 a dump
 matched production on four counts - tables, functions, constraints, policies - and
 still marked all 2,367 of its columns NOT NULL, against production's 1,304 NOT NULL
-and 1,068 nullable out of 2,372. The cause was in the transport: `tool/apply_migration.py:701`
+and 1,068 nullable out of 2,372. The cause was in the transport: `tool/apply_migration.py:702`
 builds each row with `str(row.get(k))`, so a JSON `false` becomes the string
-`"False"`, and `shape_dump.py:276` tests `if not_null:`, where any non-empty string
-is true. `attnotnull` is not a constraint row either, so no count of constraints
+`"False"`, and `tool/shape_dump.py:255` tests `if not_null:`, where any non-empty
+string is true. `attnotnull` is not a constraint row either, so no count of constraints
 could have caught it.
 
 The counts were true and the artifact was wrong. Compare a property whose value

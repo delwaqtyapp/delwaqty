@@ -120,119 +120,56 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.admin_review_payout(p_request_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+-- ─── admin_review_payout: take the caps back out, in place ────────────────
+-- 1023 inserts the cap checks at one anchor and rewrites nothing else, so the
+-- rollback removes exactly what it inserted. Re-emitting the pre-1023 body here
+-- instead would restore a copy taken before 971 and take the verified-region
+-- read and the authority columns with it - the same mistake, in the file whose
+-- job is to undo the migration safely.
+DO $rb1023_approve$
 DECLARE
-  v_req public.merchant_payout_requests%ROWTYPE;
-  v_merchant_id uuid;
-  v_merchant public.merchants%ROWTYPE;
-  v_balance numeric;
-  v_region uuid; -- 610 M2
+  v_oid oid := to_regprocedure('public.admin_review_payout(uuid,boolean,text)');
+  v_def text;
+  v_cnt integer;
+  v_anchor text := $a$  IF p_approve THEN
+    -- Re-evaluate available funds at approve time, under the merchant lock.$a$;
+  v_new text := $b$  IF p_approve THEN
+    -- 1023: the caps apply at approval too. A request created before this
+    -- migration, or by any path that bypasses merchant_request_payout, must not
+    -- be approvable over the limit.
+    IF v_req.amount > public._payout_request_limit() THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'OVER_REQUEST_LIMIT',
+                                'limit', public._payout_request_limit());
+    END IF;
+    -- _payout_daily_used counts this request already: it is pending, and only
+    -- rejected or cancelled requests are excluded. So the comparison is against
+    -- the day's total as it stands, not the total plus this amount.
+    IF public._payout_daily_used(v_req.merchant_id) > public._payout_daily_limit() THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'OVER_DAILY_LIMIT',
+                                'limit', public._payout_daily_limit(),
+                                'used', public._payout_daily_used(v_req.merchant_id),
+                                'remaining', 0);
+    END IF;
+    -- Re-evaluate available funds at approve time, under the merchant lock.$b$;
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  IF v_oid IS NULL THEN
+    RAISE NOTICE '1023 rollback: admin_review_payout is not installed; nothing to restore';
+    RETURN;
   END IF;
-  -- 1022: owner only. Delegation cannot reach a payout.
-  -- The owner's decision of 2026-12-07: approving, marking
-  -- paid and reversing a merchant payout are owner only. FINANCIAL_SETTLEMENT_
-  -- APPROVE stays a real code, but it is no longer sufficient: 554 lets the
-  -- owner grant it, so the code alone let a delegated admin move merchant
-  -- money through all four of these RPCs.
-  IF NOT public._is_owner_uid(auth.uid()) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  v_def := pg_get_functiondef(v_oid);
+  IF position('1023: the caps apply at approval' in v_def) = 0 THEN
+    RAISE NOTICE '1023 rollback: admin_review_payout does not carry the caps';
+    RETURN;
   END IF;
-  -- A NULL decision must not silently act as a rejection.
-  IF p_approve IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_DECISION');
+  v_cnt := (length(v_def) - length(replace(v_def, v_new, ''))) / length(v_new);
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION '1023 rollback: the inserted cap block matched % times, expected exactly 1 (md5=%)', v_cnt, md5(v_def);
   END IF;
-  -- 601: a rejection without a reason leaves the audit row unexplained.
-  -- (The admin UI already requires a reason on reject; this makes the
-  -- server enforce it for direct RPC callers too, like admin_review_refund.)
-  IF NOT p_approve AND (p_reason IS NULL OR btrim(p_reason) = '') THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_REQUIRED');
+  EXECUTE replace(v_def, v_new, v_anchor);
+  v_def := pg_get_functiondef(v_oid);
+  IF position('1023: the caps apply at approval' in v_def) > 0 THEN
+    RAISE EXCEPTION '1023 rollback: the cap block is still in admin_review_payout';
   END IF;
-
-  -- Resolve the merchant without a lock, then lock in the shared order:
-  -- merchants row FIRST, request row second.
-  SELECT r.merchant_id INTO v_merchant_id
-    FROM public.merchant_payout_requests r WHERE r.id = p_request_id;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
-  END IF;
-  SELECT * INTO v_merchant FROM public.merchants WHERE id = v_merchant_id FOR UPDATE;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
-  END IF;
-
-  SELECT * INTO v_req FROM public.merchant_payout_requests
-   WHERE id = p_request_id FOR UPDATE;
-  -- Re-checked under both locks: a privileged delete between the unlocked
-  -- lookup and the lock, or a review that landed in between, lands here.
-  IF NOT FOUND OR v_req.status <> 'pending' THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
-  END IF;
-  -- A privileged retarget between lookup and lock must not debit the
-  -- merchant we locked for a request that now belongs to another.
-  IF v_req.merchant_id IS DISTINCT FROM v_merchant_id THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
-  END IF;
-  -- 610 M2: region scope. Owner bypasses; everyone else must be in scope
-  -- for the merchant's region, and an unresolvable region fails closed.
-  v_region := public._member_region_id(v_merchant.owner_user_id);
-  IF NOT public._is_owner_uid(auth.uid()) THEN
-    IF v_region IS NULL THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
-    END IF;
-    IF NOT public._region_in_scope(auth.uid(), v_region) THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
-    END IF;
-  END IF;
-  -- 601 (M1): a merchant owner (or the requester) must never approve their
-  -- own payout, even when they also hold FINANCIAL_SETTLEMENT_APPROVE.
-  -- Refunds, top-ups and commission top-ups already block exactly this.
-  IF v_merchant.owner_user_id = auth.uid() OR v_req.requested_by = auth.uid() THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'SELF_REVIEW_NOT_ALLOWED');
-  END IF;
-
-  IF p_approve THEN
-    -- Re-evaluate available funds at approve time, under the merchant lock.
-    -- Balance = credits - debits; pending requests hold no ledger rows, so
-    -- this reflects only committed entries.
-    SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END), 0)
-      INTO v_balance
-      FROM public.merchant_ledger WHERE merchant_id = v_req.merchant_id;
-    IF v_req.amount > v_balance THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_BALANCE',
-                                'balance', v_balance);
-    END IF;
-  END IF;
-
-  -- 971's authority columns belong to the body this rollback restores, not to
-  -- 1023: without them the restored function writes 'approved' with no region,
-  -- 971's approved-region check refuses it, and the rollback leaves the
-  -- approval path broken in the direction it was meant to repair.
-  UPDATE public.merchant_payout_requests
-     SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
-         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason,
-         region_authority_id = CASE WHEN p_approve THEN v_region ELSE NULL END,
-         authority_level = CASE WHEN p_approve AND v_region IS NULL THEN 'platform' ELSE 'region' END
-   WHERE id = p_request_id;
-  IF p_approve THEN
-    INSERT INTO public.merchant_ledger
-      (merchant_id, entry_type, amount, currency, description, created_by)
-    VALUES
-      (v_req.merchant_id, 'debit', v_req.amount, v_req.currency,
-       'Payout request ' || p_request_id::text, auth.uid());
-  END IF;
-  PERFORM public.log_admin_action(
-    CASE WHEN p_approve THEN 'PAYOUT_APPROVED' ELSE 'PAYOUT_REJECTED' END,
-    'merchant_payout_request', p_request_id::text, NULL,
-    jsonb_build_object('amount', v_req.amount, 'reason', p_reason), p_reason,
-    COALESCE(v_region::text, 'NONE'));
-  RETURN jsonb_build_object('ok', true);
-END;
-$function$;
+  RAISE NOTICE '1023 rollback: admin_review_payout is back to the body it had before the caps';
+END
+$rb1023_approve$;

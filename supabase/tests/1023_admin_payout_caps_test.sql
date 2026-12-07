@@ -48,10 +48,12 @@ begin
     '1023: the day start is not today: '||v_start::text;
 
   -- one minute before Cairo midnight is yesterday; one second after is today
-  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)
-    values (m2,4000,u_m,'approved', v_start - interval '1 minute');
-  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)
-    values (m2,100,u_m,'approved', v_start + interval '1 second');
+  -- 971's approved-region check needs an authority on any approved row, so the
+  -- fixture says where the authority sat rather than leaving it NULL.
+  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,region_authority_id)
+    values (m2,4000,u_m,'approved', v_start - interval '1 minute', v_region);
+  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,region_authority_id)
+    values (m2,100,u_m,'approved', v_start + interval '1 second', v_region);
   v_used := public._payout_daily_used(m2);
   assert v_used = 100, '1023: the Cairo day boundary is wrong, used='||v_used::text;
   -- a rejected request does not consume the day

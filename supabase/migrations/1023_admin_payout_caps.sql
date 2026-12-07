@@ -233,85 +233,24 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.admin_review_payout(p_request_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+-- ─── the approve-side caps, patched in place ──────────────────────────────
+-- admin_review_payout is NOT re-emitted here. The first version of this file did
+-- re-emit it from a copy taken before 971, and dropped three things 971 had put
+-- in the body: the region_authority_id and authority_level assignments (so 971's
+-- approved-region check refused every approval), and the switch from
+-- _member_region_id to _member_verified_region_id (so a money decision would
+-- have read the member's discovery preference instead of their verified
+-- region). A whole-body re-emit is how all three happened, so the caps go in as
+-- one insertion at a single anchor, and the patch refuses to run unless the
+-- anchor is there exactly once.
+DO $c1023_approve$
 DECLARE
-  v_req public.merchant_payout_requests%ROWTYPE;
-  v_merchant_id uuid;
-  v_merchant public.merchants%ROWTYPE;
-  v_balance numeric;
-  v_region uuid; -- 610 M2
-BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
-  END IF;
-  -- 1022: owner only. Delegation cannot reach a payout.
-  -- The owner's decision of 2026-12-07: approving, marking
-  -- paid and reversing a merchant payout are owner only. FINANCIAL_SETTLEMENT_
-  -- APPROVE stays a real code, but it is no longer sufficient: 554 lets the
-  -- owner grant it, so the code alone let a delegated admin move merchant
-  -- money through all four of these RPCs.
-  IF NOT public._is_owner_uid(auth.uid()) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
-  END IF;
-  -- A NULL decision must not silently act as a rejection.
-  IF p_approve IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_DECISION');
-  END IF;
-  -- 601: a rejection without a reason leaves the audit row unexplained.
-  -- (The admin UI already requires a reason on reject; this makes the
-  -- server enforce it for direct RPC callers too, like admin_review_refund.)
-  IF NOT p_approve AND (p_reason IS NULL OR btrim(p_reason) = '') THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_REQUIRED');
-  END IF;
-
-  -- Resolve the merchant without a lock, then lock in the shared order:
-  -- merchants row FIRST, request row second.
-  SELECT r.merchant_id INTO v_merchant_id
-    FROM public.merchant_payout_requests r WHERE r.id = p_request_id;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
-  END IF;
-  SELECT * INTO v_merchant FROM public.merchants WHERE id = v_merchant_id FOR UPDATE;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
-  END IF;
-
-  SELECT * INTO v_req FROM public.merchant_payout_requests
-   WHERE id = p_request_id FOR UPDATE;
-  -- Re-checked under both locks: a privileged delete between the unlocked
-  -- lookup and the lock, or a review that landed in between, lands here.
-  IF NOT FOUND OR v_req.status <> 'pending' THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
-  END IF;
-  -- A privileged retarget between lookup and lock must not debit the
-  -- merchant we locked for a request that now belongs to another.
-  IF v_req.merchant_id IS DISTINCT FROM v_merchant_id THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
-  END IF;
-  -- 610 M2: region scope. Owner bypasses; everyone else must be in scope
-  -- for the merchant's region, and an unresolvable region fails closed.
-  v_region := public._member_region_id(v_merchant.owner_user_id);
-  IF NOT public._is_owner_uid(auth.uid()) THEN
-    IF v_region IS NULL THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
-    END IF;
-    IF NOT public._region_in_scope(auth.uid(), v_region) THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
-    END IF;
-  END IF;
-  -- 601 (M1): a merchant owner (or the requester) must never approve their
-  -- own payout, even when they also hold FINANCIAL_SETTLEMENT_APPROVE.
-  -- Refunds, top-ups and commission top-ups already block exactly this.
-  IF v_merchant.owner_user_id = auth.uid() OR v_req.requested_by = auth.uid() THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'SELF_REVIEW_NOT_ALLOWED');
-  END IF;
-
-  IF p_approve THEN
+  v_oid oid := to_regprocedure('public.admin_review_payout(uuid,boolean,text)');
+  v_def text;
+  v_cnt integer;
+  v_anchor text := $a$  IF p_approve THEN
+    -- Re-evaluate available funds at approve time, under the merchant lock.$a$;
+  v_new text := $b$  IF p_approve THEN
     -- 1023: the caps apply at approval too. A request created before this
     -- migration, or by any path that bypasses merchant_request_payout, must not
     -- be approvable over the limit.
@@ -328,64 +267,42 @@ BEGIN
                                 'used', public._payout_daily_used(v_req.merchant_id),
                                 'remaining', 0);
     END IF;
-    -- Re-evaluate available funds at approve time, under the merchant lock.
-    -- Balance = credits - debits; pending requests hold no ledger rows, so
-    -- this reflects only committed entries.
-    SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END), 0)
-      INTO v_balance
-      FROM public.merchant_ledger WHERE merchant_id = v_req.merchant_id;
-    IF v_req.amount > v_balance THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_BALANCE',
-                                'balance', v_balance);
-    END IF;
-  END IF;
-
-  -- 971: who had authority, as well as where. This file's first version
-  -- re-emitted this body without these two lines, and 971's
-  -- merchant_payout_requests_approved_region_check (status 'approved' needs a
-  -- region, or authority_level 'platform') then refused EVERY approval: the row
-  -- went to 'approved' with region_authority_id NULL and authority_level's
-  -- 'region' default. That is an outage of the approval path, not a cap, and it
-  -- is why these two assignments are restored rather than left out.
-  UPDATE public.merchant_payout_requests
-     SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
-         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason,
-         region_authority_id = CASE WHEN p_approve THEN v_region ELSE NULL END,
-         authority_level = CASE WHEN p_approve AND v_region IS NULL THEN 'platform' ELSE 'region' END
-   WHERE id = p_request_id;
-  IF p_approve THEN
-    INSERT INTO public.merchant_ledger
-      (merchant_id, entry_type, amount, currency, description, created_by)
-    VALUES
-      (v_req.merchant_id, 'debit', v_req.amount, v_req.currency,
-       'Payout request ' || p_request_id::text, auth.uid());
-  END IF;
-  PERFORM public.log_admin_action(
-    CASE WHEN p_approve THEN 'PAYOUT_APPROVED' ELSE 'PAYOUT_REJECTED' END,
-    'merchant_payout_request', p_request_id::text, NULL,
-    jsonb_build_object('amount', v_req.amount, 'reason', p_reason), p_reason,
-    COALESCE(v_region::text, 'NONE'));
-  RETURN jsonb_build_object('ok', true);
-END;
-$function$;
-
--- ─── the two columns are back, and stay back ──────────────────────────────
--- A re-emit is how they were lost the first time, so this file reads its own
--- output instead of trusting that a reviewer noticed. Any future re-emit of
--- this body has to carry both assignments or fail here rather than in
--- production on the owner's first approval.
-DO $c1023$
-DECLARE
-  v_def text := pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure);
+    -- Re-evaluate available funds at approve time, under the merchant lock.$b$;
 BEGIN
-  IF position('region_authority_id = CASE WHEN p_approve' in v_def) = 0 THEN
-    RAISE EXCEPTION '1023: admin_review_payout does not write region_authority_id; 971''s approved-region check will refuse every approval';
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '1023: admin_review_payout is missing; 610 must be applied first';
   END IF;
-  IF position('authority_level = CASE WHEN p_approve' in v_def) = 0 THEN
-    RAISE EXCEPTION '1023: admin_review_payout does not write authority_level; 971''s approved-region check will refuse every approval';
+  v_def := pg_get_functiondef(v_oid);
+
+  IF position('1023: the caps apply at approval' in v_def) > 0 THEN
+    RAISE NOTICE '1023: admin_review_payout already carries the caps';
+    RETURN;
+  END IF;
+
+  v_cnt := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION '1023: the approve branch in admin_review_payout matched % times, expected exactly 1 (md5=%); re-pin before inserting the caps',
+      v_cnt, md5(v_def);
+  END IF;
+
+  EXECUTE replace(v_def, v_anchor, v_new);
+
+  v_def := pg_get_functiondef(v_oid);
+  IF position('1023: the caps apply at approval' in v_def) = 0 THEN
+    RAISE EXCEPTION '1023: the caps did not land in admin_review_payout';
+  END IF;
+  -- The three things a re-emit lost. This is the check that turns that class of
+  -- mistake into an apply-time failure instead of an approval-time outage.
+  IF position('region_authority_id = CASE WHEN p_approve' in v_def) = 0
+     OR position('authority_level = CASE WHEN p_approve' in v_def) = 0 THEN
+    RAISE EXCEPTION '1023: admin_review_payout does not record the approval authority; 971''s approved-region check will refuse every approval';
+  END IF;
+  IF position('_member_verified_region_id' in v_def) = 0 THEN
+    RAISE EXCEPTION '1023: admin_review_payout no longer reads the verified region; 971 requires _member_verified_region_id on this money path';
   END IF;
   IF position('-- 1022: owner only' in v_def) = 0 THEN
     RAISE EXCEPTION '1023: admin_review_payout lost the 1022 owner-only gate';
   END IF;
+  RAISE NOTICE '1023: admin_review_payout carries the caps, and kept 971 and 1022';
 END
-$c1023$;
+$c1023_approve$;

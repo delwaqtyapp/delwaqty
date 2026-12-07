@@ -57,6 +57,11 @@
 910 requires 471
 
 # 999 (zero-value return) re-emits cashier_return_sale and needs the returns tables 984 creates;
-# its own guard refuses without them. The deploy path compares versions as strings, so this
-# stays three digits - a four-digit number would sort ahead of every migration it depends on.
-999 requires 984
+# its own guard refuses without them. It also needs 985: its copy of cashier_return_sale is rebuilt
+# on the body 985 leaves (87080ca7 / 13495), so on a target where 985 has not run, applying 999
+# would replace 985's body with one that does not carry the credit fix, and a fully returned credit
+# sale would book its refund as debt relief a second time. 999's precondition refuses that; this
+# line is what makes the gate refuse before the transaction opens rather than inside it.
+# The deploy path compares versions as strings, so this stays three digits - a four-digit number
+# would sort ahead of every migration it depends on.
+999 requires 984 985

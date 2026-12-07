@@ -1,7 +1,6 @@
 -- 1017: admin_set_merchant_status, the only way an admin can change a merchant's
--- status. Migration number to be allocated by Main; this file is cut with a
--- placeholder because the allocation table (issue 792) stops at 914 and has
--- nothing above 1001.
+-- status. Numbered 1017 by the merger at merge time: master's high-water is 1001,
+-- and 1002 to 1016 are allocated to open work in supabase/migrations/DEPENDENCIES.txt.
 --
 -- WHY THE CLIENT CANNOT DO THIS ITSELF, which is the whole reason this function
 -- exists and the reason it must not be deleted as redundant later:

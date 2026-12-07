@@ -67,7 +67,7 @@ namespace Delwaqty.Pos.Core.Sync
         ///   rpc:daily_close / SHIFT_NOT_OPEN - there is no shift to close, and no retry
         ///   will create one.
         /// </summary>
-        public static readonly IReadOnlyList<(string OpType, string Reason)> TerminalRefusals =
+        public static IReadOnlyList<(string OpType, string Reason)> TerminalRefusals { get; } =
             new[]
             {
                 ("sale_void", SaleHasReturns),

@@ -18,11 +18,40 @@ BEGIN
   -- fixtures
   INSERT INTO auth.users(id,email) SELECT g, g::text||'@x.i' FROM unnest(ARRAY[u1,u2,u3,u4,adm]) g;
   INSERT INTO public.users(id,email,role)
-    SELECT g, g::text||'@x.i', CASE WHEN g=adm THEN 'admin' ELSE 'merchant' END
+    -- 1022: the payout gate is the owner's, and this suite drives payout rows
+    -- through approve/reject to set up the race cases, so the actor is the
+    -- owner. Nothing here asserts a delegation refusal; the one FORBIDDEN case
+    -- below is the unauthenticated caller.
+    SELECT g, g::text||'@x.i', CASE WHEN g=adm THEN 'owner' ELSE 'merchant' END
     FROM unnest(ARRAY[u1,u2,u3,u4,adm]) g
     ON CONFLICT(id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (adm,u4,true);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (adm,v_root,'descendants');
+  -- 1022: the actor is the owner now, so 610's region gate and 971's authority
+  -- helper no longer decide these calls. The fixture below is kept because it
+  -- documents what the money path requires of a delegated admin and because
+  -- the region rows are still read when the owner's approval records authority.
+  -- 610 M2: admin_review_payout resolves the merchant's region through
+  -- _member_verified_region_id (971), which reads user_region_preferences and
+  -- nothing else.
+  -- With no row there for a merchant owner the approve path answers
+  -- REGION_UNKNOWN (or REGION_FORBIDDEN) and never reaches the happy path this
+  -- file exists to prove, so the fixture gives the three merchant owners a
+  -- region inside the country admin's scope.
+  -- 'verified' because user_region_preferences.source is CHECKed to
+  -- detected/manual/verified (baseline:439) and 971 moved the money exits to the
+  -- AUTHORITY helper, which counts only a verified row: a 'detected' or 'manual'
+  -- row is the member's own choice. The product path that writes 'verified' is
+  -- admin_assign_region_by_id (baseline:3837); this fixture writes the row
+  -- directly because there is no admin session here to call it with. No
+  -- merchant-side RPC was found that creates this row for a merchant owner, and
+  -- that absence is still a money-list finding rather than something this
+  -- fixture hides.
+  INSERT INTO public.user_region_preferences(user_id,region_id,source)
+    SELECT g, v_root, 'verified' FROM unnest(ARRAY[u1,u2,u3]) g;
+  -- 557/651: approving a payout moves merchant money and needs an explicit
+  -- grant; the default admin set deliberately excludes it (651:33-44).
+  INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (adm,'FINANCIAL_SETTLEMENT_APPROVE');
   INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES
     (m1,u1,'417-a','grocery'),(m2a,u2,'417-b1','grocery'),(m2b,u2,'417-b2','grocery'),(m3,u3,'417-c','grocery');
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,description) VALUES

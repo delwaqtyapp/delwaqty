@@ -68,8 +68,13 @@ BEGIN
     (ra,child,'descendants',o),(mu2,root,'descendants',o),(du2,root,'descendants',o);
   -- 610 M2: payout review is region-scoped and a merchant whose region cannot
   -- be resolved fails closed, so the fixture merchants' owners get a region.
+  -- 971: the payout exits read the AUTHORITY helper, which counts only a
+  -- 'verified' row; a 'manual' row is the owner's own choice and no longer
+  -- decides which admin may approve their money. The product path that writes
+  -- 'verified' is admin_assign_region_by_id (baseline:3837); the fixture writes
+  -- it directly because there is no admin session here.
   INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
-    (mu2,root,'manual'),(mo,root,'manual');
+    (mu2,root,'verified'),(mo,root,'verified');
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES
     (cg,'FINANCIAL_SETTLEMENT_APPROVE',o),
     (ra,'FINANCIAL_SETTLEMENT_APPROVE',o),
@@ -341,37 +346,38 @@ BEGIN
   -- back to authenticated: the payout sections below run as the client role
   PERFORM set_config('role','authenticated',true);
 
-  -- ============ M1: payout self-review + reject needs a reason ============
-  -- mu2 owns m2 and is a country admin with the grant: may not review own
+  -- ============ M1: payout fixtures, approved and rejected by the owner ============
+  -- 1022 (2026-12-07): payouts are the owner's alone. Two guarantees died here
+  -- and were replaced, not lost: that a country admin's region scope decided
+  -- which payouts it could review, and that an admin could not review its own.
+  -- Both are asserted in supabase/tests/1022_admin_payout_owner_only_test.sql,
+  -- which has the owner review his own payout and get SELF_REVIEW_NOT_ALLOWED.
+  -- What survives here is the fixture M3 runs on, and the reject-needs-a-reason
+  -- rule, which no other suite asserts.
   PERFORM pg_temp.as_user(mu2);
   j := public.merchant_request_payout(20);
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: fixture payout request failed: %', j; END IF;
   w4 := (j->>'id')::uuid;
-  j := public.admin_review_payout(w4, true, NULL);
-  IF j->>'code' <> 'SELF_REVIEW_NOT_ALLOWED' THEN RAISE EXCEPTION '601 M1: self-review must be blocked, got %', j; END IF;
-  -- another admin approves it
-  PERFORM pg_temp.as_user(cg);
-  j := public.admin_review_payout(w4, true, '601 ok');
-  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: another admin must approve, got %', j; END IF;
-  -- a fresh request: reject without a reason is refused server-side now
   PERFORM pg_temp.as_user(mo);
   j := public.merchant_request_payout(50);
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: fixture payout 2 failed: %', j; END IF;
   w5 := (j->>'id')::uuid;
-  PERFORM pg_temp.as_user(cg);
+  PERFORM pg_temp.as_user(o);
+  j := public.admin_review_payout(w4, true, '601 ok');
+  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: the owner must approve, got %', j; END IF;
   j := public.admin_review_payout(w5, false, NULL);
   IF j->>'code' <> 'NOTE_REQUIRED' THEN RAISE EXCEPTION '601 M1: reject without reason must need a note, got %', j; END IF;
   j := public.admin_review_payout(w5, false, '601 no funds proof');
-  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: reject with reason failed: %', j; END IF;
-  -- the list RPC accepts the new statuses
+  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: reject with reason failed, got %', j; END IF;
+  -- the list RPC accepts the new statuses (the owner lists everything).
   j := public.admin_list_payout_requests('paid', 5);
-  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: list paid failed: %', j; END IF;
+  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: list paid failed, got %', j; END IF;
   j := public.admin_list_payout_requests('reversed', 5);
-  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: list reversed failed: %', j; END IF;
+  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: list reversed failed, got %', j; END IF;
 
   -- ============ M3: payout paid + reversal ============
-  -- w4 was approved by cg above: the approve-time debit (20) is posted
-  PERFORM pg_temp.as_user(cg);
+  -- w4 was approved by the owner above: the approve-time debit (20) is posted
+  PERFORM pg_temp.as_user(o);
   IF NOT EXISTS (SELECT 1 FROM public.merchant_ledger
                   WHERE merchant_id = m2 AND entry_type = 'debit' AND amount = 20) THEN
     RAISE EXCEPTION '601 M3: approve-time debit missing'; END IF;
@@ -379,7 +385,7 @@ BEGIN
   j := public.admin_mark_payout_paid(w4, '601 bank sent');
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M3: mark paid failed: %', j; END IF;
   IF (SELECT status FROM public.merchant_payout_requests WHERE id = w4) <> 'paid'
-     OR (SELECT paid_by FROM public.merchant_payout_requests WHERE id = w4) IS DISTINCT FROM cg
+     OR (SELECT paid_by FROM public.merchant_payout_requests WHERE id = w4) IS DISTINCT FROM o
      OR (SELECT paid_at FROM public.merchant_payout_requests WHERE id = w4) IS NULL THEN
     RAISE EXCEPTION '601 M3: not paid / paid_by/paid_at not recorded'; END IF;
   SELECT count(*) INTO n FROM public.merchant_ledger WHERE merchant_id = m2 AND entry_type = 'debit';

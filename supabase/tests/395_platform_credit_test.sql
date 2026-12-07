@@ -264,11 +264,22 @@ begin
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('D: completion failed: %s', a);
 
+  -- 708: a cash order's settlement rows are recorded when the captain confirms
+  -- he has the cash, not when the delivery completes. Collect first; the
+  -- assertions below are about the rows that stamp produces.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o1);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('D: cash collection failed: %s', a);
+
   -- Owner rule: merchant and captain are paid exactly as if there were no
-  -- credit. Goods obligation is PRE-CREDIT (50+15-15 = 50), commission is
-  -- 7% of the fare. After 749: the goods obligation is owed to the
-  -- MERCHANT (§4n), there is NO 'commission' obligation row (§4e, Q-5)
-  -- and NO merchant ledger credit for cash goods (§4b).
+  -- credit. Pre-credit the order is goods 50 + delivery 15 = 65; the 15 gift
+  -- comes off the captain's goods remittance, so the obligation is 50 - 15 =
+  -- 35, which is what the assertion below pins. The delivery 15 is the
+  -- captain's fare and is not part of the goods obligation. Commission is 7%
+  -- of the fare. After 749: the goods obligation is owed to the MERCHANT
+  -- (§4n), there is NO 'commission' obligation row (§4e, Q-5) and NO
+  -- merchant ledger credit for cash goods (§4b).
   assert exists(select 1 from public.driver_obligations
     where order_id=o1 and kind='goods' and amount=35 and owed_to='merchant' and status='open'),
     'D: goods obligation is pre-credit goods minus the gift (net)';
@@ -353,6 +364,12 @@ begin
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('E: completion failed: %s', a);
 
+  -- 708: the direct-model cash order settles on the collection stamp too.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o2);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('E: cash collection failed: %s', a);
+
   assert exists(select 1 from public.driver_obligations
     where order_id=o2 and kind='goods' and amount=35 and owed_to='merchant'),
     'E: direct-model goods obligation is net and owed to merchant';
@@ -410,6 +427,11 @@ begin
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('H1: completion failed: %s', a);
+  -- 708: the fare earnings post on the collection stamp, so collect first.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o1);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('H1: cash collection failed: %s', a);
   assert not exists(select 1 from public.driver_obligations where order_id=o1 and kind='goods'),
     'H1: full credit extinguishes the goods debt';
   assert not exists(select 1 from public.driver_obligations
@@ -454,6 +476,11 @@ begin
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('H2: completion failed: %s', a);
+  -- 708: same stamp, same reason as H1.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o2);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('H2: cash collection failed: %s', a);
   assert not exists(select 1 from public.driver_obligations where order_id=o2 and kind='goods'),
     'H2: full credit extinguishes the goods debt';
   assert exists(select 1 from public.driver_earnings

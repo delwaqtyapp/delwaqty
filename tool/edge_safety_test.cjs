@@ -207,7 +207,7 @@ async function signedPost(handler, messages) {
   }));
 }
 
-const codeMessage = { id: 'wamid.test1', from: '201000000001', text: { body: '123456' } };
+const codeMessage = { id: 'wamid.HBgMVEVTVC1BQ0NPVU5ULTAwMDE=', from: '201000000001', text: { body: '123456' } };
 const pendingOtp = (overrides = {}) => ({
   id: 1, phone: '+201000000001', verified: false,
   created_at: new Date().toISOString(), locked_until: null, ...overrides,
@@ -218,7 +218,7 @@ test('verified phone sends exactly one Arabic confirmation, no link', async () =
   const handler = loadWebhookHandler({ markVerified: true, sent });
   const response = await signedPost(handler, [codeMessage]);
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).results, [{ messageId: 'wamid.test1', from: '+201000000001', ok: true }]);
+  assert.deepEqual((await response.json()).results, [{ messageId: 'wamid.HBgMVEVTVC1BQ0NPVU5ULTAwMDE=', from: '+201000000001', ok: true }]);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, 'https://graph.facebook.com/v21.0/test-phone-number-id/messages');
   assert.equal(sent[0].init.headers.Authorization, 'Bearer test-cloud-token');
@@ -343,7 +343,7 @@ test('concurrent identical deliveries produce exactly one guidance reply', async
 test('a delivery id already claimed by a successful verify never gets guidance', async () => {
   const sent = [];
   const handler = loadWebhookHandler({
-    markVerified: false, otpRows: [pendingOtp()], sent, preClaimed: ['wamid.test1'],
+    markVerified: false, otpRows: [pendingOtp()], sent, preClaimed: ['wamid.HBgMVEVTVC1BQ0NPVU5ULTAwMDE='],
   });
   await signedPost(handler, [codeMessage]);
   assert.equal(sent.length, 0);

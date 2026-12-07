@@ -137,7 +137,10 @@ BEGIN
     '417: insufficient approve changed status';
   -- restore funds, approve succeeds; then reject path on a fresh request
   PERFORM set_config('role','none',true);
-  DELETE FROM public.merchant_ledger WHERE merchant_id=m3 AND entry_type='debit' AND description='417 race sim';
+  -- Restore the funds by appending, not by deleting. 1030 makes merchant_ledger append-only, and the
+  -- rule it enforces is the one this line now follows: a money record is corrected beside itself, never
+  -- removed. The balance is sum(credit) - sum(debit), so the credit puts it back where the delete did.
+  INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,description) VALUES (m3,'credit',70,'417 race sim reversal');
   PERFORM set_config('role','authenticated',true);
   v_r := public.admin_review_payout(v_id2, true);
   ASSERT (v_r->>'ok')::boolean, '417: funded approve failed';

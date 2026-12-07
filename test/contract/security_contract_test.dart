@@ -207,16 +207,22 @@ void main() {
           .toList();
       expect(versions, isNotEmpty);
 
-      final byNumber = <int, List<String>>{};
+      // Keyed on the full version, suffix included: 424a and 424b are two
+      // distinct migrations that share a number on purpose, and a key that
+      // strips the suffix reads them as duplicates and refuses a legitimate
+      // file later. The number is parsed only to apply the 100+ rule.
+      final counts = <String, int>{};
       for (final v in versions) {
         final m = RegExp(r'^(\d+)([a-z]?)$').firstMatch(v);
         expect(m, isNotNull, reason: 'migration version $v is malformed');
-        final number = int.parse(m!.group(1)!);
-        byNumber.putIfAbsent(number, () => <String>[]).add(v);
+        counts[v] = (counts[v] ?? 0) + 1;
       }
 
-      final dupes = byNumber.entries.where((e) => e.value.length > 1);
-      final duplicates = dupes.where((e) => e.key >= 100).map((e) => e.key);
+      int numberOf(String v) =>
+          int.parse(RegExp(r'^(\d+)').firstMatch(v)!.group(1)!);
+      final duplicates = counts.entries.where(
+        (e) => e.value > 1 && numberOf(e.key) >= 100,
+      ).map((e) => e.key);
       expect(duplicates, isEmpty, reason: 'migrations 100+ must be unique');
 
       // If the build ever goes back to the CLI's filename walk, filename order

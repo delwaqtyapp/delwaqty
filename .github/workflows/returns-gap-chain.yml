@@ -173,7 +173,11 @@ jobs:
           fi
           for f in "${chain[@]}"; do
             echo "::group::applying $f"
-            psql "$DB" -v ON_ERROR_STOP=1 -f "$f"
+            # -1 wraps the file in one transaction, so a postcheck that refuses
+            # leaves nothing half applied. Safe here because none of 984, 985,
+            # 999 or 1000 carries its own BEGIN/COMMIT; the applier's contract
+            # for files that do is unchanged.
+            psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
             echo "::endgroup::"
           done
 

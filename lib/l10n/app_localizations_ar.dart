@@ -1640,7 +1640,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get enterDiscountValue => 'أدخل قيمة الخصم';
 
   @override
-  String get minimumOrder => 'الحد الأدنى للطلب';
+  String get minimumOrder => 'أقل طلب';
 
   @override
   String get enterMinimumOrder => 'أدخل الحد الأدنى لمبلغ الطلب';
@@ -8521,7 +8521,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get barcodeFieldLabel => 'الباركود';
 
   @override
-  String get barcodeFieldHint => 'اكتب أو امسح باركود المنتج';
+  String get barcodeFieldHint => 'كود المنتج';
 
   @override
   String get barcodeUniqueHint => 'باركود واحد لكل منتج في هذا المحل';
@@ -12943,4 +12943,19 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';
+
+  @override
+  String payoutErrorOverRequestLimit(String amount) {
+    return 'أقصى مبلغ لطلب السحب الواحد $amount.';
+  }
+
+  @override
+  String payoutErrorOverDailyLimit(String limit, String remaining) {
+    return 'الحد اليومي للسحب $limit. المتبقي لك اليوم $remaining.';
+  }
+
+  @override
+  String adminPayoutCapsLine(String perRequest, String perDay) {
+    return 'الحد: $perRequest للطلب الواحد، و$perDay في اليوم.';
+  }
 }

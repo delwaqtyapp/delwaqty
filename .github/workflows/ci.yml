@@ -123,6 +123,12 @@ jobs:
       - name: Superseded migrations guard
         run: bash tool/superseded_migrations_guard.sh
 
+      - name: Blocked migrations guard
+        # A file under supabase/blocked/ must not also exist in supabase/migrations/,
+        # and no tool that walks the chain may name that directory: either one puts a
+        # deliberately refused file into a deployment. Same shape as the guard above.
+        run: bash tool/check_blocked_migrations_guard.sh
+
       - name: Migration transaction lint
         run: bash tool/migration_txn_lint.sh
 
@@ -588,6 +594,15 @@ jobs:
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
           echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # The counter that reports the counts below is tested here first: a counter
+          # that silently returns zero would look exactly like a suite that checks
+          # nothing, which is the defect the counts exist to make impossible. The step
+          # runs under `set +e` so one failing test file cannot hide the rest, so this
+          # check has to fail the job by hand or it would be a print and not a gate.
+          python3 tool/count_test_assertions.py --self-test || {
+            echo "::error::the assertion counter's self-test failed, so the COUNT lines below cannot be trusted"
+            exit 1
+          }
           # The quarantine directory and the vendor directory are both skipped by
           # discovery and appear on no list, so both are pinned BY NAME, not by a
           # count: replacing the one file keeps a count the same and changes which
@@ -690,6 +705,25 @@ jobs:
               grep -E '^[[:space:]]*not ok [0-9]+|^[[:space:]]*#|^ERROR:|^DETAIL:|^CONTEXT:|^HINT:|^psql:.*(ERROR|FATAL)' "$file" | sed 's/^/    /'
             fi
           }
+          # A red job whose only content is an exit code is a job that gets worked
+          # around instead of fixed. The log needs auth to read and the annotations
+          # carried no SQL, so two lanes each spent a round trip finding out what a
+          # failing file said. Every failing file now annotates the line psql
+          # objected to, on the check itself. The exit code is unchanged.
+          annotate() {  # <file> <captured output>
+            local line
+            line=$(grep -m1 -E '(^|: )(ERROR|FATAL):' "$2" 2>/dev/null || true)
+            if [ -z "$line" ]; then
+              line=$(grep -m1 -E '^[[:space:]]*not ok [0-9]+' "$2" 2>/dev/null || true)
+            fi
+            if [ -z "$line" ]; then
+              line=$(grep -m1 -vE '^[[:space:]]*$' "$2" 2>/dev/null || true)
+            fi
+            # One line, no "::" of its own: an annotation message that carries the
+            # workflow-command delimiter would truncate itself.
+            line=$(printf '%s' "$line" | tr '\n' ' ' | sed 's/::/#/g; s/^[[:space:]]*//')
+            echo "::error file=${1},title=pgTAP ${1}::${line:-no output captured}"
+          }
           for f in "${run[@]}"; do
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
@@ -731,15 +765,27 @@ jobs:
             elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
               errored+=("$f")
               echo "ERROR $f (exit $rc)"
+              annotate "$f" "$out"
               dump_output "$f" "$out"
             elif [ "$bad" -eq 1 ]; then
               failed+=("$f")
               echo "FAIL  $f"
+              annotate "$f" "$out"
               grep -E '^[[:space:]]*not ok [0-9]+' "$out" | head -6 | sed 's/^/    /'
               dump_output "$f" "$out"
             else
               passed=$((passed + 1))
             fi
+            # Green is one bit over 304 invocations, and it hid the count: a file that
+            # ran forty assertions and a file that ran none printed the same thing,
+            # which was nothing but its `psql <-` line. Every file now reports what it
+            # checked. Where the run prints it (a TAP plan and its ok lines) the count
+            # is read from the output; where the run cannot (a plpgsql assert prints
+            # nothing when it holds) the line says source=file and the number is the
+            # file's assert statements, not a claim that they executed. The tool's
+            # --self-test runs in the same step, so a broken counter is a red here and
+            # not a quiet zero in the log.
+            python3 tool/count_test_assertions.py --output "$out" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
           done
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The
@@ -750,10 +796,13 @@ jobs:
             echo "::error::psql was handed $handed files but the workflow computed ${#run[@]}"
             exit 1
           fi
+          # The same counts on stdout, because the step summary is a page nobody greps.
+          python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true
           {
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
+            echo "- $(python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true)"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then

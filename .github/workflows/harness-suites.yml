@@ -188,7 +188,15 @@ jobs:
           # the loser's stock decrement rolled back. Like 877 it extracts the
           # function bodies from the migration files and builds its own stubs, so
           # the 430 hold-back does not matter.
-          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 945_idempotent_sale_harness; do
+          # 907 proves a REASSIGN AFTERMATH, not a lock order: the release that
+          # looked a hold up by the captain the handoff names instead of the one
+          # the order belongs to after a reassign. Like 877 and 945 it extracts
+          # the bodies it needs (the pre-907 ones from 749 and 877, the fix under
+          # test from the migration file) and builds its own stubs, so the 430
+          # hold-back does not matter. It was the only money-path harness in the
+          # tree with no automated run at all - its evidence was the postchecks
+          # it makes about itself.
+          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 907_insurance_reassign_harness 945_idempotent_sale_harness; do
             echo "== harness $suite"
             bash "supabase/harness/${suite}.sh" "$ADMIN_URL"
           done

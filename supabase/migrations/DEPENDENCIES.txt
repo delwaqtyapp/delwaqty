@@ -118,7 +118,12 @@
 # authority this file replaces the bodies of and reads: _member_verified_region_id and
 # the region_authority_id / authority_level columns are 971's, so a target that skipped
 # it would apply a review body that calls a helper it does not have.
-1013 requires 417 557 601 610 749 851 971
+# 1055 requires 1022 and 1023 as well as 1013's own list: it replaces the bodies those two
+# install, so their work has to be in the body it starts from. 1022 owns the owner-only gate on
+# the four payout doors; 1023 owns the request and daily caps in merchant_request_payout. A
+# target that skipped either would be a target where 1055 re-emits a body that never had the
+# gate or the caps - which is exactly the loss the renumber from 1013 to 1055 exists to stop.
+1055 requires 417 557 601 610 749 851 971 1022 1023
 
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #

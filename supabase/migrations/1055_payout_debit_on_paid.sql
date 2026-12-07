@@ -1,6 +1,40 @@
--- 1013: a merchant payout is debited when the money moves, the paid row carries
+-- 1055: a merchant payout is debited when the money moves, the paid row carries
 --       the transfer that moved it, and there is one withdrawal door per pot.
 --
+-- WHY THIS IS 1055 AND NOT 1013 (the number moved; the change did not shrink)
+--   This file was written as 1013. It cannot stay there. 1022 on master requires
+--   `admin_mark_payout_paid` and `admin_reverse_payout` to still contain
+--   `LEDGER_NOT_RECONCILED` and `region_authority_id` - its failure branch is a
+--   `position(...) = 0` - and this file removes `LEDGER_NOT_RECONCILED` entirely.
+--   On a fresh chain at 1013 the order is 971 installs it, 1013 deletes it, 1022
+--   raises. It cannot simply move above 1022 either: there is no integer between
+--   1022 and 1023, and 1023 rebuilds `merchant_request_payout` from the 417 body, so
+--   a version of this file sitting above 1022 and below 1023 would have its own
+--   changes to that function overwritten.
+--
+--   The live defect that settles it: with this file below 1023, 1023 rebuilds
+--   `merchant_request_payout` from 417 and this file's changes to that function are
+--   discarded today. Whichever order they end in, one of them loses unless the later
+--   one carries the earlier forward. That is the rule, and it is why the answer is a
+--   renumber and a re-cut rather than a re-pin: at 1055 this file runs last, and it
+--   carries both forward.
+--
+--   What it carries forward, and re-checks at the end (section K):
+--     * 1022's owner-only gate, in all four payout doors it patched - the predicate
+--       is `_is_owner_uid`, with 1022's marker comment, exactly as 1022 leaves it.
+--     * 1023's caps in `merchant_request_payout`: `_payout_request_limit()` per
+--       request and `_payout_daily_used()` against `_payout_daily_limit()` per Cairo
+--       day, refused by name with the numbers.
+--
+--   HARD PRECONDITION: this file requires 1022 and 1023 to have applied, because it
+--   replaces the bodies they install and pins what they leave. It cannot land before
+--   the payout caps merge. A reader who finds this PR held should be able to see why
+--   here: it is not waiting on a review, it is waiting on a body it must stand on.
+--
+--   The guard below refuses when the live bodies do not carry 1022's and 1023's
+--   marks, so a target that skipped either file fails loudly instead of silently
+--   losing the gate or the caps - which is the failure this renumber exists to stop.
+
 -- DEFECT 1 - the ledger claimed a payment that had not happened.
 --   `admin_review_payout` wrote the `merchant_ledger` debit at approval, so the
 --   merchant's balance dropped the moment an admin clicked approve, whether or not
@@ -41,7 +75,7 @@
 --   the reversal reads it. Before this, the reversal recognised a debit by matching
 --   `description = 'Payout request ' || id`, which is prose: any wording change turns
 --   a real debit into "no debit" and a reversal then refuses to credit money that
---   left. Rows written before 1013 carry no value, so the prose match survives as a
+--   left. Rows written before 1055 carry no value, so the prose match survives as a
 --   fallback bounded to `payout_request_id IS NULL` - the one case it can still
 --   answer for, and nothing else. The compensations side needs no match at all: the
 --   same statement that debits it stores `paid_cash_part` on the request.
@@ -68,8 +102,12 @@
 --
 -- DEPENDS ON: 417 (this signature of merchant_request_payout), 557/601/610 (the
 --   review, mark-paid and reverse doors), 749 (merchant_cash_ledger,
---   merchant_cash_balances, _merchant_cash_credit), 851 (account_wallet_balances).
--- ROLLBACK: supabase/rollback/1013_payout_debit_on_paid_rollback.sql - it restores
+--   merchant_cash_balances, _merchant_cash_credit), 851 (account_wallet_balances),
+--   971 (the authority region and the two columns it records), 1022 (the owner-only
+--   gate on all four doors) and 1023 (the request and daily caps). 1022 and 1023 are
+--   not optional: this file replaces the bodies they install, so their work has to be
+--   in the body it starts from.
+-- ROLLBACK: supabase/rollback/1055_payout_debit_on_paid_rollback.sql - it restores
 --   the approve-time debit, and therefore REFUSES on a database that holds an
 --   approved or paid request with no ledger row behind it. Approval stops writing
 --   that row here, so rolling back over one would overstate that merchant's balance
@@ -86,6 +124,48 @@
 -- Re-runnable: every DDL is guarded, every function is CREATE OR REPLACE (the
 --   two-argument admin_mark_payout_paid is dropped once, behind a guard).
 
+-- ── the pre-image this file stands on ────────────────────────────────────────
+-- Replacing a body whole is only safe when the body being replaced is the one this
+-- file was written against. It is not pinned by md5 here, because the text this file
+-- starts from is whatever 1022 and 1023 installed, and a pin copied from a file
+-- would be a claim about a body nobody installed. What is checked instead is the
+-- presence of the work it must not lose: 1022's marker in the four doors it patched,
+-- and 1023's cap calls in the request door. A database that skipped either file has
+-- none of those, and this refuses by name before it writes anything.
+DO $pre1055$
+DECLARE
+  v_fn text;
+  v_def text;
+BEGIN
+  FOREACH v_fn IN ARRAY ARRAY['public.merchant_request_payout(numeric,uuid,text)',
+                              'public.admin_review_payout(uuid,boolean,text)',
+                              'public.admin_mark_payout_paid(uuid,text,text)',
+                              'public.admin_reverse_payout(uuid,text)',
+                              'public.admin_list_payout_requests(text,integer)'] LOOP
+    IF to_regprocedure(v_fn) IS NULL THEN
+      RAISE EXCEPTION '1055: % is missing; 417, 610 and 971 create these doors', v_fn;
+    END IF;
+  END LOOP;
+
+  v_def := pg_get_functiondef('public.merchant_request_payout(numeric,uuid,text)'::regprocedure);
+  IF position('_payout_request_limit()' in v_def) = 0
+     OR position('_payout_daily_used(' in v_def) = 0
+     OR position('OVER_DAILY_LIMIT' in v_def) = 0 THEN
+    RAISE EXCEPTION '1055: merchant_request_payout does not carry 1023''s caps. This file replaces that body and would drop them; apply 1023 first.';
+  END IF;
+
+  FOREACH v_fn IN ARRAY ARRAY['public.admin_review_payout(uuid,boolean,text)',
+                              'public.admin_mark_payout_paid(uuid,text,text)',
+                              'public.admin_reverse_payout(uuid,text)',
+                              'public.admin_list_payout_requests(text,integer)'] LOOP
+    v_def := pg_get_functiondef(v_fn::regprocedure);
+    IF position('-- 1022: owner only' in v_def) = 0 THEN
+      RAISE EXCEPTION '1055: % does not carry 1022''s owner-only gate. This file replaces that body and would widen the door back to delegated review; apply 1022 first.', v_fn;
+    END IF;
+  END LOOP;
+END
+$pre1055$;
+
 -- ── A: the settled state carries its reference ───────────────────────────────
 
 ALTER TABLE public.merchant_payout_requests
@@ -94,7 +174,7 @@ ALTER TABLE public.merchant_payout_requests
   ADD COLUMN IF NOT EXISTS paid_cash_part numeric(12,2);
 
 -- A paid row without a reference cannot answer "which transfer paid this". NOT
--- VALID: rows paid before 1013 carry no reference and are history, not defects;
+-- VALID: rows paid before 1055 carry no reference and are history, not defects;
 -- every write from here on is checked. It can be VALIDATEd once those rows are
 -- backfilled from the bank statement (the reference is knowable per row, it is
 -- simply not recorded); until someone does that, VALIDATE would fail on them, and
@@ -113,7 +193,7 @@ END
 $paid_ref$;
 
 -- The split is what the reversal gives back, so it must add up to the amount. NOT
--- VALID for the same rows: pre-1013 paid rows carry no split. This one is never
+-- VALID for the same rows: pre-1055 paid rows carry no split. This one is never
 -- validatable - the split of a payout nobody recorded a split for is not knowable
 -- from the data, and reconstructing it would be a guess written into a money
 -- table. It is deliberately permanent: it enforces every row written from here on
@@ -154,7 +234,7 @@ END
 $ref_ws$;
 
 -- 6: a NEW paid row must carry a complete split. The check above permits a NULL
--- component because paid rows written before 1013 carry no split at all and must be
+-- component because paid rows written before 1055 carry no split at all and must be
 -- left alone; for rows written from here on, a paid row whose split is missing a part
 -- is a row the reversal cannot give back correctly. NOT VALID for the same reason, and
 -- it constrains only status = 'paid', so a reversal (status 'reversed') is unaffected.
@@ -197,7 +277,7 @@ BEGIN
            GROUP BY r.merchant_id
           HAVING count(*) > 1) d;
   IF v_ids IS NOT NULL THEN
-    RAISE EXCEPTION '1013: merchants hold more than one live payout request (%); resolve these rows before the one-live rule can be added', v_ids;
+    RAISE EXCEPTION '1055: merchants hold more than one live payout request (%); resolve these rows before the one-live rule can be added', v_ids;
   END IF;
 END
 $live$;
@@ -305,7 +385,7 @@ BEGIN
         WHERE l.merchant_id = r.merchant_id
           AND l.entry_type = 'debit'
           -- The same two-way match admin_reverse_payout makes: by column on the
-          -- rows 1013 wrote, by description prose on the rows before it.
+          -- rows 1055 wrote, by description prose on the rows before it.
           AND (l.payout_request_id = r.id
                OR (l.payout_request_id IS NULL
                    AND l.description = 'Payout request ' || r.id::text))
@@ -339,11 +419,11 @@ BEGIN
 
   IF v_approved > 0 THEN
     v_message := format(
-      '1013 rollback: %s approved request(s), %s in total, carry no ledger debit. '
-      '1013 stopped writing the debit at approval, so they were never debited, and '
+      '1055 rollback: %s approved request(s), %s in total, carry no ledger debit. '
+      '1055 stopped writing the debit at approval, so they were never debited, and '
       'the admin_review_payout this rollback restores reads every approved request '
       'as already debited: rolling back now would overstate those merchants by that '
-      'amount. Reverse those requests through the app''s payout reversal while 1013 '
+      'amount. Reverse those requests through the app''s payout reversal while 1055 '
       'is live: an approved request that was never debited cancels without writing a '
       'ledger row, and the row leaves this count. Do that only when the transfer was '
       'not sent, or was confirmed failed or returned: a transfer that settled and was '
@@ -428,7 +508,7 @@ BEGIN
   IF auth.uid() IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
   END IF;
-  -- 1013: this door and merchant_request_payout spent the same compensations
+  -- 1055: this door and merchant_request_payout spent the same compensations
   -- balance under different authorities. A named refusal, not a missing function:
   -- an old client or a script must get a sentence it can act on.
   RETURN jsonb_build_object('ok', false, 'code', 'USE_MERCHANT_PAYOUT',
@@ -453,6 +533,7 @@ DECLARE
   v_cap_amount numeric;
   v_id uuid;
   v_amount numeric;
+  v_used numeric; -- 1023: today's committed total, Cairo day
   v_status text;
   v_owned int;
 BEGIN
@@ -529,7 +610,24 @@ BEGIN
     END IF;
   END IF;
 
-  -- 1013: the cap is 851's arithmetic. Earnings plus compensations, never more
+  -- 1023: the owner's caps, carried forward here because this file replaces the
+  -- body 1023 installs. Both refusals carry the number, because the merchant reads
+  -- the limit, not "not allowed". Placed after the idempotent-retry branch on
+  -- purpose: a retry of an already-created request must still come back as the
+  -- duplicate it is, not as a cap refusal caused by its own row.
+  IF p_amount > public._payout_request_limit() THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OVER_REQUEST_LIMIT',
+                              'limit', public._payout_request_limit());
+  END IF;
+  v_used := public._payout_daily_used(v_merchant.id);
+  IF v_used + p_amount > public._payout_daily_limit() THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OVER_DAILY_LIMIT',
+                              'limit', public._payout_daily_limit(),
+                              'used', v_used,
+                              'remaining', GREATEST(public._payout_daily_limit() - v_used, 0));
+  END IF;
+
+  -- 1055: the cap is 851's arithmetic. Earnings plus compensations, never more
   -- than what the wallet screen calls available, and never while the dues are
   -- unknown. Same code as before so existing clients keep their message.
   v_cap := public._merchant_payout_cap(v_merchant.id);
@@ -538,7 +636,7 @@ BEGIN
                               'available', v_cap -> 'available');
   END IF;
   v_cap_amount := (v_cap ->> 'cap')::numeric;
-  -- 1013: a cap of zero names itself. A request for nothing is a row that does
+  -- 1055: a cap of zero names itself. A request for nothing is a row that does
   -- nothing and an approval that approves nothing; the merchant gets a sentence
   -- instead of a zero he has to interpret.
   IF v_cap_amount <= 0 THEN
@@ -553,7 +651,7 @@ BEGIN
                               'available', (v_cap ->> 'available')::numeric,
                               'owed_to_you', (v_cap ->> 'owed_to_you')::numeric);
   END IF;
-  -- 1013: a live request is pending OR approved. An approved request holds no
+  -- 1055: a live request is pending OR approved. An approved request holds no
   -- ledger row any more, so without this the same money could be requested twice.
   IF EXISTS (
     SELECT 1 FROM public.merchant_payout_requests
@@ -584,7 +682,8 @@ DECLARE
   v_cap_amount numeric;
   v_region uuid; -- 610 M2
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
+  -- 1022: owner only. Delegation cannot reach a payout.
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   -- 557: approving or rejecting a payout moves merchant money, so it needs
@@ -649,7 +748,7 @@ BEGIN
   END IF;
 
   IF p_approve THEN
-    -- Re-evaluate the cap at approve time, under the merchant lock. 1013: the
+    -- Re-evaluate the cap at approve time, under the merchant lock. 1055: the
     -- same figures the request used, so approval cannot be more generous than
     -- the door (an earnings-only check here let dues be spent by approving).
     v_cap := public._merchant_payout_cap(v_req.merchant_id);
@@ -670,7 +769,7 @@ BEGIN
     END IF;
   END IF;
 
-  -- 1013: no ledger row here. Approval reserves the amount (the one-live rule
+  -- 1055: no ledger row here. Approval reserves the amount (the one-live rule
   -- keeps it reserved); the debit lands in admin_mark_payout_paid, where the
   -- money actually moves.
   -- 971b: the region that decided this approval, recorded on the row, and whose
@@ -724,13 +823,14 @@ DECLARE
   v_from_earnings numeric;
   v_from_cash numeric;
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
+  -- 1022: owner only. Delegation cannot reach a payout.
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  -- 1013: the paid row must say which transfer moved the money. Without this the
+  -- 1055: the paid row must say which transfer moved the money. Without this the
   -- settled state is a claim with nothing behind it.
   -- 16: btrim strips spaces only, so a reference of tabs or newlines used to pass here
   -- and pass the table's check too. Whitespace-only is not a reference at either
@@ -753,7 +853,7 @@ BEGIN
   END IF;
   SELECT * INTO v_req FROM public.merchant_payout_requests
    WHERE id = p_request_id FOR UPDATE;
-  -- 1013: reachable only from an APPROVED request, not merely from one that is
+  -- 1055: reachable only from an APPROVED request, not merely from one that is
   -- not paid. An unapproved request marked paid would debit money nobody approved.
   IF NOT FOUND OR v_req.status <> 'approved' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
@@ -774,15 +874,15 @@ BEGIN
     END IF;
   END IF;
 
-  -- 1013: what state does this row arrive in? A request approved BEFORE 1013 was
+  -- 1055: what state does this row arrive in? A request approved BEFORE 1055 was
   -- already debited at approval - that is what the old admin_review_payout did - so
   -- its debit exists and is not this function's to write. Writing one anyway debits
   -- the same payout twice, and the cap does not catch it: `available` has already
   -- been reduced by the first debit, so a merchant with other money passes the check
   -- and is debited a second time. Found the two ways the reversal finds it - by
-  -- column on the rows 1013 wrote, by description prose on the rows before it.
+  -- column on the rows 1055 wrote, by description prose on the rows before it.
   -- How many debits claim this payout? Two can: one written with the request id and
-  -- one written before 1013 with the prose. LIMIT 1 below would adopt the first and
+  -- one written before 1055 with the prose. LIMIT 1 below would adopt the first and
   -- report paid, and the reversal would then see both rows and credit the sum. A
   -- second match is not a detail to sort out later, it is a state this function
   -- refuses by name.
@@ -827,7 +927,7 @@ BEGIN
   -- of that debit in this repository writes 'Payout request ' || id - baseline, 361,
   -- 417, 557, 601, 610, and the rollbacks that restore those bodies - so the shape is
   -- not reachable from code. It is reachable from a person at a psql prompt, and the
-  -- 1013 rollback's own message asks a person to write one. So when a debit of this
+  -- 1055 rollback's own message asks a person to write one. So when a debit of this
   -- request's amount and currency sits there with no request id and prose this file
   -- does not recognise, the state is ambiguous and this refuses by name: a guess in
   -- either direction is worse than a stop, because the wrong one debits the payout
@@ -856,7 +956,7 @@ BEGIN
   -- is low precisely because this payout was taken out earlier; passing it is what
   -- let the second debit through.
   IF v_debit_id IS NULL THEN
-  -- 1013: the debit lands here, so the cap is re-read here. Between approval and
+  -- 1055: the debit lands here, so the cap is re-read here. Between approval and
   -- payment the balance can have moved; paying past the cap would hand out money
   -- the headline promised elsewhere.
   -- 11: the cap is read UNDER the cash-balance lock. The legacy cash path spends
@@ -999,7 +1099,8 @@ DECLARE
   v_cash_back numeric;
   v_status text;
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
+  -- 1022: owner only. Delegation cannot reach a payout.
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
@@ -1041,8 +1142,8 @@ BEGIN
     END IF;
   END IF;
 
-  -- 1013: a credit only where a debit exists. The branch is decided by the ledger,
-  -- not by the status, because rows approved before 1013 were debited at approval
+  -- 1055: a credit only where a debit exists. The branch is decided by the ledger,
+  -- not by the status, because rows approved before 1055 were debited at approval
   -- and rows approved after it were not. A credit with no debit behind it invents
   -- money; a status alone cannot tell the two apart.
   SELECT count(*), COALESCE(sum(amount), 0)
@@ -1055,7 +1156,7 @@ BEGIN
      -- EGP back and leave the USD spent.
      AND currency = v_req.currency
      AND (payout_request_id = p_request_id
-          -- Rows written before 1013 carry no column value, and for those the
+          -- Rows written before 1055 carry no column value, and for those the
           -- description is the only evidence there is. Bounded to them on purpose:
           -- a row that names its request is never matched by prose.
           OR (payout_request_id IS NULL
@@ -1067,7 +1168,7 @@ BEGIN
       -- assertion, not a compensating entry. The message names the currency it looked
       -- for and the currencies it did find, because a wrong-currency row and a missing
       -- row are the same silence here and very different repairs.
-      RAISE EXCEPTION '1013: payout request % is paid but no % debit row debited it (debit rows for this request in other currencies: %)',
+      RAISE EXCEPTION '1055: payout request % is paid but no % debit row debited it (debit rows for this request in other currencies: %)',
         p_request_id, v_req.currency,
         COALESCE((SELECT string_agg(DISTINCT l.currency, ', ' ORDER BY l.currency)
                     FROM public.merchant_ledger l
@@ -1099,7 +1200,7 @@ BEGIN
     END IF;
     v_status := 'reversed';
   ELSIF v_debit_rows > 0 THEN
-    -- Approved before 1013: the approve-time debit exists, so reversing it credits
+    -- Approved before 1055: the approve-time debit exists, so reversing it credits
     -- it back. Same money back, same shape as the old behaviour.
     INSERT INTO public.merchant_ledger
       (merchant_id, entry_type, amount, currency, description, created_by, payout_request_id)
@@ -1108,7 +1209,7 @@ BEGIN
        'Payout reversal ' || p_request_id::text || ': ' || v_reason, auth.uid(), p_request_id);
     v_status := 'reversed';
   ELSE
-    -- Approved after 1013: nothing was debited, so nothing is credited. The
+    -- Approved after 1055: nothing was debited, so nothing is credited. The
     -- approval is withdrawn and the request leaves the live set with its reason.
     v_status := 'rejected';
   END IF;
@@ -1138,7 +1239,8 @@ CREATE OR REPLACE FUNCTION public.admin_list_payout_requests(
   p_status text DEFAULT 'pending', p_limit integer DEFAULT 50)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path TO 'public', 'pg_temp' AS $$
 BEGIN
-  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
+  -- 1022: owner only. Delegation cannot reach a payout.
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   -- 557: same permission as admin_review_payout, so the list and the action agree.
@@ -1152,7 +1254,7 @@ BEGIN
     SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at) FROM (
       SELECT r.id, r.merchant_id, m.name AS merchant_name, r.amount, r.currency, r.status,
              r.created_at, r.reviewed_at, r.rejection_reason,
-             -- 1013: what a paid row needs to be auditable, and what a reversal
+             -- 1055: what a paid row needs to be auditable, and what a reversal
              -- gives back.
              r.reference, r.paid_at, r.paid_by,
              r.paid_earnings_part, r.paid_cash_part,
@@ -1196,19 +1298,52 @@ DO $check971$
 BEGIN
   IF position('region_authority_id = CASE WHEN p_approve' in
        pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '1013: admin_review_payout no longer records the approval region (971)';
+    RAISE EXCEPTION '1055: admin_review_payout no longer records the approval region (971)';
   END IF;
   IF position('_member_verified_region_id(' in
        pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '1013: admin_review_payout resolves the discovery region, not the authority one (971)';
+    RAISE EXCEPTION '1055: admin_review_payout resolves the discovery region, not the authority one (971)';
   END IF;
   IF position('v_region := v_req.region_authority_id;' in
        pg_get_functiondef('public.admin_mark_payout_paid(uuid,text,text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '1013: admin_mark_payout_paid resolves the region now instead of reading the approval (971)';
+    RAISE EXCEPTION '1055: admin_mark_payout_paid resolves the region now instead of reading the approval (971)';
   END IF;
   IF position('v_region := v_req.region_authority_id;' in
        pg_get_functiondef('public.admin_reverse_payout(uuid,text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '1013: admin_reverse_payout resolves the region now instead of reading the approval (971)';
+    RAISE EXCEPTION '1055: admin_reverse_payout resolves the region now instead of reading the approval (971)';
   END IF;
 END
 $check971$;
+
+-- ── K: this file replaces 1022's and 1023's bodies, so it re-checks them ─────
+-- The same argument as J, for the two files this one now runs after. 1022's gate is
+-- one line in four doors, and a re-emit that lost it would hand payout approval back
+-- to any admin with the permission - silently, because nothing else asserts it. 1023's
+-- caps are two refusals in the request door, and losing them would let a merchant
+-- request an amount no one can approve.
+DO $check1022_1023$
+BEGIN
+  IF position('-- 1022: owner only' in
+       pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0
+     OR position('NOT public._is_owner_uid(auth.uid()) THEN' in
+       pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1055: admin_review_payout lost 1022''s owner-only gate';
+  END IF;
+  IF position('-- 1022: owner only' in
+       pg_get_functiondef('public.admin_mark_payout_paid(uuid,text,text)'::regprocedure)) = 0
+     OR position('-- 1022: owner only' in
+       pg_get_functiondef('public.admin_reverse_payout(uuid,text)'::regprocedure)) = 0
+     OR position('-- 1022: owner only' in
+       pg_get_functiondef('public.admin_list_payout_requests(text,integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1055: a payout door lost 1022''s owner-only gate';
+  END IF;
+  IF position('OVER_REQUEST_LIMIT' in
+       pg_get_functiondef('public.merchant_request_payout(numeric,uuid,text)'::regprocedure)) = 0
+     OR position('OVER_DAILY_LIMIT' in
+       pg_get_functiondef('public.merchant_request_payout(numeric,uuid,text)'::regprocedure)) = 0
+     OR position('_payout_daily_used(' in
+       pg_get_functiondef('public.merchant_request_payout(numeric,uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1055: merchant_request_payout lost 1023''s caps';
+  END IF;
+END
+$check1022_1023$;

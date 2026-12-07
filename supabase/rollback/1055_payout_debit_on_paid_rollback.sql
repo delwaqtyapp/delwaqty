@@ -1,21 +1,21 @@
--- 1013 rollback: the payout debit goes back to approval, and the cash door reopens.
+-- 1055 rollback: the payout debit goes back to approval, and the cash door reopens.
 --
--- Written for a database at 1013. Restores, exactly as their own migrations write
+-- Written for a database at 1055. Restores, exactly as their own migrations write
 -- them: 417's merchant_request_payout, 749's merchant_request_cash_payout, 610's
 -- admin_review_payout, admin_mark_payout_paid, admin_reverse_payout and
--- admin_list_payout_requests. Drops the objects 1013 created: the three columns,
+-- admin_list_payout_requests. Drops the objects 1055 created: the three columns,
 -- the two checks, the one-live index, _merchant_payout_cap and the three-argument
 -- admin_mark_payout_paid.
 --
 -- Rolling this back reopens the second door to the same compensations balance and
--- puts the ledger debit back on the approve click. Both are known defects 1013
+-- puts the ledger debit back on the approve click. Both are known defects 1055
 -- exists to close; roll back only to a database that is being rebuilt forward.
 -- Re-runnable.
 --
--- WHAT IT RESTORES, AND WHAT IT DOES NOT RECONCILE. 1013 moved the debit from
--- approval to payment, so a request approved while 1013 was live holds no ledger
--- row at all: 1013's own test asserts exactly that, at
--- 1013_payout_debit_on_paid_test.sql:125-127, where approval leaves the merchant
+-- WHAT IT RESTORES, AND WHAT IT DOES NOT RECONCILE. 1055 moved the debit from
+-- approval to payment, so a request approved while 1055 was live holds no ledger
+-- row at all: 1055's own test asserts exactly that, at
+-- 1055_payout_debit_on_paid_test.sql:125-127, where approval leaves the merchant
 -- balance at 100 and the assertion reads "approval writes no ledger row - the
 -- balance is untouched". The admin_review_payout restored below reads every
 -- approved request as already debited, because on the code it was written for,
@@ -29,7 +29,7 @@
 -- reconciliation: nothing else in this file reads a row.
 --
 -- THE SECOND REFUSAL, AND WHY IT IS THE ONE THAT CANNOT BE UNDONE LATER. A row paid
--- while 1013 was live can have been paid from both ledgers: paid_earnings_part from
+-- while 1055 was live can have been paid from both ledgers: paid_earnings_part from
 -- merchant_ledger and paid_cash_part from merchant_cash_ledger kind 'payout'. This
 -- file drops both columns, and they are the only record of that split. The
 -- admin_reverse_payout restored below credits the WHOLE amount back to
@@ -45,7 +45,7 @@
 -- only exit is a genuine one - the transfer failed and the money is coming back -
 -- and until then this rollback stays refused.
 --
--- THE APP GOES BACK WITH THE DATABASE. 1013 ships a three-argument
+-- THE APP GOES BACK WITH THE DATABASE. 1055 ships a three-argument
 -- admin_mark_payout_paid and the client calls it with the transfer reference
 -- (lib/features/provider/merchant/data/merchant_payouts_api.dart:177). This file
 -- drops that signature and restores the two-argument one, exactly as 610 wrote it,
@@ -59,12 +59,12 @@
 DO $guard$
 BEGIN
   IF to_regprocedure('public._merchant_payout_cap(uuid)') IS NULL THEN
-    RAISE EXCEPTION '1013 rollback: _merchant_payout_cap is missing; this database is not at 1013';
+    RAISE EXCEPTION '1055 rollback: _merchant_payout_cap is missing; this database is not at 1055';
   END IF;
 END
 $guard$;
 
--- The refusal itself lives in public._payout_rollback_refusal(), which 1013
+-- The refusal itself lives in public._payout_rollback_refusal(), which 1055
 -- creates and this file drops below, so that the pgTAP test can read the message
 -- and assert it. No job applies a rollback: a refusal that only exists inside one is
 -- a refusal nobody has ever seen fire, and for a paid row the message is the whole

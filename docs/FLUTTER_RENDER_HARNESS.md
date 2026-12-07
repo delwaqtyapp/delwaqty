@@ -13,12 +13,21 @@ to a PNG. `--update-goldens` writes the file instead of comparing against it.
 - A Flutter SDK (this was written against 3.50.1, stable) at `/tmp/flutter`.
 - The repo with dependencies fetched (`flutter pub get`, or the test command does
   it for you).
-- Two fonts, both already on a standard Linux image:
+- Three fonts:
   - `/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf` (Latin)
   - `/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf` (Arabic)
+  - `/tmp/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf`
+    (every `Icon`)
 
 Without the font step every glyph renders as a filled box and the screenshot
 tells you nothing about wrapping. With it, Arabic shapes and joins properly.
+
+MaterialIcons is the one that gets forgotten, and it fails silently: the picture
+still renders, the golden still passes, and every icon comes out as an empty box
+that reads like a widget bug. That is what happened to the admin panel renders on
+7 Dec, where a visibility icon was read as a stray checkbox next to a switch.
+`test/support/render_fonts.dart` loads all three and throws naming the file if
+one is missing, so call that instead of copying a font list into each harness.
 
 ## The harness
 
@@ -27,29 +36,17 @@ committed golden image fails CI, and a committed golden image fails CI on every
 font or layout change for no benefit.
 
 ```dart
-import 'dart:io';
-import 'dart:typed_data';
-
 import 'package:delwaqty/.../the_page.dart';      // the page under test
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';           // FontLoader
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Future<void> _loadFont(String family, List<String> paths) async {
-  final loader = FontLoader(family);
-  for (final p in paths) {
-    final bytes = File(p).readAsBytesSync();
-    loader.addFont(Future.value(ByteData.view(Uint8List.fromList(bytes).buffer)));
-  }
-  await loader.load();
-}
+import 'support/render_fonts.dart';                // Latin, Arabic, MaterialIcons
 
 void main() {
   setUpAll(() async {
-    await _loadFont('Roboto', ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf']);
-    await _loadFont('NotoArabic', ['/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf']);
+    await loadRenderFonts();
   });
 
   testWidgets('the screen at 320dp, 2x text, Arabic', (tester) async {

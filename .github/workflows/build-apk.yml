@@ -22,9 +22,13 @@ name: Build APK
 
 on:
   schedule:
-    # 03:00 UTC. Nothing depends on the time of day: the nightly is a check, and a
-    # red one is reported, so a later hour buys nothing.
-    - cron: '0 3 * * *'
+    # 03:17 UTC. Nothing depends on the time of day: the nightly is a check, and a
+    # red one is reported, so a later hour buys nothing. The minute is off the hour
+    # because GitHub's scheduler is best-effort and drops or delays scheduled runs:
+    # on 2026-12-07 this workflow's 03:00 slot produced no run, and codeql.yml's
+    # 03:27 Monday slot missed too, with a valid cron on the default branch in an
+    # active repo. A missed night is expected, not a broken workflow.
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:

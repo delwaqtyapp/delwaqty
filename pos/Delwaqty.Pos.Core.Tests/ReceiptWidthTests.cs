@@ -18,6 +18,55 @@ namespace Delwaqty.Pos.Core.Tests
     /// </summary>
     public class ReceiptWidthTests
     {
+        /// <summary>
+        /// A quantity wide enough to overflow its column must not eat the money. Before this
+        /// was fixed the row was built to 42 and then trimmed from the END, so a weight
+        /// quantity of 1000.5 (printed "1000.50", one character wider than its column) cut
+        /// the last digit of the line total: 10005 printed as 1000.
+        /// </summary>
+        [Fact]
+        public void A_Weight_Quantity_Does_Not_Eat_The_Line_Total()
+        {
+            var s = new SaleBuilder();
+            s.AddLine(new SaleLine { Name = "أرز بالكيلو", Qty = 1000.5m, UnitPrice = 10m });
+            s.AddPayment("cash", s.Total);
+            s.Close();
+
+            var text = ReceiptBuilder.Build(Ctx(), s);
+            Assert.Contains("10005", text);
+            foreach (var raw in text.Split('\n'))
+            {
+                var line = raw.TrimEnd('\r');
+                Assert.True(line.Length <= ReceiptBuilder.Width,
+                    "a line is " + line.Length + " columns in a " + ReceiptBuilder.Width + "-column receipt: [" + line + "]");
+            }
+        }
+
+        /// <summary>
+        /// The absurd line: a quantity and a price so wide that the three money columns
+        /// cannot share a 42-column row. The receipt must still print, the amount must be
+        /// whole on one line, and this shape is NOT required to be 42 columns - which is
+        /// why it is asserted here and not folded into the all-lines-fit test.
+        /// </summary>
+        [Fact]
+        public void An_Absurd_Line_Prints_The_Total_Whole_On_Its_Own_Line()
+        {
+            var s = new SaleBuilder();
+            s.AddLine(new SaleLine { Name = "صنف", Qty = 1234567890.5m, UnitPrice = 1234567890.25m });
+            s.AddPayment("cash", s.Total);
+            s.Close();
+
+            var totalText = Delwaqty.Pos.Core.Text.MoneyText.Money(s.Lines[0].Total);
+            var text = ReceiptBuilder.Build(Ctx(), s);
+            var found = false;
+            foreach (var raw in text.Split('\n'))
+            {
+                if (raw.TrimEnd('\r').TrimEnd().EndsWith(totalText, StringComparison.Ordinal)) { found = true; break; }
+            }
+            Assert.True(found, "the line total " + totalText + " is not whole on any single line of:\n" + text);
+            Assert.DoesNotContain("***", text);
+        }
+
         private static ReceiptBuilder.Context Ctx()
         {
             return new ReceiptBuilder.Context

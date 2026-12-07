@@ -416,6 +416,36 @@ namespace Delwaqty.Pos.Core.Sync
             }
         }
 
+        /// <summary>
+        /// Put a refused op back in the queue, one operation at a time, for a cashier who
+        /// has dealt with the cause and wants it tried again. Nothing else moves: the op
+        /// keeps its id, so the server answers a replay as a duplicate rather than booking
+        /// a second time.
+        ///
+        /// Only a refused op can be cleared. An unconfirmed one - a close answered
+        /// SHIFT_NOT_OPEN - is not retryable: the server repeats that answer whether the
+        /// close landed or not, so a resend would turn "I cannot tell whether this landed"
+        /// into "try again".
+        ///
+        /// The reason stays on the row, so what the server said is not erased by trying
+        /// again, but the op is no longer listed among refusals: it is back in the queue.
+        /// Returns false when there was nothing to clear, which makes a second press a
+        /// no-op instead of a second queue entry.
+        /// </summary>
+        public bool ClearRejection(string opId)
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "UPDATE outbox SET rejected_at = NULL" +
+                    " WHERE op_id = $id AND synced = 0 AND rejected_at IS NOT NULL" +
+                    " AND rejected_kind = $k;";
+                cmd.Parameters.AddWithValue("$k", PushRejection.KindRefused);
+                cmd.Parameters.AddWithValue("$id", opId);
+                return cmd.ExecuteNonQuery() > 0;
+            }
+        }
+
         public int RejectedCount()
         {
             using (var cmd = Cmd())

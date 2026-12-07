@@ -23,7 +23,7 @@
 -- assertions can fail.
 
 BEGIN;
-SELECT plan(13);
+SELECT plan(14);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -221,6 +221,14 @@ SELECT is(
     WHERE order_id = (SELECT v FROM _1096_fx WHERE k='o3') AND kind='platform_coupon'),
   90::numeric,
   'a fully coupon-funded order still pays the shop the 90 the platform funded');
+
+-- 13. A fully coupon-funded order never gets a scan, so the captain's delivery earnings
+-- have to be written NET: GROSS would record the fee with its commission charged nowhere.
+SELECT is(
+  (SELECT amount FROM public.driver_earnings
+    WHERE order_id = (SELECT v FROM _1096_fx WHERE k='o3')),
+  14.55::numeric,
+  'a fully coupon-funded order writes the captain net of the 0.45 commission, because no scan will ever charge it');
 
 SELECT * FROM finish();
 ROLLBACK;

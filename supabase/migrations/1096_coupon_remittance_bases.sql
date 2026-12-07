@@ -170,6 +170,35 @@ BEGIN
 END
 $p2b$;
 
+-- ─── 4c. the GROSS/NET test for the captain's delivery earnings follows the obligation ───
+-- 749 writes the captain's delivery earnings GROSS only where the QR scan will carry the
+-- commission debit, and the scan needs an open 'goods' obligation to exist. Its test asked
+-- whether the goods money net of the platform gift was above zero, which was the whole of
+-- the obligation before 1096. After 1096 the obligation is net of the coupon as well, so a
+-- fully coupon-funded order - obligation zero, no token, no scan - was still written GROSS:
+-- the captain kept a delivery fee with no commission charged against it anywhere, and the
+-- platform paid that commission out of its own pocket.
+DO $p2c$
+DECLARE v_def text;
+  v_a constant text := $q$  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN$q$;
+  v_r constant text := $q$  -- 1096: the scan needs a goods obligation to exist, and the obligation is now
+  -- net of the coupon as well as the platform gift. A fully coupon-funded order has no
+  -- obligation, so it never gets a token: writing GROSS there would record the delivery fee
+  -- with no commission charged against it anywhere.
+  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - COALESCE(o.discount, 0) - v_credit, 0) > 0 THEN$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('1096: the scan needs a goods obligation to exist' in v_def) > 0 THEN
+    RAISE NOTICE '1096: _record_order_settlement gross/net test already patched';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+      RAISE EXCEPTION '1096: gross/net anchor not found exactly once - 749 may have moved it';
+    END IF;
+    EXECUTE replace(v_def, v_a, v_r);
+  END IF;
+END
+$p2c$;
+
 -- ─── 5. _record_delivery_earnings: the same merchant base, on the delivery-time row ───────
 -- The row this writes is the one _749_post_remittance_commissions later settles, and that
 -- settle only moves the status. A wrong base here is a wrong commission row forever.
@@ -337,6 +366,9 @@ BEGIN
   END IF;
   IF position('1096: the platform''s coupon is paid to the shop here' in v_def) = 0 THEN
     RAISE EXCEPTION '1096 postcheck: the settlement platform coupon credit was not patched';
+  END IF;
+  IF position('1096: the scan needs a goods obligation to exist' in v_def) = 0 THEN
+    RAISE EXCEPTION '1096 postcheck: the gross/net test still ignores the coupon';
   END IF;
 
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);

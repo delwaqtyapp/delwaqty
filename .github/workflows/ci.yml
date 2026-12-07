@@ -25,23 +25,22 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.50.1'
   JAVA_VERSION: '17'
-  # A pull request compiles the ARM64 ABI only: the four APK jobs are the
-  # bulk of a run's runner minutes and a PR needs compile proof, not a
-  # shippable binary. A push to master still builds 32-bit as well
-  # (android-arm) because the development publisher ships that run's
-  # *-release-* artifacts, so a 32-bit-only break cannot reach a phone.
-  APK_TARGET_PLATFORMS: ${{ github.event_name == 'push' && 'android-arm,android-arm64' || 'android-arm64' }}
 jobs:
   # A pull request runs the cheap gates only: analyze, tests, secret scan and
-  # this detector. pgTAP runs when the diff can reach the database. The four
-  # APK builds do not run on pull requests at all - they run on master, on
-  # release branches and on a manual dispatch. A skipped job counts as passing
-  # for the merge gate.
+  # this detector. pgTAP runs when the diff can reach the database. A skipped
+  # job counts as passing for the merge gate.
+  #
+  # No APK is built in this workflow, on a pull request or anywhere else. The
+  # four builds live in Build APK, on a schedule and on demand, and this
+  # workflow therefore has nothing to say about which ABI gets compiled.
+  # Until 2026-12-07 this job also emitted an `android` output for those
+  # builds; nothing read it after they moved, and two readers of this file
+  # took it as evidence that a pull request still built four APKs. It did
+  # not. The output and its class are gone so the file cannot say that again.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
     outputs:
-      android: ${{ steps.d.outputs.android }}
       db: ${{ steps.d.outputs.db }}
     steps:
       - uses: actions/checkout@v4
@@ -53,16 +52,10 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
-          # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
-          # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
-          # 32 of the 47 job-minutes a PR head cost. Workflow edits cannot break Dart
-          # compilation, so they no longer trigger the builds. Anything that can break it
-          # still does, and a Dart change always builds all four flavors.
-          if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
           # The DB gate runs when the diff can reach the database: the schema and test
           # trees, the workflows that run them, and the tool scripts that build or
           # generate SQL. tool/start_local_db.sh is pgTAP's own first step, so a change
@@ -93,7 +86,7 @@ jobs:
             echo "$unclassified"
             d=true
           fi
-          echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
+          echo "db=$d" >> "$GITHUB_OUTPUT"
   analyze:
     name: Analyze & Format
     runs-on: ubuntu-latest

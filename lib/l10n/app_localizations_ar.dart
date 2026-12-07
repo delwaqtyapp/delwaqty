@@ -13044,6 +13044,14 @@ class AppLocalizationsAr extends AppLocalizations {
       'أكتر من عملة في الفترة دي، فمفيش إجمالي واحد.';
 
   @override
+  String get supplyReceiptsRangeFailed =>
+      'تعذر تحميل إيصالات الفترة دي. ده مش معناه إن مفيش إيصالات.';
+
+  @override
+  String get supplyReceiptsRefreshFailed =>
+      'آخر تحديث فشل. اللي ظاهر هو آخر قراءة ناجحة.';
+
+  @override
   String get supplyReceiptsPayerCounter => 'كاشير';
 
   @override

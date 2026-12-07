@@ -5560,6 +5560,10 @@
   "@supplyReceiptsMethodVodafoneCash": {"placeholders": null},
   "supplyReceiptsTotalMixed": "This period holds more than one currency, so there is no single total.",
   "@supplyReceiptsTotalMixed": {"placeholders": null},
+  "supplyReceiptsRangeFailed": "Could not read this period's receipts. That is not the same as none arriving.",
+  "@supplyReceiptsRangeFailed": {"description": "The card could not read the chosen period, so it shows no rows and no total for it. Must not read as 'nothing was paid'."},
+  "supplyReceiptsRefreshFailed": "The last refresh failed. What you see is the last successful read.",
+  "@supplyReceiptsRefreshFailed": {"description": "A refresh of the range already on screen failed; the rows shown are the previous successful read."},
   "supplyReceiptsPayerCounter": "Cashier",
   "supplyReceiptsCaptainName": "Captain {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}}

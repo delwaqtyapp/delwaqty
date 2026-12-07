@@ -13,6 +13,7 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
+import 'package:delwaqty/core/utils/cairo_calendar.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/supply_receipts_card.dart';
@@ -77,6 +78,20 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   MerchantReceipts? _receipts;
   SupplyReceiptsRange _range = SupplyReceiptsRange.today;
   bool _receiptsLoading = false;
+
+  /// The range [_receipts] was read for. Rows read for one range are never
+  /// printed under another range's label.
+  SupplyReceiptsRange? _receiptsRange;
+
+  /// The failure of the last receipts read for [_range]. The rows stay; the card
+  /// says the read failed.
+  Object? _receiptsError;
+
+  /// Bumped by every receipts read. A response from an older read is dropped
+  /// whole, rows and loading flag together: a slow اليوم answer that lands after
+  /// الشهر was tapped would otherwise write its rows and clear the spinner the
+  /// newer read is still holding.
+  int _receiptsRead = 0;
   Object? _error;
   String? _merchantId;
   final _amount = TextEditingController(), _ref = TextEditingController();
@@ -149,28 +164,47 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
 
   /// Reads 1057 for the chosen range. The range is resolved to Cairo days here
   /// and the server does the filtering: the app never decides which day a
-  /// receipt belongs to.
+  /// receipt belongs to. `_cairoDay` sends the calendar fields it is given
+  /// without converting them, so the caller is what makes them Cairo's.
   Future<void> _loadReceipts() async {
     final merchantId = _merchantId;
     if (merchantId == null || merchantId.isEmpty) return;
-    final now = DateTime.now();
-    final DateTime? from = switch (_range) {
+    final read = ++_receiptsRead;
+    final range = _range;
+    final now = cairoTime();
+    final DateTime? from = switch (range) {
       SupplyReceiptsRange.today => now,
-      SupplyReceiptsRange.month => DateTime(now.year, now.month),
+      SupplyReceiptsRange.month => cairoMonthStart(now),
       SupplyReceiptsRange.all => null,
     };
-    final DateTime? to = _range == SupplyReceiptsRange.all ? null : now;
-    if (mounted) setState(() => _receiptsLoading = true);
+    final DateTime? to = range == SupplyReceiptsRange.all ? null : now;
+    if (mounted) {
+      setState(() {
+        _receiptsLoading = true;
+        _receiptsError = null;
+      });
+    }
     try {
       final r = await ref
           .read(directPaymentsApiProvider)
           .receipts(merchantId: merchantId, from: from, to: to);
-      if (mounted) setState(() => _receipts = r);
-    } catch (_) {
-      // Left as it was: an empty card would claim the shop was paid nothing,
-      // and the card renders its empty state only when the server said so.
+      if (!mounted || read != _receiptsRead) return;
+      setState(() {
+        _receipts = r;
+        _receiptsRange = range;
+        _receiptsError = null;
+      });
+    } catch (e) {
+      if (!mounted || read != _receiptsRead) return;
+      // The rows stay as they were: an empty card would claim the shop was paid
+      // nothing, and the card renders its empty state only when the server said
+      // so. What changes is that the card now says the read failed, and the rows
+      // it keeps are not printed under a range they do not answer.
+      setState(() => _receiptsError = e);
     } finally {
-      if (mounted) setState(() => _receiptsLoading = false);
+      if (mounted && read == _receiptsRead) {
+        setState(() => _receiptsLoading = false);
+      }
     }
   }
 
@@ -395,8 +429,11 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                   SupplyReceiptsCard(
                     receipts: _receipts,
                     range: _range,
+                    rowsRange: _receiptsRange,
                     onRange: _setRange,
                     loading: _receiptsLoading,
+                    error: _receiptsError,
+                    onRetry: _loadReceipts,
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   // No total is passed in: the section lists delivery-fee

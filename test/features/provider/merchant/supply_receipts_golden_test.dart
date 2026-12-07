@@ -192,28 +192,28 @@ ThemeData _theme({required bool dark}) => dark
 
 Widget _wrap(Widget child, {bool dark = false, double textScale = 1}) =>
     MaterialApp(
-  debugShowCheckedModeBanner: false,
-  locale: const Locale('ar'),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  theme: _theme(dark: dark),
-  builder: (context, widget) => MediaQuery(
-    data: MediaQuery.of(context).copyWith(
-      textScaler: TextScaler.linear(textScale),
-    ),
-    child: widget!,
-  ),
-  home: Scaffold(
-    body: SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: child,
-    ),
-  ),
-);
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('ar'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      theme: _theme(dark: dark),
+      builder: (context, widget) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: widget!,
+      ),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: child,
+        ),
+      ),
+    );
 
 Widget _card(Map<String, dynamic> json) => SupplyReceiptsCard(
   receipts: MerchantReceipts.fromJson(json),
   range: SupplyReceiptsRange.today,
+  rowsRange: SupplyReceiptsRange.today,
   onRange: (_) {},
 );
 
@@ -264,12 +264,7 @@ void main() {
   ) async {
     await loadGoldenFonts(cairoWeights: const [400, 600, 700]);
     setGoldenViewport(tester, size: const Size(320, 1200));
-    await tester.pumpWidget(
-      _wrap(
-        _card(_happy),
-        textScale: 2,
-      ),
-    );
+    await tester.pumpWidget(_wrap(_card(_happy), textScale: 2));
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(MaterialApp),
@@ -304,6 +299,7 @@ void main() {
           // shown under the tab the merchant has just tapped.
           receipts: MerchantReceipts.fromJson(_happy),
           range: SupplyReceiptsRange.month,
+          rowsRange: SupplyReceiptsRange.today,
           onRange: (_) {},
           loading: true,
         ),

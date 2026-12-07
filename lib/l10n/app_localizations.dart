@@ -16223,7 +16223,7 @@ abstract class AppLocalizations {
   /// Product form: barcodeFieldHint
   ///
   /// In en, this message translates to:
-  /// **'Type or scan the product barcode'**
+  /// **'Product ID'**
   String get barcodeFieldHint;
 
   /// Product form: barcodeUniqueHint
@@ -24293,6 +24293,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This period holds more than one currency, so there is no single total.'**
   String get supplyReceiptsTotalMixed;
+
+  /// The card could not read the chosen period, so it shows no rows and no total for it. Must not read as 'nothing was paid'.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read this period\'s receipts. That is not the same as none arriving.'**
+  String get supplyReceiptsRangeFailed;
+
+  /// A refresh of the range already on screen failed; the rows shown are the previous successful read.
+  ///
+  /// In en, this message translates to:
+  /// **'The last refresh failed. What you see is the last successful read.'**
+  String get supplyReceiptsRefreshFailed;
 
   /// No description provided for @supplyReceiptsPayerCounter.
   ///

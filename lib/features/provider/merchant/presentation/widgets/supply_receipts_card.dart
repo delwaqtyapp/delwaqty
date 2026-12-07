@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/cairo_calendar.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -46,9 +47,13 @@ enum SupplyReceiptsRange { today, month, all }
 /// A receipt's time as the mockup writes it: 24-hour, no am/pm marker. The
 /// mockup reads 05:40, and a suffix on a 24-hour clock is how eleven at night
 /// gets read as eleven in the morning.
+/// Both instants are read on the Cairo clock rather than the device's: 1057
+/// filters on Cairo days, so a receipt the server counted as today must not be
+/// dated yesterday because the phone is set to another timezone. `.toLocal()`
+/// did exactly that, and on a phone in Cairo it hid the bug.
 String supplyReceiptsClock(DateTime at, {DateTime? now}) {
-  final local = at.toLocal();
-  final ref = (now ?? DateTime.now()).toLocal();
+  final local = cairoTime(at);
+  final ref = cairoTime(now);
   // No locale argument, on purpose. Inside a MaterialApp Flutter's own
   // localization delegates initialize intl's date data, so a qualified
   // DateFormat works there - but this function is also called from plain unit
@@ -72,6 +77,17 @@ String supplyReceiptsClock(DateTime at, {DateTime? now}) {
 /// then this stays deliberately dumb and identical everywhere on the card.
 String supplyReceiptsMoney(num v) => NumberFormat('#,##0.00', 'en').format(v);
 
+/// The currency a figure is written in: the row's own when the server named
+/// one, the app's symbol for the app's own currency, and the bare code
+/// otherwise. A USD row printed with ج.م is a wrong number wearing the right
+/// amount, and inventing a symbol for a code we do not know would be worse than
+/// showing the code.
+String supplyReceiptsCurrency(String? code, AppLocalizations l) {
+  final c = (code ?? '').trim().toUpperCase();
+  if (c.isEmpty || c == 'EGP') return l.currencySymbol;
+  return c;
+}
+
 /// The method as the receipt proves it. 'unknown' is its own word and never
 /// becomes cash: a counter sale's method is what the cashier chose, not what
 /// cleared, and the till cannot assert a fact about money it never saw.
@@ -93,25 +109,44 @@ String supplyReceiptsMethodLabel(MerchantReceipt r, AppLocalizations l) =>
 ///    when the range mixes currencies or holds nothing, and 0 would say "you
 ///    were paid nothing";
 ///  * a null amount on a row renders as a dash for the same reason;
-///  * 'unknown' method keeps its own label and never borrows the cash one.
+///  * 'unknown' method keeps its own label and never borrows the cash one;
+///  * rows read for one range are never printed under another range's label -
+///    after a failed read for اليوم, the rows still in hand answer الشهر, and
+///    showing them here would be a wrong figure rather than a stale one.
 class SupplyReceiptsCard extends StatelessWidget {
   const SupplyReceiptsCard({
     super.key,
     required this.receipts,
     required this.range,
     required this.onRange,
+    required this.rowsRange,
     this.loading = false,
+    this.error,
+    this.onRetry,
   });
 
   final MerchantReceipts? receipts;
   final SupplyReceiptsRange range;
+
+  /// The range [receipts] was read for; null when nothing has been read yet.
+  /// Required, and nullable on purpose: a caller has to say which range its rows
+  /// answer, because the card cannot tell, and the default that guesses wrong is
+  /// the defect this parameter exists to prevent.
+  final SupplyReceiptsRange? rowsRange;
   final ValueChanged<SupplyReceiptsRange> onRange;
   final bool loading;
+
+  /// The failure of the last read for [range], when it failed. The rows stay on
+  /// screen and this says the refresh did not happen; it never turns into the
+  /// empty state, which would claim the shop was paid nothing.
+  final Object? error;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final r = receipts;
+    // Only the rows that answer the range on screen.
+    final r = receipts != null && rowsRange == range ? receipts : null;
     final theme = Theme.of(context);
     final body = theme.textTheme.bodyMedium;
     final font = body?.fontFamily;
@@ -193,10 +228,24 @@ class SupplyReceiptsCard extends StatelessWidget {
                 padding: EdgeInsetsDirectional.all(AppSpacing.lg),
                 child: Center(child: CircularProgressIndicator()),
               )
-            else if (r == null || r.isEmpty)
+            else if (r == null)
+              _ReceiptsUnavailable(l: l, onRetry: onRetry)
+            else if (r.isEmpty)
               _EmptyReceipts(l: l)
             else
               ...r.rows.map((row) => _ReceiptRow(receipt: row, l: l)),
+            if (error != null && r != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: AppSpacing.sm),
+                child: Text(
+                  l.supplyReceiptsRefreshFailed,
+                  textAlign: TextAlign.start,
+                  style: body?.copyWith(
+                    fontFamily: font,
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
             if (r != null && r.mixedCurrency)
               Padding(
                 padding: const EdgeInsetsDirectional.only(top: AppSpacing.sm),
@@ -234,7 +283,7 @@ class SupplyReceiptsCard extends StatelessWidget {
     if (loading || r == null || r.total == null) return '—';
     return l.amountWithCurrency(
       supplyReceiptsMoney(r.total!),
-      l.currencySymbol,
+      supplyReceiptsCurrency(r.currency, l),
     );
   }
 
@@ -319,7 +368,7 @@ class _ReceiptRow extends StatelessWidget {
         ? '—'
         : l.amountWithCurrency(
             supplyReceiptsMoney(receipt.amount!),
-            l.currencySymbol,
+            supplyReceiptsCurrency(receipt.currency, l),
           );
     final amountStyle = theme.textTheme.titleMedium?.copyWith(
       fontFamily: font,
@@ -330,8 +379,7 @@ class _ReceiptRow extends StatelessWidget {
     // 320dp screen leaves the title a handful of points and paints "InstaPay"
     // as a column of letters; the number is the one thing on the row that has
     // to stay legible, so the layout gives way, not the figure.
-    final stacked =
-        MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+    final stacked = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
 
     if (stacked) {
       return Padding(
@@ -448,6 +496,45 @@ class _EmptyReceipts extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What the card says when it holds no rows it can trust for the range on
+/// screen. It must not borrow the empty state: "no receipts" is a claim about
+/// the shop's money, and this is a claim about the read.
+class _ReceiptsUnavailable extends StatelessWidget {
+  const _ReceiptsUnavailable({required this.l, this.onRetry});
+  final AppLocalizations l;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final font = theme.textTheme.bodyMedium?.fontFamily;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.error),
+        borderRadius: BorderRadius.circular(AppSpacing.md),
+      ),
+      child: Column(
+        children: [
+          Text(
+            l.supplyReceiptsRangeFailed,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleSmall?.copyWith(fontFamily: font),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            TextButton(
+              onPressed: onRetry,
+              child: Text(l.retry, style: TextStyle(fontFamily: font)),
+            ),
+          ],
         ],
       ),
     );

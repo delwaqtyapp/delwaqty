@@ -13201,6 +13201,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This period holds more than one currency, so there is no single total.';
 
   @override
+  String get supplyReceiptsRangeFailed =>
+      'Could not read this period\'s receipts. That is not the same as none arriving.';
+
+  @override
+  String get supplyReceiptsRefreshFailed =>
+      'The last refresh failed. What you see is the last successful read.';
+
+  @override
   String get supplyReceiptsPayerCounter => 'Cashier';
 
   @override

@@ -13,7 +13,11 @@
 --   F. undo of a money-zero return writes a zero-money undo row and takes the goods back off the
 --      shelf;
 --   G. replay of a money-zero return is a duplicate and still says zero_value;
---   H. one call can carry a money line and a zero line, and the money is exactly the money line.
+--   H. one call can carry a money line and a zero line, and the money is exactly the money line;
+--   I. half a unit does not put a whole one back: the restore is the line's cumulative target,
+--      truncated, so a 1-unit line returned in two halves restores 0 and then 1;
+--   J. a restore whose products UPDATE found no row is made up on the next return instead of being
+--      lost, because what is already restored is read from stock_restored rather than recalculated.
 BEGIN;
 DO $$
 DECLARE
@@ -27,9 +31,13 @@ DECLARE
   s_penny uuid := gen_random_uuid();   -- one line: 0.01 over 3 units
   s_free  uuid := gen_random_uuid();   -- line 0 free (2 units), line 1 5.00
   s_mixed uuid := gen_random_uuid();   -- line 0 free (1 unit), line 1 10.00
+  p_w     uuid := gen_random_uuid();   -- weighed, on the shelf at 100
+  s_w     uuid := gen_random_uuid();   -- one weighed line: 1 unit at 10.00
+  p_gap   uuid := gen_random_uuid();   -- stock_quantity NULL, so a restore finds no row
+  s_gap   uuid := gen_random_uuid();   -- four units at 10.00
   r jsonb; r2 jsonb;
   v_ret int; v_moves int; v_stock int; v_total numeric; v_cash numeric;
-  v_id uuid; v_num bigint; v_err text;
+  v_id uuid; v_num bigint; v_err text; v_restored numeric;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z999.owner@example.invalid'), (oth, 'z999.other@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES (mer, 'z999-shop', own, 'food', 'active');
@@ -192,5 +200,61 @@ BEGIN
   UPDATE public.pos_sales SET status = 'voided', voided_at = now() WHERE id = s_penny;
   ASSERT (SELECT status FROM public.pos_sales WHERE id = s_penny) = 'voided',
     'E2: a sale whose only return has been undone must be voidable';
+  -- ============ I. half a unit must not put a whole one back ============
+  -- The transient overstatement this file exists to close: a 1-unit line, half returned. Rounding
+  -- would restore a whole unit here and the shelf would claim goods the shop does not have until the
+  -- other half comes back. The target is the proportional share (0.5), and a whole-number column can
+  -- only hold 0 of it.
+  INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
+    VALUES (p_w, mer, 'weighed', 10, 100, true);
+  INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
+                               payment_method, status, idempotency_key, shift_id)
+    VALUES (s_w, mer, own,
+            jsonb_build_array(jsonb_build_object('product_id', p_w, 'name', 'weighed', 'qty', 1,
+              'unit_price', 10, 'line_total', 10, 'stock_applied', 1, 'is_weight_based', true)),
+            10, 0, 10, 'cash', 'completed', 's999-w', shf);
+  r := public.cashier_return_sale(mer, 's999-w', '[{"line_index":0,"qty":0.5}]'::jsonb, 'half', gen_random_uuid());
+  ASSERT r->>'ok' = 'true', 'I: half a unit must be returnable, got ' || r::text;
+  ASSERT (r->>'total_refund')::numeric = 5, 'I: half of a 10.00 line is 5.00, got ' || r->>'total_refund';
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = p_w;
+  ASSERT v_stock = 100, 'I: half a unit must not put a whole one back, stock is ' || v_stock;
+  SELECT stock_restored INTO v_restored FROM public.pos_return_lines
+   WHERE return_id = (r->>'return_id')::uuid AND line_index = 0;
+  ASSERT v_restored = 0, 'I: the line must record no restore yet, it recorded ' || v_restored;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.pos_stock_moves WHERE sale_id = s_w AND kind = 'return'),
+    'I: a zero restore must write no stock move';
+  r := public.cashier_return_sale(mer, 's999-w', '[{"line_index":0,"qty":0.5}]'::jsonb, 'other half', gen_random_uuid());
+  ASSERT r->>'ok' = 'true', 'I: the other half must be returnable, got ' || r::text;
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = p_w;
+  ASSERT v_stock = 101, 'I: the unit must be back once the line is fully returned, stock is ' || v_stock;
+  SELECT stock_restored INTO v_restored FROM public.pos_return_lines
+   WHERE return_id = (r->>'return_id')::uuid AND line_index = 0;
+  ASSERT v_restored = 1, 'I: the completing return must restore the unit, it restored ' || v_restored;
+
+  -- ============ J. a restore that found no row is made up on the next return ============
+  -- The reconciliation: stock_restored stays 0 when the products UPDATE finds no row, and recalculating
+  -- the previous visit's share would keep subtracting a restore that never happened, leaving the shelf
+  -- short forever. Reading the column means the shortfall lands on the shelf with the next return.
+  INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
+    VALUES (p_gap, mer, 'gap', 10, NULL, true);
+  INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
+                               payment_method, status, idempotency_key, shift_id)
+    VALUES (s_gap, mer, own,
+            jsonb_build_array(jsonb_build_object('product_id', p_gap, 'name', 'gap', 'qty', 4,
+              'unit_price', 10, 'line_total', 40, 'stock_applied', 4)),
+            40, 0, 40, 'cash', 'completed', 's999-gap', shf);
+  r := public.cashier_return_sale(mer, 's999-gap', '[{"line_index":0,"qty":1}]'::jsonb, 'one', gen_random_uuid());
+  ASSERT r->>'ok' = 'true', 'J: the return must go through, got ' || r::text;
+  SELECT stock_restored INTO v_restored FROM public.pos_return_lines
+   WHERE return_id = (r->>'return_id')::uuid AND line_index = 0;
+  ASSERT v_restored = 0, 'J: a restore that found no product row must record 0, it recorded ' || v_restored;
+  UPDATE public.products SET stock_quantity = 100 WHERE id = p_gap;
+  r := public.cashier_return_sale(mer, 's999-gap', '[{"line_index":0,"qty":1}]'::jsonb, 'two', gen_random_uuid());
+  ASSERT r->>'ok' = 'true', 'J: the second return must go through, got ' || r::text;
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = p_gap;
+  ASSERT v_stock = 102, 'J: two of four units returned must leave the shelf at 102, catching up the missed one, it is ' || v_stock;
+  SELECT stock_restored INTO v_restored FROM public.pos_return_lines
+   WHERE return_id = (r->>'return_id')::uuid AND line_index = 0;
+  ASSERT v_restored = 2, 'J: the second return must restore the cumulative target (2), it restored ' || v_restored;
 END $$;
 ROLLBACK;

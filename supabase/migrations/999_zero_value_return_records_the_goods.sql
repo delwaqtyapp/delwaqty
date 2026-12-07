@@ -27,10 +27,28 @@
 --   a void restores stock again and a goods-only return followed by a void would put the goods back
 --   twice. A return that has been undone no longer blocks, which is what the old sum did for money.
 --
--- What this does NOT close: products.stock_quantity is still integer, so the restore stays at whole
--- units - cashier_return_sale rounds both restore terms to 0 and the ledger's qty and the shelf
--- agree. The weighed case cannot be closed here: the restore travels as jsonb text and is cast with
--- ::int, which parses rather than rounds, so a restore rounded to three decimals raises 22P02 on
+-- The restore, and why it is a cumulative target rather than a step. products.stock_quantity is still
+-- integer, so a restore is a whole number of units, and the quantity restored is the line's target
+-- after this return minus what is already restored: trunc(applied * (returned + qty) / qty) - the
+-- net stock_restored for that line. Truncated once and truncated rather than rounded, because round
+-- puts back more than came in - half a unit of a one-unit line restores a whole one, and the shelf
+-- then claims goods the shop does not have until the other half is returned. Truncating can hold
+-- goods back until the line completes; a delayed restock is the smaller failure. Either way the
+-- running total cannot exceed what the sale took, and the last return of a line brings the
+-- remainder. (trunc and floor agree for a positive quantity; 984 and 985 carry this arithmetic and
+-- spell it the same way.)
+--
+-- Reading stock_restored back instead of recalculating the previous visits' shares is what makes two
+-- things true at once. It is NET: cashier_return_undo writes a mirror line with negated qty and
+-- negated stock_restored, so an undo subtracts the restore it reverses rather than recording a
+-- second one, and a return cannot be counted twice after being undone. And it is ACTUAL: when the
+-- products UPDATE finds no row - product missing, or stock_quantity NULL - stock_restored is 0, and
+-- the shortfall is made up on the next return instead of being lost. The one-undo guarantee is not
+-- touched here: cashier_return_undo refuses ALREADY_UNDONE before it writes, and
+-- pos_returns_one_undo still stops a second undo at the index.
+--
+-- The weighed case is closed by the column, not here: the restore travels as jsonb text and is cast
+-- with ::int, which parses rather than rounds, so a restore carrying three decimals raises 22P02 on
 -- every return that puts stock back - a refusal, not a wrong number. 1009 makes that column
 -- numeric(12,3) and moves the rounding with it. For an integer-quantity line this file is complete.
 --
@@ -126,7 +144,7 @@ DECLARE
   v_num bigint;
   v_el jsonb; v_idx int; v_qty numeric; v_seen int[] := '{}';
   v_item jsonb; v_q numeric; v_n numeric; v_cprev numeric; v_amt numeric;
-  v_applied numeric; v_restore numeric; v_prod uuid;
+  v_applied numeric; v_restore numeric; v_target numeric; v_restored numeric; v_prod uuid;
   v_plan jsonb := '[]'::jsonb; v_row jsonb;
   v_total numeric := 0;
   v_t numeric; v_rprev numeric; v_rnew numeric;
@@ -228,7 +246,20 @@ BEGIN
     IF v_zero THEN v_has_zero := true; END IF;
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
+    -- The cumulative target: what should be back on the shelf once this return is written, truncated
+    -- once - and truncated rather than rounded, because round puts back more than came in. Half a
+    -- unit of a one-unit line restores a whole one under round, and a shelf that says goods exist
+    -- when they do not is the worse of the two failures. (trunc and floor agree for a positive
+    -- quantity; 984 and 985 carry this arithmetic and spell it the same way.)
+    v_target := trunc(v_applied * (v_cprev + v_qty) / v_q);
+    -- What is already restored, read back rather than recalculated. The column is NET: an undo writes
+    -- a mirror line with negated qty and negated stock_restored, so returns add to it and undos
+    -- subtract from it without a second restore being recorded anywhere. Reading it means a restore
+    -- whose products UPDATE found no row (stock_restored stays 0) is made up on the next return
+    -- instead of leaving the shelf short forever.
+    SELECT COALESCE(sum(rl.stock_restored), 0) INTO v_restored FROM public.pos_return_lines rl
+     WHERE rl.sale_id = v_sale.id AND rl.line_index = v_idx;
+    v_restore := GREATEST(v_target - v_restored, 0);
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0),

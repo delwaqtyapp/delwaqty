@@ -1,7 +1,7 @@
 -- Rollback for 999: the return function goes back to 984's body and the sign check back to
 -- strict.
 --
--- A rollback pins the body the migration installs. The guard holds the 999 body (md5 58fa0a9a33e321ddd0d036187a6e989d,
+-- A rollback pins the body the migration installs. The guard holds the 999 body (md5 b00f5792e068d5e69e46f5fd0b5f68d0,
 -- length 12740) and restores 984's body (md5 1730a88e5df0f21454a623acc9864d73, length 10936) - the same
 -- body 985's rollback restores, because it is the same text: 856's, restore rounded to 0.
 -- _pos_block_void_returned goes back to 984's (c0790825c19b7008bf3abc6bb9783c20).
@@ -20,7 +20,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
-  ASSERT v_src IS NOT NULL AND md5(v_src) = '58fa0a9a33e321ddd0d036187a6e989d' AND length(v_src) = 12740,
+  ASSERT v_src IS NOT NULL AND md5(v_src) = 'b00f5792e068d5e69e46f5fd0b5f68d0' AND length(v_src) = 13869,
     '999 rollback: cashier_return_sale is not the 999 body';
   ASSERT to_regclass('public.pos_returns') IS NOT NULL, '999 rollback: pos_returns is missing';
   ASSERT NOT EXISTS (SELECT 1 FROM public.pos_returns

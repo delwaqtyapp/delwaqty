@@ -47,8 +47,15 @@
 -- Order: after 877 (the highest migration production has applied over the gap) and before 985.
 -- No top-level BEGIN/COMMIT.
 --
+-- THIS FILE NO LONGER INSTALLS 856's TEXT BYTE FOR BYTE, and the exception is named: the stock
+-- restore inside cashier_return_sale is not 856's. 856 restored with
+--   round(a*(cprev+q)/q, 0) - round(a*cprev/q, 0)
+-- which rounds a fractional return up to a whole unit and subtracts restores it only assumed had
+-- happened. It is now the cumulative target truncated once, minus what pos_return_lines.stock_restored
+-- records. Everything else in the body is 856's, unchanged.
+--
 -- Bodies this file installs, as pinned elsewhere in the tree:
---   cashier_return_sale      1730a88e5df0f21454a623acc9864d73   10936   (856's text, byte for byte)
+--   cashier_return_sale      d98ce4e93aac6d4f85b07e8c8b063455   12682
 --   cashier_sale_returnable  e567bc57829cbaa5e0159171dfc23cd4    2705   (856's text + the ::int cast)
 -- 985's precondition pins cashier_return_sale and its rollback restores it. If either body moves,
 -- both move in the same commit, or 985 refuses on every database.
@@ -332,7 +339,7 @@ DECLARE
   v_num bigint;
   v_el jsonb; v_idx int; v_qty numeric; v_seen int[] := '{}';
   v_item jsonb; v_q numeric; v_n numeric; v_cprev numeric; v_amt numeric;
-  v_applied numeric; v_restore numeric; v_prod uuid;
+  v_applied numeric; v_restore numeric; v_prod uuid; v_target numeric; v_restored numeric;
   v_plan jsonb := '[]'::jsonb; v_row jsonb;
   v_total numeric := 0;
   v_t numeric; v_rprev numeric; v_rnew numeric;
@@ -414,7 +421,29 @@ BEGIN
     v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
+    -- THE CUMULATIVE TARGET, TRUNCATED ONCE, MINUS WHAT WAS ACTUALLY RESTORED.
+    -- trunc, not round: a half unit must put NOTHING back rather than a whole one. round makes the
+    -- shelf OVERSTATE stock - the app offers goods that are not there and a customer at the counter
+    -- is told no - while trunc makes it understate, which costs a sale that could have been made
+    -- and is recoverable. The target is computed from the running total returned, so no sequence
+    -- of partial returns can push the shelf above what the sale took.
+    -- The old form subtracted a restore it only ASSUMED had happened:
+    --   round(a*(cprev+q)/q, 0) - round(a*cprev/q, 0)
+    -- so when a restore was clamped to 0 - the products row did not match, or the line has no
+    -- product_id - it kept subtracting that amount on every later return and the shelf stayed
+    -- short forever. Reading stock_restored back reconciles the arithmetic with the record.
+    -- products.stock_quantity being integer is what forces the choice at all; 1009 makes it
+    -- numeric(12,3) and the rounding question disappears with it.
+    -- The sum is NET ACROSS RETURNS AND UNDOS, and it is net without a second term:
+    -- cashier_return_undo writes a mirror line for the undone return with stock_restored negated
+    -- and qty negated, so an undone return stops counting as restored here by arithmetic rather
+    -- than by a filter. pos_returns_one_undo still refuses a second undo of the same return; this
+    -- read does not touch that guard.
+    SELECT COALESCE(sum(rl.stock_restored), 0) INTO v_restored
+      FROM public.pos_return_lines rl
+     WHERE rl.sale_id = v_sale.id AND rl.line_index = v_idx;
+    v_target := trunc(v_applied * (v_cprev + v_qty) / v_q);
+    v_restore := GREATEST(v_target - v_restored, 0);
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));

@@ -77,4 +77,55 @@ BEGIN
   ASSERT (r->>'returned_total')::numeric = 0, 'nothing has been returned, got ' || r->>'returned_total';
   ASSERT jsonb_array_length(r->'returns') = 0, 'the sale has no return history yet, got ' || r->'returns'::text;
 END $$;
+
+-- THE STOCK RESTORE: a fractional return puts back nothing, and the cumulative target bounds it.
+-- This block FAILS on the two-term round form: returning half of a one-unit line gives
+-- round(0.5) = 1, so the shelf gains a unit that never left. With trunc(cumulative) the first half
+-- restores 0 and the second half restores 1, which is exactly the unit that was taken.
+-- What it cannot prove: anything about weighed goods, because products.stock_quantity is integer.
+-- 1009 makes it numeric(12,3) and the rounding question goes away with it.
+DO $$
+DECLARE
+  own uuid := gen_random_uuid();
+  mer uuid := gen_random_uuid();
+  shf uuid := gen_random_uuid();
+  prd uuid := gen_random_uuid();
+  s_sale uuid := gen_random_uuid();
+  r jsonb;
+  v_shelf int;
+  v_restored numeric;
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES (own, 'z984.restore@example.invalid');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+    VALUES (mer, 'z984-restore-shop', own, 'food', 'active');
+  INSERT INTO public.pos_shifts(id, merchant_id, opened_by, opening_float, client_op_id)
+    VALUES (shf, mer, own, 100, gen_random_uuid());
+  INSERT INTO public.products(id, merchant_id, name, price, stock_quantity)
+    VALUES (prd, mer, 'z984 one unit', 10, 1);
+  INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, discount,
+                               total_amount, payment_method, status, idempotency_key, shift_id)
+    VALUES (s_sale, mer, own,
+            jsonb_build_array(jsonb_build_object('product_id', prd, 'name', 'one unit', 'qty', 1,
+              'unit_price', 10, 'line_total', 10, 'stock_applied', 1)),
+            10, 0, 10, 'cash', 'completed', 'z984-restore', shf);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', own, 'role', 'authenticated')::text, true);
+
+  -- half the line back: the shelf must not move
+  SELECT public.cashier_return_sale(mer, s_sale::text,
+    jsonb_build_array(jsonb_build_object('line_index',0,'qty',0.5)), 'z984 half', gen_random_uuid()) INTO r;
+  ASSERT (r->>'ok')::boolean, 'the fractional return must be accepted, got ' || coalesce(r::text,'null');
+  SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = prd;
+  ASSERT v_shelf = 1,
+    'half of a one-unit line must restore NOTHING, so the shelf stays 1; it moved to ' || coalesce(v_shelf::text,'null') || ' (round() puts a whole unit back)';
+
+  -- the other half: the shelf gains exactly the one unit that was taken
+  SELECT public.cashier_return_sale(mer, s_sale::text,
+    jsonb_build_array(jsonb_build_object('line_index',0,'qty',0.5)), 'z984 other half', gen_random_uuid()) INTO r;
+  ASSERT (r->>'ok')::boolean, 'the second fractional return must be accepted, got ' || coalesce(r::text,'null');
+  SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = prd;
+  ASSERT v_shelf = 2, 'the two halves together must restore exactly one unit, got shelf ' || coalesce(v_shelf::text,'null');
+  SELECT COALESCE(sum(stock_restored),0) INTO v_restored FROM public.pos_return_lines WHERE sale_id = s_sale;
+  ASSERT v_restored = 1, 'the line records must sum to the one unit restored, got ' || coalesce(v_restored::text,'null');
+END $$;
+
 ROLLBACK;

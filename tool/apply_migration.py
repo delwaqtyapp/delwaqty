@@ -1883,6 +1883,18 @@ def self_test():
          check_dependencies(_Ledger([]), [_deps], {"1034": ["1007"]}, _prob,
                             probe=False) == 1)
 
+    # Order is a separate question from existence, and "in this run" answers it
+    # only for a dependency already processed: earlier.add() runs at the end of
+    # a migration's own iteration, so a dependency later in the batch is not in
+    # `earlier` and its state is missing. This case pins that, because a reading
+    # of `if why and state not in ("recorded", "in this run")` can otherwise
+    # look as though membership in the batch were enough.
+    _first = type("D", (), {"version": "1035", "name": "1035_first.sql"})
+    _second = type("D", (), {"version": "1036", "name": "1036_second.sql"})
+    case("a dependency later in the same batch is refused, not satisfied",
+         check_dependencies(_Ledger([]), [_first, _second],
+                            {"1035": ["1036"]}, {}, probe=False) == 1)
+
     # A cycle is satisfied when every member is applied or in the run, and only
     # then: 528:7 says it follows 529, 529:2 says it needs 528.
     two_way = {"528": ["529"], "529": ["528"]}

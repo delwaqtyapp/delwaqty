@@ -175,5 +175,22 @@ value for both, and the value reads as reassurance. Two instances in one afterno
   is `completed` is the case that needs investigating. One word for both states is how a real
   silence gets missed.
 
-The check: ask twice, or do not ask. Before treating an absence or an `unknown` as a pass, find the
-value that would distinguish "not yet" from "never", and print that instead.
+- A missing `bc` made `tool/rollback_sizing_pass.sh` print two `command not found` errors per file
+  **and** `projected_total_for_210=0s`, then carry on. The projection is a number a reader uses to
+  decide whether the sweep fits in a window, and `0s` says "instant" while the truth was "this was
+  never computed".
+
+**The three are one mistake with three faces, and the progression is the point:** `unknown` reads as
+"no problem", a first-error grep reads as "the cause", and a zero reads as "fast". **Each is a
+different kind of wrong and all three are the same defect - a value that means "I did not determine
+this" presented in the shape of a determination.**
+
+**The dangerous version is not the one that reads as uncertain.** `unknown` at least looks like
+something to check. **The one that gets through review is the one that reads as a good result** -
+a zero projection, a green tick, a plausible number - because nobody investigates a number they are
+pleased to see.
+
+The check: ask twice, or do not ask. Before treating an absence, an `unknown` or a suspiciously
+convenient number as a pass, find the value that would distinguish "not determined" from "determined
+and fine", and print that instead. If a tool cannot compute something, it must say so where the
+number would have gone rather than emit a zero there.

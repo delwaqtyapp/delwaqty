@@ -29,15 +29,21 @@
 --   harm as well as an invoice-side one: the merchant was charged 100.00 for a refund of 30.00.
 --
 -- WHAT THIS FILE DOES
+--   The settle is a refund writer, not a funder. That sentence is here because the first design in
+--   this file got it wrong: the settle debits the merchant's insurance and flips the order to
+--   'refunded' itself, and admin_review_refund refuses a credit unless the order is still 'paid',
+--   so the settle is not merely paying for a refund somebody else made - it is the refund. A bound
+--   written on the credits alone would have refused the ordinary case 749's own fixtures use.
+--
 --   One definition of what is left: public.refundable_remaining(order) = the order total minus
---   every refund already issued against that order, clamped at zero. Two records count, because
---   both are money the customer got back for that invoice: the wallet credits, read from
---   wallet_transactions (type 'credit', reference_type 'refund' keyed by order id from
---   _finalize_order_cancel, or 'refund_request' keyed by the request id from
---   admin_review_refund), and the merchant-insurance payouts this order already carries
---   (merchant_insurance_ledger kind 'refund_payout'). 601's wallet_transactions_credit_ref_uniq
---   makes each credit key single and the ledger's unique (order_id, kind) makes the payout
---   single, so neither record can count one writer's money twice.
+--   every refund already issued against that order, clamped at zero. The bound counts both credit
+--   records and merchant-insurance payouts, because both mean the customer got money back for that
+--   invoice: the wallet credits, read from wallet_transactions (type 'credit', reference_type
+--   'refund' keyed by order id from _finalize_order_cancel, or 'refund_request' keyed by the
+--   request id from admin_review_refund), and the merchant-insurance payouts this order already
+--   carries (merchant_insurance_ledger kind 'refund_payout'). 601's
+--   wallet_transactions_credit_ref_uniq makes each credit key single and the ledger's unique
+--   (order_id, kind) makes the payout single, so neither record can count one writer's money twice.
 --
 --   All three writers call it:
 --     admin_review_refund   caps the approval at what is left, and flips the order to
@@ -85,6 +91,15 @@
 --   the credit is the refund flow's step. If that step never runs, the merchant has paid for a
 --   refund the customer never received, and the ledger row naming the order is the only record
 --   of it.
+--
+--   The order lock is real in all three writers and the verify block keeps it there, but be honest
+--   about what it buys: the lock makes the refusal informative, not load-bearing for the money. The
+--   bound is computed from committed records, so a credit another session has not committed is
+--   invisible to this one and the second writer refuses rather than paying twice - measured with the
+--   lock removed from admin_review_refund, the pair over-refunded in neither direction, and the only
+--   difference was a less useful message ("nothing credited yet" instead of "70.00 left"). It is not
+--   decorative: without it an operator cannot be told what is actually left, and the refusals here are
+--   written to be actionable. Do not remove it on the grounds that the bound is already safe.
 --
 -- THE LOCK
 --   A cap read and then acted on is only worth having if nothing can commit between the read

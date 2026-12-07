@@ -17,14 +17,39 @@ namespace Delwaqty.Pos.Core.Staff
         Loaded = 2
     }
 
+    /// <summary>
+    /// Which files are on this PC and which one the till is using. A named state, not an
+    /// implicit preference: a till that half-migrated and reports nothing looks identical to
+    /// a clean one from outside, and the person standing at it is the only one who can send
+    /// the file to support.
+    /// </summary>
+    public enum RosterFilesState
+    {
+        /// <summary>Neither file. A till that has never had a roster.</summary>
+        NoFiles = 0,
+        /// <summary>Only the sealed roster. The clean state.</summary>
+        SealedOnly = 1,
+        /// <summary>Only the old plain file. It will be migrated on this read.</summary>
+        LegacyOnly = 2,
+        /// <summary>Migrated by this read. The old file is still there on purpose.</summary>
+        Migrated = 3,
+        /// <summary>Both files, and the sealed one is what the till trusts. The old file is left in place.</summary>
+        BothFilesPresent = 4,
+        /// <summary>A sealed roster is there and will not verify. The old file is NOT used instead.</summary>
+        SealedRejected = 5,
+        /// <summary>Only the old plain file, and it will not open either.</summary>
+        LegacyUnreadable = 6
+    }
+
     public sealed class RosterLoadResult
     {
         public RosterLoadStatus Status { get; set; }
+        public RosterFilesState FilesState { get; set; }
         /// <summary>Why a rejected file was rejected, in words a support call can use.</summary>
         public string Reason { get; set; }
         public List<OfflineStaffCredential> Roster { get; set; }
 
-        public static RosterLoadResult None() => new RosterLoadResult { Status = RosterLoadStatus.Absent, Roster = new List<OfflineStaffCredential>() };
+        public static RosterLoadResult None() => new RosterLoadResult { Status = RosterLoadStatus.Absent, FilesState = RosterFilesState.NoFiles, Roster = new List<OfflineStaffCredential>() };
         public static RosterLoadResult No(string reason) => new RosterLoadResult { Status = RosterLoadStatus.Rejected, Reason = reason, Roster = new List<OfflineStaffCredential>() };
     }
 
@@ -175,16 +200,40 @@ namespace Delwaqty.Pos.Core.Staff
         }
 
         /// <summary>
-        /// One-time migration off the plain (sealed but un-MAC'd) file an existing install
-        /// already has. The legacy file is left where it is: if this migration is wrong, the
-        /// old data is still on disk, and a till with no roster is worse than a till with two.
+        /// Read the roster, migrating the old plain file the first time, and say which state
+        /// the files on this PC are in.
+        ///
+        /// The rules, each of which is a decision rather than an implementation detail:
+        ///   * a sealed roster that verifies wins, whether or not the old file is still there,
+        ///     and the old file is left in place - if this migration is ever wrong, the data
+        ///     is still on disk;
+        ///   * a sealed roster that does NOT verify is a refusal, never a fall back to the
+        ///     old plain file: falling back would let anyone who can edit the plain file
+        ///     bypass the MAC by breaking the sealed one;
+        ///   * running this twice changes nothing the second time. The second call reports
+        ///     BothFilesPresent, which is the truth, rather than migrating again.
         /// </summary>
-        public RosterLoadResult LoadOrMigrateFromLegacy(string legacyPath, string merchantId, string deviceId, long rosterEpoch, out bool migrated)
+        public RosterLoadResult LoadOrMigrateFromLegacy(string legacyPath, string merchantId, string deviceId, long rosterEpoch)
         {
-            migrated = false;
             var sealedResult = Load();
-            if (sealedResult.Status == RosterLoadStatus.Loaded || sealedResult.Status == RosterLoadStatus.Rejected) return sealedResult;
-            if (string.IsNullOrWhiteSpace(legacyPath) || !File.Exists(legacyPath)) return sealedResult;
+            var legacyExists = !string.IsNullOrWhiteSpace(legacyPath) && File.Exists(legacyPath);
+
+            if (sealedResult.Status == RosterLoadStatus.Loaded)
+            {
+                sealedResult.FilesState = legacyExists ? RosterFilesState.BothFilesPresent : RosterFilesState.SealedOnly;
+                return sealedResult;
+            }
+            if (sealedResult.Status == RosterLoadStatus.Rejected)
+            {
+                // Deliberately not falling back: a broken sealed file is a refusal.
+                sealedResult.FilesState = RosterFilesState.SealedRejected;
+                return sealedResult;
+            }
+            if (!legacyExists)
+            {
+                sealedResult.FilesState = RosterFilesState.NoFiles;
+                return sealedResult;
+            }
 
             List<OfflineStaffCredential> legacy;
             try
@@ -193,11 +242,47 @@ namespace Delwaqty.Pos.Core.Staff
             }
             catch (Exception e)
             {
-                return RosterLoadResult.No("existing staff file could not be read for migration: " + e.GetType().Name);
+                var bad = RosterLoadResult.No("existing staff file could not be read for migration: " + e.GetType().Name);
+                bad.FilesState = RosterFilesState.LegacyUnreadable;
+                return bad;
             }
+
+            var secret = _deviceSecret == null ? null : _deviceSecret();
+            if (string.IsNullOrEmpty(secret))
+            {
+                var noKey = RosterLoadResult.No("no device credential to key the roster MAC: the old file is still in place and unread");
+                noKey.FilesState = RosterFilesState.LegacyOnly;
+                return noKey;
+            }
+
             Save(merchantId, deviceId, rosterEpoch, legacy);
-            migrated = true;
-            return Load();
+            var after = Load();
+            after.FilesState = after.Status == RosterLoadStatus.Loaded ? RosterFilesState.Migrated : RosterFilesState.LegacyOnly;
+            return after;
+        }
+
+        /// <summary>
+        /// The sentence a person at the till can act on, for each state. Null where there is
+        /// nothing to say: a clean till needs no banner.
+        /// </summary>
+        public static string DescribeForOperator(RosterFilesState state)
+        {
+            switch (state)
+            {
+                case RosterFilesState.SealedOnly: return null;
+                case RosterFilesState.NoFiles: return null;
+                case RosterFilesState.BothFilesPresent:
+                    return "ملف الموظفين القديم ما زال موجودا بجانب الملف المؤمن. البرنامج يستخدم المؤمن، ولا تحذف أي منهما وأرسل الاثنين للدعم.";
+                case RosterFilesState.Migrated:
+                    return "تم تحويل ملف الموظفين إلى الصيغة المؤمنة. الملف القديم محفوظ بجانبه.";
+                case RosterFilesState.LegacyOnly:
+                    return "ملف الموظفين القديم لم يتحول بعد. البرنامج يعمل عليه مؤقتا، وأرسله للدعم.";
+                case RosterFilesState.SealedRejected:
+                    return "ملف الموظفين المؤمن موجود لكنه لا يتحقق، ولن يستخدم البرنامج الملف القديم بدلا منه. أوقف العمل بالوردية الورقية وأرسل الملفين للدعم.";
+                case RosterFilesState.LegacyUnreadable:
+                    return "ملف الموظفين لا يمكن قراءته. أرسله للدعم قبل تسجيل أي موظف من جديد.";
+                default: return null;
+            }
         }
     }
 }

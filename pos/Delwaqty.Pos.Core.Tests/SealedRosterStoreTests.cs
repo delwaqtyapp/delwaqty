@@ -127,17 +127,90 @@ namespace Delwaqty.Pos.Core.Tests
         public void An_existing_install_migrates_and_keeps_its_old_file()
         {
             var legacyPath = OfflineStaffStore.PathFor(_dir);
-            var legacy = new OfflineStaffStore(legacyPath, _protector);
-            legacy.Save(Roster());
+            new OfflineStaffStore(legacyPath, _protector).Save(Roster());
 
-            var result = Store().LoadOrMigrateFromLegacy(legacyPath, Merchant, Device, 1, out var migrated);
+            var result = Store().LoadOrMigrateFromLegacy(legacyPath, Merchant, Device, 1);
 
-            Assert.True(migrated);
+            Assert.Equal(RosterFilesState.Migrated, result.FilesState);
             Assert.Equal(RosterLoadStatus.Loaded, result.Status);
             Assert.Equal(2, result.Roster.Count);
             Assert.Equal("owner", result.Roster[0].Username);
             Assert.True(File.Exists(legacyPath));
-            Assert.Equal(RosterLoadStatus.Loaded, Store().Load().Status);
+            Assert.Equal(RosterFilesState.BothFilesPresent, Store().LoadOrMigrateFromLegacy(legacyPath, Merchant, Device, 1).FilesState);
+        }
+
+        [Fact]
+        public void Migrating_twice_changes_nothing_the_second_time()
+        {
+            var legacyPath = OfflineStaffStore.PathFor(_dir);
+            new OfflineStaffStore(legacyPath, _protector).Save(Roster());
+
+            Store().LoadOrMigrateFromLegacy(legacyPath, Merchant, Device, 1);
+            var first = File.ReadAllBytes(Path_);
+
+            var second = Store().LoadOrMigrateFromLegacy(legacyPath, Merchant, Device, 1);
+
+            Assert.Equal(RosterFilesState.BothFilesPresent, second.FilesState);
+            Assert.Equal(first, File.ReadAllBytes(Path_));
+        }
+
+        [Fact]
+        public void A_sealed_roster_alone_is_the_clean_state()
+        {
+            Store().Save(Merchant, Device, 1, Roster());
+
+            var result = Store().LoadOrMigrateFromLegacy(OfflineStaffStore.PathFor(_dir), Merchant, Device, 1);
+
+            Assert.Equal(RosterFilesState.SealedOnly, result.FilesState);
+            Assert.Equal(RosterLoadStatus.Loaded, result.Status);
+            Assert.Null(SealedRosterStore.DescribeForOperator(RosterFilesState.SealedOnly));
+        }
+
+        [Fact]
+        public void A_broken_sealed_roster_is_not_papered_over_with_the_old_plain_file()
+        {
+            // The one thing the migration must never do: fall back to the un-MAC'd file when
+            // the sealed one fails, because then breaking the sealed file is a way around it.
+            var legacyPath = OfflineStaffStore.PathFor(_dir);
+            new OfflineStaffStore(legacyPath, _protector).Save(Roster());
+            Store().Save(Merchant, Device, 1, Roster());
+            File.WriteAllText(Path_, "DELWQ-ROSTER-SEALED-v1\nnot\nverifiable\n", Encoding.UTF8);
+
+            var result = Store().LoadOrMigrateFromLegacy(legacyPath, Merchant, Device, 1);
+
+            Assert.Equal(RosterFilesState.SealedRejected, result.FilesState);
+            Assert.Equal(RosterLoadStatus.Rejected, result.Status);
+            Assert.Empty(result.Roster);
+            Assert.NotNull(SealedRosterStore.DescribeForOperator(RosterFilesState.SealedRejected));
+        }
+
+        [Fact]
+        public void An_old_file_that_will_not_open_is_named_as_such()
+        {
+            var legacyPath = OfflineStaffStore.PathFor(_dir);
+            File.WriteAllText(legacyPath, "not a sealed staff file", Encoding.UTF8);
+
+            var result = Store().LoadOrMigrateFromLegacy(legacyPath, Merchant, Device, 1);
+
+            Assert.Equal(RosterFilesState.LegacyUnreadable, result.FilesState);
+            Assert.Equal(RosterLoadStatus.Rejected, result.Status);
+            Assert.False(File.Exists(Path_));
+        }
+
+        [Fact]
+        public void Every_state_that_needs_an_operator_says_something()
+        {
+            Assert.Null(SealedRosterStore.DescribeForOperator(RosterFilesState.NoFiles));
+            Assert.Null(SealedRosterStore.DescribeForOperator(RosterFilesState.SealedOnly));
+            foreach (RosterFilesState st in new[]
+            {
+                RosterFilesState.BothFilesPresent, RosterFilesState.Migrated,
+                RosterFilesState.LegacyOnly, RosterFilesState.SealedRejected,
+                RosterFilesState.LegacyUnreadable
+            })
+            {
+                Assert.False(string.IsNullOrWhiteSpace(SealedRosterStore.DescribeForOperator(st)), st.ToString());
+            }
         }
     }
 }

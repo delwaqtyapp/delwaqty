@@ -1,4 +1,11 @@
--- 760: non-owner admins can no longer rewrite platform settings (R4-08 / V1-025).
+-- 1094: non-owner admins can no longer rewrite platform settings (R4-08 / V1-025).
+--
+-- Renumbered from 760 on 2026-12-07: 760 is at or below the tree's highest
+-- migration number, so no route would ever apply it - the applier refuses at or
+-- below the registry high-water, the chain runner refuses it, and db push skips
+-- it. The RAISE EXCEPTION messages below still say 760 on purpose; they are
+-- message text, not a marker another file compares against, and the header is
+-- the place a reader learns the number's history.
 --
 -- The hole, live: 367's UPDATE policy on platform_settings admits every
 -- country admin, and the only column guards were 393's owner-only fields
@@ -34,7 +41,7 @@
 -- Method: one new guard function + BEFORE UPDATE trigger, the 672 pattern.
 -- No existing function is modified. A0 refuses unless 393 and 672 are
 -- applied and the operational-pair columns exist.
--- Rollback: supabase/rollback/760_platform_settings_write_guard_rollback.sql
+-- Rollback: supabase/rollback/1094_platform_settings_write_guard_rollback.sql
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 DO $a0$

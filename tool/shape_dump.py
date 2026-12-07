@@ -51,6 +51,20 @@ SELECT t.typname, format_type(t.typbasetype, t.typtypmod)
  ORDER BY 1
 """
 
+COMPOSITE_TYPES = """
+SELECT t.typname,
+       string_agg(quote_ident(a.attname) || ' ' || format_type(a.atttypid, a.atttypmod),
+                  ', ' ORDER BY a.attnum)
+  FROM pg_type t
+  JOIN pg_namespace n ON n.oid = t.typnamespace
+  JOIN pg_class c ON c.oid = t.typrelid
+  JOIN pg_attribute a ON a.attrelid = t.typrelid AND a.attnum > 0 AND NOT a.attisdropped
+ WHERE n.nspname = %s AND t.typtype = 'c' AND c.relkind = 'c'
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = t.oid AND d.deptype = 'e')
+ GROUP BY 1
+ ORDER BY 1
+"""
+
 SEQUENCES = """
 SELECT sequencename, start_value, increment_by, min_value, max_value, cycle
   FROM pg_sequences
@@ -212,6 +226,11 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
         add('DO $do$ BEGIN CREATE TYPE %s.%s AS ENUM (%s); '
             'EXCEPTION WHEN duplicate_object THEN NULL; END $do$;'
             % (quote_ident(schema), quote_ident(type_name), labels))
+    # Composite types are the third kind a function signature can name.
+    for type_name, columns in transport.read_only_rows(COMPOSITE_TYPES % quote(schema)):
+        add('DO $do$ BEGIN CREATE TYPE %s.%s AS (%s); '
+            'EXCEPTION WHEN duplicate_object THEN NULL; END $do$;'
+            % (quote_ident(schema), quote_ident(type_name), columns))
     for type_name, base in _domains:
         add('DO $do$ BEGIN CREATE DOMAIN %s.%s AS %s; '
             'EXCEPTION WHEN duplicate_object THEN NULL; END $do$;'

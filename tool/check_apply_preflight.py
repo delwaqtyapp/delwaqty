@@ -409,7 +409,10 @@ def main(argv=None):
               % (top, len(allocations), args.allocations, len(below), len(landed),
                  len(below) - len(landed)))
     at_or_below = [i for i in numbers if i[0] <= high_water]
-    known_hit = [i for i in at_or_below if i[0] in KNOWN_BELOW_MARK]
+    # Keyed by identity, not by number: `i[0] in KNOWN_BELOW_MARK` compares an int
+    # against tuple keys and is always false, which made the known-below-mark line
+    # below print only when there was nothing to print.
+    known_hit = [i for i in at_or_below if i in KNOWN_BELOW_MARK]
     print("preflight: high-water %d, %d migration(s) checked (%s), %d at or below the "
           "mark, %d of those recorded, %d required present"
           % (high_water, len(numbers),
@@ -528,6 +531,11 @@ def self_test():
         CARRIERS.clear()
         CARRIERS.update(saved)
     expect("the real tree has no unresolved carrier claim", carrier_findings() == [])
+    real_tree = directory_identities()
+    known_in_tree = [i for i in real_tree
+                     if i[0] <= 877 and i in KNOWN_BELOW_MARK]
+    expect("the known-below-mark set is found in the real tree, keyed by identity",
+           (856, "") in known_in_tree and len(known_in_tree) > 20)
     expect("a carrier claim for an identity that is not known-below-mark is a finding",
            bool(carrier_findings(known={})))
 

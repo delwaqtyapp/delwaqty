@@ -337,13 +337,19 @@ BEGIN
       '984 rollback post: 837 never ran here, so the six-argument close 984 created must be gone';
   END IF;
   ASSERT to_regclass('public.pos_returns') IS NULL, '856 rollback post: pos_returns survived';
-  -- The ledger is the apply tool's, not this file's: no rollback in this repo writes
-  -- supabase_migrations (892's says so, and docs/migration-deployment.md, "Rolling back a
-  -- migration", says why). But the next pending-only deployment will not re-apply 984 while its
-  -- row is there, so the returns feature would never come back and nothing would say so. That step
-  -- is the operator's, printed loudly rather than taken - and printed only here, after every
-  -- assertion above has passed, because removing the row after a rollback that did not commit
-  -- leaves a half-applied state the applier cannot see.
-  RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the pre-984 shape and did NOT touch supabase_migrations.schema_migrations. The 984 row is still there, so the next pending-only deployment WILL NOT re-apply 984. Remove it before the next deployment if the returns feature should come back: DELETE FROM supabase_migrations.schema_migrations WHERE version = ''984''; and expect DELETE 1 - DELETE 0 means it was already gone, and someone should ask why. Confirm this rollback committed first: if the connection died at COMMIT, removing the row now leaves the returns objects behind and the next deployment will select 984 again.';
+  -- The migration ledger is the apply tool's, not this file's: no rollback in this repo writes
+  -- schema_migrations (892's says so, and docs/migration-deployment.md, "Rolling back a
+  -- migration", says why). The row stays after a rollback: it is the record that 984 ran here,
+  -- and a rollback reverses the schema, not the history.
+  --
+  -- The generic wording lives in one place - tool/apply_migration.py's --rollback-aftermath
+  -- notice, which scripts/run_rollback.sh prints after every rollback - so this file says only
+  -- the thing that notice cannot: what this rollback left behind, and that the pre-984 shape is
+  -- the state now.
+  RAISE NOTICE '984 rollback: the returns objects are gone and the 984 row is still there, which is '
+    'expected - a rollback reverses the schema, not the registry. Keep the row. Record this rollback '
+    'in supabase_migrations.rollback_records with the reason, and if the returns feature has to come '
+    'back, apply it forward as a new migration numbered above the high-water. Do not delete the 984 '
+    'row: it destroys the record that 984 ran and does not make the file applicable again.';
 END
 $post$;

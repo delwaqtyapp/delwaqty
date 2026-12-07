@@ -67,9 +67,15 @@ name: PR base branch
 # this check cannot fix that from inside a workflow - that is a repository ruleset
 # with the check required for all branches, which is an admin change.
 
+# merge_group is here for the merge queue. A queue entry is not a pull request:
+# it has no number and no base_ref, so the check below cannot judge a base it was
+# not given. It reports pass and says why. The context still has to be produced,
+# because a required check that never reports does not read as a pass to the
+# queue, it reads as an entry that blocks until the response timeout.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  merge_group:
 
 permissions:
   contents: read
@@ -90,7 +96,17 @@ jobs:
         # The number comes from the event. There is no fallback: a fallback to a
         # context this trigger does not have is what made the whole file fail to
         # compile, and a guard that does not start is not a guard.
+        if: github.event_name == 'pull_request'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 tool/check_pr_base.py --pr "$PR_NUMBER"
+      - name: A merge queue entry targets master by construction
+        # The queue exists only for the branches its ruleset names, and the one
+        # in .github/rulesets/merge-queue.json names master. There is no base to
+        # judge here, so the step says that and passes. If a queue is ever
+        # configured on another branch, this step becomes wrong and has to read
+        # the base from the event instead.
+        if: github.event_name == 'merge_group'
+        run: |
+          echo "merge queue entry for refs/heads/master: the base is master by construction"

@@ -19,6 +19,11 @@ name: ADR convention
 # strictness, but it always answers.
 on:
   pull_request:
+  # The merge queue. The scope step below diffs origin/master...HEAD, and a queue
+  # entry's HEAD is the batch the queue built, so the check answers for the batch.
+  # Same requirement as every other required context: no merge_group trigger, no
+  # conclusion, and the entry blocks.
+  merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

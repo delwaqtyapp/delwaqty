@@ -15,6 +15,13 @@ on:
   # publishing needs the owner's word. They now run in Build APK - nightly, and on
   # demand - so this workflow is only what gates a merge. Nothing about what a pull
   # request must pass changed; Build APK was never one of the required contexts.
+  # The merge queue builds a batch of pull requests on a temporary ref and runs
+  # the required checks there. Without this trigger no check is produced for a
+  # queue entry at all, and an entry whose required contexts never report blocks
+  # until the queue's response timeout kills it. The queue reads this file from
+  # the base branch, so this trigger has to be on master before the queue is
+  # switched on.
+  merge_group:
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -51,11 +58,19 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          # A merge queue entry has no base_ref: github.base_ref is empty on
+          # merge_group and the base arrives as a sha. Reading the sha is what
+          # keeps path filtering working in the queue instead of falling through
+          # to "everything ran", which would cost the whole suite per batch.
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          if [ "$EVENT" != "pull_request" ]; then
+          if [ "$EVENT" = "merge_group" ]; then
+            files=$(git diff --name-only "$MERGE_BASE...HEAD")
+          elif [ "$EVENT" = "pull_request" ]; then
+            files=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          else
             echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
           # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
           # pgTAP line to ci.yml) used to set android=true and so built all four APKs,

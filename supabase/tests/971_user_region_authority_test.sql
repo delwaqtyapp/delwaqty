@@ -470,9 +470,16 @@ BEGIN
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: the third approval failed: %', v_res;
   END IF;
+  -- 1030 makes merchant_ledger append-only, and this test needs a row to be ABSENT to prove that
+  -- mark-paid refuses a request whose debit has gone. That is a simulated defect in the data, not an
+  -- operator correcting a record, so it says so through the same transaction-local setting the demo
+  -- purge uses - scoped to this merchant, and cleared immediately. A real correction is an appended
+  -- row, which is what 417's test does for the same table.
+  PERFORM set_config('delwaqty.merchant_ledger_purge', v_m4::text, true);
   DELETE FROM public.merchant_ledger
    WHERE merchant_id = v_m4 AND entry_type = 'debit'
      AND description = 'Payout request ' || v_req5::text;
+  PERFORM set_config('delwaqty.merchant_ledger_purge', '', true);
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_mark_payout_paid(v_req5, '971 no debit');
@@ -486,7 +493,13 @@ BEGIN
 
   -- fixtures out
   DELETE FROM public.merchant_payout_requests WHERE merchant_id IN (v_m, v_m2);
-  DELETE FROM public.merchant_ledger WHERE merchant_id IN (v_m, v_m2);
+  -- Fixture teardown, through the same scoped setting for the same reason: the guard is not something
+  -- a test reaches around silently, and the setting names the two merchants it removes.
+  PERFORM set_config('delwaqty.merchant_ledger_purge', v_m::text, true);
+  DELETE FROM public.merchant_ledger WHERE merchant_id = v_m;
+  PERFORM set_config('delwaqty.merchant_ledger_purge', v_m2::text, true);
+  DELETE FROM public.merchant_ledger WHERE merchant_id = v_m2;
+  PERFORM set_config('delwaqty.merchant_ledger_purge', '', true);
   DELETE FROM public.merchants WHERE id IN (v_m, v_m2);
   DELETE FROM public.user_region_preferences WHERE user_id IN (v_owner, v_sup);
   -- The users stay. Every approval and removal above wrote an audit_log row

@@ -141,3 +141,14 @@
 # 1022: the owner-only gate in the same body, which 1023's preflight requires by marker so it
 # cannot insert caps into a door a delegated country admin can still reach.
 1023 requires 417 610 971 1022
+# 1030 requires 1028. 1028 creates public.migration_grant_snapshots, and 1030 captures merchant_ledger's
+# grants into it before revoking anything, so its rollback can restore what it found instead of
+# reconstructing a default. A rollback that guesses can hand authenticated a privilege it never had on
+# this database, and it would do it only on a rollback. 1030 refuses by name if the table is absent, so
+# the ordering is enforced by the file rather than by this comment.
+#
+# The refusal is exercised, not only described: tool/apply_migration.py --self-test runs the gate
+# against a stub transport, once with 1028 absent (refused, non-zero, naming the dependency) and
+# once with 1028 recorded (satisfied, zero). Those two cases are the proof for this line; without
+# them the sentence above would be a claim about a code path nobody had ever driven.
+1030 requires 1028

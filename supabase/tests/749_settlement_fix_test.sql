@@ -52,7 +52,7 @@ DECLARE
   rg_alex uuid := gen_random_uuid();
   rg_v1 uuid := gen_random_uuid();
   rg_v2 uuid := gen_random_uuid();
-  rg_country uuid := gen_random_uuid();
+  rg_country uuid;
   adc uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid();
   m2 uuid := gen_random_uuid();
@@ -73,14 +73,22 @@ INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (
 -- 557/601: the six money RPCs 749 adds need a country-scope region plus the
 -- financial-settlement approve permission (the owner passes both by himself),
 -- so the admin fixture carries both. §4x proves the grant is load-bearing.
--- 1007: exactly one root region, and it is the country root. Before 1007 these
--- four were roots too and _ops_scope_region picked the oldest; 1007 refuses to
--- pick at all when there is more than one, so they hang under the country root as
--- siblings of each other - the scope relations between them are unchanged (no
--- governorate contains a village), and an account with no region still resolves
--- to the country root.
-INSERT INTO public.regions(id,code,type,name_ar,name_en,created_at)
-VALUES (rg_country,'EG749','country','مصر','Egypt', now() - interval '1 day');
+-- 1007: exactly one root region. The geo seed (301_geo_seed_01.sql) already
+-- inserts the country root ('EG', parent_region_id NULL), and this fixture used
+-- to add a second root of its own ('EG749'). Before 1007 that never showed,
+-- because _ops_scope_region resolved a region-less entity to the oldest root and
+-- simply picked one; 1007 refuses to pick when two roots exist, so the fixture
+-- now uses the seeded root instead of creating a rival one. Production has
+-- exactly one root, and a fixture that creates two is a state production cannot
+-- be in. The four regions below hang under that root as siblings of each other -
+-- the scope relations between them are unchanged (no governorate contains a
+-- village), and an account with no region still resolves to the country root.
+SELECT r.id INTO rg_country FROM public.regions r
+ WHERE r.parent_region_id IS NULL AND r.type = 'country'
+ ORDER BY r.created_at, r.id LIMIT 1;
+IF rg_country IS NULL THEN
+  RAISE EXCEPTION '749 fixture: no country root region - 301_geo_seed_01.sql has not run';
+END IF;
 INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id) VALUES
   (rg_cairo, rg_cairo::text, 'governorate','القاهرة','Cairo',          rg_country),
   (rg_alex,  rg_alex::text,  'governorate','الإسكندرية','Alexandria',  rg_country),
@@ -821,7 +829,7 @@ VALUES (d1,o,m1,'goods',200,'merchant',now() - interval '3 days');
 -- return value — a bare PERFORM hides WHICH silent early return fired.
 SELECT id INTO ob FROM public.driver_obligations WHERE order_id=o AND kind='goods';
 IF ob IS NULL THEN RAISE EXCEPTION '§4o: fixture obligation missing'; END IF;
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('request.jwt.claim.sub',adc::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.admin_settle_from_insurance(ob,'749 fixture guarantee');
 IF v->>'code' IS NOT NULL OR coalesce((v->>'insurance_disabled')::boolean, false)
@@ -1576,7 +1584,7 @@ VALUES (o,c,m1,d1,'delivering','pending','cash',100,15,115);
 PERFORM public._driver_insurance_reserve(d1,o,100);
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
 -- merchant refuses to take it back -> cost deducted from captain's insurance
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('request.jwt.claim.sub',adc::text,true);
 PERFORM set_config('role','authenticated',true);
 -- LESSON-024: capture the return — a bare PERFORM hides WHICH silent early
 -- return fired (toggle / NOT_FOUND / INVALID_STATE) behind the balance check.
@@ -1596,7 +1604,7 @@ IF (SELECT status FROM public.orders WHERE id=o) <> 'cancelled' THEN
 END IF;
 -- F2: a second refusal settlement for the same order must NOT deduct again
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('request.jwt.claim.sub',adc::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.admin_settle_customer_refusal(o,100,'749 fixture: duplicate refusal');
 PERFORM set_config('role','none',true);
@@ -1669,7 +1677,7 @@ o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','paid','cash',150,15,165);
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('request.jwt.claim.sub',adc::text,true);
 PERFORM set_config('role','authenticated',true);
 -- LESSON-024: capture the return — a bare PERFORM hides WHICH silent early
 -- return fired (toggle / NOT_FOUND / INVALID_STATE) behind the balance check.
@@ -1688,7 +1696,7 @@ IF NOT EXISTS (SELECT 1 FROM public.merchant_insurance_ledger
 END IF;
 -- F2: a second refund for the same order must NOT deduct again
 SELECT balance INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id=m1;
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('request.jwt.claim.sub',adc::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.admin_settle_customer_refund_from_merchant_insurance(o,150,'749 fixture duplicate refund');
 PERFORM set_config('role','none',true);
@@ -1714,7 +1722,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
 VALUES (ob,c,m1,d1,'delivered','paid','cash',300,15,315);
 v_rejected := false;
 v := NULL;
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('request.jwt.claim.sub',adc::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(ob,300,'749 fixture over-refund');
@@ -2744,7 +2752,7 @@ END IF;
 v_top := gen_random_uuid();
 INSERT INTO public.merchant_insurance_withdrawals(id,merchant_id,amount,status,requested_by)
 VALUES (v_top,m1,50,'pending',mu);
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('request.jwt.claim.sub',adc::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.admin_review_merchant_insurance_withdraw(v_top, true, '749 fixture approve');
 PERFORM set_config('role','none',true);
@@ -2766,7 +2774,7 @@ END IF;
 r := gen_random_uuid();
 INSERT INTO public.merchant_insurance_withdrawals(id,merchant_id,amount,status,requested_by)
 VALUES (r,m1,25,'pending',mu);
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('request.jwt.claim.sub',adc::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.admin_review_merchant_insurance_withdraw(r, false, '749 fixture reject');
 PERFORM set_config('role','none',true);
@@ -2816,7 +2824,7 @@ END IF;
 -- only remaining reason to refuse is the owner check itself.
 v_rejected := false;
 v_code := NULL;
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('request.jwt.claim.sub',adc::text,true);
 PERFORM set_config('role','authenticated',true);
 IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
   RAISE EXCEPTION '§4q-RPC fixture: the admin must hold FINANCIAL_SETTLEMENT_APPROVE, or the owner-only check is not what this case tests';

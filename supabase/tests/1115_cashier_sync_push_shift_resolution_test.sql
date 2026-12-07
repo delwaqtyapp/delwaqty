@@ -10,6 +10,7 @@
 --   F  another merchant's shift id -> not this merchant's shift; derived, not trusted
 --   G  a shift_open dated 30 days back -> SHIFT_TIME_INVALID, no shift row
 --   H  a shift_open dated 2 hours back -> accepted, both clocks recorded
+--   I  the seven-day boundary, from both sides: 604799s accepted, 604860s refused
 --
 -- Nothing here is stubbed: the function runs against real pos_shifts rows and the real
 -- pos_sales table. What the assertions can still miss is stated where it applies.
@@ -197,6 +198,24 @@ BEGIN
     '1115 H: opened_at must be the till''s claimed time, got ' || COALESCE(v_opened::text,'null');
   ASSERT v_pushed BETWEEN now() - interval '1 minute' AND now() + interval '1 minute',
     '1115 H: pushed_at must be the server''s time, got ' || COALESCE(v_pushed::text,'null');
+
+  -- I: the boundary of the seven-day guard, from both sides. Exactly seven days is
+  -- not testable without racing now(); one second inside and one minute outside is
+  -- the boundary, and it is the pair that fails if someone flips > to >=.
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','shift_open','op_id',gen_random_uuid(),
+    'created_offline_at', now() - interval '604799 seconds',
+    'payload', jsonb_build_object('opening_float', 0))));
+  ASSERT (v_r->'results'->0->>'ok')::boolean,
+    '1115 I: one second inside seven days must be accepted: ' || v_r::text;
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','shift_open','op_id',gen_random_uuid(),
+    'created_offline_at', now() - interval '604860 seconds',
+    'payload', jsonb_build_object('opening_float', 0))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    '1115 I: one minute outside seven days must be refused: ' || v_r::text;
+  ASSERT split_part(v_r->'results'->0->>'reason', ':', 1) = 'SHIFT_TIME_INVALID',
+    '1115 I: the boundary refusal must be SHIFT_TIME_INVALID, got ' || (v_r->'results'->0->>'reason');
 END
 $t$;
 

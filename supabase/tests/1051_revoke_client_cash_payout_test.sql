@@ -9,7 +9,7 @@
 -- as well.
 BEGIN;
 
-SELECT plan(12);
+SELECT plan(13);
 
 -- the objects exist: a rename would make every assertion below pass for the
 -- wrong reason, so the names are asserted before the privileges are
@@ -39,6 +39,14 @@ SELECT ok(position('1051 acl pre-image: ' in COALESCE(obj_description('public.me
   'the pre-image ACL of merchant_request_cash_payout is recorded for the rollback');
 SELECT ok(position('1051 acl pre-image: ' in COALESCE(obj_description('public.owner_review_merchant_cash_payout(uuid,boolean,text)'::regprocedure,'pg_proc'),'')) > 0,
   'the pre-image ACL of owner_review_merchant_cash_payout is recorded for the rollback');
+
+-- The record distinguishes a grant from a grant WITH GRANT OPTION. Without that bit
+-- the rollback could restore the privilege and drop the delegation and still report
+-- success, because both sides would say "holds EXECUTE".
+SELECT ok(CASE WHEN position('1051 acl pre-image: ' in COALESCE(obj_description('public.merchant_request_cash_payout(numeric,text,uuid)'::regprocedure,'pg_proc'),'')) = 0 THEN false
+               ELSE (replace(split_part(COALESCE(obj_description('public.merchant_request_cash_payout(numeric,text,uuid)'::regprocedure,'pg_proc'),''), E'\n', 1),
+                             '1051 acl pre-image: ', '')::jsonb) ? 'service_role_grant_option' END,
+  'the recorded pre-image carries the grant-option bit, not only the grant');
 
 -- and the refusal happens at the call, before any body runs
 SELECT set_config('role', 'authenticated', true);

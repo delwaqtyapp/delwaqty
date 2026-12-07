@@ -152,7 +152,18 @@ DECLARE
   v_old    text;
   v_acl    aclitem[];
   v_marker text := '1051 acl pre-image: ';
-  v_force  boolean := COALESCE(current_setting('1051.record_preimage', true), '') = 'force';
+  -- The override is a custom GUC, and PostgreSQL requires every component of a
+  -- custom parameter name to be a simple identifier: a component may not begin with
+  -- a digit. Measured on PostgreSQL 16.2, the version this was tested on:
+  --   select set_config('1051.record_preimage','force',false);
+  --   ERROR:  invalid configuration parameter name "1051.record_preimage"
+  --   DETAIL:  Custom parameter names must be two or more simple identifiers separated by dots.
+  --   SET "1051.record_preimage" = 'force';   -- the same error
+  -- The first form of the name this file used was therefore unsettable, which made
+  -- this override a setting that could never be true while the refusal below told an
+  -- operator to set it. 'delwaqty.1051_record_preimage' is equally invalid, for the
+  -- same reason, so the numeric part moves off the front of the component.
+  v_force  boolean := COALESCE(current_setting('delwaqty.p1051_record_preimage', true), '') = 'force';
 BEGIN
   FOREACH v_t IN ARRAY v_targets LOOP
     SELECT p.proacl INTO v_acl FROM pg_proc p WHERE p.oid = v_t::regprocedure;
@@ -161,6 +172,10 @@ BEGIN
     -- recorded as holding it directly; the rollback would then grant it directly and
     -- the privilege would arrive by a different route than it left by. A NULL proacl
     -- is the default, which is EXECUTE to PUBLIC and to nobody else.
+    -- The grant option is recorded with the grant. A pre-image that granted EXECUTE
+    -- WITH GRANT OPTION and a rollback that restored it without would silently remove
+    -- a delegation capability and report success, and the comparison below would not
+    -- notice because both sides would say "holds EXECUTE".
     v_flags := jsonb_build_object(
       'public',        EXISTS (SELECT 1 FROM aclexplode(v_acl) a
                                 WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'),
@@ -169,7 +184,15 @@ BEGIN
       'authenticated', EXISTS (SELECT 1 FROM aclexplode(v_acl) a
                                 WHERE a.grantee = 'authenticated'::regrole::oid AND a.privilege_type = 'EXECUTE'),
       'service_role',  EXISTS (SELECT 1 FROM aclexplode(v_acl) a
-                                WHERE a.grantee = 'service_role'::regrole::oid AND a.privilege_type = 'EXECUTE'));
+                                WHERE a.grantee = 'service_role'::regrole::oid AND a.privilege_type = 'EXECUTE'),
+      'public_grant_option',        EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE' AND a.is_grantable),
+      'anon_grant_option',          EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 'anon'::regrole::oid AND a.privilege_type = 'EXECUTE' AND a.is_grantable),
+      'authenticated_grant_option', EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 'authenticated'::regrole::oid AND a.privilege_type = 'EXECUTE' AND a.is_grantable),
+      'service_role_grant_option',  EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                                WHERE a.grantee = 'service_role'::regrole::oid AND a.privilege_type = 'EXECUTE' AND a.is_grantable));
     IF v_acl IS NULL THEN
       v_flags := v_flags || jsonb_build_object('public', true);
     END IF;
@@ -192,7 +215,7 @@ BEGIN
        AND NOT (v_flags ->> 'anon')::boolean
        AND NOT (v_flags ->> 'authenticated')::boolean
        AND (v_flags ->> 'service_role')::boolean THEN
-      RAISE EXCEPTION '1051 aborted: % already has the ACL this file produces (no PUBLIC, anon or authenticated EXECUTE; service_role only), so there is no pre-image here to record. The pre-image comment was most likely lost after 1051 applied, and re-recording now would make the rollback restore this restricted state as if it were the original. Restore the grants from a source that can be verified independently (a pg_proc.proacl from before 1051, or the grant 749 installs) and say so - or, if this really was the state before the revoke, set 1051.record_preimage = ''force'' in this transaction.', v_t;
+      RAISE EXCEPTION '1051 aborted: % already has the ACL this file produces (no PUBLIC, anon or authenticated EXECUTE; service_role only), so there is no pre-image here to record. The pre-image comment was most likely lost after 1051 applied, and re-recording now would make the rollback restore this restricted state as if it were the original. Restore the grants from a source that can be verified independently (a pg_proc.proacl from before 1051, or the grant 749 installs) and say so - or, if this really was the state before the revoke, set delwaqty.p1051_record_preimage = ''force'' in this transaction. (The name this message used to give, 1051.record_preimage, is not a settable parameter: PostgreSQL rejects a custom name whose component begins with a digit, so the override it described could never take effect.)', v_t;
     END IF;
 
     EXECUTE format('COMMENT ON FUNCTION %s IS %L', v_t, v_marker || v_flags::text || E'\n' || v_old);
@@ -213,16 +236,27 @@ DECLARE
   v_targets text[] := ARRAY['public.merchant_request_cash_payout(numeric,text,uuid)',
                             'public.owner_review_merchant_cash_payout(uuid,boolean,text)'];
   v_t text;
+  v_acl aclitem[];
 BEGIN
   FOREACH v_t IN ARRAY v_targets LOOP
-    IF has_function_privilege('authenticated', v_t::regprocedure, 'EXECUTE') THEN
-      RAISE EXCEPTION '1051 postcheck: authenticated can still execute %', v_t;
+    -- Read the ACL, not the effective privilege. has_function_privilege answers "can
+    -- this role call it", which is a different question and can be wrong in both
+    -- directions here: a role that inherits EXECUTE through another role would fail
+    -- this check on a target whose grants are exactly what this file installs. The
+    -- question this postcheck asks is what the grants are.
+    SELECT p.proacl INTO v_acl FROM pg_proc p WHERE p.oid = v_t::regprocedure;
+    IF v_acl IS NULL
+       OR EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                   WHERE a.privilege_type = 'EXECUTE'
+                     AND (a.grantee = 0
+                          OR a.grantee = 'anon'::regrole::oid
+                          OR a.grantee = 'authenticated'::regrole::oid)) THEN
+      RAISE EXCEPTION '1051 postcheck: % still grants EXECUTE directly to PUBLIC, anon or authenticated', v_t;
     END IF;
-    IF has_function_privilege('anon', v_t::regprocedure, 'EXECUTE') THEN
-      RAISE EXCEPTION '1051 postcheck: anon can still execute %', v_t;
-    END IF;
-    IF NOT has_function_privilege('service_role', v_t::regprocedure, 'EXECUTE') THEN
-      RAISE EXCEPTION '1051 postcheck: service_role cannot execute %', v_t;
+    IF NOT EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                    WHERE a.privilege_type = 'EXECUTE'
+                      AND a.grantee = 'service_role'::regrole::oid) THEN
+      RAISE EXCEPTION '1051 postcheck: service_role has no direct EXECUTE on %', v_t;
     END IF;
     IF position('1051 acl pre-image: ' in COALESCE(obj_description(v_t::regprocedure, 'pg_proc'), '')) = 0 THEN
       RAISE EXCEPTION '1051 postcheck: the pre-image comment is missing on %', v_t;

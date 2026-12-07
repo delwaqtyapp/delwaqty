@@ -54,6 +54,12 @@ Migration numbers are assigned at merge time, by whoever merges, in merge order:
 the highest number on live master plus one, skipping numbers already claimed by
 open PRs. Same rule as ADRs, for the same reason.
 
+There is no allocation list to read. Nothing records a number as promised to a
+PR in advance, and an allocation is not a thing anyone holds: a number is
+claimed by a pushed migration file on an open PR, and assigned at the merge. To
+find what is claimed today, list the migration files on open PRs (the command in
+CONTRIBUTING's "Migration numbers" section) and skip those.
+
 A PR body that says "this is 820" is telling you what the file is called today,
 not what it will be called on master - the rename is part of the merge. Two open
 PRs claiming one number is not a conflict to resolve; neither keeps it.

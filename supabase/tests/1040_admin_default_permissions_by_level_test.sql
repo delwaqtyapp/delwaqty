@@ -6,6 +6,13 @@
 -- file that exists only to fill a hole is a test of the hole, not of the
 -- feature. Provenance:
 -- supabase/tests/875_admin_default_permissions_by_level_test.sql at origin/master.
+--
+-- The one 1040-specific addition is at the end: three assertions on the
+-- restored 876 wrapper. 1040's body is 875's verbatim, and 875's version of
+-- _default_admin_permissions_for held its own copy of the level table, so
+-- applying 1040 after 876 replaced 876's wrapper and gave an owner the country
+-- set again. The three assertions measure the owner's empty set, a village
+-- admin's set through the same function, and that the function delegates.
 
 -- Run after migration 875. Every fixture and resulting row is rolled back.
 -- The default permission set follows the admin's level, so a village admin is
@@ -21,7 +28,7 @@
 -- and 7 or 9 fails.
 BEGIN;
 
-SELECT plan(21);
+SELECT plan(24);
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -143,6 +150,17 @@ SELECT pg_temp.as_uid('00000000-0000-4000-8000-000000000001');
 SELECT ok((public.get_admin_permissions('00000000-0000-4000-8000-000000000001')
            -> 'effective') ? 'PLATFORM_REVENUE',
           '875 owner: still holds every code');
+
+-- ---- 1040: the restored 876 wrapper, measured rather than assumed ----
+SELECT is(public._default_admin_permissions_for('00000000-0000-4000-8000-000000000001'::uuid),
+          '{}'::text[],
+          '1040 owner: no default set, because his authority comes from _is_owner_uid');
+SELECT is(public._default_admin_permissions_for('00000000-0000-4000-8000-0000000000b1'::uuid),
+          ARRAY['ORDER_VIEW']::text[],
+          '1040 village: still gets the village set through the restored wrapper');
+SELECT ok(position('_level_default_permissions'
+                   in pg_get_functiondef('public._default_admin_permissions_for(uuid)'::regprocedure)) > 0,
+          '1040: the per-admin function delegates to _level_default_permissions, so 876 was not reverted');
 
 SELECT * FROM finish();
 ROLLBACK;

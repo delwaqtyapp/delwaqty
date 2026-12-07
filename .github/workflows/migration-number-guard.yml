@@ -19,6 +19,8 @@ on:
       # The guard reads migrations only. Test filenames are descriptive and are
       # not policed here: see the note in tool/test_number_collisions.txt.
       - 'tool/check_migration_numbers.py'
+      - 'tool/check_migration_highwater.sh'
+      - 'tool/test_check_migration_highwater.sh'
       - '.github/workflows/migration-number-guard.yml'
 
 permissions:
@@ -53,37 +55,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The logic lives in a script, not inline, so its failure paths can be tested: a git
+      # call that fails must fail the job, never be read as "no migration". This step
+      # proves that with a stub git before the real one runs.
+      - name: Self-test the high-water guard
+        run: bash tool/test_check_migration_highwater.sh
       - name: Refuse a migration numbered at or below the base tree's highest
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          highest="$(git ls-tree --name-only "$BASE" -- supabase/migrations/ | sed 's|.*/||' | grep -oE '^[0-9]+' | sort -n | tail -1)"
-          if [ -z "$highest" ]; then
-            echo "::error::could not read any migration number from the base tree"
-            exit 1
-          fi
-          echo "highest migration number in the base tree: $highest"
-          added="$(git diff --name-only --no-renames --diff-filter=A "$BASE...$HEAD" -- supabase/migrations/ || true)"
-          if [ -z "$added" ]; then
-            echo "this PR adds no migration file"
-            exit 0
-          fi
-          fail=0
-          while IFS= read -r f; do
-            [ -n "$f" ] || continue
-            num="$(basename "$f" | grep -oE '^[0-9]+' || true)"
-            if [ -z "$num" ]; then
-              echo "::error::$f has no number in its filename"
-              fail=1
-              continue
-            fi
-            if [ "$((10#$num))" -le "$((10#$highest))" ]; then
-              echo "::error::$f is numbered $num, at or below the tree's highest ($highest). A migration numbered at or below the highest number in the tree is never applied by any route - the applier refuses it, the chain runner refuses it, and db push skips it - so a green build on it is a green build on something that cannot ship. Renumber it above $highest."
-              fail=1
-            else
-              echo "ok: $f is numbered $num, above $highest"
-            fi
-          done <<< "$added"
-          exit "$fail"
+        run: bash tool/check_migration_highwater.sh

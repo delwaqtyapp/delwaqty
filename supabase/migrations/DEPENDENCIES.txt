@@ -106,6 +106,15 @@
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
 
+# 1004 requires 356: it replaces public.admin_upsert_product, and 356:94-170 is the body master runs
+# (000_baseline defines an earlier one). The file is 356's body with three changes and nothing else, so
+# the integer p_stock_quantity its preflight insists on is 356's signature. It deliberately does NOT
+# require 982: 982_pos_stock_drop_second_writer.sql is on the pos-stock branch and is not a file in this
+# directory, so a line naming it would be a refusal on every run. The obligation runs the other way, and
+# it is written into 1004's header: 982 rewrites this function, so when the stack lands, 982 has to keep
+# both 1004's NULL fix and 1002's region scope or the fix disappears without a conflict.
+1004 requires 356
+
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each

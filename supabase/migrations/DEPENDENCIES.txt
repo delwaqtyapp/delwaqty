@@ -20,6 +20,13 @@
 # name. Read it before you claim a number, and update it in the same PR that
 # claims one. A branch name is not a claim; this list is.
 #
+# NOTE, 2026-12-07 12:16 EET. This block is a copy and it is not the list. It lives on the
+# keeper branch `docs/deps-allocations` (PR #1043) and not on master, so a reader of master
+# gets the dependency lines and not this block. When this block and
+# `docs/MIGRATION_NUMBERS.md` disagree, the list wins: the list is read from every ref at
+# blob level, and this block is a snapshot that no checker reads. Numbers allocated after
+# this snapshot appear in the list only, and a number is never inferred from a branch name.
+#
 # Master's high-water is 1001 (2026-12-07). Everything below it is on master
 # except the numbers marked open or allocated.
 #
@@ -33,13 +40,19 @@
 #   979   open in #962. Referral waiver captain pay.
 #   980   open in #970. Cashier sync debt instrument.
 #   990   keeper    the pos-void composition, open in #1056 against
-#         feat/pos-stock-batches, not master. Provisional: the whole pos-stock
-#         stack lands after 1001 and renumbers above 1001 when it does, so a
-#         parked branch is not a gap in the applied sequence and the
-#         production-apply gate does not wait for it.
+#         feat/pos-stock-batches, not master. No longer provisional: allocated
+#         1053 on 2026-12-07, because 990 is below master's high-water 1001 and
+#         is refused on any target that has 1001. The pin that re-pins its
+#         output moves with it, 998 to 1054, because a pin has to sort above the
+#         body it pins. The file on the branch still carries 990; the rename is
+#         the lane's to make.
 #   1002  open in #1046. Region-scoped admin on the eight policies that were not
 #         already scoped by 449.
-#   1003  open in #1000. Cash settlement.
+#   1003  open in #1000. Cash settlement. It is 1003 and it stays 1003: the file
+#         is `1003_cash_settlement.sql` on `fix/1003-cash-settlement`. There is no
+#         1006 artifact of it on any ref, and it was never renumbered to 1006. The
+#         1006 below is a different file, the wallet's platform-obligation change
+#         cut at 1004.
 #   1004  open in #1016. admin_upsert_product takes a NULL stock.
 #   1005  wallet    payout debit on paid. Cut at 1003.
 #   1006  wallet    platform obligation cannot be rejected. Cut at 1004.

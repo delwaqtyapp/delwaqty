@@ -1,12 +1,14 @@
 -- Rollback of 1031_commission_buckets_partition.
 --
 -- Puts the four bodies back: the bucket helper returns to matching on commission_rate for
--- CURRENT_DATE, and the three screens stop emitting commission_service_booking. Nothing is destroyed
+-- CURRENT_DATE, the three screens stop emitting commission_service_booking, and
+-- platform_kpi_summary's platform_commission counts reversed commission again. Nothing is destroyed
 -- and no row is touched.
 --
 -- Each restore is refused if the body it finds is not the one 1031 installed, because restoring an
 -- unread body over a body that something else has since replaced would discard that change. After the
--- rollback the buckets and the total disagree again - that is what rolling this decision back means.
+-- rollback the buckets and the total disagree again, and the KPI card counts money that was undone -
+-- that is what rolling this decision back means.
 DO $rollback__commission_bucket_amount$
 DECLARE
   v_md5 text;
@@ -58,8 +60,8 @@ BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = 'public.platform_kpi_summary(timestamp with time zone, timestamp with time zone, uuid)'::regprocedure;
   IF v_md5 IS NULL THEN
     RAISE NOTICE '1031 rollback: public.platform_kpi_summary is absent, nothing to restore';
-  ELSIF v_md5 <> '8be14ae6bbaabe444bdd8931a145ad2e' THEN
-    RAISE EXCEPTION '1031 rollback refused: public.platform_kpi_summary body is %, not the body 1031 installed (%).', v_md5, '8be14ae6bbaabe444bdd8931a145ad2e';
+  ELSIF v_md5 <> '3d9f0f7dcc0544c630fa15f749896b32' THEN
+    RAISE EXCEPTION '1031 rollback refused: public.platform_kpi_summary body is %, not the body 1031 installed (%).', v_md5, '3d9f0f7dcc0544c630fa15f749896b32';
   END IF;
 END
 $rollback_platform_kpi_summary$;
@@ -333,6 +335,9 @@ BEGIN
   END IF;
   IF (SELECT prosrc FROM pg_proc WHERE oid = 'public.platform_revenue_breakdown(timestamp with time zone, timestamp with time zone, uuid)'::regprocedure) LIKE '%commission_service_booking%' THEN
     RAISE EXCEPTION '1031 rollback: platform_revenue_breakdown still emits the service bucket';
+  END IF;
+  IF (SELECT prosrc FROM pg_proc WHERE oid = 'public.platform_kpi_summary(timestamp with time zone, timestamp with time zone, uuid)'::regprocedure) LIKE '%pc.status <> ''reversed'' AND pc.created_at >= v_from%' THEN
+    RAISE EXCEPTION '1031 rollback: platform_kpi_summary still excludes reversed commission from platform_commission';
   END IF;
   RAISE NOTICE '1031 rolled back: the rate buckets are back and the service bucket is gone';
 END

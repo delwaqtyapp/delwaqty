@@ -86,12 +86,33 @@ BEGIN
       v_o->>'total_commission';
   END IF;
 
-  -- platform_kpi_summary carries the key too. Its buckets sit behind v_has_revenue, so the numbers are
-  -- asserted on the two screens above and here only the key is asserted: a fixture with no orders in
-  -- the window reports zero buckets by design, and asserting 24 here would be asserting the guard.
+  -- platform_kpi_summary carries the same three keys, and its own platform_commission. The buckets
+  -- there sit behind v_has_revenue, which is has_permission('PLATFORM_REVENUE') and not a data test, so
+  -- with the fixture user an owner - has_permission returns true for an owner - these are real numbers
+  -- on a window that holds the six rows above and nothing else. The old body summed every row in the
+  -- window with no status filter, so it reported 90 here against a breakdown total of 67; that is the
+  -- second half of this migration and the assertion below is what holds it.
   v_k := public.platform_kpi_summary('2001-03-05 00:00+00'::timestamptz, '2001-03-06 00:00+00'::timestamptz, NULL);
-  IF NOT (v_k ? 'commission_service_booking') THEN
-    RAISE EXCEPTION '1031: platform_kpi_summary does not emit commission_service_booking';
+  IF v_k IS NULL THEN
+    RAISE EXCEPTION '1031: platform_kpi_summary returned NULL, so the fixture user is not being seen as an owner';
+  END IF;
+  IF (v_k->>'platform_commission')::numeric IS DISTINCT FROM 67 THEN
+    RAISE EXCEPTION '1031: kpi platform_commission is %, expected 67 - the reversed row is not money', v_k->>'platform_commission';
+  END IF;
+  IF (v_k->>'commission_7pct')::numeric IS DISTINCT FROM 24 THEN
+    RAISE EXCEPTION '1031: kpi provider bucket is %, expected 24', v_k->>'commission_7pct';
+  END IF;
+  IF (v_k->>'commission_3pct')::numeric IS DISTINCT FROM 24 THEN
+    RAISE EXCEPTION '1031: kpi merchant bucket is %, expected 24', v_k->>'commission_3pct';
+  END IF;
+  IF (v_k->>'commission_service_booking')::numeric IS DISTINCT FROM 19 THEN
+    RAISE EXCEPTION '1031: kpi service bucket is %, expected 19', v_k->>'commission_service_booking';
+  END IF;
+  IF (v_k->>'commission_7pct')::numeric + (v_k->>'commission_3pct')::numeric + (v_k->>'commission_service_booking')::numeric
+     IS DISTINCT FROM (v_k->>'platform_commission')::numeric THEN
+    RAISE EXCEPTION '1031: the kpi buckets add to %, its platform_commission is %',
+      (v_k->>'commission_7pct')::numeric + (v_k->>'commission_3pct')::numeric + (v_k->>'commission_service_booking')::numeric,
+      v_k->>'platform_commission';
   END IF;
 
   RAISE NOTICE '1031_commission_buckets_partition_test: all assertions passed';

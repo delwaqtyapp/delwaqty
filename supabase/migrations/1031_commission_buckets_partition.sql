@@ -1,7 +1,7 @@
 -- 1031_commission_buckets_partition.sql
 --
 -- WHAT THIS IS
---   The revenue breakdown's three numbers did not add up, and the reason was structural rather than
+--   The revenue breakdown's numbers did not add up, and the reason was structural rather than
 --   arithmetic: total_commission sums every platform_commissions row with status <> 'reversed'
 --   (958:203), while commission_7pct and commission_3pct are computed by a different predicate
 --   entirely. _commission_bucket_amount matched rows on pc.commission_rate = the rate configured for
@@ -9,8 +9,8 @@
 --   same table are not a partition, and the consequence is worse than a mismatch: every rate change in
 --   the product's history silently moves the affected rows out of both buckets while the total keeps
 --   counting them, so a repricing hides historical commission on real figures. An owner reading his
---   own revenue sees a total that his own breakdown cannot account for, and the rows that went missing
---   are the old ones.
+--   own revenue sees a total his own breakdown cannot account for, and the rows that went missing are
+--   the old ones.
 --
 -- WHAT REPLACES IT
 --   The discriminator that makes a real partition was already in the data.
@@ -27,6 +27,16 @@
 --   equals total_commission exactly, by construction rather than by arithmetic that happens to agree.
 --   A row priced at an override or historical rate now lands in the bucket its type says, which is the
 --   failure that has actually been happening.
+--
+-- THE SAME DEFECT ON THE KPI SCREEN, FIXED HERE
+--   platform_kpi_summary's own 'platform_commission' summed every row in the window with no status
+--   filter at all, so that card counted commission that had been reversed while the breakdown's total
+--   did not. Two screens on the same page disagreeing about the same money is the same defect as the
+--   buckets: a number computed from a different predicate than the one it is supposed to agree with.
+--   It now carries the same status <> 'reversed' filter. This is a deliberate change to a figure an
+--   owner sees, it moves that figure down by the reversed amount, and it is called out here and in the
+--   PR body so nobody discovers it as a surprise in a diff: a KPI card that counts undone money is not
+--   a conservative reading, it is a wrong one.
 --
 -- WHY service_booking GETS ITS OWN FIELD RATHER THAN FOLDING INTO provider
 --   Folding it would be a guess about who is owed the money. A service booking's commission belongs to
@@ -50,10 +60,13 @@
 --   On production today _commission_bucket_amount is the baseline body byte for byte - 771 characters,
 --   md5 2f9f0e05f21e6f397640486820deafe8, from 000_baseline:1485. 958 re-emits it at 812 characters
 --   (dd4b938c026ab32bf5c80c1816fe7f89), and this file re-emits it again from there. So the chain is
---   771 -> 812 -> 733: each step is a forward change written against the body before it, and none of
---   them discards a body that the applied history does not account for. This file therefore carries no
---   ACKNOWLEDGED-OVERWRITE declaration, and the reader who wonders why production's body is the
+--   771 -> 812 -> this file: each step is a forward change written against the body before it, and none
+--   of them discards a body that the applied history does not account for. This file therefore carries
+--   no ACKNOWLEDGED-OVERWRITE declaration, and the reader who wonders why production's body is the
 --   baseline's has the answer here rather than having to ask.
+--
+--   Because the guard pins 958's body, this file refuses to apply before 958 and names it. That is
+--   correct: this is a change on top of 958, not a replacement of it.
 --
 -- WHAT CHANGES FOR A CALLER
 --   The helper is stricter about its third argument: an unknown bucket name now raises instead of
@@ -73,7 +86,7 @@
 --   because it is a merchant row. That assertion is updated here rather than left to fail, and the
 --   updated one asserts the property that matters: the buckets plus the service bucket equal the total.
 
--- the bucket helper: rate predicate out, reference_type partition in
+-- the bucket helper: the rate predicate goes, the reference_type partition arrives
 DO $guard__commission_bucket_amount$
 DECLARE
   v_md5 text;
@@ -113,7 +126,7 @@ BEGIN
              AND pc.created_at <= p_to);
 END;
 $function$;
--- platform_kpi_summary: the service bucket joins the two rate keys
+-- platform_kpi_summary: the service bucket joins the two keys, and its own platform_commission stops counting reversed money
 DO $guard_platform_kpi_summary$
 DECLARE
   v_md5 text;
@@ -219,7 +232,7 @@ BEGIN
       (SELECT COALESCE(SUM(sb.final_price), 0) FROM service_bookings sb WHERE sb.status = 'completed' AND sb.completed_at >= v_from AND sb.completed_at <= v_to AND (v_regions IS NULL OR public._point_region_id(sb.address_latitude, sb.address_longitude) = ANY(v_regions)))
     ELSE 0 END,
     'platform_commission', CASE WHEN v_has_revenue THEN
-      (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions)))
+      (SELECT COALESCE(SUM(pc.commission_amount), 0) FROM platform_commissions pc WHERE pc.status <> 'reversed' AND pc.created_at >= v_from AND pc.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions(pc.member_id, v_regions)))
     ELSE 0 END,
     'driver_earnings_total',CASE WHEN v_has_revenue THEN
       (SELECT COALESCE(SUM(de.amount), 0) FROM driver_earnings de WHERE de.created_at >= v_from AND de.created_at <= v_to AND (v_regions IS NULL OR public._user_in_regions((SELECT d.user_id FROM drivers d WHERE d.id = de.driver_id), v_regions)))
@@ -253,7 +266,7 @@ BEGIN
   RETURN v_result;
 END;
 $function$;
--- platform_revenue_breakdown: same
+-- platform_revenue_breakdown: the service bucket joins the two keys
 DO $guard_platform_revenue_breakdown$
 DECLARE
   v_md5 text;
@@ -396,7 +409,6 @@ BEGIN
   );
 END;
 $function$;
-
 DO $postcheck$
 DECLARE
   v_md5 text;
@@ -413,6 +425,9 @@ BEGIN
   END IF;
   IF (SELECT prosrc FROM pg_proc WHERE oid = 'public.platform_kpi_summary(timestamp with time zone, timestamp with time zone, uuid)'::regprocedure) NOT LIKE '%commission_service_booking%' THEN
     RAISE EXCEPTION '1031: platform_kpi_summary does not emit the service bucket';
+  END IF;
+  IF (SELECT prosrc FROM pg_proc WHERE oid = 'public.platform_kpi_summary(timestamp with time zone, timestamp with time zone, uuid)'::regprocedure) NOT LIKE '%pc.status <> ''reversed'' AND pc.created_at >= v_from%' THEN
+    RAISE EXCEPTION '1031: platform_kpi_summary still counts reversed commission in platform_commission';
   END IF;
   RAISE NOTICE '1031: the commission buckets are a partition of the total by reference_type, and the three screens report the service bucket';
 END

@@ -36,13 +36,18 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
-  ASSERT v_src IS NOT NULL AND md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_src) = 6462,
-    '984 rollback: cashier_daily_close is not the 856 body';
-  ASSERT to_regclass('public.pos_returns') IS NOT NULL, '984 rollback: pos_returns is missing';
-  ASSERT (SELECT count(*) FROM public.pos_returns) = 0,
-    '984 rollback: pos_returns holds rows; they are cash history and must be handled by hand first';
-  ASSERT NOT EXISTS (SELECT 1 FROM public.pos_stock_moves WHERE kind = 'return_undo'),
-    '984 rollback: return_undo stock moves exist';
+  IF NOT (v_src IS NOT NULL AND md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_src) = 6462) THEN
+    RAISE EXCEPTION '984 rollback: cashier_daily_close is not the 856 body';
+  END IF;
+  IF NOT (to_regclass('public.pos_returns') IS NOT NULL) THEN
+    RAISE EXCEPTION '984 rollback: pos_returns is missing';
+  END IF;
+  IF NOT ((SELECT count(*) FROM public.pos_returns) = 0) THEN
+    RAISE EXCEPTION '984 rollback: pos_returns holds rows; they are cash history and must be handled by hand first';
+  END IF;
+  IF NOT (NOT EXISTS (SELECT 1 FROM public.pos_stock_moves WHERE kind = 'return_undo')) THEN
+    RAISE EXCEPTION '984 rollback: return_undo stock moves exist';
+  END IF;
 END
 $guard$;
 
@@ -355,6 +360,9 @@ ALTER TABLE public.pos_stock_moves ADD CONSTRAINT pos_stock_moves_kind_check
 -- conditional puts every later statement naming that object back in scope, whether or not the diff
 -- shows it.
 
+-- RAISE, never ASSERT, in everything below: plpgsql.check_asserts is a session setting an applier
+-- can switch off, and a guard that depends on a default is documentation, not a check. 1000 and 1001
+-- are written this way; the ASSERTs in the rest of this repo are not a style to copy.
 DO $post$
 DECLARE
   v_src text;
@@ -368,35 +376,43 @@ BEGIN
   IF v_prev6 = 'absent' THEN
     -- 984 created the six-argument close here; it must be gone, and the five-argument one comes back
     -- only if it was here before 984.
-    ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NULL,
-      '984 rollback post: 984 created the six-argument close here, so it must be gone';
+    IF NOT (to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NULL) THEN
+      RAISE EXCEPTION '984 rollback post: 984 created the six-argument close here, so it must be gone';
+    END IF;
     IF v_prev5 = 'absent' THEN
-      ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
-        '984 rollback post: no five-argument close existed before 984, so none may exist after it';
+      IF to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NOT NULL THEN
+        RAISE EXCEPTION '984 rollback post: no five-argument close existed before 984, so none may exist after it';
+      END IF;
     ELSE
       SELECT prosrc INTO v_src FROM pg_proc
        WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
-      ASSERT md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504,
-        '984 rollback post: the five-argument close is not 631 body - the pre-984 shape is not restored';
+      IF NOT (md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504) THEN
+        RAISE EXCEPTION '984 rollback post: the five-argument close is not 631 body - the pre-984 shape is not restored';
+      END IF;
     END IF;
   ELSE
     -- 984 replaced a six-argument body it recorded as 837's; that body is back, and the
     -- five-argument one exists only if it was here before 984.
     SELECT prosrc INTO v_src FROM pg_proc
      WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
-    ASSERT md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315,
-      '984 rollback post: the six-argument close is not 837 body - the body 984 replaced is not restored';
+    IF NOT (md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315) THEN
+      RAISE EXCEPTION '984 rollback post: the six-argument close is not 837 body - the body 984 replaced is not restored';
+    END IF;
     IF v_prev5 = 'absent' THEN
-      ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
-        '984 rollback post: no five-argument close existed before 984, so none may exist after it';
+      IF to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NOT NULL THEN
+        RAISE EXCEPTION '984 rollback post: no five-argument close existed before 984, so none may exist after it';
+      END IF;
     ELSE
       SELECT prosrc INTO v_src FROM pg_proc
        WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
-      ASSERT md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504,
-        '984 rollback post: the five-argument close is not 631 body - the pre-984 shape is not restored';
+      IF NOT (md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504) THEN
+        RAISE EXCEPTION '984 rollback post: the five-argument close is not 631 body - the pre-984 shape is not restored';
+      END IF;
     END IF;
   END IF;
-  ASSERT to_regclass('public.pos_returns') IS NULL, '856 rollback post: pos_returns survived';
+  IF NOT (to_regclass('public.pos_returns') IS NULL) THEN
+    RAISE EXCEPTION '856 rollback post: pos_returns survived';
+  END IF;
   -- The ledger is the apply tool's, not this file's: no rollback in this repo writes
   -- supabase_migrations (892's says so, and docs/migration-deployment.md, "Rolling back a
   -- migration", says why). But the next pending-only deployment will not re-apply 984 while its

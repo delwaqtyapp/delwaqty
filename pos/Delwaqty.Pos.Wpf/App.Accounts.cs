@@ -425,11 +425,41 @@ namespace Delwaqty.Pos.Wpf
                 new Delwaqty.Pos.Core.Staff.OfflineStaffStore(
                     Delwaqty.Pos.Core.Staff.OfflineStaffStore.PathFor(scopeDir),
                     Delwaqty.Pos.Core.Protection.LocalProtector.ForPurpose("staff-offline")));
+            // Which roster files this PC has, and whether the one it trusts verifies. Read
+            // once at startup: the state is about the files on disk, not about the network.
+            // The epoch is 1 until a rotation mechanism exists; the field is here so that
+            // mechanism is a change of value rather than a change of format.
+            Delwaqty.Pos.Core.Staff.RosterFilesState rosterState;
+            try
+            {
+                var deviceProtector = Delwaqty.Pos.Core.Protection.LocalProtector.ForPurpose("device-cred");
+                var credPath = Path.Combine(accounts.DataDir, "device.cred");
+                var sealedRoster = new Delwaqty.Pos.Core.Staff.SealedRosterStore(
+                    Delwaqty.Pos.Core.Staff.SealedRosterStore.PathFor(scopeDir),
+                    Delwaqty.Pos.Core.Protection.LocalProtector.ForPurpose("staff-roster"),
+                    () =>
+                    {
+                        var cred = Delwaqty.Pos.Core.Staff.DeviceCredentialStore.Load(credPath, deviceProtector, out _);
+                        return cred == null ? null : cred.Secret;
+                    });
+                var device = Delwaqty.Pos.Core.Staff.DeviceCredentialStore.Load(credPath, deviceProtector, out _);
+                rosterState = sealedRoster.LoadOrMigrateFromLegacy(
+                    Delwaqty.Pos.Core.Staff.OfflineStaffStore.PathFor(scopeDir),
+                    shop.Id, device == null ? "" : device.DeviceId, 1).FilesState;
+            }
+            catch (Exception)
+            {
+                // A roster that could not be read at all is treated as one that does not
+                // verify: the safe direction is to refuse staff sign-in, not to open as if
+                // the staff were known.
+                rosterState = Delwaqty.Pos.Core.Staff.RosterFilesState.SealedRejected;
+            }
             return new StaffSwitch(manager, cache,
                 () => accounts.RefreshStaffRosterAsync(shop.Id, DeviceNameForThisPc(), null, scopeDir),
                 () => accounts.EnsureDeviceAsync(shop.Id, DeviceNameForThisPc(), null),
                 shop.Id,
-                (username, password) => offlineSignIn.SignIn(username, password, DateTimeOffset.UtcNow));
+                (username, password) => offlineSignIn.SignIn(username, password, DateTimeOffset.UtcNow),
+                rosterState);
         }
 
         /// <summary>The same name with a short machine suffix, for a name another till already took.</summary>

@@ -20,14 +20,17 @@ namespace Delwaqty.Pos.Wpf
         private readonly Func<Task<DeviceRegistrationOutcome>> _ensureDevice;
         private readonly string _merchantId;
         private readonly Func<string, string, OfflineSignInResult> _offline;
+        private readonly RosterFilesState _rosterState;
 
         public StaffSwitch(StaffSessionManager manager, StaffRosterCache cache,
                            Func<Task<StaffRoster>> refresh,
                            Func<Task<DeviceRegistrationOutcome>> ensureDevice,
                            string merchantId,
-                           Func<string, string, OfflineSignInResult> offline = null)
+                           Func<string, string, OfflineSignInResult> offline = null,
+                           RosterFilesState rosterState = RosterFilesState.NoFiles)
         {
             _offline = offline;
+            _rosterState = rosterState;
             _manager = manager;
             _cache = cache;
             _refresh = refresh;
@@ -49,6 +52,22 @@ namespace Delwaqty.Pos.Wpf
 
         public StaffSessionManager Manager { get { return _manager; } }
 
+        public RosterFilesState RosterState { get { return _rosterState; } }
+
+        /// <summary>
+        /// The states where the till cannot trust who works here. These do not print a line
+        /// next to the door: they keep it shut, because a warning a cashier can click past is
+        /// not a control, and staff sign-in on an unverified roster is how a departed employee
+        /// keeps selling.
+        /// </summary>
+        public bool RosterBlocksSignIn
+        {
+            get { return _rosterState == RosterFilesState.SealedRejected || _rosterState == RosterFilesState.LegacyUnreadable; }
+        }
+
+        /// <summary>The line for a state that is true and benign, or null when there is nothing to say.</summary>
+        public string RosterNotice { get { return SealedRosterStore.DescribeForOperator(_rosterState); } }
+
         /// <summary>
         /// Wait for a call with a ceiling: a dead network must not freeze the window. The
         /// caller keeps its cached data and says so; the next attempt tries again.
@@ -61,6 +80,11 @@ namespace Delwaqty.Pos.Wpf
 
         public void Show(Window owner)
         {
+            if (RosterBlocksSignIn)
+            {
+                MessageBox.Show(owner, RosterNotice, "الموظفون", MessageBoxButton.OK, MessageBoxImage.Stop);
+                return;
+            }
             try
             {
                 if (_manager == null) return;

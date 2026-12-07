@@ -551,7 +551,15 @@ namespace Delwaqty.Pos.Wpf
         }
 
         /// <summary>The app owns the staff switch; the sale path reads it for the paper.</summary>
-        public void AttachStaff(StaffSwitch staffSwitch) { _staffSwitch = staffSwitch; }
+        public void AttachStaff(StaffSwitch staffSwitch)
+        {
+            _staffSwitch = staffSwitch;
+            // The roster's own state, said once where the operator already looks. A benign
+            // state is one line; a blocking one also keeps the staff door shut in
+            // StaffSwitch.Show, because a line alone is not a control.
+            var notice = staffSwitch == null ? null : staffSwitch.RosterNotice;
+            if (!string.IsNullOrWhiteSpace(notice)) StatusText.Text = notice;
+        }
 
         private void SwitchStaff_Click(object sender, RoutedEventArgs e)
         {

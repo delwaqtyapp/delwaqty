@@ -5,7 +5,7 @@
 -- 610's own test) and the migration-time refusal when a merchant already holds two
 -- live requests (it only runs while the migration applies).
 BEGIN;
-SELECT plan(41);
+SELECT plan(44);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -27,6 +27,29 @@ BEGIN
   END;
   RAISE EXCEPTION '% was accepted and should have been refused', label;
 END $f$;
+
+-- The rollback's reconciliation count, computed exactly as
+-- supabase/rollback/1013_payout_debit_on_paid_rollback.sql computes it. No job
+-- applies a rollback, so the guard there never runs in CI, and a refusal that has
+-- never fired is a refusal that might never fire: the whole point of the guard is
+-- that a rollback can report success while leaving a database the restored code
+-- misreads. This is what proves the predicate. Keep the two in step; if the guard
+-- changes, this changes.
+CREATE FUNCTION pg_temp.unreconciled_payouts() RETURNS TABLE (unreconciled bigint, total numeric)
+LANGUAGE sql STABLE AS $f$
+  SELECT count(*), COALESCE(sum(r.amount), 0)
+    FROM public.merchant_payout_requests r
+   WHERE r.status IN ('approved', 'paid')
+     AND NOT (r.status = 'paid' AND COALESCE(r.paid_cash_part, 0) > 0)
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.merchant_ledger l
+        WHERE l.merchant_id = r.merchant_id
+          AND l.entry_type = 'debit'
+          AND (l.payout_request_id = r.id
+               OR (l.payout_request_id IS NULL
+                   AND l.description = 'Payout request ' || r.id::text)))
+$f$;
 
 CREATE TEMP TABLE _t1013 (o uuid, m1u uuid, m2u uuid, m3u uuid, m1 uuid, m2 uuid, m3 uuid, r1 uuid, r2 uuid);
 GRANT SELECT ON _t1013 TO anon, authenticated;
@@ -210,6 +233,11 @@ INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, de
 SELECT is((SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END), 0)
              FROM public.merchant_ledger WHERE merchant_id = (SELECT m1 FROM _t1013)), 60::numeric,
   'reverse fixture: the legacy approve-time debit is in the ledger');
+-- The other arm of the rollback guard: a request approved before 1013 is
+-- reconciled by the description prose, because its debit row carries no
+-- payout_request_id. That is the shape the restored code writes.
+SELECT is((SELECT unreconciled FROM pg_temp.unreconciled_payouts()), 0::bigint,
+  'rollback guard: a request approved before 1013 is reconciled by its description');
 SELECT is(public.admin_reverse_payout((SELECT id FROM public.merchant_payout_requests
                                         WHERE merchant_id = (SELECT m1 FROM _t1013) AND status = 'approved' AND amount = 40),
                                       'legacy row, transfer never sent')->>'status',
@@ -234,6 +262,36 @@ SELECT is(public.owner_review_merchant_cash_payout((SELECT id FROM public.mercha
   'approved', 'cash door: a request filed before 1013 still drains');
 SELECT is((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = (SELECT m1 FROM _t1013)), 30::numeric,
   'cash door: the drain debits the compensations balance it was filed against');
+
+-- ── the rollback's refusal, and the two ways a request is reconciled ────────
+-- An approved request with no ledger row is exactly what the rollback refuses on,
+-- and it is the state 1013 leaves behind when it is rolled back: approved, never
+-- debited, while the restored code reads every approval as debited.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status)
+  VALUES ((SELECT m1 FROM _t1013), 10, (SELECT m1u FROM _t1013), 'approved');
+SELECT is((SELECT unreconciled FROM pg_temp.unreconciled_payouts()), 1::bigint,
+  'rollback guard: an approved request with no ledger row is counted');
+SELECT is((SELECT total FROM pg_temp.unreconciled_payouts()), 10::numeric,
+  'rollback guard: and it names the money, not only the fact');
+
+-- A paid request paid from earnings carries a debit that names it by column, so it
+-- is reconciled, and it has no compensations part to exempt it.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference, paid_earnings_part, paid_cash_part)
+  VALUES ((SELECT m3 FROM _t1013), 10, (SELECT m3u FROM _t1013), 'paid', 'TRX-EARN', 10, 0);
+UPDATE _t1013 SET r2 = (SELECT id FROM public.merchant_payout_requests WHERE reference = 'TRX-EARN');
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by, payout_request_id)
+  VALUES ((SELECT m3 FROM _t1013), 'debit', 10, 'EGP',
+          'Payout request ' || (SELECT r2 FROM _t1013)::text, (SELECT o FROM _t1013), (SELECT r2 FROM _t1013));
+SELECT is((SELECT unreconciled FROM pg_temp.unreconciled_payouts()), 1::bigint,
+  'rollback guard: a paid request whose earnings debit names it is reconciled');
+
+-- A request paid entirely from compensations writes no merchant_ledger row at all:
+-- the money left through merchant_cash_ledger under kind 'payout'. Counting it would
+-- refuse a database with nothing wrong with it, so the guard exempts it.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference, paid_earnings_part, paid_cash_part)
+  VALUES ((SELECT m3 FROM _t1013), 10, (SELECT m3u FROM _t1013), 'paid', 'TRX-CASH', 0, 10);
+SELECT is((SELECT unreconciled FROM pg_temp.unreconciled_payouts()), 1::bigint,
+  'rollback guard: a request paid only from compensations is not counted');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -46,3 +46,10 @@ jobs:
         run: python3 tool/check_pinned_bodies.py --self-test
       - name: Check the pins
         run: python3 tool/check_pinned_bodies.py
+      - name: Every pin declares the file that supplies its body
+        # A pin measures the body the tree supplies at that point in the sequence, and the
+        # returns-gap chain holds 984/985/999/1000/1001, 1057 and their dependants out of the
+        # startup set, so those apply after the main chain. 1134 pinned _pos_void_core without
+        # declaring 985, ran before it, and measured 442's body; the pin was then changed twice
+        # to match runs that were measuring the harness instead of the database.
+        run: python3 tool/check_pin_declarations.py

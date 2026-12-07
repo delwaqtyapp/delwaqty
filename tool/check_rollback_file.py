@@ -12,6 +12,15 @@ refuses them before psql connects:
     end, just moved inside the file.
   * a top-level BEGIN, for the same reason: psql already opened a transaction,
     and the file's own COMMIT closes that one.
+  * a statement that removes rows from the migration ledger. That row records
+    that the version ran, and when an apply's outcome is unknown it is the only
+    evidence of whether the work landed. Deleting it never made the file
+    applicable again either - the applier refuses a version at or below the
+    high-water - so the row stays, a change that has to go back on goes forward
+    as a new migration numbered above the high-water, and the rollback is
+    recorded in supabase_migrations.rollback_records. Prose is not a statement:
+    the same words in a comment, or in a quoted notice that tells an operator
+    what to run, pass this check.
   * a psql meta-command. psql ends a meta-command at the end of its line, not at
     a semicolon, so `\\set ON_ERROR_STOP off` turns off the stop the runner set,
     and a COMMIT on the next line is never checked because it sits in the same
@@ -60,22 +69,46 @@ DOLLAR_TAG = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$")
 
 
 def _blanked(segment):
-    """A skipped segment's replacement: nothing but its line breaks.
+    """A skipped segment's replacement: one space and its line breaks.
 
     The line breaks are kept so that a line-oriented scan - the meta-command
-    check - still sees the same lines PostgreSQL does.
+    check - still sees the same lines PostgreSQL does. The space is kept
+    because PostgreSQL reads a comment, a string and a quoted identifier as
+    whitespace: `DELETE/*x*/FROM` is DELETE FROM to the server, and blanking it
+    to "" glued the two words into DELETEFROM, which no pattern matches. The
+    same space is what stops `del/*x*/ete` from becoming `delete`: that is a
+    syntax error to PostgreSQL, and refusing it would be a false refusal.
+    One character, both directions, and the pair below tests both.
     """
-    return "\n" * segment.count("\n")
+    if not segment:
+        return ""
+    return " " + "\n" * segment.count("\n")
 
 
-def strip_sql(text):
-    """Blank out comments, quoted strings, identifiers and dollar-quoted bodies.
+def _lex(text, keep_literals=False, keep_dollar_bodies=False):
+    """Walk SQL once, blanking what is not code and collecting literals.
 
-    What is left is the statement skeleton: keywords at the top level only. A
-    COMMIT inside a DO block, a comment or a string is not a top-level COMMIT and
-    must not be refused, which is why this scans rather than greps.
+    This is the only lexer in this file. It used to have a twin - strip_sql
+    below is the wrapper now - and the twin was the weaker copy: it knew about
+    comments and single quotes and nothing about quoted identifiers or
+    dollar-quoted bodies, and every construct that could hide a DELETE was a
+    construct the twin did not understand. Two scanners that must agree with
+    PostgreSQL about the same text disagree eventually; one scanner cannot.
+
+    Blanked means replaced by one space and the segment's line breaks, which is
+    what PostgreSQL reads it as. Literals are collected as (prefix, content),
+    where prefix is the blanked text before the opening quote, so a caller can
+    see the word in front of the literal.
+
+    keep_dollar_bodies exists because the two callers want opposite things from
+    a DO block and both are right: a COMMIT inside one is not a top-level
+    COMMIT, so the keyword scan must not see it; a DELETE inside one is still
+    the file doing it, so the ledger scan must. That is a flag on one lexer, not
+    a second lexer.
     """
     out = []
+    literals = []
+    tags = []
     i = 0
     n = len(text)
     while i < n:
@@ -87,8 +120,6 @@ def strip_sql(text):
             continue
         if text.startswith("/*", i):
             # PostgreSQL block comments nest: /* a /* b */ c */ is one comment.
-            # Stopping at the first */ would read the tail as code, and a
-            # string opened there swallows the COMMIT that follows.
             start = i + 2
             depth = 1
             i = start
@@ -107,10 +138,6 @@ def strip_sql(text):
             i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "_$")
         )
         if ch == "'" or escape_string:
-            # In an escape string a backslash quotes the next character, so
-            # \' does not close the literal. Read as a plain string, the quote
-            # after the backslash ends it and the rest of the file is taken for
-            # one string - which hides every statement after it.
             start = i
             if escape_string:
                 i += 1
@@ -126,9 +153,15 @@ def strip_sql(text):
                     i += 1
                     break
                 i += 1
-            out.append(_blanked(text[start:i]))
+            body = text[start:i]
+            content = body[2:-1] if escape_string else body[1:-1]
+            literals.append(("".join(out), content))
+            out.append(content if keep_literals else _blanked(body))
             continue
         if ch == '"':
+            # A quoted identifier is one name, and it may contain an apostrophe.
+            # Read as a string, that apostrophe opens a literal that swallows
+            # every statement after it - a DELETE included.
             start = i
             i += 1
             while i < n:
@@ -144,16 +177,24 @@ def strip_sql(text):
         if ch == "$":
             # A dollar sign continues an identifier (t$archive$ is one name),
             # and only at a lexical boundary does it open a dollar-quoted body.
-            # Read inside an identifier, the tag never closes and the rest of
-            # the file - COMMIT included - is discarded.
             previous = text[i - 1] if i else ""
             if previous and (previous.isalnum() or previous in "_$"):
                 out.append(ch)
                 i += 1
                 continue
+            if tags and text.startswith(tags[-1], i):
+                closing = tags.pop()
+                out.append(_blanked(closing))
+                i += len(closing)
+                continue
             m = DOLLAR_TAG.match(text, i)
             if m:
                 tag = m.group(0)
+                if keep_dollar_bodies:
+                    out.append(_blanked(tag))
+                    i = m.end()
+                    tags.append(tag)
+                    continue
                 j = text.find(tag, m.end())
                 end = n if j == -1 else j + len(tag)
                 out.append(_blanked(text[i:end]))
@@ -161,7 +202,7 @@ def strip_sql(text):
                 continue
         out.append(ch)
         i += 1
-    return "".join(out)
+    return "".join(out), literals
 
 
 def meta_commands(text):
@@ -182,6 +223,129 @@ def top_level_words(text):
         if stripped:
             words.append(stripped.split()[0].lower())
     return words
+
+
+def strip_sql(text):
+    """Blank everything that is not a top-level keyword."""
+    return _lex(text)[0]
+
+
+def _walk_strings(text, keep_literals):
+    """(blanked, literals) with dollar-quoted bodies walked, not skipped.
+
+    A statement inside a DO block's body is still this file running it, so the
+    ledger scan reads the body; the keyword scan above does not.
+    """
+    return _lex(text, keep_literals, keep_dollar_bodies=True)
+
+
+def without_comments_and_strings(text):
+    """Blank comments and single-quoted literals, keeping dollar-quoted bodies.
+
+    A quoted literal is prose: a RAISE NOTICE that spells out a statement is
+    telling a person what to run, not running it. Prose is not what this guard
+    refuses. What it refuses is the file doing it, and a statement inside a DO
+    block's body is still the file doing it - unless the body hands it to
+    EXECUTE as a literal, which dynamic_ledger_writes() reads separately.
+    """
+    return _walk_strings(text, keep_literals=False)[0]
+
+
+EXECUTE_BEFORE = re.compile(
+    r"\bexecute\s*(?:immediate\s*)?[eE]?$", re.IGNORECASE)
+
+
+def dynamic_ledger_writes(text):
+    """The ledger writes this file hands to EXECUTE as a quoted literal.
+
+    EXECUTE 'DELETE FROM ...' is the file doing it through one layer of
+    indirection, and the literal is SQL: it is lexed by the same rules as the
+    file, because a comment inside it is whitespace to PostgreSQL too.
+    Not covered: a statement built at run time from parts, such as
+    EXECUTE format('DELETE FROM %I.%I', a, b), where the literal does not
+    contain the table's name.
+    """
+    hits = []
+    for prefix, content in _walk_strings(text, keep_literals=True)[1]:
+        if not EXECUTE_BEFORE.search(prefix.rstrip()):
+            continue
+        hits.extend(_ledger_hits(_lex(content)[0]))
+    return hits
+
+
+LEDGER_WRITES = re.compile(
+    r'\b(delete\s+from|truncate(?:\s+table)?)\s+'
+    r'(?:([A-Za-z_][\w$]*|"[^"]+")\s*\.\s*)?'
+    r'([A-Za-z_][\w$]*|"[^"]+")',
+    re.IGNORECASE)
+
+
+DELETE_WRITES = re.compile(
+    r'\bdelete\s+from\s+'
+    r'(?:([A-Za-z_][\w$]*|"[^"]+")\s*\.\s*)?'
+    r'([A-Za-z_][\w$]*|"[^"]+")',
+    re.IGNORECASE)
+
+# The delete form, under the name the rest of the file already uses.
+LEDGER_WRITES = DELETE_WRITES
+
+TRUNCATE_WRITES = re.compile(r'\btruncate\b(?:\s+table\b)?', re.IGNORECASE)
+TRUNCATE_TARGET = re.compile(
+    r'\s*(?:([A-Za-z_][\w$]*|"[^"]+")\s*\.\s*)?([A-Za-z_][\w$]*|"[^"]+")',
+    re.IGNORECASE)
+
+
+def _name(schema, table):
+    return "%s.%s" % (
+        (schema or "supabase_migrations").strip().strip('"').lower(),
+        table.strip('"').lower())
+
+
+def _is_ledger(schema, table):
+    schema = (schema or "").strip().strip('"').lower()
+    return table.strip('"').lower() == "schema_migrations" and schema in (
+        "", "supabase_migrations")
+
+
+def _truncate_hits(text):
+    """Every TRUNCATE target, not only the first.
+
+    TRUNCATE a, supabase_migrations.schema_migrations is one statement with two
+    targets. A pattern that captures a single target sees `a`, finds nothing,
+    and the ledger goes with it.
+    """
+    hits = []
+    for head in TRUNCATE_WRITES.finditer(text):
+        rest = text[head.end():].split(";", 1)[0]
+        for part in rest.split(","):
+            match = TRUNCATE_TARGET.match(part)
+            if match and _is_ledger(match.group(1), match.group(2)):
+                hits.append("TRUNCATE " + _name(match.group(1), match.group(2)))
+    return hits
+
+
+def _ledger_hits(text):
+    """The ledger writes visible in already-blanked SQL text."""
+    hits = []
+    for match in DELETE_WRITES.finditer(text):
+        if _is_ledger(match.group(1), match.group(2)):
+            hits.append("DELETE " + _name(match.group(1), match.group(2)))
+    hits.extend(_truncate_hits(text))
+    return hits
+
+
+def ledger_writes(text):
+    """The statements in this file that remove rows from the migration ledger.
+
+    A rollback that deletes its own registry row destroys the record that the
+    version ran, and when an apply's outcome is unknown that row is the only
+    evidence of whether the work landed. The applier also refuses a file at or
+    below the high-water, so the deletion never made the file applicable again -
+    it only removed the record. Reported as a statement, not as prose.
+    """
+    hits = _ledger_hits(without_comments_and_strings(text))
+    hits.extend(dynamic_ledger_writes(text))
+    return hits
 
 
 def problems_for(name, text):
@@ -211,6 +375,16 @@ def problems_for(name, text):
             "rollback is meant to be applied by hand as its own transaction, add "
             "it to BEGIN_EXCEPTIONS in tool/check_rollback_file.py with the reason"
         )
+    for statement in sorted(set(ledger_writes(text))):
+        problems.append(
+            "it contains %s, which removes rows from the migration ledger. The "
+            "row is the record that this version ran, and it is the only evidence "
+            "of whether the work landed when an apply's outcome is unknown. The "
+            "row stays; a change that has to go back on is re-applied forward as a "
+            "new migration numbered above the high-water, and the rollback is "
+            "recorded in supabase_migrations.rollback_records"
+            % statement
+        )
     for command in sorted(set(meta_commands(text))):
         problems.append(
             "it has a psql meta-command (%s). psql ends a meta-command at the end "
@@ -237,6 +411,41 @@ def check(path, out=sys.stdout):
 
 def self_test():
     cases = [
+        # ---- lexer pairs, one per construct that could hide a ledger write.
+        # Both halves of each pair are the test: a lexer loosened enough to
+        # pass the second case lets the first through, and one tightened enough
+        # to catch the first by matching raw text refuses the third.
+        ("pair: a comment between DELETE and FROM is whitespace",
+         "999_x_rollback.sql",
+         "delete/*x*/from supabase_migrations.schema_migrations;\n", 2),
+        ("pair: a comment inside a word does not make a keyword",
+         "999_x_rollback.sql",
+         "SELECT del/*x*/ete FROM t;\n", 0),
+        ("pair: EXECUTE of an E-string is dynamic SQL too",
+         "999_x_rollback.sql",
+         "DO $$ BEGIN EXECUTE E'delete from supabase_migrations.schema_migrations'; END $$;\n", 2),
+        ("pair: EXECUTE of a harmless E-string is fine",
+         "999_x_rollback.sql",
+         "DO $$ BEGIN EXECUTE E'select 1'; END $$;\n", 0),
+        ("pair: an apostrophe in an identifier does not swallow the DELETE",
+         "999_x_rollback.sql",
+         'ALTER TABLE "it\'s" ADD COLUMN x int;\n'
+         "DELETE FROM supabase_migrations.schema_migrations;\n", 2),
+        ("pair: an identifier containing an apostrophe is not a string",
+         "999_x_rollback.sql",
+         'ALTER TABLE "it\'s" ADD COLUMN x int;\n', 0),
+        ("pair: TRUNCATE with the ledger as a later target",
+         "999_x_rollback.sql",
+         "TRUNCATE TABLE public.orders, supabase_migrations.schema_migrations;\n", 2),
+        ("pair: TRUNCATE of two ordinary tables",
+         "999_x_rollback.sql",
+         "TRUNCATE TABLE public.orders, public.items;\n", 0),
+        ("pair: a comment inside dynamic SQL is whitespace there too",
+         "999_x_rollback.sql",
+         "DO $$ BEGIN EXECUTE 'delete /*x*/ from supabase_migrations.schema_migrations'; END $$;\n", 2),
+        ("pair: dynamic SQL that touches nothing is fine",
+         "999_x_rollback.sql",
+         "DO $$ BEGIN EXECUTE 'select 1 /* x */'; END $$;\n", 0),
         ("a plain rollback is fine", "999_x_rollback.sql",
          "ALTER TABLE t ADD COLUMN c int;\nDROP TABLE u;\n", 0),
         ("top-level COMMIT is refused", "999_x_rollback.sql",
@@ -278,6 +487,32 @@ def self_test():
         ("a comment-only file is empty", "999_x_rollback.sql",
          "-- nothing to do\n", 2),
         ("an empty file is refused", "999_x_rollback.sql", "", 2),
+        # The registry row is not a rollback's to remove. This guard exists
+        # because three places told an operator to delete it and no checker
+        # could see an instruction as opposed to a structure.
+        ("deleting the version row is refused", "999_x_rollback.sql",
+         "DELETE FROM supabase_migrations.schema_migrations WHERE version = '999';\n", 2),
+        ("deleting the version row without a schema is refused", "999_x_rollback.sql",
+         "DROP TABLE u;\ndelete from schema_migrations where version = '999';\n", 2),
+        ("truncating the ledger is refused", "999_x_rollback.sql",
+         "TRUNCATE supabase_migrations.schema_migrations;\n", 2),
+        ("a delete inside a DO block body is a statement too", "999_x_rollback.sql",
+         "DO $b$ BEGIN EXECUTE 'DELETE FROM supabase_migrations.schema_migrations'; END $b$;\n", 2),
+        ("the same words in a comment are prose, not a statement",
+         "999_x_rollback.sql",
+         "-- never run DELETE FROM supabase_migrations.schema_migrations here\n"
+         "DROP TABLE u;\n", 0),
+        ("the same words in a block comment are prose", "999_x_rollback.sql",
+         "/* TRUNCATE supabase_migrations.schema_migrations; */\nDROP TABLE u;\n", 0),
+        ("deleting from another table is not the ledger", "999_x_rollback.sql",
+         "DELETE FROM public.pos_stock_moves WHERE sale_id = 1;\n", 0),
+        ("the same statement inside a quoted notice is prose, not a statement",
+         "984_cashier_returns_gap_restore_rollback.sql",
+         "DO $b$ BEGIN RAISE NOTICE 'it did NOT touch supabase_migrations."
+         "schema_migrations. Remove it: DELETE FROM supabase_migrations."
+         "schema_migrations WHERE version = ''984'';'; END $b$;\n", 0),
+        ("a statement handed to EXECUTE is the file doing it", "999_x_rollback.sql",
+         "DO $b$ BEGIN EXECUTE 'TRUNCATE supabase_migrations.schema_migrations'; END $b$;\n", 2),
     ]
     failures = 0
     for label, name, text, expected in cases:

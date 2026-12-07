@@ -105,3 +105,16 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+
+# 1017 (allocated by Main 2026-12-07 08:52 EET: the lowest free number above 1001
+# after 1016 went to the money lane for the wallet rollout flag). An allocation
+# counts from the moment it is named, not from the moment it appears on a ref -
+# which is what made 1007 look free an hour earlier while it was already spoken
+# for. The allocation table itself lives in issue 792; this file records what the
+# migration needs, and the number here is for the reader.
+#
+# 1017 requires 356 and 655: admin_set_merchant_status calls _admin_write_scope
+# and _merchant_region_id (356) and admin_has_row_permission (655). A plpgsql
+# body is not resolved at CREATE time, so a target missing either would install
+# the function happily and fail only when an admin tried to change a status.
+1017 requires 356 655

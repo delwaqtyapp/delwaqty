@@ -34,7 +34,7 @@ read.
 
 ## The list
 
-State as of 2026-12-07 12:38 EET, master `15c29dae6`, read from every branch head at blob
+State as of 2026-12-07 12:51 EET, master `15c29dae6`, read from every branch head at blob
 level rather than from branch names.
 
 | Number | File | Held by | State |
@@ -89,10 +89,10 @@ level rather than from branch names.
 | 1050 | - | - | FREE, withdrawn 12:12 EET: the change it was reserved for replaces a body that 1080 re-emits, so a number below 1080 loses it silently. See the allocation log |
 | 1051 | filename to be recorded when cut | money lane, revoking EXECUTE on the cash-payout pair, PR #1128, branch `fix/1015-revoke-client-cash-payout` | RESERVED 2026-12-07 12:12 EET |
 | 1052 | filename to be recorded when cut | money lane, the top-up rounding close on `merchant_request_commission_topup` | RESERVED 2026-12-07 12:12 EET |
-| 1053 | `1053_pos_void_core_stock_and_deferred.sql`, renumbered from 990; the file on the branch still carries 990 | pos-stock lane, PR #1056, branch `mig/990-pos-void-core-stock-and-deferred` | ALLOCATED 2026-12-07 12:16 EET: 990 is below master's high-water 1001, so the file is refused on any target that has 1001. Above every number in the tree and every reservation. Moving from PR #1056 into #983's branch at 12:37 EET, so one PR carries the ascending set 983, 985, 1053, 1054 |
-| 1054 | the re-pin that pins 1053's output, renumbered from 998; filename to be recorded when cut | keeper | RESERVED 2026-12-07 12:16 EET: a pin must sit above the body it pins, so it cannot stay at 998 once the void core moves above 1001. Ships in #983's branch with 1053 |
-| 1055 | to be recorded when cut, renumbered from 1013 | production/payout lane, PR #1080, branch `mig/1013-payout-debit` | RESERVED 2026-12-07 12:37 EET for the 1013 renumber, on the parent's instruction. 1022 is landed and asserts that `LEDGER_NOT_RECONCILED` and `region_authority_id` are present in `admin_mark_payout_paid` and `admin_reverse_payout`, so a file at 1013 removes what 1022 asserts. The re-cut also has to carry forward what 1023 rebuilds |
-| 1056 | to be recorded when cut | merchant app lane, allocated by the parent | ALLOCATED 2026-12-07 12:37 EET: restores the stock-ledger ownership declaration on `cashier_return_sale` and `cashier_return_undo`, which 985, 999 and 1001 drop, plus a deferred tripwire that raises on a double. Must sort above 1001, 1053 and 1054. Nothing I know of holds it |
+| 1053 | `1053_pos_void_core_stock_and_deferred.sql`, renumbered from 990, and the file's header now says 1053 | pos-stock lane, on PR #983 branch `feat/pos-stock-batches` head `f8de70eb`; it was first cut on PR #1056's branch `mig/990-pos-void-core-stock-and-deferred` | ALLOCATED 2026-12-07 12:16 EET: 990 is below master's high-water 1001, so the file is refused on any target that has 1001. Above every number in the tree and every reservation. Moved from PR #1056 into #983's branch at 12:37 EET, so one PR carries the ascending set 983, 985, 1053, 1054; that branch's `DEPENDENCIES.txt` declares `1053 requires 985` |
+| 1054 | `1054_pos_void_restore_ledger.sql`, renumbered from 998 | keeper, on PR #983 branch `feat/pos-stock-batches` head `f8de70eb` | ALLOCATED 2026-12-07 12:50 EET: cut, and the branch's `DEPENDENCIES.txt` declares `1054 requires 1053`, which is the pin on the body 1053 composes. A pin has to sit above the body it pins, which is why it could not stay at 998. One stale number left in the file: line 60 reads `-- 998:`, the number 1054 replaced. Reported, not fixed |
+| 1055 | `1055_payout_debit_on_paid.sql`, with `supabase/rollback/1055_payout_debit_on_paid_rollback.sql` and `supabase/tests/1055_payout_debit_on_paid_test.sql`, renumbered from 1013 | production/payout lane, PR #1080, branch `mig/1013-payout-debit` | ALLOCATED 2026-12-07 12:37 EET, and cut by the lane: the branch carries the 1055 files and its `DEPENDENCIES.txt` line reads `1055 requires 417 557 601 610 749 851 971 1022 1023`, with the comment naming why 1022 and 1023 are owed. The rollback now opens with DO NOT RUN THIS FILE and refuses unconditionally, because the pre-image at the 1023 mark has not been embedded. The branch name and the PR title still say 1013 |
+| 1056 | `1056_pos_stock_ledger_ownership.sql`, 38,677 bytes, 616 lines | merchant app lane, on PR #983 branch `feat/pos-stock-batches` head `f8de70eb` | ALLOCATED 2026-12-07 12:37 EET: restores the stock-ledger ownership declaration on `cashier_return_sale` and `cashier_return_undo`, which 985, 999 and 1001 drop, plus a deferred tripwire that raises on a double. Cut. Its `DEPENDENCIES.txt` line reads `1056 requires 1001 986` |
 | 1057-1079 | - | - | FREE |
 | 1080 | `1080_pos_sync_refuses_non_positive_lines.sql` | `pos/837-non-positive-lines`, PR #1069 | ALLOCATED |
 
@@ -115,6 +115,12 @@ until it is in this document, whatever the file says. When the two disagree, thi
 is right and the file is stale - and that is a finding to report, not a licence to edit
 either one quietly.
 
+One more failure belongs here. The chain of patches that produces this file reproduces it byte
+for byte from its base, and on 2026-12-07 a keeper tried to reproduce it from two filenames
+recalled wrong. The run failed in a way that looked like a broken chain. It was a broken note.
+Read a filename from the file on disk before putting it in a chain, and when a chain fails, check
+the names before doubting the chain.
+
 ## Allocation log
 
 | Date | Number | Asked by | What it is | Branch |
@@ -134,8 +140,9 @@ either one quietly.
 | 2026-12-07 | 1053 | pos-stock lane, allocated by the keeper | the void core, cut as 990 in PR #1056, below master's high-water 1001 and therefore refused on any target that has 1001. Above every number in the tree; nothing above 1001 re-emits `_pos_void_core`, and the chain that pins it stops at 998 | `mig/990-pos-void-core-stock-and-deferred`, PR #1056, head `50512e0e`. The branch name keeps 990, the second branch today whose name is a stale number |
 | 2026-12-07 | 1054 | keeper | the re-pin on the void core, cut as 998. A pin has to sit above the body it pins | to be recorded when cut |
 | 2026-12-07 | 1021 | pos-stock lane, corrected by the keeper | recorded as the void core's new number on the strength of a branch name, and no 1021 file exists on any ref. The branch `cashier/1021-pos-create-sale-stock-applied` carries `970_pos_create_sale_stamps_stock_applied.sql`, whose header says 970, and the void core is 990, a different file on a different branch. The number is free | - |
-| 2026-12-07 | 1055 | production/payout lane, on the parent's instruction | the 1013 renumber. 1013 defines eight functions and deletes strings 1022 asserts on two of them; 1023 requires 1022 and rebuilds `merchant_request_payout` from the 417 body, so the re-cut has to carry 1022's gate and 1023's caps forward or the chain breaks at the next apply | `mig/1013-payout-debit`, PR #1080, head `8e3c21f0`. The branch name keeps 1013, the third branch today whose name is a stale number |
+| 2026-12-07 | 1055 | production/payout lane, on the parent's instruction | the 1013 renumber, and the re-cut exists on the branch: `1055_payout_debit_on_paid.sql` with its rollback and test, 14 files on PR #1080. 1013 defines eight functions and deletes strings 1022 asserts on two of them; 1023 requires 1022 and rebuilds `merchant_request_payout` from the 417 body, so the re-cut has to carry 1022's gate and 1023's caps forward - and the branch's `DEPENDENCIES.txt` line does declare both, with a comment saying why | `mig/1013-payout-debit`, PR #1080. The branch name and the PR title still say 1013, the fourth branch today whose name is a stale number |
 | 2026-12-07 | 1056 | merchant app lane, allocated by the parent | restores the stock-ledger ownership declaration on `cashier_return_sale` and `cashier_return_undo` after 985, 999 and 1001 drop it, plus a deferred tripwire that raises on a double. Above 1001, 1053 and 1054 by requirement, so above every file it touches | to be recorded when cut |
+| 2026-12-07 | 1053, 1054, 1056 | pos-stock lane, recorded by the keeper | the ascending set is on one branch: PR #983 at `f8de70eb` carries 1053, 1054 and 1056 as files, and its `DEPENDENCIES.txt` carries the three lines that were owed - `1053 requires 985`, `1054 requires 1053`, `1056 requires 1001 986`, each with a comment naming what it pins. 1056 declares 986 as well as the 1001 predicted, which is right if that is what it pins | `feat/pos-stock-batches`, PR #983 |
 | 2026-12-07 | 1038 | production lane | `supabase_migrations.rollback_records`, written by the rollback file inside its own transaction and read by the applier on every run. Allocated because the lane had cut it at 1015, which was already held | `feat/rollback-records`, PR #1091 |
 
 A reserved number is held for the work named against it. If the branch is renamed the

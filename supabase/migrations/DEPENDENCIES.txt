@@ -144,3 +144,12 @@
 # 1039 is reserved by the keeper and becomes allocated when the file is readable on a ref; the
 # ordering above is what makes it legal to apply, not the number itself.
 1039 requires 985 958 1026
+
+# 1041 requires 1001, 985 and 1039. 1001 is the caller body it patches and 985 is the debt ledger
+# and the adoption trigger the sum reads; 1039 re-points that caller at the 5-argument helper, so
+# the body 1041 patches only exists once 1039 has run. 1041 sorts above all three.
+#
+# It changes one scope inside cashier_return_sale: the open debt a refund may relieve is the
+# customer's, not the sale's. The reversal row is still written against the sale, so the ledger
+# keeps its attribution.
+1041 requires 1001 985 1039

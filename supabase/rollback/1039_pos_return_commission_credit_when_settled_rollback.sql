@@ -1,4 +1,4 @@
--- Rollback of 1015_pos_return_commission_credit_when_settled.
+-- Rollback of 1039_pos_return_commission_credit_when_settled.
 --
 -- Reverse order of the forward file: re-point both callers back to the
 -- 4-argument form, rebuild the 4-argument body from the 5-argument one by the
@@ -63,18 +63,18 @@ $r$  IF v_pc.status = 'settled' THEN
   v_rows bigint;
 BEGIN
   IF to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric,uuid)') IS NULL THEN
-    RAISE EXCEPTION '1015 rollback aborted: the 5-argument _pos_return_commission is not installed, so this rollback does not apply';
+    RAISE EXCEPTION '1039 rollback aborted: the 5-argument _pos_return_commission is not installed, so this rollback does not apply';
   END IF;
 
   SELECT count(*) INTO v_rows FROM public.platform_commissions WHERE reference_type = 'pos_sale_return';
   IF v_rows > 0 THEN
-    RAISE EXCEPTION '1015 rollback refused: % pos_sale_return credit row(s) exist. Narrowing the reference_type check would fail on them, and deleting them is a money decision, not a rollback. Settle or reverse them first.', v_rows;
+    RAISE EXCEPTION '1039 rollback refused: % pos_sale_return credit row(s) exist. Narrowing the reference_type check would fail on them, and deleting them is a money decision, not a rollback. Settle or reverse them first.', v_rows;
   END IF;
 
   v_def := pg_get_functiondef('public._pos_return_commission(uuid,numeric,numeric,numeric,uuid)'::regprocedure);
   v_hits := (length(v_def) - length(replace(v_def, 'reference_type, reference_id, gross_amount', ''))) / length('reference_type, reference_id, gross_amount');
   IF v_hits <> 1 THEN
-    RAISE EXCEPTION '1015 rollback aborted: the credit insert matched % times in the installed body, expected exactly 1', v_hits;
+    RAISE EXCEPTION '1039 rollback aborted: the credit insert matched % times in the installed body, expected exactly 1', v_hits;
   END IF;
 
   -- Callers back to the 4-argument form first, so no moment exists where a caller
@@ -98,12 +98,12 @@ BEGIN
   -- the branch contains that line itself.
   v_hits := (length(v_def) - length(replace(v_def, v_branch, ''))) / length(v_branch);
   IF v_hits <> 1 THEN
-    RAISE EXCEPTION '1015 rollback aborted: the credit branch matched % times in the installed body, expected exactly 1', v_hits;
+    RAISE EXCEPTION '1039 rollback aborted: the credit branch matched % times in the installed body, expected exactly 1', v_hits;
   END IF;
   v_new := replace(v_def, v_branch, v_anchor);
   v_new := replace(v_new, v_sig_new, v_sig_old);
   IF position('pos_sale_return' IN v_new) > 0 OR position(v_anchor IN v_new) = 0 THEN
-    RAISE EXCEPTION '1015 rollback aborted: the rebuilt 4-argument body still carries the credit branch, or lost the early return';
+    RAISE EXCEPTION '1039 rollback aborted: the rebuilt 4-argument body still carries the credit branch, or lost the early return';
   END IF;
   EXECUTE v_new;
 

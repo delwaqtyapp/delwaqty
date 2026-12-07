@@ -229,9 +229,16 @@ jobs:
           # Each expectation is the hash the LAST migration installing that function asserts in its
           # own post-check, so this job cross-checks the migrations instead of rubber-stamping them.
           # Source of each number, read from the file that installs it:
-          #   cashier_return_sale         1039 (re-points it)   bee7d0df / 17884  - 1001 installed b17ac9a0 /
+          #   cashier_return_sale         1041 (re-scopes it)   c78f1e79 / 18997  - 1001 installed b17ac9a0 /
           #                                                                       17878; 1039 rewrites the
-          #                                                                       call to pass the return header
+          #                                                                       call to pass the return
+          #                                                                       header, and 1041 re-scopes
+          #                                                                       the open-debt sum inside it
+          #                                                                       from the sale to the
+          #                                                                       customer. Both numbers are
+          #                                                                       re-measured here because
+          #                                                                       the LAST installer owns the
+          #                                                                       pin
           #   cashier_return_undo         1039 (re-points it)   fb0164c0 / 8137   - 1001 installed 4d062d63 /
           #                                                                       8129; 1039 rewrites the call
           #                                                                       to pass the return it undoes
@@ -259,7 +266,7 @@ jobs:
           #                                                                       predicted, so the two methods agree
           #                                                                       on the body before this one.
           #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
-          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'bee7d0df/17884'
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'c78f1e79/18997'
           check 'public.cashier_return_undo(uuid,uuid,uuid)' 'fb0164c0/8137'
           check 'public._pos_return_commission(uuid,numeric,numeric,numeric,uuid)' '4574cc7c/9055'
           check 'public._pos_block_void_returned()' '55c3d194/582'

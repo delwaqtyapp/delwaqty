@@ -24,6 +24,11 @@ declare
   u_plain uuid := gen_random_uuid();
   u_noreg uuid := gen_random_uuid();
   u_boss  uuid := gen_random_uuid();
+  -- referral_codes has user_id as its PRIMARY KEY: one code per user. The paging
+  -- cases need four codes, so they need four inviters, not four codes on one.
+  u_inv2  uuid := gen_random_uuid();
+  u_inv3  uuid := gen_random_uuid();
+  u_inv4  uuid := gen_random_uuid();
   r_root  uuid := '00000000-0000-0000-0000-000000000001';
   r_a     uuid := '00000000-0000-0000-0000-000000000101';
   r_b     uuid := '00000000-0000-0000-0000-000000000102';
@@ -38,11 +43,11 @@ declare
   v_seen  integer;
 begin
   insert into auth.users(id,email)
-    select g, g::text||'@x.i' from unnest(array[u_inv,u_new,u_new2,u_old,u_buyer,u_adm,u_out,u_plain,u_noreg,u_boss]) g;
+    select g, g::text||'@x.i' from unnest(array[u_inv,u_new,u_new2,u_old,u_buyer,u_adm,u_out,u_plain,u_noreg,u_boss,u_inv2,u_inv3,u_inv4]) g;
   insert into public.users(id,email,role,created_at)
     select g, g::text||'@x.i', 'customer',
            case when g = u_old then now() - interval '30 days' else now() - interval '1 day' end
-      from unnest(array[u_inv,u_new,u_new2,u_old,u_buyer,u_noreg]) g
+      from unnest(array[u_inv,u_new,u_new2,u_old,u_buyer,u_noreg,u_inv2,u_inv3,u_inv4]) g
     on conflict (id) do update set role = excluded.role, created_at = excluded.created_at;
   insert into public.users(id,email,role)
     select g, g::text||'@x.i', 'admin' from unnest(array[u_adm,u_out,u_plain,u_boss]) g
@@ -72,7 +77,8 @@ begin
   -- accepts; this fixture used 'test', which the check refuses, and the suite
   -- errored on its own fixture before reaching a single assertion.
   insert into public.user_region_preferences(user_id,region_id,source)
-    values (u_inv,r_a,'manual');
+    values (u_inv,r_a,'manual'),
+           (u_inv2,r_a,'manual'),(u_inv3,r_a,'manual'),(u_inv4,r_a,'manual');
 
   -- A real merchant, because orders.merchant_id is a foreign key and the order
   -- needs a subtotal. A random uuid here is what made this suite unprovable.
@@ -82,7 +88,7 @@ begin
   insert into public.referral_codes(user_id,code) values (u_inv,v_code);
   insert into public.referral_codes(user_id,code) values (u_noreg,v_noreg_code);
   insert into public.referral_codes(user_id,code)
-    values (u_inv,v_p1),(u_inv,v_p2),(u_inv,v_p3);
+    values (u_inv2,v_p1),(u_inv3,v_p2),(u_inv4,v_p3);
 
   insert into public.orders(user_id,merchant_id,status,payment_status,payment_method,subtotal,delivery_fee,total_amount)
     values (u_buyer,v_merch,'delivered','pending','cash',100,15,115);

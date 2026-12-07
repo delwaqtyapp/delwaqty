@@ -80,6 +80,14 @@ BEGIN
   END IF;
 END;
 $function$;
+-- 550 hardened this function to search_path = public, pg_temp with ALTER FUNCTION.
+-- That is config, not body: CREATE OR REPLACE above writes proconfig from the SET clause
+-- of the statement it is given, so restoring the body would reset the hardening and undo
+-- 550 on this function. The ALTER below puts the config back and leaves the body exactly as
+-- it is. The body is the reversal of the migration this file is for; the ALTER is the
+-- restoration of a hardening this file was never meant to reverse.
+ALTER FUNCTION public.admin_delete_chat(uuid) SET search_path TO 'public', 'pg_temp';
+
 
 CREATE OR REPLACE FUNCTION public.get_support_room_contact(p_room_id uuid)
  RETURNS jsonb
@@ -326,3 +334,22 @@ BEGIN
   RETURN v_admin_id;
 END;
 $function$;
+
+-- Postcheck: a rollback that resets search_path is not a rollback. Every function
+-- this file restores must end with pg_temp in proconfig. It refuses rather than
+-- reporting success, so a restore that silently dropped the hardening is visible.
+DO $post$
+DECLARE
+  v_bad text;
+BEGIN
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname IN ('admin_delete_chat')
+     AND NOT EXISTS (
+       SELECT 1 FROM unnest(p.proconfig) c
+        WHERE c LIKE 'search_path=%public%pg_temp%');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '520 rollback: search_path hardening missing on %', v_bad;
+  END IF;
+END $post$;

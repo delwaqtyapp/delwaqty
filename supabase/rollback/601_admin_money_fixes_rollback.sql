@@ -256,6 +256,14 @@ begin
 end;
 $function$
 ;
+-- 550 and 840 hardened this function to search_path = public, pg_temp with ALTER FUNCTION.
+-- That is config, not body: CREATE OR REPLACE above writes proconfig from the SET clause
+-- of the statement it is given, so restoring the body would reset the hardening and undo
+-- 550 and 840 on this function. The ALTER below puts the config back and leaves the body exactly as
+-- it is. The body is the reversal of the migration this file is for; the ALTER is the
+-- restoration of a hardening this file was never meant to reverse.
+ALTER FUNCTION public._wallet_credit(uuid, numeric, text, text, uuid) SET search_path TO 'public', 'pg_temp';
+
 
 CREATE OR REPLACE FUNCTION public.wallet_refund(p_user_id uuid, p_amount numeric, p_description text DEFAULT 'Refund'::text, p_reference_type text DEFAULT 'refund'::text, p_reference_id uuid DEFAULT NULL::uuid)
  RETURNS jsonb
@@ -271,6 +279,14 @@ begin
 end;
 $function$
 ;
+-- 550 hardened this function to search_path = public, pg_temp with ALTER FUNCTION.
+-- That is config, not body: CREATE OR REPLACE above writes proconfig from the SET clause
+-- of the statement it is given, so restoring the body would reset the hardening and undo
+-- 550 on this function. The ALTER below puts the config back and leaves the body exactly as
+-- it is. The body is the reversal of the migration this file is for; the ALTER is the
+-- restoration of a hardening this file was never meant to reverse.
+ALTER FUNCTION public.wallet_refund(uuid, numeric, text, text, uuid) SET search_path TO 'public', 'pg_temp';
+
 
 CREATE OR REPLACE FUNCTION public.get_active_receiving_accounts()
  RETURNS jsonb
@@ -623,6 +639,14 @@ begin
 end;
 $function$
 ;
+-- 550 and 840 hardened this function to search_path = public, pg_temp with ALTER FUNCTION.
+-- That is config, not body: CREATE OR REPLACE above writes proconfig from the SET clause
+-- of the statement it is given, so restoring the body would reset the hardening and undo
+-- 550 and 840 on this function. The ALTER below puts the config back and leaves the body exactly as
+-- it is. The body is the reversal of the migration this file is for; the ALTER is the
+-- restoration of a hardening this file was never meant to reverse.
+ALTER FUNCTION public._finalize_order_cancel(uuid, text, text, boolean, boolean, boolean, text) SET search_path TO 'public', 'pg_temp';
+
 
 CREATE OR REPLACE FUNCTION public.admin_review_refund(
   p_request_id uuid, p_approve boolean, p_note text DEFAULT NULL, p_amount numeric DEFAULT NULL)
@@ -699,3 +723,22 @@ END $$;
 
 
 NOTIFY pgrst, 'reload schema';
+
+-- Postcheck: a rollback that resets search_path is not a rollback. Every function
+-- this file restores must end with pg_temp in proconfig. It refuses rather than
+-- reporting success, so a restore that silently dropped the hardening is visible.
+DO $post$
+DECLARE
+  v_bad text;
+BEGIN
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname IN ('_finalize_order_cancel', '_wallet_credit', 'wallet_refund')
+     AND NOT EXISTS (
+       SELECT 1 FROM unnest(p.proconfig) c
+        WHERE c LIKE 'search_path=%public%pg_temp%');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '601 rollback: search_path hardening missing on %', v_bad;
+  END IF;
+END $post$;

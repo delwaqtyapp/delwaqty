@@ -134,4 +134,9 @@
 # reconstructing a default. A rollback that guesses can hand authenticated a privilege it never had on
 # this database, and it would do it only on a rollback. 1030 refuses by name if the table is absent, so
 # the ordering is enforced by the file rather than by this comment.
+#
+# The refusal is exercised, not only described: tool/apply_migration.py --self-test runs the gate
+# against a stub transport, once with 1028 absent (refused, non-zero, naming the dependency) and
+# once with 1028 recorded (satisfied, zero). Those two cases are the proof for this line; without
+# them the sentence above would be a claim about a code path nobody had ever driven.
 1030 requires 1028

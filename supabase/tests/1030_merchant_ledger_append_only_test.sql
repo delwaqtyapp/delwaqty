@@ -10,6 +10,14 @@
 -- The purge itself is proven by 726's own test, case D: it purges a demo shop holding a ledger row and
 -- asserts the row is gone. If 1030's re-emission ever loses the DISABLE around that statement, case D
 -- goes red, and that is the regression test for the exception rather than this file.
+--
+-- What this file cannot prove: 1030's dependency guard. The file refuses to run when
+-- public.migration_grant_snapshots is absent (1030_merchant_ledger_append_only.sql, the $snapshot$
+-- block: two to_regclass checks that raise by name before anything is revoked). This test runs
+-- against a database where 1028 has already run, so that table is always there and the guard can
+-- never fire here. Its refusal is proven where the state can be reached: tool/apply_migration.py
+-- --self-test, cases "the dependency gate refuses an unsatisfied dependency" and "the dependency
+-- gate passes a recorded dependency".
 BEGIN;
 DO $$
 DECLARE

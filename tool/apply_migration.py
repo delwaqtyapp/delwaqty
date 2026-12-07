@@ -174,8 +174,10 @@ Access Tokens.
 """
 
 import argparse
+import contextlib
 import hashlib
 import inspect
+import io
 import json
 import os
 import re
@@ -1864,6 +1866,47 @@ def self_test():
          not declared_cycle(two_way, "529", "528", {"529"}))
     case("a one-way declaration is not a cycle",
          not declared_cycle({"528": ["529"]}, "529", "528", {"528", "529"}))
+
+    # The gate that refuses, not just the decision it reads. dependency_state
+    # returns a word; check_dependencies turns that word into a refusal, and
+    # until this case existed the refusal itself had never been exercised - the
+    # parse layer and the resolution were tested, the thing an operator meets
+    # was not. A stub transport answers the one registry read, so this needs no
+    # database. The object probe is off: with it on, the answer would depend on
+    # what is in supabase/migrations today, and the state under test is the one
+    # a target is in, not the one this checkout is in.
+    class _StubTransport:
+        """A transport that answers the registry read and nothing else."""
+
+        def __init__(self, recorded_rows):
+            self._rows = recorded_rows
+
+        def read_only_rows(self, sql):
+            return self._rows
+
+        def rows(self, sql):
+            return self._rows
+
+    d3 = Path(tempfile.mkdtemp())
+    gated_path = d3 / "1030_gate_probe.sql"
+    gated_path.write_text("SELECT 1;\n", encoding="utf-8")
+    gated = Migration(gated_path)
+
+    # 1. The dependency has no registry row on the target: refused, non-zero,
+    #    and the message names the dependency rather than the run.
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        unmet_rc = check_dependencies(_StubTransport([]), [gated],
+                                      {"1030": ["1028"]}, probe=False)
+    case("the dependency gate refuses an unsatisfied dependency",
+         unmet_rc != 0 and "requires 1028" in said.getvalue())
+
+    # 2. The same declaration on a target that records it: satisfied, zero.
+    #    Both directions, because a gate that refuses everything passes the
+    #    first case and fails the job it exists to do.
+    with contextlib.redirect_stdout(io.StringIO()):
+        met_rc = check_dependencies(_StubTransport([("1028", "", "")]), [gated],
+                                    {"1030": ["1028"]}, probe=False)
+    case("the dependency gate passes a recorded dependency", met_rc == 0)
 
     # Verify exceptions: named by target and version, and refused when malformed.
     d2 = Path(tempfile.mkdtemp())

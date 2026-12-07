@@ -908,6 +908,12 @@ namespace Delwaqty.Pos.Wpf
                     FiguresNote = s.FiguresUnconfirmed ? "اتسجلت على الخادم، والأرقام ما اتأكدتش من عندنا" : "",
                 }).ToList();
             ShiftSalesGrid.ItemsSource = rows;
+            // The note column exists only for the shift that needs it. A star column would take
+            // its share from the four beside it on every screen; a fixed one costs nothing while
+            // it is collapsed, and appears when there is something to say.
+            FiguresNoteColumn.Visibility = rows.Any(r => !string.IsNullOrEmpty(r.FiguresNote))
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         private async void VoidSale_Click(object sender, RoutedEventArgs e)

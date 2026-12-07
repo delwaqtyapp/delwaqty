@@ -81,11 +81,15 @@ BEGIN
 
   v_b := public.platform_revenue_breakdown('2001-02-04 00:00+00'::timestamptz,
                                            '2001-02-05 00:00+00'::timestamptz, NULL);
-  IF (v_b->>'commission_7pct')::numeric IS DISTINCT FROM 7 THEN
-    RAISE EXCEPTION '958: the 7%% bucket is %, expected 7 with the reversed row excluded', v_b->>'commission_7pct';
+  -- 1031 moved the buckets from commission_rate to reference_type, so these rows land by type: the
+  -- settled 'order' row priced at 7 is a merchant row and counts in commission_3pct, and the two
+  -- reversed rows count in neither. Before 1031 this asserted 7 in the provider bucket and 0 in the
+  -- merchant bucket, which was the rate semantics the buckets no longer use.
+  IF (v_b->>'commission_7pct')::numeric IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION '958/1031: the provider bucket is %, expected 0 - the only non-reversed row here is an order', v_b->>'commission_7pct';
   END IF;
-  IF (v_b->>'commission_3pct')::numeric IS DISTINCT FROM 0 THEN
-    RAISE EXCEPTION '958: the 3%% bucket is %, expected 0 with the reversed row excluded', v_b->>'commission_3pct';
+  IF (v_b->>'commission_3pct')::numeric IS DISTINCT FROM 7 THEN
+    RAISE EXCEPTION '958/1031: the merchant bucket is %, expected 7 with the reversed rows excluded', v_b->>'commission_3pct';
   END IF;
 
   -- The status vocabulary is documented where a reader looks for it.

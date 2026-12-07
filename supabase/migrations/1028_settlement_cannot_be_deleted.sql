@@ -21,6 +21,14 @@
 --   BYPASSRLS does not bypass a trigger, so the trigger covers them: a delete by any of those roles
 --   still raises unless someone deliberately disables the trigger first, and disabling a trigger is
 --   recorded in the catalog and in the WAL rather than being an invisible DELETE.
+--   That last sentence was true of DISABLE TRIGGER and false of session_replication_role = replica,
+--   which bypassed a trigger in the default state with no catalog change and no WAL record of a
+--   disable. Both triggers are therefore ENABLE ALWAYS: they fire in replica mode too, so the guard is
+--   a property of the table rather than of the session's role. The trade-off is stated because it has
+--   a victim: a logical-replication subscriber applying a DELETE or a TRUNCATE to this table is
+--   refused as well, and its apply worker stops on it. That is the intent - a replicated deletion of a
+--   settlement is still a deletion - but a subscriber has to be told before it is set up, not after it
+--   stops.
 --
 -- WHY A TRIGGER AND NOT A RULE OR A POLICY
 --   A rule rewrites the statement; a policy governs rows for a role and does nothing for a role that
@@ -195,6 +203,11 @@ BEGIN
       BEFORE TRUNCATE ON public.platform_settlements
       FOR EACH STATEMENT EXECUTE FUNCTION public.platform_settlements_refuse_delete();
   END IF;
+
+  -- Unconditional, so a re-run also upgrades a trigger an earlier apply left in the default state.
+  -- ENABLE ALWAYS is what keeps these firing under session_replication_role = replica.
+  ALTER TABLE public.platform_settlements ENABLE ALWAYS TRIGGER platform_settlements_no_delete;
+  ALTER TABLE public.platform_settlements ENABLE ALWAYS TRIGGER platform_settlements_no_truncate;
 END
 $triggers$;
 
@@ -311,3 +324,31 @@ BEGIN
   RAISE NOTICE '1028: delete and truncate of platform_settlements now raise; DELETE and TRUNCATE revoked from authenticated; service_role, postgres and supabase_admin keep both, and the trigger covers them because BYPASSRLS does not bypass a trigger';
 END
 $postcheck$;
+
+-- The triggers must be ENABLE ALWAYS, not merely present: a trigger in the default state is absent in
+-- everything but name when a session sets session_replication_role = replica, and that bypass leaves
+-- no catalog change to notice. This is the assertion that fails if a later edit recreates them plain.
+DO $postcheck_triggers$
+DECLARE
+  v_state "char";
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'platform_settlements_no_delete'
+                    AND tgrelid = 'public.platform_settlements'::regclass AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '1028: the BEFORE DELETE trigger is missing';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'platform_settlements_no_truncate'
+                    AND tgrelid = 'public.platform_settlements'::regclass AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '1028: the BEFORE TRUNCATE trigger is missing';
+  END IF;
+  SELECT tgenabled INTO v_state FROM pg_trigger WHERE tgname = 'platform_settlements_no_delete'
+                    AND tgrelid = 'public.platform_settlements'::regclass;
+  IF v_state IS DISTINCT FROM 'A' THEN
+    RAISE EXCEPTION '1028: the delete trigger is left in state %, expected A (ENABLE ALWAYS, so replica mode does not bypass it)', v_state;
+  END IF;
+  SELECT tgenabled INTO v_state FROM pg_trigger WHERE tgname = 'platform_settlements_no_truncate'
+                    AND tgrelid = 'public.platform_settlements'::regclass;
+  IF v_state IS DISTINCT FROM 'A' THEN
+    RAISE EXCEPTION '1028: the truncate trigger is left in state %, expected A (ENABLE ALWAYS, so replica mode does not bypass it)', v_state;
+  END IF;
+END
+$postcheck_triggers$;

@@ -127,13 +127,13 @@ BEGIN
   END;
   SELECT tgenabled INTO v_state FROM pg_trigger
    WHERE tgname = 'platform_settlements_no_delete' AND tgrelid = 'public.platform_settlements'::regclass;
-  IF v_state IS DISTINCT FROM 'O' THEN
-    RAISE EXCEPTION '1028 test: the delete trigger is % after the override, expected O', v_state;
+  IF v_state IS DISTINCT FROM 'A' THEN
+    RAISE EXCEPTION '1028 test: the delete trigger is % after the override, expected A (ENABLE ALWAYS)', v_state;
   END IF;
   SELECT tgenabled INTO v_state FROM pg_trigger
    WHERE tgname = 'platform_settlements_no_truncate' AND tgrelid = 'public.platform_settlements'::regclass;
-  IF v_state IS DISTINCT FROM 'O' THEN
-    RAISE EXCEPTION '1028 test: the truncate trigger is % after the override, expected O', v_state;
+  IF v_state IS DISTINCT FROM 'A' THEN
+    RAISE EXCEPTION '1028 test: the truncate trigger is % after the override, expected A (ENABLE ALWAYS)', v_state;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.platform_settlements WHERE id = v_free) THEN
     RAISE EXCEPTION '1028 test: the rolled-back override lost the settlement';
@@ -249,6 +249,21 @@ BEGIN
       RAISE EXCEPTION '1028 test: authenticated can read the grant snapshot digest';
     END IF;
   END IF;
+
+  -- A state assertion does not prove the state does any work. In replica mode a default-state trigger
+  -- does not fire, so a delete that still raises is the only evidence that ENABLE ALWAYS is load-bearing.
+  PERFORM set_config('session_replication_role', 'replica', true);
+  v_raised := false;
+  BEGIN
+    DELETE FROM public.platform_settlements WHERE id = v_free;
+  EXCEPTION WHEN restrict_violation THEN
+    v_raised := true; v_msg := SQLERRM;
+  END;
+  IF NOT v_raised THEN
+    RAISE EXCEPTION '1028 test: a settlement was deleted with session_replication_role = replica, so the trigger is not ENABLE ALWAYS and replica mode bypasses the guard';
+  END IF;
+  PERFORM set_config('session_replication_role', 'origin', true);
+
 
   RAISE NOTICE '1028 test: passed';
 END

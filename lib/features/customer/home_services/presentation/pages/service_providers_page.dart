@@ -19,6 +19,7 @@ import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _providersForTypeProvider =
     FutureProvider.family<List<ServiceProvider>, ServiceCategoryType>((
@@ -413,7 +414,7 @@ class _ProviderCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          '${provider.hourlyRate!.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}${AppLocalizations.of(context).perHour}',
+                          '${formatMoney(provider.hourlyRate)} ${AppLocalizations.of(context).currencySymbol}${AppLocalizations.of(context).perHour}',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: cs.primary,
                             fontWeight: FontWeight.w600,

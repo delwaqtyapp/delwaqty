@@ -168,7 +168,8 @@ evidence that the chain works, and every number in this document is from the tra
 ## The restore set: five files
 
 With the five applied in order under the same discipline, on a load repaired as described
-below, the chain goes to **30 applied and 5 refused**, and every one of the five is an
+below, the chain goes to **30 applied and 5 refused on a load whose tables and constraints
+were both repaired**, and every one of the five is an
 instrument limit rather than a gap:
 
 ```
@@ -178,9 +179,10 @@ instrument limit rather than a gap:
 ```
 
 Repairing the tables without their constraints gives 28 applied and 7 refused instead: the
-extra two are `971`'s missing primary key on `regions` and `1022`'s cascade of it. A repaired
-load that produces a new false refusal is worse than an unrepaired one, because it looks
-faithful.
+extra two are `971`'s missing primary key on `regions` and `1022`'s cascade of it. Both of the
+two that moved were the instrument's fault, not the chain's. A repaired load that produces a
+new false refusal is worse than an unrepaired one, because it looks faithful, and the number
+to quote is 30 only with the repair it was earned by attached to it.
 
 | file | resolves |
 | --- | --- |
@@ -359,9 +361,10 @@ seen from the one angle a name comparison cannot reach.
   gaps of a different kind: every name they create is present and the body is not. A name
   comparison cannot see them, which is why the sweep in this document exists.
 - It does not claim the chain above 877 is complete. It claims the chain applies on a database
-  that has the five files in the restore set, and that with them it applies 28 of 35 - the
-  seven that remain being the instrument's limits, not the chain's. `969` applied without 876,
-  so 876's gate helpers are not a prerequisite the chain actually enforces.
+  that has the five files in the restore set, and that with them, on a load whose tables and
+  constraints are both repaired, it applies 30 of 35 - the five that remain being the
+  instrument's limits, not the chain's. `969` applied without 876, so 876's gate helpers are
+  not a prerequisite the chain actually enforces.
 - **It does not claim that production's catalog is what the dump says it is.** The dump is the
   only witness for that, and no rehearsal on a database built from it can outrank it. Every
   statement in this document about what production has is a statement about what the dump
@@ -372,3 +375,11 @@ seen from the one angle a name comparison cannot reach.
   and the three tables that need `pgcrypto` and PostGIS are absent. What the replay does decide
   is the restore set, because every refusal it produced is either resolved by one of the five
   or explained by one of those limits.
+- **It does not claim that a migration the registry does not mention never ran.** A registry
+  that records nothing is not evidence that nothing happened, and the body is the only witness
+  from that side. Production carries `cashier_sync_push` at `badfe8fa` / 31984 and
+  `cashier_daily_close(uuid,uuid,numeric,uuid,text)` at `cdf65031` / 4504, which are 837's
+  **pre**-image rather than its post-image, and `cashier_daily_close` has no five-argument
+  form at all. That is what says 837 never ran there; the registry says nothing either way.
+  `pg_get_functiondef` on the live database is the only thing that settles it, which is the
+  same boundary as the dump claim above, said from the other side.

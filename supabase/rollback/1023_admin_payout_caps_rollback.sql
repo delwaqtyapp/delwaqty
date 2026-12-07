@@ -211,9 +211,15 @@ BEGIN
     END IF;
   END IF;
 
+  -- 971's authority columns belong to the body this rollback restores, not to
+  -- 1023: without them the restored function writes 'approved' with no region,
+  -- 971's approved-region check refuses it, and the rollback leaves the
+  -- approval path broken in the direction it was meant to repair.
   UPDATE public.merchant_payout_requests
      SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
-         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason
+         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason,
+         region_authority_id = CASE WHEN p_approve THEN v_region ELSE NULL END,
+         authority_level = CASE WHEN p_approve AND v_region IS NULL THEN 'platform' ELSE 'region' END
    WHERE id = p_request_id;
   IF p_approve THEN
     INSERT INTO public.merchant_ledger

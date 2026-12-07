@@ -17,6 +17,9 @@ declare
   v_used  numeric;
   v_start timestamptz;
   v_n     integer;
+  v_region uuid := gen_random_uuid();
+  v_reg    uuid;
+  v_lvl    text;
 begin
   insert into auth.users(id,email) select g, g::text||'@x.i' from unnest(array[u_owner,u_m]) g;
   insert into public.users(id,email,role)
@@ -29,6 +32,13 @@ begin
   insert into public.merchant_ledger(merchant_id,entry_type,amount,description) values
     (m1,'credit',1000000,'1023 fixture'),
     (m2,'credit',1000000,'1023 fixture');
+  -- The merchant's region, so the approval has an authority to record. Without
+  -- one, 971's approved-region check needs authority_level 'platform' and the
+  -- assertion below would pass on the platform branch instead of the region one.
+  insert into public.regions(id,code,type,name_ar,name_en)
+    values (v_region,'1023r','city','1023 region','1023 region');
+  insert into public.user_region_preferences(user_id,region_id,source)
+    values (u_m,v_region,'verified');
 
   -- the boundary is Cairo's midnight, not the server's
   v_start := public._payout_day_start();
@@ -71,6 +81,17 @@ begin
     '1023: the owner could not read the limits: '||v_r::text;
   v_r := public.admin_review_payout(v_id,true);
   assert (v_r->>'ok')::boolean, '1023: the owner could not approve 5000: '||v_r::text;
+  -- The approval has to record who had authority as well as where. This is the
+  -- assertion that catches a re-emitted body dropping 971's two assignments:
+  -- with them gone the UPDATE violates 971's approved-region check, so the
+  -- approval above raises instead of returning, and if the check were ever
+  -- relaxed the row would carry no authority at all.
+  select region_authority_id, authority_level into v_reg, v_lvl
+    from public.merchant_payout_requests where id = v_id;
+  assert v_reg = v_region,
+    '1023: the approval did not record the region authority: '||coalesce(v_reg::text,'NULL');
+  assert v_lvl = 'region',
+    '1023: the approval recorded authority_level '||coalesce(v_lvl,'NULL');
 
   perform set_config('request.jwt.claim.sub',u_m::text,true);
   v_r := public.merchant_request_payout(5000, m1);

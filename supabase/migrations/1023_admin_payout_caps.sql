@@ -340,9 +340,18 @@ BEGIN
     END IF;
   END IF;
 
+  -- 971: who had authority, as well as where. This file's first version
+  -- re-emitted this body without these two lines, and 971's
+  -- merchant_payout_requests_approved_region_check (status 'approved' needs a
+  -- region, or authority_level 'platform') then refused EVERY approval: the row
+  -- went to 'approved' with region_authority_id NULL and authority_level's
+  -- 'region' default. That is an outage of the approval path, not a cap, and it
+  -- is why these two assignments are restored rather than left out.
   UPDATE public.merchant_payout_requests
      SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
-         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason
+         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason,
+         region_authority_id = CASE WHEN p_approve THEN v_region ELSE NULL END,
+         authority_level = CASE WHEN p_approve AND v_region IS NULL THEN 'platform' ELSE 'region' END
    WHERE id = p_request_id;
   IF p_approve THEN
     INSERT INTO public.merchant_ledger
@@ -359,3 +368,24 @@ BEGIN
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;
+
+-- ─── the two columns are back, and stay back ──────────────────────────────
+-- A re-emit is how they were lost the first time, so this file reads its own
+-- output instead of trusting that a reviewer noticed. Any future re-emit of
+-- this body has to carry both assignments or fail here rather than in
+-- production on the owner's first approval.
+DO $c1023$
+DECLARE
+  v_def text := pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure);
+BEGIN
+  IF position('region_authority_id = CASE WHEN p_approve' in v_def) = 0 THEN
+    RAISE EXCEPTION '1023: admin_review_payout does not write region_authority_id; 971''s approved-region check will refuse every approval';
+  END IF;
+  IF position('authority_level = CASE WHEN p_approve' in v_def) = 0 THEN
+    RAISE EXCEPTION '1023: admin_review_payout does not write authority_level; 971''s approved-region check will refuse every approval';
+  END IF;
+  IF position('-- 1022: owner only' in v_def) = 0 THEN
+    RAISE EXCEPTION '1023: admin_review_payout lost the 1022 owner-only gate';
+  END IF;
+END
+$c1023$;

@@ -152,33 +152,71 @@ tool, and a rollback that edited it would fight the tool for one migration while
 every other rollback stayed silent.
 
 The consequence is worth stating plainly. After a rollback the environment still
-records the version as applied, so the pending-only procedure above will not
-re-apply it, and the migration's effect never comes back on its own. The operator
-removes the version row before the next deployment. 892's rollback prints that step
-as an `ACTION REQUIRED` notice at the end, because a rollback that restores the
-schema and leaves the ledger saying "applied" looks like success and behaves like
-a silent reversal. The other rollback files print nothing, so their silence is not
-a statement that no ledger action is needed.
+records the version as applied. That is correct and the row stays: it is the record
+that this version ran on this database, and a rollback reverses the schema, not the
+history. A rollback that restores the schema and leaves the ledger saying "applied"
+looks like success and behaves like a silent reversal.
 
-That manual step has an order and a precondition, and both matter:
+Nothing prints that at you today, and an earlier version of this section said it did.
+`scripts/run_rollback.sh` commits the file and its last line is
+`run_rollback: committed <file>`: it does not run `tool/apply_migration.py
+--rollback-aftermath`, so no `ACTION REQUIRED` notice appears after a rollback. Two
+files print their own notice as their last statement, 892's rollback and 984's, and
+the other 205 print nothing - their silence is not a statement that no follow-up is
+needed. Until the wrapper gains the notice, the follow-up below is manual, and that
+change is its own work with its own test, because a notice nobody has watched fire
+is not automation.
 
-1. **The rollback must have finished clean.** Every file in `supabase/rollback/`
-   verifies the state it restored before it ends. A run that raised, or that
-   stopped on a verification, leaves the schema between the two shapes; removing
-   the row then makes the next deployment apply a migration whose effects are
-   partly still there, which is the half-applied state the applier exists to
-   make impossible.
-2. **Only then remove the row, as its own statement, and read the count:**
+Deleting the version row is not a recovery step, and it never did what it claimed.
+Once the row is gone the applier reads the file as pending and then refuses it for
+being at or below the registry high-water, so the deletion left a file that could
+not be applied and a record of what ran that no longer existed. It is worse after an
+unknown outcome, which is the case the notice exists for: the row is the only
+evidence of whether the work landed.
 
-       DELETE FROM supabase_migrations.schema_migrations WHERE version = '892';
+What to do instead, in this order:
 
-   `DELETE 1` is the only answer that means the operator changed something.
-   `DELETE 0` means the row was already gone, and someone should ask why.
-3. **Never remove a row to clear an unknown outcome from an apply.** Unknown
+1. **The rollback must have finished clean.** The wrapper runs the file in one
+   transaction with `ON_ERROR_STOP`, so a file that raises commits nothing and the
+   schema is exactly what it was before the run: a failed rollback costs you the
+   rollback, not half a schema. The exception is a connection that died at COMMIT,
+   which the wrapper reports as an unknown outcome rather than a failure, and that
+   is the case to investigate before running anything else.
+   A file that runs to completion and restores the wrong shape is the other case,
+   and a postcheck is what catches it. 39 of the 207 files under `supabase/rollback/`
+   contain an `ASSERT` or a `$post$` block and 168 contain neither, so for those 168
+   the transaction is the whole guarantee; 530 is one of them. Check the shape by
+   name before deciding what to do next.
+2. **Record the rollback** in `supabase_migrations.rollback_records`, with the
+   version, when it ran, why, and who ran it. That table is how the next run knows
+   a rollback happened at all: the registry row cannot say it, because the row
+   correctly still says applied. `--verify` prints the records it finds.
+3. **Go forward, not back through the ledger.** A change that has to go back on is
+   re-applied as a new migration numbered above the high-water. That is the only
+   route the applier accepts, and it keeps one row per version that ran.
+4. **Never remove a row to clear an unknown outcome from an apply.** Unknown
    means the COMMIT may have landed. The tool prints the query that answers it,
    and the answer is either a row (applied) or no row (not applied). Deleting a
    row an apply wrote separates a schema change from its registry entry in the
    other direction, and the tool cannot detect that from the file.
+
+Where a rollback becomes visible rather than inferred is `--verify`: it probes the
+objects a file creates and reports `matches the recorded text, but objects it
+creates are MISSING` for a row whose text still matches while its objects are gone,
+which is what a rollback leaves behind. That verdict arrives with #1075. Until it
+lands, `--verify` compares text only, so a rolled-back row with recorded text reads
+as a match.
+
+The other obvious design is to have the applier verify the database rather than
+trust the row, so a rolled-back migration shows up as pending because its objects
+are gone. It is the wrong direction, and the reason is worth keeping: object
+presence is not a function of the migration. Later migrations legitimately drop and
+replace objects, so a migration whose object is gone has not necessarily been
+rolled back, and the applier would read a superseded migration as pending and re-run
+a file written for a pre-state the database no longer has. Failing toward
+re-application is the wrong direction for a file that can drop a guard or rewrite a
+policy. The registry row is the record of what ran; what the database holds right
+now is a separate question, and `--verify` is where it is asked.
 
 If the ledger should ever be the rollback's, it is one change across every
 rollback plus a contract with the apply tool, never a special case inside one
@@ -254,3 +292,212 @@ builds, with the newer migration's objects missing behind it.
 Restoring the CLI walk would require either renumbering every four-digit migration or
 replacing the walk, and neither is worth doing while the chain applier is the only path
 that writes a database.
+
+## A re-creator carries the earlier composition forward
+
+Two rules. The first is enforced today by review; the second is the one that costs nothing
+until it is missing.
+
+**The pin.** A migration that replaces a function body ships a pin of `md5(prosrc)` of the
+body installed at its own number, computed from an install rather than from the file text.
+It names the body its own number sees, not the body in the first file that ever carried the
+function. A migration that replaces a body with no pin does not land.
+
+**Carry the composition forward.** A file that re-creates a function an earlier file had
+already composed onto must re-apply that earlier composition, not overwrite it. If it
+overwrites, the earlier effect is discarded at apply time and silently: the earlier migration
+committed, its postcheck asserted the body it installed, and the later file installs a fresh
+body that nothing compares against the earlier one. Every check is green and the fix is gone.
+
+Worked examples, all measured on 2026-12-07.
+
+1053 does it right. 983 injects two `set_config` pairs into `_pos_void_core` by anchor
+replacement. 985 then re-creates the same function from production's body, which discards
+them. 1053 does not rebuild the function from scratch: it pins the body 985 installs
+(5d9080e5 / 4959), re-applies 983's two anchors to that text, and pins its own output
+(8372914b / 5435). Those pins were derived by performing the same string operation the
+migration performs, and the result matches a value measured independently on a rehearsal
+database before the file existed. That agreement is what makes the derivation trustworthy
+rather than a second opinion.
+
+985 and 984 do it wrong. 985 re-creates `_pos_void_core` and `cashier_return_sale` from
+bodies it assumes, and its postcheck asserts the body it just installed, so two green checks
+sit over a lost fix. 984 re-creates `cashier_return_sale` and `cashier_return_undo` the same
+way. Neither carries 983's composition forward, and 983's pins do not catch it, because 983
+runs before them and its pins are satisfied at their own position. That is the shape of the
+failure: every file passes, and the effect is gone.
+
+Before writing a re-creator: name every function the file re-creates. For each, find the
+highest migration below it that touches the same function and read what that file did - a pin,
+an anchor replacement, a signature change. Re-apply what you find, then pin the body installed
+at your own number. A re-creator that cannot say which earlier files touched its functions is
+not ready to land.
+
+## An insertion between a statement and its GET DIAGNOSTICS disarms the capture
+
+`GET DIAGNOSTICS v_rows = ROW_COUNT` reports the row count of the last command that ran in the
+block, not of the statement you meant. Insert anything between the two - a PERFORM, a
+`set_config` pair, a log line - and the capture reports your insertion, which is usually zero or
+one, and the branch it feeds goes dead. Nothing raises. The source still reads correctly. A test
+that checks the branch is present still passes.
+
+Worked example, 2026-12-07. 983 replaces an existing reset line in `_pos_void_core` with a two-line
+reset: it anchors on `PERFORM set_config('pos.stock_kind', '', true);` and appends
+`PERFORM set_config('pos.stock_ledger', '', true);` after it (983 lines 64 and 72-73). In
+production's body that pair sits between the products UPDATE and the capture, which is what makes
+the placement dangerous: inserted there, the capture would read the PERFORM instead of the UPDATE,
+and the zero/non-zero branch it feeds would never fire. The merchant app lane's file puts its
+reset after the capture instead. 983 is harmless today only because 1001 rewrote both bodies from
+its own text - 1001 at master carries the UPDATE and `GET DIAGNOSTICS v_rows = ROW_COUNT` two lines
+apart with no `set_config` between them (lines 292-294) - which is the same accident as the
+re-creator problem above, and it stops being harmless the moment someone stops overwriting.
+
+Which parts of that this guide opened: the 983 anchor and its replacement text, and 1001's body at
+master. That production's body has the reset pair between the UPDATE and the capture is the money
+lane's reading of production, and it is the one fact in the paragraph this guide has not read
+itself.
+
+Before inserting anything into an existing body: find every `GET DIAGNOSTICS` in it, and place
+the insertion after the capture rather than after the statement it captures. If the insertion has
+to sit between them, capture the row count into a variable of your own first.
+
+## A test that pins an error code has to prove the code is in the body that answers
+
+Asserting that a call returns `LEDGER_DEBIT_SHORT` proves the call returned that string. It does
+not prove the string is in the migration head rather than in a body some later file re-emitted
+without it. A behavioural pin passes against a body that never contained the code, because the
+case raises on the wrong answer rather than on a missing string.
+
+What proves it is two assertions on the same body, both read from `pg_get_functiondef`: the code
+is present, and the construct it replaced is absent. Both, or the pin is a description of what
+happened when the test ran.
+
+Read the definition through one expression, named here so that nobody reinvents a slightly
+different one:
+
+    regexp_replace(pg_get_functiondef(<function>), '--[^\n]*', '', 'g')
+
+Strip for both assertions, not only the presence one. On a presence check the stripping is what
+stops a comment that mentions the code from satisfying the assertion. On an absence check it works
+the other way round: a comment recording that the old code is gone would fail an absence check
+that did not strip, so the file would be refused for being well documented. One expression, both
+assertions, and neither failure can happen.
+
+Measured on the money set at the heads named, 2026-12-07:
+
+- `1052_commission_topup_two_decimals_test.sql` at `1ac73c4c` is the pattern done in full.
+  `AMOUNT_NOT_TWO_DECIMALS` appears four times: twice behaviourally, in `is(...->>'code', ...)`,
+  and once inside an `ok()` carrying three clauses on
+  `pg_get_functiondef('public.merchant_request_commission_topup(numeric,text,text,uuid,text)')` -
+  the code is present, the old rounding insert (`VALUES (v_m, round(p_amount, 2)`) is absent, and
+  the refusal sits after the duplicate branch. Two of those clauses are what this rule asks for;
+  the third is an ordering check against a different mutation, and it earns its place.
+- `1051_revoke_client_cash_payout_test.sql` at `73469a6e` cannot drift this way, because it pins
+  privilege rather than a body: six `has_function_privilege` assertions over the two functions,
+  two `obj_description` position checks for the `1051 acl pre-image: ` record, and two
+  `throws_ok` cases naming SQLSTATE `42501`, which the revoke itself produces. A later file that
+  grants EXECUTE back breaks it loudly; no re-emit can make it pass for the wrong reason.
+- `1055_payout_debit_on_paid_test.sql` is the live instance of the gap. It asserts
+  `LEDGER_DEBIT_SHORT` behaviourally, `is(...->>'code', 'LEDGER_DEBIT_SHORT', 'short legacy debit:
+  refused by name, with both figures')`, then a `count(*) = 1` on the debit rows, and nothing in
+  the file reads `pg_get_functiondef` for that code. It is green today and it would be green
+  against a body that never contained the string. This is the shape the rule exists to catch.
+- `971_user_region_authority_test.sql` is worth reading twice, because it changes between refs.
+  At master, 686 lines: a `DO` block reads `pg_get_functiondef` over `admin_mark_payout_paid` and
+  `admin_reverse_payout` and raises if `LEDGER_NOT_RECONCILED` is missing from either body, and
+  case (d) deletes a payout's debit row, drives mark-paid, and asserts the code comes back with
+  the request still `approved`. That is the presence half without the absence half. At `dfb65077`,
+  963 lines, it is the pattern done properly: the presence check is on
+  `INSERT INTO public.merchant_ledger`, read through the comment-stripping `regexp_replace` above,
+  with a comment saying a check for `LEDGER_NOT_RECONCILED` would pin a string the payout
+  migration deletes; and case (d) asserts `LEDGER_DEBIT_SHORT`, then both figures (`debited` 20
+  against a 50 request), then that the refused call wrote no second debit row. Cite the ref
+  whenever you cite this file, and re-read it before you do.
+
+Reach for this whenever the test's value depends on a specific refusal code being the one the
+head returns. If the code is only the answer to a question the test asks, and the test fails on
+any other answer, the two assertions are what turn it from a report on the last run into a pin
+on the body.
+
+## Reading a ref without a checkout
+
+The GitHub contents endpoint answers over the same path used to fetch a single file, so a
+directory at any ref can be enumerated without a clone:
+
+    https://api.github.com/repos/<owner>/<repo>/contents/supabase/tests?ref=<branch or sha>
+
+and a pull request's changed files, which is faster when the only question is what a branch adds:
+
+    https://api.github.com/repos/<owner>/<repo>/pulls/<number>/files?per_page=5&page=N
+
+Two limits are worth knowing before trusting either. The response carries patches as well as
+names, so one page is large: ask for five files per page rather than a hundred, or the fetch is
+cut off mid-patch and the names after the cut are simply absent, which reads exactly like files
+that do not exist. And a listing answers for the ref you named, so name a ref and not "the
+branch": a head that moved between two reads has two different answers.
+
+On 2026-12-07 a keeper reported that this work could not list a branch's tree, and on the
+strength of that guessed five filenames. All five were wrong and all three files existed. "I
+cannot enumerate" was never true. The general form: before reporting a limit, try the limit.
+
+## A rollback restores the state immediately before its own file
+
+A rollback must restore the state immediately before its own file, not the state before the files
+above it. The difference is invisible in a diff that shows a `DROP` and a `CREATE`: both read as
+putting something back.
+
+Measured on 1055's rollback as pushed, `supabase/rollback/1055_payout_debit_on_paid_rollback.sql`
+at `dfb65077`, 546 lines:
+
+- line 93 drops `admin_mark_payout_paid(uuid, text, text)`, the three-argument form 1055 created,
+  and line 364 re-creates the two-argument form. The function comes back.
+- the body it restores predicates on `_is_country_admin_uid(auth.uid())` at line 376, not on
+  1022's owner-only marker, and no `-- 1022: owner only` marker appears anywhere in the file. The
+  same predicate returns at lines 269, 441 and 513, so four admin doors go back from owner-only to
+  any country admin.
+- `_merchant_payout_cap` is dropped at line 95 and the restored `merchant_request_payout` (417's
+  body, line 109) calls no cap, so 1023's request and daily caps go with it.
+
+Its own header says it restores 417's, 749's and 610's bodies "exactly as their own migrations
+write them". That is the defect stated as a design: the baseline is each body's original
+migration, not the body in place immediately before 1055. It is the same mistake as 985
+overwriting `_pos_void_core` as though 983 did not exist, with the direction reversed, which is
+why the diff reads as a restoration instead of an overwrite.
+
+Two consequences follow, and the second is why this survived review.
+
+1. A rollback's postcheck has the same problem as a forward file's. "Refuses if the restored body
+   lacks the marker" is a name check, and a body carrying the marker with the wrong predicate
+   passes it. The postcheck should compare against the exact bytes the rollback installs, or
+   against a hash of the body the chain actually held immediately before this file.
+2. Direction changes legibility. A forward file that re-emits a body shows its own text in the
+   diff and can be read for what it is. A rollback that re-emits a body shows a `DROP` and a
+   `CREATE` and looks like it is putting something back. Same defect, opposite legibility.
+
+The test for a rollback file is therefore whether every body it installs is the body the chain
+held at its own number minus one. Where no file holds that body, the file cannot restore it, and
+what it does instead is a forward change and should be described as one.
+
+## A pin on a body a stub schema cannot build cannot be verified
+
+A pin on a body that a stub schema cannot build is a pin nothing can verify. The measurement has to
+happen on a database where the body's own dependencies are installed, which means the chain run to
+the mark, not the function in isolation.
+
+Two instances, an hour apart, on 2026-12-07:
+
+- `supabase/migrations/971_user_region_write_path.sql` line 314 pins `md5(prosrc)` of
+  `_member_region_id` at `c90e20e242e6df18bd5fb661f4e4a237`, with a comment above it naming the
+  convention and the 124-byte body it expects. On a stub schema that does not carry that body the
+  block aborts before its payout edits run at all, so the edits are untested and the failure that
+  surfaces belongs to the pin, not to them.
+- 1022's own guard refuses the same bodies outright, at line 119 for `admin_review_payout` and
+  lines 123 and 127 for the other two: `1022: admin_review_payout lost 971's approval-region
+  recording`. That is the same fact arriving as a refusal rather than as an abort, which makes it
+  easier to read and no less a statement that the environment is wrong.
+
+The consequence for a rollback is direct. The bytes a rollback must restore are the body the chain
+held immediately before its own file, so capturing them needs a target that holds that state. For
+1055's rollback that target does not exist today: 1022 and 1023 are not on master, so nothing holds
+the state immediately before 1055. The sequence is #1104 first, then a chain run to the 1023 mark,
+then the bytes. Until then the rollback header's "not to be used" stands, and it should.

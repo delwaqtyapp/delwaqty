@@ -47,6 +47,7 @@ DECLARE
   o uuid := gen_random_uuid(); m1u uuid := gen_random_uuid(); m2u uuid := gen_random_uuid();
   m3u uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid(); m3 uuid := gen_random_uuid();
+  ord1 uuid := gen_random_uuid(); ord3 uuid := gen_random_uuid();
 BEGIN
   INSERT INTO auth.users(id, email) VALUES
     (o, o::text||'@example.invalid'),
@@ -73,8 +74,15 @@ BEGIN
     VALUES (m1, 'adjust', NULL, 50, 50, 'compensation', o);
   INSERT INTO public.merchant_commission_accounts(merchant_id, balance) VALUES (m1, -20)
     ON CONFLICT (merchant_id) DO UPDATE SET balance = -20;
+  -- The commission row carries an order because merchant_commission_ledger_check allows
+  -- only topup and adjust without an order_id: a charge with no order is a row the table
+  -- refuses. This is the shape the till writes anyway, and the commission row on the
+  -- order is also what keeps m1's dues final - pend counts only delivered cash orders
+  -- that have no commission row yet.
+  INSERT INTO public.orders(id, user_id, merchant_id, status, payment_method, subtotal, delivery_fee, total_amount, payment_status, created_at)
+    VALUES (ord1, m1u, m1, 'delivered', 'cash', 20, 0, 20, 'paid', now());
   INSERT INTO public.merchant_commission_ledger(merchant_id, kind, order_id, amount, balance_after, created_at)
-    VALUES (m1, 'commission', NULL, -20, -20, now());
+    VALUES (m1, 'commission', ord1, -20, -20, now());
 
   -- m2: a delivered cash order since the reconcile date with no commission row yet,
   -- so its dues are not final and the door must refuse rather than read them as zero.
@@ -88,8 +96,10 @@ BEGIN
   -- m3: nothing held, and commission owed - the cap is zero and must name itself
   -- rather than accept a request for nothing.
   INSERT INTO public.merchant_commission_accounts(merchant_id, balance) VALUES (m3, -50);
+  INSERT INTO public.orders(id, user_id, merchant_id, status, payment_method, subtotal, delivery_fee, total_amount, payment_status, created_at)
+    VALUES (ord3, m3u, m3, 'delivered', 'cash', 50, 0, 50, 'paid', now());
   INSERT INTO public.merchant_commission_ledger(merchant_id, kind, order_id, amount, balance_after, created_at)
-    VALUES (m3, 'commission', NULL, -50, -50, now());
+    VALUES (m3, 'commission', ord3, -50, -50, now());
 END
 $f$;
 $t$, 'fixtures: two shops, one with final dues and one with dues still pending');

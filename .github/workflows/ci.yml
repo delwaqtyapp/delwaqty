@@ -86,7 +86,7 @@ jobs:
           # the test job, unconditionally, with its own self-test). A tool script on
           # neither list is unclassified on purpose: that is how the next generator gets
           # noticed instead of silently skipped.
-          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule|check_l10n_order)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
           unclassified=$(echo "$files" | grep -vE "$known" || true)
           if [ -n "$unclassified" ]; then
             echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
@@ -109,6 +109,20 @@ jobs:
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Check formatting
         run: dart format --set-exit-if-changed .
+
+      - name: Generated l10n order
+        # gen-l10n emits one getter per message, in the order the template ARB
+        # lists them, and `flutter pub get` runs it. A generated file in any
+        # other order compiles, the format step reports no change on it, and the
+        # next pub get rewrites it - so every developer gets a dirty tree and
+        # the diff they see is not theirs. Nothing read the order: the 1013
+        # rebase merged lib/l10n without a conflict and left the inserted keys
+        # out of ARB order, and two open branches carry it wrong today
+        # (feat/961-payout-request-region-gate, fix/977-insurance-payout).
+        # Master is in order, so this cannot turn master red on its own.
+        run: |
+          python3 tool/check_l10n_order.py --self-test
+          python3 tool/check_l10n_order.py
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 

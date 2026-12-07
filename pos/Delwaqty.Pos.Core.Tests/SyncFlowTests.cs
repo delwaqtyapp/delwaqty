@@ -46,6 +46,54 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task A_Resend_Sends_Only_The_Op_That_Was_Pressed()
+        {
+            var refused = OutboxPayloads.SaleVoid("sale-1", "سبب");
+            var other = OutboxPayloads.BulkPricePct(10);
+            var answer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + refused.OpId + "\",\"ok\":true}]}";
+            var stub = new StubHandler().Ok(answer);
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(refused);
+                store.Enqueue(other);
+                store.MarkRejected(refused.OpId, "NON_POSITIVE_QTY:9f2c-11", DateTimeOffset.UtcNow);
+                var engine = new SyncEngine(store, client, "m-1");
+
+                var res = await engine.ResendOneAsync(refused.OpId);
+
+                Assert.Equal(1, res.Synced);
+                Assert.Equal(0, res.Failed);
+                Assert.Single(stub.Requests);                       // one push, not a flush
+                Assert.Contains(refused.OpId, stub.Requests[0].Body);
+                Assert.DoesNotContain(other.OpId, stub.Requests[0].Body);
+                Assert.Equal(1, store.PendingCount());              // the other op was not swept along
+                Assert.Equal(0, store.RejectedCount());
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task A_Resend_Of_An_Unconfirmed_Close_Sends_Nothing()
+        {
+            var close = OutboxPayloads.DailyClose("shift-1", 500m);
+            var stub = new StubHandler();
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(close);
+                store.MarkUnconfirmed(close.OpId, PushRejection.ShiftNotOpen, DateTimeOffset.UtcNow);
+                var engine = new SyncEngine(store, client, "m-1");
+
+                var res = await engine.ResendOneAsync(close.OpId);
+
+                Assert.Equal(PushRejection.NotRetryable, res.Error);
+                Assert.Empty(stub.Requests);
+                Assert.Equal(0, store.PendingCount());
+                Assert.Equal(1, store.RejectedCount());
+            }
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task ShiftOpen_Corrected_While_The_Push_Is_In_Flight_Is_Sent_Again()
         {
             var open = OutboxPayloads.ShiftOpen(0m);

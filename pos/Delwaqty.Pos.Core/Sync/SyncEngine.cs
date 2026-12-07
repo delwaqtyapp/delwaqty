@@ -192,6 +192,35 @@ namespace Delwaqty.Pos.Core.Sync
         /// committed, before the map was saved; older server build) keeps the
         /// op queued — never adopted from an arbitrary open shift (#117b).
         /// </summary>
+        /// <summary>
+        /// Try one refused op again, once, and only that op. A flush sends everything queued;
+        /// this sends the row the cashier picked and nothing else, so the answer on the screen
+        /// is the answer to his press.
+        ///
+        /// The op keeps its id, which is the whole safety argument: the server answers a replay
+        /// of a sale it already booked as a duplicate and books nothing. An op that was never
+        /// refused, or one whose refusal was unconfirmed, is not retryable and nothing is sent -
+        /// a close answered SHIFT_NOT_OPEN may have landed, and resending it would turn "I
+        /// cannot tell whether this landed" into "try again".
+        /// </summary>
+        public async Task<FlushResult> ResendOneAsync(string opId)
+        {
+            var result = new FlushResult();
+            if (!_store.ClearRejection(opId))
+            {
+                result.Error = PushRejection.NotRetryable;
+                return result;
+            }
+            var op = _store.Get(opId);
+            if (op == null)
+            {
+                result.Error = PushRejection.NotRetryable;
+                return result;
+            }
+            await PushBatch(new List<OutboxOp> { op }, result, new HashSet<string>()).ConfigureAwait(false);
+            return result;
+        }
+
         private async Task FlushShiftOpen(OutboxOp op, FlushResult result,
             HashSet<string> failedIds, HashSet<string> unresolvedShifts)
         {

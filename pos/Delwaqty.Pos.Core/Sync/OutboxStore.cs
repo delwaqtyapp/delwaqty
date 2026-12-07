@@ -189,6 +189,29 @@ namespace Delwaqty.Pos.Core.Sync
             return list;
         }
 
+        /// <summary>One queued op by id, or null when it is not waiting to be uploaded.</summary>
+        public OutboxOp Get(string opId)
+        {
+            if (string.IsNullOrWhiteSpace(opId)) return null;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT op_id, type, payload, created_offline_at, attempts FROM outbox" +
+                    " WHERE op_id = $id AND synced = 0;";
+                cmd.Parameters.AddWithValue("$id", opId);
+                using (var r = cmd.ExecuteReader())
+                {
+                    if (!r.Read()) return null;
+                    return new OutboxOp(r.GetString(1), r.GetString(2))
+                    {
+                        OpId = r.GetString(0),
+                        CreatedOfflineAt = DateTimeOffset.Parse(r.GetString(3)),
+                        Attempts = r.GetInt32(4),
+                    };
+                }
+            }
+        }
+
         /// <summary>
         /// True while the op is still waiting to be uploaded. A synced op can no
         /// longer be corrected, and UpdatePayload refuses to touch it.

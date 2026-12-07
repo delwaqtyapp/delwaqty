@@ -43,6 +43,9 @@ namespace Delwaqty.Pos.Core.Sync
         /// </summary>
         public const string KindUnconfirmed = "unconfirmed";
 
+        /// <summary>Not a refusal the till can retry: nothing was refused, or it was unconfirmed.</summary>
+        public const string NotRetryable = "NOT_RETRYABLE";
+
         /// <summary>
         /// True when the answer leaves the queue but cannot say whether the write landed: a
         /// close answered SHIFT_NOT_OPEN. The till must not record it as a refusal.

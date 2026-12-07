@@ -65,6 +65,15 @@ BEGIN
 END
 $guard$;
 
+-- A pushed sale can no longer declare itself a return. Until 1080 the body carried
+-- `IF v_qty < 0 THEN v_has_return := true`, and a negative line from a staff actor without
+-- can_return appended that token to v_perm. The qty refusal below raises before the line can
+-- be reached, so the flag could only ever be false: a dead branch with a live reader, which
+-- is the shape that gets someone hurt later, because the next reader of this body concludes
+-- negative lines are still tolerated on this path. The setter, the flag, its per-item reset
+-- and the append are all gone. A return arrives through the returns path (984, and 999 for
+-- the zero-value case), never by pushing a negative line at this function.
+--
 CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops jsonb, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -123,7 +132,6 @@ DECLARE
   v_gross numeric;
   v_disc_total numeric;
   v_disc_pct numeric;
-  v_has_return boolean;
 BEGIN
   -- 631: 589's coarse owner-only gate is replaced by 471's actor choke
   -- point. Admins still never pass (471's _cashier_actor knows owner and
@@ -282,7 +290,6 @@ BEGIN
         v_repriced := 0;
         v_gross := 0;
         v_disc_total := 0;
-        v_has_return := false;
         FOR v_item IN SELECT * FROM jsonb_array_elements(v_op->'payload'->'items') LOOP
           v_prod := NULLIF(v_item->>'product_id','')::uuid;
           v_qty := (v_item->>'qty')::numeric;
@@ -364,7 +371,6 @@ BEGIN
           v_subtotal := v_subtotal + (v_unit * v_qty - v_line_disc);
           v_gross := v_gross + (v_unit * v_qty);
           v_disc_total := v_disc_total + v_line_disc;
-          IF v_qty < 0 THEN v_has_return := true; END IF;
         END LOOP;
         v_discount := LEAST(GREATEST(COALESCE((v_op->'payload'->>'discount_amount')::numeric, 0), 0),
                             v_subtotal);
@@ -373,9 +379,6 @@ BEGIN
         -- happened is never refused here; the missing flags are recorded on
         -- the row instead.
         IF v_actor.actor_kind = 'staff' THEN
-          IF v_has_return AND COALESCE((v_actor.flags ->> 'can_return')::boolean, false) IS NOT TRUE THEN
-            v_perm := v_perm || to_jsonb('can_return'::text);
-          END IF;
           IF v_client_priced > 0 AND COALESCE((v_actor.flags ->> 'can_change_price')::boolean, false) IS NOT TRUE THEN
             v_perm := v_perm || to_jsonb('can_change_price'::text);
           END IF;
@@ -708,7 +711,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  IF md5(v_src) <> 'c562fc8f0cb34deda52261d05b3e6714' OR length(v_src) <> 34464 THEN
+  IF md5(v_src) <> '0eb860302a7ce0e7765c03e9642f3f94' OR length(v_src) <> 34165 THEN
     RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;
@@ -724,6 +727,9 @@ BEGIN
   END IF;
   IF position('NEGATIVE_CLIENT_PRICE' in v_src) = 0 OR position('NEGATIVE_CLIENT_PRICE' in v_src) > v_clamp THEN
     RAISE EXCEPTION '1080 post: the client-price refusal is missing, or sits after the money maths';
+  END IF;
+  IF position('v_has_return' in v_src) <> 0 THEN
+    RAISE EXCEPTION '1080 post: the negative-line return flag is back in the body - a pushed sale must not be able to declare itself a return';
   END IF;
   IF position('v_cp := true;' in v_src) = 0 THEN
     RAISE EXCEPTION '1080 post: the client-priced fallback is gone - a positive offline price must still sell';

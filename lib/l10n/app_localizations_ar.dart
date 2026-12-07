@@ -12991,7 +12991,17 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String supplyReceiptsCount(int count) {
-    return '$count إيصالات';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count إيصال',
+      many: '$count إيصالًا',
+      few: '$count إيصالات',
+      two: 'إيصالان',
+      one: 'إيصال واحد',
+      zero: 'مفيش إيصالات',
+    );
+    return '$_temp0';
   }
 
   @override

@@ -5535,7 +5535,7 @@
   "@supplyReceiptsLastSync": {"placeholders": {"when": {"type": "String"}}},
   "supplyReceiptsSection": "Receipts",
   "@supplyReceiptsSection": {"placeholders": null},
-  "supplyReceiptsCount": "{count} receipts",
+  "supplyReceiptsCount": "{count, plural, =0{No receipts} =1{1 receipt} other{{count} receipts}}",
   "@supplyReceiptsCount": {"placeholders": {"count": {"type": "int"}}},
   "supplyReceiptsEmptyTitle": "No receipts in this period",
   "@supplyReceiptsEmptyTitle": {"placeholders": null},

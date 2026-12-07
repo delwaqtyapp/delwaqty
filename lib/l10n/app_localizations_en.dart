@@ -13148,7 +13148,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String supplyReceiptsCount(int count) {
-    return '$count receipts';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count receipts',
+      one: '1 receipt',
+      zero: 'No receipts',
+    );
+    return '$_temp0';
   }
 
   @override

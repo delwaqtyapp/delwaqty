@@ -5251,7 +5251,7 @@
   "supplyReceiptsStale": "قديمة",
   "supplyReceiptsLastSync": "آخر مزامنة: {when}",
   "supplyReceiptsSection": "الإيصالات",
-  "supplyReceiptsCount": "{count} إيصالات",
+  "supplyReceiptsCount": "{count, plural, =0{مفيش إيصالات} one{إيصال واحد} two{إيصالان} few{{count} إيصالات} many{{count} إيصالًا} other{{count} إيصال}}",
   "supplyReceiptsEmptyTitle": "مفيش إيصالات في الفترة دي",
   "supplyReceiptsEmptyBody": "لسه مفيش فلوس مستلمة في الفترة دي. ده مش معناه إن مفيش مبيعات — بس لسه مفيش إيصال اتسجّل هنا.",
   "supplyReceiptsOrderRef": "طلب #{ref}",

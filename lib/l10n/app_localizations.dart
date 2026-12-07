@@ -24213,7 +24213,7 @@ abstract class AppLocalizations {
   /// No description provided for @supplyReceiptsCount.
   ///
   /// In en, this message translates to:
-  /// **'{count} receipts'**
+  /// **'{count, plural, =0{No receipts} =1{1 receipt} other{{count} receipts}}'**
   String supplyReceiptsCount(int count);
 
   /// No description provided for @supplyReceiptsEmptyTitle.

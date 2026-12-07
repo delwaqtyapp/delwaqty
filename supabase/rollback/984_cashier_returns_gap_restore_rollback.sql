@@ -423,3 +423,9 @@ BEGIN
   RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the pre-984 shape and did NOT touch supabase_migrations.schema_migrations. The 984 row is still there, so the next pending-only deployment WILL NOT re-apply 984. Remove it before the next deployment if the returns feature should come back: DELETE FROM supabase_migrations.schema_migrations WHERE version = ''984''; and expect DELETE 1 - DELETE 0 means it was already gone, and someone should ask why. Confirm this rollback committed first: if the connection died at COMMIT, removing the row now leaves the returns objects behind and the next deployment will select 984 again.';
 END
 $post$;
+
+-- 984 created public.migration_preimages to record what it replaced. It goes with the rest of 984:
+-- once this rollback has acted on the pre-image, the row would only be read by a second rollback,
+-- which must refuse, and dropping it means a later re-apply captures the live shape fresh instead of
+-- inheriting a stale one.
+DROP TABLE IF EXISTS public.migration_preimages;

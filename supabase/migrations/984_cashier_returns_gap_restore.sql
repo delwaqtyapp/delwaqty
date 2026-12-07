@@ -765,15 +765,54 @@ $function$;
 -- six-argument body it replaced, or "absent" when there was none, and the same for the
 -- five-argument one. obj_description() reads it back and no body hash moves, because a comment on
 -- the function is not a comment inside prosrc.
+--
+-- The capture is also written to a table, because a marker can be lost and a rerun must not be
+-- allowed to overwrite the record of what the first run saw. The table says what was here before
+-- 984; the marker says 984 installed here; ON CONFLICT DO NOTHING is what makes the first capture
+-- final.
+CREATE TABLE IF NOT EXISTS public.migration_preimages (
+  migration text NOT NULL,
+  object_name text NOT NULL,
+  md5 text NOT NULL,
+  body_length integer,
+  captured_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (migration, object_name)
+);
+
 DO $install_close$
 DECLARE
   v_prev6 text;
   v_prev5 text;
+  v_md5 text;
+  v_len int;
+  v_marker text;
+  v_oid oid;
 BEGIN
+  -- The guard asks the rollback's question first: is this file already installed here? If the marker
+  -- is there, it is, so nothing is captured, no marker is written and nothing is installed. Without
+  -- this, a rerun on a partially applied database - the install ran, the marker was lost - captures
+  -- the body this file itself installed, records it as the pre-image, and the rollback then
+  -- "restores" 984's own body and reports success. That is the same defect the marker exists to fix,
+  -- one level up: a rollback that cannot tell what it put there.
+  v_oid := to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
+  IF v_oid IS NOT NULL AND obj_description(v_oid, 'pg_proc') LIKE '984:%' THEN
+    RAISE NOTICE '984: already installed here (marker present); nothing captured, nothing installed';
+    RETURN;
+  END IF;
+
   SELECT prosrc INTO v_prev6 FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
   SELECT prosrc INTO v_prev5 FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
+
+  -- First capture only: a rerun whose marker was lost still records what the FIRST run saw, not the
+  -- body this file installed. A row already there is left exactly as it is.
+  INSERT INTO public.migration_preimages (migration, object_name, md5, body_length)
+  VALUES ('984', 'cashier_daily_close/6',
+          CASE WHEN v_prev6 IS NULL THEN 'absent' ELSE md5(v_prev6) END, length(v_prev6)),
+         ('984', 'cashier_daily_close/5',
+          CASE WHEN v_prev5 IS NULL THEN 'absent' ELSE md5(v_prev5) END, length(v_prev5))
+  ON CONFLICT (migration, object_name) DO NOTHING;
 
   DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, text);
 
@@ -894,9 +933,15 @@ END;
 $function$;
 $ddl$;
 
-  EXECUTE format('COMMENT ON FUNCTION public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) IS %L',
-    '984:replaced6=' || coalesce(md5(v_prev6) || ':' || length(v_prev6), 'absent')
-    || ';replaced5=' || coalesce(md5(v_prev5) || ':' || length(v_prev5), 'absent'));
+  -- The marker is written from the stored capture, never from the current prosrc. On a rerun those
+  -- are two different things, and the one the rollback must act on is the stored one.
+  SELECT md5, body_length INTO v_md5, v_len FROM public.migration_preimages
+   WHERE migration = '984' AND object_name = 'cashier_daily_close/6';
+  v_marker := '984:replaced6=' || coalesce(v_md5 || ':' || v_len, 'absent');
+  SELECT md5, body_length INTO v_md5, v_len FROM public.migration_preimages
+   WHERE migration = '984' AND object_name = 'cashier_daily_close/5';
+  v_marker := v_marker || ';replaced5=' || coalesce(v_md5 || ':' || v_len, 'absent');
+  EXECUTE format('COMMENT ON FUNCTION public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) IS %L', v_marker);
 END
 $install_close$;
 

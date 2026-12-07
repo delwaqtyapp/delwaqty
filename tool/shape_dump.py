@@ -25,15 +25,17 @@ out as an explicit `GRANT EXECUTE ... TO PUBLIC`, so the artifact states the ACL
 instead of relying on a default that a later change could move.
 
 This paragraph used to say "every grant on every table and view", and that was
-false. Production holds 27 column grants - 11 columns of public.cashier_devices,
-15 of public.merchant_staff, and id on public.products - and `authenticated` has
-no table-level SELECT on the first two, so those column grants are its only read
-path to either table. The artifact that exists to rebuild a target's shape
-produced a database where the cashier app could not read either table, and a
-rehearsal built from it would have shown a failure the target does not have and
-would have been believed, because the artifact is the thing the rehearsal is
-checked against. The list below was written by someone who knew four categories
-they had left out, and there were five:
+false. A grant that names a column lives in pg_attribute.attacl, not in relacl,
+and on the relations where `authenticated` holds no table-level SELECT those
+column grants are its only read path to the rows. The artifact that exists to
+rebuild a target's shape produced a database where the cashier app could not
+read either of the two tables it depends on, and a rehearsal built from it would
+have shown a failure the target does not have and would have been believed,
+because the artifact is the thing the rehearsal is checked against. The count is
+not written here: the artifact prints it, in its own `-- SHAPE_DUMP COLUMN ACLS`
+line, and a number in this paragraph would go stale the first time the schema
+moved. The list below was written by someone who knew four categories they had
+left out, and there were five:
 check this paragraph against the catalog, not against memory.
 
 Coverage stops at relation, column and function grants on the tables, views and
@@ -194,9 +196,9 @@ SELECT c.relname,
 """
 
 # A grant that names a column lives in pg_attribute.attacl, not in relacl, and
-# the two are not redundant: production holds 27 column grants on two tables
-# where `authenticated` has NO table-level SELECT at all, so the column grants
-# are its only read path to public.cashier_devices and public.merchant_staff.
+# the two are not redundant: production holds column grants on relations where
+# `authenticated` has NO table-level SELECT at all, so on those relations the
+# column grants are its only read path.
 # A dump that reads only relacl restores a database where those reads fail, and
 # every object count in the rehearsal still matches, because a column grant is
 # not an object. aclexplode(NULL) returns no rows, so a column with no explicit
@@ -492,7 +494,7 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
 
     # Column grants, which relacl does not contain and an object count cannot
     # see. The count line is the artifact's own promise, so a rehearsal can
-    # compare production's 27 against the restore's 27 instead of comparing
+    # compare production's count against the restore's instead of comparing
     # nothing and calling it equal.
     column_acls = list(transport.read_only_rows(
         COLUMN_ACLS % (quote(schema), sql_array(relations)))) if relations else []

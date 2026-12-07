@@ -187,6 +187,16 @@ def main():
         failures.append("column grants must be read from pg_attribute.attacl, "
                         "which is where they live")
 
+    # A number written into a docstring or a comment is a claim that goes stale
+    # the first time the schema moves, and the artifact already prints the live
+    # count. Paired with the promise-line assertion above, which is the positive
+    # half: the count must be in the artifact, and out of the prose.
+    source = Path(shape_dump.__file__).read_text(encoding="utf-8")
+    for stale in ("27 column grants", "production's 27", "11 columns of"):
+        if stale in source:
+            failures.append("a hardcoded count in prose goes stale and the artifact "
+                            "prints the live one: %r is still in the source" % stale)
+
     # Function grants: the class where being wrong widens the surface instead of
     # narrowing it. A function created without an ACL is PUBLIC-executable, so
     # every function needs an explicit REVOKE, and the default case needs the

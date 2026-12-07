@@ -153,8 +153,24 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   }
 
   Future<void> _yes(HomeArea area) async {
-    final ok = await confirmHomeArea(ref, area);
-    if (!mounted || !ok) return;
+    final result = await confirmHomeArea(ref, area);
+    if (!mounted) return;
+    if (result != HomeAreaConfirmResult.saved) {
+      // The card stays, so the member can pick again. REGION_INVALID means the
+      // area itself is gone or inactive and only they can fix it; anything else
+      // is a failure on our side and gets the generic line.
+      final l10n = AppLocalizations.of(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result == HomeAreaConfirmResult.invalidRegion
+                ? l10n.regionUnavailable
+                : l10n.regionSelectionFailed,
+          ),
+        ),
+      );
+      return;
+    }
     _savedTimer?.cancel();
     setState(() {
       _savedStrip = true;

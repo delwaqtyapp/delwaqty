@@ -157,7 +157,10 @@ class SupabaseRegionDataSource implements RegionDataSource {
         params: {'p_region_id': regionId, 'p_source': source.code},
       );
       if (res is Map && res['ok'] != true) {
-        throw RegionException('Failed to save user region: ${res['code']}');
+        throw RegionException(
+          'Failed to save user region: ${res['code']}',
+          code: res['code'] as String?,
+        );
       }
     } on RegionException {
       rethrow;

@@ -12958,4 +12958,104 @@ class AppLocalizationsAr extends AppLocalizations {
   String adminPayoutCapsLine(String perRequest, String perDay) {
     return 'الحد: $perRequest للطلب الواحد، و$perDay في اليوم.';
   }
+
+  @override
+  String get supplyReceiptsTotalLabel => 'إجمالي المستلم';
+
+  @override
+  String get supplyReceiptsTotalNote =>
+      'محسوب من الإيصالات وقت القراءة — مش رصيد مخزّن';
+
+  @override
+  String get supplyReceiptsRangeToday => 'اليوم';
+
+  @override
+  String get supplyReceiptsRangeMonth => 'الشهر';
+
+  @override
+  String get supplyReceiptsRangeAll => 'الكل';
+
+  @override
+  String get supplyReceiptsFresh => 'محدثة';
+
+  @override
+  String get supplyReceiptsStale => 'قديمة';
+
+  @override
+  String supplyReceiptsLastSync(String when) {
+    return 'آخر مزامنة: $when';
+  }
+
+  @override
+  String get supplyReceiptsSection => 'الإيصالات';
+
+  @override
+  String supplyReceiptsCount(int count) {
+    return '$count إيصالات';
+  }
+
+  @override
+  String get supplyReceiptsEmptyTitle => 'مفيش إيصالات في الفترة دي';
+
+  @override
+  String get supplyReceiptsEmptyBody =>
+      'لسه مفيش فلوس مستلمة في الفترة دي. ده مش معناه إن مفيش مبيعات — بس لسه مفيش إيصال اتسجّل هنا.';
+
+  @override
+  String supplyReceiptsOrderRef(String ref) {
+    return 'طلب #$ref';
+  }
+
+  @override
+  String supplyReceiptsInvoiceRef(String ref) {
+    return 'فاتورة #$ref';
+  }
+
+  @override
+  String get supplyReceiptsNoReference => 'بدون مرجع';
+
+  @override
+  String supplyReceiptsReference(String ref) {
+    return 'مرجع: $ref';
+  }
+
+  @override
+  String get supplyReceiptsWithCaptain => 'لسه مع الكابتن';
+
+  @override
+  String get supplyReceiptsCaptainTotal => 'إجمالي اللي لسه مع الكابتن';
+
+  @override
+  String get supplyReceiptsWithCaptainNote =>
+      'أجرة التوصيل اللي لسه ما اتدفعتش للكابتن. أكّد لما تدفعهاله.';
+
+  @override
+  String get supplyReceiptsDriverHeading => 'أجرة توصيل لسه مستحقة لك';
+
+  @override
+  String get supplyReceiptsDriverNote =>
+      'أجرة التوصيل اللي لسه ما استلمتهاش من المحل. أكّد لما تستلمها.';
+
+  @override
+  String get supplyReceiptsMethodVodafoneCash => 'فودافون كاش';
+
+  @override
+  String get supplyReceiptsTotalMixed =>
+      'أكتر من عملة في الفترة دي، فمفيش إجمالي واحد.';
+
+  @override
+  String get supplyReceiptsRangeFailed =>
+      'تعذر تحميل إيصالات الفترة دي. ده مش معناه إن مفيش إيصالات.';
+
+  @override
+  String get supplyReceiptsRefreshFailed =>
+      'آخر تحديث فشل. اللي ظاهر هو آخر قراءة ناجحة.';
+
+  @override
+  String get supplyReceiptsPayerCounter => 'كاشير';
+
+  @override
+  String supplyReceiptsCaptainName(String name) {
+    return 'كابتن $name';
+  }
 }

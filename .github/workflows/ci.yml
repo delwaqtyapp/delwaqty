@@ -121,6 +121,21 @@ jobs:
         run: flutter pub get
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
+      - name: Generated files are committed
+        # Codegen output is committed, so a source edit that never regenerated
+        # ships the old string - or the old behaviour - with CI green. The
+        # barcode hint read "Type or scan the product barcode" for weeks that
+        # way. This covers the tracked generated files, which are the ones that
+        # can ship stale. The rest are gitignored, so a file the generator
+        # creates fresh never appears in git status at all - and a clean clone
+        # cannot compile without running codegen, which is a separate problem.
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Codegen changed the working tree - commit the generated output."
+            git status --porcelain
+            git diff
+            exit 1
+          fi
       - name: Check formatting
         run: dart format --set-exit-if-changed .
       - name: Analyze
@@ -397,6 +412,21 @@ jobs:
           key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
+      - name: Generated files are committed
+        # Codegen output is committed, so a source edit that never regenerated
+        # ships the old string - or the old behaviour - with CI green. The
+        # barcode hint read "Type or scan the product barcode" for weeks that
+        # way. This covers the tracked generated files, which are the ones that
+        # can ship stale. The rest are gitignored, so a file the generator
+        # creates fresh never appears in git status at all - and a clean clone
+        # cannot compile without running codegen, which is a separate problem.
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Codegen changed the working tree - commit the generated output."
+            git status --porcelain
+            git diff
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

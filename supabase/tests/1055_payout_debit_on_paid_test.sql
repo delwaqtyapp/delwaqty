@@ -9,7 +9,7 @@
 -- line, so a must_fail call is a check that aborts the file and does not add to the
 -- plan; the 5 of them here are outside the 75 on purpose.
 BEGIN;
-SELECT plan(82);
+SELECT plan(89);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -215,6 +215,14 @@ INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_b
                                             reviewed_by, reviewed_at)
   SELECT r3, m4, 40, m4u, 'approved', 'platform', (SELECT o FROM _t1055), now() FROM _t1055b;
 
+-- The balance is the assertion, not the row. The approval debit took the 40 out of
+-- earnings when it was written, so the merchant stands at 60 before the payment. If
+-- paying this row debited it again the merchant would be at 20, and a row count alone
+-- would have to be read and trusted to see it.
+SELECT is((SELECT earnings FROM public.account_wallet_balances
+            WHERE account_id = (SELECT m4 FROM _t1055b)), 60::numeric,
+  'paid twice-guard: earnings are 60 before the payment, because approval already debited 40 of 100');
+
 SELECT pg_temp.as_user((SELECT o FROM _t1055));
 SELECT is(public.admin_mark_payout_paid((SELECT r3 FROM _t1055b), 'transfer sent', 'TRX-4')->>'ok', 'true',
   'paid twice-guard: a request already debited at approval is paid');
@@ -230,6 +238,45 @@ SELECT is((SELECT payout_request_id FROM public.merchant_ledger
   'paid twice-guard: the pre-1055 debit is stamped, so prose is no longer needed to find it');
 SELECT is((SELECT paid_earnings_part FROM public.merchant_payout_requests WHERE id = (SELECT r3 FROM _t1055b)),
   40::numeric, 'paid twice-guard: the split records what was debited, not a fresh reading');
+SELECT is((SELECT earnings FROM public.account_wallet_balances
+            WHERE account_id = (SELECT m4 FROM _t1055b)), 60::numeric,
+  'paid twice-guard: paying it leaves earnings at 60 - the money moved once, at approval, and not again here');
+
+-- ── a debit larger than its request is refused, not paid against ────────────
+-- The other half of the same guard. A debit bigger than the payout is not this
+-- function's to interpret: paying it would hand over less than the row says, and
+-- crediting it back would mint the difference. So the caller is refused by name,
+-- with both figures, and nothing is written.
+CREATE TEMP TABLE _t1055c AS
+  SELECT gen_random_uuid() AS m5u, gen_random_uuid() AS m5, gen_random_uuid() AS r4;
+GRANT SELECT ON _t1055c TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m5u, m5u::text||'@example.invalid' FROM _t1055c;
+INSERT INTO public.users(id, email, full_name, role)
+  SELECT m5u, m5u::text||'@example.invalid', 'Shop Five Owner', 'merchant' FROM _t1055c;
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  SELECT m5, m5u, 'Payout Shop Five', 15, 20, 'active', true FROM _t1055c;
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m5, 'credit', 100, 'EGP', 'order earnings', (SELECT o FROM _t1055) FROM _t1055c;
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m5, 'debit', 60, 'EGP', 'Payout request ' || r4::text, (SELECT o FROM _t1055) FROM _t1055c;
+INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
+                                            reviewed_by, reviewed_at)
+  SELECT r4, m5, 40, m5u, 'approved', 'platform', (SELECT o FROM _t1055), now() FROM _t1055c;
+
+SELECT pg_temp.as_user((SELECT o FROM _t1055));
+SELECT is(public.admin_mark_payout_paid((SELECT r4 FROM _t1055c), 'transfer sent', 'TRX-5')->>'code',
+  'LEDGER_AMOUNT_MISMATCH',
+  'amount mismatch: a debit larger than its request is refused by name');
+SELECT is(public.admin_mark_payout_paid((SELECT r4 FROM _t1055c), 'transfer sent', 'TRX-5')->>'debited', '60',
+  'amount mismatch: a second attempt is refused the same way, carrying the figure it found');
+SELECT is((SELECT count(*) FROM public.merchant_ledger
+            WHERE merchant_id = (SELECT m5 FROM _t1055c) AND entry_type = 'debit'), 1::bigint,
+  'amount mismatch: and it writes no row of its own');
+SELECT is((SELECT status FROM public.merchant_payout_requests WHERE id = (SELECT r4 FROM _t1055c)), 'approved',
+  'amount mismatch: the row stays approved for a person to reconcile');
+SELECT is((SELECT earnings FROM public.account_wallet_balances
+            WHERE account_id = (SELECT m5 FROM _t1055c)), 40::numeric,
+  'amount mismatch: earnings are untouched at 40');
 
 -- ── a debit nobody can match is refused, not debited twice ──────────────────
 -- The two keys match by column or by prose. A hand-written debit worded differently

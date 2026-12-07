@@ -122,3 +122,9 @@
 # 985 dropped. It declares nothing on 984 or 999: it touches neither the returns path nor
 # _pos_block_void_returned, and its postcheck refuses if a nine-argument pos_create_sale is back.
 1000 requires 985
+
+# 1001 requires 984 and 999: it pins cashier_return_sale as 999's body and cashier_return_undo as
+# 984's, and replaces both. Nothing after 984 re-emits the undo, so 984 is a direct dependency and not
+# only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
+# names 985's function, and a target that satisfies 999 has 985 by construction.
+1001 requires 984 999

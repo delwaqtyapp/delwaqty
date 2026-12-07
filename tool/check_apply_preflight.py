@@ -78,7 +78,9 @@ KNOWN_BELOW_MARK = {
     (854, ""): "captain open obligations; absent",
     (855, ""): "insurance owner adjust; absent",
     (856, ""): "carried by 878 - content moves there minus cashier_daily_close and its two "
-         "6-argument grants; 856 stays out of the chain (Main, 2026-12-07)",
+         "6-argument grants; 856 stays out of the chain (Main, 2026-12-07). The "
+         "six-argument cashier_daily_close therefore arrives from 984, which drops the "
+         "five-argument one and creates it: the applied batch must reach 984",
     (858, ""): "cashier pull available only; present by name, body unverified",
     (860, ""): "admin region scope default; production still has 'descendants'",
     (861, ""): "driver block reason; absent",

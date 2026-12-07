@@ -252,7 +252,17 @@ BEGIN
         -- permanent - for a sale that is on the books. Waiting here makes the second push
         -- see the booking and answer duplicate. Transaction-scoped: it goes when the push
         -- ends, however it ends.
-        PERFORM pg_advisory_xact_lock(hashtextextended(p_merchant_id::text || ':' || v_op_id::text, 0));
+        -- The expression below is 1000_pos_create_sale_stamps_stock_applied.sql:175's,
+        -- copied deliberately and not independently invented: the two paths write the
+        -- same (merchant_id, idempotency_key) row, so they must wait on the same key.
+        -- They did not, until review: this line hashed with hashtextextended() while the
+        -- online sale hashed with hashtext(), which are different numbers for the same
+        -- string, so a push and an online sale could be inside the same idempotency key
+        -- at once. The push's line guards run before its insert, so it could answer a
+        -- permanent refusal for a sale the online call was committing - the exact failure
+        -- this lock exists to prevent. If either expression changes, change both:
+        -- 1080_pos_sync_lock_key_matches_online_test.sql fails when they differ.
+        PERFORM pg_advisory_xact_lock(hashtext(p_merchant_id::text || ':' || v_op_id::text));
         -- 1080 (M1): a replay of a sale the server already booked is answered as
         -- booked, whatever its payload carries, and BEFORE any line is judged - and
         -- before the foreign-product scan, so a replay carrying a foreign product id
@@ -772,7 +782,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
-  IF md5(v_src) <> '919fbf38435ca7e6e46dc8a5bda61580' OR length(v_src) <> 38544 THEN
+  IF md5(v_src) <> '371e7263a6b05f3aeb67f1492dbb1116' OR length(v_src) <> 39405 THEN
     RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;

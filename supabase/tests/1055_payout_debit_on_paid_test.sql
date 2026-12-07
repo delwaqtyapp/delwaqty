@@ -555,18 +555,22 @@ SELECT ok(position('kind ''payout''' in public._payout_rollback_refusal()) > 0,
 -- quantity - it differs from earnings by the dues - so the list now returns both
 -- and the cap is the one the doors apply.
 SELECT pg_temp.as_user((SELECT o FROM _t1055));
-SELECT is((SELECT e ? 'merchant_balance'
+-- bool_or over the merchant's rows, not a scalar subquery: the list returns one entry per
+-- REQUEST, and m1 holds several by this point, so a scalar subquery is a cardinality error
+-- rather than an assertion. The claim is unchanged and now covers every row instead of
+-- whichever one a scalar subquery would have picked.
+SELECT is((SELECT bool_or(e ? 'merchant_balance')
              FROM jsonb_array_elements(public.admin_list_payout_requests('all', 50) -> 'requests') e
             WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1055)::text), false,
   'list: the earnings figure is not returned under a balance name');
-SELECT is((SELECT e ->> 'payout_cap_code'
+SELECT is((SELECT bool_and(e ->> 'payout_cap_code' = 'OK')
              FROM jsonb_array_elements(public.admin_list_payout_requests('all', 50) -> 'requests') e
-            WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1055)::text), 'OK',
+            WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1055)::text), true,
   'list: the cap is computable for this shop, so the column is a number');
-SELECT is((SELECT (e ->> 'payout_cap')::numeric
+SELECT is((SELECT bool_and((e ->> 'payout_cap')::numeric
+                            = (public._merchant_payout_cap((SELECT m1 FROM _t1055)) ->> 'cap')::numeric)
              FROM jsonb_array_elements(public.admin_list_payout_requests('all', 50) -> 'requests') e
-            WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1055)::text),
-          (public._merchant_payout_cap((SELECT m1 FROM _t1055)) ->> 'cap')::numeric,
+            WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1055)::text), true,
   'list: the cap beside the request is the cap the door applies');
 
 -- ── a mixed paid row with no earnings debit is named by both counts ─────────

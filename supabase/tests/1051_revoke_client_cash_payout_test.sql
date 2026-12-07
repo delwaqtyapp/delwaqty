@@ -9,7 +9,7 @@
 -- as well.
 BEGIN;
 
-SELECT plan(10);
+SELECT plan(12);
 
 -- the objects exist: a rename would make every assertion below pass for the
 -- wrong reason, so the names are asserted before the privileges are
@@ -33,6 +33,12 @@ SELECT ok(has_function_privilege('service_role', 'public.merchant_request_cash_p
   'service_role can still execute merchant_request_cash_payout');
 SELECT ok(has_function_privilege('service_role', 'public.owner_review_merchant_cash_payout(uuid,boolean,text)', 'EXECUTE'),
   'service_role can still execute owner_review_merchant_cash_payout');
+
+-- the pre-image the rollback restores from is recorded, on both functions
+SELECT ok(position('1051 acl pre-image: ' in COALESCE(obj_description('public.merchant_request_cash_payout(numeric,text,uuid)'::regprocedure,'pg_proc'),'')) > 0,
+  'the pre-image ACL of merchant_request_cash_payout is recorded for the rollback');
+SELECT ok(position('1051 acl pre-image: ' in COALESCE(obj_description('public.owner_review_merchant_cash_payout(uuid,boolean,text)'::regprocedure,'pg_proc'),'')) > 0,
+  'the pre-image ACL of owner_review_merchant_cash_payout is recorded for the rollback');
 
 -- and the refusal happens at the call, before any body runs
 SELECT set_config('role', 'authenticated', true);

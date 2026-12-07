@@ -4541,6 +4541,14 @@ DECLARE
 BEGIN
 -- ══════════ §4z (fix round 2, item 5) — goods money can leave: the merchant
 --   requests a payout, the owner approves it, and only the approval debits.
+--   1051 revokes EXECUTE on both RPCs from PUBLIC, anon and authenticated and grants
+--   it to service_role, because the request was reachable from the client SDK with no
+--   cap. This section exercises the BODIES - the cap-less request rules, the owner
+--   gate, the debit on approval - so it runs as service_role and keeps the user
+--   claims each call needs. The ACL refusal itself is asserted in
+--   supabase/tests/1051_revoke_client_cash_payout_test.sql, as authenticated, at the
+--   call. Running these bodies as authenticated now would test the grant 1051 removed
+--   rather than the behaviour this section was written for.
 DELETE FROM public.merchant_cash_payout_requests WHERE merchant_id=m1;
 DELETE FROM public.merchant_cash_ledger WHERE merchant_id=m1 AND kind='payout';
 INSERT INTO public.merchant_cash_balances(merchant_id,balance) VALUES (m1,500)
@@ -4549,7 +4557,7 @@ SELECT balance INTO v_bal_before FROM public.merchant_cash_balances WHERE mercha
 
 -- the merchant asks
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
+PERFORM set_config('role','service_role',true);
 v := public.merchant_request_cash_payout(200,'CIB 1234',m1);
 PERFORM set_config('role','none',true);
 IF NOT COALESCE((v->>'ok')::boolean,false) THEN
@@ -4566,7 +4574,7 @@ IF v_bal <> v_bal_before THEN
 END IF;
 -- one open request at a time
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
+PERFORM set_config('role','service_role',true);
 v := public.merchant_request_cash_payout(50,'CIB 1234',m1);
 PERFORM set_config('role','none',true);
 IF COALESCE(v->>'code','') <> 'REQUEST_PENDING' THEN
@@ -4575,7 +4583,7 @@ END IF;
 -- more than the balance is refused
 DELETE FROM public.merchant_cash_payout_requests WHERE id=v_req;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
+PERFORM set_config('role','service_role',true);
 v := public.merchant_request_cash_payout(600,'CIB 1234',m1);
 PERFORM set_config('role','none',true);
 IF COALESCE(v->>'code','') <> 'INSUFFICIENT_BALANCE' THEN
@@ -4583,13 +4591,13 @@ IF COALESCE(v->>'code','') <> 'INSUFFICIENT_BALANCE' THEN
 END IF;
 -- the merchant cannot approve his own payout
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
+PERFORM set_config('role','service_role',true);
 v := public.merchant_request_cash_payout(200,'CIB 1234',m1);
 PERFORM set_config('role','none',true);
 v_req := (v->>'request_id')::uuid;
 BEGIN
   PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-  PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('role','service_role',true);
   PERFORM public.owner_review_merchant_cash_payout(v_req, true, 'self');
   RAISE EXCEPTION '§4z: a non-owner must not approve a payout';
 EXCEPTION WHEN raise_exception THEN
@@ -4601,7 +4609,7 @@ IF (SELECT status FROM public.merchant_cash_payout_requests WHERE id=v_req) <> '
 END IF;
 -- the owner approves: the balance is debited and a ledger row is written
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
-PERFORM set_config('role','authenticated',true);
+PERFORM set_config('role','service_role',true);
 v := public.owner_review_merchant_cash_payout(v_req, true, 'approved in test');
 PERFORM set_config('role','none',true);
 IF NOT COALESCE((v->>'ok')::boolean,false) THEN
@@ -4620,12 +4628,12 @@ IF (SELECT count(*) FROM public.merchant_cash_ledger
 END IF;
 -- a rejection leaves the balance alone
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
+PERFORM set_config('role','service_role',true);
 v := public.merchant_request_cash_payout(100,'CIB 1234',m1);
 PERFORM set_config('role','none',true);
 v_req := (v->>'request_id')::uuid;
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
-PERFORM set_config('role','authenticated',true);
+PERFORM set_config('role','service_role',true);
 v := public.owner_review_merchant_cash_payout(v_req, false, 'test rejection');
 PERFORM set_config('role','none',true);
 IF (SELECT status FROM public.merchant_cash_payout_requests WHERE id=v_req) <> 'rejected' THEN

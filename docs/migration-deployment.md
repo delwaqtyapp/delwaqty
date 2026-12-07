@@ -121,6 +121,15 @@ cannot be undone. Take a dump first (`.github/workflows/nightly-pg-dump.yml` is
 written and disabled until its secrets exist) and restore it into a scratch
 database before applying anything.
 
+Two gaps in the dump tool itself, recorded here so nobody plans a recovery on the assumption that a
+restore from it is complete. `tool/shape_dump.py` emits no `GRANT` or `REVOKE` statements at all, so
+a database built from its output has the objects and none of the table privileges for
+`authenticated` or `anon`. And its auth schema is a six-column stub against production's
+thirty-five, with no auth triggers, so `handle_new_user` never fires and a signup produces no
+`public.users` row. Objects and function bodies come back; permissions and auth do not. That is
+enough to rehearse a migration against production's shapes and not enough to recover from a loss,
+and the tool has to close both before this section can stop saying there is no restore point.
+
 ## Applying
 
 1. Apply pending files from `supabase/migrations/` in version order,

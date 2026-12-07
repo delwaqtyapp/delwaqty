@@ -961,10 +961,46 @@ namespace Delwaqty.Pos.Wpf
                 if (!await EnsureSession()) { StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.NoConnection; return; }
                 var sale = Delwaqty.Pos.Core.Returns.ReturnableSale.Parse(await _sync.SaleReturnable(_state.MerchantId, row.OpId));
                 if (!sale.Ok) { StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.Arabic(sale.Code); return; }
+                async System.Threading.Tasks.Task<Delwaqty.Pos.Core.Returns.ReturnResult> SendReturn(
+                    List<Delwaqty.Pos.Core.Returns.ReturnPick> picks, string reason)
+                {
+                    return Delwaqty.Pos.Core.Returns.ReturnResult.Parse(await _sync.ReturnSale(
+                        _state.MerchantId, row.OpId,
+                        Delwaqty.Pos.Core.Returns.ReturnLines.Json(picks), reason, Guid.NewGuid().ToString()));
+                }
+
                 var dlg = new ReturnDialog(sale) { Owner = this };
                 if (dlg.ShowDialog() != true) return;
-                var res = Delwaqty.Pos.Core.Returns.ReturnResult.Parse(
-                    await _sync.ReturnSale(_state.MerchantId, row.OpId, dlg.LinesJson, dlg.Reason, Guid.NewGuid().ToString()));
+                var res = await SendReturn(dlg.Picks, dlg.Reason);
+                // 999: a line whose share of the money rounds to zero comes back named, with its
+                // refundable quantity. Offer the whole remaining line - the only selection whose
+                // cumulative rounding can still pay out what is left on it - and, if even that has
+                // no money, offer the explicit goods-only return. Nothing is written until the
+                // cashier says yes, and every attempt is a fresh op, so a refusal leaves no trace.
+                for (var attempt = 0; !res.Ok && res.Code == "ZERO_VALUE_LINE" && attempt <= dlg.Picks.Count; attempt++)
+                {
+                    var pick = dlg.Picks.Find(x => x.LineIndex == res.LineIndex);
+                    if (pick == null) break;
+                    var refundable = res.RefundableQty ?? pick.RefundableQty;
+                    if (MessageBox.Show(this, Delwaqty.Pos.Core.Returns.ReturnMessages.FullLineOffer(pick.Name, refundable),
+                            "مرتجع", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                    {
+                        StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.NothingWritten;
+                        return;
+                    }
+                    pick.Qty = Delwaqty.Pos.Core.Returns.ReturnLines.QtyText(refundable);
+                    res = await SendReturn(dlg.Picks, dlg.Reason);
+                    if (res.Ok) break;
+                    if (res.Code != "ZERO_VALUE_LINE" || res.LineIndex != pick.LineIndex) continue;
+                    if (MessageBox.Show(this, Delwaqty.Pos.Core.Returns.ReturnMessages.ZeroValueOffer(pick.Name, refundable),
+                            "مرتجع", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    {
+                        StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.NothingWritten;
+                        return;
+                    }
+                    pick.ZeroValue = true;
+                    res = await SendReturn(dlg.Picks, dlg.Reason);
+                }
                 if (!res.Ok)
                 {
                     StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.Arabic(res.Code, res.RefundableQty);
@@ -975,9 +1011,11 @@ namespace Delwaqty.Pos.Wpf
                 var text = Delwaqty.Pos.Core.Returns.ReturnReceiptBuilder.Build(
                     _state.MerchantName, _state.MerchantPhone, _state.MerchantAddress,
                     row.ShortId, DateTimeOffset.Now, res);
-                StatusText.Text = "تم المرتجع رقم " + res.Number + " — نقداً من الدرج: " +
-                    res.RefundCash.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) +
-                    (res.CommissionFlag ? " — راجع ملاحظة العمولة في سجل المرتجعات" : "");
+                StatusText.Text = res.TotalRefund == 0m
+                    ? "تم المرتجع رقم " + res.Number + " — بدون مبلغ: الأصناف رجعت للمخزون ولم يُدفع للعميل شيء."
+                    : "تم المرتجع رقم " + res.Number + " — نقداً من الدرج: " +
+                      res.RefundCash.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) +
+                      (res.CommissionFlag ? " — راجع ملاحظة العمولة في سجل المرتجعات" : "");
                 var logoFile = Delwaqty.Pos.Core.Sales.ReceiptAssets.LogoPath(dataDir);
                 var header = Delwaqty.Pos.Core.Sales.ReceiptHeader.Resolve(
                     profile == null ? null : profile.LogoMode, System.IO.File.Exists(logoFile));

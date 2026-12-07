@@ -46,6 +46,7 @@ ENFORCED = [
     '854_captain_open_obligations',
     '887_admin_review_withdrawal_region',
     '945_pos_sale_idempotent_race_lock',
+    '985_pos_credit_sale',
 ]
 
 CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)

@@ -1,5 +1,5 @@
--- ---------- measured pins, 2026-12-07 (local PG 16.2, in the 1034 state) ----------
--- Every policy below renders to its pin after 1034, and re-applying 1034's five
+-- ---------- measured pins, 2026-12-07 (local PG 16.2, in the 1116 state) ----------
+-- Every policy below renders to its pin after 1116, and re-applying 1116's five
 -- ALTER POLICY expressions restores exactly these values, so a re-apply cannot drift one:
 --   merchant_ledger.merchant_ledger_read_own                qual       a7864a43c33f163f8b44118e8c1460e7
 --   merchant_payout_requests.merchant_payout_requests_read_own qual    a7864a43c33f163f8b44118e8c1460e7
@@ -9,7 +9,7 @@
 -- Perturbed to USING (true) or WITH CHECK (true), all five render
 -- b326b5062b2f0e69046810717534cb09, so no pin above is satisfiable by a loosened policy.
 
--- 1034_admin_scope_guard.sql
+-- 1116_admin_scope_guard.sql
 --
 -- WHY THIS EXISTS. Five policies put an admin arm in _ops_scope_region as the first
 -- arm of an OR whose later arms are the merchant owner, the driver or the order
@@ -81,7 +81,7 @@
 -- _merchant_region_id at 356:89 and _owns_merchant_row at 449:270, the latter after an
 -- explicit REVOKE FROM PUBLIC at 449:267. This file was the odd one out.
 --
--- ORDERING. 1034 requires 1007 and must apply after it. It changes no function that
+-- ORDERING. 1116 requires 1007 and must apply after it. It changes no function that
 -- 1007 defines, but its test's control asserts on the raise that only 1007's body can
 -- produce, so "either order" is not true and the preflight enforces it by hash. 1007 is
 -- 1007_ops_scope_region_single_root.sql, on sec/1007-ops-scope-single-root, PR #1071.
@@ -93,7 +93,7 @@
 -- Pinned by md5 of the stored expression, not by substring: a LIKE passes an
 -- expression that keeps the shape and changes who it lets in. The pins were read from
 -- pg_policy on staging on 2026-12-07, where production is identical.
-DO $pre1034$
+DO $pre1116$
 DECLARE
   r record;
   v_q text; v_w text;
@@ -114,12 +114,12 @@ BEGIN
      AND p.oid = to_regprocedure('public._ops_scope_region(uuid)');
 
   IF v_ops_md5 IS NULL THEN
-    RAISE EXCEPTION '1034 preflight: public._ops_scope_region(uuid) does not exist, so this file is being applied to a database it was not written against'
+    RAISE EXCEPTION '1116 preflight: public._ops_scope_region(uuid) does not exist, so this file is being applied to a database it was not written against'
       USING ERRCODE='raise_exception';
   END IF;
 
   IF v_ops_md5 <> c_1007_md5 OR v_ops_len <> c_1007_len THEN
-    RAISE EXCEPTION '1034 preflight: _ops_scope_region is not 1007''s body (md5 %, % chars; 1007 installs % / %). Without 1007 a region-less entity with more than one root resolves quietly to the first root instead of raising, so this file''s control asserts on an error nothing would raise. Apply 1007_ops_scope_region_single_root.sql first: #1089 cannot land before #1071.',
+    RAISE EXCEPTION '1116 preflight: _ops_scope_region is not 1007''s body (md5 %, % chars; 1007 installs % / %). Without 1007 a region-less entity with more than one root resolves quietly to the first root instead of raising, so this file''s control asserts on an error nothing would raise. Apply 1007_ops_scope_region_single_root.sql first: #1089 cannot land before #1071.',
       v_ops_md5, v_ops_len, c_1007_md5, c_1007_len
       USING ERRCODE='raise_exception';
   END IF;
@@ -144,7 +144,7 @@ BEGIN
     -- the two are the same condition stated twice, and a reader should not have to
     -- know which one PL/pgSQL guarantees.
     IF NOT FOUND OR v_q IS NULL THEN
-      RAISE EXCEPTION '1034 preflight: policy %.% does not exist. Refusing to guess what to replace.', r.tbl, r.pol
+      RAISE EXCEPTION '1116 preflight: policy %.% does not exist. Refusing to guess what to replace.', r.tbl, r.pol
         USING ERRCODE='raise_exception';
     END IF;
 
@@ -155,24 +155,24 @@ BEGIN
     -- while they are unfilled this branch refuses rather than skipping on a name.
     IF v_q LIKE '%_admin_scope_guard(%' OR v_w LIKE '%_admin_scope_guard(%' THEN
       IF r.post_qmd5 = '00000000000000000000000000000000' OR r.post_wmd5 = '00000000000000000000000000000000' THEN
-        RAISE EXCEPTION '1034 preflight: policy %.% already mentions _admin_scope_guard, and this file cannot tell whether it is the expression 1034 installs because the post-image pins are unfilled. Fill post_qmd5 and post_wmd5 from a rehearsal run, or put the policy back to the pinned pre-image. A name is not a match.', r.tbl, r.pol
+        RAISE EXCEPTION '1116 preflight: policy %.% already mentions _admin_scope_guard, and this file cannot tell whether it is the expression 1116 installs because the post-image pins are unfilled. Fill post_qmd5 and post_wmd5 from a rehearsal run, or put the policy back to the pinned pre-image. A name is not a match.', r.tbl, r.pol
           USING ERRCODE='raise_exception';
       END IF;
       IF md5(v_q) = r.post_qmd5 AND md5(v_w) = r.post_wmd5 THEN
-        RAISE NOTICE '1034: %.% is already the expression this file installs - nothing to replace here', r.tbl, r.pol;
+        RAISE NOTICE '1116: %.% is already the expression this file installs - nothing to replace here', r.tbl, r.pol;
         CONTINUE;
       END IF;
-      RAISE EXCEPTION '1034 preflight: policy %.% mentions _admin_scope_guard but is not the expression 1034 installs (qual md5 %, check md5 %; expected % / %). Refusing to treat a name as proof of a match.', r.tbl, r.pol, md5(v_q), md5(v_w), r.post_qmd5, r.post_wmd5
+      RAISE EXCEPTION '1116 preflight: policy %.% mentions _admin_scope_guard but is not the expression 1116 installs (qual md5 %, check md5 %; expected % / %). Refusing to treat a name as proof of a match.', r.tbl, r.pol, md5(v_q), md5(v_w), r.post_qmd5, r.post_wmd5
         USING ERRCODE='raise_exception';
     END IF;
 
     IF md5(v_q) <> r.qmd5 OR md5(v_w) <> r.wmd5 THEN
-      RAISE EXCEPTION '1034 preflight: policy %.% is not the expression 1034 was cut against (qual md5 %, check md5 %). Refusing to replace it. Found qual: %', r.tbl, r.pol, md5(v_q), md5(v_w), left(v_q,300)
+      RAISE EXCEPTION '1116 preflight: policy %.% is not the expression 1116 was cut against (qual md5 %, check md5 %). Refusing to replace it. Found qual: %', r.tbl, r.pol, md5(v_q), md5(v_w), left(v_q,300)
         USING ERRCODE='raise_exception';
     END IF;
   END LOOP;
 END
-$pre1034$;
+$pre1116$;
 
 -- ---------- the guard ----------
 CREATE OR REPLACE FUNCTION public._admin_scope_guard(p_region uuid)

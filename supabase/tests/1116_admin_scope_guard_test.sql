@@ -1,6 +1,6 @@
--- Run after 1034. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
+-- Run after 1116. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
 --
--- 1034: the admin arm of five policies must not run the region call for a reader
+-- 1116: the admin arm of five policies must not run the region call for a reader
 -- who is not an admin. The defect was argument order - a function argument is
 -- evaluated before the call, and Postgres does not order the arms of an OR - so
 -- with two root regions present the region call raised for the merchant reading
@@ -17,7 +17,7 @@
 --   D. the four reads that used to raise now return their rows, with counts;
 --   E. the admin side is unchanged: a region-only admin and a country admin both
 --      still raise on a region-less row with two roots - that refusal is the ADR's
---      answer and 1034 does not touch it, it only stops a non-admin reaching the
+--      answer and 1116 does not touch it, it only stops a non-admin reaching the
 --      call - and a user with no relation to the row sees nothing, printed as a
 --      count so "sees nothing" and "errored" cannot be confused;
 --   F. the second root is removed, the merchant owner still reads his row, and the
@@ -25,10 +25,10 @@
 --      ambiguity and not about the admin.
 --
 -- The control in B evaluates the old arm directly rather than by re-altering a
--- policy to its old text: by the time this file runs, 1034 has already replaced
+-- policy to its old text: by the time this file runs, 1116 has already replaced
 -- that text, and re-installing the old text inside a test would assert against a
 -- policy the migration does not ship. The expression in B is character for
--- character what the policy evaluated before 1034, with the same actor and the
+-- character what the policy evaluated before 1116, with the same actor and the
 -- same row.
 --
 -- The second root and every fixture are inserted inside this file's transaction
@@ -74,7 +74,7 @@ begin
   assert not has_function_privilege('anon', 'public._admin_scope_guard(uuid)', 'EXECUTE'),
     'H: anon can execute the guard, which this file revoked on purpose - anon holds no privilege on any of the five tables, so the policy never runs for it';
 
-  -- ---------- G. the guard's blast radius is exactly the five policies 1034 rewrote ----------
+  -- ---------- G. the guard's blast radius is exactly the five policies 1116 rewrote ----------
   -- The rollback restores five by name and then drops the function. A sixth policy that
   -- calls the guard turns that DROP into a failure after the five restores have run, so
   -- the count is asserted here rather than discovered by an operator. A later migration
@@ -86,7 +86,7 @@ begin
      and d.refclassid = 'pg_proc'::regclass
      and d.refobjid = to_regprocedure('public._admin_scope_guard(uuid)');
   assert v_n = 5,
-    'G: ' || v_n || ' policies depend on public._admin_scope_guard(uuid); 1034 rewrote exactly five, and the rollback restores those five by name before dropping the function';
+    'G: ' || v_n || ' policies depend on public._admin_scope_guard(uuid); 1116 rewrote exactly five, and the rollback restores those five by name before dropping the function';
 
   select count(*) into v_n from (
             select c.relname, p.polname
@@ -103,36 +103,36 @@ begin
                  ('order_tracking','ot_insert_participants'),
                  ('order_tracking','ot_view_participants'))) q;
   assert v_n = 5,
-    'G: the policies that depend on _admin_scope_guard are not the five 1034 rewrote';
+    'G: the policies that depend on _admin_scope_guard are not the five 1116 rewrote';
 
   insert into auth.users(id, email, raw_user_meta_data) values
-    (v_owner,   'zz1034-owner@example.invalid',    '{"full_name":"zz1034 owner","user_type":"owner"}'::jsonb),
-    (v_mowner,  'zz1034-merchant@example.invalid', '{"full_name":"zz1034 merchant","user_type":"merchant"}'::jsonb),
-    (v_drv_user,'zz1034-driver@example.invalid',   '{"full_name":"zz1034 driver","user_type":"driver"}'::jsonb),
-    (v_cust,    'zz1034-cust@example.invalid',     '{"full_name":"zz1034 cust","user_type":"customer"}'::jsonb),
-    (v_cadmin,  'zz1034-cadmin@example.invalid',   '{"full_name":"zz1034 cadmin","user_type":"admin"}'::jsonb),
-    (v_radmin,  'zz1034-radmin@example.invalid',   '{"full_name":"zz1034 radmin","user_type":"admin"}'::jsonb),
-    (v_stranger,'zz1034-stranger@example.invalid', '{"full_name":"zz1034 stranger","user_type":"customer"}'::jsonb);
+    (v_owner,   'zz1116-owner@example.invalid',    '{"full_name":"zz1116 owner","user_type":"owner"}'::jsonb),
+    (v_mowner,  'zz1116-merchant@example.invalid', '{"full_name":"zz1116 merchant","user_type":"merchant"}'::jsonb),
+    (v_drv_user,'zz1116-driver@example.invalid',   '{"full_name":"zz1116 driver","user_type":"driver"}'::jsonb),
+    (v_cust,    'zz1116-cust@example.invalid',     '{"full_name":"zz1116 cust","user_type":"customer"}'::jsonb),
+    (v_cadmin,  'zz1116-cadmin@example.invalid',   '{"full_name":"zz1116 cadmin","user_type":"admin"}'::jsonb),
+    (v_radmin,  'zz1116-radmin@example.invalid',   '{"full_name":"zz1116 radmin","user_type":"admin"}'::jsonb),
+    (v_stranger,'zz1116-stranger@example.invalid', '{"full_name":"zz1116 stranger","user_type":"customer"}'::jsonb);
 
   insert into public.users(id, email, role, account_status) values
-    (v_owner,   'zz1034-owner@example.invalid',    'owner',    'active'),
-    (v_mowner,  'zz1034-merchant@example.invalid', 'merchant', 'active'),
-    (v_drv_user,'zz1034-driver@example.invalid',   'driver',   'active'),
-    (v_cust,    'zz1034-cust@example.invalid',     'customer', 'active'),
-    (v_cadmin,  'zz1034-cadmin@example.invalid',   'admin',    'active'),
-    (v_radmin,  'zz1034-radmin@example.invalid',   'admin',    'active'),
-    (v_stranger,'zz1034-stranger@example.invalid', 'customer', 'active')
+    (v_owner,   'zz1116-owner@example.invalid',    'owner',    'active'),
+    (v_mowner,  'zz1116-merchant@example.invalid', 'merchant', 'active'),
+    (v_drv_user,'zz1116-driver@example.invalid',   'driver',   'active'),
+    (v_cust,    'zz1116-cust@example.invalid',     'customer', 'active'),
+    (v_cadmin,  'zz1116-cadmin@example.invalid',   'admin',    'active'),
+    (v_radmin,  'zz1116-radmin@example.invalid',   'admin',    'active'),
+    (v_stranger,'zz1116-stranger@example.invalid', 'customer', 'active')
   on conflict (id) do update set role = excluded.role, account_status = excluded.account_status;
 
   -- the second root: the state that makes a region-less row ambiguous
   insert into public.regions(id, code, parent_region_id, country_code, type, name_ar, name_en)
-  values (v_second, 'TEST-1034-' || substr(v_second::text, 1, 8), null, 'EG', 'country',
-          'TEST-1034 second root', 'TEST-1034 second root');
+  values (v_second, 'TEST-1116-' || substr(v_second::text, 1, 8), null, 'EG', 'country',
+          'TEST-1116 second root', 'TEST-1116 second root');
 
   -- a child region under the single root, for the region-only admin
   insert into public.regions(id, code, parent_region_id, country_code, type, name_ar, name_en)
-  values (v_child, 'TEST-1034-C-' || substr(v_child::text, 1, 8), v_root, 'EG', 'governorate',
-          'TEST-1034 child', 'TEST-1034 child');
+  values (v_child, 'TEST-1116-C-' || substr(v_child::text, 1, 8), v_root, 'EG', 'governorate',
+          'TEST-1116 child', 'TEST-1116 child');
 
   -- a region-only admin: active, assigned to a child region, no country scope
   insert into public.admin_management(admin_id, supervisor_id, is_active) values (v_radmin, v_owner, true);
@@ -143,9 +143,9 @@ begin
 
   -- a merchant with no coordinates: _merchant_region_id(merchant_id) is NULL
   insert into public.merchants(id, owner_user_id, name, latitude, longitude)
-  values (v_mid, v_mowner, 'zz1034 null-region merchant', null, null);
+  values (v_mid, v_mowner, 'zz1116 null-region merchant', null, null);
   insert into public.merchant_ledger(merchant_id, entry_type, amount) values (v_mid, 'credit', 10);
-  insert into public.drivers(id, user_id, full_name) values (v_did, v_drv_user, 'zz1034 driver');
+  insert into public.drivers(id, user_id, full_name) values (v_did, v_drv_user, 'zz1116 driver');
   insert into public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at)
   values (v_did, v_mid, 'goods', 5, 'merchant', now() + interval '7 days');
   insert into public.orders(id, user_id, merchant_id, driver_id, subtotal, total_amount)
@@ -165,7 +165,7 @@ begin
                                       ('order_tracking','ot_view_participants'))
   loop
     assert position('_admin_scope_guard(' in v_expr) > 0,
-      'A: policy without the guard after 1034: ' || split_part(v_expr, '|', 2);
+      'A: policy without the guard after 1116: ' || split_part(v_expr, '|', 2);
     assert position('_admin_write_scope(_ops_scope_region(' in v_expr) = 0,
       'A: policy still carries the old unguarded arm: ' || split_part(v_expr, '|', 2);
   end loop;
@@ -181,7 +181,7 @@ begin
   end;
   reset role;
   assert v_err is not null,
-    'B1 CONTROL: the pre-1034 admin arm must raise for a merchant owner with two roots present, but it answered ' || coalesce(v_b::text, 'null');
+    'B1 CONTROL: the pre-1116 admin arm must raise for a merchant owner with two roots present, but it answered ' || coalesce(v_b::text, 'null');
   assert v_err like '%2 root regions%',
     'B1 CONTROL: the raise must name how many roots it found, got: ' || v_err;
 
@@ -194,7 +194,7 @@ begin
   exception when others then v_err := sqlerrm;
   end;
   reset role;
-  assert v_err is not null, 'B2 CONTROL: the pre-1034 admin arm must raise for a driver';
+  assert v_err is not null, 'B2 CONTROL: the pre-1116 admin arm must raise for a driver';
 
   set local role authenticated;
   perform set_config('request.jwt.claims', json_build_object('sub', v_cust, 'role', 'authenticated')::text, true);
@@ -205,7 +205,7 @@ begin
   exception when others then v_err := sqlerrm;
   end;
   reset role;
-  assert v_err is not null, 'B3 CONTROL: the pre-1034 admin arm must raise for an order participant';
+  assert v_err is not null, 'B3 CONTROL: the pre-1116 admin arm must raise for an order participant';
 
   set local role authenticated;
   perform set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
@@ -217,7 +217,7 @@ begin
   end;
   reset role;
   assert v_err is not null,
-    'B4 CONTROL: the pre-1034 admin arm must raise for the owner too - that is why the fix cannot lean on the short-circuit inside _admin_write_scope';
+    'B4 CONTROL: the pre-1116 admin arm must raise for the owner too - that is why the fix cannot lean on the short-circuit inside _admin_write_scope';
 
   -- ---------- C. the guard answers false for the same three, and does not raise ----------
   set local role authenticated;
@@ -296,10 +296,10 @@ begin
     'E1: a region-only admin on a NULL-region row with two roots must still raise, got rows=' || v_n;
   assert v_err like '%2 root regions%', 'E1: the refusal must name the ambiguity, got: ' || v_err;
 
-  -- E2: a country admin's answer is unchanged. 1034 does not make the region call
+  -- E2: a country admin's answer is unchanged. 1116 does not make the region call
   -- disappear for an admin - an admin still runs it, which is the point of the
   -- ADR's answer - so on a region-less row with two roots a country admin still
-  -- raises, exactly as before. What 1034 changes is that a non-admin never reaches
+  -- raises, exactly as before. What 1116 changes is that a non-admin never reaches
   -- the call. F2 below shows the same country admin reading the same row once the
   -- ambiguity is gone, so this is a refusal about the ambiguity, not about the admin.
   set local role authenticated;
@@ -312,7 +312,7 @@ begin
   end;
   reset role;
   assert v_err is not null,
-    'E2: a country admin on a NULL-region row with two roots must still raise, as before 1034, got rows=' || v_n;
+    'E2: a country admin on a NULL-region row with two roots must still raise, as before 1116, got rows=' || v_n;
   assert v_err like '%2 root regions%', 'E2: the refusal must name the ambiguity, got: ' || v_err;
 
   -- E3: a user with no relation to the row sees nothing - a count, not an error

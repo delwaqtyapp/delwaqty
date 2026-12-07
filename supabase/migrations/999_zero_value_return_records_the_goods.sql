@@ -18,6 +18,13 @@
 --      when the line prices to exactly 0; a line that has money is refused with ZERO_VALUE_NOT_ZERO
 --      rather than paid out as nothing.
 --
+-- WHAT BODY THIS FILE REPLACES, and why it is 985's rather than 984's. Migrations apply in numeric
+-- order, so 984 installs the return path, 985 re-emits it with the credit fix (a payment is no longer
+-- invisible to the refund split), and this file replaces 985's body. A copy taken from 984's body
+-- would silently revert the credit fix - a paid credit sale returned in full would book the whole
+-- refund as debt relief again - so the body here is 985's, with the zero-value outcome added on top.
+-- That is also why the restore below carries the trunc on the difference: it comes from 985's body.
+--
 -- What else moves, and why it has to:
 --   pos_returns' sign check loosens from strict to non-strict - total_refund >= 0 for a 'return' and
 --   <= 0 for a 'return_undo' - because a money-zero return and its undo have to be representable.
@@ -128,6 +135,29 @@ END;
 $function$;
 
 REVOKE EXECUTE ON FUNCTION public._pos_block_void_returned() FROM PUBLIC, anon, authenticated;
+
+-- PRECONDITION: the body this file replaces must be the one it was written against.
+-- 999 re-emits cashier_return_sale whole, and the body it emits is 985's plus the zero-value
+-- outcome. On a database where 985 never ran, replacing 984's body here would install a credit fix
+-- whose supporting work is absent, and this file's rollback would then restore a body that carries
+-- that fix while nothing else does. Refusing is the correct outcome: a migration that cannot be
+-- applied in the order it was written has to say so at apply time rather than overwrite and report
+-- success. RAISE, never ASSERT - plpgsql.check_asserts is a session setting and an ASSERT-based
+-- guard can be switched off by the applier.
+DO $precondition$
+DECLARE
+  v_src text;
+BEGIN
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '999 precondition failed: cashier_return_sale is missing, so 984 has not run';
+  END IF;
+  IF md5(v_src) <> '87080ca7ffc20bb54184dfdca19ebef5' OR length(v_src) <> 13495 THEN
+    RAISE EXCEPTION '999 precondition failed: cashier_return_sale is not 985''s body (md5 %, length %; expected 87080ca7ffc20bb54184dfdca19ebef5 / 13495), so 985 has not run or its body has moved', md5(v_src), length(v_src);
+  END IF;
+END
+$precondition$;
 
 CREATE OR REPLACE FUNCTION public.cashier_return_sale(p_merchant_id uuid, p_sale_ref text, p_lines jsonb,
                                            p_reason text DEFAULT NULL, p_client_op_id uuid DEFAULT NULL)
@@ -246,20 +276,31 @@ BEGIN
     IF v_zero THEN v_has_zero := true; END IF;
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    -- The cumulative target: what should be back on the shelf once this return is written, truncated
-    -- once - and truncated rather than rounded, because round puts back more than came in. Half a
-    -- unit of a one-unit line restores a whole one under round, and a shelf that says goods exist
-    -- when they do not is the worse of the two failures. (trunc and floor agree for a positive
-    -- quantity; 984 and 985 carry this arithmetic and spell it the same way.)
-    v_target := trunc(v_applied * (v_cprev + v_qty) / v_q);
-    -- What is already restored, read back rather than recalculated. The column is NET: an undo writes
-    -- a mirror line with negated qty and negated stock_restored, so returns add to it and undos
-    -- subtract from it without a second restore being recorded anywhere. Reading it means a restore
-    -- whose products UPDATE found no row (stock_restored stays 0) is made up on the next return
-    -- instead of leaving the shelf short forever.
-    SELECT COALESCE(sum(rl.stock_restored), 0) INTO v_restored FROM public.pos_return_lines rl
+    -- THE CUMULATIVE TARGET, TRUNCATED ONCE, MINUS WHAT WAS ACTUALLY RESTORED (#1733).
+    -- trunc, not round: a half unit must put NOTHING back rather than a whole one, because a
+    -- shelf that overstates stock refuses a customer goods the app said were there.
+    -- The old line rounded two terms independently:
+    --   round(a*(cprev+q)/q, 0) - round(a*cprev/q, 0)
+    -- which measures the second step against a rounded ASSUMPTION about the first, not against
+    -- what the database recorded. If an earlier step was clamped to 0 (the product row was not
+    -- updated, so no movement was written) the assumption is wrong and the next step restores the
+    -- difference a second time. Reading the recorded restore back makes the running total the
+    -- subject of the arithmetic instead of a re-derivation of it, so it cannot drift from the
+    -- ledger however many partial returns a line takes.
+    -- 0 DECIMALS, NOT 3, is a separate and independent fix, and it is the ::int cast below that
+    -- decides it: `->>` hands back text and text::int PARSES rather than rounds, so a scale-3
+    -- numeric reads "3.000" and raises 22P02. At 0 decimals the text is "3" and parses.
+    -- AND 0 DECIMALS ON THE TARGET IS NOT ENOUGH BY ITSELF. The restore is a DIFFERENCE, and
+    -- v_restored is sum() over numeric(12,3), so it carries scale 3 even when it is zero. numeric
+    -- subtraction takes the larger scale, 3 - 0.000 is 3.000, and GREATEST against 0 does not
+    -- reset a scale. The difference is truncated where it is made, so the plan row carries an
+    -- integer and the ::int below parses one. A numeric carries its scale through arithmetic:
+    -- "integral" has to be true where the value is BUILT, not where it is cast.
+    SELECT COALESCE(sum(rl.stock_restored), 0) INTO v_restored
+      FROM public.pos_return_lines rl
      WHERE rl.sale_id = v_sale.id AND rl.line_index = v_idx;
-    v_restore := GREATEST(v_target - v_restored, 0);
+    v_target := trunc(v_applied * (v_cprev + v_qty) / v_q);
+    v_restore := trunc(GREATEST(v_target - v_restored, 0));
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0),
@@ -287,7 +328,14 @@ BEGIN
   END IF;
   IF v_def > 0 THEN
     IF v_sale.pos_customer_id IS NOT NULL THEN
-      SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount WHEN 'reversal' THEN -d.amount ELSE 0 END), 0)
+      -- 985: the debt still open is charges minus reversals MINUS PAYMENTS. Summing
+      -- only charge and reversal made a payment invisible here: collect a 100 credit
+      -- sale, return it in full, and the whole refund was booked as debt relief, so the
+      -- ledger ended at -100 (the customer in credit) while no cash moved and the money
+      -- they had actually paid was never given back. With payments in the sum, the
+      -- refund is cash for what was collected and debt relief only for what was not.
+      SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount WHEN 'reversal' THEN -d.amount
+                                       WHEN 'payment' THEN -d.amount ELSE 0 END), 0)
         INTO v_open_debt FROM public.pos_debt_ledger d WHERE d.sale_id = v_sale.id;
     END IF;
     v_open_debt := GREATEST(v_open_debt, 0);
@@ -371,7 +419,7 @@ BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
   ASSERT v_src IS NOT NULL, '999 post-check: cashier_return_sale is missing after this migration';
-  ASSERT md5(v_src) = 'b00f5792e068d5e69e46f5fd0b5f68d0' AND length(v_src) = 13869,
+  ASSERT md5(v_src) = '11143561d13583a3377f689c6f7938a3' AND length(v_src) = 15299,
     '999 post-check: cashier_return_sale is not the body this file installs';
   ASSERT position('v_target := trunc(v_applied * (v_cprev + v_qty) / v_q)' IN v_src) > 0,
     '999 post-check: the restore is not the truncated cumulative target';

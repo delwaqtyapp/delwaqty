@@ -1,9 +1,12 @@
--- Rollback for 999: the return function goes back to 984's body and the sign check back to
+-- Rollback for 999: the return function goes back to 985's body and the sign check back to
 -- strict.
 --
--- A rollback pins the body the migration installs. The guard holds the 999 body (md5 b00f5792e068d5e69e46f5fd0b5f68d0,
--- length 12740) and restores 984's body (md5 1730a88e5df0f21454a623acc9864d73, length 10936) - the same
--- body 985's rollback restores, because it is the same text: 856's, restore rounded to 0.
+-- A rollback pins the body the migration installs and the body it restores, and both have moved.
+-- The guard holds the 999 body (md5 11143561d13583a3377f689c6f7938a3, length 15299) and restores 985's body
+-- (md5 87080ca7ffc20bb54184dfdca19ebef5, length 13495), which is what 999 replaced: 984's truncated cumulative restore plus 985's
+-- credit fix. It is NOT 856's text - earlier cuts of this file restored 1730a88e / 10936, a body
+-- nobody installs any more, which would have left the returns path back at the per-step rounding
+-- and silently reverted both fixes.
 -- _pos_block_void_returned goes back to 984's (c0790825c19b7008bf3abc6bb9783c20).
 --
 -- It REFUSES while a money-zero return exists. The strict check cannot represent one, and those
@@ -20,7 +23,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
-  ASSERT v_src IS NOT NULL AND md5(v_src) = 'b00f5792e068d5e69e46f5fd0b5f68d0' AND length(v_src) = 13869,
+  ASSERT v_src IS NOT NULL AND md5(v_src) = '11143561d13583a3377f689c6f7938a3' AND length(v_src) = 15299,
     '999 rollback: cashier_return_sale is not the 999 body';
   ASSERT to_regclass('public.pos_returns') IS NOT NULL, '999 rollback: pos_returns is missing';
   ASSERT NOT EXISTS (SELECT 1 FROM public.pos_returns
@@ -90,7 +93,7 @@ DECLARE
   v_num bigint;
   v_el jsonb; v_idx int; v_qty numeric; v_seen int[] := '{}';
   v_item jsonb; v_q numeric; v_n numeric; v_cprev numeric; v_amt numeric;
-  v_applied numeric; v_restore numeric; v_prod uuid;
+  v_applied numeric; v_restore numeric; v_prod uuid; v_target numeric; v_restored numeric;
   v_plan jsonb := '[]'::jsonb; v_row jsonb;
   v_total numeric := 0;
   v_t numeric; v_rprev numeric; v_rnew numeric;
@@ -172,7 +175,31 @@ BEGIN
     v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
+    -- THE CUMULATIVE TARGET, TRUNCATED ONCE, MINUS WHAT WAS ACTUALLY RESTORED (#1733).
+    -- trunc, not round: a half unit must put NOTHING back rather than a whole one, because a
+    -- shelf that overstates stock refuses a customer goods the app said were there.
+    -- The old line rounded two terms independently:
+    --   round(a*(cprev+q)/q, 0) - round(a*cprev/q, 0)
+    -- which measures the second step against a rounded ASSUMPTION about the first, not against
+    -- what the database recorded. If an earlier step was clamped to 0 (the product row was not
+    -- updated, so no movement was written) the assumption is wrong and the next step restores the
+    -- difference a second time. Reading the recorded restore back makes the running total the
+    -- subject of the arithmetic instead of a re-derivation of it, so it cannot drift from the
+    -- ledger however many partial returns a line takes.
+    -- 0 DECIMALS, NOT 3, is a separate and independent fix, and it is the ::int cast below that
+    -- decides it: `->>` hands back text and text::int PARSES rather than rounds, so a scale-3
+    -- numeric reads "3.000" and raises 22P02. At 0 decimals the text is "3" and parses.
+    -- AND 0 DECIMALS ON THE TARGET IS NOT ENOUGH BY ITSELF. The restore is a DIFFERENCE, and
+    -- v_restored is sum() over numeric(12,3), so it carries scale 3 even when it is zero. numeric
+    -- subtraction takes the larger scale, 3 - 0.000 is 3.000, and GREATEST against 0 does not
+    -- reset a scale. The difference is truncated where it is made, so the plan row carries an
+    -- integer and the ::int below parses one. A numeric carries its scale through arithmetic:
+    -- "integral" has to be true where the value is BUILT, not where it is cast.
+    SELECT COALESCE(sum(rl.stock_restored), 0) INTO v_restored
+      FROM public.pos_return_lines rl
+     WHERE rl.sale_id = v_sale.id AND rl.line_index = v_idx;
+    v_target := trunc(v_applied * (v_cprev + v_qty) / v_q);
+    v_restore := trunc(GREATEST(v_target - v_restored, 0));
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));
@@ -196,7 +223,14 @@ BEGIN
   END IF;
   IF v_def > 0 THEN
     IF v_sale.pos_customer_id IS NOT NULL THEN
-      SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount WHEN 'reversal' THEN -d.amount ELSE 0 END), 0)
+      -- 985: the debt still open is charges minus reversals MINUS PAYMENTS. Summing
+      -- only charge and reversal made a payment invisible here: collect a 100 credit
+      -- sale, return it in full, and the whole refund was booked as debt relief, so the
+      -- ledger ended at -100 (the customer in credit) while no cash moved and the money
+      -- they had actually paid was never given back. With payments in the sum, the
+      -- refund is cash for what was collected and debt relief only for what was not.
+      SELECT COALESCE(sum(CASE d.kind WHEN 'charge' THEN d.amount WHEN 'reversal' THEN -d.amount
+                                       WHEN 'payment' THEN -d.amount ELSE 0 END), 0)
         INTO v_open_debt FROM public.pos_debt_ledger d WHERE d.sale_id = v_sale.id;
     END IF;
     v_open_debt := GREATEST(v_open_debt, 0);
@@ -274,7 +308,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
-  ASSERT md5(v_src) = '1730a88e5df0f21454a623acc9864d73' AND length(v_src) = 10936,
+  ASSERT md5(v_src) = '87080ca7ffc20bb54184dfdca19ebef5' AND length(v_src) = 13495,
     '999 rollback post: cashier_return_sale is not 984''s body';
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public._pos_block_void_returned()');

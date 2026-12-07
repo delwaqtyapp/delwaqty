@@ -1,5 +1,10 @@
 -- Run after 1016. Fixtures roll back.
 --
+-- The file is 1017 because test numbers are their own space and 1016 is already claimed
+-- by 1016_user_region_authority_test.sql; tool/check_migration_numbers.py refuses two files
+-- on one number, and recording a fresh collision in its allowlist would be worse than a
+-- number that does not match its migration.
+--
 -- The switch exists so the checkout wallet tile and every top-up entry read one answer instead of
 -- two constants that drift. What the test proves: it is off out of the box, the key is recorded as
 -- false rather than left to its absence, flipping the key flips the answer, an absent key reads

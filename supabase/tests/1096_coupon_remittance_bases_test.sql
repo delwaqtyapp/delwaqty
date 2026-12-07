@@ -23,7 +23,7 @@
 -- assertions can fail.
 
 BEGIN;
-SELECT plan(7);
+SELECT plan(13);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -36,8 +36,10 @@ DECLARE
   v1 uuid := gen_random_uuid();
   cm uuid := gen_random_uuid();   -- merchant-funded coupon
   cp uuid := gen_random_uuid();   -- platform-funded coupon
+  cf uuid := gen_random_uuid();   -- platform-funded coupon that pays the whole bill
   o1 uuid := gen_random_uuid();   -- order with the merchant-funded coupon
   o2 uuid := gen_random_uuid();   -- order with the platform-funded coupon
+  o3 uuid := gen_random_uuid();   -- order the platform funded entirely
   v jsonb;
 BEGIN
   -- 1096 must be applied before this file can mean anything. Fail, do not skip.
@@ -91,18 +93,22 @@ BEGIN
   -- The two coupons differ only in who pays for them.
   INSERT INTO public.coupons(id,code,description,discount_type,discount_value,minimum_order,maximum_discount,merchant_id,is_active)
   VALUES (cm,'1096SHOP','1096 merchant-funded',  'fixed',9,0,9,m1,  true),
-         (cp,'1096PLAT','1096 platform-funded',  'fixed',9,0,9,NULL,true);
+         (cp,'1096PLAT','1096 platform-funded',  'fixed',9,0,9,NULL,true),
+         (cf,'1096FULL','1096 platform-funded, whole bill','fixed',90,0,90,NULL,true);
 
   -- 90 goods, 9 off, 15 delivery: the customer hands the captain 81 + 15.
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
     payment_method,subtotal,delivery_fee,discount,total_amount,coupon_id)
   VALUES (o1,cu,m1,d1,'delivering','pending','cash',90,15,9,96,cm),
-         (o2,cu,m1,d1,'delivering','pending','cash',90,15,9,96,cp);
+         (o2,cu,m1,d1,'delivering','pending','cash',90,15,9,96,cp),
+         -- the whole goods bill is the platform's: 90 goods, 90 off, the customer pays 15 delivery
+         (o3,cu,m1,d1,'delivering','pending','cash',90,15,90,15,cf);
   UPDATE public.orders SET cash_collected_at = now() - interval '5 minutes',
-    status='delivered' WHERE id IN (o1,o2);
+    status='delivered' WHERE id IN (o1,o2,o3);
 
   PERFORM public._record_order_settlement(o1);
   PERFORM public._record_order_settlement(o2);
+  PERFORM public._record_order_settlement(o3);
 
   -- The captain remits what he collected: 81 + 81 = 162, not the 180 the list price says.
   -- This is the step that posts the merchant commission for a cash order and the
@@ -118,7 +124,7 @@ BEGIN
   PERFORM set_config('role','none',true);
 
   CREATE TEMP TABLE _1096_fx(k text primary key, v uuid) ON COMMIT DROP;
-  INSERT INTO _1096_fx VALUES ('m1',m1),('d1',d1),('o1',o1),('o2',o2),('mu',mu);
+  INSERT INTO _1096_fx VALUES ('m1',m1),('d1',d1),('o1',o1),('o2',o2),('o3',o3),('mu',mu),('cm',cm);
 END
 $do$;
 $setup$, 'fixture: 90 goods + 9 coupon + 15 delivery, one merchant-funded and one platform-funded order, both settled');
@@ -170,6 +176,51 @@ SELECT is(
     WHERE order_id = (SELECT v FROM _1096_fx WHERE k='o2') AND kind='platform_coupon'),
   9::numeric,
   'platform-funded coupon: the shop is credited the 9 it did not collect, kind platform_coupon');
+
+-- 8. A pre-1096 obligation stores the pre-coupon subtotal. The scan must not count the
+-- discount twice: before this fix the base was the stored obligation plus the current
+-- platform coupon (90 + 9 = 99), so the debit came out 2.97 while the row said 2.70.
+UPDATE public.driver_obligations SET amount = 90, status = 'open', shortfall = NULL
+ WHERE order_id = (SELECT v FROM _1096_fx WHERE k='o2') AND kind = 'goods';
+SELECT public._749_post_remittance_commissions(
+  (SELECT v FROM _1096_fx WHERE k='d1'), (SELECT v FROM _1096_fx WHERE k='m1'),
+  (SELECT v FROM _1096_fx WHERE k='o2'), 90);
+SELECT is(
+  (SELECT commission_amount FROM public.platform_commissions
+    WHERE reference_type='order' AND reference_id = (SELECT v FROM _1096_fx WHERE k='o2')),
+  2.70::numeric,
+  'a stored pre-1096 obligation of 90 with a 9 platform coupon charges 2.70, not 2.97 on 99');
+
+-- 9-10. Who funded the coupon is frozen at delivery. An admin flipping the coupon to
+-- platform-funded afterwards must not re-price the order or pay the shop its own discount.
+UPDATE public.coupons SET merchant_id = NULL WHERE id = (SELECT v FROM _1096_fx WHERE k='cm');
+SELECT public._749_post_remittance_commissions(
+  (SELECT v FROM _1096_fx WHERE k='d1'), (SELECT v FROM _1096_fx WHERE k='m1'),
+  (SELECT v FROM _1096_fx WHERE k='o1'), 81);
+SELECT is(
+  (SELECT commission_amount FROM public.platform_commissions
+    WHERE reference_type='order' AND reference_id = (SELECT v FROM _1096_fx WHERE k='o1')),
+  2.43::numeric,
+  'flipping a merchant-funded coupon to platform after delivery does not re-price the commission');
+SELECT is(
+  (SELECT count(*) FROM public.merchant_cash_ledger
+    WHERE order_id = (SELECT v FROM _1096_fx WHERE k='o1') AND kind='platform_coupon'),
+  0::bigint,
+  'flipping the coupon after delivery does not pay the shop for its own discount');
+
+-- 11-12. A fully coupon-funded order has no goods obligation, so no remittance token is ever
+-- issued for it and the scan never runs: the platform's coupon has to be paid where the order
+-- settles. Before this fix it was paid only at the scan, which such an order never reaches.
+SELECT is(
+  (SELECT count(*) FROM public.driver_obligations
+    WHERE order_id = (SELECT v FROM _1096_fx WHERE k='o3') AND kind='goods'),
+  0::bigint,
+  'a fully coupon-funded order has no goods obligation to remit');
+SELECT is(
+  (SELECT COALESCE(sum(amount),0) FROM public.merchant_cash_ledger
+    WHERE order_id = (SELECT v FROM _1096_fx WHERE k='o3') AND kind='platform_coupon'),
+  90::numeric,
+  'a fully coupon-funded order still pays the shop the 90 the platform funded');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -41,6 +41,15 @@
 -- sit pending indefinitely and who chases it - not a cap. Written here so it is a known
 -- shape rather than a surprise.
 --
+-- ROLLBACK ORDER, AND THE ONE WAY THIS FILE'S HAZARD BITES. 1022 must not be rolled back
+-- on a target where 1023 is installed unless that rollback carries the 1023 guard, and
+-- the guard's presence is the thing to check rather than a version number. Without it the
+-- 1022 rollback reverses the gate line and leaves these caps in the body, so all four
+-- admin payout doors re-open for a delegated country admin with the caps still installed -
+-- and nothing fails loudly, because every door still works. This file's preflight cannot
+-- test that: the guard is a property of a repo file, not of the target. The enforcement
+-- belongs in the rollback file itself or in the runner that executes it.
+--
 -- Requires 1022: the caps are inserted into whatever admin_review_payout body
 -- is installed, and the patch refuses to finish unless that body still carries
 -- 1022's owner-only gate. Must not merge before 1022.

@@ -83,9 +83,12 @@
 -- ARITHMETIC LIVES IN ONE PLACE (register rule). The cap reads 851's figures -
 -- `available`, `owed_to_you`, `dues_known` - from `account_wallet_balances`, and
 -- the one subtraction this file needs (`LEAST(owed_to_you, available)`, floored at
--- zero, refused when dues are unknown) lives in `_merchant_payout_cap`. The three
--- doors call it; none of them recomputes a balance. Unknown dues refuse rather than
--- read as zero: an absent value is never the permissive branch.
+-- zero) lives in `_merchant_payout_cap`. The three doors call it; none of them
+-- recomputes a balance. Unknown dues do NOT refuse: `reconcile_from` is set once by
+-- 533 and never moved, so "dues unknown" is the permanent state of every shop that
+-- has traded since 533 shipped, and refusing there would refuse every payout on the
+-- platform. When dues are unknown the cap falls back to the ledger sum 417 uses
+-- today - no worse than master, not correct - and says so in its `basis`.
 --
 -- 557, 601, 610 AND 971 KEPT. 557 gave `admin_review_payout`
 -- `FINANCIAL_SETTLEMENT_APPROVE`, 610 gave it the region gate + `_region_in_scope` +
@@ -306,10 +309,11 @@ CREATE OR REPLACE FUNCTION public._merchant_payout_cap(p_merchant_id uuid)
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_available numeric;
-  v_owed numeric;
+  v_available  numeric;
+  v_owed       numeric;
   v_dues_known boolean;
-  v_found boolean;
+  v_found      boolean;
+  v_ledger     numeric;
 BEGIN
   SELECT w.available, w.owed_to_you, w.dues_known
     INTO v_available, v_owed, v_dues_known
@@ -317,21 +321,45 @@ BEGIN
    WHERE w.account_type = 'merchant' AND w.account_id = p_merchant_id;
   v_found := FOUND;
   IF NOT v_found THEN
-    -- No figures is not "no money": fail closed, the same way an unknown due does.
+    -- No wallet row at all: this id is not a merchant, and there is nothing to
+    -- fall back to. The only refusal left, and the only one that can fire.
     RETURN jsonb_build_object('ok', false, 'code', 'FIGURES_UNAVAILABLE');
   END IF;
-  IF NOT COALESCE(v_dues_known, false) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'DUES_UNKNOWN',
-                              'available', v_available, 'owed_to_you', v_owed);
+
+  IF COALESCE(v_dues_known, false) THEN
+    -- Dues are final. 851 keeps available = GREATEST(owed - dues, 0). The lesser
+    -- of the two is the only cap that neither pays out money the headline promised
+    -- elsewhere nor hands the merchant money he owes.
+    RETURN jsonb_build_object('ok', true, 'code', 'OK',
+      'cap', GREATEST(LEAST(COALESCE(v_owed, 0), COALESCE(v_available, 0)), 0),
+      'available', COALESCE(v_available, 0),
+      'owed_to_you', COALESCE(v_owed, 0),
+      'dues_known', true,
+      'basis', 'reconciled');
   END IF;
-  -- 851 keeps available = GREATEST(owed - dues, 0). The lesser of the two is the
-  -- only cap that neither pays out money the headline promised elsewhere nor hands
-  -- the merchant money he owes.
+
+  -- Dues are not final: 851 returns NULL for `available` while any order created
+  -- after `reconcile_from` has no `merchant_commission_ledger` row. `reconcile_from`
+  -- is `DEFAULT now()` on the single settings row 533 inserts and no migration ever
+  -- writes it, so that window is "everything since 533 was applied" - refusing here
+  -- would refuse every payout of every shop that has traded since. So the cap falls
+  -- back to the ledger sum 417 uses today.
+  --
+  -- That fallback is NO WORSE THAN MASTER, not correct: an unbooked commission has
+  -- not yet reduced `owed_to_you`, so the fallback can over-state what the merchant
+  -- is owed. It is exactly the behaviour production has now, it keeps the debit
+  -- invariant of this file intact, and the day `reconcile_from` is maintained the
+  -- reconciled branch above takes over on its own.
+  SELECT COALESCE(sum(CASE WHEN l.entry_type = 'credit' THEN l.amount ELSE -l.amount END), 0)
+    INTO v_ledger
+    FROM public.merchant_ledger l
+   WHERE l.merchant_id = p_merchant_id;
   RETURN jsonb_build_object('ok', true, 'code', 'OK',
-    'cap', GREATEST(LEAST(COALESCE(v_owed, 0), COALESCE(v_available, 0)), 0),
-    'available', COALESCE(v_available, 0),
+    'cap', GREATEST(COALESCE(v_ledger, 0), 0),
+    'available', COALESCE(v_ledger, 0),
     'owed_to_you', COALESCE(v_owed, 0),
-    'dues_known', true);
+    'dues_known', false,
+    'basis', 'ledger');
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._merchant_payout_cap(uuid) FROM PUBLIC, anon, authenticated;

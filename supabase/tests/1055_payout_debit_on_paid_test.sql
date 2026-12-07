@@ -111,8 +111,16 @@ SELECT is((public._merchant_payout_cap((SELECT m1 FROM _t1055))->>'cap')::numeri
   'cap: LEAST(owed 150, available 130) is 130 - dues are not spendable');
 SELECT is((public._merchant_payout_cap((SELECT m1 FROM _t1055))->>'owed_to_you')::numeric, 150::numeric,
   'cap: owed is earnings plus compensations');
-SELECT is(public._merchant_payout_cap((SELECT m2 FROM _t1055))->>'code', 'DUES_UNKNOWN',
-  'cap: dues not final refuses instead of reading as zero');
+-- RULING (1055 review): _merchant_payout_cap no longer returns DUES_UNKNOWN.
+-- `dues_known` is false for every shop that has an order after `reconcile_from`, and
+-- `reconcile_from` is set once by 533 and never written by any migration, so refusing
+-- on it refused every payout of every shop that has traded since the wallet shipped.
+-- Unknown dues now fall back to the ledger sum 417 uses today: no worse than master,
+-- not correct - an unbooked commission has not yet reduced owed_to_you.
+SELECT is(public._merchant_payout_cap((SELECT m2 FROM _t1055))->>'basis', 'ledger',
+  'cap: dues not final falls back to the ledger sum instead of refusing');
+SELECT is((public._merchant_payout_cap((SELECT m2 FROM _t1055))->>'cap')::numeric, 500::numeric,
+  'cap: the fallback is master''s ledger sum, 500');
 
 -- ── the door: cap, then one live request ────────────────────────────────────
 SELECT pg_temp.as_user((SELECT m3u FROM _t1055));
@@ -126,8 +134,13 @@ SELECT is((public.merchant_request_payout(140, NULL, NULL)->>'balance')::numeric
   'door: the refusal names the cap it applied');
 
 SELECT pg_temp.as_user((SELECT m2u FROM _t1055));
-SELECT is(public.merchant_request_payout(10, NULL, NULL)->>'code', 'DUES_UNKNOWN',
-  'door: a shop whose dues are unknown cannot take money out');
+-- Same ruling, at the door. Unknown dues no longer close it, so the door is tested
+-- where it still bounds: above the ledger sum the fallback produced. 600 is under
+-- 1023's 5000 per-request limit and over m2's 500 ledger sum.
+SELECT is(public.merchant_request_payout(600, NULL, NULL)->>'code', 'INSUFFICIENT_BALANCE',
+  'door: dues unknown bounds the request at the ledger sum, not at zero');
+SELECT is((public.merchant_request_payout(600, NULL, NULL)->>'balance')::numeric, 500::numeric,
+  'door: the refusal names the fallback cap');
 
 SELECT pg_temp.as_user((SELECT m1u FROM _t1055));
 SELECT is(public.merchant_request_payout(130, NULL, NULL)->>'ok', 'true',

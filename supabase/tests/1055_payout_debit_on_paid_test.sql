@@ -438,6 +438,10 @@ SELECT is((SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE 
 -- relaxed: a legacy approved row on a database that has run 971 and 1023 does carry both.
 -- reviewed_at is yesterday because that is what "approved before 1055" means, and today's
 -- usage must not gain 40 from a row that was approved before the day it is read on.
+-- The authority value cannot move the path either: admin_reverse_payout reads
+-- region_authority_id only inside IF NOT _is_owner_uid(auth.uid()), and the reversal below
+-- runs as o, whose role is 'owner'. So these two columns are read by 971's CHECK and by
+-- nothing else here.
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status,
                                             authority_level, reviewed_at)
   VALUES ((SELECT m1 FROM _t1055), 40, (SELECT m1u FROM _t1055), 'approved',

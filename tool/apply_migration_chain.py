@@ -183,14 +183,14 @@ def own_transaction_refusal(own, total, target, why):
         "will not. This target is %(target)s - %(why)s - which this tool cannot establish as\n"
         "disposable.\n"
         "If you mean it, pass --allow-own-transaction: it accepts that window for those\n"
-        "%(n)d files, and prints this sentence again when it is used. The per-file guarantee\n"
-        "rests on psql running the whole script in one session with ON_ERROR_STOP=1, which\n"
-        "this tool does in one process; where an apply goes through the management API\n"
-        "instead, the applier's assertion that a request runs in one session is unverified,\n"
-        "and the two cases are not equally proven. This tool's own header counts 58 files in\n"
-        "the tree that carry their own BEGIN/COMMIT, and %(n)d of this chain's %(t)d files\n"
-        "are among them."
-        % {"n": len(own), "names": ", ".join(m.name for m in own), "target": target,
+        "%(n)d file(s), and prints this sentence again when it is used. The per-file\n"
+        "guarantee rests on psql running the whole script in one session with\n"
+        "ON_ERROR_STOP=1, which this tool does in one process; where an apply goes through\n"
+        "the management API instead, the applier's assertion that a request runs in one\n"
+        "session is unverified, and the two cases are not equally proven. This tool's own\n"
+        "header counts 58 files in the tree that carry their own BEGIN/COMMIT, and %(n)d of\n"
+        "this chain's %(t)d files are among them."
+        % {"n": len(own), "names": ", ".join(m.path.name for m in own), "target": target,
            "why": why, "t": total})
 
 

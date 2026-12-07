@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/offer.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class OfferBannerCard extends StatelessWidget {
   const OfferBannerCard({super.key, required this.offer});
@@ -15,7 +16,7 @@ class OfferBannerCard extends StatelessWidget {
     final isPercentage = offer.discountType == 'percentage';
     final discountText = isPercentage
         ? l10n.percentageOff(offer.discountValue.toStringAsFixed(0))
-        : l10n.fixedOff(offer.discountValue.toStringAsFixed(0), l10n.egp);
+        : l10n.fixedOff(formatMoney(offer.discountValue), l10n.egp);
 
     return Container(
       width: 200,
@@ -61,10 +62,7 @@ class OfferBannerCard extends StatelessWidget {
           if (offer.minimumOrder > 0) ...[
             const SizedBox(height: 4),
             Text(
-              l10n.minOrderRequired(
-                offer.minimumOrder.toStringAsFixed(0),
-                l10n.egp,
-              ),
+              l10n.minOrderRequired(formatMoney(offer.minimumOrder), l10n.egp),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 fontSize: 10,

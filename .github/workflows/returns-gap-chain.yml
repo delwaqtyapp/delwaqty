@@ -257,7 +257,10 @@ jobs:
                 exit 1 ;;
             esac
             got=$(psql "$DB" -Atc "select coalesce($obj::text,'MISSING')")
-            if [ "$got" = "MISSING" ]; then
+            # Non-empty AND not MISSING. `[ "$got" = "MISSING" ]` alone passes when the query
+            # exits 0 and prints nothing, so an empty result reads as a satisfied assertion -
+            # the empty-versus-zero shape that produced three wrong answers today.
+            if [ -z "$got" ] || [ "$got" = "MISSING" ]; then
               echo "::error::$base applied but $obj does not exist; the file ran without creating the thing the run is supposed to certify"
               exit 1
             fi

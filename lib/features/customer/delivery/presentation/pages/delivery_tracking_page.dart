@@ -753,6 +753,7 @@ class _ReceiptRow extends StatelessWidget {
             flex: 2,
             child: ReadableFitText(
               value,
+              atomic: true,
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: bold ? FontWeight.bold : FontWeight.normal,
               ),

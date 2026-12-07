@@ -158,6 +158,44 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task A_Resend_Rewrites_A_Local_Shift_Id_Like_An_Ordinary_Send()
+        {
+            // The resend used to go straight to the wire, skipping the remapping the flush
+            // does, so a sale still carrying its LOCAL shift id reached the server and died on
+            // its ::uuid cast - an error that is not a refusal code, so it retried forever.
+            var sale = OutboxPayloads.SaleVoid("sale-1", "سبب");
+            var withLocalShift = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                sale_op_id = "sale-1",
+                reason = "سبب",
+                shift_id = "local-shift-1",
+            });
+            var refusedAnswer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + sale.OpId +
+                                "\",\"ok\":false,\"reason\":\"" + PushRejection.SaleHasReturns + "\"}]}";
+            var okAnswer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + sale.OpId +
+                           "\",\"ok\":true}]}";
+            var stub = new StubHandler().Ok(refusedAnswer).Ok(okAnswer);
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                var op = new OutboxOp("sale_void", withLocalShift);
+                op.OpId = sale.OpId;
+                store.Enqueue(op);
+                var engine = new SyncEngine(store, client, "m-1");
+                await engine.FlushAsync();
+                Assert.Equal(1, store.RejectedCount());
+
+                store.SetServerId("shift", "local-shift-1", "srv-shift-1");
+                var res = await engine.ResendOneAsync(sale.OpId);
+
+                Assert.Equal(1, res.Synced);
+                Assert.Equal(2, stub.Requests.Count);
+                Assert.Contains("srv-shift-1", stub.Requests[1].Body);
+                Assert.DoesNotContain("local-shift-1", stub.Requests[1].Body);
+            }
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task A_Resend_Of_An_Unconfirmed_Close_Sends_Nothing()
         {
             var close = OutboxPayloads.DailyClose("shift-1", 500m);

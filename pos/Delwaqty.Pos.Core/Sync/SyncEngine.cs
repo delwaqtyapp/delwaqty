@@ -217,6 +217,29 @@ namespace Delwaqty.Pos.Core.Sync
                 result.Error = PushRejection.NotRetryable;
                 return result;
             }
+            // The ordinary flush prepares a sale before pushing it: it rewrites a local shift
+            // id to the server's and blocks a sale whose shift never synced. A resend went
+            // straight to the wire without that, so a stale local id reached the server and
+            // died on its ::uuid cast - a raw error that is not a refusal code, so the op
+            // stayed queued and retried forever without saying why.
+            PrepareSale(op, new HashSet<string>());
+            // Remapped if the shift is known. If it is not, the payload may still be carrying
+            // the LOCAL shift id, and the server would die on its ::uuid cast with an error that
+            // is not a refusal code - queued forever and silent. The one case that can be told
+            // apart from "a sale made online, which already carries a server id" is a shift_open
+            // still sitting in the outbox under that same id: then the shift is not on the
+            // server yet, and waiting is the answer.
+            var shiftRef = ShiftIdOf(op);
+            if (!string.IsNullOrEmpty(shiftRef) && _store.GetServerId("shift", shiftRef) == null)
+            {
+                var shiftOp = _store.Get(shiftRef);
+                if (shiftOp != null && shiftOp.Type == "shift_open")
+                {
+                    result.Error = PushRejection.ShiftNotSynced;
+                    result.Blocked++;
+                    return result;
+                }
+            }
             await PushBatch(new List<OutboxOp> { op }, result, new HashSet<string>()).ConfigureAwait(false);
             return result;
         }

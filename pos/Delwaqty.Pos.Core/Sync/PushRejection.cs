@@ -32,6 +32,13 @@ namespace Delwaqty.Pos.Core.Sync
         /// </summary>
         public const string ShiftNotOpen = "SHIFT_NOT_OPEN";
 
+        /// <summary>
+        /// Nothing was sent: the sale's shift has not reached the server yet, so pushing now
+        /// would strand the sale with an id the server cannot resolve. Waiting is the answer,
+        /// not a refusal.
+        /// </summary>
+        public const string ShiftNotSynced = "SHIFT_NOT_SYNCED";
+
         /// <summary>The server refused, and it will refuse the same way on every retry.</summary>
         public const string KindRefused = "refused";
 

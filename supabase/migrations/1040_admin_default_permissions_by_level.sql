@@ -23,11 +23,32 @@
 -- and every object its precondition guard requires exists, except
 -- _admin_level_uid, which this file creates.
 --
--- HOW IT SHOULD RUN. Alone, as its own reversible call, before the set of files
--- above 877 - not inside it. A pass that mixes a hole-filling successor into the
--- atomic set makes failure attribution harder for no gain: if the combined
--- transaction aborts, the first failure could be this file or a file that
--- depended on it, and there is no way to tell without unbundling it.
+-- HOW IT SHOULD RUN. Alone, as its own reversible call, immediately before 885 -
+-- not inside a batch. 885 aborts if public._admin_level_uid(uuid) is missing
+-- (885_admin_appointment_hierarchy.sql:78-82), and this file is what creates it.
+-- The registry matters as much as the order: the single-file applier refuses a
+-- file at or below the target's high-water unless that version is already
+-- recorded (tool/apply_migration.py:931-933), so on a target whose high-water is
+-- at or above 885 with no 885 row, 885 is refused as unrecorded. That is the
+-- target's registry disagreeing with its schema and it has to be reconciled
+-- before the pass, not worked around here. Apply this file first, alone, then the
+-- batch. A pass that mixes a hole-filling successor into the atomic set makes
+-- failure attribution harder for no gain: if the combined transaction aborts, the
+-- first failure could be this file or a file that depended on it, and there is no
+-- way to tell without unbundling it.
+--
+-- WHAT THIS FILE DELIBERATELY UNDOES, AND THEN PUTS BACK. 876 replaced 875's
+-- _default_admin_permissions_for with a thin wrapper over
+-- _level_default_permissions, so a level's codes live in one place, and it
+-- dropped the 'owner' branch 875 had carried: an owner holds no default, because
+-- has_permission consults _is_owner_uid first (876_admin_multi_role_and_denials,
+-- "the level, one source, two readers"). The body below is 875's, verbatim, so
+-- applying it after 876 would replace that wrapper with the old hardcoded table
+-- and give an owner the country set again in get_admin_permissions and
+-- get_permission_matrix. The final block restores 876's wrapper so this file
+-- adds the functions 885 needs without reverting 876's decision. Guarded,
+-- because on a target where 876 never ran the level function is absent and this
+-- file must not fail on its account.
 --
 -- Provenance: supabase/migrations/875_admin_default_permissions_by_level.sql at
 -- origin/master, byte-for-byte. Number 1040 assigned by the merge lane, derived
@@ -261,3 +282,27 @@ BEGIN
     RAISE EXCEPTION '875 postcheck failed for get_permission_matrix';
   END IF;
 END $m875_matrix$;
+
+-- ------------------------------- 876's wrapper, restored on purpose --
+-- See the header. Without this, the verbatim body above would leave
+-- _default_admin_permissions_for hardcoded and an owner holding the country set,
+-- which is the behaviour 876 removed.
+DO $m1040_keep_876_wrapper$
+BEGIN
+  IF to_regprocedure('public._level_default_permissions(text)') IS NULL THEN
+    RAISE NOTICE '1040: _level_default_permissions is absent (876 not applied on this target); the verbatim 875 body stays in place';
+    RETURN;
+  END IF;
+  EXECUTE $w$
+CREATE OR REPLACE FUNCTION public._default_admin_permissions_for(p_uid uuid)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $f$
+  SELECT public._level_default_permissions(public._admin_level_uid(p_uid));
+$f$;
+$w$;
+  EXECUTE 'REVOKE ALL ON FUNCTION public._default_admin_permissions_for(uuid) FROM PUBLIC, anon, authenticated';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public._default_admin_permissions_for(uuid) TO service_role';
+END $m1040_keep_876_wrapper$;

@@ -34,7 +34,7 @@ read.
 
 ## The list
 
-State as of 2026-12-07 10:52 EET, master `398b9f3`, read from every branch head at blob
+State as of 2026-12-07 12:10 EET, master `15c29dae6`, read from every branch head at blob
 level rather than from branch names.
 
 | Number | File | Held by | State |
@@ -82,7 +82,13 @@ level rather than from branch names.
 | 1042 | - | money chain lane | RESERVED, `cashier_return_undo` refuses `UNDO_SHIFT_CLOSED` across a shift boundary |
 | 1043 | - | money chain lane | RESERVED, merchant withdrawal caps: 5000 per request, 10000 per day |
 | 1044 | - | money chain lane | RESERVED, referral rules: the new-customer test on `register_referral` and an admin-only revoke |
-| 1045-1079 | - | - | FREE |
+| 1045 | `1045_wallet_funded_compensations.sql` | `wallet/1045-funded-compensations`, PR #1115 | ALLOCATED, open |
+| 1046 | `1046_finalize_driver_earnings_boundary.sql` | `fix/1046-finalize-driver-earnings-boundary`, PR #1105 | ALLOCATED, open |
+| 1047 | `1047_insurance_acceptances_policy.sql` | `merchant/1047-insurance-acceptances-policy`, PR #1106 | ALLOCATED, open |
+| 1048 | `1048_withdrawal_caps.sql` | `fix/1048-withdrawal-caps-v2`, PR #1113 | ALLOCATED, open |
+| 1049 | `1049_anon_grants_on_public_tables.sql` | `sec/1049-anon-grants`, PR #1109 | ALLOCATED, open |
+| 1050 | filename to be recorded when cut | cashier lane, replay reconciliation, server half | RESERVED 2026-12-07 12:10 EET |
+| 1051-1079 | - | - | FREE |
 | 1080 | `1080_pos_sync_refuses_non_positive_lines.sql` | `pos/837-non-positive-lines`, PR #1069 | ALLOCATED |
 
 ## Which copy of this list is live

@@ -101,7 +101,7 @@
 -- Bodies this file installs, as pinned elsewhere in the tree:
 --   cashier_return_sale      69514320c9eb40db3c47fb4db2f9cc1a   13525
 --   cashier_return_undo      6a571b0f3530730fa27fabfd83e5ba1d    7533
---   cashier_sale_returnable  a23d0c81519b063dfd85273ee4d31603    3632   (856's text + the ::int cast + one-statement read)
+--   cashier_sale_returnable  9e2d9e2dcf845028e62883ffd03e2df5    4096   (856's text + the ::int cast + one-statement read)
 -- 985's precondition pins cashier_return_sale and its rollback restores it. If either body moves,
 -- both move in the same commit, or 985 refuses on every database. cashier_return_undo is named here
 -- because 984 is the only file that writes it: 985 and 999 re-emit cashier_return_sale and leave the
@@ -326,7 +326,10 @@ CREATE OR REPLACE FUNCTION public.cashier_sale_returnable(p_merchant_id uuid, p_
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_sale public.pos_sales%ROWTYPE;
+  -- Scalars, not a %ROWTYPE: PL/pgSQL refuses a record as one item of a multi-target INTO
+  -- ("record variable cannot be part of multiple-item INTO list"), and the one-statement read
+  -- below is exactly that shape. These five are the only fields the answer needs.
+  v_sale_id uuid; v_sale_status text; v_sale_total numeric; v_sale_created timestamptz; v_sale_method text;
   v_lines jsonb;
   v_hist jsonb;
   v_returned_total numeric;
@@ -347,8 +350,10 @@ BEGIN
   -- than its return history, and a merchant could be shown a returnable quantity that was never
   -- true at any moment. Not fixed with FOR UPDATE: this is a read path, and a write lock here
   -- buys contention to solve a snapshot problem. A single statement has nothing to interleave.
-  SELECT s.*, ln.lines, COALESCE(h.returns, '[]'::jsonb), COALESCE(h.returned_total, 0)
-    INTO v_sale, v_lines, v_hist, v_returned_total
+  SELECT s.id, s.status, s.total_amount, s.created_at, s.payment_method,
+         ln.lines, COALESCE(h.returns, '[]'::jsonb), COALESCE(h.returned_total, 0)
+    INTO v_sale_id, v_sale_status, v_sale_total, v_sale_created, v_sale_method,
+         v_lines, v_hist, v_returned_total
     FROM public.pos_sales s
     LEFT JOIN LATERAL (
       SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -381,9 +386,9 @@ BEGIN
      AND (s.id::text = p_sale_ref OR s.idempotency_key = p_sale_ref)
    ORDER BY (s.id::text = p_sale_ref) DESC LIMIT 1;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'SALE_NOT_FOUND'); END IF;
-  RETURN jsonb_build_object('ok', true, 'sale_id', v_sale.id, 'status', v_sale.status,
-    'total_amount', v_sale.total_amount, 'created_at', v_sale.created_at,
-    'payment_method', v_sale.payment_method,
+  RETURN jsonb_build_object('ok', true, 'sale_id', v_sale_id, 'status', v_sale_status,
+    'total_amount', v_sale_total, 'created_at', v_sale_created,
+    'payment_method', v_sale_method,
     'returned_total', COALESCE(v_returned_total, 0),
     'lines', v_lines, 'returns', v_hist);
 END;
@@ -1045,7 +1050,7 @@ BEGIN
     RAISE EXCEPTION '984 post: public._pos_return_commission(uuid,numeric,numeric,numeric) body';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sale_returnable(uuid,text)');
-  IF NOT (md5(v_src) = 'a23d0c81519b063dfd85273ee4d31603' AND length(v_src) = 3632) THEN
+  IF NOT (md5(v_src) = '9e2d9e2dcf845028e62883ffd03e2df5' AND length(v_src) = 4096) THEN
     RAISE EXCEPTION '984 post: public.cashier_sale_returnable(uuid,text) body';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');

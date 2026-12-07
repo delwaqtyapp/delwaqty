@@ -8,6 +8,15 @@
 //
 // One viewport, not a matrix: the large-text behaviour is asserted in
 // wallet_851_sources_test.dart, where it can name the line count it expects.
+//
+// This picture will go red on purpose, and the red is not this page's defect.
+// The receipts card inside the page still formats its own figure with
+// NumberFormat('#,##0.00', 'en') at supply_receipts_card.dart:78, so the pinned
+// image carries a second money format today - the empty period under the wallet
+// reads 0.00 ج.م. When the receipts change lands, that card moves to the shared
+// formatter and gains the held block, and this golden fails on the region it
+// shares with it. Re-render the image then; do not delete the test, and do not
+// read its failure as a break in the wallet page's own figures.
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_wallet_page.dart';

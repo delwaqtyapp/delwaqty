@@ -288,12 +288,14 @@ BEGIN
 
   -- The migration ledger is the apply tool's, not this file's: no rollback in this
   -- repo writes schema_migrations (205 of them, checked 2026-12-07), and
-  -- docs/migration-deployment.md, "Rolling back a migration", says why. The 892 row
-  -- stays on purpose. Deleting it would not make this file applicable again: the
-  -- applier refuses anything at or below the registry high-water, which a rollback
-  -- never lowers, and the row is the only record that 892 ever ran here. The
-  -- revocation comes back as a new migration above the mark, with its own pre-image
-  -- guard.
+  -- docs/migration-deployment.md, "Rolling back a migration", says why. That 205
+  -- counts registry rows the repo wrote, out of 227 byte-comparable rows, not files
+  -- in the tree: the two are different populations and neither count constrains the
+  -- other. The 892 row stays on purpose. Deleting it would not make this file
+  -- applicable again: the applier refuses anything at or below the registry
+  -- high-water, which a rollback never lowers, and the row is the only record that
+  -- 892 ever ran here. The revocation comes back as a new migration above the mark,
+  -- with its own pre-image guard.
   RAISE NOTICE '892 rollback: the grants are restored and this file did NOT touch '
     'supabase_migrations.schema_migrations. The 892 row stays, on purpose: deleting it would not make '
     '892 applicable again (the applier refuses anything at or below the registry high-water) and would '
